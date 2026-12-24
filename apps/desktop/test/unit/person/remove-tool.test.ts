@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
-import type { ToolResult } from '../../../src/runtime/tools/types.ts';
+import type { ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { first } from '../numbers/rig.ts';
 import { shortId } from '../../../src/runtime/person/remove-tool.ts';
 import { ONE, open, root, type Company, type Open } from './app.ts';
@@ -15,9 +15,9 @@ import { comesIn, home, press, until, type Home } from './homes.ts';
 import { meetingServer, type Server } from './meeting-server.ts';
 
 const forbidden = (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden';
-const text = (result: ToolResult): string => JSON.stringify(result);
+const text = (result: ToolOutput): string => JSON.stringify(result);
 /** The answer of the tool as the agent reads it. */
-const says = (result: ToolResult): { ok?: boolean; note?: string; devices?: { id: string; name: string }[]; alsoGoes?: { id: string; name: string }[]; removed?: string[] } =>
+const says = (result: ToolOutput): { ok?: boolean; note?: string; devices?: { id: string; name: string }[]; alsoGoes?: { id: string; name: string }[]; removed?: string[] } =>
   JSON.parse(typeof result === 'string' ? result : (result as { content: string | { text: string }[] }).content instanceof Array ? (result as { content: { text: string }[] }).content[0]!.text : (result as unknown as { content: string }).content);
 
 /** The office PC, a laptop it let in, and a kitchen PC the laptop let in; a company runs on the office PC. */

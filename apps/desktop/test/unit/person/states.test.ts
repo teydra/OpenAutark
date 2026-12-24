@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { cardOf, plain } from '../../../src/runtime/person/notes.ts';
+import { PersonStore } from '../../../src/runtime/person/store.ts';
 import { ANNA, open, root, TWO } from './app.ts';
 import { comesIn, home, press, until, type Home } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
@@ -227,4 +228,46 @@ test('links and My IDs from before the update stay as they are: beginning, remov
   await rest();
   assert.equal(rows(), was);
   assert.equal(app.s.numbers!.devices().length, 2);
+});
+
+/** A store that opens its key only when the test says so, as Windows may take seconds for it; and a server nobody should call. */
+function slow(one: Home) {
+  const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+  const { promise: held, resolve: opens } = Promise.withResolvers<void>();
+  const { pc } = one;
+  const store = new PersonStore({ dir: pc.dir, person: 'legacy', seal, clock: { now: Date.now }, mark: async () => { ask(); await held; return pc.mark; } });
+  const calls: string[] = [];
+  const relay: MyIdDeps['relay'] = { url: 'ws://127.0.0.1:9', random: () => 0, socket: (url) => { calls.push(url); throw new Error('not in a test'); } };
+  return { asked, opens, calls, more: { store, relay } };
+}
+
+test('Autark closes while the key still opens: the lock is free, no connection begins, and the next start has the same number', async (t) => {
+  const at = await meetingServer(t);
+  const office = await home(t, 'Office', at);
+  await office.service.start();
+  const number = await numberOf(office);
+  const { asked, opens, calls, more } = slow(office);
+  const starting = office.restart(more);
+  await asked;
+  office.stop();
+  opens();
+  await starting;
+  await office.pc.speak(); // fails while somebody holds the lock
+  office.pc.speaker.release();
+  assert.deepEqual(calls, []);
+  await office.restart();
+  assert.equal(await numberOf(office), number);
+});
+
+test('Autark closes during its very first start: no My ID is made that nobody saw', async (t) => {
+  const office = await home(t, 'Office', undefined);
+  const { asked, opens, calls, more } = slow(office);
+  const starting = office.restart(more);
+  await asked;
+  office.stop();
+  opens();
+  await starting;
+  assert.equal(office.pc.is, 'none');
+  await office.pc.speak();
+  assert.deepEqual(calls, []);
 });

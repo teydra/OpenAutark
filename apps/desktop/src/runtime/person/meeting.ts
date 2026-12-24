@@ -11,9 +11,9 @@ import type { SocketLike } from '../devices/channel.ts';
 import { fromB64url } from '../devices/keys.ts';
 import type { Timers } from '../devices/mesh.ts';
 import { RelayClient, type RelayClientDeps } from '../devices/rendezvous/relay-client.ts';
-import type { Pin } from './links.ts';
 import type { Notes } from './notes.ts';
 import { takeNumber } from './number.ts';
+import type { Pin } from './whom.ts';
 import type { PersonStore, Speaker } from './index.ts';
 
 export interface MeetingDeps {

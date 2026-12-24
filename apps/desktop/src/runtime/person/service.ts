@@ -148,8 +148,8 @@ export class MyIdService {
       if (entry === 'changed' || entry === 'full') return { no: entry };
       if (entry === 'nothing') throw new WorkforceError('not_found', 'This device is not in your list any more.');
       this.#signed(entryId(entry), press);
-      meeting.refresh(); // still whom it was: those that are out have to hear it
       links.tell();
+      meeting.refresh(); // still whom it was: those that are out have to hear it
       this.#deps.changed();
       return { ok: true };
     });
@@ -216,7 +216,8 @@ export class MyIdService {
     const ways: Way[] = [];
     const links = new Links({
       store, speaker, notes, clock, timers, card, ways, noted, sign: (data) => fromB64url(speaker.sign(data)),
-      changed: () => { meeting.refresh(); links.tell(); this.#gone(); noted(); },
+      changed: () => { links.tell(); meeting.refresh(); this.#gone(); noted(); }, // telling the others needs nothing that can fail
+      others: () => meeting.refresh(),
     });
     const incoming = (wire: SocketLike) => void links.answer(wire);
     const meeting = new PersonMeeting({
@@ -225,7 +226,7 @@ export class MyIdService {
       other: () => { this.#quiet({ keep: true }); this.#speak(speaker); },
     });
     const { me, root } = this.#look();
-    const own = me && root ? near?.({ long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.pins().map(({ fp }) => fp), incoming, found: () => links.wake() }) : undefined;
+    const own = me && root ? near?.({ long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.known(), incoming, found: () => links.wake() }) : undefined;
     if (own) ways.push(own.way);
     ways.push(meeting.way);
     this.#speaking = { speaker, links, meeting, ...(own ? { near: own } : {}) };

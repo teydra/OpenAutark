@@ -6,8 +6,10 @@
 // - {t:'notice', v:1, notice}  to a device that is out: its one removal and nothing else, then the line closes.
 // - {t:'heard', v:1}  the answer to it, so that nobody has to say it again.
 // Anything else is passed over, so that later versions can say more.
-// Each of the four costs the sender something (patience.ts). A list with too many wrong signatures ends the line: what was right in
-// it is kept, everything beside it counts for nothing. One notice for each line is looked at.
+// Every message costs its sender something when it comes in, the unknown ones too (patience.ts), and is then dealt with when it is
+// that device's turn (turns.ts). A list with too many wrong signatures ends the line: what was right in it is kept, everything
+// beside it counts for nothing. One notice for each line is looked at.
+// What was new is always passed on, also when something after it fails: nobody else would tell the other devices.
 // Owns: these messages. Never: who is in (shared/person decides, through the Speaker), who dials whom (links.ts).
 
 import { createHash } from 'node:crypto';
@@ -46,24 +48,32 @@ export class Line {
   readonly #channel: SecureChannel;
   readonly #deps: LineDeps;
   readonly #purse: Purse;
+  /** This device ended it: what still waits for its turn counts for nothing. A line the other side closed is heard to its end. */
+  #over = false;
   /** The digest of what this device told last, and how often it told again since both held the same. */
   #told = '';
   #again = 0;
   #noticed = false;
 
-  constructor(channel: SecureChannel, deps: LineDeps, purse: Purse) {
+  /** `turn` does a thing when it is this device's turn. */
+  constructor(channel: SecureChannel, deps: LineDeps, purse: Purse, turn: (work: () => void) => void) {
     this.#channel = channel;
     this.#deps = deps;
     this.#purse = purse;
     this.peer = b64url(channel.peerPub);
     channel.onMessage((message) => {
-      let cost: Cost | undefined;
-      try { cost = this.#hear(message); } catch { cost = { how: 'failed' }; } // the record cannot be read or written now: the next line tries again
-      if (cost && !purse.spend(cost)) this.close();
+      if (this.#over) return;
+      if (!purse.spend({})) { this.close(); return; }
+      turn(() => {
+        if (this.#over) return;
+        let cost: Cost;
+        try { cost = this.#hear(message); } catch { cost = { how: 'failed' }; } // the record cannot be read or written now: the next line tries again
+        if (!purse.spend({ messages: 0, ...cost })) this.close();
+      });
     });
   }
 
-  close(): void { this.#channel.close(); }
+  close(): void { this.#over = true; this.#channel.close(); }
   onClose(listener: () => void): void { this.#channel.onClose(() => listener()); }
 
   /** Says what this device knows: the list to one that is in, its own removal to one that is out, nothing to anybody else. */
@@ -84,31 +94,34 @@ export class Line {
 
   #say(message: object): void { try { this.#channel.send(message); } catch { this.close(); } }
 
-  /** What it cost; undefined: none of the four. */
-  #hear(message: unknown): Cost | undefined {
-    if (!isRecord(message)) return undefined;
+  /** What it cost beside the message itself. */
+  #hear(message: unknown): Cost {
+    if (!isRecord(message)) return {};
     if (message.t === 'list' || message.t === 'notice') {
-      if (!this.#purse.may()) { this.close(); return undefined; }
+      if (!this.#purse.may()) { this.close(); return {}; }
       return message.t === 'list' ? this.#list(message) : this.#notice(message.notice);
     }
     if (message.t === 'have' && typeof message.h === 'string') this.#have(message.h);
     else if (message.t === 'heard') this.#heard();
-    else return undefined;
     return {};
   }
 
   #list(message: Record<string, unknown>): Cost {
-    const { speaker, notes, store, clock } = this.#deps;
-    const taken = speaker.take(this.peer, message.list);
+    const taken = this.#deps.speaker.take(this.peer, message.list);
     if (!taken) { this.tell(); return {}; } // it is out here: it hears that and nothing else
-    const { useless } = taken;
-    if (taken.stopped) {
-      if (taken.news > 0) this.#deps.changed();
-      return { useless, how: 'stopped' };
-    }
-    const list = store.look().list ?? [];
+    const { useless, news, refused, stopped } = taken;
+    let how: Cost['how'] = stopped ? 'stopped' : useless > 0 ? undefined : 'fine'; // a newer version's entries are no fault
+    let noted = false;
+    if (!stopped) try { noted = this.#beside(message, refused); } catch { how = 'failed'; }
+    if (news > 0) this.#deps.changed(); else if (noted) this.#deps.noted();
+    return { useless, ...(how ? { how } : {}) };
+  }
+
+  /** What stands beside a list, and the answer to it. True: something is different now. */
+  #beside(message: Record<string, unknown>, refused: number): boolean {
+    const { notes, store, clock } = this.#deps;
+    const { list = [], me: mine } = store.look();
     const { ever } = standingOf(list);
-    const mine = store.look().me;
     const signers = new Map(list.map((entry) => [entryId(entry), 'by' in entry ? entry.by : entry.key]));
     const noted = notes.change((kept) => {
       kept.heard[this.peer] = clock.now();
@@ -123,12 +136,10 @@ export class Line {
         const signer = signers.get(id);
         if (agent && signer && signer !== mine && (signer === this.peer || !kept.agents[id])) kept.agents[id] = agent;
       }
-      knows(kept.knows, this.peer, (removal) => taken.refused === 0 && Array.isArray(message.list) && holds(message.list, removal));
+      knows(kept.knows, this.peer, (removal) => refused === 0 && Array.isArray(message.list) && holds(message.list, removal));
     });
     this.#say({ t: 'have', v: 1, h: digestOf(list) });
-    if (taken.news > 0) this.#deps.changed();
-    else if (noted) this.#deps.noted();
-    return { useless, ...(taken.refused === 0 ? { how: 'fine' } : {}) };
+    return noted;
   }
 
   /** The other side holds exactly what this one does, so it knows every removal made here. Otherwise it hears the list once more. */

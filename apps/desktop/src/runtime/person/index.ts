@@ -12,6 +12,7 @@
 // - own-screen.ts  who may sign: the one check for every step in the person's name; agents.ts and remove-tool.ts: an agent's way
 // - meeting.ts     the person's own connection to our server; number.ts: how the number is taken
 // - links.ts       the lines to the person's other devices, line.ts: what is said on them, near.ts: finding them on this network
+// - whom.ts        which devices those are; patience.ts and turns.ts: how much work they may make here, one thing after the other
 // - notes.ts       names, and which removal has not reached whom: beside the signed list, never deciding anything
 // Owns: the door to the key, the list and the Speaker. Never: screens, connections, loading a company.
 

@@ -11,7 +11,7 @@ import { ANNA, belongs, BEN, folder, ONE, open, root, shared, TWO, type Company,
 import { until } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
-const METHODS: Array<[string, object]> = [['myId.get', {}], ['myId.first', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
+const METHODS: Array<[string, object]> = [['myId.get', {}], ['myId.first', {}], ['myId.connect', { number: '123456789' }], ['myId.again', {}], ['myId.cancel', {}], ['myId.enter', { digits: '12' }], ['myId.decline', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: 'k' }], ['myId.remove', { key: 'k', asked: [], mine: [] }]];
 const says = (code: string) => (error: unknown) => error instanceof WorkforceError && error.code === code;
 /** Long enough for everything that would begin by itself: the rests are 60 ms here. */
 const rest = () => new Promise((resolve) => { setTimeout(resolve, 400); });
@@ -37,7 +37,7 @@ test('while it is off nothing begins: no key, no file, no connection, no timer, 
 });
 
 test('not on a phone\'s own runtime, not without a folder for all companies', (t) => {
-  for (const host of [{ noScreen: true }, { app: { version: '1', packaged: false, resourcesDir: '.', dataDir: '.', executable: '' } }]) {
+  for (const host of [{ noScreen: true as const }, { app: { version: '1', packaged: false, resourcesDir: '.', dataDir: '.', executable: '' } }]) {
     const app = open(t, root(t), { host });
     assert.deepEqual([app.s.myId, app.seen.listeners, app.seen.tools.size], [undefined, 0, 0]);
   }
@@ -50,7 +50,7 @@ test('alone: it takes its number by itself, keeps it over a restart, and a secon
   writeFileSync(besideFile(folder(at, 'company-7', BEN)), '{"v":1,"others":3}');
   writeFileSync(besideFile(folder(at, 'company-2', ANNA)), '{"v":1,"others":0}');
   const one = open(t, at, { server });
-  const { number } = await until('the number', async () => { const now = await one.get(); return now.number && now.is === 'in' && now; }, 40_000);
+  const { number } = await until('the number', async () => { const now = await one.get(); return now.number && now.is === 'in' ? now : undefined; }, 40_000);
   assert.match(number!, /^\d{9}$/);
   assert.equal(server.records.size, 1);
   assert.deepEqual(beside(one), { v: 1, others: 0 });

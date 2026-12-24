@@ -17,7 +17,7 @@ import type { MyIdService } from '../../../src/runtime/person/service.ts';
 import { startMyId, type MyIdStart } from '../../../src/runtime/person/start.ts';
 import { register } from '../../../src/runtime/rpc/handlers/my-id.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { localAgentTurn, type ToolContext, type ToolDef, type ToolResult } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, type ToolContext, type ToolDef, type ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { fakeHost } from '../devices/fakes.ts';
 import { company as database, first, second, type Seed } from '../numbers/rig.ts';
 import type { Server } from './meeting-server.ts';
@@ -67,7 +67,7 @@ export interface Company {
   wiring: { wake(): void; stop(): void };
   call<T = unknown>(method: string, params?: unknown, scope?: ClientScope): Promise<T>;
   get(): Promise<MyId>;
-  tool(args: object, by?: { agent?: string; services?: RuntimeServices; fromPc?: string }): Promise<ToolResult>;
+  tool(args: Record<string, unknown>, by?: { agent?: string; services?: RuntimeServices; fromPc?: string }): Promise<ToolOutput>;
 }
 
 export interface Open {
@@ -110,8 +110,8 @@ export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed
   register(table);
   return {
     s, db, dir, bus, seen, mode: given, wiring,
-    call: async <T>(method: string, params: unknown = {}, scope: ClientScope = WINDOW) =>
-      await table.get(method)!.handler(params, { scope, services: s, extras: { pwa: { qr: async (url: string) => `data:${url}` } } } as unknown as HandlerContext) as T,
+    call: async <T>(method: string, params: unknown = {}, scope: ClientScope = WINDOW): Promise<T> =>
+      await table.get(method)!.handler(params as never, { scope, services: s, extras: { pwa: { qr: async (url: string) => `data:${url}` } } } as unknown as HandlerContext) as T,
     get: () => s.myId!.get(),
     tool: (args, { agent = 'ag_ida00001', services = s, fromPc } = {}) => {
       const who = services.org.get(agent) ?? { id: agent, name: 'Nobody' };

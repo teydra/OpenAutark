@@ -5,8 +5,10 @@
 //   one. All devices share this account, because a stolen one can let in any number of new keys and each would begin afresh.
 //   Only a device that sent a wrong one draws from it; to all others it does not matter how much is owed there.
 // - Messages, true ones too: each device has an account of its own. An honest one needs two or three for a change.
-// Whoever has nothing left loses the line and waits: FIRST_MS, then twice as long each time up to LONGEST_MS. A list without
-// fault makes the next wait a short one again. Nothing gets lost by a wait, because a new line begins with the whole list.
+// Whoever has nothing left loses the line and waits FIRST_MS. After wrong signatures, or when this device could not keep what it
+// heard, the wait is twice as long each time, up to LONGEST_MS, until a list without fault comes. Mere messages never make it
+// longer: their account alone sets the pace, and an honest device on a bad line needs many. Nothing gets lost by a wait, because
+// a new line begins with the whole list.
 // A device that is out here starts afresh in that moment and always waits the short time: it has to hear its removal. No
 // signature it sends is ever looked at (shared/person), so the shared account does not concern it.
 // It counts by key, never by line, so a new line is no new beginning. Autark's restart is one.
@@ -35,26 +37,29 @@ export interface Purse {
   spend(cost: Cost): boolean;
 }
 
-class Account {
+export class Account {
   readonly #now: () => number;
-  #calm = CALM;
+  readonly #calm: number;
+  readonly #back: number;
+  #left: number;
   #at: number;
 
-  constructor(now: () => number) { this.#now = now; this.#at = now(); }
+  constructor(now: () => number, calm = CALM, back = BACK_MS) { this.#now = now; this.#calm = this.#left = calm; this.#back = back; this.#at = now(); }
 
-  spend(cost: number): void { this.#settle(); this.#calm -= cost; }
+  spend(cost: number): void { this.#settle(); this.#left -= cost; }
 
   /** How long until there is this much. */
-  left(room = 1): number { this.#settle(); return Math.max(0, (room - this.#calm) * BACK_MS); }
+  left(room = 1): number { this.#settle(); return Math.max(0, (room - this.#left) * this.#back); }
 
   #settle(): void {
     const now = this.#now();
-    this.#calm = Math.min(CALM, this.#calm + Math.max(0, now - this.#at) / BACK_MS); // a clock that was set back gives nothing
+    this.#left = Math.min(this.#calm, this.#left + Math.max(0, now - this.#at) / this.#back); // a clock that was set back gives nothing
     this.#at = now;
   }
 }
 
-interface Kept { out: boolean; own: Account; wrong: boolean; wait: number; until: number }
+/** `doubled`: the last of the waits that grow. `wait`: how long the present one is, and `until` when it ends. */
+interface Kept { out: boolean; own: Account; wrong: boolean; doubled: number; wait: number; until: number }
 
 export class Patience {
   readonly #now: () => number;
@@ -77,10 +82,11 @@ export class Patience {
     const one = this.#of(key, out);
     one.own.spend(messages);
     if (useless > 0) { one.wrong = true; this.#shared.spend(useless); }
-    if (how === 'fine') one.wait = 0;
-    const over = how === 'stopped' || how === 'failed' || one.own.left() > 0 || (this.#draws(one) && this.#shared.left() > 0);
-    if (!over) return true;
-    one.wait = out || how === 'failed' ? FIRST_MS : Math.min(LONGEST_MS, one.wait * 2 || FIRST_MS);
+    if (how === 'fine') one.doubled = 0;
+    const grows = how === 'stopped' || how === 'failed' || (this.#draws(one) && this.#shared.left() > 0);
+    if (!grows && one.own.left() === 0) return true;
+    if (grows && !out) one.doubled = Math.min(LONGEST_MS, one.doubled * 2 || FIRST_MS);
+    one.wait = grows && !out ? one.doubled : FIRST_MS;
     one.until = this.#now() + one.wait;
     return false;
   }
@@ -90,7 +96,7 @@ export class Patience {
   #of(key: string, out: boolean): Kept {
     const kept = this.#kept.get(key);
     if (kept?.out === out) return kept;
-    const one: Kept = { out, own: new Account(this.#now), wrong: false, wait: 0, until: 0 };
+    const one: Kept = { out, own: new Account(this.#now), wrong: false, doubled: 0, wait: 0, until: 0 };
     this.#kept.set(key, one);
     return one;
   }
