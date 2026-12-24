@@ -228,10 +228,19 @@ public final class CallRingPlanTest {
         check(route.contains("leaveIn(LEAVE_MS, context.getApplicationContext(), audio);") && again.contains("if (started || changed) return;") && again.contains("if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);")
                 && again.contains("if (over) leave(audio);") && again.indexOf("leave(audio);") < again.indexOf("CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
         check(number(loudness, "PAY_MS = { ") > number(route, "LEAVE_MS = "), "the volumes go back after the route was let go, not before: older Androids would read the loudspeaker's level as the earpiece's (2.1.195)");
-        String looks = loudness.substring(loudness.indexOf("static synchronized void look("), loudness.indexOf("private static void call("));
-        check(looks.contains("settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS)") && looks.contains("if (left == 0 && CallAudioRoute.output(audio, true) != output) left = SOON_MS;")
-                && looks.indexOf("if (left > 0) { again(left, now); return; }") < looks.indexOf("            call(audio, output, stream, level);") && looks.indexOf("again(left, now); return;") > 0,
-                "a volume is read and set only on an output that stayed, on every Android, and with the level read on it (10.1.7)");
+        String looks = loudness.substring(loudness.indexOf("static synchronized void look("), loudness.indexOf("private static long unsettled("));
+        String unsettled = loudness.substring(loudness.indexOf("private static long unsettled("), loudness.indexOf("private static void call("));
+        check(loudness.contains("        settled = new CallAudioRouteRule.Settled();") && unsettled.contains("settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS)")
+                && unsettled.contains("return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;") && !loudness.contains("elapsedRealtime"),
+                "an output counts once it stayed, on every Android, by the clock its looks come by (10.1.7)");
+        check(looks.indexOf("level = audio.getStreamVolume(stream);") > 0 && looks.indexOf("level = audio.getStreamVolume(stream);") < looks.indexOf("long left = unsettled(audio, output, now);")
+                && looks.indexOf("long left = unsettled(audio, output, now);") < looks.indexOf("if (left > 0) { again(left, now); return; }")
+                && looks.indexOf("if (left > 0) { again(left, now); return; }") < looks.indexOf("            call(audio, output, stream, level);"),
+                "a volume is read and set in a call only on an output that stayed (10.1.7)");
+        String stops = loudness.substring(loudness.indexOf("static synchronized void stop("), loudness.indexOf("static synchronized void owed("));
+        check(stops.indexOf("if (unsettled(audio, output, SystemClock.uptimeMillis()) == 0) {") > stops.indexOf("level = audio.getStreamVolume(stream);") && stops.indexOf("level = audio.getStreamVolume(stream);") > 0
+                && stops.contains("== 0) { // else it stays owed: the web view may have switched it as it closed the sound\n                    levels.seen(CallAudioRouteRule.Levels.key(stream, output), level);")
+                && stops.indexOf("owed(context);") > stops.indexOf("pay(audio);"), "... and after the hang-up too; an output that was only just switched is paid a moment later (10.1.7)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");

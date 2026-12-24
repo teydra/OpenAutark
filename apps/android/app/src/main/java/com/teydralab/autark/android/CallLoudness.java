@@ -55,7 +55,7 @@ final class CallLoudness {
     /** What the phone still gets back; `saved` is how PREFS has it. */
     private static CallAudioRouteRule.Levels levels;
     private static String saved;
-    /** When the next look of `again` comes; 0: none. */
+    /** When the next look of `again` comes, by the clock the Handler goes by; 0: none. */
     private static long due;
     /** Until then the output was only just switched: Android may still answer with the level of the one before. */
     private static long switching;
@@ -93,14 +93,14 @@ final class CallLoudness {
     /** The page's voice is connected: what plays as media now is the agent. `echo`: the phone has an echo canceller, or nobody knows. */
     static synchronized void connected(boolean echo) {
         if (app == null) return;
-        voice.connected(echo, SystemClock.elapsedRealtime());
+        voice.connected(echo, SystemClock.uptimeMillis());
         look();
     }
 
     /** The call's sound goes to another output now. */
     static synchronized void moved() {
         if (app == null) return;
-        switching = SystemClock.elapsedRealtime() + SOON_MS;
+        switching = SystemClock.uptimeMillis() + SOON_MS;
         MAIN.postDelayed(LOOK, SOON_MS);
         MAIN.postDelayed(LOOK, SETTLE_MS);
     }
@@ -109,20 +109,28 @@ final class CallLoudness {
     static synchronized void look() {
         AudioManager audio = app == null ? null : CallAudioRoute.audio(app);
         if (audio == null) return;
-        long now = SystemClock.elapsedRealtime();
+        long now = SystemClock.uptimeMillis();
         if (due <= now) due = 0;
         if (now < switching) return; // moved has a look waiting for right after it
         try {
             if (!CallAudioRouteRule.free(audio.getMode())) return;
             int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
-            // Before Android 13 the output is worked out from the route, which is ahead of the sound: it has to stay longer.
-            long left = settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS);
-            if (left == 0 && CallAudioRoute.output(audio, true) != output) left = SOON_MS; // switched while the level was read: whose it is nobody knows
+            long left = unsettled(audio, output, now);
             if (left > 0) { again(left, now); return; }
             call(audio, output, stream, level);
             media(audio, stream, now);
         } catch (RuntimeException ignored) { /* the audio service went */ }
         save(app);
+    }
+
+    /**
+     * How long `output` still has to stay until the level just read on it counts as its own; 0: it counts. Before Android 13 the output is
+     * worked out from the route, which is ahead of the sound: it has to stay longer. Asked for a second time, it shows most switches that
+     * fell between the two answers; Android may still name the old one for a few ms.
+     */
+    private static long unsettled(AudioManager audio, int output, long now) {
+        long left = settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS);
+        return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;
     }
 
     private static void call(AudioManager audio, int output, int stream, int now) {
@@ -190,9 +198,11 @@ final class CallLoudness {
         audio.unregisterAudioPlaybackCallback(PLAYBACK);
         try {
             if (CallAudioRouteRule.free(audio.getMode())) {
-                int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output);
-                levels.seen(CallAudioRouteRule.Levels.key(stream, output), audio.getStreamVolume(stream)); // the last volume key
-                pay(audio);
+                int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
+                if (unsettled(audio, output, SystemClock.uptimeMillis()) == 0) { // else it stays owed: the web view may have switched it as it closed the sound
+                    levels.seen(CallAudioRouteRule.Levels.key(stream, output), level); // the last volume key
+                    pay(audio);
+                }
             }
         } catch (RuntimeException ignored) { /* the audio service went: it stays owed */ }
         save(context);

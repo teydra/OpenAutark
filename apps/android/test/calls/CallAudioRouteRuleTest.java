@@ -341,8 +341,25 @@ public final class CallAudioRouteRuleTest {
         return back < 0 ? phone : back;
     }
 
+    /**
+     * The web view closes its sound a moment before the hang-up arrives: the output reads earpiece already, the level is still the
+     * loudspeaker's. `stay` 0 is how it was: the earpiece kept the call's 11 instead of its 3.
+     */
+    private static int earAfterHangUp(long stay) {
+        CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
+        CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
+        String ear = CallAudioRouteRule.Levels.key(0, 1);
+        levels.moved(ear, 3, 11); // earlier in this call
+        settled.left(2, 1_000, stay); // the loudspeaker from then on
+        if (settled.left(1, 60_000, stay) == 0) levels.seen(ear, 14);
+        int back = levels.back(ear, 11);
+        return back < 0 ? 11 : back;
+    }
+
     /** An output counts once it stayed. */
     private static void settled() {
+        check(earAfterHangUp(0) == 11, "the fault: the hang-up reads the loudspeaker's level for the earpiece's, and the earpiece keeps the call's");
+        check(earAfterHangUp(150) == 3, "a hang-up right after a switch: the earpiece has its own level again");
         check(earAfterRing(0) == 14, "the fault: one look between two outputs, and the earpiece is loud after the call");
         check(earAfterRing(150) == 3, "a call that rang: the earpiece has its own level again");
         CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();

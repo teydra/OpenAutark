@@ -6,7 +6,8 @@
 // gets for Android's modes and usages (CallSound). 23.12.2026 (2.1.193, 2.1.195): where a call's sound belongs from its start to its
 // end (Plan), also while Telecom has the route; and how loud the call is on each output: its lift (CallVolume), the media volume while
 // the web view plays the voice as media (MediaVoice, MediaFollow), and what of it the phone gets back (Levels). 24.12.2026 (10.1.6): the
-// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper).
+// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper); (10.1.7): an output's level counts once the
+// output stayed (Settled).
 // Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's, AudioManager's, AudioAttributes' and
 // CallAudioState's numbers, written here).
 package com.teydralab.autark.android;
