@@ -542,7 +542,7 @@ test('a call out of words in which nobody asks to ring: it is asked back, howeve
   assert.deepEqual(await read({ words: 'Ja', places: true, asked: { action: 'call', among: ['c-thomas'] } }), { kind: 'call', ...thomas }, 'one word calls him');
   // asked for in any of these words he is rung at once
   for (const words of [
-    'Uf Thomas an.', 'Verbinde mich mit Thomas.', 'Hol Thomas ans Telefon.', 'Kannst du Thomas kurz callen?', 'Connect me with Thomas.', 'Put me through to Thomas.', 'Get Thomas on the line.', 'Llámame a Thomas, anda.', 'Chiamami Thomas per favore.',
+    'Uf Thomas an.', 'Den Thomas bitte an.', 'Thomas jetzt gleich an.', 'Bitte Thomas zurückrufen.', 'Videoanruf mit Thomas.', 'Klingle bei Thomas durch.', 'Telephone Thomas.', 'Téléphone à Thomas.', 'Richiama Thomas.', 'Chama o Thomas.', 'Oddzwoń do Thomas.', 'Kun je Thomas opbellen?', 'Verbinde mich mit Thomas.', 'Hol Thomas ans Telefon.', 'Kannst du Thomas kurz callen?', 'Connect me with Thomas.', 'Put me through to Thomas.', 'Get Thomas on the line.', 'Llámame a Thomas, anda.', 'Chiamami Thomas per favore.',
     'Passe-moi Thomas.', 'Połącz mnie z Thomas.', 'Soita Thomas.', 'Zavolej Thomas.', 'Позвони Thomas.', '電話 Thomas.', 'Could you get our Tomas here for me, the one who sells the tiles?',
   ]) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'call', words);
   assert.equal((await read({ words: 'Blue room, please.', places: true }, says('join', 'Blue room'))).kind, 'join', 'a room rings nobody');
@@ -554,7 +554,7 @@ test('"Thomas an" at the start is what is left of an order: with misheard words 
     const found = await read({ words, places: true, final }, says('tell', 'Thomas', { sure: 0.83 }));
     assert.deepEqual([found.kind, 'among' in found && found.among], ['ask', [thomas]], words);
   }
-  for (const words of ['Thomas, an der Baustelle fehlt Zement.', 'Thomas an der Baustelle fehlt Zement.', 'Thomas, die Fliesen kommen am Montag an.', 'Thomas, komm bitte pünktlich an.']) {
+  for (const words of ['Thomas, an der Baustelle fehlt Zement.', 'Thomas an der Baustelle fehlt Zement.', 'Thomas, die Fliesen kommen am Montag an.', 'Thomas, komm bitte pünktlich an.', 'Thomas, fang bitte schon mal an.', 'Thomas bitte an der Baustelle warten.']) {
     const found = await read({ words, places: true, final: true }, says('tell', 'Thomas'));
     assert.deepEqual([found.kind, 'to' in found && found.to?.name], ['note', 'Thomas'], words);
   }
@@ -564,14 +564,20 @@ test('a badly heard name behind a "no", itself misheard or not: it is asked abou
   const clara = { conversationId: 'c-clara', name: 'Clara' }, thomas = { conversationId: 'c-thomas', name: 'Thomas' };
   const among = [...chats, chat('c-clara', 'Clara', ['clara'])];
   const call = says('call', 'Thomas', { sure: 0.86 });
-  for (const words of ['Gruv Thomas an. Nie klarwarte.', 'Kald Thomas. No var det klarer.', 'Ruf Thomas an. Mein klarote.', 'Ruf Thomas an. Nie, klarwarte.', 'Call Thomas no var det klarer']) {
+  for (const words of ['Gruv Thomas an. Nie klarwarte.', 'Kald Thomas. No var det klarer.', 'Ruf Thomas an. Mein klarote.', 'Ruf Thomas an. Nie, klarwarte.', 'Call Thomas no var det klarer', 'Ruft Thomas an. Ni klawate.']) {
     const found = await read({ words, places: true }, call, [], among);
     assert.deepEqual([found.kind, 'among' in found && found.among], ['ask', [clara, thomas]], words);
     assert.deepEqual(await read({ words, places: true, amid: true }, call, [], among), { kind: 'more' }, words);
   }
-  for (const words of ['Call Thomas. No rush.', 'Call Thomas. No problem if he is busy.', 'Zadzwoń do Thomas. Nie ma pośpiechu.', 'Ruf Thomas an, es ist alles klar.', 'Call Thomas. Now is a good time.', 'Ruf Thomas an. Mein Auto ist kaputt.']) {
+  for (const words of ['Call Thomas. No rush.', 'Call Thomas. No problem if he is busy.', 'Zadzwoń do Thomas. Nie ma pośpiechu.', 'Ruf Thomas an, es ist alles klar.', 'Call Thomas. Now is a good time.', 'Ruf Thomas an. Mein Auto ist kaputt.',
+    'Ruf Thomas an. Mein Handy ist leer.', 'Ruf Thomas an, na klar.', 'Ruf Thomas an. Nun klappt es.']) {
     assert.equal((await read({ words, places: true }, call, [], among)).kind, 'call', words);
   }
+  // a longer reason: nobody can be asked there, so a chance likeness would drop the order without a word
+  for (const words of ['Ruf Thomas an, es geht um die Fliesen für das Bad im ersten Stock, mein Handy ist gleich leer.', 'Call Thomas please, the customer has been waiting for the offer since Monday and is getting impatient, no handover yet.']) {
+    for (const final of [false, true]) assert.equal((await read({ words, places: true, final }, call, [], among)).kind, 'call', words);
+  }
+  assert.deepEqual(await read({ words: 'The tiles for the bathroom come on Monday and the plumber needs the plan before that. Ruf Thomas an. Nie klarwarte.', places: true }, call, [], among), { kind: 'more' }, 'in a longer dictation he is not rung either');
 });
 
 test('an order that says "him": the sentence with the name is dictation, and none of it is lost', async () => {

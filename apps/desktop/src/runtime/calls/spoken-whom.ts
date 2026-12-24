@@ -99,15 +99,18 @@ function namedInstead(part: readonly string[], target: CallTarget, all: readonly
 
 /**
  * Who a short piece behind a "no" may name with a badly heard name: "Nie klarwarte." and "No var det klarer." were "Nein, Clara, warte." and "No, wait,
- * Clara.", and Thomas was rung, sure 0.83 and 0.86 (24.12.2026). A word that begins as the name does is enough there, because it only leads to a question.
+ * Clara.", and Thomas was rung, sure 0.83 and 0.86 (24.12.2026). A word that begins as the name does is enough there, because it only leads to a question –
+ * but only the last one, and no shorter than the name: "mein Handy ist leer" is not Hanna, "na klar" not Clara. With a "warte" grown onto it less of the
+ * name will do ("Ni klawate."), and "klappt" is still none.
  */
 function nearlyNamed(part: readonly string[], target: CallTarget, all: readonly CallTarget[]): CallTarget[] {
   const at = part.findIndex((word) => nope(word) || word === 'nie' || (word !== 'ne' && LIKE_NO.test(word)));
   if (at < 0 || part.length - at > NAME_WORDS || !part.slice(0, at).every((word) => small(word) || AH.test(word))) return [];
-  const said = part.slice(at + 1).filter((word) => !small(word)).map(soundOf);
+  const last = part.slice(at + 1).filter((word) => !small(word) && !AH.test(word)).at(-1) ?? '';
+  const said = soundOf(last), grown = soundOf(/^(.{3,})[wv]ar?te?$/.exec(last)?.[1] ?? '');
   return all.filter((one) => {
-    const name = soundOf(plain(one.name)[0] ?? ''), like = name.slice(0, Math.max(3, Math.min(4, name.length - 1)));
-    return one !== target && like.length > 2 && said.some((word) => word.startsWith(like));
+    const name = soundOf(plain(one.name)[0] ?? '');
+    return one !== target && ((name.length > 3 && said.length >= name.length && said.startsWith(name.slice(0, 4))) || (grown.length > 2 && name.startsWith(grown)));
   });
 }
 
