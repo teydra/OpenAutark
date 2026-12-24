@@ -585,6 +585,9 @@ anywhere else in the Linux.
   more while the phone is locked and dark. Both apps write down what they got: the agent's app all of it, on another display; the person's
   no touch and no change of focus, and what they write next goes on in their own field. Another app is refused at the folder of adb's
   sockets, and the app listens on no port it did not have before;
+- on Android 16, what starts a call (`calls.mjs`): an address opens its chat and no more, with the app open, with the app ended and in the
+  page itself; the bubble's Call starts one with the page behind it and without a page, and the app opened again from Recents starts none;
+  a ring accepted in its notice runs, and one whose chat alone is opened rings on to its end. Whether a call runs is read on the PC. The emulator has no sound, so nobody hears one here;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
