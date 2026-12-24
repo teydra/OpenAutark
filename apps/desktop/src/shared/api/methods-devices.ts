@@ -14,8 +14,8 @@ import type { MethodName } from './methods.ts';
 
 /** devices.give: the devices' row ids, the person who gets them, whether they become a CEO with it, the name of the one who is left. */
 export interface DeviceGiveInput { devices: string[]; to: string; ceo?: boolean; name?: string }
-/** devices.given: what giving back would do – to whom, the devices' names, when it was given, and whether the person is a member, or only invited, again. */
-export interface DeviceGift { back?: { to: string; at: number; devices: string[]; member?: true; invited?: true } }
+/** devices.given: what giving back would do – to whom, the devices' names, when it was given, and whether the person is a member, or only invited, again; `refused`: whom the device cannot go to from here, by record id, and where it can. */
+export interface DeviceGift { back?: { to: string; at: number; devices: string[]; member?: true; invited?: true }; refused?: Record<string, string> }
 
 declare module '../api/methods.ts' {
   interface Methods {

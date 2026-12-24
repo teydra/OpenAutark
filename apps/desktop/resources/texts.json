@@ -468,7 +468,7 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 7,
+   "v": 8,
    "sha256": "00a6dc029fc4861d40831031b425435c0cdde1705950358b01d13523d5b4bdcb",
    "minApp": "0.3.77",
    "uses": [
@@ -580,7 +580,7 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 15,
+   "v": 16,
    "sha256": "cf8ce6688fc25f1d3ba60b7b8558dcf3f3426451cd278a465324bffd0c52ca36",
    "minApp": "0.3.77",
    "uses": [

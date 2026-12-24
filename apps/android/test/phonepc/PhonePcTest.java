@@ -155,10 +155,14 @@ public final class PhonePcTest {
         int env = line.indexOf("/usr/bin/env");
         equal("-i", line.get(env + 1));
         check(line.indexOf("/bin/sh") > env, "the command comes after the clean environment");
-        Map<String, String> outer = LinuxCommand.environment(libraries, new File("/data/links"), new File("/data/tmp"));
+        Map<String, String> outer = LinuxCommand.environment(libraries, new File("/data/links"), new File("/data/tmp"), "4.9.186-perf");
         equal(new File(libraries, "libproot-loader.so").getPath(), outer.get("PROOT_LOADER"));
         equal("[PROOT_LOADER, PROOT_TMP_DIR, PROOT_L2S_DIR, PATH]", outer.keySet().toString());
         check(line.contains(outer.get("PROOT_L2S_DIR")), "the folder of linked files is there inside, under the same path");
+        for (String old : new String[] { "3.18.91+", "4.4.302-perf+", "4.7.0", "3.4.113" })
+            equal("1", LinuxCommand.environment(libraries, new File("/data/links"), new File("/data/tmp"), old).get("PROOT_NO_SECCOMP"));
+        for (String other : new String[] { "4.8.0", "4.14.357-openela", "4.19.191", "5.4.0", "6.1.75-android14", "10.2", "", "Linux", null })
+            check(!LinuxCommand.environment(libraries, new File("/data/links"), new File("/data/tmp"), other).containsKey("PROOT_NO_SECCOMP"), "as before on " + other);
     }
 
     private static InputStream packed(ByteArrayOutputStream tar) throws IOException {

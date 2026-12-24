@@ -45,7 +45,7 @@ import { safeRedact } from '../outputs.ts';
 import { startsWork } from '../work-task.ts';
 import { commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
 import { tied } from './command-turn.ts';
-import { ShellOutput, WITHHELD } from './shell-output.ts';
+import { ShellOutput, logCut, WITHHELD } from './shell-output.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -55,8 +55,6 @@ export const DEFAULT_BACKGROUND_SECONDS = 3600;
 export const MAX_BACKGROUND_SECONDS = 24 * 3600;
 /** What a longer job takes, in the note of one its limit ended. */
 const LONGER = { background: `a larger timeoutSeconds (up to ${MAX_BACKGROUND_SECONDS})`, waited: `a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or background: true (up to ${MAX_BACKGROUND_SECONDS})` };
-/** A background log line longer than this is written in parts (each masked as a whole). */
-const LOG_LINE = 64 * 1024;
 
 /** The `env` argument of a command tool. */
 export const ENV_SCHEMA = Object.freeze({
@@ -138,8 +136,8 @@ export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | '
   held.delete(id);
   return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, news: one.limit.news, move: (seconds, log, most) => { one.free(); Object.assign(one.limit, { seconds, log, most }); one.limit.moved?.(); } };
 }
-/** Ends the held commands `which` names that still run – a task's, one company's (background.ts); how many ran. */
-export function stopHolds(which: (one: Pick<Held, 'taskId' | 'drop' | 'db'>) => boolean): number {
+/** Ends the held commands `which` names that still run – a task's, an agent's, one company's (background.ts); how many ran. */
+export function stopHolds(which: (one: Pick<Held, 'agentId' | 'taskId' | 'drop' | 'db'>) => boolean): number {
   const holds = [...held.entries()].filter(([, one]) => which(one) && one.ended === undefined);
   for (const [id, one] of holds) { held.delete(id); one.stop(); }
   return holds.length;
@@ -289,8 +287,9 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const open = ['', ''];
   const toLog = (text: string) => { try { limit.log?.(redact(text)); } catch { limit.log?.('[output withheld]\n'); } };
   const logged = (index: number, text: string) => {
+    if (!limit.log) return; // moved works out what is open once there is one
     const all = open[index] + text;
-    const cut = all.length > LOG_LINE ? all.length : all.lastIndexOf('\n') + 1;
+    const cut = logCut(all, redact, starts);
     open[index] = all.slice(cut);
     if (cut) toLog(all.slice(0, cut));
   };
@@ -303,10 +302,10 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   // Output of a command that has not ended, masked as a timed-out one's is: its end may hold a value cut in two, unless it is silent.
   const sofar = () => {
     if (secretEnv) return WITHHELD;
-    const parts = silent ? ShellOutput.silent(streams, redact, starts, 'running') : streams.map((stream) => stream.stopped(redact, 'running'));
+    const parts = ShellOutput.sofar(streams, redact, starts, 'running', silent);
     return parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n')) || '(none yet)';
   };
-  limit.news.open = () => (silent && !done && !secretEnv && !streams.some((stream) => stream.half(starts)) ? streams.map((stream, index) => (open[index] ? stream.atRest(redact, true) ?? WITHHELD : '')).filter(Boolean).join('\n') : '');
+  limit.news.open = () => (silent && !done && !secretEnv && !streams.some((stream) => stream.half(starts)) ? streams.map((stream, index) => ((limit.log ? open[index] : stream.waits(redact, starts)) ? stream.atRest(redact, true) ?? WITHHELD : '')).filter(Boolean).join('\n') : '');
   const cut = () => { timedOut = true; abort(); };
   const arm = () => {
     clearTimeout(timer);
@@ -328,7 +327,10 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   };
   limit.moved = () => {
     if (!done) arm();
-    for (const [index, stream] of streams.entries()) limit.log?.(stream.before(open[index].length, redact)); // what came before its log
+    for (const [index, stream] of streams.entries()) {
+      open[index] = stream.waits(redact, starts);
+      limit.log?.(stream.before(open[index].length, redact, starts)); // what came before its log
+    }
   };
   const result = (async (): Promise<ToolOutput> => { try {
     const code = await new Promise<number | null>((resolve, reject) => {
@@ -340,7 +342,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
       };
       const data = ctx.services.paths?.data;
       const agent = ctx.fromPc ? undefined : ctx.agent?.id; // B-085: a linked PC's agent is no agent of this runtime
-      const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra, ...(mark ? { [PROGRAM_MARK]: mark } : {}) }, ...(phone ? { killTree: (pid: number, gone?: boolean) => phone.kill(pid, mark, gone) } : {}) });
+      const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, owner: ctx.fromPc || ctx.fromCompany ? {} : { agentId: agent, runId: ctx.runId }, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra, ...(mark ? { [PROGRAM_MARK]: mark } : {}) }, ...(phone ? { killTree: (pid: number, gone?: boolean) => phone.kill(pid, mark, gone) } : {}) });
       if (child.pid !== undefined) watch = ctx.services.quietCommands?.watch(child.pid, { quiet: (quiet) => { silent = true; limit.news.say({ quiet }); }, again: () => limit.news.again() });
       child.stdout?.on('data', collect(0));
       child.stderr?.on('data', collect(1));
@@ -352,11 +354,12 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
       if (ctx.signal.aborted) abort(); else arm();
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
-    open.forEach((rest) => { if (rest) toLog(rest); });
     const completed = code !== null && !controller.signal.aborted;
+    // Ended from outside, its last line may stop in the middle of a stored value, the rest of it on the other pipe (6.1.22).
+    const half = !completed && (secretEnv || open.some((rest) => rest && starts(rest) > 0));
+    for (const rest of open) if (rest) toLog(half ? `… [its last ${rest.length} characters not shown: they may be part of a secret]\n` : rest);
     const stopped = timedOut && !secretEnv;
-    const parts = stopped && silent ? ShellOutput.silent(streams, redact, starts, 'stopped')
-      : streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
+    const parts = stopped ? ShellOutput.sofar(streams, redact, starts, 'stopped', silent) : streams.map((stream) => stream.safe(completed, redact));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
     const note = timedOut ? `${commandCapNote(limit.seconds, limit.log ? LONGER.background : LONGER.waited, limit.most !== undefined)}\n` : byAndroid ? `${COMMAND_ENDED}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
