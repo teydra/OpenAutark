@@ -1,6 +1,6 @@
-// B-084 G1: a file chip on the phone – everything the media layer shows opens in the chat's area (as on the desktop),
-// any other file is saved (the Android app: its Downloads over the port; a browser: a download), and the first tap on a
-// chip whose bytes are not loaded yet waits for them (lib/files.ts fileUrlReady) instead of doing nothing.
+// B-084 G1: a file chip on the phone opens in the chat's area – since 24.12.2026 every kind of file (workspace/file-view).
+// Where a chip saves instead (no chat around it; the Android app: its Downloads over the port; a browser: a download), the first
+// tap on a chip whose bytes are not loaded yet waits for them (lib/files.ts fileUrlReady) instead of doing nothing.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fileUrl, fileUrlReady } from '../../../src/ui/lib/files.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { viewFor } from '../../../src/ui/workspace/file-view/view-file.ts';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { APP_CSP } from '../../../src/runtime/http/static.ts';
 
@@ -51,11 +52,11 @@ test('a failed load is forgotten: the next tap reads again', async (t) => {
   assert.deepEqual(reads, [id, id]);
 });
 
-test('on the phone a chip opens in the chat area for what the media layer shows; other files are saved', () => {
+test('on the phone every chip opens in the chat area (24.12.2026); the desktop keeps its rule', () => {
   const source = read('src/ui/chat/Attachments.tsx');
   assert.match(source, /export function opensInPane\(attachment: Attachment, desktop = platform === 'desktop'\): boolean \{/);
   assert.match(source, /if \(desktop\) return attachment\.mime\.startsWith\('image\/'\) \|\| attachment\.mime\.startsWith\('video\/'\) \|\| viewKind\(attachment\.mime, attachment\.name\) === 'pdf' \|\|/);
-  assert.match(source, /return viewKind\(attachment\.mime, attachment\.name\) !== 'file' \|\| textKind\(attachment\.mime, attachment\.name\) !== null;/);
+  assert.match(source, /if \(desktop\) return [^\n]*\n  return true;\n\}/);
   // the phone path: a phone app saves as the Media tab does (identity-sync P8: over the link, piece by piece), a browser waits for the bytes
   assert.match(source, /if \(isAndroidApp\(\) \|\| onPhoneLink\(\) \|\| attachment\.size > PREVIEW_MAX\) \{ await saveFile\(\{ id: attachment\.fileId,/);
   // 18.12.2026: what the app saved opens on the next tap, and its chip says so
@@ -65,17 +66,15 @@ test('on the phone a chip opens in the chat area for what the media layer shows;
   // 17.11.2026 "Could not open file · Failed to fetch": the page's CSP has no connect to blob:, so no fetch() of one here
   assert.doesNotMatch(source, /fetch\(url\)/);
   assert.doesNotMatch(source, /fileUrl\(attachment\.fileId\)\.value;\s*if \(!url\) return;/, 'no silent first tap');
-  // what the layer shows (pure viewKind): image, video, recording, PDF – a zip is saved
+  // the media layer's own kinds (pure viewKind); every other file has its view (workspace/file-view)
   assert.deepEqual(['image/png', 'video/mp4', 'audio/ogg', 'application/pdf', 'application/zip'].map((mime) => viewKind(mime, 'x')), ['image', 'video', 'audio', 'pdf', 'file']);
   assert.equal(viewKind('application/octet-stream', 'clip.mov'), 'video', 'by its name too');
 });
 
 test('17.11.2026: an agent Markdown or text attachment reads in the phone Media tab; the desktop keeps its own app', () => {
-  // opensInPane (Attachments.tsx, JSX – read as source): the desktop's rule is unchanged, the phone adds textKind
-  const phone = (mime: string, name: string) => viewKind(mime, name) !== 'file' || textKind(mime, name) !== null;
-  assert.equal(phone('text/markdown', 'PROMPT-GROSSE-SITZUNG.md'), true, 'phone: in the chat area');
-  assert.equal(phone('text/plain', 'notes.txt'), true);
-  assert.equal(phone('application/zip', 'data.zip'), false, 'a zip is still saved');
+  assert.equal(viewFor('text/markdown', 'PROMPT-GROSSE-SITZUNG.md'), 'markdown');
+  assert.equal(viewFor('text/plain', 'notes.txt'), 'text');
+  assert.equal(viewFor('application/octet-stream', 'data.zip'), 'archive', '24.12.2026: a zip is its list of files');
   assert.equal(textKind('text/markdown', 'x.md'), 'markdown');
   assert.equal(textKind('application/octet-stream', 'README.markdown'), 'markdown', 'by its name too');
   assert.equal(textKind('text/plain; charset=utf-8', 'a'), 'plain');

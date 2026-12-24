@@ -62,11 +62,11 @@ async function openFile(attachment: Attachment): Promise<void> {
 
 /**
  * Whether this attachment of a message opens in the chat's area: on the desktop an image, a video, a PDF or an HTML file; on the phone
- * everything the media layer shows (image, video, recording, PDF – media-facts.ts viewKind; text and Markdown – textKind).
+ * every file (24.12.2026: the Media tab has a view for each kind, and says so in place where it has none – workspace/file-view).
  */
 export function opensInPane(attachment: Attachment, desktop = platform === 'desktop'): boolean {
   if (desktop) return attachment.mime.startsWith('image/') || attachment.mime.startsWith('video/') || viewKind(attachment.mime, attachment.name) === 'pdf' || textKind(attachment.mime, attachment.name) === 'html'; // issue #1: a PDF shows in the pane; 08.12.2026: an HTML file as its page
-  return viewKind(attachment.mime, attachment.name) !== 'file' || textKind(attachment.mime, attachment.name) !== null; // a text or Markdown file reads in the Media tab
+  return true;
 }
 
 /** A click: the side pane for what opensInPane names, else the file itself. */

@@ -1,0 +1,56 @@
+// A zip as the folders and files in it (also a book, an app package): a tap goes into a folder or unpacks that one file and
+// opens it in the same place. Nothing is unpacked before it is asked for, and nothing is written anywhere.
+// Owns: that list and the folder shown. Never: unpacks the whole archive.
+
+import { useState } from 'preact/hooks';
+import { mimeForPath } from '../../../../shared/files/mime.ts';
+import { fileSize } from '../../../lib/format.ts';
+import { toastError } from '../../../lib/toasts.ts';
+import { Icon, Spinner } from '../../../lib/ui.tsx';
+import { Parsed } from '../Parsed.tsx';
+import { Zip } from '../unzip.ts';
+import type { ViewFile, ViewProps } from '../view-file.ts';
+import { folderRows, type ArchiveRow } from './rows.ts';
+
+/** Rows drawn at first, and by each tap on "Show more". */
+const ROWS_SHOWN = 300;
+const parse = (bytes: Uint8Array<ArrayBuffer>) => new Zip(bytes);
+
+function Listing(props: { zip: Zip; onOpen(inner: ViewFile): void }) {
+  const { zip, onOpen } = props;
+  const [folder, setFolder] = useState(''); // '' or 'a/b/'
+  const [shown, setShown] = useState(ROWS_SHOWN);
+  const [busy, setBusy] = useState<string | null>(null);
+  const rows = folderRows(zip.items.values(), folder);
+  const enter = (next: string) => { setFolder(next); setShown(ROWS_SHOWN); };
+  const open = (row: ArchiveRow) => {
+    if (row.folder) { enter(row.path); return; }
+    setBusy(row.path);
+    zip.read(row.path).then((bytes) => {
+      const mime = mimeForPath(row.name);
+      if (bytes) onOpen({ name: row.name, mime, blob: new Blob([bytes], { type: mime }) });
+    }).catch((error: unknown) => toastError(error, "Couldn't open the file")).finally(() => setBusy(null));
+  };
+  return (
+    <div class="file-view-page file-view-archive">
+      {folder && (
+        <button type="button" class="archive-row" onClick={() => enter(folder.slice(0, folder.lastIndexOf('/', folder.length - 2) + 1))}>
+          <Icon name="arrow-left" size={18} /><span class="archive-name">{folder.slice(0, -1)}</span>
+        </button>
+      )}
+      {rows.slice(0, shown).map((row) => (
+        <button key={row.path} type="button" class="archive-row" disabled={busy !== null} onClick={() => open(row)}>
+          <Icon name={row.folder ? 'folder' : 'file'} size={18} />
+          <span class="archive-name">{row.name}</span>
+          {busy === row.path ? <Spinner size={14} label="Opening file" /> : <span class="archive-size">{row.folder ? `${row.files} ${row.files === 1 ? 'file' : 'files'}` : fileSize(row.size)}</span>}
+        </button>
+      ))}
+      {!rows.length && <p class="pane-note">This folder is empty.</p>}
+      {rows.length > shown && <button type="button" class="button secondary file-view-more" onClick={() => setShown((n) => n + ROWS_SHOWN)}>Show more</button>}
+    </div>
+  );
+}
+
+export default function ArchiveView({ file, onOpen }: ViewProps) {
+  return <Parsed file={file} parse={parse}>{(zip) => <Listing zip={zip} onOpen={onOpen} />}</Parsed>;
+}

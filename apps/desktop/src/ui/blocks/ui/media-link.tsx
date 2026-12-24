@@ -13,10 +13,15 @@ import { platform } from '../../lib/platform.ts';
 import { errorText, rpc } from '../../lib/rpc.ts';
 import { Icon, Spinner } from '../../lib/ui.tsx';
 import { isPhoneApp } from '../../pwa/native.ts';
+import { onPhoneLink } from '../../pwa/phone-link.ts';
 import { SaveButton } from '../../workspace/SaveButton.tsx';
 
 export type LinkKind = 'video' | 'audio' | 'image' | 'file';
 const NOUN: Record<LinkKind, string> = { video: 'video', audio: 'recording', image: 'picture', file: 'file' };
+
+/** The most one read of a stored file brings off the phone's link (files.read READ_MAX_BYTES, runtime/rpc/handlers/files.ts). */
+const READ_MAX = 25 * 1024 * 1024;
+const mostHere = (): number => (onPhoneLink() ? PHONE_FILE_MAX : READ_MAX);
 
 export function MediaNote(props: { text: string; children?: ComponentChildren }) {
   return <div class="b-media-missing b-media-note" role="status"><span>{props.text}</span>{props.children}</div>;
@@ -55,11 +60,12 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
     return () => { alive = false; };
   }, [fileId, attempt]);
   const size = own?.size;
-  const wanted = size !== undefined && size <= PHONE_FILE_MAX && (size <= PREVIEW_MAX || own?.asked === true);
+  const most = mostHere();
+  const wanted = size !== undefined && size <= most && (size <= PREVIEW_MAX || own?.asked === true);
   useEffect(() => {
     if (!fileId || !wanted) return undefined;
     let alive = true;
-    fileUrlReady(fileId, PHONE_FILE_MAX).then((url) => { if (alive) put(fileId, { url }); },
+    fileUrlReady(fileId, most).then((url) => { if (alive) put(fileId, { url }); },
       (error: unknown) => { if (alive) put(fileId, { error: errorText(error) }); });
     return () => { alive = false; };
   }, [fileId, wanted, attempt]);
@@ -72,7 +78,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
     const again = () => { put(fileId, { error: undefined }); setAttempt((n) => n + 1); };
     note = <MediaNote text={`Couldn't load this ${noun}. ${own.error}`}><button type="button" class="button secondary" onClick={again}>Try again</button></MediaNote>;
   } else if (size === undefined) note = <Spinner label={`Loading ${noun}`} />;
-  else if (size > PHONE_FILE_MAX) note = <MediaNote text={`This ${noun} is too large for the phone: ${overLimit(size, PHONE_FILE_MAX)}. Open it on your PC, or ask for a smaller copy.`} />;
+  else if (size > most) note = <MediaNote text={onPhoneLink() ? `This ${noun} is too large for the phone: ${overLimit(size, most)}. Open it on your PC, or ask for a smaller copy.` : `This ${noun} is too large to show here: ${overLimit(size, most)}.`} />;
   else if (!wanted) {
     note = (
       <button type="button" class="b-media-load" onClick={() => put(fileId, { asked: true })}>

@@ -1,6 +1,6 @@
 // Issue #1 (fusionx212; fork review A9, 07.12.2026): a PDF is viewable in the app. On the desktop the Media tab shows it
 // whole in Chromium's own viewer from wf-file:// (an iframe the app CSP allows), and a PDF chip of a message opens in the
-// chat's area like an image or a video – the same rule as on the phone, where the tab keeps its text head and Save.
+// chat's area like an image or a video – the same rule as on the phone, where the tab draws the pages itself (24.12.2026, file-view/pdf).
 // Checked by hand in Electron 45.4.1 (07.12.2026): the viewer renders inside the iframe also with the blob's FILE_CSP sandbox.
 // Owns: these assertions only. Never: runs Electron.
 
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_CSP } from '../../../src/main/protocols/rules.ts';
 import { subFrameNavigationAllowed } from '../../../src/main/security.ts';
 import { streamUrl } from '../../../src/ui/lib/media-stream.ts';
+import { viewFor } from '../../../src/ui/workspace/file-view/view-file.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -35,11 +36,13 @@ test('the window lets a sub-frame show one stored file and the PDF viewer inside
   assert.equal(subFrameNavigationAllowed('app://app/index.html'), false);
 });
 
-test('MediaView: a PDF on the desktop is an iframe of its wf-file:// URL; elsewhere the text head', () => {
+test('MediaView: a PDF on the desktop is an iframe of its wf-file:// URL; elsewhere its own view of the pages', () => {
   const source = read('src/ui/workspace/MediaView.tsx');
   assert.match(source, /const pdfFrame = file && kind === 'pdf' && desktop \? streamUrl\(file\.id\) : null;/);
   assert.match(source, /else if \(pdfFrame\) stage = <iframe class="pane-media-pdf" src=\{pdfFrame\} title=\{file\.name\} \/>;/);
-  assert.match(source, /else if \(kind === 'pdf' && file\.textPreview\) stage = <pre class="pane-media-text">/, 'the phone keeps the text head');
+  assert.match(source, /const viewed = file !== null && !pdfFrame && /, 'without that frame a PDF goes to its view');
+  assert.match(source, /else if \(viewed\) stage = <FileStage file=\{file\} way=\{wayToIt\(file\)\} \/>;/);
+  assert.equal(viewFor('application/pdf', 'x'), 'pdf');
   const id = 'a'.repeat(64);
   assert.equal(streamUrl(id, { platform: 'desktop', origin: '', token: '' }), `wf-file://${id}`);
 });
