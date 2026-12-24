@@ -19,6 +19,7 @@
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
+import { madeByOut } from '../../company/heard.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { parseStamp } from '../../../shared/stamp.ts';
 import { pairedLater, samePairing } from '../../numbers/pairing.ts';
@@ -265,6 +266,7 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   const key = text(wire.s?.key);
   const entry = wire.k === 'devices' && wire.s ? wire.s as unknown as DeviceEntry : undefined;
   if (entry && (takenOut(s.db, numbers, entry) || endOfEarlier(numbers, entry))) return false;
+  if (entry?.removedAt !== undefined && liveDevice(numbers, key) && madeByOut(s.db, numbers, wire.by)) return false;
   const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : entry && heldAs(numbers, entry);
   if (wire.k === 'devices' && wire.s && !known) {
     if (!Number.isSafeInteger(wire.s.user)) return false;
