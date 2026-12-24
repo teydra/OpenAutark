@@ -1,9 +1,10 @@
 // The runtime's own git calls (split worktrees): one GitRunner per services object (gitOf). It runs the git found on
 // PATH by absolute path – never one from a PATH entry inside the workspace or a relative one (Windows searches the
-// process folder first) – without a shell, in the temp folder, below normal priority, non-interactive (no prompt,
-// pager or editor) with -c flags that turn submodule recursion, colour and auto-gc off. Each call has a timeout
-// (killed then, on Windows with its process tree) and an output cap (a timed-out probe throws 'timeout'); at most two
-// git processes run at once and `serial` runs one operation per repository at a time.
+// process folder first), and on Windows git itself instead of its wrapper (itself.ts) – without a shell, in the temp
+// folder, below normal priority, non-interactive (no prompt, pager or editor) with -c flags that turn submodule
+// recursion, colour and auto-gc off. Each call has a timeout (killed then, on Windows with its process tree) and an
+// output cap (a timed-out probe throws 'timeout'); at most two git processes run at once and `serial` runs one
+// operation per repository at a time.
 // Owns: spawning git, its flags, caps and queues. Never: runs git through a shell, inherits a GIT_DIR, pushes or
 // fetches.
 
@@ -14,6 +15,7 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { Paths, RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { gitItself } from './itself.ts';
 
 export interface GitResult { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated?: boolean }
 /** `env`: extra variables for this call only (e.g. GIT_LFS_SKIP_SMUDGE). */
@@ -83,14 +85,21 @@ export class GitRunner {
     const fold = (text: string) => (win ? text.toLowerCase() : text);
     const workspace = fold(impl.resolve(real(this.deps.paths.workspace)));
     const isFile = this.deps.isFile ?? defaultIsFile;
+    const inside = (name: string) => {
+      const rel = impl.relative(workspace, fold(impl.resolve(real(name))));
+      return rel !== '..' && !rel.startsWith('..' + impl.sep) && !impl.isAbsolute(rel);
+    };
     this.resolved = undefined;
     for (const entry of (key ? env[key] ?? '' : '').split(win ? ';' : ':')) {
       const dir = entry.trim().replace(/^"(.*)"$/, '$1');
       if (!dir || !impl.isAbsolute(dir)) continue;
-      const relative = impl.relative(workspace, fold(impl.resolve(real(dir))));
-      if (relative === '' || (!relative.startsWith('..') && !impl.isAbsolute(relative))) continue;
+      if (inside(dir)) continue;
       const file = impl.join(dir, win ? 'git.exe' : 'git');
-      if (isFile(file)) { this.resolved = file; break; }
+      if (!isFile(file) || inside(file)) continue;
+      const target = win ? gitItself(file, isFile) : file;
+      if (target !== file && inside(target)) continue; // the wrapper would start it too
+      this.resolved = target;
+      break;
     }
     return this.resolved;
   }
@@ -185,6 +194,7 @@ export class GitRunner {
   private spawnGit(git: string, argv: string[], options: GitRunOptions): Promise<GitResult> {
     const env: NodeJS.ProcessEnv = { ...(this.deps.env ?? process.env), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_PAGER: 'cat', GIT_EDITOR: ':', ...options.env };
     for (const name of DROPPED) delete env[name];
+    if (this.platform === 'win32') delete env.MSYSTEM; // set, git itself would not set up PATH and HOME for its hooks and ssh
     const who = options.identity;
     if (who) Object.assign(env, { GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email, GIT_COMMITTER_NAME: who.name, GIT_COMMITTER_EMAIL: who.email });
     const max = options.maxBytes ?? DEFAULT_MAX;
@@ -224,7 +234,7 @@ export class GitRunner {
 
 const defaultSpawn: GitSpawn = (command, args, options) => nodeSpawn(command, args, options) as unknown as GitChild;
 
-/** A Windows process tree (git.exe of Git for Windows starts the real git as a child). */
+/** A Windows process tree (git starts hooks, ssh and helpers as children; its wrapper, git itself). */
 function killTree(pid: number): void {
   try {
     const taskkill = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');

@@ -13,7 +13,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { COMPANY_ROOM_ID } from '../../../src/runtime/chat/company-room.ts';
-import { isSetUp } from '../../../src/runtime/devices/connect.ts';
+import { isSetUp, markSetUp } from '../../../src/runtime/devices/connect.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -49,7 +49,7 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   const chat = h.chats.list().find((entry) => entry.id === conversationId);
   assert.ok(chat, 'a chat with the Manager was made (there was none)');
   assert.deepEqual(chat.members.filter((member) => member.kind === 'agent').map((member) => member.memberId), [manager.id]);
-  assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done' }, 'the first run completes the onboarding itself');
+  assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done', deviceSetup: true }, 'the first run completes the onboarding itself');
 
   assert.equal(h.wakeRows().length, 0, 'B-090: no wake until the person answers');
   const opener = h.chats.messages(conversationId).filter((message) => message.authorId === HUMAN_ID);
@@ -59,8 +59,8 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   const [line] = managerLines(h, conversationId, manager.id);
   assert.ok(line.seq > opener[0].seq, 'the greeting below it');
   assert.match(line.body, /^Hi Lena Hess, I'm your Manager – your right hand in Autark\./);
-  assert.match(line.body, /Whatever stays open, I decide\./, 'every question is optional');
-  assert.match(line.body, /ideas for how your team or projects should be built/, 'B-078 structure, one clause since 14.12.2026');
+  assert.match(line.body, /just give me a first job/, 'every question is optional');
+  assert.match(line.body, /when not to interrupt and what to keep private/, 'room for the person’s own limits');
   assert.equal(PASSIVE.test(line.body), false, `no passive or holding-back line: ${line.body}`);
   assert.equal(/\{\{|<!--/.test(line.body), false, 'no placeholder or maintainer note left');
 
@@ -80,6 +80,17 @@ test('start() uses the Manager\'s existing first chat and refuses without a Mana
   const [line] = managerLines(h, first.id, manager.id);
   assert.match(line.body, /^Hi, I'm your Manager/, 'without the prompt templates the fallback text');
   assert.equal(PASSIVE.test(line.body), false, line.body);
+});
+
+test('a standalone phone is marked set up before its first Trust AI greeting', (t) => {
+  const h = setup({ prompts: true });
+  t.after(() => h.db.close());
+  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', template: 'manager', createdAt: 1 }));
+  markSetUp(h.services); // startOwn must link the phone before it can show the cards
+  assert.ok(!h.settings.get().onboarding.deviceSetup);
+  h.make().start();
+  assert.equal(h.settings.get().onboarding.deviceSetup, true);
+  assert.ok(!h.settings.get().profile.deviceUse, 'the question stays out of the shared answer');
 });
 
 test('reset(): the layer is open again at the first card; start() closes it again', () => {

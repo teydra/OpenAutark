@@ -156,6 +156,13 @@ export class CloudJobs {
   /** Whether a job stands still until a person frees its plan, and whoever waits for it was told. Its mark alone may be of an earlier wait. */
   stands(job: CloudJob): boolean { return this.still.holds(job); }
 
+  /** Rest would delay a stop while the script may still run there. A job that never left here needs no machine. */
+  needsStop(now: number): boolean {
+    return this.open().some((job) => job.state !== 'queued' && !job.unsent && now < overAt(job)
+      && (job.stopping || this.owed.has(job)) && !this.stands(job)
+      && this.deps.machines.get(job.machine)?.state !== 'signed_out'); // once stopping, no new held notice goes out (held.ts)
+  }
+
   /** Whether a job will still wake this agent on that task (the task's turn-end check). One that waits for a person, who
    *  signs the plan in or switches it on, does not: the task is reminded like any other. */
   openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && !this.stands(job) && (this.deps.comesBack?.(job) ?? true)); }

@@ -2,7 +2,7 @@
   "private": true,
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "deploy:check": "npm run build && wrangler deploy --config worker/wrangler.jsonc --dry-run",
     "check:downloads": "node scripts/check_downloads.mjs",
     "deploy": "npm run check:downloads && npm run build && wrangler deploy --config worker/wrangler.jsonc"

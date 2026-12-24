@@ -34,6 +34,7 @@ import { MAX_TOPIC_TEXT, SECURITY_DIR, SECURITY_MODES, SECURITY_TOPICS, topicPat
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import type { SecurityActor, SecurityChange, SecurityField } from '../../shared/model/security-log.ts';
+import { deviceUseText } from '../../shared/model/device-use.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -289,7 +290,11 @@ export class SecurityTopics {
   /** The topic's default as stored ({{name}} unfilled): the variant this PC's settings choose, else the plain text. */
   private standardOf(mode: SecurityMode, topic: SecurityTopic): string {
     let variant: string | undefined;
-    try { variant = topicVariant(securityOf(this.deps.settings.get()), topic); } catch { variant = undefined; }
+    try {
+      const settings = this.deps.settings.get();
+      variant = mode === 'trust' && deviceUseText(settings) && ['computer', 'phone', 'write'].includes(topic)
+        ? 'devices' : topicVariant(securityOf(settings), topic);
+    } catch { variant = undefined; }
     return shippedDefault(this.deps.resourcesDir, mode, topic, variant, this.deps.standard);
   }
 
