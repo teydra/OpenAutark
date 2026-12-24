@@ -23,7 +23,7 @@
 /* while the mouse marks, the line breaks take no part: past a line's end or between two lines the mark would jump to the end of the page. They are back when it lets go, so copied text keeps its lines */
 @media (hover: hover) and (pointer: fine) { .pdf-pages:active .pdf-words br { display: none; } }
 .pdf-words br::selection { background: transparent; }
-.pdf-words ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
+.pdf-words ::selection { background: var(--paper-mark); color: transparent; }
 
 .pdf-range { display: flex; flex: none; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--line); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
 .pdf-partly { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); }
