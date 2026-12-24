@@ -347,8 +347,8 @@ sensor, Bluetooth, order in the photos. It works the same on a phone a PC reache
 - **Who allows it.** The app's own switch "Code from agents", off at first and for each company separately; an agent cannot turn it on.
   Beyond that a call counts as using the phone and as running code: in Secure mode the person is asked for both, each time, with the
   whole code to read, and a yes never holds for the next code.
-- **Where it does not run.** On an iPhone (the runtime sends nothing there: Apple's App Store rules), in the edition from Google Play and in
-  an older app (the phone says so), and on a phone that only ADB reaches. It never falls back to a shell.
+- **Where it does not run.** On an iPhone (the runtime sends nothing there: Apple's App Store rules), in the edition from Google Play, on a
+  32-bit Android and in an older app (the phone says so), and on a phone that only ADB reaches. It never falls back to a shell.
 
 ## What was measured
 

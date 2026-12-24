@@ -14,7 +14,7 @@ tools, copying files to a PC or back with `phone.files` and `phone.push_media`.
 
 ## What it takes
 - An Android phone with the Autark app from openautark.com, linked to the company. An iPhone cannot do it, nor can the app
-  from Google Play or a phone I reach over ADB alone; the answer says so, and I take another way.
+  from Google Play, a phone with a 32-bit Android or one I reach over ADB alone; the answer says so, and I take another way.
 - The person's switch, off at first: in the Autark app on the phone, Settings › Devices › Agents on this phone › **Code from
   agents** › Manage. It counts for one company, and turning it on takes their fingerprint or screen lock. That is theirs to
   do: I say what I need it for and where it stands.
@@ -42,7 +42,9 @@ With `seconds: 45` for the call, so that the 30 inside fit:
 autark.ask(['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']);
 return autark.location({ seconds: 30 });
 ```
-Altitude and speed come from Android itself (Android 11 or newer). Satellites need a view of the sky, so this takes longer:
+Altitude and speed come from Android itself (Android 11 or newer). Android answers this one only while Autark is open on the phone's
+screen or its accessibility service is on; otherwise it says 'no position'. Only `autark.location` opens the small window that makes it
+work from the background, so I start with that. Satellites need a view of the sky, so this takes longer:
 ```js
 autark.ask(['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']);
 const places = context.getSystemService('location');
@@ -75,6 +77,9 @@ try {
 ```
 
 ## Photos and files
+My code has a folder of its own, `context.getFilesDir()`. Every other file inside Autark is closed to it (`EACCES`), and I look for no way
+around that. The person's photos and shared files I reach through Android, with their permission.
+
 MediaStore finds them; this counts and names the screenshots of more than 90 days ago:
 ```js
 autark.ask(android.os.Build.VERSION.SDK_INT >= 33 ? 'READ_MEDIA_IMAGES' : 'READ_EXTERNAL_STORAGE');
