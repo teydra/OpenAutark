@@ -65,7 +65,7 @@ const modelsLost = (error: unknown) => { console.warn('[workforce] turn models o
 /** One conversation's microphone: opened first, bound to the microphone's id by the first `follow`. */
 export class ConversationCapture {
   private readonly sink: CaptureSink;
-  private readonly onFailure: (error: unknown) => void;
+  private readonly onFailure: (error: unknown, session?: string) => void;
   private readonly deps: CaptureDeps;
   private micId: string | null = null;
   private status: VoiceSessionView['status'] = 'starting';
@@ -84,7 +84,7 @@ export class ConversationCapture {
   private aec = false; // the browser cancels this device's echo on the microphone
   private barged = false; // this take began by talking over the device's own reading
 
-  constructor(sink: CaptureSink, onFailure: (error: unknown) => void, deps: CaptureDeps = browserCapture) {
+  constructor(sink: CaptureSink, onFailure: (error: unknown, session?: string) => void, deps: CaptureDeps = browserCapture) {
     this.sink = sink;
     this.onFailure = onFailure;
     this.deps = deps;
@@ -200,7 +200,7 @@ export class ConversationCapture {
         const ref = await upload;
         if (!this.closed) await this.sink.utterance(micId, ref.id, session);
       } catch (error) {
-        if (!this.closed) this.onFailure(error);
+        if (!this.closed) this.onFailure(error, session);
       }
     });
   }

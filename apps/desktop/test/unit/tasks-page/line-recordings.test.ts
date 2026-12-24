@@ -47,7 +47,7 @@ const src = resolve(import.meta.dirname, '../../../src/ui');
 function stopAllVoice(): void {
   const body = /export function stopAllVoice\(\): void \{([\s\S]*?)\n\}/.exec(readFileSync(resolve(src, 'boot/desktop.ts'), 'utf8').replaceAll('\r\n', '\n'))![1]!;
   const around = {
-    ...voice, ...fields, stopFieldTake, callRequest: { value: null }, realtimeChat: { peek: () => null }, voiceSessions: { peek: () => [] },
+    ...voice, ...fields, stopFieldTake, callRequest: { value: null }, callLink: { value: null }, realtimeChat: { peek: () => null }, voiceSessions: { peek: () => [] },
     stopRealtime() {}, stopVoice() {}, stopRecordings() {},
   };
   Function(...Object.keys(around), body)(...Object.values(around));
