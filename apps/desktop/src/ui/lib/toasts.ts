@@ -45,7 +45,7 @@ let nextId = 1;
 export function pushToast(toast: Omit<Toast, 'id'>, ttlMs = 6000): void {
   const id = nextId++;
   const list = [...toasts.value, { ...toast, id }];
-  while (list.length > 3) { const plain = list.findIndex((entry) => !entry.action && !entry.callEnded); list.splice(plain >= 0 ? plain : 0, 1); }
+  while (list.length > 3) { const plain = list.findIndex((entry) => !entry.action && !entry.callEnded); list.splice(plain >= 0 ? plain : list.findIndex((entry) => !entry.callEnded), 1); }
   toasts.value = list;
   if (ttlMs > 0) setTimeout(() => dismissToast(id), ttlMs);
 }
@@ -114,7 +114,7 @@ export const unsent = signal<string[]>([]);
 /** Shows a short error toast for a failed action – but a failure that only says the connection was away is no toast
  *  (Konrad 24.11.2026: one quiet line for all of them, the status line's connection line): 'lost' (it was on its way and
  *  may have arrived) says nothing more, 'unsent' is said once afterwards (unsent). `callEnded`: a call ended by itself –
- *  whoever was not looking reads why later, so it stays (clearCallEnded takes it away); the same title replaces it. */
+ *  whoever was not looking reads why later, so it stays (clearCallEnded takes it away); there is one, the newest: three would fill the line. */
 export function toastError(error: unknown, title = 'Action failed', callEnded = false): void {
   const failure = connectionFailure(error);
   if (failure) {
@@ -123,7 +123,7 @@ export function toastError(error: unknown, title = 'Action failed', callEnded = 
   }
   const body = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined;
   if (!callEnded) { pushToast({ title, body, tone: 'error' }); return; }
-  dismissToastsWhere((shown) => shown.callEnded === true && shown.title === title);
+  clearCallEnded();
   pushToast({ title, body, tone: 'error', callEnded: true }, 0);
 }
 

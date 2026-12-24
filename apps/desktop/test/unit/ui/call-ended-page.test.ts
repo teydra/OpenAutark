@@ -39,6 +39,7 @@ test('no Join while the page\'s PC does not answer – and it is offered again w
   assert.deepEqual(offered(), ['Sound on test-pc [Join]']);
   // the chat header's button and the Calls page take their Join from the same list
   for (const file of ['chat/call/CallHeader.tsx', 'calls/CallsPage.tsx']) assert.match(source(file), /offeredCalls\.value\.(find|some)\(/, file);
+  assert.match(source('calls/CallsPage.tsx'), /lost: callLinkLost\.value/, 'and its rows say Connection lost');
 });
 
 test('the chat list\'s line of a running call: its start and no clock, and what its card says while the PC does not answer', (t) => {
@@ -68,6 +69,12 @@ test('why a conversation ended by itself stays until Dismiss or the next call, a
   assert.deepEqual(shown(), [why], 'the ordinary error went after its time');
   for (const title of ['a', 'b', 'c']) pushToast({ title }, 0);
   assert.deepEqual(shown(), [why, 'b', 'c']);
+  // three lines that each have their own button push it out no more than plain ones
+  for (const title of ['d', 'e', 'f']) pushToast({ title, action: { label: 'Again', run: () => undefined } }, 0);
+  assert.deepEqual(shown(), [why, 'e', 'f']);
+  // two chats' conversations end with the same PC: one line, so a newer toast still finds a place
+  toastError(new Error(CALL_LOST), 'Conversation in A ended', true);
+  assert.deepEqual(shown(), ['e', 'f', `Conversation in A ended: ${CALL_LOST}`]);
   showVoiceState(null, CALL_LOST, []);
   assert.equal(shown().filter((line) => line === why).length, 1, 'the same end is said once');
   dismissToast(toasts.value.at(-1)!.id);

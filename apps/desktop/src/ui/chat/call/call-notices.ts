@@ -5,7 +5,7 @@
 //   and opens the call's chat first, so its call card shows; the person's own join brings the call's voice here
 //   (runtime/calls/call-attach.ts) and the device it left shows this line again.
 //   another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
-// While the page's PC does not answer, no running call is offered anywhere (offeredCalls).
+// While the page's PC does not answer, no running call of a chat is offered (offeredCalls); a meeting keeps its card.
 // While a call rings here the person's ring tone plays (ring-tone.ts, notifications.ringtone) for the ring's remaining time,
 // whatever the chat's notification level says; it stops when the ring leaves the list or this device talks in that chat.
 // The one timer is armed for the ring's end, so the line goes even before the runtime's next list.
