@@ -141,6 +141,17 @@ test('its stop cannot be kept and no look gets through: once it can be kept, the
   }
 });
 
+test('its stop could not be kept at first and the machine takes no cancel: whoever gave the job hears of the stop, not of a silent machine', async (t) => {
+  const w = world(undefined, { plan: () => ({ refused: 'changed' }) }); const machine = w.at('cm_one'); machine.full = true;
+  w.add('cj_a'); await w.clock.run(100);
+  const set = w.kv.set.bind(w.kv); let full = true;
+  t.mock.method(w.kv, 'set', (...row: Parameters<typeof set>) => { if (full && (row[2] as CloudJob).stopping) throw new Error('disk full'); set(...row); });
+  assert.throws(() => w.jobs.stopAll('Stop all'), /disk full/);
+  await w.clock.run(2_000); full = false;
+  await w.clock.run(20 * MIN);
+  assert.deepEqual([w.states(), w.jobs.get('cj_a')!.why, w.told, w.wakes], [{ cj_a: 'failed' }, 'not_stopped', ['cj_a Stop all'], []]);
+});
+
 test('a job that waits for a switched-off plan, and its stop cannot be kept at first: it is tried again without that plan, and nobody hears that it failed', async (t) => {
   for (const reached of ['queued', 'sent'] as const) {
     const w = world(); const reads = w.reads();

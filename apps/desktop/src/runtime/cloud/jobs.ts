@@ -218,6 +218,7 @@ export class CloudJobs {
       if (error instanceof Closed || this.closed) throw new Closed();
       if (error instanceof Moved) { this.spread(); return; }
       if (error instanceof Halted && this.stays(this.get(job.id) ?? job)) return;
+      this.owed.retry(); // a stop that can be kept only now is still what ended it
       const [why, detail] = this.verdict(job, error);
       this.finish(job, { state: 'failed', why, ...(detail ? { detail } : {}) });
     }
