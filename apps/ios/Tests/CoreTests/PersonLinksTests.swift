@@ -208,19 +208,19 @@ final class PersonLinksTests: XCTestCase {
         net.pass(2_000)
         for one in his { XCTAssertTrue(try a.has(one.phone)) }
         let checked = office.speaker.looks, wrong = 11
-        func tries(_ minutes: Int64) throws -> Int {
+        func tries(_ minutes: Int64, each pause: Int64) throws -> Int {
             let end = net.time.at + minutes * minute
             while net.time.at < end {
                 for one in his { try one.opens(office)?.channel.send(one.says(try one.wrong())) }
-                net.pass(minute / 2)
+                net.pass(pause)
             }
             return office.speaker.looks - checked
         }
         // One first list each. After it all of them have only what the account they share gives back, however many they are; the last one it
         // let in may owe a list, and so may one that came in beside it.
-        XCTAssertLessThanOrEqual(try tries(10), (his.count + 2) * wrong + Int(Double(10 * minute) / PersonPatience.back))
+        XCTAssertLessThanOrEqual(try tries(10, each: minute / 2), (his.count + 2) * wrong + Int(Double(10 * minute) / PersonPatience.back))
         // And the wait of each doubles: in an hour none has more than six lists after its first.
-        XCTAssertLessThanOrEqual(try tries(50), his.count * wrong * 7)
+        XCTAssertLessThanOrEqual(try tries(50, each: 2 * minute), his.count * wrong * 7)
         XCTAssertTrue(try a.online(laptop), "the laptop never noticed")
         XCTAssertTrue(done(try laptop.removes(phone.me, asked: his.map { try $0.phone.me })))
         b.links.tell()

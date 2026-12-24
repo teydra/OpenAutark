@@ -159,6 +159,8 @@ final class StolenPhone {
 
     let phone: TestPhone
     private let net: TestNet
+    /// Whose they were when they were taken. Reading them from the record each time takes long, and some tests open a thousand lines.
+    private lazy var mine = Result { (root: try phone.root, me: try phone.me) }
     /// Handshakes that came through.
     private(set) var lines = 0
     /// How the last one that did not was refused.
@@ -169,10 +171,10 @@ final class StolenPhone {
     /// Opens a line to `to` now; nil: it was refused.
     func opens(_ to: TestPhone, over from: PersonFrom = .meeting) throws -> Line? {
         let (mine, other) = TestPipe.pair(net.time)
-        try found(net.at[fingerprint(try to.me)])(other, from)
-        let phone = self.phone
+        let key = try to.me, me = try self.mine.get().me, phone = self.phone
+        try found(net.at[fingerprint(key)])(other, from)
         var line: Line?
-        PeerChannel.dial(mine, as: PeerSelf(deviceId: "my-id", pub: try phone.me.bytes) { try found(Crypto.fromB64url(try phone.speaker.sign($0))) }, to: try to.me.bytes) { result in
+        PeerChannel.dial(mine, as: PeerSelf(deviceId: "my-id", pub: me.bytes) { try found(Crypto.fromB64url(try phone.speaker.sign($0))) }, to: key.bytes) { result in
             if case .success(let channel) = result { line = Line(channel) }
         }
         net.settle()
@@ -187,7 +189,7 @@ final class StolenPhone {
 
     /// So many entries that look right and whose signatures do not hold, never the same twice.
     func wrong(_ many: Int = 40) throws -> [JSONObject] {
-        let root = try phone.root.text, by = try phone.me.text
+        let root = try mine.get().root.text, by = try mine.get().me.text
         func any(_ count: Int) -> String { Crypto.b64url(Crypto.random(count)) }
         return (0..<many).map { ["t": "add", "root": root, "by": by, "key": StolenPhone.nobody[$0 % StolenPhone.nobody.count], "join": any(16), "yes": any(64), "sig": any(64)] }
     }
