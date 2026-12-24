@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 
 public final class AgentCode {
-    private static final int NOTICE = 4114;
+    private static final int NOTICE = 4116;
     private static CodeRun current;
 
     private AgentCode() { }
