@@ -41,14 +41,15 @@ export interface NextDue {
   at: number | null;
 }
 
-/** Why the app was quit on purpose: the person (tray, menu, window), an update install, the system ending the session, the launcher's crash-loop cap. */
-export type QuitBy = 'person' | 'update' | 'system' | 'launcher';
+/** Why the app was quit on purpose: the person (tray, menu, window), an update install, the system ending the session, the launcher's crash-loop cap, or the company itself because it stood completely still (company-rest.ts). */
+export type QuitBy = 'person' | 'update' | 'system' | 'launcher' | 'rest';
 
 export interface RunState {
   state: 'running' | 'quit';
   at: number; // when this state was written
   pid?: number; // 'running': the main process
   by?: QuitBy; // 'quit'
+  awake?: true; // 'rest': "Keep this PC awake" is on – the native wake helper goes on holding it while the PC has mains power
   ends?: number[]; // unexpected ends noticed at later starts (last 30 min, at most 3)
   fails?: number; // unexpected ends in a row since this start of the PC: no quit, no start by hand and no run of 30 minutes in between (company-need.ts)
   capped?: number; // the launcher stopped restarting at this time (until the person starts the app; Windows: a task start 30 minutes later)

@@ -44,6 +44,8 @@ export interface PortMapDeps {
   title?: string;
   /** Outside ports tried beyond the first when a router says no to it, as with a second PC in the same home (UPnP; default none). */
   spare?: number;
+  /** How far above the first port the spare ones begin (default 1: the next one). */
+  spareAt?: number;
 }
 
 /** NAT-PMP's and PCP's UDP port at the router. */
@@ -51,6 +53,8 @@ export const PMP_PORT = 5351;
 export const SSDP = { host: '239.255.255.250', port: 1900 };
 const WAN = /urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:\d/;
 export const TIMEOUT_MS = 2_000;
+/** No further outside port is tried this long after the first: a router that has gone silent holds up no stop. */
+const TRIES_MS = 2 * TIMEOUT_MS;
 
 /** An outside IPv4 address nobody outside can reach (private, carrier-grade NAT, loopback, link-local, unset). */
 export function unreachableIp(ip: string): boolean {
@@ -103,13 +107,13 @@ export function ask(socket: Socket, host: string, port: number, message: Buffer,
   });
 }
 
-/** One SOAP action on the router's WAN connection service; the response text, or undefined. */
-export async function soap(fetcher: typeof globalThis.fetch, control: string, service: string, action: string, args: Record<string, string | number>): Promise<string | undefined> {
+/** One SOAP action on the router's WAN connection service; the response text, null when the router says no, undefined without an answer. */
+export async function soap(fetcher: typeof globalThis.fetch, control: string, service: string, action: string, args: Record<string, string | number>): Promise<string | null | undefined> {
   const body = `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:${action} xmlns:u="${service}">${
     Object.entries(args).map(([key, value]) => `<${key}>${value}</${key}>`).join('')}</u:${action}></s:Body></s:Envelope>`;
   try {
     const response = await fetcher(control, { method: 'POST', headers: { 'Content-Type': 'text/xml; charset="utf-8"', SOAPAction: `"${service}#${action}"` }, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    return response.ok ? await response.text() : undefined;
+    return response.ok ? await response.text() : null;
   } catch { return undefined; }
 }
 
@@ -133,6 +137,8 @@ export class PortMap {
   /** How the last written try ended, and how many tries since ended the same. */
   private ended?: string;
   private quiet = 0;
+  /** The outside port the router gave last, until it is taken back (UPnP): a renewal asks for it first, so others keep a port that works. */
+  private kept?: number;
   constructor(deps: PortMapDeps) { this.deps = deps; }
 
   /** Maps `port` on the router; undefined when no router maps it or its outside address reaches nobody. */
@@ -236,21 +242,31 @@ export class PortMap {
     if (unreachableIp(outside)) { say({ result: 'router behind another NAT' }); return undefined; }
     const lease = this.deps.lease ?? 3600;
     const protocol = this.deps.protocol ?? 'TCP';
+    const spares = Array.from({ length: this.deps.spare ?? 0 }, (_, index) => port + (this.deps.spareAt ?? 1) + index).filter((spare) => spare <= 65_535);
+    const until = Date.now() + TRIES_MS;
     let open = port;
-    let added: string | undefined;
-    for (; open <= port + (this.deps.spare ?? 0); open++) {
+    let added: string | null | undefined;
+    for (open of new Set([this.kept ?? port, port, ...spares])) {
       added = await soap(fetcher, service.control, service.type, 'AddPortMapping', {
         NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol, NewInternalPort: port, NewInternalClient: local, NewEnabled: 1,
         NewPortMappingDescription: this.deps.title ?? 'Autark peer', NewLeaseDuration: lease,
       });
-      if (added !== undefined) break;
+      // Only a no leads on to the next port: a request without an answer may have opened this one all the same.
+      if (added !== null || Date.now() > until) break;
     }
-    if (added === undefined) { say({ result: 'mapping refused' }); return undefined; }
+    if (typeof added !== 'string') { say({ result: added === null ? 'mapping refused' : 'no answer to the mapping' }); return undefined; }
     say({ result: 'mapped' });
-    const remove = async () => { await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol }); };
+    this.kept = open;
+    const remove = async () => { this.kept = undefined; await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol }); };
     return { url: `http://${outside}:${open}`, via: 'upnp', lease, remove };
   }
 }
+
+/**
+ * The peer listener's: a second PC in the same home finds 47812 taken at the router and gets an outside port of its own,
+ * clear of those the meeting relay asks for (calls/relay/relay-host.ts: 47814 and the few after it).
+ */
+export function peerPortMap(deps: PortMapDeps): PortMap { return new PortMap({ spare: 8, spareAt: 20, ...deps }); }
 
 /** The host of an http(s) URL ('' when it is none). */
 export function hostOf(url: string): string {
@@ -271,7 +287,7 @@ export class PortKeeper {
   private readonly map: Pick<PortMap, 'map'>;
   private readonly onChange: (url: string | undefined) => void;
   private current?: Mapped;
-  /** What the router may still have open for this port, by way, each until its lease ends (then it may be another's). */
+  /** What the router may still have open for this port, by outside address and port, each until its lease ends (then it may be another's). */
   private readonly held = new Map<string, { mapped: Mapped; until: number }>();
   private queue: Promise<void> = Promise.resolve();
   private port = 0;
@@ -299,7 +315,7 @@ export class PortKeeper {
     return this.inTurn(async () => {
       if (run !== this.run) return;
       const mapped = await this.map.map(this.port).catch(() => undefined);
-      if (mapped) this.held.set(mapped.via, { mapped, until: mapped.until ?? Date.now() + mapped.lease * 1000 });
+      if (mapped) this.held.set(mapped.url, { mapped, until: mapped.until ?? Date.now() + mapped.lease * 1000 });
       if (run !== this.run) return; // the stop that came meanwhile has the next turn and removes it
       const before = this.current?.url;
       this.current = mapped;

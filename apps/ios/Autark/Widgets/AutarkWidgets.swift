@@ -26,23 +26,24 @@ struct AutarkWidgets: WidgetBundle {
 struct AutarkLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AutarkAgentActivityAttributes.self) { context in
-            LiveLockView(state: context.state)
+            LiveLockView(state: context.state.seen(stale: context.isStale))
                 .activityBackgroundTint(Color.black.opacity(0.55))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { LiveExpandedLeading(state: context.state) }
-                DynamicIslandExpandedRegion(.trailing) { LiveExpandedTrailing(state: context.state) }
-                DynamicIslandExpandedRegion(.center) { LiveExpandedCenter(state: context.state) }
-                DynamicIslandExpandedRegion(.bottom) { LiveExpandedBottom(state: context.state) }
+            let state = context.state.seen(stale: context.isStale)
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { LiveExpandedLeading(state: state) }
+                DynamicIslandExpandedRegion(.trailing) { LiveExpandedTrailing(state: state) }
+                DynamicIslandExpandedRegion(.center) { LiveExpandedCenter(state: state) }
+                DynamicIslandExpandedRegion(.bottom) { LiveExpandedBottom(state: state) }
             } compactLeading: {
-                LiveCompactLeading(state: context.state)
+                LiveCompactLeading(state: state)
             } compactTrailing: {
-                LiveCompactTrailing(state: context.state)
+                LiveCompactTrailing(state: state)
             } minimal: {
-                LiveMinimal(state: context.state)
+                LiveMinimal(state: state)
             }
-            .keylineTint(LiveLook.tint(context.state.state))
+            .keylineTint(LiveLook.tint(state.state))
             .widgetURL(URL(string: "autark://open"))
         }
     }

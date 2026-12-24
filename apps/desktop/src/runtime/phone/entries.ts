@@ -48,6 +48,7 @@ export function openedOf(answer: unknown, asked: string): PhoneOpened {
   if (told.biometric === true) return { opened, biometric: true };
   if (told.behind === true) return { opened, behind: true };
   if (told.stateUnknown === true) return { opened, stateUnknown: true };
+  if (told.away === true) return { opened, away: true, ...(told.unsure === true ? { unsure: true } : {}) };
   return named(told.front) ? { opened, front: told.front } : opened;
 }
 
@@ -79,6 +80,7 @@ export async function readBoth(app: (() => Promise<PhoneEntries>) | undefined, a
   if (own.status === 'rejected' && (own.reason as { code?: unknown } | undefined)?.code === 'cancelled') throw own.reason;
   const one = own.status === 'fulfilled' ? own.value : undefined;
   const two = other.status === 'fulfilled' ? other.value : undefined;
+  if (one?.iphone) return one;
   if (!one && !two) throw own.status === 'rejected' ? own.reason : other.status === 'rejected' ? other.reason : new WorkforceError('unavailable', NEEDS_SHORTCUTS_APP);
   return joinEntries(one ?? NONE, two ?? NONE);
 }

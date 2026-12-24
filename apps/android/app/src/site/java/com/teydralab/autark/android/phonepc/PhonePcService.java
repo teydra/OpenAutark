@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.os.Build;
@@ -18,6 +19,8 @@ import android.os.PowerManager;
 import android.util.Log;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.MainActivity;
+import java.net.Inet4Address;
+import java.util.TreeSet;
 
 /**
  * Keeps the phone's PC running while Autark is not on the screen: a foreground service, because Android ends an app's child
@@ -41,14 +44,15 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
         awake.setReferenceCounted(false);
         network = new ConnectivityManager.NetworkCallback() {
-            private Network on; private String names;
-            @Override public void onLinkPropertiesChanged(Network now, LinkProperties links) {
-                String asked = links.getDnsServers().toString();
-                if (now.equals(on) && asked.equals(names)) return; // called for every small change of the same network
-                on = now; names = asked;
-                PhonePc.network();
+            private Network on; private String at, names, all;
+            @Override public void onLinkPropertiesChanged(Network now, LinkProperties links) { // called for every small change of the same network
+                String before = at, asked = links.getDnsServers() + " " + addresses(links, true), every = addresses(links, false);
+                boolean other = !now.equals(on) || !asked.equals(names), some = !every.equals(all);
+                on = now; at = links.getInterfaceName(); names = asked; all = every;
+                if (other) PhonePc.network(before);
+                else if (some) PhonePc.nets(null); // IPv6 only: such addresses come and go by themselves, and no connection has to be made anew
             }
-            @Override public void onLost(Network gone) { on = null; }
+            @Override public void onLost(Network gone) { on = null; PhonePc.nets(at); }
         };
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
     }
@@ -73,6 +77,13 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
         if (run != null && PhonePc.running()) { changed(PhonePc.last()); return START_STICKY; } // it runs already
         begin();
         return START_STICKY; // stopSelf() takes that back: only a process that ended under it brings it again
+    }
+
+    /** Its addresses with their prefix, in one order: their flags change by themselves and say nothing here. */
+    private static String addresses(LinkProperties links, boolean four) {
+        TreeSet<String> found = new TreeSet<>();
+        for (LinkAddress one : links.getLinkAddresses()) if (!four || one.getAddress() instanceof Inet4Address) found.add(one.toString());
+        return found.toString();
     }
 
     /** One run; a run that was switched off and is still ending goes first (PhonePc's one thread). */

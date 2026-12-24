@@ -6,7 +6,8 @@
 // runs its usual pinned handshake over the data channel (rtc-socket.ts): the dialer expects the PC it dialed, the
 // receiver takes only the key that signalled on the tunnel – DTLS is never what a PC trusts. When no direct path comes
 // up within DIAL_MS the mesh takes the tunnel as before; a PC that failed is tried directly again after SKIP_MS, so a
-// network that blocks direct paths costs the wait once, not on every dial. An older PC closes the tunnel on the offer
+// network that blocks direct paths costs the wait once, not on every dial – or as soon as the network here changed or that
+// PC has other addresses (`fresh`, 16.1.4: the failure belonged to a network that is gone). An older PC closes the tunnel on the offer
 // (it expects a handshake): the dialer falls back at once.
 // The guards of rtc.ts: exactly the settings' STUN servers, UDP only, the candidate and pair
 // filters, data only from checked pairs, werift's SCTP throw caught – without them no offer and no answer (fail-closed).
@@ -25,7 +26,7 @@ const VERSION = 1;
 export const MAX_PC_SDP = 12 * 1024;
 /** How long the dialer waits for the data channel before the mesh takes the tunnel. */
 export const DIAL_MS = 8_000;
-/** After a failed try the dialer goes straight to the tunnel for this long. */
+/** After a failed try the dialer goes straight to the tunnel for this long (`fresh` ends it). */
 export const SKIP_MS = 30 * 60_000;
 /** ICE disconnected this long: the way is gone (the mesh redials). */
 const LOST_MS = 5_000;
@@ -67,6 +68,9 @@ export class PcRtc {
     const tunnel = this.deps.tunnel(fingerprint);
     return tunnel && this.offer(fingerprint, stun, tunnel);
   }
+
+  /** The rest after a failed try ends: for that PC (it has other addresses), or for every PC (the network here changed). */
+  fresh(fingerprint?: string): void { if (fingerprint === undefined) this.failedAt.clear(); else this.failedAt.delete(fingerprint); }
 
   /** Receiver: an incoming tunnel from that PC whose first frame was `offer`. */
   answer(signal: SocketLike, fingerprint: string, offer: Message): void {

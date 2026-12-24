@@ -78,12 +78,13 @@ const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pic
 async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sleeper: boolean }> {
   if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', "devices.bye is the desktop app's own step right before it stops.");
   const o = input(params);
-  onlyKeys(o, ['reason']);
+  onlyKeys(o, ['reason', 'rests']);
   const reason = optOneOf(o, 'reason', AWAY_REASONS) ?? bad('reason', 'quit, update or session-end');
+  const rests = optBool(o, 'rests') === true && reason === 'quit'; // nobody quit it: this company stood still (main/company-rest.ts)
   const s = ctx.services;
   const cut = reason === 'session-end' ? s.dispatcher.activity().map((run) => run.runId) : [];
   if (cut.length) try { recordShutdownRuns(s, cut); } catch (error) { s.log.warn('cut-off runs not recorded', { runs: cut.length, error: String(error) }); }
-  await meshOf(ctx).bye?.(reason);
+  await meshOf(ctx).bye?.(reason, ...(rests ? [true] as const : []));
   const written = writeWakeFile(s.paths.data, currentWakeFile(s)); // W: my phones wake it too; 0.3.19: none while "Wake while closed" is off
   return { ok: true, sleeper: reason === 'quit' && written };
 }
