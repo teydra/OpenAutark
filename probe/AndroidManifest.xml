@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.autark.probe" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+  <queries><intent><action android:name="android.intent.action.MAIN"/></intent></queries>
+  <instrumentation android:name="com.autark.probe.Hand" android:targetPackage="com.autark.probe.@APP@"/>
+  <application android:label="@APP@" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+    <activity android:name="com.autark.probe.Main" android:exported="true" android:launchMode="singleTask" android:resizeableActivity="true" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode|fontScale|density">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+  </application>
+</manifest>
