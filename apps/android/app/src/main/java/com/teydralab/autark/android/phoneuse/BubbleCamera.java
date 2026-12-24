@@ -249,7 +249,9 @@ final class BubbleCamera {
         window.x = at[0];
         window.y = at[1];
         TodoButton.inScreen(window);
-        try { windows.addView(box, window); } catch (RuntimeException refused) { return false; }
+        ScreenShare.privateWindow(box, true);
+        try { windows.addView(box, window); }
+        catch (RuntimeException refused) { ScreenShare.privateWindow(box, false); return false; }
         frame = box;
         params = window;
         view = texture;
@@ -756,6 +758,7 @@ final class BubbleCamera {
         params = null;
         view = null;
         if (box != null) try { windows.removeViewImmediate(box); } catch (RuntimeException gone) { /* already gone */ }
+        if (box != null) ScreenShare.privateWindow(box, false);
         if (thread != null) thread.quitSafely();
     }
 }

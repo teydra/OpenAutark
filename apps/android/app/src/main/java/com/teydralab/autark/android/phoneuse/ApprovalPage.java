@@ -37,6 +37,7 @@ public abstract class ApprovalPage extends Activity {
     }
 
     @Override protected void onStart() {
+        ScreenShare.privateWindow(this, true);
         clear = null;
         visible++;
         super.onStart();
@@ -46,6 +47,7 @@ public abstract class ApprovalPage extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        ScreenShare.privateWindow(this, false);
         if (--visible == 0) clear = new Object();
     }
 }

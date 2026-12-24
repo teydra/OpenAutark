@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.util.Log;
+import com.teydralab.autark.android.phoneuse.ScreenShare;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
 import com.teydralab.autark.android.phoneuse.UseService;
@@ -122,6 +123,29 @@ public final class ShareEndsTest {
     }
 
     public static void main(String[] args) {
+        in("private windows stop sharing before they draw, until the person shares again", (phone) -> {
+            Object first = new Object(), second = new Object();
+            try {
+                MediaProjection share = phone.share("before");
+                ScreenShare.privateWindow(first, true);
+                check(share.stopped && phone.told("screen.stopped id before"), "the call no longer sees the screen");
+                ScreenShare.privateWindow(second, true);
+                ScreenShare.privateWindow(first, false);
+                phone.port.screen().start("during");
+                check(phone.told("screen.failed id during problem Close the private window before sharing the screen."), "another window still covers it");
+            } finally {
+                ScreenShare.privateWindow(first, false);
+                ScreenShare.privateWindow(second, false);
+            }
+            check(!phone.share("again").stopped, "a new share with a fresh permission");
+        });
+        in("a private window also ends a pending share", (phone) -> {
+            phone.port.screen().start("before");
+            ScreenShare.privateWindow(phone, true);
+            ScreenShare.privateWindow(phone, false);
+            PhoneAudioAsk.answer(true);
+            check(!phone.told("screen.started id before") && phone.told("screen.stopped id before"), "a late permission starts nothing");
+        });
         in("a 20 s stall of the link keeps the share", (phone) -> {
             MediaProjection share = phone.share("s");
             phone.connection.down();

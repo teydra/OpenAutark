@@ -113,8 +113,9 @@ final class RecordOverlay {
         CountDownLatch up = new CountDownLatch(1);
         boolean[] shown = { false };
         main.post(() -> {
+            ScreenShare.privateWindow(this, true);
             try { build(); windows.addView(bar, barParams); shown[0] = true; }
-            catch (RuntimeException refused) { bar = null; }
+            catch (RuntimeException refused) { ScreenShare.privateWindow(this, false); bar = null; }
             finally { up.countDown(); }
             if (shown[0]) showText(hint());
         });
@@ -176,6 +177,7 @@ final class RecordOverlay {
         hideText();
         frame(false);
         dropBar();
+        ScreenShare.privateWindow(this, false);
     }
 
     private void dropBar() {
