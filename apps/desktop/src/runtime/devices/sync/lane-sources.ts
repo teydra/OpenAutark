@@ -22,7 +22,7 @@ export interface Want {
 export interface Sources {
   want: Want;
   failed?: true;
-  /** In order of the last failed attempts, oldest first. Kept until a piece comes from that PC or the version changes. */
+  /** In order of the last failed attempts, oldest first. A single piece cannot clear a miss: check the whole version. */
   missed?: string[];
 }
 
@@ -48,10 +48,8 @@ export function source(item: Sources, way: (id: string) => 'near' | 'far' | unde
   return undefined;
 }
 
-/** Try another source right away only after a new miss. Never loop on a PC while the others are offline. */
-export function miss(item: Sources, peer: string | undefined): boolean {
-  const repeat = !peer || item.missed?.includes(peer);
+/** Only a PC we tried is known to have failed. A local delivery failure has no other source to try. */
+export function miss(item: Sources, peer: string | undefined): void {
   item.missed = peer ? [...(item.missed ?? []).filter((id) => id !== peer), peer] : [...item.want.peers];
   item.failed = candidates(item).length ? undefined : true;
-  return !repeat && !item.failed;
 }

@@ -1,6 +1,7 @@
 // The file lane's clock (not how long a file has been visible), with a real queue and no network or helper.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -26,15 +27,24 @@ function rig(t: TestContext, peers = [pc('A')]) {
   const pulls: string[] = [];
   const pending = new Set<string>();
   const relay = { ready: true };
+  const serve = { piece: (_peer: string, _offset: number): { data: string; size: number } => { throw new Error('file gone'); } };
   const devices = {
     list: () => peers,
     online: (id: string) => peers.some((p) => p.id === id && p.status === 'online'),
     restWakeReady: () => relay.ready,
     startResting: async (id: string) => { starts.push(id); throw new Error('answer lost'); },
-    call: async (id: string) => { pulls.push(id); throw new Error('file gone'); },
+    call: async (id: string, _method: string, { offset }: { offset: number }) => {
+      pulls.push(id);
+      return serve.piece(id, offset);
+    },
   };
   Object.assign(s, { devices, paths: { data } });
-  const kinds = new Map([['home', { waits: (id: string) => pending.has(id) ? id : undefined }]]);
+  const kinds = new Map([['home', {
+    waits: (id: string) => pending.has(id) ? id : undefined,
+    arrived: async (id: string) => {
+      if (await lane.file({ id, kind: 'home', sha: id, peers: [], ask: {} }, path.join(data, 'copy'))) pending.delete(id);
+    },
+  }]]);
   const sync = { s, kinds } as unknown as DeviceSync;
   let lane = new Lane(sync);
   t.after(() => { lane.stop(); rmSync(data, { recursive: true, force: true }); });
@@ -44,7 +54,7 @@ function rig(t: TestContext, peers = [pc('A')]) {
     assert.equal(lane.transferring, false);
   };
   return {
-    s, clock, starts, pulls, pending, relay, idle,
+    s, clock, starts, pulls, pending, relay, idle, serve,
     at: () => lane.filesAt(),
     wait: (id: string, fields: Partial<Want> = {}) => {
       pending.add(id);
@@ -100,6 +110,52 @@ test('repeated misses on the only online PC never erase the visit to the other p
   await r.restart();
   assert.deepEqual(r.starts, ['A'], 'a saved miss belongs to B only');
   assert.equal(r.at(), r.clock.now() + DAY);
+});
+
+test('stale bytes from B back off instead of looping while A rests', async (t) => {
+  const r = rig(t, [pc('A'), pc('B', { status: 'online', via: 'direct' })]);
+  const data = Buffer.alloc(4096);
+  r.serve.piece = () => {
+    if (r.pulls.length > 4) throw new Error('stop a loop');
+    return { data: data.toString('base64'), size: data.length };
+  };
+  r.wait('stale', { peers: ['B', 'A'], size: data.length });
+  await r.idle();
+  await r.resume();
+  assert.deepEqual(r.pulls, ['B']);
+  assert.deepEqual(r.starts, ['A']);
+});
+
+test('a stale prefix from B is not a miss for A: visit after midnight, then retry from zero', async (t) => {
+  const a = pc('A', { status: 'online', via: 'tunnel' });
+  const b = pc('B', { status: 'online', via: 'direct' });
+  const r = rig(t, [a, b]);
+  const good = Buffer.alloc(8192, 1);
+  const id = createHash('sha256').update(good).digest('hex');
+  const offsets: number[] = [];
+  r.serve.piece = (peer, offset) => {
+    if (peer === 'B') {
+      if (offset) throw new Error('file gone');
+      return { data: Buffer.alloc(4096).toString('base64'), size: good.length };
+    }
+    offsets.push(offset);
+    if (offset) allowanceOf(r.s).carried('A', 64 * MB);
+    return { data: good.subarray(offset).toString('base64'), size: good.length };
+  };
+  r.wait(id, { peers: ['B', 'A'], size: good.length });
+  await r.idle();
+  assert.deepEqual(r.pulls, ['B', 'B', 'A']);
+  a.status = b.status = 'offline';
+  await r.restart();
+  const midnight = (Math.floor(r.clock.now() / DAY) + 1) * DAY;
+  assert.equal(r.at(), midnight);
+  r.clock.advance(midnight - r.clock.now());
+  await r.resume();
+  assert.deepEqual(r.starts, ['A']);
+  a.status = 'online';
+  await r.resume();
+  assert.deepEqual(offsets, [4096, 0]);
+  assert.equal(r.pending.has(id), false);
 });
 
 test('a direct PC without the file yields to the real source as soon as the tunnel is eligible', async (t) => {

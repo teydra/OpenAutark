@@ -41,22 +41,24 @@ const TELL_MS = 30_000;
 export interface WaitingFile { name: string; left: number; failed?: true }
 
 /** What is kept of a waiting file: its line to apply again (a kind without `arrived`) and where that came from, and the version the bytes here belong to. */
-interface Kept extends Sources { wire?: Wire; from?: string; at: number; since: number; of?: string }
+interface Kept extends Sources { wire?: Wire; from?: string; at: number; since: number; of?: string; plain?: true }
 interface Item extends Kept {
   /** The bytes here (of the version `of`), a sealed one's themselves, and the file's size as its holder says it. */
   have: number;
   held?: Buffer;
   size?: number;
-  /** What was put together from an older version was wrong: from the start, then. */
-  plain?: true;
   /** Its holder said that a version did not go on from the older one: the next ones will not either. */
   rewritten?: true;
   /** What it took so far: a file that changes faster than it comes steps back behind the others. */
   spent: number;
+  /** Only a transfer from offset zero from one PC tells us whose bytes were wrong. */
+  sole?: string;
+  mixed?: boolean;
   tries: number;
   next: number;
 }
 interface Next { item: Item; peer?: string; far: boolean }
+class MixedBytes extends Error {}
 
 const keyOf = (want: Pick<Want, 'kind' | 'id'>): string => `${want.kind}/${want.id}`;
 const newer = (a: Pick<Wire, 'l' | 'at' | 'by'>, b: Pick<Wire, 'l' | 'at' | 'by'>): boolean => (a.l !== b.l ? a.l > b.l : a.at !== b.at ? a.at > b.at : a.by > b.by);
@@ -245,7 +247,7 @@ export class Lane {
     let best: { next: Next; rank: number[] } | undefined;
     for (const item of this.items.values()) {
       const retry = item.next <= now;
-      if (!retry && (whole(item) || item.failed || !item.missed?.length)) continue;
+      if (!retry && (whole(item) || item.failed || item.mixed || !item.missed?.length)) continue;
       if (whole(item)) return { item, far: false };
       const rest = restOf(item);
       const chosen = source(item, (id) => wayTo(id)(rest), () => clock >= tunnelAt(item, rest) && this.allowance.room(rest), retry);
@@ -289,13 +291,10 @@ export class Lane {
       await appendFile(part, bytes);
     }
     fileActivity(this.s);
+    item.sole = piece.at === 0 || (goesOn && item.sole === peer) ? peer : undefined;
     item.have = piece.at + bytes.length;
     if (item.want.sha === want.sha) item.size = size;
-    if (goesOn && !item.failed && !item.missed?.includes(peer)) return;
-    if (item.want.sha === want.sha) {
-      item.failed = undefined;
-      item.missed = item.missed?.filter((id) => id !== peer);
-    }
+    if (goesOn) return; // one piece does not prove a previously missing copy is good
     item.of = want.sha;
     this.save(item);
   }
@@ -324,6 +323,7 @@ export class Lane {
     if (this.settled(item)) return this.forget(item);
     if ((item.held ? shaOf(item.held) : await hashFile(this.partOf(want))) !== want.sha) {
       Object.assign(item, { have: 0, held: undefined, of: undefined, plain: true });
+      if (!item.sole) throw new MixedBytes('other bytes arrived from several sources');
       throw new Error('other bytes arrived');
     }
     if (left) throw new Error('it could not be put in place yet');
@@ -338,10 +338,10 @@ export class Lane {
     if (item.want.sha !== want.sha) return;
     if (!want.sealed && item.have) item.have = (await stat(this.partOf(want)).catch(() => undefined))?.size ?? 0;
     if (item.want.sha !== want.sha) return;
-    const another = miss(item, peer);
+    item.mixed = error instanceof MixedBytes;
+    if (!item.mixed) miss(item, peer);
     this.save(item);
-    if (another) return;
-    item.next = now + againIn(++item.tries, AGAIN);
+    item.next = now + againIn(++item.tries, AGAIN); // pick still lets an untried source through
     this.s.log.info('waiting file not taken', { kind: want.kind, error: errorText(error) });
   }
 
@@ -383,7 +383,7 @@ export class Lane {
     }
   }
 
-  private save({ want, wire, from, at, since, of, failed, missed }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of, failed, missed } satisfies Kept, this.s.clock.now()); }
+  private save({ want, wire, from, at, since, of, failed, missed, plain }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of, failed, missed, plain } satisfies Kept, this.s.clock.now()); }
 
   private partOf(want: Want): string { return path.join(this.dir, nameOf(keyOf(want))); }
 
