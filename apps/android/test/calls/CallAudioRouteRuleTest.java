@@ -317,28 +317,34 @@ public final class CallAudioRouteRuleTest {
         check(!told.strayed(false) && told.mends() == 0 && told.strayed(true) && told.mends() == 1 && told.gone(0) && told.mends() == 2, "a route put back counts beside the mode");
     }
 
+    /** A call that rang, after the log of an Android 16 emulator (ms after Accept): the loudspeaker is found, the level waits and is the earpiece's. */
+    private static final int[][] LOGGED = { { 299, 501, 2, 1 }, { 1_171, 1_171, 2, 2 }, { 1_321, 1_321, 2, 2 }, { 4_530, 4_530, 1, 1 }, { 4_680, 4_680, 1, 1 } };
+    /** The other way round, worked out from Android's code: the earpiece is found, the level waits and is the loudspeaker's. */
+    private static final int[][] MIRRORED = { { 150, 151, 1, 2 }, { 500, 500, 2, 2 }, { 700, 700, 2, 2 }, { 4_530, 4_530, 1, 1 }, { 4_680, 4_680, 1, 1 } };
+
     /**
-     * A call that rang, as Android 16 ran it: its first look finds the earpiece, waits while Android switches to the loudspeaker, and has
-     * the earpiece with the loudspeaker's level. `stay` 0 is how it was: the earpiece got 14 after the call instead of its 3.
+     * What the earpiece, at 3 of its own, has in and after a call with these looks: when one began to ask, when it had the output, that
+     * output, and the one Android was on after the wait, whose level it reads and sets. `stay` 0 is how it was, with one question for the output.
      */
-    private static int earAfterRing(long stay) {
+    private static String ear(long stay, int[][] looks) {
         CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
         CallAudioRouteRule.CallVolume volume = new CallAudioRouteRule.CallVolume();
         CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
-        String ear = CallAudioRouteRule.Levels.key(0, 1);
-        int phone = 3; // the earpiece's own level
-        int[][] looks = { { 0, 1, 14 }, { 150, 2, 14 }, { 300, 2, 14 }, { 700, 2, 14 }, { 33_000, 1, -1 }, { 33_150, 1, -1 }, { 33_700, 1, -1 }, { 40_000, 2, 14 }, { 40_150, 2, 14 } };
+        int[] phone = { 0, 3, 14 }; // per output: 1 the earpiece, 2 the loudspeaker, still lifted from the call before
         for (int[] look : looks) {
-            if (settled.left(look[1], look[0], stay) > 0) continue;
-            int now = look[2] < 0 ? phone : look[2], next = volume.arrive(look[1], now, 15);
-            String key = CallAudioRouteRule.Levels.key(0, look[1]);
+            int found = look[2], then = look[3], now = phone[then];
+            long left = settled.left(found, look[0], look[1], stay);
+            if (stay > 0 && (left > 0 || then != found)) continue;
+            int next = volume.arrive(found, now, 15);
+            String key = CallAudioRouteRule.Levels.key(0, found);
             if (next < 0) { levels.seen(key, now); continue; }
             levels.moved(key, now, now);
-            if (next != now) levels.moved(key, now, next);
-            if (look[1] == 1 && look[2] < 0) phone = next;
+            if (next == now) continue;
+            phone[then] = next;
+            levels.moved(key, now, next);
         }
-        int back = levels.back(ear, phone);
-        return back < 0 ? phone : back;
+        int back = levels.back(CallAudioRouteRule.Levels.key(0, 1), phone[1]);
+        return phone[1] + " then " + (back < 0 ? phone[1] : back);
     }
 
     /**
@@ -350,8 +356,8 @@ public final class CallAudioRouteRuleTest {
         CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
         String ear = CallAudioRouteRule.Levels.key(0, 1);
         levels.moved(ear, 3, 11); // earlier in this call
-        settled.left(2, 1_000, stay); // the loudspeaker from then on
-        if (settled.left(1, 60_000, stay) == 0) levels.seen(ear, 14);
+        settled.left(2, 1_000, 1_000, stay); // the loudspeaker from then on
+        if (settled.left(1, 60_000, 60_000, stay) == 0) levels.seen(ear, 14);
         int back = levels.back(ear, 11);
         return back < 0 ? 11 : back;
     }
@@ -360,11 +366,14 @@ public final class CallAudioRouteRuleTest {
     private static void settled() {
         check(earAfterHangUp(0) == 11, "the fault: the hang-up reads the loudspeaker's level for the earpiece's, and the earpiece keeps the call's");
         check(earAfterHangUp(150) == 3, "a hang-up right after a switch: the earpiece has its own level again");
-        check(earAfterRing(0) == 14, "the fault: one look between two outputs, and the earpiece is loud after the call");
-        check(earAfterRing(150) == 3, "a call that rang: the earpiece has its own level again");
+        check("14 then 14".equals(ear(0, LOGGED)), "the fault, as logged: the loudspeaker's level is set on the earpiece, in the call and after it");
+        check("3 then 14".equals(ear(0, MIRRORED)), "... and the other way round: the loudspeaker's level is taken for the earpiece's, which is loud after the call");
+        check("11 then 3".equals(ear(150, LOGGED)) && "11 then 3".equals(ear(150, MIRRORED)), "a call that rang: the earpiece is lifted in the call and has its own level again after it");
         CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
-        check(settled.left(2, 1_000, 150) == 150 && settled.left(2, 1_100, 150) == 50 && settled.left(2, 1_150, 150) == 0 && settled.left(2, 9_000, 150) == 0, "an output counts once it stayed, and then for good");
-        check(settled.left(1, 9_010, 150) == 150 && settled.left(2, 9_020, 150) == 150 && settled.left(2, 9_170, 150) == 0, "... another one, however short, and it begins anew");
+        check(settled.left(2, 1_000, 1_000, 150) == 150 && settled.left(2, 1_100, 1_100, 150) == 50 && settled.left(2, 1_150, 1_150, 150) == 0 && settled.left(2, 9_000, 9_000, 150) == 0, "an output counts once it stayed, and then for good");
+        check(settled.left(1, 9_010, 9_010, 150) == 150 && settled.left(2, 9_020, 9_020, 150) == 150 && settled.left(2, 9_170, 9_170, 150) == 0, "... another one, however short, and it begins anew");
+        check(settled.left(1, 10_000, 10_202, 150) == 352 && settled.left(1, 10_203, 10_203, 150) == 149 && settled.left(1, 10_300, 10_500, 150) == 52 && settled.left(1, 10_352, 10_352, 150) == 0,
+                "a look Android kept waiting for 200 ms: the wait is no stay, neither for the look right behind it nor for one that waits as well");
     }
 
     /** What the phone gets back, per stream and output. */

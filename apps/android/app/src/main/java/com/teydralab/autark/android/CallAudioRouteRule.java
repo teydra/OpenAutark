@@ -440,16 +440,16 @@ public final class CallAudioRouteRule {
      * Whether the output a look found counts. Android answers for the output and for its level one after the other. While it switches the
      * sound it can hold the second answer back for about 200 ms and then give it, or set a level, for the next output. As a call that rang
      * starts, Telecom switches up to three times: the earpiece got the loudspeaker's 14 of 15 and kept it after the call (10.1.7). So an
-     * output counts once it stayed for a while.
+     * output counts once it stayed for a while; the time Android kept a look waiting is no stay.
      */
     static final class Settled {
         private int output;
         private long since;
 
-        /** How long `found` still has to stay until it counts, once it is there for `stay`; 0: it counts. */
-        long left(int found, long now, long stay) {
-            if (found != output) { output = found; since = now; }
-            return Math.max(0, since + stay - now);
+        /** A look that began at `asked` had `found` at `answered`: how long after `asked` one has to begin for it to count; 0: this one does. */
+        long left(int found, long asked, long answered, long stay) {
+            if (found != output) { output = found; since = answered; }
+            return Math.max(0, since + stay - asked);
         }
     }
 

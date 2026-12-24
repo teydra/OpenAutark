@@ -114,8 +114,10 @@ final class CallLoudness {
         if (now < switching) return; // moved has a look waiting for right after it
         try {
             if (!CallAudioRouteRule.free(audio.getMode())) return;
-            int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
-            long left = unsettled(audio, output, now);
+            int output = CallAudioRoute.output(audio, true);
+            long answered = SystemClock.uptimeMillis();
+            int stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
+            long left = unsettled(audio, output, now, answered);
             if (left > 0) { again(left, now); return; }
             call(audio, output, stream, level);
             media(audio, stream, now);
@@ -124,12 +126,13 @@ final class CallLoudness {
     }
 
     /**
-     * How long `output` still has to stay until the level just read on it counts as its own; 0: it counts. Before Android 13 the output is
-     * worked out from the route, which is ahead of the sound: it has to stay longer. Asked for a second time, it shows most switches that
-     * fell between the two answers; Android may still name the old one for a few ms.
+     * How long after `asked` a look has to begin for the level on `output` to count as its own; 0: the one just read does. Android named
+     * the output at `answered`; it can keep a look waiting before and after that while it switches. Before Android 13 the output is worked
+     * out from the route, which is ahead of the sound: it has to stay longer. Asked for a second time, it shows most switches that fell
+     * between the two answers; Android may still name the old one for a few ms.
      */
-    private static long unsettled(AudioManager audio, int output, long now) {
-        long left = settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS);
+    private static long unsettled(AudioManager audio, int output, long asked, long answered) {
+        long left = settled.left(output, asked, answered, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS);
         return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;
     }
 
@@ -172,11 +175,11 @@ final class CallLoudness {
         return audio.getStreamVolume(stream);
     }
 
-    /** A look in `ms`, unless one comes sooner; that one asks for what is left. */
+    /** A look `ms` after `now`, when the one that wants it began, unless one comes sooner; that one asks for what is left. */
     private static void again(long ms, long now) {
         if (due > now && due <= now + ms) return;
         due = now + ms;
-        MAIN.postDelayed(LOOK, ms);
+        MAIN.postAtTime(LOOK, due);
     }
 
     /** The kinds of sound that play on the phone now (AudioAttributes.USAGE_*), of every app: Android does not say whose they are. */
@@ -196,10 +199,13 @@ final class CallLoudness {
         AudioManager audio = CallAudioRoute.audio(context);
         if (audio == null) return;
         audio.unregisterAudioPlaybackCallback(PLAYBACK);
+        long asked = SystemClock.uptimeMillis();
         try {
             if (CallAudioRouteRule.free(audio.getMode())) {
-                int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
-                if (unsettled(audio, output, SystemClock.uptimeMillis()) == 0) { // else it stays owed: the web view may have switched it as it closed the sound
+                int output = CallAudioRoute.output(audio, true);
+                long answered = SystemClock.uptimeMillis();
+                int stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
+                if (unsettled(audio, output, asked, answered) == 0) { // else it stays owed: the web view may have switched it as it closed the sound
                     levels.seen(CallAudioRouteRule.Levels.key(stream, output), level); // the last volume key
                     pay(audio);
                 }

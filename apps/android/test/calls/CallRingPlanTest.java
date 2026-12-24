@@ -228,17 +228,22 @@ public final class CallRingPlanTest {
         check(route.contains("leaveIn(LEAVE_MS, context.getApplicationContext(), audio);") && again.contains("if (started || changed) return;") && again.contains("if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);")
                 && again.contains("if (over) leave(audio);") && again.indexOf("leave(audio);") < again.indexOf("CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
         check(number(loudness, "PAY_MS = { ") > number(route, "LEAVE_MS = "), "the volumes go back after the route was let go, not before: older Androids would read the loudspeaker's level as the earpiece's (2.1.195)");
+        check(loudness.contains("private static long unsettled("), "a look asks whether its output stayed (10.1.7)");
         String looks = loudness.substring(loudness.indexOf("static synchronized void look("), loudness.indexOf("private static long unsettled("));
+        String asks = "int output = CallAudioRoute.output(audio, true); long answered = SystemClock.uptimeMillis(); int stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);";
         String unsettled = loudness.substring(loudness.indexOf("private static long unsettled("), loudness.indexOf("private static void call("));
-        check(loudness.contains("        settled = new CallAudioRouteRule.Settled();") && unsettled.contains("settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS)")
-                && unsettled.contains("return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;") && !loudness.contains("SystemClock.elapsedRealtime"),
+        check(loudness.contains("        settled = new CallAudioRouteRule.Settled();") && unsettled.contains("settled.left(output, asked, answered, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS)")
+                && unsettled.contains("return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;") && !loudness.contains("SystemClock.elapsedRealtime")
+                && loudness.contains("MAIN.postAtTime(LOOK, due);"),
                 "an output counts once it stayed, on every Android, by the clock its looks come by (10.1.7)");
-        check(looks.indexOf("level = audio.getStreamVolume(stream);") > 0 && looks.indexOf("level = audio.getStreamVolume(stream);") < looks.indexOf("long left = unsettled(audio, output, now);")
-                && looks.indexOf("long left = unsettled(audio, output, now);") < looks.indexOf("if (left > 0) { again(left, now); return; }")
+        check(looks.replaceAll("\\s+", " ").contains(asks + " long left = unsettled(audio, output, now, answered); if (left > 0) { again(left, now); return; } call(audio, output, stream, level);")
+                && looks.indexOf("long now = SystemClock.uptimeMillis();") > 0 && looks.indexOf("long now = SystemClock.uptimeMillis();") < looks.indexOf("audio.getMode()")
+                && looks.indexOf("long left = unsettled(audio, output, now, answered);") < looks.indexOf("if (left > 0) { again(left, now); return; }")
                 && looks.indexOf("if (left > 0) { again(left, now); return; }") < looks.indexOf("            call(audio, output, stream, level);"),
                 "a volume is read and set in a call only on an output that stayed (10.1.7)");
         String stops = loudness.substring(loudness.indexOf("static synchronized void stop("), loudness.indexOf("static synchronized void owed(")).replaceAll(" *//[^\n]*", "");
-        check(stops.indexOf("if (unsettled(audio, output, SystemClock.uptimeMillis()) == 0) {") > stops.indexOf("level = audio.getStreamVolume(stream);") && stops.indexOf("level = audio.getStreamVolume(stream);") > 0
+        check(stops.replaceAll("\\s+", " ").contains(asks + " if (unsettled(audio, output, asked, answered) == 0) {")
+                && stops.indexOf("long asked = SystemClock.uptimeMillis();") > 0 && stops.indexOf("long asked = SystemClock.uptimeMillis();") < stops.indexOf("audio.getMode()")
                 && stops.contains("== 0) {\n                    levels.seen(CallAudioRouteRule.Levels.key(stream, output), level);\n                    pay(audio);\n                }")
                 && stops.indexOf("owed(context);") > stops.indexOf("pay(audio);"), "... and after the hang-up too; an output that was only just switched is paid a moment later (10.1.7)");
         String keep = source(base + "KeepAlive.java");
