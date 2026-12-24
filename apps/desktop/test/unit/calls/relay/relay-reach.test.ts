@@ -11,7 +11,16 @@ import { TurnClient, carried } from './turn-client.ts';
 
 const HOME = '84.150.20.30'; // the outside address of the router the relaying PC is behind
 
-function meeting() {
+/** The relay draws each name's address from 762. Two clients with the same one make a permission, which names no port, right
+ * where these tests expect 403, so such a draw is made again. */
+function meeting(): ReturnType<typeof drawn> {
+  for (;;) {
+    const clients = drawn();
+    if (new Set([clients.a, clients.b, clients.c].map((client) => client.relayed!.ip)).size === 3) return clients;
+  }
+}
+
+function drawn() {
   let now = 1_800_000_000_000;
   const relay = new Relay({ now: () => now });
   relay.hold('meeting one', [{ name: 'guest-a', word: 'word-a' }, { name: 'guest-b', word: 'word-b' }]);
