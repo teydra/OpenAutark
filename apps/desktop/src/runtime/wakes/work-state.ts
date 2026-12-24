@@ -1,0 +1,178 @@
+// 23.12.2026 (12.1.3): <data>/work-state.json – is agent work open on this device, and when is the next task time or wake due
+// (the shape: shared/model/launch.ts; who reads it: shared/model/company-need.ts, for the helper beside the closed app).
+// The clock's first report writes it from the database; after that every change does: new open work at once, the rest
+// bundled for a moment. So a kill at any time leaves a true word behind, and a stop writes its last one before it cuts a turn.
+// Owns: that file and what counts as open work (openWork, workOf). Never: polls, starts or stops work, or throws into the runtime.
+
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { WORK_STATE_FILE, type WorkState } from '../../shared/model/launch.ts';
+import { isPaused } from '../../shared/model/tasks.ts';
+import type { EventName } from '../../shared/api/events.ts';
+import { workStopOf } from '../agents/work-stop.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import { commOnlyHere } from '../devices/comm-only.ts';
+import { removedHere } from '../devices/removed-here.ts';
+import { homeElsewhere } from '../devices/sync/home.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
+import { cutAgents } from '../runs/journal.ts';
+import { SplitRepo } from '../store/splits.ts';
+import { backgroundAgents } from '../tools/builtin/background.ts';
+
+type Word = Pick<WorkState, 'open' | 'next' | 'removed'>;
+
+/** The file's word from the facts – the one place for a rule about this device. */
+export function workOf(facts: { removed: boolean; agentsOff: boolean; busy: boolean; next: number | null }): Word {
+  if (facts.removed) return { open: false, next: null, removed: true }; // taken out of the company: its folder stays, but nothing starts it here
+  if (facts.agentsOff) return { open: false, next: facts.next }; // the time stays: it can be a person's reminder
+  return { open: facts.busy, next: facts.next };
+}
+
+/**
+ * What the next start would go on with at once (`busy`): a turn that runs or was cut off, a due wake or a queued part the
+ * dispatcher would start here, a background command or cloud job whose end its agent waits for. Due work that waits for a
+ * usage limit is due when the limit ends (`until`); what only the person can free is not open.
+ */
+function openWork(s: RuntimeServices): { busy: boolean; until?: number } {
+  const now = s.clock.now();
+  const works = (agentId: string): boolean => { // as the dispatcher's pump decides it
+    const agent = s.org.get(agentId);
+    return !!agent && !agent.archivedAt && agent.status !== 'paused' && !homeElsewhere(s, agentId);
+  };
+  let until: number | undefined;
+  let busy = !!s.db.get(`SELECT 1 AS ok FROM runs WHERE status = 'running' LIMIT 1`);
+  const waiting = s.db.all<{ agent: string; claimed: number }>(
+    'SELECT agent_id AS agent, MAX(claimed_at IS NOT NULL) AS claimed FROM wakes WHERE claimed_at IS NOT NULL OR due_at <= ? GROUP BY agent_id', [now]);
+  for (const { agent, claimed } of waiting) {
+    if (!works(agent)) continue;
+    const held = claimed ? undefined : s.dispatcher.heldWork?.(agent);
+    if (held?.until !== undefined && held.until > now) until = Math.min(until ?? Infinity, Math.ceil(held.until / 1000) * 1000);
+    else if (!held?.paid && !held?.keyRefused) busy = true;
+  }
+  if (busy) return { busy, until };
+  const splits = new SplitRepo(s.db);
+  const goesOn = (groupId: string): boolean => {
+    const group = splits.getGroup(groupId);
+    const task = group?.taskId ? s.tasks.get(group.taskId) : undefined;
+    return group?.status === 'running' && !(task && isPaused(task));
+  };
+  busy = cutAgents(s.db).some(works) || backgroundAgents(s.db).some(works)
+    || splits.listSplits({ statuses: ['queued', 'running'] }).some((split) => works(split.agentId) && goesOn(split.groupId))
+    || !!s.cloud?.jobs.open().some((job) => !job.stopping && works(job.agentId));
+  return { busy, until };
+}
+
+/** What can change the word besides the clock's reports (every wake, every due time). */
+const EVENTS: readonly EventName[] = ['run.upserted', 'agent.activity', 'split.upserted', 'agent.upserted', 'agent.removed',
+  'task.upserted', 'device.upserted', 'numbers.changed', 'work.state', 'cloud.changed'];
+const BUNDLE_MS = 1_000;
+const RENAME_TRIES = 3;
+
+export class WorkStateFile {
+  readonly file: string;
+  private readonly s: RuntimeServices;
+  private readonly timers: Timers;
+  private readonly write: (file: string, text: string) => Promise<void>;
+  private offs: Array<() => void> = [];
+  private due: number | undefined;
+  private timer: unknown;
+  private closed = false;
+  private written: Word | undefined; // by this process
+  private wanted: Word | undefined;
+  private running: Promise<void> | undefined;
+
+  constructor(s: RuntimeServices, dataDir: string, options: { timers?: Timers; write?: (file: string, text: string) => Promise<void> } = {}) {
+    this.s = s;
+    this.file = path.join(dataDir, WORK_STATE_FILE);
+    this.timers = options.timers ?? realTimers;
+    this.write = options.write ?? writeWhole;
+  }
+
+  /** The clock's report: the earliest due time. The first one, at the runtime's start, writes the file. */
+  report(due: number | undefined): void {
+    if (this.closed) return;
+    this.due = due;
+    if (!this.offs.length) this.offs = EVENTS.map((event) => this.s.bus.on(event, () => this.changed()));
+    this.changed();
+  }
+
+  /** The runtime stops: the word as it is now, before anything is cut; nothing is written after it. */
+  async stop(): Promise<void> {
+    if (!this.closed && this.offs.length) this.save(this.word());
+    this.closed = true;
+    this.timers.clear(this.timer);
+    for (const off of this.offs.splice(0)) off();
+    await this.flush();
+  }
+
+  /** Resolves once the newest word is on disk, or its write failed. */
+  async flush(): Promise<void> {
+    while (this.running) await this.running;
+  }
+
+  private changed(): void {
+    const last = this.wanted ?? this.written;
+    if (!last?.open) {
+      const word = this.word();
+      if (!last || word?.open) this.save(word);
+    } // then once more a moment later: the dispatcher can also drop a due wake, which announces nothing
+    this.timer ??= this.timers.set(() => { this.timer = undefined; this.save(this.word()); }, BUNDLE_MS);
+  }
+
+  private word(): Word | undefined {
+    try {
+      const { busy, until } = openWork(this.s);
+      const next = Math.min(this.due ?? Infinity, until ?? Infinity);
+      return workOf({ removed: removedHere(this.s.db) !== undefined, agentsOff: commOnlyHere(this.s.db) || workStopOf(this.s).stopped, busy, next: next === Infinity ? null : Math.round(next) });
+    } catch (error) {
+      this.s.log.warn('work state not read', { error: String(error) });
+      return undefined;
+    }
+  }
+
+  private save(word: Word | undefined): void {
+    if (!word) return;
+    this.wanted = word;
+    if (!this.running && !same(word, this.written)) this.running = this.drain();
+  }
+
+  private async drain(): Promise<void> {
+    try {
+      for (let word = this.wanted; word && !same(word, this.written); word = this.wanted) {
+        try {
+          await this.write(this.file, `${JSON.stringify({ v: 1, at: this.s.clock.now(), ...word } satisfies WorkState)}\n`);
+          this.written = word;
+        } catch (error) {
+          this.s.log.warn('work state not written', { error: String(error) });
+          if (this.wanted === word) this.wanted = undefined; // the next change tries again
+        }
+      }
+    } finally {
+      this.running = undefined;
+    }
+  }
+}
+
+const same = (a: Word, b: Word | undefined): boolean => a.open === b?.open && a.next === b.next && a.removed === b.removed;
+
+/** The whole file or the old one, also after a power cut: a temp file, on the disk before it takes the name (wakes/next-due.ts). */
+async function writeWhole(file: string, text: string): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp`;
+  try {
+    await writeFile(temp, text, { encoding: 'utf8', flush: true });
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await rename(temp, file);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException)?.code ?? '';
+        if (attempt >= RENAME_TRIES || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw error; // a reader holds it for a moment (Windows)
+        await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+      }
+    }
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}

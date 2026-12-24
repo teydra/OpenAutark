@@ -4,12 +4,18 @@
 //   <data>\wake.json      the meeting server's address, the helper's own Ed25519 key (low value: it can only stand at the meeting
 //                         server and hear wakes) and the pins (the public keys of my own linked PCs and paired phones)
 //   <data>\run-state.json the app's own mark ('running' + a live pid ends this helper; the app is up)
-//   <data>\next-due.json  when scheduled work is due (the helper starts the app with --background then)
-//   <data>\sleeper.json   this helper's pid while it runs (one helper per data folder; the broker reads it)
+//   <data>\work-state.json whether AI work was still open and when the next due time comes (12.1.3, 23.12.2026)
+//   <data>\next-due.json  the next due time alone: read only when an older version left no work-state.json
+//   <data>\relay-address.json  the meeting server's addresses of the last connection that worked, for a PC whose name lookup fails (12.1.8,
+//                         23.12.2026; the runtime writes and reads the same file: class RelayAddress)
+//   <data>\sleeper.json  this helper's pid while it runs (one helper per data folder; the broker reads it)
 //   <data>\logs\sleeper.log  its few lines, never a key.
 // One outbound WebSocket to the meeting server under the helper's key: signed challenge -> hello (findable, no peers) -> ready;
 // then it takes one kind of message: a sealed 'pair' request from a pinned key that carries a wake – fresh (60 s), once per nonce,
 // with the pin's Ed25519 signature over this helper's key, this session's box key, the time and the nonce (wf-wake-v1|...).
+// Without a wake it starts the app when its company is needed (Life.NeedOf, the twin of shared/model/company-need.ts): AI work was still
+// open, or a due time came, also one that passed while the PC was off. It looks at its start and when work-state.json or run-state.json
+// changes, and arms one timer. Every start is one in the background (--background): no window jumps up on a PC someone works on.
 // Command line: AutarkWakeHelper.exe <data>\wake.json --app <path to Autark.exe> -- <the app's own start arguments>
 // Exit code (the broker's Waker.cs reads it): 0 for every end that is meant – the app already runs (every logon with autostart), a wake
 // was taken and the app started, another helper took over (4009), the single-instance mutex is held, nothing to wait for (no wake file,
@@ -17,14 +23,14 @@
 //
 // What a wake can do (Konrad's rules, 27.11.2026):
 //  1. Exactly one thing: start THE registered app (--app, set by the broker from the registration) for the signed-in person,
-//     with the registered arguments. The wake takes no parameter, path or command: only op, at, nonce and sig are read.
+//     with the registered arguments and --background. The wake takes no parameter, path or command: only op, at, nonce and sig are read.
 //  2. Only real wakes count: a sender that is no pin, a body that does not open, a bad or foreign signature, a stale or repeated
 //     wake is dropped WITHOUT any answer (the old helper answered 'forbidden'/'stale'). Work for pinned senders is throttled
 //     (a burst of 6, then one per 5 s), and after one accepted wake nothing else is taken for 30 s.
 //  3. Windows only. Mac and Linux have no broker and keep the Node helper (launchd / systemd --user); the broker falls back to
 //     the Node helper when this program is missing or does not start.
-// Memory: no JSON/crypto package, no ClientWebSocket, no regex, no LINQ; one thread reads the socket, a timer for due work, a
-// directory watch for run-state.json. Ed25519/X25519 are done with System.Numerics.BigInteger (the .NET Framework has neither),
+// Memory: no JSON/crypto package, no ClientWebSocket, no regex, no LINQ; one thread reads the socket, a timer for the next
+// needed start, a directory watch on <data>. Ed25519/X25519 are done with System.Numerics.BigInteger (the .NET Framework has neither),
 // AES-256-GCM, SHA-1/256 and HMAC with CNG (bcrypt.dll).
 // The watchdog: a connection that delivers no message for 90 s is dropped. The server's own protocol pings (every 30 s) do NOT count:
 // winhttp.dll answers them and WinHttpWebSocketReceive never reports them. So every 60 s the helper asks the server something it
@@ -973,6 +979,7 @@ namespace AutarkWake
         public string State;
         public double? At, Pid;
         public string By;
+        public double? Fails; // unexpected ends in a row the app counted at its starts
 
         public static RunStateFile Parse(string text)
         {
@@ -984,15 +991,29 @@ namespace AutarkWake
             state.At = MiniJson.Num(map, "at");
             state.Pid = MiniJson.Num(map, "pid");
             state.By = MiniJson.Str(map, "by");
+            state.Fails = MiniJson.Num(map, "fails");
             return state;
         }
     }
 
+    /// When to start the company (now or later) and why: "open" work or a "due" time.
+    public sealed class Need
+    {
+        public readonly double At;
+        public readonly string Why;
+        public Need(double at, string why) { At = at; Why = why; }
+    }
+
     public static class Life
     {
-        public const long DueSettleMs = 5 * 60000;
-        public const long DueTickMs = 15 * 60000;
-        public const long DueRecoveryMs = 120000;
+        /// The longest single timer: timers stand still while the PC sleeps and the clock does not, so the helper looks at the clock
+        /// again this often and a time that came during the sleep starts the company at most this long after it.
+        public const long DueTickMs = 60000;
+        public const long PersonSettleMs = 5 * 60000;
+        public const long UpdateGraceMs = 10 * 60000;
+        public const int CrashEnds = 3;
+        public const long CrashWindowMs = 30 * 60000;
+        public const long ClockSlipMs = 24 * 60 * 60000;
 
         /// run-state.json says 'running' and its process is alive (no pid at all counts as running).
         public static bool AppRunning(RunStateFile state, Func<long, bool> alive)
@@ -1004,19 +1025,48 @@ namespace AutarkWake
         /// sleeper.json names another live helper.
         public static bool OtherHelper(long? markPid, long self, Func<long, bool> alive) { return markPid != null && markPid.Value != self && alive(markPid.Value); }
 
-        /// When to start for scheduled work; the caller has already established that no app runs.
-        public static double? DueStartAt(double? at, long startedAt, RunStateFile previous)
+        static double? Time(double? value) { return value != null && !double.IsNaN(value.Value) && !double.IsInfinity(value.Value) ? value : null; }
+        static double Count(double? value) { return Math.Max(0, Math.Floor(Time(value) ?? 0)); }
+
+        /// How long the start after `fails` unexpected ends in a row (CrashEnds or more) waits, from the last start on.
+        public static double CrashHoldMs(double fails) { return CrashWindowMs * Math.Pow(2, Math.Min(fails - CrashEnds, 4)); }
+
+        /// The unexpected ends in a row, the one just found among them (failsOf in company-need.ts).
+        public static double FailsOf(RunStateFile run, double? stopped, long since)
         {
-            if (at == null || double.IsNaN(at.Value) || double.IsInfinity(at.Value)) return null;
-            double? stateAt = previous == null ? null : previous.At;
-            if (previous != null && stateAt != null && !double.IsNaN(stateAt.Value) && !double.IsInfinity(stateAt.Value) && stateAt.Value <= startedAt)
-            {
-                if (previous.State == "running")
-                    return at.Value > stateAt.Value && at.Value >= startedAt - DueRecoveryMs ? (double?)Math.Max(at.Value, startedAt) : null;
-                if (previous.State == "quit" && previous.By == "person")
-                    return at.Value > stateAt.Value && at.Value >= startedAt - DueRecoveryMs ? (double?)Math.Max(at.Value, stateAt.Value + DueSettleMs) : null;
-            }
-            return at.Value > startedAt ? (double?)Math.Max(at.Value, startedAt + DueSettleMs) : null;
+            if (run == null || stopped == null || stopped.Value < since) return 0; // it ended with the PC or the session
+            if (run.State == "running") return Count(run.Fails) + 1;
+            return run.State == "quit" && run.By == "launcher" ? Math.Max(Count(run.Fails), CrashEnds) : 0; // the launcher's own cap
+        }
+
+        /// When this company is needed, null = it stays closed: word for word needOf in shared/model/company-need.ts, where the reasons stand
+        /// (the same cases run against both: company-need.test.ts and WakeHelperTests.cs). The caller has already seen that the app does not
+        /// run. `work` is work-state.json, `nextDue` next-due.json's at (only without a work state), `since` when the person signed in or
+        /// this PC started.
+        public static Need NeedOf(Dictionary<string, object> work, double? nextDue, RunStateFile run, long now, long since)
+        {
+            double? marked = Time(run == null ? null : run.At);
+            double? stopped = marked != null && marked.Value <= now ? marked : null; // a mark from the future (a clock set back) is no time to count from
+            bool held = run != null && run.State == "quit" && run.By == "person" && marked != null && marked.Value >= since && marked.Value - now < ClockSlipMs;
+            double from = Math.Max(now, HoldUntil(run, stopped, since));
+
+            object flag;
+            Need open = work != null && work.TryGetValue("open", out flag) && flag is bool && (bool)flag && !held ? new Need(from, "open") : null;
+            double? next = Time(work != null ? MiniJson.Num(work, "next") : nextDue);
+            // due before the last start or quit: the running app had it already – unless its word is older than that time: it never got to it
+            double? word = Time(work != null ? MiniJson.Num(work, "at") : null);
+            bool fresh = next != null && (stopped == null ? next.Value > now : next.Value > stopped.Value || (word != null && word.Value < next.Value));
+            Need due = fresh ? new Need(Math.Max(Math.Max(next.Value, from), held && stopped != null ? stopped.Value + PersonSettleMs : 0), "due") : null;
+            return open != null && due != null ? (due.At < open.At ? due : open) : open ?? due;
+        }
+
+        /// Until when nothing starts it: an update still installing, or too many unexpected ends in a row.
+        static double HoldUntil(RunStateFile run, double? stopped, long since)
+        {
+            if (run == null || stopped == null) return 0;
+            if (run.State == "quit" && run.By == "update") return stopped.Value + UpdateGraceMs;
+            double fails = FailsOf(run, stopped, since);
+            return fails < CrashEnds ? 0 : stopped.Value + CrashHoldMs(fails);
         }
 
         public static long DueDelay(double startAt, long now) { return (long)Math.Max(0, Math.Min(startAt - now, DueTickMs)); }
@@ -1051,11 +1101,141 @@ namespace AutarkWake
         }
     }
 
+    // =============================================================== the meeting server's last address (twin of runtime/devices/relay-address.ts)
+    // 12.1.8 (23.12.2026): on a notebook whose VPN's name server did not answer, every lookup of the meeting server failed after 7 to 12 s
+    // while its IP address answered in 0.2 s, so no wake could reach it. The addresses of a connection that worked stay in
+    // <data>\relay-address.json; when a lookup fails, or has given nothing after 2 s, the connection goes to those – only for the host they
+    // were kept for. Only the lookup is replaced: the TLS name and the certificate check stay on the host name.
+
+    public static class RelayAddress
+    {
+        public const string FileName = "relay-address.json";
+        /// A lookup gets this long before the kept addresses are tried.
+        public const int WaitMs = 2000;
+        /// The same after an attempt at the kept addresses that did not connect: the server may have moved and the lookup only be slow.
+        public const int PatientMs = 8000;
+        const int Max = 8, Inet = 2, Inet6 = 23;
+        const long FreshMs = 24 * 60 * 60000;
+
+        [DllImport("ws2_32.dll")] static extern int WSAStartup(ushort version, byte[] data);
+        [DllImport("ws2_32.dll", CharSet = CharSet.Unicode)] static extern int GetAddrInfoW(string node, string service, IntPtr hints, out IntPtr result);
+        [DllImport("ws2_32.dll")] static extern void FreeAddrInfoW(IntPtr info);
+        [DllImport("ws2_32.dll", CharSet = CharSet.Unicode)] static extern int InetPtonW(int family, string text, byte[] address);
+        [DllImport("ws2_32.dll", CharSet = CharSet.Unicode)] static extern IntPtr InetNtopW(int family, byte[] address, StringBuilder text, IntPtr size);
+
+        public static bool IsAddress(string text)
+        {
+            return !string.IsNullOrEmpty(text) && text.IndexOf('%') < 0 && (InetPtonW(Inet, text, new byte[16]) == 1 || InetPtonW(Inet6, text, new byte[16]) == 1);
+        }
+
+        /// The addresses kept for `host`; none when the file is missing, broken or another host's.
+        public static List<string> Kept(Dictionary<string, object> file, string host)
+        {
+            List<string> kept = new List<string>();
+            object value;
+            if (file == null || MiniJson.Num(file, "v") != 1 || string.IsNullOrEmpty(host) || MiniJson.Str(file, "host") != host || !file.TryGetValue("addresses", out value)) return kept;
+            List<object> list = value as List<object>;
+            if (list == null) return kept;
+            foreach (object entry in list) if (kept.Count < Max && IsAddress(entry as string)) kept.Add((string)entry);
+            return kept;
+        }
+
+        /// What the file should list now, the one that connected first; null when it says so already. `found`: the lookup's answer, if any.
+        public static List<string> ToKeep(List<string> kept, string worked, List<string> found)
+        {
+            if (!IsAddress(worked)) return null;
+            List<string> list = new List<string>();
+            list.Add(worked);
+            foreach (string address in found) if (list.Count < Max && address != worked && IsAddress(address)) list.Add(address);
+            bool known = kept.Contains(worked);
+            if (found.Count > 0) known = known && kept.Count == list.Count && list.TrueForAll(kept.Contains);
+            return known ? null : list;
+        }
+
+        /// The list to write after a connection to `host` that worked at `remote`: something changed, or the file is older than a day (its `at`
+        /// tells when the addresses last worked); null = nothing to write.
+        public static List<string> Update(Dictionary<string, object> file, string host, string remote, List<string> found, long now)
+        {
+            if (!IsAddress(remote)) return null;
+            List<string> kept = Kept(file, host);
+            double? at = MiniJson.Num(file, "at");
+            return ToKeep(kept, remote, found) ?? (at != null && now - at.Value < FreshMs ? null : kept);
+        }
+
+        public static string Json(string host, List<string> addresses, long at)
+        {
+            StringBuilder sb = new StringBuilder("{\"v\":1,\"host\":").Append(MiniJson.Quote(host)).Append(",\"addresses\":[");
+            for (int i = 0; i < addresses.Count; i++) sb.Append(i > 0 ? "," : "").Append(MiniJson.Quote(addresses[i]));
+            return sb.Append("],\"at\":").Append(MiniJson.Number(at)).Append("}\n").ToString();
+        }
+
+        /// The address in a SOCKADDR as text (an IPv4 one inside IPv6 as IPv4), null when it holds none.
+        public static string Text(byte[] sockaddr, int offset)
+        {
+            if (offset + 24 > sockaddr.Length) return null;
+            int family = sockaddr[offset] | sockaddr[offset + 1] << 8;
+            if (family != Inet && family != Inet6) return null;
+            byte[] address = new byte[16];
+            Array.Copy(sockaddr, offset + (family == Inet ? 4 : 8), address, 0, family == Inet ? 4 : 16);
+            bool mapped = family == Inet6 && address[10] == 0xff && address[11] == 0xff;
+            for (int i = 0; mapped && i < 10; i++) mapped = address[i] == 0;
+            if (mapped) { Array.Copy(address, 12, address, 0, 4); family = Inet; }
+            StringBuilder text = new StringBuilder(64);
+            return InetNtopW(family, address, text, (IntPtr)text.Capacity) == IntPtr.Zero ? null : text.ToString();
+        }
+
+        /// The name lookup of Windows; it takes as long as it takes (WinHTTP's own time limit for it does not hold for a synchronous request).
+        public static List<string> Lookup(string host)
+        {
+            List<string> found = new List<string>();
+            WSAStartup(0x0202, new byte[512]);
+            IntPtr first;
+            if (GetAddrInfoW(host, null, IntPtr.Zero, out first) != 0) return found;
+            try
+            {
+                // ADDRINFOW: four ints, ai_addrlen (as wide as a pointer), then the pointers ai_canonname, ai_addr, ai_next
+                for (IntPtr at = first; at != IntPtr.Zero; at = Marshal.ReadIntPtr(at, 16 + 3 * IntPtr.Size))
+                {
+                    int length = Marshal.ReadInt32(at, 16);
+                    IntPtr address = Marshal.ReadIntPtr(at, 16 + 2 * IntPtr.Size);
+                    if (address == IntPtr.Zero || length < 16 || length > 128) continue;
+                    byte[] bytes = new byte[128];
+                    Marshal.Copy(address, bytes, 0, length);
+                    string text = Text(bytes, 0);
+                    if (text != null && !found.Contains(text)) found.Add(text);
+                }
+            }
+            finally { FreeAddrInfoW(first); }
+            return found;
+        }
+
+        /// The addresses to connect to; none = by the name. Without kept ones that is always the name. `found` is the lookup's answer, `cut`
+        /// that it had given nothing in time. `stop` ends the wait early.
+        public static List<string> Choose(string host, List<string> kept, int waitMs, WaitHandle stop, Func<string, List<string>> lookup, out List<string> found, out bool cut)
+        {
+            found = new List<string>();
+            cut = false;
+            if (kept.Count == 0) return new List<string>();
+            List<string> answer = null;
+            ManualResetEvent done = new ManualResetEvent(false); // left to the collector: a lookup that hangs sets it long after this returned
+            Thread asking = new Thread(delegate () { try { answer = lookup(host); } catch (Exception) { /* no answer */ } done.Set(); }, 128 * 1024);
+            asking.IsBackground = true;
+            asking.Start();
+            int first = WaitHandle.WaitAny(stop == null ? new WaitHandle[] { done } : new WaitHandle[] { done, stop }, waitMs);
+            if (first == 1) return new List<string>();
+            cut = first == WaitHandle.WaitTimeout;
+            if (cut || answer == null || answer.Count == 0) return kept;
+            found = answer;
+            return new List<string>();
+        }
+    }
+
     // =============================================================== WebSocket client (WinHTTP)
     // Why WinHTTP and not System.Net: the first System.Net class (Socket, TcpClient, SslStream) starts the framework's trace
     // configuration, which loads System.Configuration, System.Xml and System.Core – about 5 MB of private memory in a process that
     // otherwise never needs them. winhttp.dll does TLS, the HTTP upgrade, the framing, ping/pong (it answers the server's pings and
-    // sends its own every 30 s, which also finds a dead connection) and the close handshake. No proxy, like the Node helper.
+    // sends its own every 30 s, which also finds a dead connection) and the close handshake. No proxy (the Node helper takes one from
+    // the environment).
 
     public sealed class WsClosed : Exception
     {
@@ -1073,6 +1253,8 @@ namespace AutarkWake
         [DllImport("winhttp.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr WinHttpOpenRequest(IntPtr connection, string verb, string path, string version, string referrer, IntPtr acceptTypes, uint flags);
         [DllImport("winhttp.dll", SetLastError = true)] static extern bool WinHttpSetOption(IntPtr handle, uint option, ref uint value, uint size);
         [DllImport("winhttp.dll", EntryPoint = "WinHttpSetOption", SetLastError = true)] static extern bool WinHttpSetOptionNone(IntPtr handle, uint option, IntPtr value, uint size);
+        [DllImport("winhttp.dll", EntryPoint = "WinHttpSetOption", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WinHttpSetOptionText(IntPtr handle, uint option, string value, uint length);
+        [DllImport("winhttp.dll", SetLastError = true)] static extern bool WinHttpQueryOption(IntPtr handle, uint option, byte[] value, ref uint size);
         [DllImport("winhttp.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WinHttpSendRequest(IntPtr request, string headers, uint headersLength, IntPtr optional, uint optionalLength, uint totalLength, IntPtr context);
         [DllImport("winhttp.dll", SetLastError = true)] static extern bool WinHttpReceiveResponse(IntPtr request, IntPtr reserved);
         [DllImport("winhttp.dll", SetLastError = true)] static extern bool WinHttpQueryHeaders(IntPtr request, uint level, string name, ref uint buffer, ref uint length, IntPtr index);
@@ -1089,24 +1271,26 @@ namespace AutarkWake
         System.Threading.Timer watchdog;
         int readMs;
         volatile bool dead;
+        /// The address this connection reached, null when Windows did not tell it.
+        public string Remote;
         readonly object sendGate = new object();
 
         static IOException Fail(string what) { return new IOException("winhttp " + what + " " + Marshal.GetLastWin32Error()); }
         static bool SetNumber(IntPtr handle, uint option, uint value) { return WinHttpSetOption(handle, option, ref value, 4); }
 
-        /// Connects (resolve, connect, TLS and the HTTP upgrade each take at most 10 s); afterwards the connection is dropped when
-        /// no message arrives for `readMs` (protocol pings do not count – see the watchdog note at the top; the 30 s keep-alive pings
-        /// of winhttp.dll find a dead connection sooner).
-        public static WsClient Connect(string url, int readMs)
+        /// False once this Windows did not take an address of its own for a connection (older than Windows 10 21H1): by the name only, as before.
+        public static volatile bool ByAddress = true;
+
+        static void Split(string url, out bool secure, out string host, out int port, out string path)
         {
-            bool secure = url.StartsWith("wss://", StringComparison.Ordinal);
+            secure = url.StartsWith("wss://", StringComparison.Ordinal);
             if (!secure && !url.StartsWith("ws://", StringComparison.Ordinal)) throw new IOException("address");
             string rest = url.Substring(secure ? 6 : 5);
             int slash = rest.IndexOf('/');
             string authority = slash < 0 ? rest : rest.Substring(0, slash);
-            string path = slash < 0 ? "/" : rest.Substring(slash);
-            string host = authority;
-            int port = secure ? 443 : 80;
+            path = slash < 0 ? "/" : rest.Substring(slash);
+            host = authority;
+            port = secure ? 443 : 80;
             int colon = authority.LastIndexOf(':');
             if (colon > 0 && authority.IndexOf(']') < colon)
             {
@@ -1115,6 +1299,28 @@ namespace AutarkWake
             }
             host = host.Trim('[', ']');
             if (host.Length == 0) throw new IOException("address");
+        }
+
+        /// The host of a ws(s) address in small letters, without the brackets of an IPv6 one.
+        public static string HostOf(string url)
+        {
+            bool secure;
+            string host, path;
+            int port;
+            Split(url, out secure, out host, out port, out path);
+            return host.ToLowerInvariant();
+        }
+
+        /// Connects (connect, TLS and the HTTP upgrade each take at most 10 s); afterwards the connection is dropped when
+        /// no message arrives for `readMs` (protocol pings do not count – see the watchdog note at the top; the 30 s keep-alive pings
+        /// of winhttp.dll find a dead connection sooner). With an `address` the connection goes there without a lookup and has 5 s to
+        /// stand; the TLS name and the certificate check stay on the host of `url`.
+        public static WsClient Connect(string url, string address, int readMs)
+        {
+            bool secure;
+            string host, path;
+            int port;
+            Split(url, out secure, out host, out port, out path);
 
             WsClient client = new WsClient();
             client.readMs = readMs;
@@ -1122,7 +1328,7 @@ namespace AutarkWake
             {
                 client.session = WinHttpOpen("AutarkWakeHelper", 1u, null, null, 0);
                 if (client.session == IntPtr.Zero) throw Fail("open");
-                WinHttpSetTimeouts(client.session, 10000, 10000, 10000, 10000);
+                WinHttpSetTimeouts(client.session, 10000, address == null ? 10000 : 5000, 10000, 10000);
                 if (secure && !SetNumber(client.session, 84u, 0x800u | 0x2000u)) SetNumber(client.session, 84u, 0x800u); // TLS 1.2 and 1.3 (84 = secure protocols)
                 client.connection = WinHttpConnect(client.session, host, (ushort)port, 0);
                 if (client.connection == IntPtr.Zero) throw Fail("connect");
@@ -1131,10 +1337,16 @@ namespace AutarkWake
                 try
                 {
                     if (!WinHttpSetOptionNone(request, 114u, IntPtr.Zero, 0)) throw Fail("upgrade option"); // 114 = upgrade to web socket
+                    if (address != null && !WinHttpSetOptionText(request, 165u, address, (uint)address.Length)) ByAddress = false; // 165 = the address in place of a lookup
                     if (!WinHttpSendRequest(request, null, 0, IntPtr.Zero, 0, 0, IntPtr.Zero)) throw Fail("send");
                     if (!WinHttpReceiveResponse(request, IntPtr.Zero)) throw Fail("response");
                     uint status = 0, size = 4;
                     if (!WinHttpQueryHeaders(request, 19u | 0x20000000u, null, ref status, ref size, IntPtr.Zero) || status != 101) throw new IOException("upgrade refused");
+                    // 93 = WINHTTP_CONNECTION_INFO: its size, then two SOCKADDR_STORAGE of 128 bytes, the local and the remote address
+                    byte[] info = new byte[IntPtr.Size + 256];
+                    info[0] = (byte)info.Length; info[1] = (byte)(info.Length >> 8);
+                    uint length = (uint)info.Length;
+                    if (WinHttpQueryOption(request, 93u, info, ref length)) client.Remote = RelayAddress.Text(info, IntPtr.Size + 128);
                     client.socket = WinHttpWebSocketCompleteUpgrade(request, IntPtr.Zero);
                     if (client.socket == IntPtr.Zero) throw Fail("upgrade");
                 }
@@ -1245,6 +1457,33 @@ namespace AutarkWake
             finally { CloseHandle(process); }
         }
 
+        [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int what, out IntPtr buffer, out int bytes);
+        [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr buffer);
+        [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
+
+        /// When the person signed in to this Windows session (epoch ms), else when the PC started. With Fast Startup a shutdown only ends the
+        /// session and the system's uptime runs on through it, so the sign-in is the better word for "since the PC was switched on".
+        public static long Since(long now)
+        {
+            try
+            {
+                IntPtr buffer;
+                int bytes;
+                // 24 = WTSSessionInfo: a WTSINFOW of 216 bytes, its LogonTime (a FILETIME) at 200; -1 = this process's own session
+                if (WTSQuerySessionInformationW(IntPtr.Zero, -1, 24, out buffer, out bytes))
+                {
+                    try
+                    {
+                        long signedIn = bytes >= 216 ? (Marshal.ReadInt64(buffer, 200) - 116444736000000000L) / 10000 : 0;
+                        if (signedIn > 0 && signedIn <= now) return signedIn;
+                    }
+                    finally { WTSFreeMemory(buffer); }
+                }
+            }
+            catch (Exception) { /* not told: the uptime below */ }
+            return now - (long)GetTickCount64();
+        }
+
         /// Hands back the pages this process does not need right now (they come back from the standby list when touched).
         public static void Trim()
         {
@@ -1267,10 +1506,15 @@ namespace AutarkWake
         static bool starting;
         static WsClient client;
         static string markFile = "";
-        static long startedAt;
+        static long startedAt, since;
         static Mutex single;
-        static System.Threading.Timer dueTimer;
         static FileSystemWatcher watcher;
+        const int ChangedMs = 200; // one change of a file comes as several events
+        static readonly object lookGate = new object();
+        static System.Threading.Timer lookTimer;
+        static Need armed;
+        static string armedWhat = "", planned = "";
+        static bool needed;
 
         static long NowMs() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds; }
 
@@ -1293,6 +1537,20 @@ namespace AutarkWake
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateDirectoryW(string path, IntPtr security);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileExW(string from, string to, uint flags);
+
+        /// A file of <data> written whole: a reader sees the old one or the new one.
+        static void Write(string name, string text)
+        {
+            string file = Path.Combine(dir, name), temp = file + "." + Process.GetCurrentProcess().Id + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, text, new UTF8Encoding(false));
+                if (!MoveFileExW(temp, file, 1)) throw new IOException("rename " + Marshal.GetLastWin32Error()); // 1 = in place of the old one
+            }
+            catch (Exception) { try { File.Delete(temp); } catch (Exception) { } throw; }
+        }
 
         /// The company is gone (Life.CompanyGone): nothing is logged, started or waited for any more.
         static bool Gone() { return Life.CompanyGone(dir, wakeName, Directory.Exists, File.Exists); }
@@ -1332,8 +1590,8 @@ namespace AutarkWake
             catch (Exception) { }
         }
 
-        /// The app, the ordinary way, once: never while it runs, never twice at the same time.
-        static void StartApp(IList<string> extra)
+        /// The app with its registered arguments, in the background (no window), once: never while it runs, never twice at the same time.
+        static void StartApp()
         {
             lock (startGate)
             {
@@ -1343,8 +1601,8 @@ namespace AutarkWake
             try
             {
                 StringBuilder args = new StringBuilder();
-                foreach (string arg in extra) args.Append(args.Length > 0 ? " " : "").Append(Life.Quote(arg));
-                foreach (string arg in appArgs) args.Append(args.Length > 0 ? " " : "").Append(Life.Quote(arg));
+                foreach (string arg in appArgs) args.Append(Life.Quote(arg)).Append(' ');
+                args.Append("--background");
                 ProcessStartInfo info = new ProcessStartInfo(appExe, args.ToString());
                 info.UseShellExecute = false;
                 info.WorkingDirectory = Path.GetDirectoryName(appExe);
@@ -1387,6 +1645,7 @@ namespace AutarkWake
             if (Gone()) return 0;
             ownImage = Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName);
             startedAt = NowMs();
+            since = Procs.Since(startedAt);
             WakeFile wake = WakeRules.Parse(Read(wakeName));
             bool appOk = appExe.Length >= 7 && appExe[1] == ':' && (appExe[2] == '\\' || appExe[2] == '/') && appExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(appExe);
             if (wake == null || !appOk || Running()) return 0;
@@ -1395,20 +1654,15 @@ namespace AutarkWake
             single = new Mutex(true, "Local\\AutarkWakeHelper-" + tag, out created);
             if (!created || Life.OtherHelper(MarkPid(), Process.GetCurrentProcess().Id, HelperAlive)) return 0;
             markFile = Path.Combine(dir, "sleeper.json");
-            try
-            {
-                string temp = markFile + "." + Process.GetCurrentProcess().Id + ".tmp";
-                File.WriteAllText(temp, "{\"pid\":" + Process.GetCurrentProcess().Id + ",\"at\":" + startedAt + "}\n", new UTF8Encoding(false));
-                if (File.Exists(markFile)) File.Delete(markFile);
-                File.Move(temp, markFile);
-            }
+            try { Write("sleeper.json", "{\"pid\":" + Process.GetCurrentProcess().Id + ",\"at\":" + startedAt + "}\n"); }
             catch (Exception) { /* no mark: the broker may start a second helper, which the mutex and the meeting server's key handover (4009) end */ }
             AppDomain.CurrentDomain.ProcessExit += (s, a) => Unmark();
 
-            ArmDue();
+            lookTimer = new System.Threading.Timer(delegate { Look(); }, null, Timeout.Infinite, Timeout.Infinite);
             try
             {
-                // run-state.json (the app starts), the wake file and the removal mark (the company goes): one watch on <data> itself
+                // run-state.json (the app starts), work-state.json (what is needed), the wake file and the removal mark (the company goes): one
+                // watch on <data> itself
                 watcher = new FileSystemWatcher(dir);
                 watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size;
                 FileSystemEventHandler changed = (s, a) => Seen(a.Name);
@@ -1417,38 +1671,62 @@ namespace AutarkWake
                 watcher.Error += (s, a) => { if (Gone()) End(); };
                 watcher.EnableRaisingEvents = true;
             }
-            catch (Exception) { /* no watch: the helper waits on; a wake while the app runs only shows its window (single instance) */ }
+            catch (Exception) { /* no watch: the helper waits on; a wake while the app runs changes nothing (single instance, in the background) */ }
             Log("started (pid " + Process.GetCurrentProcess().Id + ")");
+            Look();
             Connections(wake);
             Unmark();
             return 0;
         }
 
-        /// A file in <data> changed: the app's run state ends the helper while the app runs, the wake file or the mark once the company is gone.
+        /// A file in <data> changed: the app's run state ends the helper while the app runs, a new run or work state is looked at, and the wake
+        /// file or the mark ends it once the company is gone.
         static void Seen(string name)
         {
             if (string.IsNullOrEmpty(name)) return;
-            if (string.Equals(name, "run-state.json", StringComparison.OrdinalIgnoreCase)) { if (Running()) End(); }
+            bool run = string.Equals(name, "run-state.json", StringComparison.OrdinalIgnoreCase);
+            if (run && Running()) End();
+            else if (run || string.Equals(name, "work-state.json", StringComparison.OrdinalIgnoreCase)) lookTimer.Change(ChangedMs, Timeout.Infinite);
             else if (string.Equals(name, wakeName, StringComparison.OrdinalIgnoreCase) || string.Equals(name, Life.RemovedFile, StringComparison.OrdinalIgnoreCase)) { if (Gone()) End(); }
         }
 
-        static void ArmDue()
+        static string Iso(double at)
         {
-            double? due = Life.DueStartAt(MiniJson.Num(Map(Read("next-due.json")), "at"), startedAt, RunStateFile.Parse(Read("run-state.json")));
-            if (due == null) return;
-            Log("scheduled work starts the app at " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(due.Value).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
-            double at = due.Value;
-            TimerCallback tick = null;
-            tick = state =>
+            if (!(Math.Abs(at) < 2.5e14)) return at.ToString("R", CultureInfo.InvariantCulture); // no date (DateTime ends with the year 9999)
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(at).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        }
+
+        /// Is the company needed (Life.NeedOf)? Now: start it and end. Later: the one timer looks again then. Not at all: only a change does.
+        static void Look()
+        {
+            lock (lookGate)
             {
-                if (ended) return;
-                if (Gone()) { End(); return; }
-                if (NowMs() < at) { dueTimer.Change(Life.DueDelay(at, NowMs()), Timeout.Infinite); return; }
-                if (!Running()) { Log("scheduled work is due: starting the app"); StartApp(new string[] { "--background" }); }
-                Thread.Sleep(1000);
-                End();
-            };
-            dueTimer = new System.Threading.Timer(tick, null, Life.DueDelay(at, NowMs()), Timeout.Infinite);
+                if (ended || needed) return;
+                if (Running() || Gone()) { End(); return; }
+                long now = NowMs();
+                // a start whose time has come is kept: without a run state the rule takes a time that just passed for an old one
+                if (armed == null || now < armed.At)
+                {
+                    Dictionary<string, object> work = Map(Read("work-state.json"));
+                    double? nextDue = MiniJson.Num(Map(Read("next-due.json")), "at");
+                    armed = Life.NeedOf(work, nextDue, RunStateFile.Parse(Read("run-state.json")), now, since);
+                    if (armed == null) return;
+                    armedWhat = armed.Why == "open" ? "open work" : "scheduled work of " + Iso((work != null ? MiniJson.Num(work, "next") : nextDue).Value);
+                }
+                if (now < armed.At)
+                {
+                    string plan = armedWhat + " starts the app at " + Iso(armed.At);
+                    if (plan != planned) Log(plan);
+                    planned = plan;
+                    lookTimer.Change(Life.DueDelay(armed.At, now), Timeout.Infinite);
+                    return;
+                }
+                needed = true;
+            }
+            Log(armedWhat + ": starting the app");
+            StartApp();
+            Thread.Sleep(1000);
+            End();
         }
 
         /// A timing in ms from the environment (tests shorten it), else `fallback`; only 200 ms to 1 h are taken.
@@ -1457,6 +1735,54 @@ namespace AutarkWake
             int value;
             string text = Environment.GetEnvironmentVariable(name);
             return text != null && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= 200 && value <= 3600000 ? value : fallback;
+        }
+
+        // The name lookup of the meeting server: it gets longer after a cut one, its failure is logged once until it answers again, and `found`
+        // is the last one's answer.
+        static bool patient, told;
+        static List<string> found = new List<string>();
+
+        /// The host whose addresses are kept: of a wss:// address only (a plain ws:// has no certificate that would refuse an address that is
+        /// someone else's by now), and a name only (an address in the wake file needs no lookup); "" = none.
+        static string KeptHost(string url)
+        {
+            string host = url.StartsWith("wss://", StringComparison.Ordinal) ? WsClient.HostOf(url) : "";
+            return RelayAddress.IsAddress(host) ? "" : host;
+        }
+
+        /// A connection to the meeting server: by its name, or by the addresses of the last one that worked when the lookup fails or hangs
+        /// (RelayAddress).
+        static WsClient Dial(string url, int readMs)
+        {
+            string host = KeptHost(url);
+            List<string> kept = WsClient.ByAddress ? RelayAddress.Kept(Map(Read(RelayAddress.FileName)), host) : new List<string>(), answer;
+            bool cut;
+            List<string> ways = RelayAddress.Choose(host, kept, patient ? RelayAddress.PatientMs : RelayAddress.WaitMs, endSignal, RelayAddress.Lookup, out answer, out cut);
+            found = answer;
+            if (cut) patient = !patient;
+            if (ways.Count > 0 && !told) Log("the name lookup of the meeting server gave nothing: connecting to its last address");
+            told = ways.Count > 0;
+            if (ways.Count == 0) ways.Add(null); // by the name
+            IOException last = null;
+            foreach (string address in ways)
+            {
+                if (ended || (last != null && !WsClient.ByAddress)) break;
+                try { return WsClient.Connect(url, address, readMs); }
+                catch (IOException e) { last = e; }
+            }
+            throw last ?? new IOException("ended");
+        }
+
+        /// The meeting server took this connection ('ready'): its address is kept when the file does not say so yet.
+        static void Worked(string url, string remote)
+        {
+            patient = false;
+            string host = KeptHost(url);
+            if (host.Length == 0 || Gone()) return;
+            long now = NowMs();
+            List<string> list = RelayAddress.Update(Map(Read(RelayAddress.FileName)), host, remote, found, now);
+            try { if (list != null) Write(RelayAddress.FileName, RelayAddress.Json(host, list, now)); }
+            catch (Exception) { /* not kept: the next connection tries again */ }
         }
 
         static void Connections(WakeFile wake)
@@ -1472,7 +1798,7 @@ namespace AutarkWake
                 try
                 {
                     core.NewSession();
-                    WsClient ws = WsClient.Connect(wake.Relay, watchdogMs);
+                    WsClient ws = Dial(wake.Relay, watchdogMs);
                     client = ws;
                     Procs.Trim();
                     // The server's protocol pings never reach ReadText (winhttp.dll answers them), so an idle connection would be dropped by
@@ -1484,17 +1810,23 @@ namespace AutarkWake
                         try { if (core.Ready && !ended) ws.SendText(core.ProbeFrame()); }
                         catch (Exception) { /* a dead connection: the watchdog or the reader notices */ }
                     }, null, probeMs, probeMs);
+                    bool noted = false;
                     while (!ended)
                     {
                         string text = ws.ReadText();
                         if (text == null) continue;
                         bool woke;
                         string reply = core.OnFrame(text, out woke);
-                        if (core.Ready) attempt = 0;
+                        if (core.Ready)
+                        {
+                            attempt = 0;
+                            if (!noted) Worked(wake.Relay, ws.Remote);
+                            noted = true;
+                        }
                         if (reply != null) ws.SendText(reply);
                         if (woke)
                         {
-                            StartApp(new string[0]);
+                            StartApp();
                             Thread.Sleep(500); // the answer is on its way
                             ws.Close(1000);
                             End();

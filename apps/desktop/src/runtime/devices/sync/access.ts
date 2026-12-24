@@ -20,8 +20,10 @@
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { parseStamp } from '../../../shared/stamp.ts';
-import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { heldAs, mayPlace, saysRemoved } from '../../company/rules.ts';
+import { pairedLater, samePairing } from '../../numbers/pairing.ts';
+import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
+import { heldAs, liveDevice, mayPlace, saysRemoved } from '../../company/rules.ts';
+import { takenOut } from '../../company/state.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -246,8 +248,9 @@ const heldBack = (s: RuntimeServices, id: string): boolean => {
 };
 
 /**
- * §3.2 Authority for a user or device entry. A device not held here (its key says which it is): only from who may bring it,
- * and over the row of another device only from who may bring that one too. From a member's device: a new entry (Accept – a
+ * §3.2 Authority for a user or device entry. One of a device that was taken out: from nobody (company/state.ts takenOut). A
+ * device not held here (its key says which it is, without one its row id): only from who may bring it, and over the row of
+ * another device only from who may bring that one too. From a member's device: a new entry (Accept – a
  * new user only as a member, roles come from a CEO user), one held here that only changed its number, a phone of theirs paired again, or the sender's own
  * name and agents switch.
  */
@@ -256,18 +259,22 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   if (!numbers) return ceo(from.user);
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
   const key = text(wire.s?.key);
-  const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : key ? heldAs(numbers, wire.s as unknown as DeviceEntry) : undefined;
+  const entry = wire.k === 'devices' && wire.s ? wire.s as unknown as DeviceEntry : undefined;
+  if (entry && (takenOut(s.db, numbers, entry) || endOfEarlier(numbers, entry))) return false;
+  const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : entry && heldAs(numbers, entry);
   if (wire.k === 'devices' && wire.s && !known) {
     if (!Number.isSafeInteger(wire.s.user)) return false;
     const owner = numbers.user(wire.s.user as number);
     if (!owner) throw new Error('the person of that device is not here yet'); // no refusal: their line can come after it (apply.ts)
     const row = numbers.deviceByRef(text(wire.s.ref));
     if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user))))) return false;
+    // a phone in use here changes its person by a CEO's word, or once its earlier pairing ended: asked for again until then
+    if (!ceo(from.user) && liveDevice(numbers, key)) throw new Error('that phone is another person\'s here');
   }
   if (ceo(from.user)) return true;
   const n = Number(wire.id);
   const before = wire.k === 'users' ? numbers.user(n) : numbers.device(n);
-  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s!, n, from)));
+  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s as unknown as DeviceEntry, from)));
   if (wire.k === 'devices' && wire.s && phoneLeft(before as DeviceEntry, wire.s, from)) return true;
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
@@ -301,17 +308,30 @@ function onlyMoved(state: State, held: UserEntry | DeviceEntry): boolean {
   return rest(state) === rest(JSON.parse(JSON.stringify(held)) as State);
 }
 
-/** 2.1.163: a member's phone paired again at one of that member's devices: its key under a new, higher number, still theirs. */
-const phoneAgain = (held: DeviceEntry, came: State, n: number, from: Peer): boolean =>
-  held.kind === 'phone' && came.kind === 'phone' && held.user === from.user.n && came.user === from.user.n && n > held.n;
+/** 2.1.163: a member's phone paired again at one of that member's devices, still theirs – or an earlier pairing of it, whoever has it now. */
+const phoneAgain = (held: DeviceEntry, came: DeviceEntry, from: Peer): boolean =>
+  held.kind === 'phone' && came.kind === 'phone' && came.user === from.user.n && (held.user === from.user.n || pairedLater(held, came));
+
+/**
+ * 5.1.8: an end that says nothing about the pairing it stands at, so the entry is left out; the PC that paired the phone says
+ * how it is. A PC on an older version ends a phone's row by every removal of its key, also one from before this pairing: it
+ * ended before it began – this version dates no end so (devices/repo.ts end, company/index.ts remove). Or it keeps the
+ * earlier row, with the end that one had, under number and time of the later pairing.
+ */
+export function endOfEarlier(numbers: Numbers, entry: DeviceEntry): boolean {
+  if (entry.kind !== 'phone' || entry.removedAt === undefined) return false;
+  if (entry.removedAt < entry.addedAt) return true;
+  const row = entry.ref ? numbers.deviceByRef(entry.ref) : undefined;
+  return row !== undefined && row.key === entry.key && !samePairing(row, entry) && row.removedAt === entry.removedAt;
+}
 
 /**
  * 22.12.2026 (1.6.1): a member's device says that a phone of the same member left – paired again there, or forgotten on the
- * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came. One paired again
+ * phone –, or a device without a key (rules.ts saysRemoved), and nothing else of its row. Whose phone it is says the row held here, never the one that came. One paired again
  * under its key has another row id on each PC (2.1.163): the key says which phone it is.
  */
 function phoneLeft(before: DeviceEntry, came: State, from: Peer): boolean {
-  if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || before.kind !== 'phone' || !saysRemoved(from.user, before)) return false;
+  if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || !saysRemoved(from.user, before)) return false; // a CEO's word was taken before (entryTaken)
   const rest = ({ removedAt: _left, user: _user, securityAt: _at, ref, ...row }: State) => JSON.stringify([row.key ? '' : ref, ...Object.entries(row).sort()]);
   return rest(came) === rest(JSON.parse(JSON.stringify(before)) as State);
 }

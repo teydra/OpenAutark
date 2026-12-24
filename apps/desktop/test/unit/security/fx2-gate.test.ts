@@ -206,7 +206,7 @@ const required = (tool: { inputSchema: Record<string, unknown> }): Record<string
 
 test('every built-in and device tool of a changing category maps to a switch, or is named here as internal', () => {
   const fake = new Proxy({}, { get: () => () => undefined }) as never;
-  const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake });
+  const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake, removal: fake });
   const unmapped = [...builtinTools(), ...devices]
     .filter((tool) => CHANGING.has(tool.category) && !INTERNAL.has(tool.name))
     .filter((tool) => needsOf(tool, { ...required(tool), agent: 'ag_other' }, action(), { agentId: 'ag_a' }).length === 0)

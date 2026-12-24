@@ -1,4 +1,4 @@
-/* The line that an agent's PC is off, with the person's one-click move (ui/chat/PcOff.tsx). Owns: .pc-off*. Never: colours outside tokens.css. */
+/* The line that an agent's PC is away, with Start and the person's one-click move (ui/chat/PcOff.tsx). Owns: .pc-off*. Never: colours outside tokens.css. */
 .pc-off {
   --col-inset: clamp(16px, 5cqi, 24px);
   flex: 0 0 auto; box-sizing: border-box; width: min(var(--message-max), calc((100cqi - 2 * var(--col-inset)) / var(--chat-zoom, 1)));
@@ -7,5 +7,5 @@
 }
 .pc-off-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pc-off-text { flex: 1 1 220px; }
-.pc-off-move { flex: 0 0 auto; }
+.pc-off-start, .pc-off-move { flex: 0 0 auto; }
 .mobile-shell .pc-off { width: auto; margin: 0 10px 6px; }

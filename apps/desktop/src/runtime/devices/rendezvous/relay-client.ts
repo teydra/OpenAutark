@@ -13,8 +13,7 @@
 // device, 32 in all); a send buffer the server does not drain ends the tunnel.
 // Owns: the server connection, its requests and tunnels. Never: trusts a box key that its pinned or registered device
 // key did not sign, accepts a tunnel from a device neither pinned nor of my company, or logs keys.
-import WebSocket from 'ws';
-import type { Logger } from '../../contracts.ts';
+import type WebSocket from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayPerson, RelayStatus } from './relay-shapes.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
@@ -24,13 +23,11 @@ import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloTe
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
-import { proxied } from '../../http/env-proxy.ts';
+import { RelayDial } from './relay-dial.ts';
 import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, entriesIn, numberIn, personIn, socketError, today } from './relay-wire.ts';
 
 export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
-/** 2.1.87: through the environment's HTTP CONNECT proxy (HTTPS_PROXY, NO_PROXY – a cloud VM's only way out); none: direct as before. */
-const openSocket = (url: string, log?: Logger) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false, ...proxied(url, (line, fields) => log?.warn(line, fields)) });
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
 
 interface Pending { expect: string; resolve(frame: Record<string, unknown>): void; reject(error: Error): void; handle: unknown }
@@ -38,6 +35,7 @@ interface Pending { expect: string; resolve(frame: Record<string, unknown>): voi
 export class RelayClient {
   private readonly deps: RelayClientDeps;
   private readonly timers: Timers;
+  private readonly dial: RelayDial;
   /** This session's box key (made once, before the first hello). */
   private readonly box: Promise<Box> = newBox();
   /** Frames of the server, handled one after another in arrival order. */
@@ -79,6 +77,7 @@ export class RelayClient {
   constructor(deps: RelayClientDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
+    this.dial = new RelayDial(deps.log, deps.addresses);
   }
 
   state(): { status: RelayStatus; url?: string; error?: string; held?: 'quota' | 'off'; online: string[]; tunnels: string[] } {
@@ -190,7 +189,7 @@ export class RelayClient {
     const url = this.url;
     if (!url || this.ws || this.stopped) return;
     let ws: WebSocket;
-    try { ws = this.deps.socket ? this.deps.socket(url) : openSocket(url, this.deps.log); } catch (error) { this.failed(socketError(error)); return; }
+    try { ws = this.deps.socket ? this.deps.socket(url) : this.dial.open(url); } catch (error) { this.failed(socketError(error)); return; }
     this.ws = ws;
     this.armWatchdog();
     ws.on('message', (data: Buffer, isBinary: boolean) => {
@@ -233,6 +232,7 @@ export class RelayClient {
       }
       case 'ready':
         this.ready = true; this.attempt = 0; this.error = undefined; this.logged = undefined;
+        this.dial.worked(ws);
         this.announce(); // pinned or revoked while 'hello' was on its way
         this.setStatus('connected');
         for (const entry of Array.isArray(frame.online) ? frame.online as Array<Record<string, unknown>> : []) await this.seen(entry);

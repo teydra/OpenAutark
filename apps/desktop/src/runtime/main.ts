@@ -113,7 +113,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   await restoreAtStart(paths, log, options.host);
   using startupLease = startupOwnership(paths.data);
   clearBrowserTmp(paths.temp); // what a crash left of a browser login import
-  clearBodies(paths.temp, paths.data); // … and of Claude Code's request bodies, which can hold unmasked secrets
+  clearBodies(paths.temp, paths.data); // … and of Claude Code's and Codex's recorded requests, which can hold unmasked secrets
 
   let port = 0;
   const coreAt = Date.now(); // 20.12.2026: 'runtime ready' says where a slow start went (the database, the core, the reconciliation)
@@ -278,6 +278,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
   core.dispatcher.start();
+  core.scheduler.arm(); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
   log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
