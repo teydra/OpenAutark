@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cannotJoin, cannotLetIn, fallsWith, finishOf, firstList, give, hear, joined, joinList, MAX_ADDS, MAX_ENTRIES, MAX_LINKS, MAX_REMOVALS, MAX_REMOVALS_ALL, noticeFor, removalOf, standingOf, take,
-  type Entries, type Entry,
+  type Entries, type Entry, type Remove,
 } from '../../../src/shared/person/index.ts';
 import { add, key, leave, listOf, names, namesOf, open, remove, said, verify } from './people.ts';
 
