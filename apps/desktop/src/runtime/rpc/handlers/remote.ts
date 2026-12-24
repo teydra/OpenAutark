@@ -123,7 +123,7 @@ export function register(table: HandlerTable): void {
   } }, async ({ folder, person, device }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     if (!isSibling(ctx.services.host.app, folder)) throw new WorkforceError('forbidden', 'This company cannot link the device.');
-    return (await ctx.extras.remote.keyReady() && ctx.extras.remote.standing(person, device)) || {};
+    return (await ctx.extras.remote.keyReady() && ctx.extras.remote.standing(person, device, { vouched: true })) || {};
   });
   table.add('profiles.takeFollow', { agent: 'open', secure: true, params: {
     type: 'object', properties: { ticket: { type: 'string', maxLength: 64 }, folder: { type: 'string', maxLength: 100 }, device: { type: 'object' } },

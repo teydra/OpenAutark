@@ -21,6 +21,7 @@ import { computerActivityOf } from '../../computer/activity.ts';
 import { wasInjected } from '../../computer/injected.ts';
 import { callerDeviceName } from '../device-name.ts';
 import type { Handler, HandlerContext, HandlerTable } from '../table.ts';
+import { ownWord } from '../own-word.ts';
 import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
@@ -136,7 +137,8 @@ export function register(table: HandlerTable): void {
       await company.removeSelf();
       return { ok: true };
     }
-    await removeDevice(device, { list, keyOf: (entry) => company.keyOf(entry), everywhere: (key) => company.remove(key), phone: (entry) => pwa.revoke(entry), pc: (entry) => mesh.revoke(entry) });
+    const own = ctx.scope !== undefined && ownWord(ctx); // asked before it goes: a phone may be removing itself
+    await removeDevice(device, { list, keyOf: (entry) => company.keyOf(entry), everywhere: (key) => company.remove(key, { own }), phone: (entry) => pwa.revoke(entry), pc: (entry) => mesh.revoke(entry) });
     return { ok: true };
   });
   table.add('devices.commOnly', { agent: 'person', secure: true, params: {

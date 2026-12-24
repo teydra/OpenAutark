@@ -4,9 +4,9 @@
 // device of this company's own person only: their number in the list, and – where another person's device could have put it
 // there – a proof kept here (profile-pc.ts proven). It asks that person's other PCs for theirs (account.offers), whose last
 // answer is kept: a PC that is off stays named with its companies.
-// The tap brings the device in as that person's, by the company's own rules (service.ts standing): one that left by itself
-// or was never there comes in at once; one that was taken out on another device needs one Accept there, and the offer
-// carries the Company ID for that request. A phone linked to one PC gets a company of another one through the first
+// The tap brings the device in as that person's, by the company's own rules (standing.ts): one that was never there, left by
+// itself or was taken out by its own person comes in at once; one that another person took out needs one Accept there, and
+// the offer carries the Company ID for that request. A phone linked to one PC gets a company of another one through the first
 // (account.phone) – with its own signature, so no PC adds a device in a phone's name.
 // Owns: what is offered to whom, the kept answers, and the way of one tap. Never: brings a company to a device by itself,
 // offers one to someone else's device, or decides who may come in (service.ts).
@@ -28,7 +28,7 @@ import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
 export interface Asking { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string }
-/** How that device stands with a company (service.ts standing): it comes in by its tap, or needs an Accept there. */
+/** How that device stands with a company (standing.ts): it comes in by its tap, or needs an Accept there. */
 export interface Standing { as: 'tap' | 'accept'; code?: string }
 
 const KEPT = 'account-offers';
