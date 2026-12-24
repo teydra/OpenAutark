@@ -7,7 +7,7 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Piece } from '../files/index.ts';
 import { selfId } from '../sync/home.ts';
-import { Allowance } from './allowance.ts';
+import { allowanceOf, type Allowance } from './allowance.ts';
 import type { Engine } from './engine.ts';
 import type { Way } from './phone-source.ts';
 import type { FolderStore } from './store.ts';
@@ -32,7 +32,7 @@ export class Pieces {
 
   constructor(deps: PiecesDeps) {
     this.d = deps;
-    this.allowance = new Allowance(deps.s);
+    this.allowance = allowanceOf(deps.s);
   }
 
   /** This PC's own disk first, then the other PCs, a phone's line last. */

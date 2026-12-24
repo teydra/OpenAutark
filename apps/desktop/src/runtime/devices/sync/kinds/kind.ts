@@ -74,6 +74,9 @@ export interface Kind {
   refresh?(changed: Changed): Promise<void>;
   /** Removes it; 'kept': what is here stays against the removal and goes back as this device's change. */
   drop(key: string, ctx: Ctx): void | 'kept' | Promise<void | 'kept'>;
+  /** The sha256 of the bytes a thing noted here still waits for (sync/lane.ts), and what puts them in place now that they are here. */
+  waits?(key: string): string | undefined;
+  arrived?(key: string): Promise<void>;
   /** A state that stands for a removal and still says what it removed (a home file's vector): it travels and arrives through `write`. */
   removal?(state: State): boolean;
   /** The service event after a write. */

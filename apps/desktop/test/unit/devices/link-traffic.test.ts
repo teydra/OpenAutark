@@ -111,6 +111,8 @@ test('a new day (UTC, as the server counts) writes the day before once and start
   assert.deepEqual(traffic.today(), [{ deviceId: 'dev_b', ways: { tunnel: { ms: 60_000, out: 0, in: 0 } }, tunnel: {} }], 'the link goes on: its minute of the new day');
   assert.equal(lines.length, 1);
   assert.equal(lines[0]!.data.day, '2026-12-23');
+  assert.deepEqual([lines[0]!.data.linked, (lines[0]!.data.tunnel as { pcs: number }).pcs], [1, 1], 'how many of the linked PCs needed the tunnel');
+  assert.ok((lines[0]!.data.tunnel as { bytes: number }).bytes > 0);
   assert.equal((lines[0]!.data.pcs as Array<{ ways: { tunnel: { ms: number } } }>)[0]!.ways.tunnel.ms, 2 * 3_600_000, 'its time up to midnight');
   await peer.call('feed.pull', {});
   await tick();

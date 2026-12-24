@@ -23,6 +23,7 @@ import { seatAt } from './seat.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
+import { waitsForWay } from './lane.ts';
 import { errorText } from '../basics.ts';
 
 /** What two states of a thing are compared by. */
@@ -98,6 +99,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       applied.push({ took, existed, ctx });
       if (outcome === 'partial') partial.push({ took, ctx, wire });
     } catch (error) {
+      if (waitsForWay(s, error, wire, from.id)) continue; // its file comes later (lane.ts): nothing failed
       if (error instanceof Refused) {
         sync.refused.add(`${key}@${wire.l}.${wire.at}`);
         sync.stuck.mark('refused', wire.k, wire.id);

@@ -21,6 +21,7 @@ import { chatLiveOf } from '../../chat/live.ts';
 import { cancelRunHere } from '../../rpc/handlers/org.ts';
 import { UPDATE_METHOD, serveUpdate } from './update.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, running } from './pull.ts';
+import { startLane } from './lane.ts';
 import { syncKinds } from './kinds/index.ts';
 import { servePiece, type WatcherTap } from './kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from './kinds/folders.ts';
@@ -76,6 +77,7 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   if (s.paths) register(FOLDER_METHOD, (params, from) => serveFolders(core, params, from), ['ceo']);
   const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
   running.set(s, core);
+  offs.push(startLane(core));
   offs.push(tellRemovals(s, numbers, core));
   offs.push(s.bus.on('numbers.changed', ({ list, n }) => {
     settle(); // an entry that arrived or changed (a device's user, a user's role): the relations follow

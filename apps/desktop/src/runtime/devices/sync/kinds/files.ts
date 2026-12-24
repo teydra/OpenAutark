@@ -25,9 +25,11 @@ import { WorkforceError } from '../../../../shared/errors.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
 import { DevicesRepo } from '../../repo.ts';
-import { Guard, MAX_FILES, ROOTS, look, pieceAsk, pull, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Seen } from '../../files/index.ts';
+import { Guard, MAX_FILES, ROOTS, look, pieceAsk, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Piece, type Seen } from '../../files/index.ts';
+import { allowanceOf } from '../../folders/allowance.ts';
 import { blobPiece } from '../blobs.ts';
 import { linkOf } from '../home.ts';
+import { Waits, bring } from '../lane.ts';
 import { homePiece } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 import { SHA256, unref } from '../../basics.ts';
@@ -35,6 +37,8 @@ import { SHA256, unref } from '../../basics.ts';
 const DATA = ROOTS.data;
 const NS = 'sync.files';
 const PREFIX = 'data:';
+/** The largest piece over the tunnel for a device that names no size: a message does not wait long behind it. */
+const FAR_PIECE = 128 * 1024;
 
 /** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it. */
 export type WatcherTap = (listener: (name: string, parts?: readonly string[]) => void) => () => void;
@@ -156,13 +160,12 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     const guard = guardOf(rel);
     if (!await guard.ok(rel)) { s.log.info('synced file behind a link left alone', { rel }); return undefined; }
     const file = path.join(guard.root, ...rel.split('/'));
-    const holders = [ctx.from.id, ...DATA.holders(s).filter((peer) => peer !== ctx.from.id && s.devices.online(peer))];
+    const peers = [ctx.from.id, ...DATA.holders(s).filter((peer) => peer !== ctx.from.id && s.devices.online(peer))];
     let stays = false;
     await mkdir(path.dirname(file), { recursive: true });
     try {
-      await pull({
-        sha,
-        holders: holders.map((peer) => ({ name: peer, get: (offset, ask) => s.devices.call(peer, 'sync.file', { op: 'get', rel, offset, ...ask }) })),
+      const size = Number.isSafeInteger(state.size) ? state.size as number : undefined;
+      await bring(s, { kind: 'file', id: key, sha, size, ask: { op: 'get', rel }, peers, base: mine?.sha ? file : undefined }, {
         temp: () => tempBeside(file, DATA.part),
         place: (temp) => {
           if (kv.get<Seen>(NS, rel)?.sha === sha) return false; // an overlapping pull put it in place
@@ -175,6 +178,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         },
       });
     } catch (error) {
+      if (error instanceof Waits) throw error; // apply.ts notes it
       throw new Error(`not pulled: ${errorText(error)}`); // answered as failed: it comes again
     }
     if (!stays) return undefined;
@@ -231,10 +235,22 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
 /**
  * 'sync.file' from a CEO PC: one piece of a data file (only the accepted text of a security file), of a stored file's bytes,
  * or – ops 'home' and 'browser' – of an agent's home project file or browser state, for another of its homes (homes.ts).
+ * Over the tunnel each but a stored file (someone opened it) counts to the day's share, and what waits for its way there
+ * (`lane`) stops when that is used up.
  */
 export async function servePiece(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
   if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files come only from the CEO\'s own PCs.');
-  const p = (params ?? {}) as Record<string, unknown>;
+  const asked = (params ?? {}) as Record<string, unknown>;
+  const allowance = allowanceOf(s);
+  if (!allowance.far(from)) return pieceFor(s, asked, from);
+  const piece = await pieceFor(s, { most: FAR_PIECE, ...asked }, from) as Piece;
+  if (asked.op === 'blob') return piece;
+  if (asked.lane === 1) allowance.check(from, piece.size - (piece.from ?? asked.offset as number));
+  allowance.carried(from, piece.data.length * 0.75);
+  return piece;
+}
+
+async function pieceFor(s: RuntimeServices, p: Record<string, unknown>, from: string): Promise<unknown> {
   if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p, from);
   if (typeof p.offset !== 'number' || !(p.op === 'get' && typeof p.rel === 'string') && !(p.op === 'blob' && typeof p.id === 'string')) {
     throw new WorkforceError('bad_request', 'Unknown file sync request.');

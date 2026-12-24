@@ -56,6 +56,7 @@ async function makePc(pcs: Map<string, { handlers: Handlers }>, id: string, sett
     files: { get: (fileId: string) => (fileRows.has(fileId) ? { id: fileId } : undefined), path: (fileId: string) => path.join(blobs, fileId.slice(0, 2), fileId.slice(2, 4), fileId) },
     settings: { get: () => store.current, update: (patch: unknown) => { store.current = deepMerge(store.current, patch); bus.emit('settings.updated', store.current); return store.current; } },
     devices: {
+      list: () => repo.list(),
       online: (peer: string) => pcs.has(peer),
       call: async (peer: string, method: string, params: unknown) => {
         const target = pcs.get(peer);

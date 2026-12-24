@@ -3,7 +3,8 @@
 // phone-traffic.ts RELAY_DAY_BUDGET), and on 23.12.2026 one link between two PCs used it up in 24 minutes without a line
 // saying with what: phones were counted, PCs were not. Each frame counts under the kind of its call, an answer under its
 // question's – in both directions, as it stands on the wire. One log line when a link that ran through the tunnel ends, one
-// per day (UTC, as the server counts) and one at shutdown for the running day.
+// per day (UTC, as the server counts) and one at shutdown for the running day, which starts with what it takes to know when
+// the tunnel can go: how many PCs still needed it, and for how many bytes (the phones' line: rendezvous/phone-traffic.ts).
 // Owns: these counts (in memory) and their lines. Never: keeps or logs a name, a path, an address or any content.
 
 import type { Logger } from '../contracts.ts';
@@ -110,6 +111,9 @@ export class LinkTraffic {
   }
 
   private report(pcs: PcTraffic[]): void {
-    if (pcs.length) this.log.info('link traffic', { day: new Date(this.day * DAY_MS).toISOString().slice(0, 10), pcs });
+    if (!pcs.length) return;
+    const ways = pcs.flatMap((pc) => pc.ways.tunnel ?? []);
+    const tunnel = { pcs: ways.length, bytes: ways.reduce((sum, way) => sum + way.out + way.in, 0) };
+    this.log.info('link traffic', { day: new Date(this.day * DAY_MS).toISOString().slice(0, 10), linked: pcs.length, tunnel, pcs });
   }
 }
