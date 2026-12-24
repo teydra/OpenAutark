@@ -12,9 +12,10 @@
 // this connection lives. A better way to the same device never cuts the page: its frames move to the new way (the device answers on
 // its newest channel) and the old one closes. A phone paired before P5 asks for its certificate once (Enrol); onEnrolled hears the
 // pairing that gives. The direct way: a channel goes straight to the PC whenever one of its addresses answers (Route races them and
-// falls back to the tunnel, the same pinned handshake either way); after check() the page's PC, if reached through the tunnel, is
-// tried directly once. Those are the only two ways – no WebRTC on phones (identity-sync §6 answer 4). wakePc() sends a closed PC's wake
-// over the same meeting-server link (Wake). onLeft hears that this phone's person left the company on all their devices: from a pinned
+// falls back to the tunnel, the same pinned handshake either way); while the page's PC is reached through the tunnel, the direct way
+// is tried again on DirectAgain's steps, after check() at once. Those are the only two ways – no WebRTC on phones (identity-sync §6
+// answer 4). wakePc() sends a closed PC's wake over the same meeting-server link (Wake).
+// onLeft hears that this phone's person left the company on all their devices: from a pinned
 // PC its bare word, from any other device of the company only a leave a pinned PC signed for this phone's key (Proofs.leaves); a closed
 // link never means that. startQuiet() is a connection without entrance and page (LeaveTeller). Ported from relay/PhoneConnection.java.
 // Never: stores anything itself (the caller keeps Paired), polls a device, or talks to a device it does not pin or its company did not certify.
@@ -53,8 +54,8 @@ public final class PhoneConnection: RelayEvents {
     private var wake = false
     private var attempt = 0
     private var probeNow = false
-    /// After check(): the page's PC, reached through the tunnel, is tried directly once.
-    private var directNow = false
+    /// When a page on the tunnel tries its PC directly again.
+    private let directAgain: DirectAgain
     private var linkedHandler: (() -> Void)?
     private var enrolledHandler: ((Paired) -> Void)?
     private var leftHandler: ((_ answer: () -> Void) -> Void)?
@@ -69,7 +70,13 @@ public final class PhoneConnection: RelayEvents {
     /// When the meeting server's daily limit was seen (0: not, or a full tunnel since) – kept across its links.
     private var limitSeen: Int64 = 0
 
-    public init(paired: Paired, connector: WebSocketConnector, status: @escaping StatusHandler) {
+    public convenience init(paired: Paired, connector: WebSocketConnector, status: @escaping StatusHandler) {
+        self.init(paired: paired, connector: connector, again: DirectAgain(), status: status)
+    }
+
+    /// With the steps to the direct way given (tests shorten them).
+    init(paired: Paired, connector: WebSocketConnector, again: DirectAgain, status: @escaping StatusHandler) {
+        self.directAgain = again
         self.pairedValue = paired
         self.seed = Crypto.fromB64url(paired.seed) ?? Bytes(repeating: 0, count: 32)
         let channels = PcLinks<PeerChannel>(closed: { $0.isClosed })
@@ -119,9 +126,10 @@ public final class PhoneConnection: RelayEvents {
     public func nudge() { condition.lock(); wake = true; condition.broadcast(); condition.unlock() }
 
     /// The app came to the front or the network changed: the backoff starts over, the link proves itself within 2 s, and a page on the
-    /// tunnel tries its PC directly once.
+    /// tunnel tries its PC directly at once and then on DirectAgain's steps from the first.
     public func check() {
-        state.lock(); attempt = 0; directNow = true; state.unlock()
+        state.lock(); attempt = 0; state.unlock()
+        directAgain.now()
         links.retryNow()
         probe()
     }
@@ -267,9 +275,9 @@ public final class PhoneConnection: RelayEvents {
                 }
                 settle(wanted, current, failure)
                 if let enrolled = update({ enrol.apply($0) }) { state.guarded { enrolledHandler }?(enrolled) } // P5: a re-enrolment's answer
-                state.lock(); let tryNow = directNow; directNow = false; state.unlock()
-                if tryNow && !isStopped { tryDirect() }
-                pause(Int(min(PhoneConnection.checkMs, links.nextRetry(now: Clock.nowMs()))))
+                if !isStopped { upgrade(wanted, current) }
+                let now = Clock.nowMs()
+                pause(Int(min(PhoneConnection.checkMs, links.nextRetry(now: now), directAgain.waitMs(now))))
                 current.checkAlive()
                 for open in links.all() { open.checkAlive() }
             } catch {
@@ -329,16 +337,22 @@ public final class PhoneConnection: RelayEvents {
 
     private func addressesOf(_ fp: String) -> [String] { paired.pcs.first(where: { $0.fingerprint == fp })?.addresses ?? [] }
 
-    /// The page's PC, reached through the tunnel, tried directly once: a direct channel takes the page's frames (the device answers on
-    /// its newest channel) before the tunnel closes – the page hears nothing.
-    private func tryDirect() {
-        guard let fp = links.usedPc(), let used = links.usedChannel(), !used.direct, !addressesOf(fp).isEmpty else { return }
-        do { try openChannel(fp, directOnly: true) } catch { return } // it stays on the tunnel
-        if let better = links.usedChannel(), better !== used {
-            shown = better
-            pageLink.linked(better, pc: nameOf(fp), otherPc: false)
-        }
+    /// A page on the tunnel tries the direct way again when a step is due; nothing is planned while it has the direct way or no page is up.
+    private func upgrade(_ wanted: [String], _ current: RelayLink) {
+        guard let fp = links.usedPc(), let used = links.usedChannel(), !used.direct, !addressesOf(fp).isEmpty else { return directAgain.reset() }
+        let now = Clock.nowMs()
+        directAgain.onTunnel(now)
+        guard directAgain.begin(now) else { return }
+        if tryDirect(fp, instead: used, wanted, current) { directAgain.reset() } else { directAgain.failed(Clock.nowMs()) }
+    }
+
+    /// The page's PC, reached through the tunnel `used`, dialed at its addresses: a direct channel takes the page's frames (the device
+    /// answers on its newest channel) before the tunnel closes – the page hears nothing. False: it stays on the tunnel.
+    private func tryDirect(_ fp: String, instead used: PeerChannel, _ wanted: [String], _ current: RelayLink) -> Bool {
+        do { try openChannel(fp, directOnly: true) } catch { return false }
+        settle(wanted, current, nil)
         used.close()
+        return true
     }
 
     private func ensureLink() throws {
