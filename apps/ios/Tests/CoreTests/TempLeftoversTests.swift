@@ -3,6 +3,19 @@ import XCTest
 @testable import AutarkCore
 
 final class TempLeftoversTests: XCTestCase {
+    func testAShareOpenedAfterLaunchSurvivesALateSweep() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let launch = Date(timeIntervalSince1970: 100_000)
+        let sweep = TempLeftovers.atLaunch(root, now: launch)
+        let active = root.appendingPathComponent("autark-save-active", isDirectory: true)
+        try files.createDirectory(at: active, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        try files.setAttributes([.modificationDate: launch.addingTimeInterval(1)], ofItemAtPath: active.path)
+        sweep()
+        XCTAssertTrue(files.fileExists(atPath: active.path))
+    }
+
     func testOnlyOldCopiesOfTheAppGo() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("autark-leftovers-" + UUID().uuidString, isDirectory: true)
