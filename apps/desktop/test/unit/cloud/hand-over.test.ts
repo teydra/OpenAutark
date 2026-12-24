@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
-import { jobRow, offline } from './fake.ts';
+import { jobRow, offline, T0 } from './fake.ts';
 import { HOUR, MIN, world } from './line-world.ts';
 
 type World = ReturnType<typeof world>;
@@ -71,6 +71,37 @@ test('stopped while no look gets through: the cancel goes out all the same, and 
   }
 });
 
+test('stopped while a hook waits there, which lets no cancel through: the job is watched to its end, also over restarts, and only then the next one goes out', async () => {
+  for (const restarts of [0, 1, 2]) {
+    const w = world(); const machine = w.at('cm_one'); machine.turnMs = 10_000;
+    w.add('cj_a', 'cj_b');
+    await w.clock.run(2 * MIN);
+    assert.deepEqual([w.states(), modes(w).at(-1)], [{ cj_a: 'running', cj_b: 'queued' }, 'hold']);
+    w.jobs.stop('cj_a');
+    for (let i = 0; i < restarts; i += 1) { w.restart(); await w.clock.run(6 * MIN); }
+    await w.clock.run(20 * MIN - (w.clock.at - T0));
+    assert.deepEqual([w.states(), modes(w).includes('cancel'), modes(w).filter((mode) => mode === 'run').length], [{ cj_a: 'running', cj_b: 'queued' }, true, 1], `${restarts} restarts`);
+    await w.clock.run(HOUR);
+    assert.deepEqual([w.states(), w.ran('cj_a'), w.ran('cj_b'), w.wakes], [{ cj_a: 'stopped', cj_b: 'done' }, ['cm_one'], ['cm_one'], ['cj_b']], `${restarts} restarts`);
+  }
+});
+
+test('only its files are there, and the plan is switched on and off again while no look gets through: it waits for the plan; left on, it ends after a few tries', async () => {
+  for (const again of [true, false]) {
+    const { w } = await filesOut(); const machine = w.at('cm_one'); const look = machine.look.bind(machine); let looks = 0;
+    w.turn('acc_one', 'off');
+    await w.clock.run(MIN);
+    machine.look = async () => { looks += 1; if (again && looks === 1) w.turn('acc_one', 'off'); throw offline(); };
+    w.turn('acc_one', 'on');
+    await w.clock.run(2 * HOUR);
+    assert.deepEqual([w.states(), why(w), w.held, looks], again ? [{ cj_a: 'sent' }, undefined, ['cj_a'], 1] : [{ cj_a: 'failed' }, 'not_sent', [], 6]);
+    if (!again) continue;
+    machine.look = look; w.turn('acc_one', 'on');
+    await w.clock.run(HOUR);
+    assert.deepEqual([w.states(), w.ran('cj_a'), w.wakes], [{ cj_a: 'done' }, ['cm_one'], ['cj_a']]);
+  }
+});
+
 test('only its files are there and the plan is switched off: an hour without internet ends nothing, nothing is looked at, and it runs once the plan is on', async () => {
   for (const restarts of [false, true]) {
     const { w, read } = await filesOut();
@@ -103,18 +134,25 @@ test('stopped when only its files are there: it is stopped at once, without a ca
   }
 });
 
-test('a script that may be there, plan off and no internet: it is looked for till its time is over, not for ever', async () => {
-  const w = world(); w.at('cm_one').deaf = 1;
-  w.jobs.add(jobRow('cj_a', { minutes: 10, at: w.clock.at }));
-  await w.clock.run(100);
-  w.turn('acc_one', 'off');
-  await w.clock.run(10_000);
-  const dark = blind(w);
-  await w.clock.run(HOUR);
-  const looks = dark.looks();
-  assert.ok(looks > 6 && looks < 40, `${looks} looks`);
-  await w.clock.run(4 * HOUR);
-  assert.ok(dark.looks() - looks <= 1, `${dark.looks() - looks} more looks`);
+test('a script that may be there, plan off and no internet: it is looked for till its time is over, not for ever, and nobody calls it lost meanwhile', async () => {
+  for (const restarts of [false, true]) {
+    const w = world(); w.at('cm_one').deaf = 1;
+    w.jobs.add(jobRow('cj_a', { minutes: 10, at: w.clock.at }));
+    await w.clock.run(100);
+    w.turn('acc_one', 'off');
+    await w.clock.run(10_000);
+    const dark = blind(w);
+    if (restarts) w.restart();
+    await w.clock.run(HOUR);
+    const looks = dark.looks();
+    assert.ok(looks > 6 && looks < 40, `${looks} looks`);
+    await w.clock.run(4 * HOUR);
+    assert.ok(dark.looks() - looks <= 1, `${dark.looks() - looks} more looks`);
+    assert.deepEqual([w.states(), w.wakes], [{ cj_a: 'sent' }, []], `restart ${restarts}`);
+    dark.over(); w.turn('acc_one', 'on');
+    await w.clock.run(HOUR);
+    assert.deepEqual([w.states(), w.ran('cj_a'), w.wakes], [{ cj_a: 'done' }, ['cm_one'], ['cj_a']], `restart ${restarts}`);
+  }
 });
 
 test('a call that provably leaves nothing out: the job is "not sent" after a few tries, without a look', async () => {

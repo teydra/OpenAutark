@@ -1,7 +1,8 @@
 // 2.1.107, 6.1.18: a job is handed over to its cloud machine: its files, then its script, in as few messages as they fit in; each is
 // answered before the next goes.
-//   unsent     until its script goes out the job's row says so: nothing of it can run there, so it needs no look and no cancel. From the
-//              first send on that may have arrived nobody here knows it, until the machine is looked at
+//   unsent     until its script goes out the job's row says so: nothing of it can run there, so it needs no look and no cancel, and
+//              after a restart its files go out once more (the runner writes each piece in its place). From the first send on that may
+//              have arrived nobody here knows it, until the machine is looked at
 //   plan off   nothing more goes out. A script that may be there could run and fall asleep unseen, so it is looked for till the job's
 //              time would be over. Switched on again, nothing goes out a second time before an answer to the first would have come
 //   stopped    `may` throws, before every call and right after a failed one: the loop (jobs.ts) calls off what may be there
@@ -84,7 +85,8 @@ async function hand<T>(way: Way, text: string, answer: Answer<T>, around?: (send
 /** Waits while the plan is switched off. Undefined: it is on, and a look begun after that, late enough for an answer to what went out
  *  at `sent`, found nothing. */
 async function whileOff<T>(way: Way, answer: Answer<T>, sent: number): Promise<T | undefined> {
-  const { calls } = way;
+  const { calls } = way; const off = () => way.machine().off !== undefined;
+  const guard = () => { way.may(); if (way.job().unsent && off()) throw new SwitchedOff(); };
   for (let looks = 1, looked = 0; ; looks += 1) {
     way.may();
     const wait = calls.waits(way.machine(), true); // read anew after every look: a stop or a switch-on during it found no pause to cut
@@ -94,8 +96,10 @@ async function whileOff<T>(way: Way, answer: Answer<T>, sent: number): Promise<T
     way.may();
     const machine = way.machine(); const on = calls.waits(machine, true) === undefined;
     if (calls.waits(machine) !== undefined || (idle && !on)) continue;
-    try { const found = answer(await calls.look(machine, way.may)); if (found !== undefined) return found; } catch (error) { if (on || !noWay(error)) throw error; } // off, a PC without internet ends no job
-    if (on && way.clock.now() - sent > ANSWER_MS) return undefined;
+    try {
+      const found = answer(await calls.look(machine, guard)); if (found !== undefined) return found;
+      if (on && way.clock.now() - sent > ANSWER_MS) return undefined;
+    } catch (error) { if (!(error instanceof SwitchedOff) && !(noWay(error) && off())) throw error; } // off by now, a PC without internet ends no job
     looked = way.clock.now();
   }
 }

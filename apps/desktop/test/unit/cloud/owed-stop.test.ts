@@ -10,7 +10,7 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { record } from '../devices/sync-net.ts';
-import { offline } from './fake.ts';
+import { jobRow, offline } from './fake.ts';
 import { MIN, TWO, world } from './line-world.ts';
 import { app, jobWakes, tick, type App } from './part-world.ts';
 
@@ -137,6 +137,26 @@ test('its stop cannot be kept and no look gets through: once it can be kept, the
     assert.deepEqual([cancels() > 0, w.states()], [true, { cj_a: reached }], reached);
     machine.look = look; await w.clock.run(10 * MIN);
     assert.deepEqual([w.states(), w.ran('cj_a'), w.wakes], [{ cj_a: 'stopped' }, ['cm_one'], []], reached);
+    saves.mock.restore();
+  }
+});
+
+test('a job that waits for a switched-off plan, and its stop cannot be kept at first: it is tried again without that plan, and nobody hears that it failed', async (t) => {
+  for (const reached of ['queued', 'sent'] as const) {
+    const w = world(); const reads = w.reads();
+    if (reached === 'queued') w.turn('acc_one', 'off');
+    w.jobs.add(jobRow('cj_a', { files: [{ name: 'big.bin' }], at: w.clock.at })); await w.clock.run(100);
+    reads[0].done(Buffer.alloc(6_000_000, 7)); await w.clock.run(100);
+    w.turn('acc_one', 'off'); await w.clock.run(1_000);
+    assert.deepEqual([w.states(), w.jobs.get('cj_a')!.unsent], [{ cj_a: reached }, reached === 'sent' ? true : undefined]);
+    const set = w.kv.set.bind(w.kv); let full = true; let tried = 0;
+    const saves = t.mock.method(w.kv, 'set', (...row: Parameters<typeof set>) => { const job = row[2] as CloudJob; if (full && (job.stopping || job.state === 'stopped')) { tried += 1; throw new Error('disk full'); } set(...row); });
+    assert.throws(() => w.jobs.stopAll('Stop all'), /disk full/);
+    await w.clock.run(10 * MIN);
+    assert.ok(tried > 3 && tried < 40, `${reached}: tried ${tried} times`);
+    assert.deepEqual(w.states(), { cj_a: reached });
+    full = false; await w.clock.run(3 * MIN);
+    assert.deepEqual([w.states(), w.wakes, w.told, w.ran('cj_a')], [{ cj_a: 'stopped' }, [], ['cj_a Stop all'], []], reached);
     saves.mock.restore();
   }
 });

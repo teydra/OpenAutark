@@ -77,7 +77,7 @@ export class CloudJobs {
     const goesOn = (job: CloudJob) => { this.unheld(job); this.save({ ...(this.get(job.id) ?? job), held: undefined }); };
     this.still = new Standstill({ machines: deps.machines, line: this.line, open: () => this.open(), tell, goesOn, clock: deps.clock, log: deps.log });
     // A job that went out goes on there without this PC's internet, so until its time is over no failed call ends it.
-    const patience = (machine: string) => { const job = this.open().find((one) => one.machine === machine && one.state !== 'queued'); return job ? overAt(job) : 0; };
+    const patience = (machine: string) => { const job = this.open().find((one) => one.machine === machine && one.state !== 'queued' && !one.unsent); return job ? overAt(job) : 0; };
     this.calls = new Calls({ channel: deps.channel, machines: deps.machines, clock: deps.clock, standstill: (machine) => this.still.wait(machine), patience });
   }
 
@@ -114,7 +114,9 @@ export class CloudJobs {
 
   /** The person stopped all agent work: every job ends, also one without a task, and whoever started it reads `why` once. A part
    *  that still works is stopped with it, and what stood there for it goes then (splits/commands.ts drop). Throws when a stop could not be kept (owed-stop.ts). */
-  stopAll(why: string): void { this.owed.all(why); }
+  stopAll(why: string): void {
+    try { this.owed.all(why); } catch (error) { for (const { machine } of this.open()) this.poke(machine); throw error; } // a loop that waits for a person would not try again before that one comes
+  }
   /** That stop came while this job's files were read; it is told like the others. Its first row is an ended one: after a queued one, a crash would run it. */
   addStopped(job: CloudJob, why: string): void { this.save({ ...job, script: undefined, state: 'stopped', told: true, notice: why }); this.unfile(job); this.say(job.id); }
   private unheld(job: CloudJob): void { try { this.deps.unheld?.(job); } catch (error) { this.deps.log.warn('cloud job wait not taken back', { error: String(error) }); } }
@@ -178,7 +180,7 @@ export class CloudJobs {
   private go(machine: string): void {
     if (this.closed || this.loops.has(machine) || !this.line.next(machine, this.open())) return; // no loop without a job: it counts as work
     void this.alone(machine, async () => {
-      for (let job = this.next(machine); job; job = this.next(machine)) await (job.state === 'queued' && this.owed.has(job) ? this.calls.nap(machine, this.owed.pause()) : this.one(job));
+      for (let job = this.next(machine); job; job = this.next(machine)) await (this.stays(job) ? this.calls.nap(machine, this.owed.pause()) : this.one(job));
     }).catch((error) => { if (!(error instanceof Closed)) this.deps.log.warn('cloud jobs stopped', { error: String(error) }); });
   }
 
@@ -190,6 +192,8 @@ export class CloudJobs {
     this.loops.set(machine, run);
     return run;
   }
+  /** Its stop is owed and nothing of it can run there: it stands still here until that stop can be kept. */
+  private stays(job: CloudJob): boolean { return (job.state === 'queued' || job.unsent === true) && this.owed.has(job); }
   private next(machine: string): CloudJob | undefined {
     if (this.closed) return undefined;
     this.owed.retry();
@@ -212,6 +216,7 @@ export class CloudJobs {
     } catch (error) {
       if (error instanceof Closed || this.closed) throw new Closed();
       if (error instanceof Moved) { this.spread(); return; }
+      if (error instanceof Halted && this.stays(this.get(job.id) ?? job)) return;
       const [why, detail] = this.verdict(job, error);
       this.finish(job, { state: 'failed', why, ...(detail ? { detail } : {}) });
     }
@@ -237,15 +242,16 @@ export class CloudJobs {
     let state: Marker | undefined;
     try {
       halt();
-      // After a restart the machine may have gone on without us: look before anything is sent again.
-      if (job.state === 'running' || (job.state === 'sent' && !job.unsent)) state = answerFor(job.id, await this.calls.look(machine(), halt));
+      // After a restart the machine may have gone on without us: look before anything is sent again (one that was only sent: handOver).
+      if (job.state === 'running') state = answerFor(job.id, await this.calls.look(machine(), halt));
       // It has run there, so the script is gone from here: the machine is asked, nothing is handed over again.
       state ??= await (job.state === 'running' ? this.calls.ask(machine(), () => [holdMessage(job.id, 5)], (t) => answerFor(job.id, t), { guard: halt }) : handOver(this.way(job)));
     } catch (error) { // whatever ended that, a job that is to stop is not left with its script there or on its way
       if (this.moved(job)) throw new Moved();
       if (error instanceof Closed || error instanceof Moved || !(error instanceof Halted || this.get(job.id)?.stopping)) throw error;
+      if (this.stays(this.get(job.id) ?? job)) throw new Halted();
       asked = true;
-      state = await this.callOff(machine(), job);
+      state = await this.callOff(machine(), job).catch(ignoreSilence) ?? this.there(job);
     }
     let waits = 0; let sentAt = 0; let before = 0;
     for (let looks = 1; ; looks += 1) {
@@ -283,7 +289,7 @@ export class CloudJobs {
   private way(job: CloudJob): Way {
     const row = () => this.get(job.id) ?? job;
     // Another machine may have taken it while this one was not usable, and may even run it by now.
-    const may = () => { const now = this.get(job.id); if (this.moved(job)) throw new Moved(); if (!now || !OPEN_JOB.has(now.state) || now.stopping || this.owed.has(now)) throw new Halted(); if (now.state === 'queued' && !this.line.holds(now, job.machine)) throw new Moved(); };
+    const may = () => { this.owed.retry(); const now = this.get(job.id); if (this.moved(job)) throw new Moved(); if (!now || !OPEN_JOB.has(now.state) || now.stopping || this.owed.has(now)) throw new Halted(); if (now.state === 'queued' && !this.line.holds(now, job.machine)) throw new Moved(); };
     return { calls: this.calls, files: this.deps.files, clock: this.deps.clock, job: row, save: (more) => { this.save({ ...row(), ...more }); }, machine: () => this.machine(job), may, lookIn: (looks) => this.line.lookIn(job.machine, looks, this.open()) };
   }
 
@@ -293,6 +299,14 @@ export class CloudJobs {
     const now = this.get(job.id);
     if (!now || now.unsent || (now.state !== 'sent' && now.state !== 'running')) throw new JobOver('not_sent');
     return this.calls.ask(machine, () => [cancelMessage(job.id)], (t) => ending(job.id, t));
+  }
+
+  /** The cancel was not answered. A hook that waits lets none through, so what is known to run there is watched to its end like any
+   *  other job: let go now, the next one would be sent into that wait. */
+  private there(job: CloudJob): Marker {
+    const seen = this.calls.last(job.machine); const last = seen && answerFor(job.id, seen);
+    if (!last && this.get(job.id)?.state !== 'running') throw new Silent();
+    return last ?? { kind: 'running', at: this.deps.clock.now(), fields: {} };
   }
 
   /** Asks this job's machine as it stands now; one started anew meanwhile no longer has the job's files. Once it is to stop nobody waits for them. */
