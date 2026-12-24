@@ -2,6 +2,7 @@
 // runtime/person/service.ts without its connections: taking a device out, leaving, beginning.
 // - A removal is noted with nobody that knows of it. Whoever sends the list back with it in is noted as one that does (PersonTalk); the page
 //   shows who still trusts the removed device.
+// - An entry signed here always has its note: the app can end between the two, and then the next start writes the empty one (`mend`).
 // - No phone begins by itself, not even one that is alone: two first devices would be two people. It waits for the person's press.
 // Owns: those steps and whether My ID runs in this app. Never: who may press (the page of this app alone), telling the others, a connection.
 import Foundation
@@ -30,6 +31,23 @@ struct PersonActs {
         if look.joining?.by != nil { return .joins }
         guard look.is == .left, let me = look.me, let leaving = look.list?.left(me) else { return nil }
         return kept.knows[leaving.mark] == nil ? nil : .speaks
+    }
+
+    /// At every start, before `start` is asked: an entry that takes a device out and was signed here, but has no note beside it, gets the empty one.
+    /// Without it nobody could be noted as knowing of a removal, and a phone that left would never say so. Only what is missing is written; a
+    /// disk that cannot do it now stops nothing, the next start does it.
+    static func mend(_ look: PersonLook, _ notes: PersonNotes) {
+        guard look.is == .in || look.is == .left, let me = look.me, let list = look.list else { return }
+        let mine = list.entries.filter { entry in
+            switch entry {
+            case .remove, .leave: return entry.by == me
+            case .open, .add: return false
+            }
+        }.map(\.mark)
+        if mine.isEmpty { return }
+        notes.change { kept in
+            for mark in mine where kept.knows[mark] == nil { kept.knows[mark] = [] }
+        }
     }
 
     // MARK: beginning

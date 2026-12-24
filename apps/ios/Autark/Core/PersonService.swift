@@ -107,7 +107,9 @@ final class PersonService {
         again = nil
         guard front, !stopped, speaking == nil else { return }
         do {
-            guard PersonActs.start(try deps.store.look(), deps.notes.read()) == .speaks else {
+            let look = try deps.store.look()
+            PersonActs.mend(look, deps.notes)
+            guard PersonActs.start(look, deps.notes.read()) == .speaks else {
                 let was = silent
                 silent = nil
                 shut = 0

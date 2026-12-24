@@ -284,6 +284,7 @@ final class PersonActsTests: XCTestCase {
                 let through = !a.place.ended
                 a.place.lives = nil
                 try a.restart()
+                PersonActs.mend(try a.look, PersonNotes(a.place)) // as the service does at its start
                 XCTAssertEqual(try a.me, me, "ended after \(lives)")
                 try after(a, other, "ended after \(lives)")
                 if through { return XCTAssertGreaterThan(lives, 2) }
@@ -294,11 +295,98 @@ final class PersonActsTests: XCTestCase {
             XCTAssertEqual(try a.look.is, .in, when)
             if try a.there.contains(other) { XCTAssertNil(try self.acts(a).remove(other, mine: [], asked: []), when) }
             XCTAssertFalse(try a.speaker.trusts(other), when)
+            XCTAssertEqual(PersonNotes(a.place).read().knows.count, 1, when)
         }
         try ends({ acts, _ in _ = try acts.leave() }) { a, _, when in
             XCTAssertTrue(try a.look.is == .in || a.look.is == .left, when)
             if try a.look.is == .in { _ = try self.acts(a).leave() }
             XCTAssertEqual(try a.look.is, .left, when)
+            XCTAssertEqual(try self.start(a), .speaks, when)
         }
+    }
+
+    // MARK: an entry signed here always has its note
+
+    /// `speaker` alone writes the entry: so it stands there when the app ends right after it.
+    func testAnEntryWithoutItsNoteGetsTheEmptyOneAtTheNextStart() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        XCTAssertTrue(done(try a.removes(try b.me)))
+        let removal = try found(try a.entries.last).mark
+        XCTAssertNil(PersonNotes(a.place).read().knows[removal])
+        PersonActs.mend(try a.look, PersonNotes(a.place))
+        XCTAssertEqual(PersonNotes(a.place).read().knows, [removal: []], "and none for letting one in")
+        try a.speaker.leave()
+        XCTAssertNil(try start(a))
+        PersonActs.mend(try a.look, PersonNotes(a.place))
+        XCTAssertEqual(PersonNotes(a.place).read().knows.count, 2)
+        XCTAssertEqual(try start(a), .speaks)
+    }
+
+    func testANoteThatIsThereStaysAndNothingIsWritten() throws {
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try c.joins(a)
+        XCTAssertNil(try acts(a).remove(try c.me, mine: [], asked: []))
+        let removal = try found(try a.entries.last).mark, knows = [try b.me]
+        PersonNotes(a.place).change { $0.knows[removal] = knows }
+        let (files, writes) = (a.place.files, a.place.writes)
+        for _ in 0..<5 {
+            try a.restart()
+            PersonActs.mend(try a.look, PersonNotes(a.place))
+        }
+        XCTAssertEqual(a.place.files, files)
+        XCTAssertEqual(a.place.writes, writes)
+        try a.speaker.leave()
+        PersonActs.mend(try a.look, PersonNotes(a.place))
+        XCTAssertEqual(PersonNotes(a.place).read().knows[removal], knows, "also when the one beside it is missing")
+        XCTAssertEqual(PersonNotes(a.place).read().knows.count, 2)
+    }
+
+    func testAnEntryOfAnotherDeviceGetsNoNoteHere() throws {
+        let (a, b, c, d) = (try TestPhone(), try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        for one in [b, c, d] { try one.joins(a) }
+        try a.meets(b)
+        XCTAssertTrue(done(try a.removes(try c.me)))
+        try d.speaker.leave()
+        try d.tells(a)
+        try a.meets(b)
+        XCTAssertEqual(try b.there, [try a.me, try b.me], "it holds both entries")
+        let writes = b.place.writes
+        PersonActs.mend(try b.look, PersonNotes(b.place))
+        XCTAssertTrue(PersonNotes(b.place).read().knows.isEmpty)
+        XCTAssertEqual(b.place.writes, writes)
+    }
+
+    func testOneThatIsOutNotesNothingAnyMore() throws {
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try c.joins(a)
+        try a.meets(b)
+        XCTAssertTrue(done(try b.removes(try c.me)))
+        try a.meets(b)
+        XCTAssertTrue(done(try a.removes(try b.me)))
+        try a.meets(b)
+        XCTAssertEqual(try b.look.is, .out)
+        PersonActs.mend(try b.look, PersonNotes(b.place))
+        XCTAssertTrue(PersonNotes(b.place).read().knows.isEmpty)
+    }
+
+    func testADiskThatCannotNoteItNowStopsNothing() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        XCTAssertTrue(done(try a.removes(try b.me)))
+        a.place.full = true
+        PersonActs.mend(try a.look, PersonNotes(a.place))
+        XCTAssertEqual(try start(a), .speaks)
+        XCTAssertTrue(PersonNotes(a.place).read().knows.isEmpty)
+        a.place.full = false
+        PersonActs.mend(try a.look, PersonNotes(a.place))
+        XCTAssertEqual(PersonNotes(a.place).read().knows.count, 1, "the next start does it")
     }
 }

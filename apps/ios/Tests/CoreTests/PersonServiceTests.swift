@@ -168,6 +168,44 @@ final class PersonServiceTests: XCTestCase {
         XCTAssertEqual(c.word, "out")
     }
 
+    /// The app ends right after the entry: `speaker` alone writes it, and the note beside it is missing.
+    func testALeavingTheAppEndedInIsToldAfterTheNextStart() throws {
+        let all = try phones(server, 3), (a, b, c) = (all[0], all[1], all[2])
+        try c.phone.speaker.leave()
+        for one in all { one.service.front(true) }
+        time.run(minute)
+        XCTAssertEqual(c.word, "left")
+        for one in [a, b] { XCTAssertNotNil(try one.shows(c)["left"]) }
+    }
+
+    func testAfterARemovalTheAppEndedInNobodyWhoHeardItIsShownAsBehind() throws {
+        let all = try phones(server, 3), (a, b, c) = (all[0], all[1], all[2])
+        XCTAssertTrue(done(try a.phone.removes(try c.phone.me)))
+        XCTAssertEqual(try a.shows(b)["behind"] as? Bool, true)
+        for one in [a, b] { one.service.front(true) }
+        time.run(minute)
+        XCTAssertFalse(try b.phone.there.contains(try c.phone.me), "it heard it")
+        XCTAssertNil(try a.shows(b)["behind"])
+    }
+
+    func testWhoKnowsOfARemovalStaysNotedOverAnyNumberOfStarts() throws {
+        let all = try phones(server, 3), (a, b, c) = (all[0], all[1], all[2])
+        for one in [a, b] { one.service.front(true) }
+        time.run(minute)
+        XCTAssertTrue(a.removes(try c.phone.me).worked)
+        time.run(minute)
+        let me = try a.phone.me, removal = try found(try a.phone.entries.last { $0.by == me && $0.key == nil }).mark
+        XCTAssertEqual(a.notes.read().knows, [removal: [try b.phone.me]])
+        b.service.front(false) // it cannot say it again
+        for _ in 0..<5 {
+            a.service.front(false)
+            time.run(minute)
+            a.service.front(true)
+            time.run(minute)
+        }
+        XCTAssertEqual(a.notes.read().knows, [removal: [try b.phone.me]])
+    }
+
     func testAnotherNetworkDialsAtOnce() throws {
         let a = try phones(server, 1)[0]
         server.down = true
