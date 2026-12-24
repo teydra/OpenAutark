@@ -24,7 +24,7 @@ const GALAXY = 'dev_galaxy000001';
 const IPHONE = 'dev_iphone000001';
 const ADB = 'R58N123';
 /** What the app from Google Play answers, word for word (apps/android says it: nothing in its attach names the edition). */
-const PLAY = 'Code runs only in the Autark app from openautark.com; the edition from Google Play has no code field.';
+const PLAY = 'The Google Play edition of Autark cannot run code on this phone. Nothing ran.';
 const SWITCH_OFF = 'Code from agents is off on this phone: the person turns it on in the Autark app, Settings, Agents on this phone.';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -116,8 +116,8 @@ test('Google Play edition: its own sentence reaches me as it is, without a word 
 test('older website app: it does not know the step, and the one sentence for that is true for an old Play edition too', async () => {
   const { call } = rig();
   await assert.rejects(call({ code: 'return 1;' }, OLD), { code: 'unavailable', message: NEEDS_CODE_APP });
-  assert.match(NEEDS_CODE_APP, /newest one from openautark\.com on an Android phone/);
-  assert.match(NEEDS_CODE_APP, /the edition from Google Play has no code field/);
+  assert.doesNotMatch(NEEDS_CODE_APP, /openautark\.com|website|download/i);
+  assert.match(NEEDS_CODE_APP, /The Google Play edition has no code field/);
 });
 
 test('the phone\'s own switch is off, a code runs there already, the person pressed ✕: the phone\'s words, unchanged', async () => {

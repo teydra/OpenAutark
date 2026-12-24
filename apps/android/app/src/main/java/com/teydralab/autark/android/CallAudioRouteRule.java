@@ -283,7 +283,9 @@ public final class CallAudioRouteRule {
      */
     static final class Levels {
         private final Map<String, int[]> owed = new TreeMap<>();
-        /** Outputs of the call that runs or just ended; and those the last look found nothing to give back on. */
+        /** The level this call set last, as it was told: `owed` may hold another output's, read just as the sound was switched. */
+        private final Map<String, Integer> set = new TreeMap<>();
+        /** Where every level counts as the call's (`arrived`); and what the last look found nothing to give back on. */
         private final Set<String> mine = new HashSet<>(), right = new HashSet<>();
 
         /** From the text of {@link #toString}; what is not one of its entries is left out. */
@@ -298,11 +300,30 @@ public final class CallAudioRouteRule {
 
         static String key(int stream, int output) { return stream + "@" + output; }
 
+        /** The ear and the call side of a classic headset. Its music normally plays on BLUETOOTH_A2DP. */
+        static boolean callOnly(int output) { return output == BUILTIN_EARPIECE || output == BLUETOOTH_SCO; }
+
+        /**
+         * The media level `output` gets back after the call when it read `was` before it. A 0 mutes media on every output: given back to the
+         * ear, it silenced the person's music on the loudspeaker (10.1.8). On those two outputs a local 0 goes back as 1; an app holding
+         * SCO for media may hear that step. Read while media was `muted`, the 0 is the whole stream's, and stays.
+         */
+        static int before(int output, int was, boolean muted) { return was == 0 && !muted && callOnly(output) ? 1 : was; }
+
+        /** A call begins and media is not muted: a 0 still owed there, from an earlier call or an older app, is no mute of today and goes back as 1 too. */
+        void heard() {
+            for (int output : new int[] { BUILTIN_EARPIECE, BLUETOOTH_SCO }) {
+                int[] one = owed.get(key(MUSIC, output));
+                if (one != null) one[0] = before(output, one[0], false);
+            }
+        }
+
         /** This call set `key` from `was` to `now` (the same: it only arrived there). A `was` that is not the level left here is the person's newer one. */
         void moved(String key, int was, int now) {
             int[] one = owed.get(key);
-            if (one != null && one[1] == was) one[1] = now;
+            if (one != null && left(key, one, was)) one[1] = now;
             else owed.put(key, new int[] { was, now });
+            set.put(key, now);
         }
 
         /** In a running call the volume keys moved `key`: that is the call's volume, so the level before still comes back. */
@@ -312,9 +333,9 @@ public final class CallAudioRouteRule {
         }
 
         /**
-         * A running call arrived on `key`, at `now`. From here until `theirs` every level there is the call's, whatever was read in between:
-         * while Android switches the sound it can answer with the next output's level (10.1.7: the earpiece's 3, read as the loudspeaker's,
-         * passed for the person's own move, and the loudspeaker kept the call's 10).
+         * A running call arrived on `key`, at `now`, or is about to set it. From here until `ended` or `theirs` every level there is the
+         * call's, whatever was read in between: while Android switches the sound it can answer with the next output's level (10.1.7: the
+         * earpiece's 3, read as the loudspeaker's, passed for the person's own move, and the loudspeaker kept the call's 10).
          */
         void arrived(String key, int now) {
             int[] one = owed.get(key);
@@ -324,8 +345,17 @@ public final class CallAudioRouteRule {
             right.remove(key);
         }
 
-        /** The call and its end are over, or somebody else's call has the sound: a level that is not the one left here is the person's. */
-        void theirs() { mine.clear(); }
+        /** The call and its end are over, or a phone call has the sound: a level that is not the one left here is the person's. */
+        void theirs() { mine.clear(); set.clear(); }
+
+        /** The same for `stream` alone: the call's voice does not use it after all. */
+        void theirs(int stream) { ended(stream); set.keySet().removeIf(key -> key.startsWith(stream + "@")); }
+
+        /** The call is over and the volume keys move `stream` again: there only the level the call set last still counts as the call's. */
+        void ended(int stream) { mine.removeIf(key -> key.startsWith(stream + "@")); }
+
+        /** True when `level` is the one the call left on `key`. */
+        private boolean left(String key, int[] one, int level) { return one[1] == level || Integer.valueOf(level).equals(set.get(key)); }
 
         /**
          * The level `key` (now `now`) gets back, or -1: nothing borrowed, it has it, or the person moved it since. Only the second look in a
@@ -334,14 +364,24 @@ public final class CallAudioRouteRule {
         int back(String key, int now) {
             int[] one = owed.get(key);
             if (one == null) return -1;
-            if (one[0] != now && (one[1] == now || mine.contains(key))) { right.remove(key); return one[0]; }
+            if (one[0] != now && (mine.contains(key) || left(key, one, now))) { right.remove(key); return one[0]; }
             if (!right.add(key)) drop(key);
             return -1;
         }
 
         boolean owes(String key) { return owed.containsKey(key); }
 
-        private void drop(String key) { owed.remove(key); mine.remove(key); right.remove(key); }
+        /**
+         * The same while the stream is muted, by a mute key or by a level of 0. That is the whole stream's: each output reads 0, whatever it
+         * keeps. One that had a level before the call waits for the end of it. One that was at 0 gets its 0 as long as the call's may be under it.
+         */
+        int muted(String key) {
+            int[] one = owed.get(key);
+            if (one == null || one[0] != 0) return -1;
+            return one[1] != 0 ? 0 : back(key, 0);
+        }
+
+        private void drop(String key) { owed.remove(key); set.remove(key); mine.remove(key); right.remove(key); }
 
         @Override public String toString() {
             StringBuilder out = new StringBuilder();

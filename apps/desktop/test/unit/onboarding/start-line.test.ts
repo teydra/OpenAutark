@@ -24,9 +24,10 @@ import { flush, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-/** App text is English only (CEO 13.12.2026): one greeting for everyone – a first job (typed or spoken),
+/** App text is English only (CEO 13.12.2026): one greeting per mode – a first job (typed or spoken),
  *  then the optional points in one short paragraph; the Manager answers in the person's language from its first turn. */
-const GREETING = [/^Hi Lena Hess, I'm your Manager – your right hand in Autark\. Give me a first job/, /microphone/, /how independently we should work/, /human names or role names/, /Whatever stays open, I decide\./];
+const GREETING = [/^Hi Lena Hess, I'm your Manager/, /microphone/, /do you use it too/, /not to interrupt/, /private/, /set everything up/, /saved browser logins/, /stored PC password/];
+const SECURE_GREETING = [/^Hi Lena Hess, I'm your Manager – your right hand in Autark\. Give me a first job/, /microphone/, /how independently we should work/, /human names or role names/, /Whatever stays open, I decide\./];
 
 /** The chat harness (real chats, delivery, wakes) with real settings and the shipped prompts – as service.test.ts. */
 function withServices<H extends ReturnType<typeof harness>>(h: H) {
@@ -64,17 +65,21 @@ test("start(): the start line as the person's, the Manager's greeting right belo
   assert.equal(greeting.authorId, h.manager.id, "the Manager's own message");
   assert.equal(greeting.authorKind, 'agent');
   for (const point of GREETING) assert.match(greeting.body, point);
-  assert.match(greeting.body, /set this PC up right away/, 'whole PC: the full setup offer');
+  assert.match(greeting.body, /set everything up/, 'whole PC: the full setup offer');
   assert.doesNotMatch(greeting.body, START, 'the start line is not repeated in the greeting');
   assert.equal(h.wakeRows().length, 0, 'no turn at Start');
   assert.equal(h.delivery.recover(), 0, 'the startup sweep finds nothing to answer either');
   const managerCursor = h.chats.members(conversationId).find((member) => member.memberId === h.manager.id)?.readSeq ?? 0;
   assert.ok(managerCursor < opener.seq, 'the Manager has not read the start line yet: its first turn reads both lines');
-  assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done' });
+  assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done', deviceSetup: true });
+  assert.equal(greeting.meta.setupGreeting, true);
+  assert.equal(cardsText(h.services), '', 'no second setup question after the Trust greeting');
+  for (const line of lines) assert.doesNotMatch(line.body, /profile\.deviceUse|not the person's words/);
 });
 
-test('the greeting names two example jobs, so a new person sees what a job looks like', () => {
+test('the Secure greeting still names two example jobs', () => {
   const h = withServices(harness());
+  h.settings.update({ security: { mode: 'secure' } });
   const { answer } = setupLines(h.services);
   assert.match(answer, /For example: "Compare three [^"]+" or "Draft an email [^"]+"\./);
 });
@@ -120,7 +125,7 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
 
 const PASSWORD_IMPORT = [/^Shall I import the passwords saved in your browser\? They go unread/, 'Yes, import passwords', 'No, skip passwords'] as const;
 
-test('the explicit question to import browser passwords comes in both modes', () => {
+test('the separate import question is available in both modes without a guided Start', () => {
   const h = withServices(harness());
   const [question, yes, no] = PASSWORD_IMPORT;
   for (const mode of ['secure', 'trust'] as const) {
@@ -145,10 +150,10 @@ test('one English greeting (no language setting: the Manager answers in the lang
     assert.doesNotMatch(start, /\{\{|<!--|\u0000|\n/, `${code}: one clean line`);
     for (const point of GREETING) assert.doesNotMatch(start, point, `${code}: the questions are the Manager's`);
     // b2 (10.12.2026): the greeting says the first job can be spoken (the composer's mic) – GREETING names it
-    for (const point of GREETING) assert.match(text, point, `${code} ${careful}`);
+    for (const point of careful ? SECURE_GREETING : GREETING) assert.match(text, point, `${code} ${careful}`);
     assert.doesNotMatch(text, /\{\{|<!--|\u0000/, 'no placeholder, maintainer note or gap left');
     assert.ok(text.length < BRIEF_MAX, `${code}: ${text.length}`);
-    assert.match(text, careful ? /own area/ : /set this PC up right away/, `${code} ${careful}`);
+    assert.match(text, careful ? /own area/ : /set everything up/, `${code} ${careful}`);
   }
   h.settings.update({ profile: { name: '' }, security: { mode: 'trust' } });
   assert.match(setupLines(h.services).answer, /^Hi, I'm your Manager/, 'no name leaves no gap');
@@ -157,7 +162,7 @@ test('one English greeting (no language setting: the Manager answers in the lang
 test('the fallback is one short line, not a second copy of the shipped text; an own prompt replaces them and is cut when far too long', () => {
   const h = withServices(harness());
   const fallback = { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" };
-  assert.match(setupLines(h.services).answer, /Whatever stays open, I decide/, 'the shipped text is the long one');
+  assert.match(setupLines(h.services).answer, /set everything up/, 'the shipped text is the long one');
   assert.deepEqual(setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices), fallback, 'the fallback');
   assert.deepEqual(setupLines({ ...h.services, prompts: { text: () => { throw new Error('locked'); } } } as unknown as RuntimeServices), fallback, 'an unreadable prompt');
   const own = (text: string) => setupLines({ ...h.services, prompts: { text: () => text } } as unknown as RuntimeServices).answer;

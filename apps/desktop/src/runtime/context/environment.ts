@@ -16,6 +16,7 @@ import type { EngineId } from '../../shared/model/providers.ts';
 import type { DeviceEntry, UserEntry } from '../numbers/types.ts';
 import { companyLabel, companyNames } from '../../shared/model/companies.ts';
 import { securityOf } from '../../shared/model/system.ts';
+import { deviceUseText } from '../../shared/model/device-use.ts';
 import { pcUseOf } from '../../shared/model/security-settings.ts';
 import { agentFolder } from '../agent-core/layout.ts';
 import { listCompanies } from '../root/companies.ts';
@@ -90,7 +91,10 @@ export function whereSection(services: RuntimeServices, system: SystemFacts = sy
     '# Where I am',
     [
       `I am working on the PC ${cleanLabel(name)} (${state}), in the company ${label}.`,
-      safe(() => pcUseOf(securityOf(services.settings.get())), 'shared') === 'team' ? "This PC is the team's own machine, ours to set up and clean as the work needs." : '',
+      safe(() => {
+        const settings = services.settings.get();
+        return !deviceUseText(settings) && pcUseOf(securityOf(settings)) === 'team';
+      }, false) ? "This PC is the team's own machine, ours to set up and clean as the work needs." : '',
       others.length ? `This Autark system holds ${others.length + 1} companies on this PC; the ${others.length > 1 ? 'others are' : 'other is'} ${listed(others, MAX.companies)}.` : '',
       reading ? deviceHint(reading) : '',
     ].filter(Boolean).join(' '),

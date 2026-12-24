@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BACK_SYSTEM, backInput, DONE_SYSTEM, READING_SYSTEM, readingInput, readingOf, TIME_SYSTEM, timeInput, withBack, withTime, type ReadingAsk, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
+import { BACK_SYSTEM, backInput, DONE_SYSTEM, READING_SYSTEM, readingInput, readingOf, TIME_SYSTEM, timeInput, mayBeLater, withBack, withLater, withTime, type ReadingAsk, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
 import { spokenModel, spokenPlaces } from '../../../src/runtime/calls/spoken-model.ts';
 import type { LeanCall } from '../../../src/runtime/engines/lean-codex.ts';
 import type { CallTarget } from '../../../src/runtime/calls/auto-target.ts';
@@ -102,9 +102,15 @@ test('without an answer about the time the reading keeps its own', async () => {
   }
 });
 
-test('a call waits for no time and ends that question; an answer to a question back has none', async () => {
+test('a call with a time beside the name waits for the clock and keeps it; a time in the topic is not its own', async () => {
+  const call = reader({ reading: { want: 'call', to: 'c1' }, time: noon });
+  assert.deepEqual(await call.read({ words: 'Call Thomas at noon.' }), { want: 'task', sure: 0.9, at: Date.parse('2026-12-24T11:00:00Z') });
+  assert.deepEqual(await call.read({ words: 'Call Thomas about the meeting at noon.' }), { want: 'call', place: places[0], sure: 0.9 });
+});
+
+test('a plain call waits for no time and ends that question; an answer to a question back has none', async () => {
   const call = reader({ reading: { want: 'call', to: 'c1' }, time: 'never' });
-  assert.deepEqual(await call.read(), { want: 'call', place: places[0], sure: 0.9 });
+  assert.deepEqual(await call.read({ words: 'Call Thomas.' }), { want: 'call', place: places[0], sure: 0.9 });
   assert.ok(call.asked.find((one) => one.system === TIME_SYSTEM)?.signal?.aborted);
   const back = reader({ reading: { want: 'task' }, time: noon });
   assert.deepEqual(await back.read({ question: { text: 'Call whom?', wish: 'call' } }), { want: 'task', sure: 0.9 });
@@ -137,6 +143,27 @@ test('a corrected order keeps the time it was given for: it rings nobody now', a
   for (const time of [undefined, 'noon', '{"clock":"at noon","kind":"other","at":"2026-12-24T12:00"}', '{"clock":"","kind":"own","at":""}']) {
     assert.equal((await reader({ reading: { want: 'call', to: 'c2' }, time, back: '{"back":"name","pieces":[1,2,3,4]}' }).read({ words: 'Call Thomas at noon. No, wait, Mila.' }))?.want, 'call', String(time));
   }
+});
+
+test('an hour right beside the name makes a call a thing to do then, in any language; the hour of something else does not', () => {
+  const call = { want: 'call' as const, place: places[0], sure: 0.97 };
+  const late = (words: string, clock: string, kind = 'own') => {
+    const ask = { words, places: [call.place], now: Date.parse('2026-12-23T09:40:00Z'), zone: 'Europe/Vienna' };
+    const result = mayBeLater(call, ask) ? withLater(call, JSON.stringify({ clock, kind, at: '2026-12-24T09:00' }), ask) : call;
+    return result.sure === 0 ? 'ask' : result.want;
+  };
+  for (const [words, clock] of [
+    ['Appelle Thomas à neuf heures.', 'à neuf heures'], ['Appelle Thomas à 9.', 'à 9'], ['Appelle Thomas à 9:30.', 'à 9:30'], ['Call Thomas, at nine.', 'at nine'], ['Call Thomas, at 9:30.', 'at 9:30'], ['Appelle Thomas, à 9:30.', 'à 9:30'], ['Bel Thomas even om tien uur.', 'om tien uur'], ['Ring Thomas up at eleven.', 'at eleven'], ['Zadzwoń do Thomasa o dziewiątej.', 'o dziewiątej'],
+    ['Позвони Томасу в девять часов.', 'в девять часов'], ['九点给托马斯打电话。', '九点'],
+  ] as const) for (const kind of ['own', 'work']) assert.equal(late(words, clock, kind), 'task', words);
+  for (const [words, clock] of [
+    ['She said call Thomas at nine.', 'at nine'], ['She said: please call Thomas at nine.', 'at nine'], ['She said: hello. Appelle Thomas à neuf heures.', 'à neuf heures'],
+  ] as const) assert.equal(late(words, clock), 'ask', words);
+  for (const [words, clock] of [
+    ['Call Thomas about the meeting at nine.', 'at nine'], ['Call Thomas. We meet at nine.', 'at nine'], ['Appelle Thomas pour le rendez-vous de neuf heures.', 'neuf heures'],
+    ['Позвони Томасу насчёт встречи в девять часов утра.', 'в девять часов'], ['给托马斯打电话，我们九点见面。', '九点'],
+  ] as const) assert.equal(late(words, clock), 'call', words);
+  for (const words of ['Call Thomas.', 'Ruf Thomas an.', 'Call Thomas, please.']) assert.equal(mayBeLater(call, { words }), false, `${words} waits for no time`);
 });
 
 test('an order taken back: the pieces are numbered and quoted, and only an answer in the form changes the reading', () => {

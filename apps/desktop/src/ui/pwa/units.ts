@@ -2,10 +2,12 @@
 // local database (IndexedDB, the one 'kv' store of pwa/idb.ts, keys `unit:<kind>/<id>`) – what the page shows
 // (pwa/local-page.ts), offline and after a broken link too. New things are taken by `feed.pull` ("what came after my
 // position"), page by page; the position of each PC is saved after each page (`units.pos`), so a lost link goes on there.
+// Whether a pull ever reached the end is saved with it (`full`): until then an empty kind may only be one not here yet.
 // A row replaces the one held only when it is newer (logical time, then clock, then writer); nothing falls out again.
 // The phone writes no rows of its own – its actions are calls the PC carries out.
 // Owns: the phone's rows and positions. Never: decides what it may have (the PC does) or writes a row.
 
+import { signal } from '@preact/signals';
 import type { FeedPage, FeedRow } from '../../shared/api/methods-receipts.ts';
 import { idbDelete, idbEntries, idbGet, idbSet } from './idb.ts';
 
@@ -16,8 +18,8 @@ export interface Held { l: number; at: number; by: string; s: Record<string, unk
 /** A row that changed here: its state now, null when it was removed. */
 export interface UnitChange { k: string; id: string; s: Record<string, unknown> | null }
 export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]> }
-/** Where this phone is: the list it asked last, its position in every PC's list, and the lines the PC could not read yet (asked for again). */
-interface Position { epoch: string; after: Record<string, number>; retry?: Array<[string, string]> }
+/** Where this phone is: the list it asked last, its position in every PC's list, the lines the PC could not read yet (asked for again), and whether a pull reached the end once. */
+interface Position { epoch: string; after: Record<string, number>; retry?: Array<[string, string]>; full?: true }
 /** At most this many lines asked for again (feed.pull's limit). */
 const RETRY_MAX = 500;
 
@@ -41,6 +43,8 @@ const valid = (raw: unknown): raw is FeedRow => {
 const newer = (row: FeedRow, held: Held): boolean => (row.l !== held.l ? row.l > held.l : row.at !== held.at ? row.at > held.at : row.by > held.by);
 
 export class PhoneUnits {
+  /** A pull has reached the end once since this store began (known after readFilled or a pull). */
+  readonly filled = signal(false);
   private readonly backend: UnitBackend;
   private readonly ask: (params: Ask) => Promise<FeedPage>;
   private readonly listeners = new Set<(changes: readonly UnitChange[]) => void>();
@@ -62,6 +66,13 @@ export class PhoneUnits {
       if (held?.s) out.push({ id: key.slice(UNIT.length + kind.length + 1), ...held });
     }
     return out;
+  }
+
+  /** At start: `filled` as the last page left it. */
+  async readFilled(): Promise<void> {
+    const generation = this.generation;
+    const position = await this.backend.get(POS) as Position | undefined;
+    if (position?.full && generation === this.generation) this.filled.value = true;
   }
 
   /** Called with the rows that changed after each page. */
@@ -117,14 +128,16 @@ export class PhoneUnits {
       // What the PC could not read is asked for again with every request until it comes (the position moved past it).
       const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter((pair) => Array.isArray(pair) && pair.length === 2).slice(0, RETRY_MAX);
       if (skipped.length) position.retry = skipped.map(([kind, key]) => [String(kind), String(key)] as [string, string]); else delete position.retry;
+      if (done) position.full = true;
       await this.backend.set(POS, position);
-      if (done) return;
+      if (done) { if (generation === this.generation) this.filled.value = true; return; }
     }
   }
 
   /** A removed device: everything goes. */
   async forget(): Promise<void> {
     this.generation++;
+    this.filled.value = false;
     await this.running?.catch(() => undefined);
     for (const [key] of await this.backend.entries(UNIT)) await this.backend.delete(key);
     await this.backend.delete(POS);

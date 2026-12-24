@@ -10,6 +10,8 @@ export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // "/" on its own domain), so links work with or without a trailing slash.
 export const BASE = new URL(`${site.url}/`).pathname;
 export const rootOf = () => BASE;
+// Google Search Console: every page carries it once in its <head>.
+export const SITE_VERIFICATION = '<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">';
 export const abs = (slug = '') => `${site.url}/${slug ? `${slug}/` : ''}`;
 
 // The counting notice next to download buttons (build without a counting key: nothing is counted, so no notice).
@@ -160,7 +162,7 @@ export function page({ slug = '', title, description, body, ld = [], heroDark = 
 <link rel="canonical" href="${url}">
 <meta name="robots" content="${noindex ? 'noindex,follow' : 'index,follow,max-image-preview:large,max-snippet:-1'}">
 <meta name="author" content="${maker.company}">
-<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">
+${SITE_VERIFICATION}
 <meta name="theme-color" content="${site.themeColor}">
 <meta name="color-scheme" content="light">
 <meta property="og:type" content="website">
