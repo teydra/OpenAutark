@@ -436,6 +436,23 @@ public final class CallAudioRouteRule {
     }
 
     /**
+     * Whether the output a look found counts. Android answers for the output and for its level one after the other, and while the sound is
+     * being switched the two can belong to different outputs: Telecom has a call that rang on the earpiece and 1 ms later on the
+     * loudspeaker, and the loudspeaker's level taken for the earpiece's came back there after the call (10.1.7). So it counts once it
+     * stayed for a while.
+     */
+    static final class Settled {
+        private int output;
+        private long since;
+
+        /** How long `found` still has to stay until it counts, once it is there for `stay`; 0: it counts. */
+        long left(int found, long now, long stay) {
+            if (found != output) { output = found; since = now; }
+            return Math.max(0, since + stay - now);
+        }
+    }
+
+    /**
      * One call's lift of the call volume. Each output is lifted to its route's floor once, on the call's first arrival there: a turn-down
      * with the volume keys during the call stays, also after switching to the speaker and back.
      */

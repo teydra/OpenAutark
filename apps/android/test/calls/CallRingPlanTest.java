@@ -228,6 +228,10 @@ public final class CallRingPlanTest {
         check(route.contains("leaveIn(LEAVE_MS, context.getApplicationContext(), audio);") && again.contains("if (started || changed) return;") && again.contains("if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);")
                 && again.contains("if (over) leave(audio);") && again.indexOf("leave(audio);") < again.indexOf("CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
         check(number(loudness, "PAY_MS = { ") > number(route, "LEAVE_MS = "), "the volumes go back after the route was let go, not before: older Androids would read the loudspeaker's level as the earpiece's (2.1.195)");
+        String looks = loudness.substring(loudness.indexOf("static synchronized void look("), loudness.indexOf("private static void call("));
+        check(looks.contains("settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS)") && looks.contains("if (left == 0 && CallAudioRoute.output(audio, true) != output) left = SOON_MS;")
+                && looks.indexOf("if (left > 0) { again(left, now); return; }") < looks.indexOf("            call(audio, output, stream, level);") && looks.indexOf("again(left, now); return;") > 0,
+                "a volume is read and set only on an output that stayed, on every Android, and with the level read on it (10.1.7)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");

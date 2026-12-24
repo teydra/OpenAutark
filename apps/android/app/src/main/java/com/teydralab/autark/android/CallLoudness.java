@@ -63,9 +63,7 @@ final class CallLoudness {
     private static Context owing;
     /** PAY met somebody else's call: once that is over, a slow Bluetooth headset gets its second time then. */
     private static boolean busy;
-    /** Before Android 13: the output of the last look, and since when. */
-    private static int heard;
-    private static long heardSince;
+    private static CallAudioRouteRule.Settled settled;
 
     private static final BroadcastReceiver VOLUME = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { look(); }
@@ -81,9 +79,9 @@ final class CallLoudness {
         volume = new CallAudioRouteRule.CallVolume();
         voice = new CallAudioRouteRule.MediaVoice();
         follow = new CallAudioRouteRule.MediaFollow();
+        settled = new CallAudioRouteRule.Settled();
         due = 0;
         switching = 0;
-        heard = 0;
         load(app);
         AudioManager audio = CallAudioRoute.audio(app);
         if (audio != null) audio.registerAudioPlaybackCallback(PLAYBACK, MAIN);
@@ -116,16 +114,18 @@ final class CallLoudness {
         if (now < switching) return; // moved has a look waiting for right after it
         try {
             if (!CallAudioRouteRule.free(audio.getMode())) return;
-            int output = CallAudioRoute.output(audio, true);
-            if (!steady(output, now)) return;
-            call(audio, output);
-            media(audio, CallAudioRouteRule.callStream(output), now);
+            int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
+            // Before Android 13 the output is worked out from the route, which is ahead of the sound: it has to stay longer.
+            long left = settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS);
+            if (left == 0 && CallAudioRoute.output(audio, true) != output) left = SOON_MS; // switched while the level was read: whose it is nobody knows
+            if (left > 0) { again(left, now); return; }
+            call(audio, output, stream, level);
+            media(audio, stream, now);
         } catch (RuntimeException ignored) { /* the audio service went */ }
         save(app);
     }
 
-    private static void call(AudioManager audio, int output) {
-        int stream = CallAudioRouteRule.callStream(output), now = audio.getStreamVolume(stream);
+    private static void call(AudioManager audio, int output, int stream, int now) {
         String key = CallAudioRouteRule.Levels.key(stream, output);
         int next = volume.arrive(output, now, audio.getStreamMaxVolume(stream));
         if (next < 0) { levels.seen(key, now); return; }
@@ -162,15 +162,6 @@ final class CallLoudness {
             }
         } catch (RuntimeException refused) { /* read below */ }
         return audio.getStreamVolume(stream);
-    }
-
-    /** Before Android 13 the output is worked out from the route, which is ahead of the sound: it counts once it stayed SETTLE_MS. */
-    private static boolean steady(int output, long now) {
-        if (Build.VERSION.SDK_INT >= 33) return true;
-        if (output != heard) { heard = output; heardSince = now; }
-        long wait = heardSince + SETTLE_MS - now;
-        if (wait > 0) again(wait, now);
-        return wait <= 0;
     }
 
     /** A look in `ms`, unless one comes sooner; that one asks for what is left. */

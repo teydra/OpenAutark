@@ -73,6 +73,7 @@ public final class CallAudioRouteRuleTest {
         voice();
         media();
         levels();
+        settled();
         mode();
         route();
         System.out.println(assertions + " call audio route assertions passed.");
@@ -314,6 +315,39 @@ public final class CallAudioRouteRuleTest {
         }
         CallAudioRouteRule.ModeKeeper told = new CallAudioRouteRule.ModeKeeper();
         check(!told.strayed(false) && told.mends() == 0 && told.strayed(true) && told.mends() == 1 && told.gone(0) && told.mends() == 2, "a route put back counts beside the mode");
+    }
+
+    /**
+     * A call that rang, as Android 16 ran it: its first look falls between Telecom's earpiece and its loudspeaker 1 ms later and has the
+     * earpiece with the loudspeaker's level. `stay` 0 is how it was: the earpiece got 14 after the call instead of its 3.
+     */
+    private static int earAfterRing(long stay) {
+        CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
+        CallAudioRouteRule.CallVolume volume = new CallAudioRouteRule.CallVolume();
+        CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
+        String ear = CallAudioRouteRule.Levels.key(0, 1);
+        int phone = 3; // the earpiece's own level
+        int[][] looks = { { 0, 1, 14 }, { 150, 2, 14 }, { 300, 2, 14 }, { 700, 2, 14 }, { 33_000, 1, -1 }, { 33_150, 1, -1 }, { 33_700, 1, -1 }, { 40_000, 2, 14 }, { 40_150, 2, 14 } };
+        for (int[] look : looks) {
+            if (settled.left(look[1], look[0], stay) > 0) continue;
+            int now = look[2] < 0 ? phone : look[2], next = volume.arrive(look[1], now, 15);
+            String key = CallAudioRouteRule.Levels.key(0, look[1]);
+            if (next < 0) { levels.seen(key, now); continue; }
+            levels.moved(key, now, now);
+            if (next != now) levels.moved(key, now, next);
+            if (look[1] == 1 && look[2] < 0) phone = next;
+        }
+        int back = levels.back(ear, phone);
+        return back < 0 ? phone : back;
+    }
+
+    /** An output counts once it stayed. */
+    private static void settled() {
+        check(earAfterRing(0) == 14, "the fault: one look between two outputs, and the earpiece is loud after the call");
+        check(earAfterRing(150) == 3, "a call that rang: the earpiece has its own level again");
+        CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
+        check(settled.left(2, 1_000, 150) == 150 && settled.left(2, 1_100, 150) == 50 && settled.left(2, 1_150, 150) == 0 && settled.left(2, 9_000, 150) == 0, "an output counts once it stayed, and then for good");
+        check(settled.left(1, 9_010, 150) == 150 && settled.left(2, 9_020, 150) == 150 && settled.left(2, 9_170, 150) == 0, "... another one, however short, and it begins anew");
     }
 
     /** What the phone gets back, per stream and output. */
