@@ -62,7 +62,9 @@ export interface FailedStart { callId: string; chat: string | undefined; key: st
  */
 export function dropLeg(ways: LeaveWays, { callId, chat, key, mine, asked, heard }: FailedStart, drop: () => void): void {
   if (heard !== undefined && heard !== chat) return;
-  if (mine && sameStay(asked, mine.stay)) drop();
+  const row = chat !== undefined ? ways.record(chat, callId) : undefined;
+  const out = row?.holderOut === true && callHolder(row) === ways.who(key); // told once more: its leg is only the call's place by now, others talk on
+  if (mine && !out && sameStay(asked, mine.stay)) drop();
   if (heard !== undefined) return;
   const told = chat !== undefined && dropElsewhere(ways.s, chat, ways.record(chat, callId), key, asked);
   if (!told && !mine && !asked) drop();

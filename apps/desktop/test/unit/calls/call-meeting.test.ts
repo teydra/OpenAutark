@@ -163,6 +163,17 @@ test('7.1.13: a device whose start failed leaves as one that dropped out: a 1:1 
   assert.ok(one.record(alone).endedAt !== undefined, 'nobody is in');
 });
 
+test('7.1.13: a failed start told once more ends no call that others talk on in, also while their PC is out of reach', () => {
+  const linked = [pcRecord('dev_ben', { personId: 'per_ben' })];
+  const h = setup(['per_ben'], { linked });
+  const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
+  h.ben(id, false);
+  h.log.dropStart(id, PC.key, 'first');
+  linked.length = 0; // Ben's PC is away for a moment
+  h.log.dropStart(id, PC.key, 'first');
+  assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, true], 'Ben talks on');
+});
+
 test('7.1.13: such a leave from a call another PC holds: its note says no hang-up', async () => {
   const h = setup(['per_owner'], { self: 'dev_ben', linked: [pcRecord('dev_ava', { joinedAs: 'employee' } as Partial<DeviceRecord>)] });
   h.row({}, { id: 'call_ava', participant: 'device:pc', name: 'office', pc: 'dev_ava', person: 'Ava', startedAt: h.clock.now(), lines: [] });
