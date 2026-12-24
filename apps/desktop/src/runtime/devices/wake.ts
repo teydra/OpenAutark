@@ -3,7 +3,8 @@
 // - wakeKey: this PC's wake helper key, made once and kept in kv (ns 'device', not synced); its public half goes out in
 //   this PC's caps (`wakeKey`, mesh.ts start), so my other PCs can reach the helper.
 // - wakeFileFor / writeWakeFile: on the person's quit (devices.bye, handlers/devices.ts) <data>/wake.json is written for
-//   the helper (sleeper.ts) when the meeting server is set and at least one own PC or phone is linked – else it is removed.
+//   the helper (sleeper.ts), and kept current while the app runs (wake-keeper.ts). 12.1.21 (24.12.2026): also without a meeting
+//   server or a linked device – the helper then connects to nothing and only starts what is open or due.
 //   W (19.11.2026, owner: "vom Handy … auch erwachen lassen. Auch wenn die App komplett zu ist"): my own paired phones are
 //   pinned too, so a phone wakes this PC itself through the meeting server when none of my PCs is online.
 // - sendWake: the Start button (devices.wake → mesh.ts wake): the meeting server finds the helper by its key's Remote ID,
@@ -74,18 +75,23 @@ export const ownPc = (record: DeviceRecord): boolean =>
 const ownPhone = (record: DeviceRecord): boolean =>
   record.kind === 'phone' && !record.self && !record.revokedAt && record.status !== 'revoked' && !record.personId && Boolean(record.publicKey);
 
-/** The helper's file: undefined without a meeting server or without an own linked PC or phone (nobody could wake this one). */
-export function wakeFileFor(input: { relay: string | undefined; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile | undefined {
+/** The helper's file: the meeting server when one is set, and my own linked PCs and phones as its pins (none: nobody could wake this one). */
+export function wakeFileFor(input: { relay: string | undefined; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile {
   const pinned = [...input.devices.filter(ownPc), ...input.devices.filter(ownPhone)];
   const pins = pinned.map((record) => ({ fp: record.fingerprint, pub: record.publicKey! })).slice(0, MAX_PINS);
-  return input.relay && pins.length ? { v: 1, relay: input.relay, key: input.key, pins } : undefined;
+  return { v: 1, ...(input.relay ? { relay: input.relay } : {}), key: input.key, pins };
 }
 
 /** Writes (owner-only file mode where the system has one) or removes <dir>/wake.json; true when written. Never throws. */
 export function writeWakeFile(dir: string, file: WakeFile | undefined): boolean {
+  return applyWakeFile(dir, file) && Boolean(file);
+}
+
+/** For the keeper, removing the file (or finding it already gone) is a success too. */
+export function applyWakeFile(dir: string, file: WakeFile | undefined): boolean {
   const target = path.join(dir, WAKE_FILE);
   try {
-    if (!file) { rmSync(target, { force: true }); return false; }
+    if (!file) { rmSync(target, { force: true }); return true; }
     const temp = `${target}.${process.pid}.tmp`;
     writeFileSync(temp, `${JSON.stringify(file)}\n`, { encoding: 'utf8', mode: 0o600 });
     try { chmodSync(temp, 0o600); } catch { /* Windows: the profile folder's own rights */ }

@@ -8,13 +8,14 @@
 // by itself (run-state.json), and quietly once its company is gone (deps.gone, 21.12.2026: a removed company's folder came back).
 // Reconnects by shared/flow/again.ts (PACE.link); 60 s without a server ping ends the socket;
 // the server's text beat is echoed. Box key and seal: shared/link.
+// 12.1.21 (24.12.2026): when nobody could wake this PC (wake-sign.ts wakeable) it never connects – sleeper-main.ts then only keeps the time.
 // Owns: the helper's server connection and its one decision. Never: tunnels data, answers anything but a wake, starts
 // anything but the app, or logs keys.
 
 import type { KeyObject } from 'node:crypto';
 import { importPrivate, signEd25519, b64url } from './keys.ts';
 import { PAIR_INFO, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from '../../shared/link/index.ts';
-import { byItself, checkWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
+import { byItself, checkWake, wakeable, wakeFpOf, type WakeFile } from './wake-sign.ts';
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 import { WAKE_CLOSED } from '../../shared/model/wake.ts';
@@ -38,7 +39,7 @@ export interface SleeperDeps {
   exit(): void;
   /** Its company is gone (sleeper-life.ts companyGone): looked at before each connection and wait and at each server ping, then it ends. */
   gone?(): boolean;
-  /** Its company rests (sleeper-life.ts resting): asked anew at each wake a PC sent by itself; missing = it does not. */
+  /** Its company rests (shared/model/company-rest.ts resting): asked anew at each wake a PC sent by itself; missing = it does not. */
   rests?(): boolean;
   /** The meeting server took the connection of the last `socket` (sleeper-main.ts keeps its address). */
   ready?(): void;
@@ -78,7 +79,8 @@ export class Sleeper {
     this.fp = wakeFpOf(deps.file.key.pub);
   }
 
-  start(): void { this.connect(); }
+  /** Waits at the meeting server; without anyone who could wake this PC there is nothing to wait for there. */
+  start(): void { if (wakeable(this.deps.file)) this.connect(this.deps.file.relay); }
 
   /** Ends the helper: the socket closes and nothing reconnects. */
   end(): void {
@@ -96,10 +98,10 @@ export class Sleeper {
     return true;
   }
 
-  private connect(): void {
+  private connect(relay: string): void {
     if (this.goneNow()) return;
     let ws: SleeperSocket;
-    try { ws = this.deps.socket(this.deps.file.relay); } catch { this.again(); return; }
+    try { ws = this.deps.socket(relay); } catch { this.again(relay); return; }
     this.ws = ws;
     this.arm();
     ws.on('message', (data, isBinary) => {
@@ -111,7 +113,7 @@ export class Sleeper {
       if (frame && typeof frame === 'object') void this.control(ws, frame).catch((error: unknown) => this.deps.log?.(`a meeting server frame failed: ${String(error)}`));
     });
     ws.on('ping', () => { if (this.ws === ws && !this.goneNow()) this.arm(); });
-    ws.on('close', (code) => { if (this.ws === ws) this.closed(code); });
+    ws.on('close', (code) => { if (this.ws === ws) this.closed(code, relay); });
     ws.on('error', () => undefined);
   }
 
@@ -147,20 +149,20 @@ export class Sleeper {
     this.timers.set(() => this.end(), FLUSH_MS);
   }
 
-  private closed(code: number): void {
+  private closed(code: number, relay: string): void {
     this.ws = undefined;
     if (this.watchdog !== undefined) this.timers.clear(this.watchdog);
     this.watchdog = undefined;
     if (this.ended) return;
     if (code === 4009) { this.deps.log?.('another wake helper took over'); this.end(); return; }
-    this.again();
+    this.again(relay);
   }
 
-  private again(): void {
+  private again(relay: string): void {
     if (this.goneNow() || this.retry !== undefined) return;
     const delay = jittered(againIn(this.attempt + 1, PACE.link));
     this.attempt++;
-    this.retry = this.timers.set(() => { this.retry = undefined; this.connect(); }, delay);
+    this.retry = this.timers.set(() => { this.retry = undefined; this.connect(relay); }, delay);
   }
 
   private arm(): void {

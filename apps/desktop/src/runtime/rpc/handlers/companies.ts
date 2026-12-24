@@ -22,7 +22,7 @@ import '../../../shared/model/companies.ts'; // the method shapes (module augmen
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart, type CompanyEntry } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
-import { callCompany, companyFolder, listCompanies, withOtherFacts, withPictures } from '../../root/companies.ts';
+import { callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -33,26 +33,18 @@ import { atThisPc, trustsCaller } from '../../security/rpc-guard.ts';
 const FACTS_MS = 3_000;
 /** How long companies.leave waits for another company on this PC that leaves by itself (its offer, links and goodbye). */
 const LEAVE_MS = 30_000;
-/** How long a company that did not run has to start before it leaves. */
-const START_MS = 90_000;
-/** And how long before it is taken off this PC: longer, and it goes without a goodbye. */
+/** How long a company that did not run has to start before it is taken off this PC (before it leaves: START_MS): longer, and it goes without a goodbye. */
 const GOODBYE_MS = 30_000;
 
 /** A company id from companies.list, or null for the first one. */
 const companyId = (raw: unknown): string | null => (raw === null ? null : isCompanyId(raw) ? raw : bad('id', 'a company id from companies.list, or null for the first company'));
 
-/** Another company on this PC did not run: it could not be asked (callCompany). */
-const away = (error: unknown): boolean => ((error as WorkforceError)?.details as { reachable?: boolean } | undefined)?.reachable === false;
-
 /** Asks another company on this PC to do something itself; one that does not run starts without a window for it first. */
 async function askCompany(ctx: HandlerContext, id: string | null, startMs: number, call: () => Promise<unknown>): Promise<void> {
   const { host } = ctx.services;
-  try { await call(); return; } catch (error) { if (!away(error) || !host.openCompany) throw error; }
+  try { await call(); return; } catch (error) { if (!notThere(error) || !host.openCompany) throw error; }
   await host.openCompany({ id, background: true });
-  for (const until = Date.now() + startMs; ;) {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    try { await call(); return; } catch (again) { if (!away(again) || Date.now() > until || ctx.signal?.aborted) throw again; }
-  }
+  await onceUp(call, startMs, ctx.signal);
 }
 
 /** An absolute path param (paths on this PC never resolve against the runtime's cwd). */
@@ -185,7 +177,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('companies.export', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'exports a company (none = this one; another one exports itself while it runs) into a new folder inside `dir`: a backup (system.backup) plus secrets.csv with the secrets\' values readable (secrets.export), so another Autark opens it with com…',
+    description: 'exports a company (none = this one; another one exports itself while it runs or rests) into a new folder inside `dir`: a backup (system.backup) plus secrets.csv with the secrets\' values readable (secrets.export), so another Autark opens it with com…',
     properties: { id: { type: ['string', 'null'] }, dir: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -197,7 +189,7 @@ export function register(table: HandlerTable): void {
     if (id !== undefined && !entry) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
     if (entry && !entry.current) { // another company exports itself: its data and secrets are its own
       const folder = companyFolder(ctx.services.host.app, entry.id)!;
-      return callCompany(folder, 'companies.export', { dir }, { signal: ctx.signal }) as Promise<{ path: string; bytes: number; secrets: number }>;
+      return callResting(ctx.services.host, { id: entry.id, dir: folder }, 'companies.export', { dir }, { signal: ctx.signal }) as Promise<{ path: string; bytes: number; secrets: number }>;
     }
     const name = entry?.label ?? ctx.services.settings.get().profile?.company ?? '';
     return exportCompany(ctx.services, (folder) => ctx.extras.portability.backup(folder), dir, name);

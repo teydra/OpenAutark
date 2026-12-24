@@ -21,7 +21,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { agent } from '../chat/harness.ts';
 import { RESOURCES } from '../store/helpers.ts';
 
-test("devices.bye: main's link only; goodbye, then the helper's file – written with an own PC linked, removed without", async (t) => {
+test("devices.bye: main's link only; goodbye, then the helper's file – its pins are my own linked PCs, and it is there without one too", async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const byes: string[] = [];
@@ -32,8 +32,8 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   assert.equal(refused.error?.code, 'forbidden', 'the window or an agent never says goodbye for the PC');
   const main = new TestClient(f.server, { kind: 'owner', main: true });
   const file = path.join(f.paths.data, WAKE_FILE);
-  assert.deepEqual(await main.call('devices.bye', { reason: 'quit' }), { ok: true, sleeper: false }, 'no own PC linked: nobody could wake it');
-  assert.equal(existsSync(file), false);
+  assert.deepEqual(await main.call('devices.bye', { reason: 'quit' }), { ok: true, sleeper: true }, 'no own PC linked: a helper waits for what is open or due');
+  assert.deepEqual(parseWakeFile(readFileSync(file, 'utf8'))?.pins, [], 'and nobody could wake it');
   const key = generateEd25519();
   const pub = b64url(rawPublic(key.publicKey));
   new DevicesRepo(f.services.db).upsert({

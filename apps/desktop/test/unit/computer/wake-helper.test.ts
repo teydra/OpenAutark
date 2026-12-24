@@ -23,12 +23,14 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { generateKeyPairSync, randomBytes, sign as signature } from 'node:crypto';
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { CLOSED } from '../../../src/runtime/devices/sleeper.ts';
+import { DUE_TICK_MS } from '../../../src/runtime/devices/sleeper-life.ts';
 import { signWake, wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
@@ -271,7 +273,7 @@ interface Session { twin: Twin; dir: string; data: string; relay: FakeRelay; pho
 /** Which helper runs: this program, or the Node one it stands in for (Mac, Linux, and Windows without the exe). */
 type Twin = 'native' | 'node';
 
-async function session(t: TestContext, options: { relay?: FakeRelay; dir?: string; twin?: Twin; address?: string } = {}): Promise<Session> {
+async function session(t: TestContext, options: { relay?: FakeRelay; dir?: string; twin?: Twin; address?: string; unlinked?: boolean } = {}): Promise<Session> {
   assert.equal(build(), '', `build: ${built}`);
   const dir = options.dir ?? mkdtempSync(path.join(work, 's-'));
   const data = path.join(dir, 'data');
@@ -280,7 +282,7 @@ async function session(t: TestContext, options: { relay?: FakeRelay; dir?: strin
   await relay.listening;
   const phone = newKey();
   const pair = generateEd25519();
-  writeFileSync(path.join(data, 'wake.json'), JSON.stringify({ v: 1, relay: options.address ?? relay.url, key: { pub: b64url(rawPublic(pair.publicKey)), pkcs8: exportPrivate(pair.privateKey) }, pins: [{ fp: phone.fp, pub: phone.pub }] }));
+  writeFileSync(path.join(data, 'wake.json'), JSON.stringify({ v: 1, relay: options.address ?? relay.url, key: { pub: b64url(rawPublic(pair.publicKey)), pkcs8: exportPrivate(pair.privateKey) }, pins: options.unlinked ? [] : [{ fp: phone.fp, pub: phone.pub }] }));
   const out = path.join(dir, 'stub.log');
   const s: Session = { twin: options.twin ?? 'native', dir, data, relay, phone, stranger: newKey(), out, exited: () => false, exitCode: () => undefined, stubLog: () => (existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter(Boolean) : []) };
   t.diagnostic(`session ${path.basename(dir)}`);
@@ -551,6 +553,26 @@ for (const twin of ['native', 'node'] as const) {
     await startedOnce(s);
   });
 
+  // 12.1.21: no linked PC or phone, so nobody could wake it – what is open or due still starts it
+  test(`no linked device (${twin} helper): open work and a due time start the app, and it never connects to the meeting server`, { skip }, async (t) => {
+    const open = await session(t, { twin, unlinked: true });
+    put(open, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+    put(open, 'work-state.json', workState(true));
+    startHelper(open);
+    await startedOnce(open);
+    const later = await session(t, { twin, unlinked: true });
+    put(later, 'run-state.json', { state: 'quit', by: 'person', at: LONG_AGO }); // a due time waits five minutes after the person's quit
+    const due = Date.now() + 5_000;
+    put(later, 'work-state.json', workState(false, due));
+    startHelper(later);
+    await startedOnce(later);
+    // Both helpers log immediately before starting the app. A pause in this test must not hide an early start.
+    const launch = /^(\S+) scheduled work of (\S+): starting the app/m.exec(logOf(later));
+    assert.equal(launch?.[2], new Date(due).toISOString(), logOf(later));
+    assert.ok(Date.parse(launch![1]!) >= due, logOf(later));
+    assert.deepEqual([open.relay.connections, later.relay.connections], [0, 0]);
+  });
+
   test(`not needed (${twin} helper): after the person's quit open work waits, and a wake from another device still starts the app, in the background`, { skip }, async (t) => {
     const s = await session(t, { twin });
     put(s, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() - 1_000 });
@@ -794,6 +816,76 @@ test('no name lookup (node helper): the right certificate opens a session at the
   await sleep(300);
   assert.equal(relay.connections, 1, 'only the first session');
   other.helper!.kill();
+});
+
+test('Windows Node helper: a single failed read of open work is retried without a file change', { skip: process.platform !== 'win32' }, async (t) => {
+  const s = await session(t, { twin: 'node', unlinked: true });
+  put(s, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+  put(s, 'work-state.json', workState(true));
+  // Only in the helper: fail its first read, record that outside the watched folder and shorten its minute timer.
+  const fault = path.join(s.dir, 'fault.mjs');
+  writeFileSync(fault, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
+delete process.env.NODE_OPTIONS;
+const read = fs.readFileSync;
+fs.readFileSync = (file, ...args) => {
+  if (typeof file === 'string' && path.basename(file) === 'work-state.json') {
+    fs.readFileSync = read;
+    syncBuiltinESMExports();
+    fs.writeFileSync(process.env.STUB_OUT + '.miss', '');
+    throw new Error('temporarily unreadable');
+  }
+  return read(file, ...args);
+};
+syncBuiltinESMExports();
+const timer = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === ${DUE_TICK_MS} ? 250 : ms, ...args);
+`);
+  startHelper(s, undefined, undefined, { NODE_OPTIONS: `--import=${pathToFileURL(fault).href}` });
+  await startedOnce(s);
+  assert.ok(existsSync(`${s.out}.miss`), 'the helper missed the first read');
+  assert.equal(s.relay.connections, 0);
+});
+
+test('no linked device, nothing planned: the native helper stays small and sees what comes, the app starting and the company going; the Node helper ends by itself where no broker starts the next one', async (t) => {
+  if (windows) {
+    const probe = { AUTARK_WAKE_PROBE_MS: '500' };
+    const stays = await session(t, { unlinked: true });
+    put(stays, 'work-state.json', workState(false));
+    startHelper(stays, undefined, undefined, probe);
+    await waitFor('its mark', () => existsSync(path.join(stays.data, 'sleeper.json')), 20_000);
+    await sleep(2_000);
+    assert.equal(stays.exited(), false, 'it waits on');
+    put(stays, 'work-state.json', workState(false, Date.now() - 1_000));
+    put(stays, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+    await startedOnce(stays);
+    const goes = await session(t, { unlinked: true });
+    startHelper(goes, undefined, undefined, probe);
+    await waitFor('its mark', () => existsSync(path.join(goes.data, 'sleeper.json')), 20_000);
+    writeFileSync(path.join(goes.data, 'company-removed.json'), '{}');
+    await waitFor('the helper of a removed company to end', () => goes.exited(), 8_000);
+    assert.equal(goes.exitCode(), 0);
+    assert.deepEqual([goes.stubLog(), stays.relay.connections, goes.relay.connections], [[], 0, 0]);
+  }
+  const ends = await session(t, { twin: 'node', unlinked: true });
+  put(ends, 'work-state.json', workState(false));
+  startHelper(ends);
+  await waitFor('its mark', () => existsSync(path.join(ends.data, 'sleeper.json')), 20_000);
+  await sleep(5_000);
+  assert.equal(ends.exited(), false, 'a state written late still counts');
+  if (process.platform === 'win32') {
+    await sleep(20_000);
+    assert.equal(ends.exited(), false, 'Windows: it waits on, as the broker would start one after the other, each later than the last');
+    put(ends, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+    put(ends, 'work-state.json', workState(true));
+    await startedOnce(ends);
+    return;
+  }
+  await waitFor('the Node helper to end', () => ends.exited(), 30_000);
+  assert.equal(ends.exitCode(), 0);
+  assert.equal(existsSync(path.join(ends.data, 'sleeper.json')), false, 'its mark is gone');
+  assert.deepEqual([ends.stubLog(), ends.relay.connections], [[], 0]);
 });
 
 test('while the app runs its own open work starts no second app: the Node helper ends at once too', async (t) => {

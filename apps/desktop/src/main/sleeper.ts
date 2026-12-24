@@ -1,5 +1,5 @@
-// Main's side of the wake helper (runtime/devices/sleeper.ts) – what waits at the meeting server while the app is closed, so
-// my own PCs and phones can start it again. Two ways it starts:
+// Main's side of the wake helper (runtime/devices/sleeper.ts) – what keeps the time of open and due work while the app is closed,
+// and waits at the meeting server where my own PCs and phones can start it again. Two ways it starts:
 // 1. Main starts it after the person's own quit when the runtime said a wake is possible (devices.bye answered
 //    `sleeper: true`: <data>/wake.json written), after a company ended itself to rest (company-rest.ts), and at a launcher
 //    start that does not start the app while that file is there (launcher-companies.ts does the same for the other companies

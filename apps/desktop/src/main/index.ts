@@ -130,7 +130,7 @@ if (!launch) {
   // A launcher start with nothing to do quits at once; the crash-loop cap says so once first. The lock
   // goes now: a start by the person while this one ends (or the notice shows) goes on as usual.
   app.releaseSingleInstanceLock();
-  // 19.11.2026: it stays closed – the wake helper waits at the meeting server so an own PC or phone can start it (main/sleeper.ts)
+  // 19.11.2026: it stays closed – the wake helper starts it for open or due work, or when an own PC or phone asks (main/sleeper.ts)
   if (sleeperAtLaunch(launch, launchSource(process.platform, flags.launcher), existsSync(path.join(app.getPath('userData'), WAKE_FILE)))) startHelper(app.getPath('userData'), companyArgs(company));
   if (launch.notice) {
     void app.whenReady().then(() => {
