@@ -1,14 +1,15 @@
 // A person's own plan in one company and their seat in a team's at the same e-mail address in another, both companies on both
 // PCs. One PC has no login of the own plan any more – the person signed it out there, or its CLI emptied the file – when the
 // seat is added on the other PC. Here: the seat never ends that sign-out nor runs in the own plan's home, the PC where all
-// was right stays so, and only the same plan, added again, ends its sign-out.
+// was right stays so, and only the same plan, added again, ends its sign-out. And one plan used in both companies, whose
+// login reaches both at once on the other PC: it lies there in one folder.
 // Owns: these assertions and the two PCs they run on. Never: a real CLI, account, login or network; every login is invented.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -145,6 +146,52 @@ test(`${provider}: the own plan is ${out ? 'signed out' : 'emptied by its CLI'} 
   await travelled();
   assert.deepEqual([logins(laptop), homes(laptop)], [['own2', 'seat2'], [OWN, SEAT]], 'the laptop, where all was right, stays right');
   assert.deepEqual(logins(desk), [out ? undefined : 'own2', 'seat2'], out ? 'the own plan stays signed out on the desk' : 'its next renewal signs the own plan in on the desk');
+});
+
+/** The folders on that PC that hold `login`; a used-up one may stay behind in a folder no plan runs in any more. */
+const folders = (pc: Pc, provider: Provider, login: string) => {
+  const dir = path.dirname(pc.studio.home()!);
+  return readdirSync(dir).filter((id) => { try { return readFileSync(path.join(dir, id, FILE[provider]), 'utf8').includes(login); } catch { return false; } });
+};
+/** Both companies run on `login` there, which lies in one folder. */
+const oneFolder = (pc: Pc, provider: Provider, login: string, when: string) =>
+  assert.deepEqual([logins(pc), new Set(homes(pc)).size, folders(pc, provider, login).length], [[login, login], 1, 1], `${when}: ${homes(pc)}, the login in ${folders(pc, provider, login)}`);
+
+for (const [provider, known, first] of [['claude', true, 'studio'], ['claude', false, 'team'], ['codex', true, 'studio'], ['codex', true, 'team']] as const)
+test(`${provider}: a new PC joins both companies at once, ${first} first${known ? '' : ', its workspace unknown'}; the plan they share has one folder there`, async (t) => {
+  const nets = { team: new Net(), studio: new Net() };
+  const [laptop, desk] = [twoCompanies(t, nets, 'laptop', provider), twoCompanies(t, nets, 'desk', provider)];
+  const home = laptop.studio.claims();
+  if (!known) rmSync(path.join(home, '.claude.json'));
+  laptop.studio.writes('own1', 1, home);
+  for (const company of ['studio', 'team'] as const) laptop[company].uses(home);
+  await travelled();
+  for (const company of first === 'studio' ? ['studio', 'team'] as const : ['team', 'studio'] as const) link(laptop[company], desk[company]);
+  await travelled();
+  oneFolder(desk, provider, 'own1', 'joined');
+  laptop.studio.writes('own2', 6);
+  await travelled();
+  oneFolder(desk, provider, 'own2', 'renewed on the laptop');
+  desk.studio.writes('own3', 12);
+  await travelled();
+  for (const pc of [laptop, desk]) oneFolder(pc, provider, 'own3', 'renewed on the desk');
+});
+
+for (const provider of ['claude', 'codex'] as const)
+test(`${provider}: the plan's login on the desk, which cannot tell its workspace, is emptied and the plan then used in the other company too; from its next renewal on it has one folder there`, async (t) => {
+  const { laptop, desk } = await ownOnBoth(t, provider);
+  if (provider === 'claude') writeNote(desk.studio.home()!, { who: undefined }); // as in the test above; a Codex login never tells it
+  writeFileSync(path.join(desk.studio.home()!, FILE[provider]), '{}');
+  await travelled();
+  for (const pc of [laptop, desk]) pc.later();
+  laptop.team.uses(laptop.studio.home()!);
+  link(laptop.team, desk.team);
+  await travelled();
+  assert.equal(desk.team.token(), 'own1', 'it works in the other company at once');
+  assert.equal(new Set(homes(desk)).size, 2, 'in a folder of its own, as nothing says yet whose the emptied one is');
+  laptop.studio.writes('own2', 6);
+  await travelled();
+  for (const pc of [laptop, desk]) oneFolder(pc, provider, 'own2', 'renewed on the laptop');
 });
 
 test('the same plan, taken into the other company after its sign-out on the desk, is signed in there again', async (t) => {
