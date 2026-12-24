@@ -89,10 +89,11 @@ export interface MyIdJoining {
 /**
  * `ask`: "Is this your first device?" has no answer yet. `in`: one of the person's devices. `left`, `out` (another device
  * removed it) and `finished` (its limit is reached): the same two choices as `ask`. `lost`: the record is gone or
- * damaged, or its key was made on another PC. `sealed`: the key does not open right now (a locked keychain, a slow start): try
- * again first, though it can also stay so. `newer`: a newer Autark wrote the record; this one touches nothing.
+ * damaged. `copied`: the key was made on another PC, so this one is a copy; what helps is the same as with `lost`.
+ * `sealed`: the key does not open right now (a locked keychain, a slow start): try again first, though it can also stay so.
+ * `newer`: a newer Autark wrote the record; this one touches nothing.
  */
-export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'sealed' | 'newer';
+export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'copied' | 'sealed' | 'newer';
 
 export interface MyId {
   is: MyIdIs;
@@ -155,8 +156,12 @@ declare module '../api/methods.ts' {
     'myId.qrClosed': { params: void; result: { ok: true } };
     /** Owner: what else goes when this device is removed. */
     'myId.falls': { params: { key: string }; result: { falls: MyIdFalls[] } };
-    /** Own screen or this device's agent: removes one; `asked` are the keys myId.falls showed, `mine` the ticked ones, which stay. 'changed': the list is another one now, ask again. */
-    'myId.remove': { params: { key: string; asked: string[]; mine: string[] }; result: { ok: true } | { no: 'changed' } };
+    /**
+     * Own screen or this device's agent: removes one; `asked` are the keys myId.falls showed, `mine` the ticked ones, which
+     * stay. 'changed': the list is another one now, ask again. 'full': nothing was removed, because this device has signed as
+     * many removals as one may; another own device can still do it, or the person starts a new My ID.
+     */
+    'myId.remove': { params: { key: string; asked: string[]; mine: string[] }; result: { ok: true } | { no: 'changed' | 'full' } };
     /** Own screen or this device's agent: the two digits a new device shows. */
     'myId.enter': { params: { digits: string }; result: MyIdEntered };
     /** Own screen or this device's agent: "Not yours?" – ends every request waiting here. */
