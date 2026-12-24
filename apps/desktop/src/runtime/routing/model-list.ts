@@ -14,6 +14,7 @@ import { profileZone, stampText } from '../context/time.ts';
 import { headroom } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { effectivePolicy, excludes } from './policies.ts';
+import { ownNote } from '../models/catalog-merge.ts';
 import { inputsLegend, inputsTag } from '../models/hears.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank } from './pool.ts';
 import { personNote } from './uses-settings.ts';
@@ -69,7 +70,7 @@ function lineOf(model: ModelInfo, notes: Record<string, string> | undefined, acc
   return `- ${[
     named ? `${model.id} (${model.name})` : model.id, model.tier, sourceOf(model, account), effortRange(model.efforts), priceText(model),
     model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, scoresText(model),
-    own ? `the person's own: ${own}` : model.note ? `ours: ${model.note}` : undefined, temperatureTag(model), inputsTag(model),
+    own ? `the person's own: ${own}` : model.note && ownNote(model.note) ? `ours: ${model.note}` : model.note, temperatureTag(model), inputsTag(model),
   ].filter(Boolean).join(' · ')}`;
 }
 

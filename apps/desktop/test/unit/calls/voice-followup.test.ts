@@ -10,6 +10,7 @@ import { VOICE_ENDED, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngi
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { HANG_UP_RULES } from '../../../src/runtime/calls/live/voice-context.ts';
 import { IDLE_GRACE_MS, IDLE_LINE, IDLE_MS, IDLE_NOTE, PAID_MAX_MS, PAID_NOTE } from '../../../src/runtime/calls/voice/call-limits.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -122,7 +123,9 @@ test('P4-3: a caller\'s leg gets a voice that knows nothing of the person, and n
   assert.deepEqual(config.history, []);
   assert.equal(config.vocabulary, undefined);
   assert.equal(config.context, '');
-  assert.doesNotMatch(JSON.stringify(config), /alarm code|Zorblax|German|SYSTEM\.md/);
+  // the standing rule on hanging up names German itself: it says nothing about the person
+  const said = HANG_UP_RULES.reduce((text: string, rule) => text.replace(rule, ''), config.instructions);
+  assert.doesNotMatch(JSON.stringify({ ...config, instructions: said }), /alarm code|Zorblax|German|SYSTEM\.md/);
   const attached = s.attached();
   attached.inform('Ben\'s profile notes and open tasks', 'context');
   attached.redirect('I am the voice in a call with Ben, who speaks German.');

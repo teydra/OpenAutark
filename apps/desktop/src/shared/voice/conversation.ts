@@ -18,7 +18,7 @@
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
-// quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
+// quietly, without calls.end, and so does one whose agent hung up; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
 // 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
 // once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
 // device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one.
@@ -55,6 +55,7 @@ export class VoiceSessions {
   private queue: Reading[] = [];
   private reading: Reading | null = null;
   private transcribing = false;
+  private hearing: Chat | undefined; // whose take is transcribed, while transcribing: another chat may listen meanwhile
   private held: { chat: Chat; fileId: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
   private hint: string | undefined;
   private live = new Set<string>(); // the calls in the PC's newest list
@@ -129,7 +130,7 @@ export class VoiceSessions {
 
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
   async resync(): Promise<void> {
-    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]) && !this.held.some((take) => take.chat === chat);
+    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.hearing) && !this.held.some((take) => take.chat === chat);
     for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet, (calls) => this.listed(calls))) this.end(chat, CALL_LOST);
   }
 
@@ -171,12 +172,13 @@ export class VoiceSessions {
 
   /** The takes that waited, in the order they were said, until a reply is read again (then the reading's end drains them). */
   private async drainHeld(micId: string): Promise<void> {
-    while (micId === this.micId && !this.reading && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
+    while (micId === this.micId && !this.reading && !this.transcribing && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
   }
 
   /** A take belongs to the chat that listened when it was said: if that call ended meanwhile, its words go nowhere (never to another chat). */
   private async hear(micId: string, chat: Chat, fileId: string): Promise<void> {
     this.transcribing = true;
+    this.hearing = chat;
     this.hint = undefined;
     this.publish();
     try {
@@ -302,7 +304,7 @@ export class VoiceSessions {
     if (chat && record && record.id === chat.callId && chat.holder) {
       if (outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
       // Ended at the PC, not by this device. With a line on its way the chat stays: the runtime answers it with a new call.
-      if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, CALL_LOST); return; }
+      if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, record.hungUp ? undefined : CALL_LOST); return; }
     }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.authorId === HUMAN_ID && message.kind !== 'status' && message.meta.call?.id === chat.callId) { this.personSaid(chat, message); return; }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)
@@ -430,6 +432,8 @@ export class VoiceSessions {
       this.transcribing = false;
       this.hint = undefined;
     } else if (!this.reading) this.readNext();
+    const mic = this.micId;
+    if (mic && this.held.length) void Promise.resolve().then(() => this.drainHeld(mic)); // its reading is over; not at once: a line being heard can end its own chat
     this.watchMissing(); // nothing waits for a chat that is gone
     if (publish) this.publish(error);
   }
