@@ -625,3 +625,34 @@ test('7.1.9: a take that cannot be uploaded ends only the conversation it was sa
     f.conversation.stopAll();
   }
 });
+
+for (const [lost, callId, live] of [['chats.get', undefined, true], ['chats.get', 'call_ch_1', true], ['calls.start', 'call_ch_1', true], ['chats.get', undefined, false]] as const) {
+  test(`7.1.13: a start ${callId ? 'that takes a call' : 'without a call id'} is given up, the link lost under ${lost}: ${live ? 'the call that runs is left once, as one nobody hung up' : 'no call runs, none is left'}`, async (t) => {
+    t.after(() => { rpc.status.value = 'connecting'; });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    rpc.status.value = 'open';
+    const f = setup({ lost: [lost], live: live ? ['ch_1'] : [] });
+    const started = assert.rejects(f.conversation.start('ch_1', callId), /did not start here/);
+    await tick();
+    t.mock.timers.tick(START_ASK_MS);
+    await started;
+    assert.equal(f.calls.some((call) => call.method === 'calls.end'), false, 'not before the link is back');
+    rpc.status.value = 'open';
+    await tick(12);
+    const ends = f.calls.filter((call) => call.method === 'calls.end').map(({ params }) => [params.callId, params.dropped]);
+    assert.deepEqual(ends, live ? [['call_ch_1', true]] : []);
+  });
+}
+
+test('7.1.13: hung up while the voice that takes a call over waits for the link: that call is left, and no error is shown', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  rpc.status.value = 'open';
+  const f = setup({ lost: ['chats.get'], live: ['ch_1'] });
+  const started = assert.rejects(f.conversation.start('ch_1', 'call_ch_1'), { name: 'ConversationCancelled' });
+  await tick();
+  f.conversation.stop('ch_1');
+  rpc.status.value = 'open';
+  await started;
+  await tick(12);
+  assert.deepEqual(f.calls.filter((call) => call.method === 'calls.end').map((call) => call.params.callId), ['call_ch_1']);
+});

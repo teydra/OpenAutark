@@ -245,11 +245,12 @@ export function register(table: HandlerTable): void {
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',
     description: 'This device leaves its call; the call ends with the last device in it (its row gets endedAt).',
-    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, stay: { type: ['string', 'null'], maxLength: STAY_MAX, description: 'The stay that is over (calls.start); a newer one of this device stays in.' } },
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, stay: { type: ['string', 'null'], maxLength: STAY_MAX, description: 'The stay that is over (calls.start); a newer one of this device stays in.' }, dropped: { type: ['boolean', 'null'], description: 'Nobody hung up: the start of this device failed, so it goes out as one whose connection closed.' } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    callLog(ctx).hangUp(text(o, 'callId', { max: 64 }), callDevice(ctx).key, stayIn(o['stay']).stay);
+    const leave = [text(o, 'callId', { max: 64 }), callDevice(ctx).key, stayIn(o['stay']).stay] as const;
+    if (optBool(o, 'dropped')) callLog(ctx).dropStart(...leave); else callLog(ctx).hangUp(...leave);
     return { ok: true };
   });
   table.add('calls.showsRecording', { agent: 'person', params: {

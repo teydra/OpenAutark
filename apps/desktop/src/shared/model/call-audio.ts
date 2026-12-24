@@ -59,22 +59,24 @@ export function pinAudio<T extends AudioRow>(row: T, personId: string): T {
 /**
  * A row written (`before` → `after`): a sound whose leg is gone goes to the person's holder when that leg is still in the call (a
  * leave never splits holder and sound), else to their newest remaining leg, or its entry goes with the last one – in the same
- * write –, and when who has a sound changed, the epoch moves. A holder change touches nothing: the leg is the same leg.
+ * write –, and when who has a sound changed, the epoch moves. A leg that gets a sound this way is quiet no more: it may have been
+ * the quiet one of its person until now. A holder change touches nothing: the leg is the same leg.
  * Rows from before the field read as they did (call-audio header).
  */
 export function settleAudio<T extends AudioRow>(before: T, after: T): T {
   if (after === before) return after;
-  const now = legs(after), sound = { ...after.sound };
+  const now = legs(after), sound = { ...after.sound }, heirs = new Set<string>();
   for (const owner of audioLegs(before)) {
     const person = legs(before).find((leg) => leg.id === owner)?.personId;
     if (!person || now.some((leg) => leg.id === owner)) continue;
     const rest = now.filter((leg) => leg.personId === person);
     const next = rest.find((leg) => leg.holder) ?? rest[rest.length - 1];
-    if (next) sound[person] = next.id; else delete sound[person];
+    if (next) { sound[person] = next.id; heirs.add(next.id); } else delete sound[person];
   }
   for (const person of Object.keys(sound)) if (!now.some((leg) => leg.personId === person)) delete sound[person];
   const same = JSON.stringify(sound) === JSON.stringify(after.sound ?? {});
   const next: T = same ? after : { ...after, sound };
+  if (!same && after.joined?.some((leg) => leg.quiet && heirs.has(callHolder(leg)))) next.joined = after.joined.map((leg) => { const { quiet: _quiet, ...plain } = leg; return heirs.has(callHolder(leg)) ? plain : leg; });
   if (!same && !Object.keys(sound).length) delete next.sound;
   const was = audioLegs(before), is = audioLegs(next);
   const moved = was.size !== is.size || [...is].some((id) => !was.has(id));

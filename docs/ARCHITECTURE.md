@@ -2865,7 +2865,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,
   messageId}], ring?, agents?}. `calls.start {conversationId, callId?}` → `{callId, holder, say?}` opens it or returns
   that device's call open there (with `callId` it takes that call, below);
-  `calls.end {callId}` (its own device only), the device's connection closing or the runtime stopping end it – a call
+  `calls.end {callId}` (its own device only; with `dropped`, said for a start the link broke, only this device leaves and
+  another person's call goes on), the device's connection closing or the runtime stopping end it – a call
   left open at a stop ends at the next start at its last line (`calls/wiring.ts` `endCallsLeftOpen` →
   `CallLog.endLeftOpen`, §4.1), so the end travels; open
   calls are kept in kv `calls`/`open`. While a call is open every final line after its row is appended – the person's

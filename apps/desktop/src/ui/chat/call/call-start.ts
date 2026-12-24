@@ -29,7 +29,7 @@ import { nativeCan } from '../../pwa/native-port.ts';
 import { settings } from '../../lib/store.ts';
 import { clearCallEnded, toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
-import { startError, startThroughBreak } from './lost-pc.ts';
+import { leaveCall, startError, startThroughBreak } from './lost-pc.ts';
 import { discardRealtimeOutput, leaveLost, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
 import { inTurn, START_ASK_MS, startsNow } from './start-turn.ts';
 import { staying } from './stay.ts';
@@ -145,11 +145,13 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     return;
   }
   if (!still()) { over(); return; }
-  // Never in silence – the live voice's miss is said in the call first
+  // Never in silence: a start with a call says the live voice's miss first. Without one it is said once the voice talks – this
+  // person's sound may be on another device of theirs, then nothing opens here and no voice failed.
   let miss = live && 'miss' in live ? live.miss : undefined;
   const free = async (id?: string) => {
-    if (miss) deps.miss(conversationId, miss, id);
-    if (!(await deps.voice(conversationId, id)) && !still()) over();
+    const say = () => { if (miss) deps.miss(conversationId, miss, id); };
+    if (id) say();
+    if (await deps.voice(conversationId, id)) { if (!id) say(); } else if (!still()) over();
   };
   const takeFree = async () => {
     try { await askRing(); } catch (error) { if (still()) throw error; over(error); return; }
@@ -218,11 +220,11 @@ async function join(conversationId: string, callId: string, deps: TalkDeps, outp
 
 /**
  * Beside the device that holds the call this one talks with the voice conversation, started without the call's id: with it, it
- * would read out what that device says already. When it cannot start, this device leaves again – never one that holds the call
- * itself (not `joined`): that would end it for everyone.
+ * would read out what that device says already. When it cannot start, this device leaves again, as one that dropped out (nobody hung
+ * up: the other person talks on) – never one that holds the call itself (not `joined`).
  */
 async function besideHolder(conversationId: string, callId: string, deps: TalkDeps, still: () => boolean, joined = true): Promise<void> {
   if (await deps.voice(conversationId)) return;
   if (!still()) leaveUnheld(deps.call, conversationId, callId);
-  else if (joined) await deps.call('calls.end', { callId }).catch(() => undefined);
+  else if (joined) await leaveCall(deps.call, callId, true).catch(() => undefined);
 }

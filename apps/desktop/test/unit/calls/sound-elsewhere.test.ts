@@ -57,6 +57,15 @@ test('the Join lost against another one: the row that says so counts', (t) => {
   assert.equal(s.elsewhere(), true);
 });
 
+test('a device that asked for the sound and comes in again without asking, before the row knows of it: its asking still counts', (t) => {
+  const s = otherPc(t);
+  s.join(true);
+  s.join(false); // a reconnect, or its next line
+  assert.equal(s.elsewhere(), false);
+  s.comes(PHONE, 5);
+  assert.equal(s.elsewhere(), true, 'until a newer row says otherwise');
+});
+
 test('a device that comes in without asking for the sound stays quiet beside the one that has it', (t) => {
   const s = otherPc(t);
   s.join(false);
@@ -88,7 +97,8 @@ test('a device that lost its connection and comes back talks on, though the soun
   assert.equal(outOf(chat, row), false, 'back in it');
 });
 
-test('beside another person\'s device nothing but the person\'s own devices counts', () => {  const chat = joined({ sound: true });
+test('beside another person\'s device nothing but the person\'s own devices counts', () => {
+  const chat = joined({ sound: true });
   const alone: CallRecord = { ...theirs(0, HERE, 4), joined: [{ participant: 'device:pc', name: 'Ben PC', personId: 'user:1' }, { participant: 'device:dev_kim', name: 'Kim', pc: 'dev_anna', personId: 'user:3' }], sound: { 'user:1': HERE, 'user:3': 'dev_anna/device:dev_kim' } };
   assert.equal(outOf(chat, alone), false);
   const nobody: CallRecord = { ...alone, joined: alone.joined!.map(({ personId: _personId, ...leg }) => leg) };

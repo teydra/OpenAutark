@@ -141,6 +141,16 @@ test('7.1.14: Call while the person\'s own other device has their sound opens no
   assert.deepEqual([done, said], [['output'], [`Conversation could not start: ${ON_OTHER_DEVICE}`]]);
 });
 
+test('7.1.16: Call without a call\'s id says that the live voice did not start once another voice talks – and nothing of it when none opens here', async () => {
+  const engine: TalkDeps['engine'] = async () => ({ miss: { engine: 'codex-live', why: 'no live voice' } });
+  const talks = deps({ engine, realtimeOn: () => false });
+  await startCall('ch_a', undefined, talks.all);
+  assert.deepEqual(talks.done, ['output', 'voice', 'miss no live voice undefined']);
+  const elsewhere = deps({ engine, realtimeOn: () => false, voice: async () => false }); // the person's other device has their sound: the voice conversation said so
+  await startCall('ch_a', undefined, elsewhere.all);
+  assert.deepEqual(elsewhere.done, ['output']);
+});
+
 test('join in a group: a live leg that cannot connect says why and falls to the voice conversation, never silently', async () => {
   const miss = deps({ live: noMic }, { voice: CODEX_LIVE });
   await joinCall('ch_group_of_five', 'call_x', miss.all);

@@ -241,6 +241,59 @@ test('leaving: a quiet device leaves without moving the sound; the sound leg lea
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc'], 'his handoff moves it on');
 });
 
+test('7.1.16 model: a quiet leg that gets the sound because its person\'s sound leg is gone is quiet no more; every other quiet leg stays quiet', () => {
+  const quiet = { quiet: true as const }, cleo = { personId: 'user:3', pc: 'dev_ben' };
+  const before = { ...ROW, audioSeq: 4, sound: { 'user:2': 'dev_ben/device:a', 'user:3': 'dev_ben/device:x' }, joined: [leg('a', BEN), leg('b', { ...BEN, ...quiet }), leg('c', { ...BEN, ...quiet }), leg('x', cleo), leg('y', { ...cleo, ...quiet })] };
+  const after = settleAudio(before, { ...before, joined: before.joined.slice(1) });
+  assert.deepEqual(after.sound, { 'user:2': 'dev_ben/device:c', 'user:3': 'dev_ben/device:x' });
+  assert.deepEqual(after.joined.map((one) => [one.participant, 'quiet' in one]), [['device:b', true], ['device:c', false], ['device:x', false], ['device:y', true]]);
+  assert.equal(audioEpoch(after), 5);
+});
+
+test('7.1.16: a joined device with its person\'s sound whose start failed (dropStart) is out exactly as one whose connection closed: the sound goes to their quiet device, and with the last one it is free', () => {
+  const benPhone = { key: 'bphone', name: 'handset', personId: 'user:2' }, benTablet = { key: 'btablet', name: 'tablet', personId: 'user:2' };
+  const gone = (how: 'dropStart' | 'closed') => {
+    const h = setup();
+    h.log.stop(); // one log on this PC: the one with the played time
+    const waits: Array<() => void> = [];
+    const log = new CallLog(() => h.s, { set: (fn: () => void) => waits.push(fn), clear: () => undefined });
+    const phone = new AbortController(), tablet = new AbortController();
+    const leave = (key: string, link: AbortController) => { if (how === 'dropStart') log.dropStart(callId, key); else { link.abort(); for (const over of waits.splice(0)) over(); } };
+    const callId = log.start(h.chat.id, AVA);
+    log.attach(h.chat.id, callId, benPhone, { handoff: true, signal: phone.signal });
+    log.attach(h.chat.id, callId, benTablet, { handoff: true, signal: tablet.signal });
+    log.attach(h.chat.id, callId, benPhone, { handoff: true, signal: phone.signal });
+    const legs = () => (h.record(callId).joined ?? []).map((one) => `${one.participant}${one.quiet ? ' quiet' : ''}`);
+    const seen = [[h.sound(callId), legs()]];
+    leave('bphone', phone);
+    seen.push([h.sound(callId), legs()]);
+    leave('btablet', tablet);
+    seen.push([h.sound(callId), legs(), Object.keys(h.record(callId).sound ?? {}).filter((person) => person !== 'user:1')]);
+    assert.equal(h.record(callId).endedAt, undefined, 'the other person talks on');
+    log.stop();
+    return seen;
+  };
+  const dropped = gone('dropStart');
+  assert.deepEqual(dropped, [
+    [['dev_ava/device:bphone', 'dev_ava/device:pc'], ['device:bphone', 'device:btablet quiet']],
+    [['dev_ava/device:btablet', 'dev_ava/device:pc'], ['device:btablet']],
+    [['dev_ava/device:pc'], [], []],
+  ]);
+  assert.deepEqual(gone('closed'), dropped);
+});
+
+test('7.1.16: a device on another PC that leaves with its person\'s sound: their quiet device there gets it and is quiet no more', () => {
+  const h = setup();
+  const callId = h.log.start(h.chat.id, AVA);
+  h.ben(callId, BEN_PC);
+  h.ben(callId, BEN_MOBILE);
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' });
+  const quiet = () => (h.record(callId).joined ?? []).filter((one) => one.quiet).map((one) => one.participant);
+  assert.deepEqual(quiet(), ['device:pc']);
+  h.ben(callId, BEN_MOBILE, { left: true });
+  assert.deepEqual([h.sound(callId), quiet()], [['dev_ava/device:pc', 'dev_ben/device:pc'], []]);
+});
+
 test('room: the holder with the sound leaves and its one quiet device has it; a quiet holder\'s leave keeps the sound leg', () => {
   const h = setup();
   const callId = h.log.start(h.chat.id, AVA);

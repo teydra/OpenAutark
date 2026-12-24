@@ -60,6 +60,14 @@ export const legsOfKey = (key: string, calls: Iterable<OpenCall | Guest | undefi
 export const release = (members: readonly Member[]) => { for (const member of members) member.off(); };
 /** These legs without the one of device `key`, which is released; one of another stay than `stay` is not meant (stay.ts). */
 export const without = (members: readonly Member[], key: string, stay?: string): Member[] => members.filter((member) => { if (member.device.key !== key || !sameStay(stay, member.device.stay)) return true; member.off(); return false; });
+/** These legs without the earlier one of `mine`'s device, which is released: what it shows and when it asked for the sound go on in `mine`. */
+export const replaced = (members: readonly Member[], mine: Member): Member[] => members.filter((other) => {
+  if (other.device.key !== mine.device.key) return true;
+  other.off();
+  mine.shows = other.shows;
+  mine.asks ??= other.asks;
+  return false;
+});
 
 /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
 export class Gone {
