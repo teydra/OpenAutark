@@ -2,10 +2,12 @@
 // the same line can come through another PC first, or at the same moment: it is stored then and moves nothing. So a call
 // remembers what counted, never what is still to come: the newest note of each leg. A line that comes again from the PC
 // that may say it counts unless it, or a newer one of that leg, counted already – a join from before a leave joins nobody.
-// A call that comes here from another PC starts with the notes the chat holds: the older ones of a leg are the past.
+// A call that comes here from another PC starts with the notes the chat holds: they are the past, who is in it says its row.
+// A leg can go out, or be in, without a note (a hang-up that hands the call on; a call taken), so a note the row does not show
+// may have counted long ago, at any PC that held the call.
 // Owns: that memory of one open call; it goes with the call (OpenCall.notes). Never: whose word counts, or the call's row.
 
-import { callHolder, callMember, type CallRecord } from '../../shared/model/call.ts';
+import type { CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -29,16 +31,14 @@ const after = (a: Made, b: Made): boolean => (oneMaker(a, b) ? parseStamp(a.id)!
 const placeOf = ({ device, recording }: Noted): string => JSON.stringify([device.pc, device.participant, Boolean(recording)]);
 
 export class HeardNotes {
-  /** The newest note of each leg; `open`: it stood in the chat before the call was here, and the row does not show it. */
-  private readonly newest = new Map<string, Made & { open?: boolean }>();
+  /** The newest note of each leg. */
+  private readonly newest = new Map<string, Made>();
 
-  /** The memory of the call `call` as it opens on this PC, with `record` in its row. */
-  constructor(s: RuntimeServices, call: { id: string; conversationId: string }, record: CallRecord | undefined) {
+  /** The memory of the call `call` as it opens on this PC. */
+  constructor(s: RuntimeServices, call: { id: string; conversationId: string }) {
     for (const message of callNotes(s, call.conversationId, call.id)) {
-      const noted = notedDevice(message)!, leg = placeOf(noted), newest = this.newest.get(leg);
-      if (newest && !after(message, newest)) continue;
-      const shown = noted.recording ? (record?.recording?.id === noted.recording.id) === (noted.recording.startedAt !== undefined) : record !== undefined && callMember(record, callHolder(noted.device)) !== noted.left;
-      this.newest.set(leg, { id: message.id, createdAt: message.createdAt, open: !shown });
+      const leg = placeOf(notedDevice(message)!), newest = this.newest.get(leg);
+      if (!newest || after(message, newest)) this.newest.set(leg, { id: message.id, createdAt: message.createdAt });
     }
   }
 
@@ -46,11 +46,11 @@ export class HeardNotes {
   hear(s: RuntimeServices, record: CallRecord | undefined, noted: Noted, message: Message, again: boolean): boolean {
     const leg = placeOf(noted), newest = this.newest.get(leg);
     const late = newest !== undefined && !after(message, newest);
-    if (newest && (newest.id === message.id ? !newest.open : late && (again || oneMaker(newest, message)))) return false;
+    if (newest && (newest.id === message.id || (late && (again || oneMaker(newest, message))))) return false;
     // a phone hung up on one PC leaves with every leg of it, also where the call names it on another PC only (phone-legs.ts)
     const phone = record !== undefined && noted.left && noted.hungUp && phoneLegs(s, record, noted.device).length > 0;
     const counts = phone || noteCounts(s, message.conversationId, record, noted);
-    if ((counts || noted.left) && (!late || newest?.id === message.id)) this.newest.set(leg, { id: message.id, createdAt: message.createdAt });
+    if ((counts || noted.left) && !late) this.newest.set(leg, { id: message.id, createdAt: message.createdAt });
     return counts;
   }
 }

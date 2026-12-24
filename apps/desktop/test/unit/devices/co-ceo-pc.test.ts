@@ -601,34 +601,39 @@ test('a join that comes for the first time after the leave made later joins nobo
   assert.deepEqual(open.legs(), IN);
 });
 
-test('a call that comes back to this PC follows the newest note of a leg once its own PC says it, no older one', async () => {
+test('a call that comes back to this PC stands as its row says: a note the chat held by then moves nobody, the next one does', async () => {
   const hers = (open: ReturnType<typeof room>) => open.legs().filter((leg) => leg === IN[0]);
-  const gone = room();
-  const leg = gone.leg('lena_pc');
-  const [join, leave] = [gone.line(leg), gone.line(leg, { left: true })];
-  gone.away();
-  await gone.take('stan_two', join, leave);
-  gone.back();
-  for (const from of ['lena_pc', 'stan_two', 'lena_pc']) await gone.take(from, join);
-  assert.deepEqual(hers(gone), [], 'she left while the call was away');
-  await gone.take('lena_pc', gone.line(leg));
-  assert.deepEqual(hers(gone), IN);
-  const came = room();
-  const [into, out] = [came.line(leg), came.line(leg, { left: true })];
-  came.away();
-  await came.take('stan_two', into);
-  came.back();
-  assert.deepEqual(hers(came), []);
-  await came.take('lena_pc', into);
-  assert.deepEqual(hers(came), IN, 'no PC holding the call had it from hers');
-  came.away();
-  await came.take('stan_two', out);
-  came.back();
-  assert.deepEqual(hers(came), IN);
-  await came.take('lena_pc', out);
-  assert.deepEqual(hers(came), []);
-  await came.take('lena_pc', into);
-  assert.deepEqual(hers(came), []);
+  const again = async (open: ReturnType<typeof room>, note: ReturnType<typeof open.line>, expected: string[], what: string) => {
+    for (const from of ['stan_two', 'lena_pc', 'stan_two']) await open.take(from, note);
+    assert.deepEqual(hers(open), expected, what);
+  };
+  const open = room();
+  const leg = open.leg('lena_pc');
+  const join = open.line(leg);
+  await open.take('lena_pc', join);
+  assert.deepEqual(hers(open), IN);
+  open.away();
+  open.put([]);
+  open.back();
+  await again(open, join, [], 'counted here before; the PC that held the call since has her out, and no note says so');
+  const next = open.line(leg), leave = open.line(leg, { left: true });
+  await open.take('lena_pc', next);
+  assert.deepEqual(hers(open), IN);
+  await open.take('lena_pc', leave);
+  assert.deepEqual(hers(open), []);
+  open.away();
+  open.put([leg]);
+  open.back();
+  await again(open, leave, IN, 'she took the call since and stayed in it: no note says so either');
+  await open.take('lena_pc', open.line(leg, { left: true }));
+  assert.deepEqual(hers(open), []);
+  const past = [open.line(leg), open.line(leg, { left: true })];
+  open.away();
+  await open.take('stan_two', ...past);
+  open.back();
+  for (const note of past) await again(open, note, [], 'she came and left while the call was away');
+  await open.take('lena_pc', open.line(leg));
+  assert.deepEqual(hers(open), IN);
 });
 
 test('a call in a chat of two CEOs takes the other one\'s PC, and its signal once it is in', () => {

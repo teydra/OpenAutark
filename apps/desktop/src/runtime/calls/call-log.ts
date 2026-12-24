@@ -387,7 +387,7 @@ export class CallLog {
 
   /** A call this PC writes from now: lines join it, the next start knows it, its voice hears it opened (a closed connection: it is out at once). */
   private open(call: OpenCall, signal?: AbortSignal): void {
-    call.notes ??= new HeardNotes(this.s, call, this.record(call.conversationId, call.id)); this.calls.set(call.id, call);
+    call.notes ??= new HeardNotes(this.s, call); this.calls.set(call.id, call);
     keepOpenRow(this.s, call.rowId, true);
     if (signal?.aborted) { this.end(call.id, call.holder.device.key); return; }
     this.starting.tell((error) => this.s.log.warn('call start listener failed', { callId: call.id, error: String(error) }), call.conversationId, call.id);
