@@ -26,6 +26,10 @@
 // with the minutes. No percentage: Ollama, LM Studio and the OpenAI-compatible servers send nothing while they read and report the
 // prompt's token count only with the answer, and our own estimate (window.ts tokensOf) counts high on purpose, so a number here would be
 // made up. What the line says is what is known: which step, for how long, and why it takes long.
+// 24.12.2026 (6.1.23): an account's limits reading ('limits') is no event in this sense. Codex pushes it to every running turn of the
+// account whichever turn caused it, so a silent turn beside a busy one was never cut. Measured before the change on this company's Codex
+// session files (3,371 turns, 12-24.12.2026): with no call open the longest silence was 4.5 min, none reached 5; the three of 10 to 15 min
+// had a call open, which STALL_TOOL_MS covers. So 10 min cuts no turn seen there (only 2 of them at effort "max").
 // Owns: the timing, the calls in flight and the cut. Never: decides failover, or cuts a turn the
 // dispatcher or the person already stopped (their abort wins: the parent signal).
 
