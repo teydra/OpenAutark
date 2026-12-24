@@ -16,6 +16,8 @@ export interface FileOps {
   rmDir(dir: string): Promise<void>;
   /** Size in bytes, undefined when the file is missing. */
   size(file: string): Promise<number | undefined>;
+  /** When the file was last written (epoch ms), undefined when it is missing. */
+  changedAt(file: string): Promise<number | undefined>;
   /** Names of the sub-folders of `dir` (none when it is missing). */
   folders(dir: string): Promise<string[]>;
 }
@@ -33,6 +35,7 @@ export const nodeFiles: FileOps = {
   },
   rmDir: (dir) => fsp.rm(dir, { recursive: true, force: true }),
   size: (file) => fsp.stat(file).then((stat) => (stat.isFile() ? stat.size : undefined), () => undefined),
+  changedAt: (file) => fsp.stat(file).then((stat) => stat.mtimeMs, () => undefined),
   folders: (dir) => fsp.readdir(dir, { withFileTypes: true }).then((entries) => entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name), () => [] as string[]),
 };
 

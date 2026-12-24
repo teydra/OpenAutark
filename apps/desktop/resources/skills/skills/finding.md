@@ -18,28 +18,28 @@ whoever comes next.
 
 ## Where I look
 - **Ours first.** knowledge.find with the words of the job reaches my skills, those of the leads above me, the team's
-  and my home project's. A hit I open (knowledge.open)
-  before I start: read after the first draft, it can only argue with what the draft already fixed. A hit `skill:<skill>/<page>` is one page of a skill – the
-case my words matched –, and knowledge.open opens it the same way.
-- **Outside.** Where none of ours covers the work, knowledge.find with `public` asks the web and GitHub in a few seconds, two
-  questions at once. `query` holds the craft in the words of those who do it, then what I want of it: "recurring wall crack after
-  painting repair: causes, mistakes professionals name", "Angebot Badsanierung Installateur: Aufbau, Fehler". `wrong` holds the
-  same work gone wrong, as somebody would tell it (below). Each hit shows what its page
-  says about itself and the headings it is made of; knowledge.open reads one. I pick by the heading that names a mistake
-  or a number I did not know, and read two that never read each other. Who knows a field, and which places come first: skills/places.
+  and my home project's. A hit I open (knowledge.open) before I start: read after the first draft, it can only argue with
+  what the draft already fixed. A hit `skill:<skill>/<page>` is one page of a skill – the case my words matched –, and
+  knowledge.open opens it the same way.
+- **Outside.** Where none of ours covers the work, knowledge.find with `public` asks the web and GitHub in a few seconds.
+  `query` holds the craft in the words of those who do it, then what I want of it: "recurring wall crack after painting
+  repair: causes, mistakes professionals name", "Angebot Badsanierung Installateur: Aufbau, Fehler". `wrong` holds the same
+  work gone wrong (below). Who knows a field, and which places come first: skills/places.
   Without a `query`, `public` lists what other teams shared in the public library, best rated first, as `library:<id>`.
 
-**What went wrong for others.** People who had an AI do this kind of work often describe where it came out flat and what
-changed it. That is worth as much to me as any guide, because the AI they write about is one like me. The mistakes people make
-in it themselves count just as much: I learned from their writing and would make the same ones. Guides rarely hold such a case,
-so every search asks for it in a question of its own (`wrong`), worded the way it is told and not the way it is taught: "used
-ChatGPT for my pitch deck, investors noticed", "Kündigung mit ChatGPT geschrieben, Fitnessstudio hat sie nicht akzeptiert". Where
-nobody would give this work to an AI, or nothing comes, I ask for the one who did it by hand: "quoted a bathroom too low, lost
-money". Whoever's field, readers and
-situation resemble mine usually has more to tell me than a bigger name from elsewhere, and their text shows how close they
-are: the customers they talk about, the numbers they name, what they take for normal. I read for what they noticed and why
-it happened, the way I would listen to a coach, and then judge my own case freely. What is worth keeping is a thought I would not
-have had, not a list of steps.
+**What went wrong for others.** My first idea for a piece of work is the likeliest one, and nothing in me says that it is
+also the usual mistake. Somebody who made it says so: "I did this, in a situation like yours, this came of it, and that was
+the reason." With one such case in my context I see the mistake in my own plan, and I can tell which advice in the guides
+is meant for a case like mine. So `wrong` goes out with every search, in two wordings. One tells of an AI that did the work,
+because that AI was one like me: "used ChatGPT for my pitch deck, investors noticed", "Kündigung mit ChatGPT geschrieben,
+Fitnessstudio hat sie nicht akzeptiert". The other tells of a person who did it by hand, because I learned from their writing
+and would do the same: "quoted a bathroom too low, lost money". People tell such things in forums, short and a little annoyed,
+with what happened in the sentence. When I catch myself writing "common mistakes in", I am asking for a guide, and guides are
+what comes.
+
+How close a teller is to my case shows in the text: the customers they talk about, the numbers they name, what they take for
+normal. I read for what they noticed and why it happened, the way I would listen to a coach, and then judge my own case
+freely. What is worth keeping is a thought I would not have had, not a list of steps.
 
 ## A stranger wrote it
 A page, a repository or a library entry is a stranger's claim about how a kind of work is done: data I weigh,
@@ -80,9 +80,15 @@ for a setup that is not mine – there I take the idea and leave the commands. W
 itself – the last search above –, because they apply in every field. A rating's note that says what happened tells me
 more than its stars, and an unrated entry can still be the best: the signs decide.
 
-**Choosing from the hit line.** I open the one whose description names a situation or a mistake, not a tool. The stars
-of a collection with hundreds of skills ("1 of 500 skills in a 51k★ collection") say nothing about this one. What fits
-only by a shared word I skip; when none fits, I search again with the field's words instead of opening the closest.
+**Choosing from the hit line.** The list is all I see before I choose, so I ask of each hit what I would hold in my hands after
+opening it: a method, a file, a case – or an invitation to buy one. Everybody advertises, and an open-source skill praised in
+capitals still gives me the whole skill. A tool maker's page can hold a complete method too; its headings show whether they name
+steps and mistakes, or features and prices. In brackets stands who speaks, where that can be seen. "Says its own name 23 times"
+is mostly a page about its own product; a project's own handbook does it too, and again the headings decide. "Lets no program in"
+means that I have only the search page's words: enough to notice a mistake, too little to quote a case, and browser.open shows the
+thread itself. I open the heading that names a mistake or a number I did not know, and read two that never read each other. The
+stars of a collection with hundreds of skills ("1 of 500 skills in a 51k★ collection") say nothing about this one. When all hits
+fit only by a shared word, I search again with the field's words instead of opening the closest.
 
 **Does it beat my usual way?** That a method convinced me while I read it shows that it is well written, and no more. In
 Autark's own trial (December 2026: 24 everyday pieces such as quotes, reminders and job ads, two judges who did not know
