@@ -213,6 +213,33 @@ test('claude lean: a turn that found the old Claude Code just before the change 
   assert.deepEqual(h.cli.of('turn').map((turn) => flag(turn.args, '--autocompact')), [undefined, LIMIT]);
 });
 
+for (const found of ['old', 'new'] as const) {
+  test(`claude lean: Claude Code changed while a turn looked it up, and the lookup answers with the ${found} one – the turn runs the new one with the new one's own flags`, async () => {
+    const script: ClaudeScript = { ...OLDER };
+    const h = claudeSetup(script);
+    const { deps } = h.engine as unknown as { deps: { finder: { find(id: string): Promise<{ command: string; path: string; prefixArgs: string[] } | null> } } };
+    await h.engine.run(input({ mcp: HUB }).input);
+    await until(() => h.cli.of('help').length > 1);
+    await tick(); await tick(); // the old one is known not to take the flag
+    const old = (await deps.finder.find('claude'))!;
+    const fresh = { ...old, command: '/updated/claude', path: '/updated/claude' };
+    let answer: ((exe: typeof old) => void) | undefined;
+    deps.finder = { find: () => new Promise((resolve) => { answer = resolve; }) };
+    const crossing = h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+    await until(() => answer !== undefined);
+    assert.ok(answer, 'the lookup is held');
+    Object.assign(script, { version: '2.1.356', help: COMPACTS, refuse: undefined });
+    deps.finder = { find: async () => fresh };
+    await h.engine.cliChanged();
+    answer(found === 'old' ? old : fresh);
+    assert.equal((await crossing).stop, 'done');
+    const turn = h.cli.of('turn').at(-1)!;
+    assert.equal(turn.command, '/updated/claude');
+    assert.equal(flag(turn.args, '--autocompact'), LIMIT);
+    assert.equal(h.cli.of('turn').length, 2, 'started once');
+  });
+}
+
 test('claude lean: a Stop during the look leaves no file and no mark on the session, so a resumed one stays warm', async () => {
   const marks: string[] = [];
   const managed = { transcript: () => undefined, pending: (key: { ref: string }) => { marks.push(key.ref); }, seal: () => {}, check: async () => false } as never;
