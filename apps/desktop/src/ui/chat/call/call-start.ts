@@ -13,7 +13,7 @@
 // opened or took for it is left; one that may have opened it, its answer lost with the connection, too. A ring it was to answer
 // and nobody took is declined, or its card would come back.
 // 7.1.13: a short break of the link under a start does not end it: its questions are asked again (lost-pc.ts startThroughBreak),
-// for START_ASK_MS in all; into a call that rings or runs already for as long as a PC keeps a device whose link is down.
+// for START_ASK_MS in all; into a call that rings or runs already for DROP_GRACE_MS, as long as a PC keeps a device whose link is down.
 // A link that stays away ends it, and the person reads it; no other voice is tried, it would not get through either.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 

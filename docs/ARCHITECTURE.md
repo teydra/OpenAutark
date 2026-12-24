@@ -2962,8 +2962,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
     * Electron: the preload's `voiceLive` makes main lift background throttling (`window.ts`). X during live voice only
       hides the window; the close runs when voice ends (`main/window-voice.ts`). Quit, update quit and Windows session
       end let go first.
-    * Android app: native-port `{t:'voice.live', on, kind}`; `KeepAlive` turns into a microphone foreground service
-      with "Call running · End" (`{t:'voice.stop'}` back to the page). `MainActivity` leaves the WebView unpaused.
+    * Android app: native-port `{t:'voice.live', on, kind, starting?}`; `KeepAlive` turns into a microphone foreground service
+      with "Call running · End" (`{t:'voice.stop'}` back to the page). A call is held from its tap on; while it is `starting`
+      (no voice yet) the phone's sound – audio focus, call mode, route – is not taken. `MainActivity` leaves the WebView unpaused.
       Only a page without the native port (a browser) still ends its conversation on hide.
   * Android bubble (`phoneuse/TodoButton.java`):
     * Hidden by dropping it on a ✕ at the bottom. Back by pulling the round icon left of a tab's title out of the
