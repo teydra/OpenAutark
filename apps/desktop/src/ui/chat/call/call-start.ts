@@ -6,9 +6,11 @@
 // voice left a meeting (VOICE_LEFT), this device stays in it with the voice conversation, and nothing is shown.
 // Join is the one way into a running call. When this device now holds the call's audio (no `joined`), it talks like any
 // start; a microphone that fails here shows its error and the call stays. Beside another person's device (`joined`) it talks
-// with the voice conversation, never a second voice of the call; when that cannot start, it leaves again.
+// with the voice conversation, never a second voice of the call; when that cannot start, it leaves again. A Call that finds the
+// chat's call held by another device does the same (LiveFailed `beside`).
 // A hang-up or a newer start ends a start that is still on its way (start-turn.ts): no voice of it opens, and a call the PC
-// opened or took for it is left.
+// opened or took for it is left; one that may have opened it, its answer lost with the connection, too. A ring it was to answer
+// and nobody took is declined, or its card would come back.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
 import { CALL_ENDED, TAKEN_OVER } from '../../../shared/model/call.ts';
@@ -23,7 +25,8 @@ import { settings } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
 import { discardRealtimeOutput, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
-import { inTurn } from './start-turn.ts';
+import { inTurn, startsNow } from './start-turn.ts';
+import { staying } from './stay.ts';
 
 /** What the paths reach for (the tests script it). */
 export interface TalkDeps {
@@ -44,7 +47,7 @@ export interface TalkDeps {
 }
 
 const DEPS: TalkDeps = {
-  call: (...args) => rpc.call(...args),
+  call: staying((...args) => rpc.call(...args)),
   prepare: prepareRealtimeOutput,
   discard: discardRealtimeOutput,
   engine: (conversationId) => liveEngine(conversationId),
@@ -102,12 +105,18 @@ async function atTheRingingPc(deps: TalkDeps, asked: { times: number }, still: (
 }
 
 /** startCall from the point where the audio output exists. */
-async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, still: () => boolean, there = false): Promise<void> {
+async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, still: () => boolean, there = false, taken?: string): Promise<void> {
   liveMiss.value = null;
   const asked = { times: 0 };
   const ring = (start: (here: boolean) => Promise<void>) => there ? atTheRingingPc(deps, asked, still, start) : start(false);
-  let opened: string | undefined; // the call the PC opened or took for this start, with no voice in it yet
-  const over = () => { deps.discard(output); if (opened) leaveUnheld(deps.call, conversationId, opened); };
+  let opened = taken; // the call the PC opened or took for this start, with no voice in it yet
+  const over = (error?: unknown) => {
+    deps.discard(output);
+    // refused when it rings no more: then somebody took it, or it is over
+    if (!opened && callId && !startsNow(conversationId)) void deps.call('calls.decline', { callId }).catch(() => undefined);
+    const mayBeIn = opened ?? (connectionFailure(error) === 'lost' ? callId : undefined);
+    if (mayBeIn) leaveUnheld(deps.call, conversationId, mayBeIn);
+  };
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
   const askRing = async () => {
     if (!there || !callId) return;
@@ -123,7 +132,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     if (!(await deps.voice(conversationId, id)) && !still()) over();
   };
   const takeFree = async () => {
-    try { await askRing(); } catch (error) { if (still()) throw error; }
+    try { await askRing(); } catch (error) { if (still()) throw error; over(error); return; }
     if (still()) await free(callId); else over(); // not `opened`: with an id it would take that call from the device that holds it by now
   };
   if (live && 'engine' in live) {
@@ -136,8 +145,9 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
       }, output, callId, here));
     } catch (error) {
       if (error instanceof LiveFailed) opened = error.callId;
-      if (!still()) { over(); return; }
+      if (!still()) { over(error); return; }
       deps.discard(output);
+      if (error instanceof LiveFailed && error.beside) { await besideHolder(conversationId, error.callId, deps, still); return; }
       miss = { engine: live.engine, why: (error as Error)?.message || 'the live voice did not connect' };
       await free(opened ?? callId);
     }
@@ -153,7 +163,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   } catch (error) {
     const own = error instanceof RpcError ? error.data.details?.['opened'] : undefined; // the call the PC opened for it (realtime/session.ts)
     if (typeof own === 'string') opened = own;
-    if (!still()) { over(); return; }
+    if (!still()) { over(error); return; }
     deps.discard(output);
     await takeFree(); // no realtime model here (or it failed): the voice conversation
   }
@@ -169,14 +179,27 @@ export async function joinCall(conversationId: string, callId: string, deps: Tal
 /** joinCall from the point where the audio output exists. */
 async function join(conversationId: string, callId: string, deps: TalkDeps, output: AudioContext | null, still: () => boolean): Promise<void> {
   let started: Awaited<ReturnType<TalkDeps['call']>>;
-  try { started = await deps.call('calls.start', { conversationId, callId }); } catch (error) { deps.discard(output); if (!still()) return; throw error; }
+  try { started = await deps.call('calls.start', { conversationId, callId }); } catch (error) {
+    deps.discard(output);
+    if (still()) throw error;
+    if (connectionFailure(error) === 'lost') leaveUnheld(deps.call, conversationId, callId);
+    return;
+  }
   if (!still()) { deps.discard(output); leaveUnheld(deps.call, conversationId, callId); return; }
   // It holds the call's audio and the runtime names a live or realtime voice: it talks like any start (talk() asks which
   // voice this device can open now, and says a miss). Else – beside another person's device, the voice conversation.
-  if (!started.joined && started.voice && started.voice.transport !== 'device-speech') { await talk(conversationId, callId, deps, output, still); return; }
+  if (!started.joined && started.voice && started.voice.transport !== 'device-speech') { await talk(conversationId, callId, deps, output, still, false, callId); return; }
   deps.discard(output);
-  // a device that holds the call is not "joined": it never ends the call from here (that would end it for everyone)
+  await besideHolder(conversationId, callId, deps, still, started.joined === true);
+}
+
+/**
+ * Beside the device that holds the call this one talks with the voice conversation, started without the call's id: with it, it
+ * would read out what that device says already. When it cannot start, this device leaves again – never one that holds the call
+ * itself (not `joined`): that would end it for everyone.
+ */
+async function besideHolder(conversationId: string, callId: string, deps: TalkDeps, still: () => boolean, joined = true): Promise<void> {
   if (await deps.voice(conversationId)) return;
   if (!still()) leaveUnheld(deps.call, conversationId, callId);
-  else if (started.joined) await deps.call('calls.end', { callId }).catch(() => undefined);
+  else if (joined) await deps.call('calls.end', { callId }).catch(() => undefined);
 }
