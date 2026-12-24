@@ -75,15 +75,16 @@ async function main() {
     fact(`${when}: the page is at ${await place()} and no call began within ${STAYS / 1000} s`);
   };
   /** The bubble's own Call; it knows the chat the page had open last. */
-  const pressCall = async (when) => {
+  const pressCall = async (when, action = 'bubble-call') => {
     await idle(when);
     const before = await rows();
     // Retry only an explicit “not pressed”. A missed answer is not permission to press twice.
     let pressed;
-    const said = await until(() => { pressed = Date.now(); return phone.tell('bubble-call'); },
+    const said = await until(() => { pressed = Date.now(); return phone.tell(action); },
       (text) => text !== 'no bubble' && text !== 'no chat', 'the bubble to know a chat and call it', 60_000, 2000);
-    need(said === `calls ${chat}`, `${when}: the bubble ${said?.error ?? said}, not ${chat}`);
-    return { before, pressed };
+    const [answer, delay] = typeof said === 'string' ? said.split(' pending ') : [];
+    need(answer === `calls ${chat}`, `${when}: the bubble ${said?.error ?? said}, not ${chat}`);
+    return { before, pressed, delay: Number(delay) };
   };
   const pressEnd = async (when) => {
     const end = await phone.tell('bubble-end'); need(end === 'ended', `${when}: the bubble's End: ${end}`);
@@ -200,6 +201,7 @@ async function main() {
     const id = await bubbleCalls('the call before Android ends the app');
     await shell('input keyevent HOME'); await sleep(1500); // Android must not reopen the page that held the call
     const [device] = await usable();
+    const drawn = await phone.drawn();
     const pid = await shell(`pidof ${APP}`);
     const stillRunning = async () => {
       const calls = await live();
@@ -210,10 +212,14 @@ async function main() {
     const cut = Date.now();
     phone.cable.cut(true);
     try {
+      await shell('svc wifi disable; svc data disable'); // a pinned PC is reachable directly, not just over the relay
       await phone.killed();
       await until(phones, (ids) => Array.isArray(ids) && !ids.includes(device), 'the old phone link to go', 10_000);
       await stillRunning();
-    } finally { phone.cable.cut(false); }
+    } finally {
+      phone.cable.cut(false);
+      await shell('svc wifi enable; svc data enable');
+    }
     await until(phones, (ids) => ids.includes?.(device), 'the same phone back within the call’s grace', cut + 25_000 - Date.now());
     const back = Date.now() - cut;
     need(back < 30_000, `the phone returned too late (${back} ms) to test redial`);
@@ -222,7 +228,8 @@ async function main() {
     need(next !== pid, `the app still has process ${pid}`);
     await ended(cut + 45_000 - Date.now());
     const row = (await rows()).find((one) => one.id === id);
-    need(row?.endedAt && row.lost && row.endedAt <= cut + 45_000, `${id}: no lost call end within 45 s`);
+    need(row?.lost && row.endedAt >= cut + 28_000 && row.endedAt <= cut + 45_000, `${id}: expected a lost call after its 30 s grace`);
+    need(await phone.drawn() === drawn, 'Android reopened the page instead of just the service');
     need((await phones()).includes(device), 'the service went away again');
     fact(`Android replaced process ${pid} with ${next}; phone ${device} was back after ${back} ms, but ${id} ended as lost after ${row.endedAt - cut} ms`);
   });
@@ -230,11 +237,8 @@ async function main() {
   await scene('End while the bubble’s call is opening the app', async () => {
     await coldBubble();
     const drawn = await phone.drawn();
-    const { before, pressed } = await pressCall('cold start');
-    await sleep(Math.max(0, 1000 - (Date.now() - pressed))); // no picture, page or PC call between the two taps
-    const delay = Date.now() - pressed;
-    await pressEnd('cold start');
-    need(delay < 5000 && Date.now() - pressed < 20_000, `End sent after ${delay} ms, answered after ${Date.now() - pressed} ms: not an early End`);
+    const { before, pressed, delay } = await pressCall('cold start', 'bubble-early');
+    need(delay >= 950 && delay < 5000, 'not a pending End within 5 s: ' + delay + ' ms');
     // DotCall stops even a page that first reports its voice after End. Allow an in-flight start to close,
     // but look for a delayed call for as long as we would have waited for a successful cold start.
     const stop = Date.now() + COLD;
@@ -250,7 +254,7 @@ async function main() {
     const fresh = await added(before);
     need(fresh.length <= 1 && fresh.every((row) => row.endedAt && row.startedAt <= pressed + 20_000), `early End: extra, late or open rows: ${fresh.map((row) => row.id)}`);
     need((await phone.drawn()) > drawn, 'the cold call never opened the app');
-    fact(`End sent ${delay} ms after Call: ${fresh.length} new call rows, none left open or running over ${COLD / 1000} s`);
+    fact(`End handled before the page took the call, ${delay} ms after Call: ${fresh.length} new call rows, none left open or running over ${COLD / 1000} s`);
   });
 }
 
