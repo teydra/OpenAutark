@@ -6,7 +6,7 @@
 // Owns: reading and writing those two fields. Never: who is in a call (call-log.ts) or what a leave ends (leave-rule.ts).
 
 import { callDevices, callHolder, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
-import type { Gone } from './call-members.ts';
+import type { OverStays } from './call-members.ts';
 
 /** The stays over in one call, newest last: far more than come back late. */
 const OUT = 40;
@@ -48,13 +48,15 @@ export function hungUp(record: CallRecord, mine: readonly CallJoin[], stay: stri
   return { record: theirs ? record : over(record, stay), out: mine.filter((leg) => sameStay(stay, legStay(record, leg))) };
 }
 
-/** The legs a row still names although `heard` – the hang-ups this PC knows – has their stay; each one once. */
-export function leftovers(record: CallRecord, heard: Pick<Gone, 'has' | 'add'>): CallJoin[] {
+/** The legs a row still names although `heard` – the ends this PC knows – has their stay, with the stay their device goes on by (`next`) when it only moved; each one once, and once more when that device hung up too. */
+export function leftovers(record: CallRecord, heard: Pick<OverStays, 'has' | 'add' | 'goesOn'>): CallJoin[] {
   return callDevices(record).flatMap((leg) => {
     const stay = legStay(record, leg);
-    if (!stay || isOver(record, stay) || !heard.has(record.id, stay) || heard.has(record.id, `${stay} told`)) return [];
-    heard.add(record.id, `${stay} told`);
-    return [{ ...leg, stay }];
+    if (!stay || isOver(record, stay) || !heard.has(record.id, stay)) return [];
+    const next = heard.goesOn(record.id, stay), told = `${stay} ${next ? 'moved' : 'told'}`;
+    if (heard.has(record.id, told)) return [];
+    heard.add(record.id, told);
+    return [{ ...leg, stay, ...(next ? { next } : {}) }];
   });
 }
 

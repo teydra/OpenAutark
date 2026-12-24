@@ -23,7 +23,7 @@ import { askedKind, attachOrRefuse, quietHolder, type Attached, type AttachKind,
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { handOn, hushOut, lateRow, leaveBeside, leaveGuest, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { Gone, legOf, legsOfKey, Listeners, liveLeg, release, setShare, sharesOf, without, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { Gone, OverStays, legOf, legsOfKey, Listeners, liveLeg, release, setShare, sharesOf, without, type Guest, type Member, type OpenCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
@@ -47,7 +47,7 @@ export class CallLog {
   private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers;
   private readonly gone = new Gone();
   /** The stays that hung up as this PC heard it ('<callId> <stay>', stay.ts). */
-  private readonly over = new Gone();
+  private readonly over = new OverStays();
   /** Who is told that a call of this PC ended (the call voice's hand-over; `handOver` false: it left this PC another way). */
   private readonly ending = new Listeners<[conversationId: string, callId: string, handOver: boolean]>();
   /** Who is told that a call opened on this PC (the call voice opens its session). */
@@ -224,7 +224,7 @@ export class CallLog {
     const chat = (this.calls.get(callId) ?? this.guests.get(callId))?.conversationId ?? this.chatOf?.(callId);
     const held = this.calls.get(callId), mine = legsOfKey(deviceKey, [held, this.guests.get(callId)])[0]?.device, stay = asked ?? mine?.stay;
     if (asked && chat !== undefined && othersStay(this.record(chat, callId), `device:${deviceKey}`, asked)) throw new WorkforceError('forbidden', 'This call belongs to another device.');
-    if (stay) this.out(callId, deviceKey, stay);
+    if (stay) this.out(callId, deviceKey, stay, next);
     const phone = chat === undefined ? undefined : phoneElsewhere(this.s, this.record(chat, callId), deviceKey, stay);
     if (chat === undefined || !phone) {
       if (!asked || (mine && sameStay(asked, mine.stay))) return this.end(callId, deviceKey);
@@ -235,10 +235,10 @@ export class CallLog {
   }
 
   /** A phone hung up, here or on another PC: its leg on this PC goes too, without a note of its own. */
-  private phoneOut(conversationId: string, callId: string, key: string, stay?: string): void {
+  private phoneOut(conversationId: string, callId: string, key: string, stay?: string, next?: string): void {
     const call = this.calls.get(callId), guest = this.guests.get(callId);
     if (((call ?? guest)?.conversationId ?? this.chatOf?.(callId)) !== conversationId) return;
-    this.out(callId, key, stay);
+    this.out(callId, key, stay, next);
     if (call) call.joined = without(call.joined, key, stay);
     if (guest) guest.members = without(guest.members, key, stay);
     if (guest && !guest.members.length) { this.guests.delete(callId); keepOpenRow(this.s, guest.rowId, false); }
@@ -246,7 +246,7 @@ export class CallLog {
   }
 
   /** The device hung up: a late line of it is a line only. By its stay, when it says one: a newer stay is not meant. */
-  private out(callId: string, key: string, stay?: string): void { if (stay) this.over.add(callId, stay); else this.gone.add(callId, key); }
+  private out(callId: string, key: string, stay?: string, next?: string): void { if (stay) this.over.add(callId, stay, next); else this.gone.add(callId, key); }
 
   /** This stay hung up, here or on another PC. */
   private ended(callId: string, record: CallRecord | undefined, stay?: string): boolean { return stay !== undefined && (this.over.has(callId, stay) || isOver(record, stay)); }
@@ -351,11 +351,11 @@ export class CallLog {
     if (call ? !call.notes?.hear(this.s, this.record(call.conversationId, call.id), noted, message, again) : again) return void (call && this.write(call.rowId, (record) => overtook(this.s, call.conversationId, record, noted))); // a call held elsewhere remembers no notes: only a new line moves it
     const phone = phoneKey(this.s, noted.device), hungUp = noted.left && noted.hungUp;
     if (call) this.write(call.rowId, (record) => call.notes!.row(this.s, call.conversationId, record, noted, message));
-    if (phone !== undefined && hungUp) this.phoneOut(message.conversationId, noted.callId, phone, noted.device.stay);
+    if (phone !== undefined && hungUp) this.phoneOut(message.conversationId, noted.callId, phone, noted.device.stay, noted.device.next);
     else if (phone !== undefined && !noted.left && !noted.recording) this.gone.drop(noted.callId, phone); // a recording's word is no join
     if (!call || this.calls.get(noted.callId) !== call) return;
-    const now = noted.left ? this.record(call.conversationId, call.id) : undefined;
-    if (now && leaveEnds(notedLeave(now, { ...noted, hungUp: hungUp && !movedOn(now, noted.device) }), leaveChat(this.s, call.conversationId))) this.end(call.id);
+    const now = noted.left ? this.record(call.conversationId, call.id) : undefined, { next } = noted.device, moved = now !== undefined && movedOn(now, noted.device);
+    if (now && !(moved && call.notes!.awaits(noted.device, next)) && leaveEnds(notedLeave(now, { ...noted, hungUp: !moved && (hungUp || next !== undefined) }), leaveChat(this.s, call.conversationId))) this.end(call.id);
   }
 
   /** `deviceKey` of this PC has a new connection (rpc/server.ts attach): its legs that wait out their grace go on with it, speaking or not. */

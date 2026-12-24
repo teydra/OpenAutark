@@ -438,6 +438,9 @@ function call(d: ReturnType<typeof desk>, chat: string) {
     /** The call runs on the person's second PC now; `back`: this PC takes it again. */
     away: () => { log.stop(); writeCallRow(s, row, (record) => ({ ...record, pc: 'stan_two', participant: 'device:pc', personId: me.personId })); },
     back: () => { log = new CallLog(() => s); assert.equal(log.attach(chat, id, me, { handoff: true }).kind, 'take'); },
+    /** Another PC holds the call from now on, and nobody of this one is in it. */
+    heldBy: (pc: string) => { log.stop(); writeCallRow(s, row, (record) => ({ ...record, pc, participant: 'device:pc', name: pc, personId: undefined, signs: undefined })); },
+    rewrite: (change: Parameters<typeof writeCallRow>[2]) => writeCallRow(s, row, change),
     log, id, signals, leg, core,
     now: () => log.record(chat, id)!,
     legs: () => (log.record(chat, id)!.joined ?? []).map((one) => `${one.pc}/${one.participant}`),
@@ -849,6 +852,104 @@ test('a phone that moved and then lost its link is not in the call by the late w
   await c.take('lena_pc', dropped);
   await c.take('lena_pc', moved);
   assert.deepEqual([c.legs(), c.now().endedAt], [[], undefined]);
+});
+
+/** Every order of these. */
+const orders = <T>(all: readonly T[]): T[][] => (all.length < 2 ? [[...all]] : all.flatMap((one, at) => orders(all.filter((_, other) => other !== at)).map((rest) => [one, ...rest])));
+/** Which stay each leg of the row has. */
+const staysOf = (c: ReturnType<typeof call>) => c.now().stays ?? {};
+
+/** Lena's phone goes from her second PC to her first and hangs up there, as both PCs tell it: `cleared` is her second PC's word that its leg is gone. */
+async function movedAway() {
+  const { c, phone } = await twoIn();
+  return { c, phone, told: {
+    joined: c.line(phone('lena_pc', 'stay_2')),
+    moved: c.line(phone('lena_pc', 'stay_1', 'stay_2'), { left: true }),
+    cleared: c.line(phone('lena_two', 'stay_1', 'stay_2'), { left: true, hungUp: false }, '2.5.2'),
+    hungUp: c.line(phone('lena_pc', 'stay_2'), { left: true }),
+  } };
+}
+
+test('a phone that moved, told by both PCs of the person: the call of two ends with its hang-up and not before, in every order', async () => {
+  for (const order of orders(['joined', 'moved', 'cleared', 'hungUp'] as const)) {
+    const { c, told } = await movedAway(), how = order.join(', ');
+    for (const [at, one] of order.entries()) {
+      await c.take(told[one].by, told[one]);
+      assert.notEqual(staysOf(c)['lena_two/device:dev_phone'], 'stay_2', `${how}: the PC it left never has the new stay`);
+      if (!order.slice(0, at + 1).includes('hungUp')) assert.equal(c.now().endedAt, undefined, `${how}: running after ${one}`);
+    }
+    assert.deepEqual([c.legs(), c.now().endedAt !== undefined], [[], true], how);
+  }
+});
+
+test('the PC a phone left tells it first in one batch, for the other one\'s clock is ahead: the phone stays in the call of two', async () => {
+  const { c, told } = await movedAway();
+  const ahead = (wire: typeof told.joined) => ({ ...wire, at: wire.at + 60_000, s: { ...wire.s, created_at: wire.s.created_at + 60_000 } });
+  await c.take('lena_pc', ahead(told.joined), ahead(told.moved), told.cleared);
+  assert.deepEqual([c.legs(), staysOf(c)['lena_pc/device:dev_phone'], c.now().endedAt], [['lena_pc/device:dev_phone'], 'stay_2', undefined]);
+  assert.equal(JSON.stringify(c.now()).includes('"next"'), false, 'the row keeps nothing of it');
+  await c.take('lena_pc', ahead(told.hungUp));
+  assert.deepEqual([c.legs(), c.now().endedAt !== undefined], [[], true], 'then she hangs up');
+});
+
+test('the PC a phone left says so directly: its leg is gone, the phone is awaited, and its hang-up ends the call of two also without its join', async () => {
+  const { c, phone, told } = await movedAway();
+  c.note('lena_two', { device: phone('lena_two', 'stay_1', 'stay_2'), left: true, hungUp: false });
+  assert.deepEqual([c.legs(), c.now().endedAt], [[], undefined], 'on its way');
+  await c.take('lena_pc', told.hungUp);
+  assert.notEqual(c.now().endedAt, undefined);
+});
+
+test('a phone that moved is awaited also when nobody else is in: a call whose holder went out ends only without it', async () => {
+  for (const lost of [false, true]) {
+    const { c } = threeIn();
+    const phone = (pc: string, stay?: string, next?: string): CallJoin => ({ ...c.leg(pc, 'dev_phone'), ...(stay ? { stay } : {}), ...(next ? { next } : {}) });
+    await c.take('lena_two', c.line(phone('lena_two', 'stay_1'), {}, '2.5.1'));
+    c.log.end(c.id, 'pc');
+    assert.deepEqual([c.now().holderOut, c.now().endedAt], [true, undefined]);
+    const joined = c.line(phone('lena_pc', 'stay_2')), dropped = c.line(phone('lena_pc'), { left: true, hungUp: false });
+    const cleared = c.line(phone('lena_two', 'stay_1', 'stay_2'), { left: true, hungUp: false }, '2.5.2');
+    if (lost) { await c.take('lena_pc', joined); await c.take('lena_pc', dropped); }
+    await c.take('lena_two', cleared);
+    assert.equal(c.now().endedAt !== undefined, lost, lost ? 'it came, and its link was lost: nobody is in' : 'it is on its way');
+    if (!lost) { await c.take('lena_pc', joined); assert.deepEqual([c.legs(), c.now().endedAt], [['lena_pc/device:dev_phone'], undefined]); }
+  }
+});
+
+test('a late row that still names a phone on the PC it left: that PC tells the move, not a hang-up, and the hang-up only when there was one', async () => {
+  const d = desk(TWO_CEOS, [LENA, STAN]); // Lena's PC; Stan's holds the call, her phone goes to her second PC
+  d.org.add(agent('ag_tom', 'ag_tom'));
+  const chat = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' }).id;
+  d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_lena', 'human', 1)", [chat]);
+  const c = call(d, chat);
+  c.heldBy('lena_pc');
+  const log = new CallLog(() => d.services as never);
+  log.chatOf = () => chat;
+  const phone = (pc: string, stay: string, next?: string): CallJoin => ({ ...c.leg(pc, 'dev_phone'), stay, ...(next ? { next } : {}) });
+  assert.equal(log.attach(chat, c.id, { key: 'dev_phone', name: 'stan_pc', stay: 'stay_1', personId: 'user:2' }).kind, 'join');
+  /** What this PC told of the phone's leaves since the last look: its stay, the next one, whether it hung up. */
+  let seen = 0;
+  const told = () => {
+    const all = d.chats.messages(chat, { limit: 50 }).map((message) => message.meta.status?.details as { device?: CallJoin; left?: boolean; hungUp?: boolean } | undefined).filter((one) => one?.left && one.device?.pc === 'stan_pc');
+    return all.slice(seen, seen = all.length).map((one) => [one!.device!.stay, one!.device!.next, one!.hungUp === true]);
+  };
+  let said = 0;
+  /** The call's row comes from Stan's PC, which wrote it before it heard of the move. */
+  const late = () => c.rewrite((row) => ({ ...row, lines: [{ at: ++said, from: 'agent:ag_tom', text: 'Hello' }], joined: [c.leg('stan_pc', 'dev_phone')], stays: { 'stan_pc/device:dev_phone': 'stay_1' } } as never));
+  late();
+  assert.deepEqual(told(), [], 'the phone is in here');
+  await c.take('stan_two', c.line(phone('stan_two', 'stay_1', 'stay_2'), { left: true }, '2.2.1'));
+  assert.equal(log.live(chat, c.id, 'dev_phone'), false, 'it is on the other PC now');
+  late();
+  assert.deepEqual(told(), [['stay_1', 'stay_2', false]], 'the move');
+  late();
+  assert.deepEqual(told(), [], 'told once');
+  await c.take('stan_two', c.line(phone('stan_two', 'stay_2'), { left: true }, '2.2.2'));
+  late();
+  assert.deepEqual(told(), [['stay_1', undefined, true]], 'the hang-up');
+  late();
+  assert.deepEqual(told(), [], 'told once');
+  log.stop();
 });
 
 test('a link that dropped counts also after the end of an earlier stay was told once more', async () => {

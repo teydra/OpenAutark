@@ -202,7 +202,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (o.op === 'note') {
     const noted = notedDevice({ kind: 'status', meta: { status: { type: 'note', text: '', details: { callId: o.callId, device: o.device, left: o.left, hungUp: o.hungUp, handoff: o.handoff, recording: o.recording } } } } as unknown as Message);
     if (!noted || noted.device.pc !== from || record.pc !== pc) throw new WorkforceError('forbidden', 'Only the device\'s own PC tells its join, to the PC holding the call.');
-    const agent = pictureAgent(noted.device), joins = !noted.left || noted.device.next !== undefined; // a device that moved is in by its leave too
+    const agent = pictureAgent(noted.device), joins = !noted.left || (noted.hungUp && noted.device.next !== undefined); // a device that moved is in by its leave too
     if (agent && joins && ![...(record.present ?? []), ...(record.listening ?? [])].includes(agent)) throw new WorkforceError('forbidden', 'Only an agent in the call has a picture there.');
     const fromPc = (agent ? pictureLegs(record) : callDevices(record)).filter((device) => device.pc === from && device.participant.startsWith('device:'));
     if (joins && !fromPc.some((device) => callHolder(device) === callHolder(noted.device)) && fromPc.length >= LEGS_PER_PC) throw new WorkforceError('forbidden', `One PC adds at most ${LEGS_PER_PC} devices to a call.`);

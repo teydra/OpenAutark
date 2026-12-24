@@ -70,6 +70,29 @@ export class Gone {
   drop(callId: string, key: string): void { this.entries = this.entries.filter((entry) => entry !== `${callId} ${key}`); }
 }
 
+/** The stays that are over, as this PC heard it, and by which stay the device of one went on, when its end said so: that device only moved. */
+export class OverStays extends Gone {
+  private readonly nexts = new Map<string, string>();
+  override add(callId: string, stay: string, next?: string): void {
+    super.add(callId, stay);
+    if (!next) return; // told once more without it: what is known stays
+    this.nexts.delete(`${callId} ${stay}`);
+    this.nexts.set(`${callId} ${stay}`, next);
+    if (this.nexts.size > 50) this.nexts.delete(this.nexts.keys().next().value!);
+  }
+  /** The stay by which the device of `stay`, which is over, is in the call now, as far as this PC knows; undefined: it hung up. */
+  goesOn(callId: string, stay: string): string | undefined {
+    const seen = new Set([stay]);
+    let next = this.nexts.get(`${callId} ${stay}`);
+    while (next !== undefined && this.has(callId, next)) {
+      if (seen.has(next)) return undefined; // notes that name each other
+      seen.add(next);
+      next = this.nexts.get(`${callId} ${next}`);
+    }
+    return next;
+  }
+}
+
 /** Who is told of one kind of event; a listener that throws (`failed`) keeps nobody else from hearing it. */
 export class Listeners<Told extends unknown[]> {
   private all: Array<(...told: Told) => void> = [];
