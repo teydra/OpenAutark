@@ -1,0 +1,61 @@
+/* A table in the Media tab (workspace/file-view/sheet, 24.12.2026). Every length of the sheet itself is its own pixel times --u,
+   the text size and the zoom in one number, so a pinch changes that one number and nothing is drawn again. Letters, numbers and
+   frozen parts are held by position: sticky; the panes clip and never scroll by themselves.
+   Owns: the scroller, its panes, cells, the line that reads a cell, the tabs. Never: a cell's own colours and lines (sheet/paint.ts). */
+.sheet-view { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); color: var(--text); }
+.sheet-none { display: grid; flex: 1 1 auto; place-content: center; margin: 0; padding: 24px; text-align: center; }
+
+.sheet-scroll { --zoom: 1; --u: calc(var(--zoom) * var(--ui-text, 1)); position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; background: var(--surface); font-size: calc(13px * var(--ui-text, 1) * var(--zoom, 1)); font-variant-numeric: tabular-nums; line-height: calc(17 / 13); touch-action: pan-x pan-y; }
+.sheet-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sheet-canvas { position: relative; }
+.sheet-canvas i { position: absolute; display: block; pointer-events: none; }
+
+/* What stays in place */
+.sheet-head { position: sticky; z-index: 3; top: 0; overflow: clip; background: var(--surface); }
+.sheet-corner { position: sticky; z-index: 1; left: 0; height: 100%; overflow: clip; background: var(--surface); }
+.sheet-side { position: sticky; z-index: 2; left: 0; overflow: clip; background: var(--surface); }
+.sheet-head.is-frozen::after, .sheet-corner.is-frozen::after, .sheet-side.is-frozen::after { position: absolute; z-index: 9; background: var(--muted); content: ''; }
+.sheet-head.is-frozen::after { inset: auto 0 0; height: 1px; }
+.sheet-corner.is-frozen::after, .sheet-side.is-frozen::after { inset: 0 0 0 auto; width: 1px; }
+.sheet-letters, .sheet-numbers { position: absolute; overflow: clip; background: var(--sidebar); color: var(--secondary); font-size: calc(11px * var(--ui-text, 1) * var(--zoom, 1)); user-select: none; }
+.sheet-letters { top: 0; right: 0; }
+.sheet-numbers { bottom: 0; left: 0; }
+.sheet-letters > span, .sheet-numbers > span { position: absolute; display: flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; border: 0 solid var(--line); }
+.sheet-letters > span { height: 100%; border-width: 0 1px 1px 0; }
+.sheet-numbers > span { width: 100%; border-width: 0 1px 1px 0; }
+
+/* The cells: thin lines, fills, borders, words, one over the other in every pane */
+.sheet-pane { position: absolute; z-index: 0; right: 0; bottom: 0; overflow: clip; }
+.sheet-rule { width: 1px; margin-left: -1px; background: var(--line); }
+.sheet-row { position: absolute; right: 0; left: 0; }
+.has-grid .sheet-row::before { position: absolute; right: 0; bottom: 0; left: 0; height: 1px; background: var(--line); content: ''; }
+.sheet-fill { top: -1px; bottom: 0; margin-left: -1px; }
+.sheet-lines { z-index: 1; top: -1px; bottom: 0; box-sizing: border-box; margin-left: -1px; }
+.sheet-text { position: absolute; z-index: 2; bottom: 0; box-sizing: border-box; max-height: 100%; padding: 0 calc(3px * var(--u)); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: pre; }
+.sheet-text.is-number { text-align: right; }
+.sheet-text.is-flag { text-align: center; }
+.sheet-text.is-link { text-decoration: underline; text-underline-offset: 2px; }
+.sheet-mark { z-index: 3; top: 0; width: calc(6px * var(--u)); height: calc(6px * var(--u)); margin-left: calc(-1px - 6px * var(--u)); background: var(--focus); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.sheet-merged { position: absolute; }
+.sheet-ground { inset: 0 1px 1px 0; background: var(--surface); }
+.sheet-picture { position: absolute; z-index: 4; object-fit: fill; }
+.sheet-box { position: absolute; z-index: 4; box-sizing: border-box; padding: calc(4px * var(--u)); overflow: hidden; border: 1px solid var(--line); background: var(--elevated); overflow-wrap: anywhere; white-space: pre-wrap; }
+.sheet-picked { z-index: 5; box-sizing: border-box; margin: -1px 0 0 -1px; border: 2px solid var(--focus); }
+
+/* Under the table */
+.sheet-reading { display: flex; flex: none; align-items: flex-start; gap: 10px; max-height: 40%; padding-inline-start: 12px; overflow: auto; border-top: 1px solid var(--line); background: var(--elevated); font-size: calc(14px * var(--ui-text, 1)); }
+.sheet-address { flex: none; padding: 12px 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: calc(20 / 12); }
+.sheet-words { flex: 1 1 auto; min-width: 0; padding: 12px 0; overflow-wrap: anywhere; line-height: calc(20 / 14); user-select: text; }
+.sheet-words > p { margin: 0; white-space: pre-wrap; }
+.sheet-words > p + p { margin-top: 6px; }
+.sheet-words > .sheet-said { color: var(--secondary); }
+.sheet-close { position: sticky; top: 0; width: 44px; height: 44px; }
+.sheet-lines-below { flex: none; max-height: 30%; padding: 4px 12px; overflow: auto; border-top: 1px solid var(--line); color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+.sheet-lines-below > p { margin: 0; padding: 2px 0; }
+.sheet-lines-below .text-button { padding: 4px 6px; color: var(--text); font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
+@media (pointer: coarse) { .sheet-lines-below .text-button { min-width: 44px; min-height: 44px; } }
+
+.sheet-tabs { display: flex; flex: none; gap: 2px; padding: 0 6px; overflow-x: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); background: var(--sidebar); scrollbar-width: none; }
+.sheet-tab { flex: none; min-width: 44px; max-width: 220px; min-height: 44px; padding: 0 14px; overflow: hidden; border-top: 2px solid transparent; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.sheet-tab:hover { background: var(--hover); }
+.sheet-tab.selected { border-top-color: var(--focus); background: var(--surface); color: var(--text); font-weight: 600; }

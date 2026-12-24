@@ -16,11 +16,20 @@ test('a file gets its view by its name, and by its type where the name says noth
   const names: Record<string, string> = {
     'Invoice.pdf': 'pdf', 'letter.docx': 'word', 'letter.odt': 'word', 'letter.rtf': 'word', 'plan.xlsx': 'sheet', 'plan.csv': 'sheet',
     'talk.pptx': 'slides', 'old.doc': 'old-office', 'old.xls': 'old-office', 'note.msg': 'old-office', 'note.eml': 'mail', 'date.ics': 'cards',
-    'anna.vcf': 'cards', 'all.zip': 'archive', 'book.epub': 'archive', 'IMG_1.HEIC': 'picture', 'scan.tiff': 'picture', 'photo.jpg': 'image',
+    'anna.vcf': 'cards', 'all.zip': 'archive', 'book.epub': 'book', 'IMG_1.HEIC': 'picture', 'scan.tiff': 'picture', 'photo.jpg': 'image',
+    'data.tar.gz': 'archive', 'note.gz': 'archive', 'work.tar': 'archive', 'test.tgz': 'archive', 'pages.cbz': 'archive', 'doc.pages': 'archive',
+    'font.woff2': 'font', 'font.ttf': 'font', 'work.7z': 'archive', 'data.rar': 'archive', 'phone.apk': 'archive',
     'clip.mp4': 'video', 'song.mp3': 'audio', 'page.html': 'html', 'readme.md': 'markdown', 'list.txt': 'text',
   };
   for (const [name, view] of Object.entries(names)) assert.equal(viewFor('application/octet-stream', name), view, name);
   assert.equal(viewFor('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'attachment'), 'word');
+  assert.equal(viewFor('application/epub+zip', 'download'), 'book');
+  assert.equal(viewFor('application/zip', 'BOOK.EPUB'), 'book');
+  assert.equal(viewFor('application/gzip', 'download'), 'archive');
+  assert.equal(viewFor('application/octet-stream', 'thing.exe'), null);
+  assert.equal(viewFor('constructor', 'download'), null);
+  assert.equal(viewByBytes(bytes([31, 139, 8])), 'archive');
+  assert.equal(viewByBytes(bytes('Rar!', [26, 7])), 'archive');
   assert.equal(viewFor('text/calendar; charset=utf-8', 'invite'), 'cards');
   assert.equal(viewFor('application/octet-stream', 'attachment'), null);
 });

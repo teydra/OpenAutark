@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fileUrl, fileUrlReady } from '../../../src/ui/lib/files.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { viewFor } from '../../../src/ui/workspace/file-view/view-file.ts';
+import { prefersViewer, viewFor } from '../../../src/ui/workspace/file-view/view-file.ts';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { APP_CSP } from '../../../src/runtime/http/static.ts';
 
@@ -52,11 +52,22 @@ test('a failed load is forgotten: the next tap reads again', async (t) => {
   assert.deepEqual(reads, [id, id]);
 });
 
-test('on the phone every chip opens in the chat area (24.12.2026); the desktop keeps its rule', () => {
+test('every phone chip and recognized desktop documents open in the pane; Open there still uses the system app', () => {
   const source = read('src/ui/chat/Attachments.tsx');
   assert.match(source, /export function opensInPane\(attachment: Attachment, desktop = platform === 'desktop'\): boolean \{/);
-  assert.match(source, /if \(desktop\) return attachment\.mime\.startsWith\('image\/'\) \|\| attachment\.mime\.startsWith\('video\/'\) \|\| viewKind\(attachment\.mime, attachment\.name\) === 'pdf' \|\|/);
-  assert.match(source, /if \(desktop\) return [^\n]*\n  return true;\n\}/);
+  assert.match(source, /return !desktop \|\| prefersViewer\(attachment\.mime, attachment\.name\);/);
+  assert.match(source, /if \(conversationId && opensInPane\(attachment\)\)/);
+  for (const name of ['report.docx', 'plan.xlsx', 'slides.pptx', 'sheet.csv', 'files.zip', 'invoice.pdf', 'letter.html', 'voice.ogg']) {
+    assert.equal(prefersViewer('application/octet-stream', name), true, name);
+  }
+  assert.equal(prefersViewer('application/msword', 'attachment'), true, 'also by MIME alone');
+  assert.equal(prefersViewer('audio/mp4', 'attachment'), true);
+  assert.equal(prefersViewer('application/octet-stream', 'unknown.bin'), false);
+  assert.equal(prefersViewer('text/markdown', 'notes.md'), false);
+  assert.equal(prefersViewer('text/plain', 'readme.txt'), false);
+  const media = read('src/ui/workspace/MediaView.tsx');
+  assert.match(media, /onClick=\{\(\) => open\(false\)\}>Open<\/button>/);
+  assert.match(media, /rpc\.call\('files\.open', \{ id: file\.id, reveal \}\)/);
   // the phone path: a phone app saves as the Media tab does (identity-sync P8: over the link, piece by piece), a browser waits for the bytes
   assert.match(source, /if \(isAndroidApp\(\) \|\| onPhoneLink\(\) \|\| attachment\.size > PREVIEW_MAX\) \{ await saveFile\(\{ id: attachment\.fileId,/);
   // 18.12.2026: what the app saved opens on the next tap, and its chip says so
@@ -69,6 +80,13 @@ test('on the phone every chip opens in the chat area (24.12.2026); the desktop k
   // the media layer's own kinds (pure viewKind); every other file has its view (workspace/file-view)
   assert.deepEqual(['image/png', 'video/mp4', 'audio/ogg', 'application/pdf', 'application/zip'].map((mime) => viewKind(mime, 'x')), ['image', 'video', 'audio', 'pdf', 'file']);
   assert.equal(viewKind('application/octet-stream', 'clip.mov'), 'video', 'by its name too');
+});
+
+test('a recording too large to play inline keeps its chat on the fallback chip, including a failed dictation', () => {
+  const source = read('src/ui/chat/Attachments.tsx');
+  assert.equal(source.match(/<AudioPlayer [^>]*conversationId=\{props\.conversationId\}/g)?.length, 2);
+  assert.match(source, /<FileChip attachment=\{props\.attachment\} conversationId=\{props\.conversationId\} why=\{big \?/);
+  assert.match(source, /if \(attachment\.mime\.startsWith\('video\/'\) && !isRecording\(attachment\)\) showVideo/, 'a WebM recording is not a video render');
 });
 
 test('17.11.2026: an agent Markdown or text attachment reads in the phone Media tab; the desktop keeps its own app', () => {

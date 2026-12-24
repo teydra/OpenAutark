@@ -31,10 +31,10 @@ export type ViewName =
   | 'word' | 'sheet' | 'slides' // Office and OpenDocument, one view each
   | 'old-office' // .doc .xls .ppt and Outlook's .msg: Microsoft's compound files
   | 'mail' | 'cards' // .eml; calendar entries and contacts
-  | 'archive' // a zip as its list of files, also a book or an app
+  | 'archive' | 'book' | 'font' // lists, previews in a package, reading and type specimens
   | 'picture'; // a picture the web view has no decoder for (HEIC, TIFF)
 
-const BY_EXT: Record<string, ViewName> = {};
+const BY_EXT: Record<string, ViewName> = Object.create(null);
 const put = (view: ViewName, list: string) => { for (const ext of list.split(' ')) BY_EXT[ext] = view; };
 put('word', 'docx docm dotx dotm odt ott rtf');
 put('sheet', 'xlsx xlsm xltx xltm ods ots csv tsv');
@@ -42,7 +42,9 @@ put('slides', 'pptx pptm ppsx ppsm potx potm odp otp');
 put('old-office', 'doc dot xls xlt ppt pps pot msg');
 put('mail', 'eml mht mhtml');
 put('cards', 'ics ical ifb vcs vcf vcard');
-put('archive', 'zip jar apk aab ipa xapk epub cbz pages numbers key docset nupkg vsix whl war');
+put('book', 'epub');
+put('font', 'ttf otf woff woff2');
+put('archive', 'zip tar gz tgz 7z rar jar apk aab ipa xapk cbz pages numbers key docset nupkg vsix whl war');
 put('picture', 'heic heif tif tiff');
 
 const BY_MIME: Record<string, ViewName> = {
@@ -58,7 +60,11 @@ const BY_MIME: Record<string, ViewName> = {
   'application/vnd.ms-powerpoint': 'old-office', 'application/vnd.ms-outlook': 'old-office',
   'message/rfc822': 'mail', 'multipart/related': 'mail',
   'text/calendar': 'cards', 'text/vcard': 'cards', 'text/x-vcard': 'cards',
-  'application/zip': 'archive', 'application/x-zip-compressed': 'archive', 'application/epub+zip': 'archive', 'application/java-archive': 'archive',
+  'application/zip': 'archive', 'application/x-zip-compressed': 'archive', 'application/epub+zip': 'book', 'application/java-archive': 'archive',
+  'application/x-tar': 'archive', 'application/gzip': 'archive', 'application/x-gzip': 'archive',
+  'application/vnd.rar': 'archive', 'application/x-7z-compressed': 'archive', 'application/vnd.comicbook+zip': 'archive',
+  'application/vnd.apple.pages': 'archive', 'application/vnd.apple.numbers': 'archive', 'application/vnd.apple.keynote': 'archive',
+  'font/ttf': 'font', 'font/otf': 'font', 'font/woff': 'font', 'font/woff2': 'font',
   'application/vnd.android.package-archive': 'archive',
   'image/heic': 'picture', 'image/heif': 'picture', 'image/tiff': 'picture',
 };
@@ -68,7 +74,7 @@ export const extOf = (name: string): string => /\.([a-z0-9]{1,8})$/i.exec(name)?
 /** The view the name and type say; null when neither says one (then viewOf looks at the bytes). The name wins: a mail or a chat often calls everything octet-stream. */
 export function viewFor(mime: string, name: string): ViewName | null {
   const type = mime.toLowerCase().split(';')[0]!.trim();
-  const named = BY_EXT[extOf(name)] ?? BY_MIME[type];
+  const named = BY_EXT[extOf(name)] ?? (Object.hasOwn(BY_MIME, type) ? BY_MIME[type] : undefined);
   if (named) return named;
   const kind = viewKind(mime, name);
   if (kind !== 'file') return kind;
@@ -85,6 +91,7 @@ const at = (bytes: Uint8Array, offset: number, text: string): boolean => {
 /** The view a file's first bytes say; null for bytes nothing here draws. */
 export function viewByBytes(head: Uint8Array): ViewName | null {
   if (at(head, 0, '%PDF-')) return 'pdf';
+  if (at(head, 0, '\x1f\x8b') || at(head, 257, 'ustar') || at(head, 0, 'Rar!\x1a\x07') || at(head, 0, '7z\xbc\xaf\x27\x1c')) return 'archive';
   if (at(head, 0, 'PK\x03\x04') || at(head, 0, 'PK\x05\x06')) return 'archive';
   if (at(head, 0, '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1')) return 'old-office';
   if (at(head, 0, '{\\rtf')) return 'word';
@@ -123,4 +130,10 @@ export function textOf(bytes: Uint8Array, head = false): string | null {
   let high = 0;
   for (let i = 0; i < look; i++) if (bytes[i]! > 127) high++;
   return high > look * 0.3 ? null : new TextDecoder('windows-1252').decode(bytes);
+}
+
+/** Prefer the built-in view for a known format. Plain text and Markdown keep their editor (the system app for desktop attachments). */
+export function prefersViewer(mime: string, name: string): boolean {
+  const view = viewFor(mime, name);
+  return view !== null && view !== 'text' && view !== 'markdown';
 }

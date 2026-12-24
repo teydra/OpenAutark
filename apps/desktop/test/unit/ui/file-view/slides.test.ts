@@ -1,0 +1,274 @@
+// Checks what the slides view reads out of a presentation: that a slide takes its places, sizes, fonts and colours from its
+// layout, master and theme; that shapes, pictures, tables, charts and notes arrive; that nothing dangerous does; and that a
+// broken, protected or endless file ends in a sentence or in a limit, never in a crash. The files are made in slides-files.ts.
+// Owns: the checks of parse.ts, looks.ts, chart-plan.ts and sizes.ts. Never: draws – the lab photographs the screens.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { labelStep, slice, spansOf, stepsOf } from '../../../../src/ui/workspace/file-view/slides/chart-plan.ts';
+import { backgroundOf, colorCss, nextFit, pictureStyle, px } from '../../../../src/ui/workspace/file-view/slides/looks.ts';
+import { deckOf, plainSlide, SLIDE_LIMITS, type Chart, type Paragraph, type Shape, type Slide } from '../../../../src/ui/workspace/file-view/slides/model.ts';
+import { parseDeck } from '../../../../src/ui/workspace/file-view/slides/parse.ts';
+import { shelfOf } from '../../../../src/ui/workspace/file-view/slides/pictures.ts';
+import { listWidth } from '../../../../src/ui/workspace/file-view/slides/sizes.ts';
+import { zip } from '../../files/office-fixture.ts';
+import { BLANK, color, deck, files, holder, p, picture, r, shape, solid } from './slides-files.ts';
+
+const bytesOf = (name: string): Uint8Array<ArrayBuffer> => {
+  const found = files().find((one) => one.name === name);
+  assert.ok(found, name);
+  return found.bytes;
+};
+const open = async (name: string) => parseDeck(bytesOf(name));
+const flat = (shapes: Shape[]): Shape[] => shapes.flatMap((one) => (one.kind === 'group' ? [one, ...flat(one.shapes)] : [one]));
+const drawn = (slide: Slide) => flat(slide.shapes).filter((one) => one.kind === 'shape');
+const lineOf = (one: Paragraph): string => one.runs.map((run) => run.text).join('');
+const textOf = (shape: Shape): string => (shape.kind === 'shape' ? (shape.text?.paragraphs ?? []).map(lineOf).join('\n') : '');
+const withText = (slide: Slide, text: string) => {
+  const found = drawn(slide).find((one) => textOf(one).includes(text));
+  assert.ok(found?.text, `a shape with "${text}"`);
+  return { ...found, text: found.text };
+};
+const near = (is: number, should: number, what = ''): void => assert.ok(Math.abs(is - should) < 0.6, `${what} ${is} is not ${should}`);
+const charts = (slide: Slide): Chart[] => flat(slide.shapes).flatMap((one) => (one.kind === 'chart' ? [one.chart] : []));
+
+test('A slide takes place, size, font and colour from its layout, its master and the theme', async () => {
+  const review = await open('Quarterly review.pptx');
+  assert.deepEqual([review.width, review.height, review.count, review.more], [960, 540, 6, 0]);
+  const first = await review.slide(0);
+  assert.deepEqual(first.ground, { kind: 'color', color: '#1f3a4d', alpha: 1 }, 'the layout turns the colours round');
+  const title = withText(first, 'Quarterly review');
+  near(title.box.x, 120); near(title.box.y, 108); near(title.box.w, 720);
+  const run = title.text.paragraphs[0]!.runs[0]!;
+  assert.equal(run.size, 54);
+  assert.match(run.font, /Georgia/);
+  assert.equal(run.color, '#eef3f5');
+  assert.equal(title.text.paragraphs[0]!.align, 'center');
+  assert.equal(title.text.anchor, 'bottom');
+  assert.ok(!drawn(first).some((one) => one.box.w === 12), 'the bar of the master is off on this layout');
+  assert.deepEqual(first.notes, ['Welcome everybody.', '', 'Keep it to 20 minutes – questions at the end.']);
+
+  const second = await review.slide(1);
+  assert.deepEqual(second.ground, { kind: 'color', color: '#ffffff', alpha: 1 });
+  assert.ok(drawn(second).some((one) => one.box.w === 12 && one.fill?.kind === 'color' && one.fill.color === '#0f6e78'), 'the bar of the master');
+  assert.ok(!drawn(second).some((one) => /Click/.test(textOf(one))), 'the samples of layout and master are not text');
+  const body = withText(second, 'Sales grew');
+  near(body.box.y, 124); near(body.box.h, 356);
+  assert.deepEqual(body.text.paragraphs.map((one) => one.runs[0]!.size), [28, 24, 24, 28, 28]);
+  assert.equal(body.text.paragraphs[0]!.bullet?.text, '•');
+  assert.equal(body.text.paragraphs[0]!.bullet?.color, '#e07a3f');
+  assert.equal(body.text.paragraphs[1]!.bullet?.text, '–');
+  assert.equal(body.text.paragraphs[3]!.runs.find((one) => one.bold)?.color, '#e07a3f');
+  assert.equal(textOf(withText(second, 'Quarterly review')), 'Quarterly review', 'the footer');
+  assert.ok(drawn(second).some((one) => textOf(one) === '2'), 'the number of the slide');
+});
+
+test('Pictures, their crop, links and tables arrive', async () => {
+  const review = await open('Quarterly review.pptx');
+  const shop = await review.slide(3);
+  const photo = drawn(shop).find((one) => one.fill?.kind === 'picture');
+  assert.ok(photo?.fill?.kind === 'picture');
+  assert.equal(photo.alt, 'Hills and a lake');
+  assert.ok((await review.picture(photo.fill.part))!.size > 100);
+  assert.equal(withText(shop, 'Plans').text.paragraphs[2]!.runs[1]!.link, 'https://example.com/shop');
+  const costs = (await review.slide(4)).shapes.find((one) => one.kind === 'table');
+  assert.ok(costs?.kind === 'table');
+  assert.deepEqual([costs.rows.length, costs.columns.length], [5, 4]);
+  const head = costs.rows[0]!.cells[0]!;
+  assert.ok(head.fill?.kind === 'color');
+  assert.equal(head.fill.color, '#0f6e78');
+  assert.equal(head.text.paragraphs[0]!.runs[0]!.color, '#ffffff');
+  assert.equal(head.text.paragraphs[0]!.runs[0]!.bold, true);
+
+  const all = await open('Everything.pptx');
+  const pictures = await all.slide(2);
+  const cut = drawn(pictures).filter((one) => one.fill?.kind === 'picture');
+  assert.ok(cut.some((one) => one.fill?.kind === 'picture' && Math.abs(one.fill.crop.left - 0.3) < 0.001 && Math.abs(one.fill.crop.right - 0.1375) < 0.001));
+  assert.ok(cut.some((one) => one.box.flipX));
+  const gone = await Promise.all(cut.map((one) => (one.fill?.kind === 'picture' ? all.picture(one.fill.part) : null)));
+  assert.deepEqual(gone.map((one) => one === null), [false, false, false, true, false, false], 'a kind no browser draws keeps its place and has no picture');
+  const film = cut.find((one) => one.media);
+  assert.ok(film?.media);
+  assert.equal((await all.media(film.media))?.mime, 'video/mp4');
+  const joined = (await all.slide(3)).shapes.find((one) => one.kind === 'table');
+  assert.ok(joined?.kind === 'table');
+  assert.deepEqual(joined.rows.map((row) => row.cells.map((one) => [one.across, one.down])), [[[1, 1], [1, 1], [1, 1]], [[1, 1], [2, 1]], [[1, 2], [1, 1], [1, 1]], [[1, 1], [1, 1]]]);
+});
+
+test('Pictures come out one at a time, once each, and a damaged one does not hold up the next', async () => {
+  const read: string[] = [];
+  let active = 0;
+  let peak = 0;
+  const shelf = shelfOf({ read: async (part) => {
+    read.push(part);
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    if (part === 'broken') throw new Error('broken');
+    return Uint8Array.of(0xff, 0xd8, 0xff);
+  } });
+  const [missing, first, again, movie] = await Promise.all([shelf.picture('broken'), shelf.picture('a'), shelf.picture('a'), shelf.media('b.mp4')]);
+  assert.equal(peak, 1);
+  assert.deepEqual(read, ['broken', 'a', 'b.mp4']);
+  assert.equal(missing, null);
+  assert.equal(first?.type, 'image/jpeg');
+  assert.equal(first, again);
+  assert.equal(movie?.blob.type, 'video/mp4');
+  assert.equal(await shelf.media('a.constructor'), null);
+});
+
+test('Shapes, turned text, groups and lists keep their look', async () => {
+  const all = await open('Everything.pptx');
+  assert.deepEqual([all.width, all.height, all.count], [720, 540, 7]);
+  const shapes = await all.slide(0);
+  const outlines = new Set(drawn(shapes).map((one) => one.path));
+  assert.ok(outlines.size > 12, 'the forms differ');
+  const turned = withText(shapes, 'turned');
+  assert.equal(turned.box.turn, 20);
+  assert.equal(turned.fill?.kind, 'gradient');
+  assert.ok(turned.shadow);
+  assert.ok(drawn(shapes).some((one) => one.line?.end === 'triangle' && one.line.dash));
+  assert.equal(withText(shapes, 'upwards').text.turn, 270);
+  assert.equal(withText(shapes, 'downwards').text.turn, 90);
+  const rect = withText(shapes, 'rect');
+  assert.ok(rect.fill?.kind === 'color' && rect.fill.color === '#0f6e78');
+  assert.equal(rect.text.paragraphs[0]!.runs[0]!.color, '#ffffff', 'letters take the colour of the style');
+  const group = shapes.shapes.find((one) => one.kind === 'group');
+  assert.ok(group?.kind === 'group');
+  assert.equal(group.box.turn, 15);
+  assert.equal(group.shapes.length, 2);
+  near(group.shapes[1]!.box.w, 90, 'a member follows the size of its group');
+
+  const text = await all.slide(1);
+  assert.equal(withText(text, 'very long heading').text.scale, 0.7);
+  const listed = withText(text, 'First').text.paragraphs;
+  assert.deepEqual(listed.slice(0, 5).map((one) => one.bullet?.text), ['1.', '2.', 'a)', '3.', '✓']);
+  const looks = listed[5]!.runs;
+  assert.ok(looks.some((one) => one.bold) && looks.some((one) => one.italic) && looks.some((one) => one.underline) && looks.some((one) => one.strike) && looks.some((one) => (one.raise ?? 0) < 0) && looks.some((one) => (one.raise ?? 0) > 0));
+  assert.equal(listed[7]!.rtl, true);
+  assert.equal(withText(text, 'Two columns').text.columns, 2);
+  const links = withText(text, 'Links').text.paragraphs[0]!.runs;
+  assert.equal(links[1]!.link, 'https://example.com/');
+  assert.equal(links[3]!.link, undefined, 'a script is no link');
+});
+
+test('Charts and drawn steps keep their words and numbers; a hidden slide is marked', async () => {
+  const all = await open('Everything.pptx');
+  const found = charts(await all.slide(4));
+  assert.deepEqual(found.map((one) => one.form), ['bar', 'pie', 'line', 'words']);
+  assert.equal(found[0]!.stacked, 'yes');
+  assert.deepEqual(found[0]!.series.map((one) => [one.name, one.values]), [['Shop', [12, 18, 9]], ['Web', [22, 27, 31]]]);
+  assert.equal(found[1]!.title, 'Where the money goes');
+  assert.equal(found[2]!.series[0]!.values[2], null, 'a missing point stays missing');
+  assert.deepEqual(found[3]!.labels, ['Speed', 'Price', 'Care']);
+  const steps = await all.slide(5);
+  for (const word of ['Plan', 'Build', 'Check']) withText(steps, word);
+  const hidden = await all.slide(6);
+  assert.equal(hidden.hidden, true);
+  assert.equal(hidden.ground?.kind, 'gradient');
+  assert.equal((await all.slide(5)).hidden, false);
+});
+
+test('An OpenDocument presentation is read the same way', async () => {
+  const garden = await open('Everything.odp');
+  near(garden.width, 793.7); near(garden.height, 446.5);
+  assert.equal(garden.count, 5);
+  const first = await garden.slide(0);
+  assert.equal(first.ground?.kind, 'gradient');
+  assert.deepEqual(first.notes, ['Say hello first.']);
+  const title = withText(first, 'Garten für alle').text.paragraphs[0]!;
+  assert.deepEqual([title.runs[0]!.size, title.runs[0]!.bold, title.align], [36, true, 'center']);
+  assert.ok(!drawn(first).some((one) => /Garden club/.test(textOf(one))));
+
+  const second = await garden.slide(1);
+  assert.deepEqual(second.ground, { kind: 'color', color: '#ffffff', alpha: 1 });
+  withText(second, 'Garden club, spring');
+  assert.ok(drawn(second).some((one) => textOf(one) === '2'));
+  const plants = withText(second, 'Beans').text.paragraphs;
+  assert.deepEqual(plants.map((one) => one.bullet?.text ?? ''), ['●', '●', '1.', '2.', '●', '']);
+  assert.equal(plants[0]!.runs[1]!.color, '#0f6e78');
+  assert.ok((plants[4]!.runs[1]!.raise ?? 0) > 0);
+  assert.equal(plants[5]!.runs[0]!.link, 'https://example.com/garden');
+  const photo = drawn(second).find((one) => one.fill?.kind === 'picture');
+  assert.ok(photo?.fill?.kind === 'picture' && photo.fill.crop.left > 0 && photo.alt === 'Hills and a lake');
+  assert.ok((await garden.picture(photo.fill.part))!.size > 100);
+
+  const third = await garden.slide(2);
+  near(withText(third, 'Shed').box.x, 42.5);
+  near(withText(third, '30°').box.turn, 330);
+  const beds = third.shapes.find((one) => one.kind === 'table');
+  assert.ok(beds?.kind === 'table');
+  assert.deepEqual([beds.rows.length, beds.rows[2]!.cells[0]!.across], [3, 2]);
+  const harvest = charts(await garden.slide(3));
+  assert.deepEqual([harvest[0]?.form, harvest[0]?.title, harvest[0]?.labels, harvest[0]?.series[0]?.values], ['column', 'Kilos by month', ['June', 'July', 'August'], [4, 11, 8]]);
+  assert.equal((await garden.slide(4)).hidden, true);
+});
+
+test('What cannot be read ends in one plain sentence', async () => {
+  const refused = async (bytes: Uint8Array<ArrayBuffer>, words: RegExp) => assert.rejects(async () => { await (await parseDeck(bytes)).slide(0); }, words);
+  await refused(new Uint8Array(0), /empty/);
+  await refused(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), /damaged/);
+  await refused(bytesOf('Damaged.pptx'), /damaged/);
+  await refused(bytesOf('Protected.pptx'), /password/);
+  await refused(bytesOf('Protected.odp'), /password/);
+  await refused(new Uint8Array(zip([{ name: 'notes.txt', data: 'hello' }])), /no slides/);
+  await refused(deck([]), /no slides/);
+});
+
+test('A very long deck opens at once and stays within its limits', async () => {
+  const bytes = bytesOf('Very long.pptx');
+  const started = performance.now();
+  const long = await parseDeck(bytes);
+  assert.deepEqual([long.count, long.more], [SLIDE_LIMITS.slides, 40]);
+  assert.match(textOf(withText(await long.slide(1_999), 'Page 2000')), /Page 2000/);
+  const crowded = await long.slide(2);
+  assert.equal(crowded.left, true);
+  assert.ok(flat(crowded.shapes).length <= SLIDE_LIMITS.shapes);
+  assert.ok(performance.now() - started < 4_000, 'the other slides are not read');
+});
+
+test('Strange values never reach the page, and text without a place is not lost', async () => {
+  const strange = await parseDeck(deck([
+    { layout: BLANK, inside: shape('rect', [0, 0, 100, 40], [p(r('odd', 'sz="-5"', '<a:solidFill><a:srgbClr val="red;background:url(//x)"/></a:solidFill><a:latin typeface="x;}*{color:red"/>'))], { fill: '<a:solidFill><a:srgbClr val="expression(1)"/></a:solidFill>', line: '<a:ln w="99999999999"/>' })
+      + shape('noSuchForm', [10, 60, 100, 40], ['unknown form'], { fill: solid('accent1') }) + picture('rId77', [0, 0, 50, 50]) + `<p:sp><p:nvSpPr><p:cNvPr id="1" name=""/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/>${p('nowhere')}</p:txBody></p:sp>` },
+    { layout: BLANK, inside: `${'<p:grpSp><p:grpSpPr/>'.repeat(60)}${holder('', '', ['deep'])}${'</p:grpSp>'.repeat(60)}` },
+  ]));
+  const slide = await strange.slide(0);
+  const odd = withText(slide, 'odd').text.paragraphs[0]!.runs[0]!;
+  assert.match(odd.color, /^#[0-9a-f]{6}$/);
+  assert.doesNotMatch(odd.font, /[;{}]/);
+  assert.ok(odd.size > 0);
+  withText(slide, 'unknown form');
+  assert.deepEqual(slide.words, ['nowhere']);
+  assert.doesNotMatch(JSON.stringify(slide), /url\(|expression|color:red/);
+  await strange.slide(1);
+  assert.match(color('accent1'), /schemeClr/);
+});
+
+test('A deck of plain text needs no places', async () => {
+  const plain = deckOf([plainSlide(1, ['Title', 'A line']), plainSlide(2, ['Second'], ['a note'])]);
+  assert.deepEqual([plain.count, plain.width, plain.height], [2, 720, 540]);
+  const second = await plain.slide(1);
+  assert.deepEqual([second.words, second.notes, second.shapes], [['Second'], ['a note'], []]);
+});
+
+test('Small helpers: styles, steps of a scale, bars and widths', () => {
+  assert.equal(px(12.3456), '12.35px');
+  assert.equal(colorCss({ color: '#112233', alpha: 1 }), '#112233');
+  assert.equal(colorCss({ color: 'red', alpha: 1 }), 'transparent');
+  assert.equal(backgroundOf(null), undefined);
+  assert.match(backgroundOf({ kind: 'gradient', angle: 0, round: false, stops: [{ at: 0, color: '#000000', alpha: 1 }, { at: 1, color: '#ffffff', alpha: 1 }] })!, /^linear-gradient\(90deg/);
+  const cut = pictureStyle({ left: 0.25, top: 0, right: 0.25, bottom: 0 });
+  assert.equal(Number.parseFloat(cut.width), 200);
+  assert.equal(Number.parseFloat(cut.left), -50);
+  assert.ok(nextFit(1, 200, 100, 0.4) < 1);
+  const steps = stepsOf(0, 58);
+  assert.ok(steps[0] === 0 && steps.at(-1)! >= 58 && steps.length < 12);
+  assert.ok(stepsOf(-3, -3).length > 0 && stepsOf(0, 0).length > 0);
+  const chart: Chart = { form: 'column', stacked: 'yes', title: '', labels: ['a', 'b'], slices: [], percent: false, series: [{ name: 'x', color: '#000000', values: [1, 2] }, { name: 'y', color: '#111111', values: [3, null] }] };
+  assert.ok(spansOf(chart));
+  assert.doesNotMatch(slice(50, 50, 40, 0, 0, 1), /NaN/);
+  assert.ok(labelStep(60, 300, 40) > 1);
+  assert.equal(listWidth(390), 370);
+  assert.equal(listWidth(4_000), 900);
+});

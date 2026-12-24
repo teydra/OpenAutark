@@ -39,8 +39,8 @@ const isOpenDocument = (bytes: Bytes, name: string): boolean =>
 const READERS: Reader[] = [
   { fits: (bytes) => isOld(bytes) && holds(bytes, 'EncryptedPackage', 1), read: notYet('It is protected with a password.') },
   { fits: (bytes) => isOld(bytes), read: notYet('It was saved by a very old program.') },
-  { fits: (bytes) => starts(bytes, [0x7b, 0x5c, 0x72, 0x74, 0x66]), read: notYet('This kind of text document comes later.') }, // {\rtf
-  { fits: isOpenDocument, read: notYet('This kind of text document comes later.') },
+  { fits: (bytes) => starts(bytes, [0x7b, 0x5c, 0x72, 0x74, 0x66]), read: async (bytes) => (await import('./rtf.ts')).readRtf(bytes) }, // {\rtf
+  { fits: isOpenDocument, read: async (bytes) => (await import('./odt.ts')).readOdt(bytes) },
   { fits: isZip, read: async (bytes) => (await import('./docx/read-docx.ts')).readDocx(bytes) },
 ];
 

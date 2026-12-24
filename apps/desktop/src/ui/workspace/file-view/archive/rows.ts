@@ -4,6 +4,17 @@
 
 import type { ZipItem } from '../unzip.ts';
 
+export type ArchiveItem = Pick<ZipItem, 'name' | 'size' | 'folder'>;
+
+export interface Archive {
+  items: ReadonlyMap<string, ArchiveItem>;
+  read(path: string): Promise<Uint8Array<ArrayBuffer> | undefined>;
+  skipped?: number;
+}
+
+export const sideFile = (name: string) => /(^|\/)(__MACOSX\/|\.DS_Store$|\._[^/]*$)/.test(name);
+const collator = new Intl.Collator(undefined, { numeric: true });
+
 export interface ArchiveRow {
   /** The whole path in the archive; a folder's ends with "/". */
   path: string;
@@ -15,12 +26,12 @@ export interface ArchiveRow {
 }
 
 /** What lies directly in `folder` ('' for the top, else a path ending with "/"). macOS's own side files stay out. */
-export function folderRows(items: Iterable<ZipItem>, folder: string): ArchiveRow[] {
+export function folderRows(items: Iterable<ArchiveItem>, folder: string): ArchiveRow[] {
   const folders = new Map<string, ArchiveRow>();
   const files: ArchiveRow[] = [];
   for (const item of items) {
     if (!item.name.startsWith(folder) || item.name === folder) continue;
-    if (item.name.startsWith('__MACOSX/') || /(^|\/)\.DS_Store$/.test(item.name)) continue;
+    if (sideFile(item.name)) continue;
     const rest = item.name.slice(folder.length);
     const cut = rest.indexOf('/');
     if (cut < 0) { files.push({ path: item.name, name: rest, folder: false, size: item.size, files: 0 }); continue; }
@@ -29,6 +40,6 @@ export function folderRows(items: Iterable<ZipItem>, folder: string): ArchiveRow
     if (!row) folders.set(path, (row = { path, name: rest.slice(0, cut), folder: true, size: 0, files: 0 }));
     if (!item.folder) row.files++;
   }
-  const byName = (a: ArchiveRow, b: ArchiveRow) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  const byName = (a: ArchiveRow, b: ArchiveRow) => collator.compare(a.name, b.name);
   return [...[...folders.values()].sort(byName), ...files.sort(byName)];
 }

@@ -18,6 +18,7 @@ import { hasNativePort } from '../../pwa/native-port.ts';
 import { saveToPhone } from '../../pwa/phone-download.ts';
 import { saveBlob } from '../media-save.ts';
 import { saveLabel } from '../SaveButton.tsx';
+import { nested } from './archive/budget.ts';
 import { CannotDraw, WayToIt } from './Parsed.tsx';
 import { viewOf, type ViewFile, type ViewName, type ViewProps } from './view-file.ts';
 
@@ -37,12 +38,14 @@ const VIEWS: Record<ViewName, () => Promise<{ default: View }>> = {
   'old-office': retrying(() => import('./old-office/OldOfficeView.tsx')),
   mail: retrying(() => import('./mail/MailView.tsx')),
   cards: retrying(() => import('./cards/CardsView.tsx')),
+  book: retrying(() => import('./book/BookView.tsx')),
+  font: retrying(() => import('./book/FontView.tsx')),
   archive: retrying(() => import('./archive/ArchiveView.tsx')),
   picture: retrying(() => import('./picture/PictureView.tsx')),
 };
 
 /** One file's view, by its kind. */
-function OneFile(props: { file: ViewFile; onOpen(inner: ViewFile): void }) {
+export function OneFile(props: { file: ViewFile; onOpen(inner: ViewFile): void }) {
   const { file } = props;
   const [state, setState] = useState<{ file: ViewFile; view: View | null; failed?: boolean } | null>(null);
   useEffect(() => {
@@ -57,7 +60,11 @@ function OneFile(props: { file: ViewFile; onOpen(inner: ViewFile): void }) {
   if (state?.file !== file) return <Spinner label="Loading file" />;
   const { view: Shown, failed } = state;
   if (!Shown) return <CannotDraw name={file.name} why={failed ? "Its viewer didn't load. Open it again." : ''} />;
-  return <Shown file={file} onOpen={props.onOpen} />;
+  const open = (child: ViewFile) => {
+    try { props.onOpen(nested(file, child)); }
+    catch (error) { toastError(error, "Couldn't open the file"); }
+  };
+  return <Shown file={file} onOpen={open} />;
 }
 
 /** Saves bytes that lie inside another file: into the phone's Downloads through its app, else as a download. */

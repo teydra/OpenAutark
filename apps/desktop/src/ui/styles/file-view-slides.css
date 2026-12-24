@@ -1,0 +1,71 @@
+/* A presentation in the Media tab (workspace/file-view/slides, 24.12.2026). The ground, the numbers and the notes follow the theme; a
+   slide keeps the colours its maker gave it. It is laid out at its own size and scaled as a whole (--slide-scale), so nothing in it
+   uses the app's sizes. Shown alone it also grows with two fingers (--zoom, set by pdf/zoom.ts), edges and all.
+   Owns: the list, the slide alone and everything on a slide. Never: the frame around the view (file-view.css). */
+.slides { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--sidebar); }
+.slides-list { --slides-edge: 10px; flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.slides-cards { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: var(--slides-edge); box-sizing: border-box; }
+.slides-card { flex: none; }
+.slides-tap { display: block; cursor: zoom-in; outline-offset: 3px; -webkit-tap-highlight-color: transparent; }
+
+.slides-foot { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: calc(13px * var(--ui-text, 1)); color: var(--secondary); }
+.slides-number { font-variant-numeric: tabular-nums; }
+.slides-hidden { display: inline-flex; align-items: center; gap: 4px; }
+.slides-notes-button { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.slides-notes-button:hover { background: var(--hover); }
+.slides-notes, .slides-below { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface); color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.5; overflow-wrap: anywhere; }
+.slides-notes p, .slides-below p { margin: 0; white-space: pre-wrap; }
+
+/* one slide alone */
+.slides-alone { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; background: var(--sidebar); outline: none; }
+.slides-bar { flex: none; display: flex; align-items: center; min-height: 44px; padding: 0 4px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.slides-bar .icon-button { width: 44px; height: 44px; }
+.slides-where { flex: 1 1 auto; min-width: 0; padding: 0 4px; font-size: calc(14px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slides-large { --slides-edge: calc(10px * var(--zoom, 1)); position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: zoom-out; }
+.slides-large-room { display: flex; flex-direction: column; justify-content: safe center; align-items: safe center; gap: var(--slides-edge); width: max-content; min-width: 100%; min-height: 100%; padding: var(--slides-edge); box-sizing: border-box; }
+.slides-large .slides-below { width: calc(var(--slide-width, 340px) * var(--zoom, 1)); max-width: 340px; margin: 0; cursor: auto; }
+
+/* the sheet */
+.slides-paper { position: relative; flex: none; width: calc(var(--slide-width) * var(--zoom, 1)); overflow: hidden; background: #fff; color: #000; color-scheme: only light; box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
+.slides-plain { padding: calc(16px * var(--zoom, 1)); font-size: calc(16px * var(--zoom, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+.slides-plain p { margin: 0 0 0.35em; white-space: pre-wrap; }
+.slides-failed { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px; text-align: center; font-size: 14px; color: #555; }
+/* only a slide that takes long shows that it is coming */
+.slides-waits { position: absolute; inset: 0; display: grid; place-items: center; color: #555; animation: slides-waits 1ms 400ms both; }
+@keyframes slides-waits { from { visibility: hidden; } to { visibility: visible; } }
+
+/* everything on it: points as pixels */
+.slides-surface { position: absolute; top: 0; left: 0; overflow: hidden; transform: scale(calc(var(--slide-scale) * var(--zoom, 1))); transform-origin: 0 0; font-size: 18px; line-height: 1.2; letter-spacing: normal; word-spacing: normal; text-align: left; text-size-adjust: none; -webkit-text-size-adjust: none; font-synthesis: weight style; }
+.slides-ground, .slides-look, .slides-picture, .slides-gap, .slides-cover, .slides-over { position: absolute; inset: 0; }
+.slides-shape { position: absolute; }
+.slides-look > svg { position: absolute; top: 0; left: 0; overflow: visible; }
+.slides-picture, .slides-ground { overflow: hidden; }
+.slides-picture > img, .slides-ground > img { position: absolute; display: block; max-width: none; max-height: none; }
+.slides-gap { display: grid; place-items: center; overflow: hidden; background: rgb(128 128 128 / 0.12); color: rgb(110 110 110 / 0.7); }
+.slides-over { transform: rotate(180deg); }
+.slides-text { position: absolute; display: flex; flex-direction: column; }
+.slides-words { flex: none; max-width: none; overflow-wrap: break-word; white-space: pre-wrap; tab-size: 72px; column-fill: auto; }
+.slides-words.wide { width: 100%; }
+.slides-surface p { margin: 0; min-width: 0; }
+.slides-surface a { color: inherit; }
+.slides-bullet { display: inline-block; text-indent: 0; white-space: pre; }
+.slides-cover { display: block; border: 0; background: none; padding: 0; }
+button.slides-cover, a.slides-cover { cursor: pointer; }
+.slides-play { display: grid; place-items: center; }
+.slides-play > span { display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #fff; }
+
+.slides-table { border-collapse: collapse; table-layout: fixed; }
+.slides-table td { overflow-wrap: break-word; white-space: pre-wrap; box-sizing: border-box; tab-size: 72px; }
+.slides-up { transform: rotate(180deg); }
+
+.slides-chart { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; line-height: 1.2; }
+.slides-chart > svg { display: block; flex: none; overflow: visible; }
+.slides-chart-title { flex: none; display: grid; place-items: center; font-size: 1.2em; text-align: center; overflow: hidden; }
+.slides-chart-line { stroke: currentColor; stroke-opacity: 0.18; stroke-width: 0.75; }
+.slides-chart-share { fill: #fff; paint-order: stroke; stroke: rgb(0 0 0 / 0.35); stroke-width: 2px; stroke-linejoin: round; }
+.slides-chart-names { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 0 1em; overflow: hidden; }
+.slides-chart-names > span { display: inline-flex; align-items: center; gap: 0.4em; }
+.slides-chart-names i { width: 0.7em; height: 0.7em; }
+.slides-chart-table { width: 100%; border-collapse: collapse; }
+.slides-chart-table :is(th, td) { padding: 0.25em 0.5em; border-bottom: 0.75px solid rgb(128 128 128 / 0.35); text-align: right; font-weight: 400; }
+.slides-chart-table th { text-align: left; font-weight: 600; }

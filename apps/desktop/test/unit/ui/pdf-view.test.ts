@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_CSP } from '../../../src/main/protocols/rules.ts';
 import { subFrameNavigationAllowed } from '../../../src/main/security.ts';
 import { streamUrl } from '../../../src/ui/lib/media-stream.ts';
-import { viewFor } from '../../../src/ui/workspace/file-view/view-file.ts';
+import { prefersViewer, viewFor } from '../../../src/ui/workspace/file-view/view-file.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -49,7 +49,9 @@ test('MediaView: a PDF on the desktop is an iframe of its wf-file:// URL; elsewh
 
 test('a PDF chip opens in the chat area on the desktop too (one rule with the phone)', () => {
   const source = read('src/ui/chat/Attachments.tsx');
-  assert.match(source, /if \(desktop\) return [^\n]*viewKind\(attachment\.mime, attachment\.name\) === 'pdf'/);
+  assert.match(source, /prefersViewer\(attachment\.mime, attachment\.name\)/);
+  assert.equal(prefersViewer('application/pdf', 'attachment'), true);
+  assert.equal(prefersViewer('application/octet-stream', 'report.pdf'), true);
   const css = read('src/ui/styles/workspace-tabs.css');
   assert.match(css, /\.pane-media\.kind-pdf-frame \.pane-stage[^{]*\{[^}]*padding: 0;/);
   assert.match(css, /\.pane-media-pdf \{[^}]*width: 100%; height: 100%;/);
