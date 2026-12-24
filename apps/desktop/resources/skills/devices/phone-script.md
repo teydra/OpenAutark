@@ -24,9 +24,13 @@ copying files to a PC or back with `phone.files` and `phone.push_media`.
 
 ## The language
 The code is the body of a function: `return` gives the result, as JSON. It has `let`, `const`, arrow functions, template
-strings and `Promise` (a returned one is waited for), but no `async` and no `await`. `context` is the app, and Android's classes
-stand under their full names (`android.…`, `java.…`, others under `Packages.…`). Where Java wants an interface I give a function
-or `new android.….Name({method: function (…) {…}})`.
+strings and `Promise` (a returned one is waited for), but no `async`, `await` or `class`, and no `...` in a call or in a
+pattern of names: `Math.max.apply(null, list)`, `list.slice(1)`. Two things in a loop go wrong without an error:
+- A callback made in a `for` sees the last round's value. I copy it inside first (`const mine = x;`) or take `forEach`.
+- A `let` without a value keeps the one of the round before, so I write `let found = null;`.
+
+`context` is the app, and Android's classes stand under their full names (`android.…`, `java.…`, others under `Packages.…`).
+Where Java wants an interface I give a function or `new android.….Name({method: function (…) {…}})`.
 
 | Helper | What it does |
 | --- | --- |

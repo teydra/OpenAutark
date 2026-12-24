@@ -39,7 +39,7 @@ import org.mozilla.javascript.Wrapper;
 final class CodeScript {
     /** The code's own name in an error's position. Its first line is line 1. */
     private static final String NAME = "code";
-    private static final Pattern PLACE = Pattern.compile("\\b" + NAME + ":(\\d+)"), NEWER = Pattern.compile("\\b(async|await|class|import)\\b");
+    private static final Pattern PLACE = Pattern.compile("\\b" + NAME + ":(\\d+)"), NEWER = Pattern.compile("\\b(async|await|class|import)\\b|\\.\\.\\.");
 
     /** Something went wrong outside the engine; the code gets it as an error of its own once it is back inside. */
     static final class Problem extends RuntimeException {
@@ -184,9 +184,9 @@ final class CodeScript {
         CodeHelper helper = new CodeHelper(this, host, context);
         Scriptable autark = helper.make(cx, scope);
         Function body;
-        try { body = cx.compileFunction(scope, "function(context, autark) {" + code + "\n}", NAME, 1, null); }
+        try { body = cx.compileFunction(scope, "function(context, autark) {" + CodeWords.read(code) + "\n}", NAME, 1, null); }
         catch (EvaluatorException unread) {
-            String hint = NEWER.matcher(code).find() ? " (This JavaScript has no async, await, class or import; autark.until waits for a callback.)" : "";
+            String hint = NEWER.matcher(code).find() ? " (This JavaScript has no async, await, class or import, and no ... in a call or in a pattern of names; autark.until waits for a callback.)" : "";
             throw new EvaluatorException("SyntaxError: " + unread.details() + hint, unread.sourceName(), unread.lineNumber());
         }
         Object result = body.call(cx, scope, scope, new Object[]{Context.javaToJS(context, scope), autark});
