@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SAID } from '../../../src/runtime/devices/folders/said.ts';
@@ -11,6 +11,7 @@ import { OWN } from '../../../src/runtime/devices/folders/source.ts';
 import { MEMBERS } from '../../../src/runtime/devices/folders/store.ts';
 import { FOLDER_METHOD } from '../../../src/runtime/devices/sync/kinds/folders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { Device, PIECE, calm, code, down, mesh, pieces, places, until, up } from './folders-rig.ts';
 import { link, relink, settle } from './sync-net.ts';
 
@@ -107,6 +108,43 @@ test('a transfer cut by a lost link goes on as soon as the link is back, with th
   await until(() => b.tree()['big.bin'] === a.tree()['big.bin'], 'b has the whole file');
   assert.deepEqual(pieces(net).map((call) => (call.params as { offset: number }).offset / PIECE), [0, 1, 1, 2], 'only the piece that was lost came again');
 });
+
+test('a device that can hand out nothing of a folder now says so for all of its files: it is asked once in a pass, and they come once it can', async (t) => {
+  const { net, all: [a, b] } = mesh(t, 'a', 'b');
+  a.write('plan.md', 'one');
+  await a.folders.set({ name: 'Notes', places: places(a, b) });
+  await calm(a, b);
+  const serve = a.pc.handlers.get(FOLDER_METHOD)!;
+  a.pc.handlers.set(FOLDER_METHOD, async (params, from) => {
+    if ((params as { op?: string }).op === 'piece') throw new WorkforceError('not_found', 'Not yet.');
+    return serve(params, from);
+  });
+  for (let i = 0; i < 10; i++) a.write(`many/${i}`, `text ${i}`);
+  await calm(a, b);
+  const [engine] = b.engines;
+  /** What b asks for in one pass after `change`; both in its queue, so no pass of its own comes in between. */
+  const pass = (change: () => void) => engine['run'](async () => { change(); net.calls.length = 0; await engine['pass'](); return pieces(net); });
+  const refused = async (what: string, change: () => void) => {
+    const asks = await pass(change);
+    assert.deepEqual([asks.length, [...engine.problems().values()].filter((why) => why === SAID.away).length], [1, 10], what);
+    await assert.rejects(b.pc.h.services.devices.call('a', FOLDER_METHOD, asks[0].params), code('unavailable'), what);
+  };
+
+  await refused('the drive is out, its empty place is there', () => {
+    a.pc.handlers.set(FOLDER_METHOD, serve);
+    renameSync(a.root, `${a.root} out`);
+    mkdirSync(a.root);
+  });
+  const running = a.folders['engines'], [[key, its]] = running;
+  await refused('the folder does not run there', () => {
+    rmSync(a.root, { recursive: true });
+    renameSync(`${a.root} out`, a.root);
+    running.delete(key);
+  });
+  assert.equal((await pass(() => { running.set(key, its); })).length, 10);
+  assert.deepEqual([b.tree(), engine.problems().size], [a.tree(), 0]);
+});
+
 test('three devices: two decide differently while apart, and it is a conflict again until one decision reaches all', async (t) => {
   const { net, all: [a, b, c] } = mesh(t, 'a', 'b', 'c');
   a.write('plan.md', 'common');

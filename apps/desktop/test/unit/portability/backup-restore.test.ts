@@ -1,16 +1,17 @@
 // Portability (runtime/portability/*): backup = a copy of the data folder (database via VACUUM INTO, the other
-// entries – the memory tree too – as they are, the workspace's and its agents' skills; no CLI logins, logs, old chat copy chats/ or earlier backups); restore =
-// staged, then put back at the next start with the replaced data moved aside; "Export" = one JSON file with the
+// entries – the memory tree too – as they are, the workspace's and its agents' skills; no CLI logins, logs, old chat copy chats/ or earlier backups); in-place restore =
+// staged, then put back at the next start with the replaced data moved aside (nothing in the app starts one: new-company.test.ts); "Export" = one JSON file with the
 // agent, its folder's texts and its notes (secrets redacted).
 
 import '../db/synthetic-replacement.ts';
-import { assertRejected, windows } from '../db/replacement-refusal.ts';
+import { assertDisabled, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { copyEntry, isTempFile } from '../../../src/runtime/portability/backup.ts';
-import { applyPendingRestore, restorePending } from '../../../src/runtime/portability/restore.ts';
+import { checkSnapshot } from '../../../src/runtime/portability/new-company.ts';
+import { applyPendingRestore, restorePending, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { restoreStatus } from '../../../src/runtime/portability/service.ts';
 import { portabilityFixture, remember } from './fixture.ts';
 
@@ -100,9 +101,9 @@ test('restore is staged, then put back at the next start; the replaced data move
     writeFileSync(path.join(f.paths.data, 'theme.css'), 'new\n');
     writeFileSync(path.join(f.paths.data, 'settings.json'), '{ "profile": { "company": "New Co" } }\n');
     await assert.rejects(f.portability.restore(path.join(f.paths.data, 'agents')), /outside the data folder/);
-    if (windows) return await assertRejected(f.root, () => f.portability.restore(backup.path));
-    await f.portability.restore(backup.path);
-    assert.equal(restoreStatus({ paths: f.paths, host: {} } as never).staged?.path, path.resolve(backup.path));
+    if (windows) return assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
+    stageRestore(f.paths.data, backup.path, f.time.now());
+    assert.equal(stagedRestore(f.paths.data)?.path, path.resolve(backup.path));
     f.db.close();
     assert.equal(restorePending(f.paths.data), true);
     assert.equal(applyPendingRestore(f.paths.data, f.log, { workspace: f.paths.workspace, now: Date.UTC(2026, 9, 31, 12) }), true);
@@ -124,13 +125,13 @@ test('a broken staged backup is refused once and the data stays', async () => {
   try {
     const backup = await f.portability.backup();
     if (windows) {
-      await assertRejected(f.root, () => f.portability.restore(backup.path));
+      assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
       writeFileSync(path.join(backup.path, 'manifest.json'), '{ broken');
-      await assert.rejects(f.portability.restore(backup.path), { code: 'bad_request' });
+      assert.throws(() => checkSnapshot(backup.path), { code: 'bad_request' });
       assert.equal(restorePending(f.paths.data), false);
       return;
     }
-    await f.portability.restore(backup.path);
+    stageRestore(f.paths.data, backup.path, f.time.now());
     writeFileSync(path.join(backup.path, 'manifest.json'), '{ broken');
     f.db.close();
     assert.equal(applyPendingRestore(f.paths.data, f.log), false);

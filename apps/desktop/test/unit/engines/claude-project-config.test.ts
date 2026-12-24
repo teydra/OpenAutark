@@ -85,7 +85,7 @@ test('claude project config: every Claude process runs with the CLI\'s own cron 
   const hub = await h.engine.run(input({ mcp: { url: 'http://127.0.0.1:4555/mcp', token: 'hub-token-for-test' } }).input);
   await h.engine.run(input({ runId: 'run_2', session: hub.session }).input);
   await h.engine.run(input({ runId: 'run_3', account: claudeAccount({ home: undefined }) }).input);
-  assert.deepEqual(h.cli.calls.map((call) => kindOf(call.args)).sort(), ['probe', 'status', 'turn', 'turn', 'turn']);
+  assert.deepEqual(h.cli.calls.map((call) => kindOf(call.args)).sort(), ['help', 'probe', 'status', 'turn', 'turn', 'turn']);
   for (const call of h.cli.calls) assert.equal(call.options.env?.CLAUDE_CODE_DISABLE_CRON, '1', `${call.args.slice(0, 2).join(' ')}: cron off`);
   const defaultHome = h.cli.of('turn')[2];
   assert.equal(defaultHome.options.env?.CLAUDE_CONFIG_DIR, undefined, 'a default-home login keeps its own config folder');

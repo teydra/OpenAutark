@@ -50,14 +50,33 @@ public final class WakeCheckTest {
         check("Was hat Anna geschrieben?".equals(yes.after(near, near)), "its text goes on without the garbled name");
         check("Aotar tell the team that I am sick".equals(yes.after("Aotar tell the team that I am sick", near)), "and whole where nothing says where the name ends");
         check("Ruf Thomas an.".equals(yes.after("Hey Autark, ruf Thomas an.", near)), "a second hearing that wrote the name well is cut as ever");
+        yes.words(spoken, (wav, before) -> near);
+        check(asked[0] == 1, "and not a second time");
+        WakeCheck judged = new WakeCheck();
+        judged.words(spoken, (wav, before) -> near);
+        judged.meant(near);
+        check("Was hat Anna geschrieben?".equals(judged.after(near, near)), "the PC judged the whole take a yes: the garbled name goes as well");
         WakeCheck no = new WakeCheck();
         no.near((said) -> false);
         check(Boolean.FALSE.equals(no.words(spoken, (wav, before) -> near)), "the model said no: a wrong reaction");
         check(near.equals(no.after(near, near)), "and nothing is cut from what is no name");
         check(Boolean.FALSE.equals(new WakeCheck().words(spoken, (wav, before) -> near)), "nobody to ask: a wrong reaction, as before");
 
-        // no PC, too late, a PC that does not know the question, and an error of ours: dropped, and quiet ends the take again
-        for (Exception none : new Exception[] { new java.io.IOException("the link refused: no PC, too late, or unsure not known"), new IllegalStateException("ours") }) {
+        // review of 24.12.2026, no internet and the phone's own login hears: no PC in reach is no "no"
+        int[] tries = new int[1];
+        boolean[] there = new boolean[1];
+        WakeCheck offline = new WakeCheck();
+        offline.near((said) -> { tries[0]++; return there[0] ? true : null; });
+        check(offline.words(spoken, (wav, before) -> near) == null && offline.holds(near) == null, "nobody could say it: the take goes on unchecked");
+        check(near.equals(offline.after(near, near)), "and nothing is cut from it");
+        check(Boolean.FALSE.equals(offline.holds("Wir ernähren uns hauptsächlich von Gemüse")) && tries[0] == 2, "far from the name it stays a no, and nobody is asked");
+        there[0] = true;
+        check(Boolean.TRUE.equals(offline.holds(near)) && "Was hat Anna geschrieben?".equals(offline.after(near, near)), "the PC is back: it is asked again, and its yes counts");
+        there[0] = false;
+        check(Boolean.FALSE.equals(offline.holds(near)) && tries[0] == 3, "once: an answer is not asked for twice");
+
+        // too late, a PC that does not know the question, and an error of ours: dropped, and quiet ends the take again
+        for (Exception none : new Exception[] { new java.io.IOException("the link refused: too late, or unsure not known"), new IllegalStateException("ours") }) {
             WakeCheck lost = new WakeCheck();
             lost.near((said) -> { throw none; });
             Boolean[] answer = new Boolean[1];
@@ -109,6 +128,25 @@ public final class WakeCheckTest {
         check("".equals(early.after("Hey Ottawa.", null)) && "".equals(early.after("Hey, Otto!", null)), "only a text that is nothing but the name goes: the person has not said what they want yet");
         for (String text : new String[] { "Hey, stop.", "Hey, call Otto.", "Hey, ruf Thomas an.", "Stop." }) check(text.equals(early.after(text, null)), "“" + text + "” is a request");
         check("Ruf Thomas an.".equals(early.after("Hey Autark, ruf Thomas an.", null)), "and a name written well goes as ever");
+
+        // the hearing wrote the same wrong words for the name twice: alone, and at the start of the take (run 4, 24.12.2026)
+        String[] twice = { "Hey all.", "Hey all dark know that." };
+        int[] cuts = new int[1];
+        WakeCheck same = new WakeCheck();
+        same.again((wav, before) -> twice[cuts[0]++]);
+        whole(same, spoken);
+        check(same.cuttable() && same.alone(false) && cuts[0] == 2, "the second cut holds the words");
+        check("Note that the cellar door is stuck.".equals(same.after("Hey all, note that the cellar door is stuck.", null)), "what the name's own second was written as goes off the start");
+        check("".equals(same.after("Hey all.", null)), "and alone it is no request yet");
+        // sure of the name, and the text does not show it: the PC is told
+        for (String text : new String[] { "He owed I know that the cellar door is stuck.", "Er auter ruft Thomas an.", "Call Clara, no wait, Thomas." }) check(same.hidden(text, same.after(text, null)), "it may still begin with the bent name: \u201c" + text + "\u201d");
+        for (String text : new String[] { "Hey Autark, ruf Thomas an.", "Hey all, note that the cellar door is stuck.", "Hey all.", "" }) check(!same.hidden(text, same.after(text, null)), "nothing of it is left: \u201c" + text + "\u201d");
+        WakeCheck unnamed = new WakeCheck();
+        unnamed.always();
+        check(!unnamed.hidden("The door is open.", "The door is open."), "a take that any voice started has no name in it");
+        for (String text : new String[] { "Hey Thomas, I will be late.", "Hey, all of them are ill.", "Hey all of you, come in.", "Hey call Thomas, tell him I am late.", "All, note that." }) {
+            check(text.equals(same.after(text, null)), "and nothing else does: \u201c" + text + "\u201d");
+        }
 
         // the first seconds are complete: they are heard first, what is left of the cuts behind them, the model last
         int[] heard = new int[2];

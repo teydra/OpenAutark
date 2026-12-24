@@ -5,9 +5,12 @@
 // guest's in one guest run here per caller run, written 'done' and never 'running', with the guest as its origin. Walk-
 // through of the proposal: an agent on the notebook runs shell.exec on this PC – before, no journal, no idempotency,
 // no coercion here. A refusal before the tool runs is journaled and thrown, so the caller knows nothing ran.
+// 5.1.22 (24.12.2026): what an agent of a linked PC runs here ends with all agent work here, at the person's "Stop all" as at a
+// removal, also a command its call left running; its agent reads why.
 // Owns: these assertions only. Never: a real linked PC, another company's runtime or a real shell.
 
-import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -15,6 +18,9 @@ import { guestRunId } from '../../../src/runtime/tools/guest.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
+import { bindWorkStop, endWork, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { SOFT_SECONDS } from '../../../src/runtime/tools/builtin/command-kinds.ts';
+import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
@@ -121,4 +127,108 @@ test('a refused guest tools.call journals the keys its target declares, also und
   await assert.rejects(runRemoteTool(h.services as RuntimeServices, call, 'dev_note', signal()), /tools\.call does not run on another PC/);
   const items = journal(guestRunId({ runId: 'run_wrap' }, { kind: 'pc', id: 'dev_note' }));
   assert.deepEqual(JSON.parse(String(items[0].args)), { path: 'C:/notes.txt' }, 'today\'s field, nothing the schema does not know');
+});
+
+/** The rig with the person's stop of all agent work, and a shell.exec that runs until its signal ends it (`throws`: it fails then). */
+function stopRig() {
+  const { h, services, registry, journal } = rig();
+  Object.assign(services.dispatcher, { setHalted() {}, haltAll: () => ({ runIds: [] }) });
+  const stop = new WorkStop({ services: () => services });
+  bindWorkStop(services, stop);
+  const began: string[] = [];
+  registry.register(tool('files.long', 'write_local', {
+    remote: true,
+    inputSchema: { type: 'object', properties: { command: { type: 'string' }, throws: { type: 'boolean' } }, additionalProperties: false },
+    run: (args, ctx: ToolContext) => new Promise<ToolOutput>((resolve, reject) => {
+      began.push(String(args.command));
+      if (args.command === 'quick') return resolve({ content: [{ type: 'text', text: 'done' }] });
+      ctx.signal.addEventListener('abort', () => (args.throws ? reject(new Error('cut')) : resolve({ content: [{ type: 'text', text: 'half of it' }] })), { once: true });
+    }),
+  }));
+  let calls = 0;
+  const call = (args: Record<string, unknown>, name = 'files.long') => ({ name, args, agentId: 'ag_far', agentName: 'Lena', runId: 'run_far', callId: `s${++calls}`, mode: 'general', from: 'Side Shop' });
+  const states: boolean[] = [];
+  h.bus.on('work.state', (state) => states.push(state.working === true));
+  return { h, services, registry, journal, stop, began, call, states };
+}
+const turnOver = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+
+test('5.1.22: the person\'s "Stop all" ends what a linked PC runs here, and its agent reads why', async () => {
+  const { services, stop, call, states } = stopRig();
+  const kept = runRemoteTool(services, call({ command: 'build' }), 'dev_note', signal());
+  const failed = runRemoteTool(services, call({ command: 'test', throws: true }), 'dev_note', signal());
+  await turnOver();
+  assert.equal(stop.working, true, 'it counts as agent work here, so the shortcut is there to stop it');
+  stop.stop();
+  assert.equal(textOf(await kept), 'On Desk, the person had stopped all agent work while this ran, so it may have ended early.\nhalf of it');
+  await assert.rejects(failed, (error: Error & { code?: string }) => error.code === 'cancelled' && error.message === 'On Desk, the person had stopped all agent work while this ran, so it may have ended early.');
+  assert.equal(stop.working, false);
+  assert.equal(states[0], true);
+  assert.equal(states.at(-1), false);
+});
+
+test('5.1.22: while all is stopped a linked PC\'s call runs nothing and says so; after the Resume it runs', async () => {
+  const { services, stop, began, call, journal } = stopRig();
+  stop.stop();
+  await assert.rejects(runRemoteTool(services, call({ command: 'quick' }), 'dev_note', signal()),
+    (error: Error & { code?: string }) => error.code === 'forbidden' && error.message === 'Nothing ran here: the person had stopped all agent work.');
+  assert.deepEqual(began, []);
+  assert.deepEqual(journal(guestRunId({ runId: 'run_far' }, { kind: 'pc', id: 'dev_note' })).map((item) => item.kind), ['tool_call', 'tool_result'], 'the refusal is journaled');
+  stop.resume();
+  assert.equal(textOf(await runRemoteTool(services, call({ command: 'quick' }), 'dev_note', signal())), 'done');
+});
+
+test('5.1.22: a call that was done before the stop and is sent again gets its whole result, without a word of a stop', async () => {
+  const { services, stop, began, call } = stopRig();
+  const once = call({ command: 'quick' });
+  assert.equal(textOf(await runRemoteTool(services, once, 'dev_note', signal())), 'done');
+  stop.stop();
+  assert.equal(textOf(await runRemoteTool(services, once, 'dev_note', signal())), 'done');
+  assert.deepEqual(began, ['quick'], 'it ran once');
+});
+
+test('5.1.22: a removal of this PC ends it with that reason, its own caller\'s Stop adds none, and another company\'s call is not in it', async () => {
+  const { services, stop, call } = stopRig();
+  const removed = runRemoteTool(services, call({ command: 'build' }), 'dev_note', signal());
+  await turnOver();
+  endWork(services, 'This device was removed from the company.');
+  assert.match(textOf(await removed), /^On Desk, this device was removed from the company while this ran, so it may have ended early\.\nhalf of it$/);
+
+  const caller = new AbortController();
+  const own = runRemoteTool(services, call({ command: 'build' }), 'dev_note', caller.signal);
+  await turnOver();
+  caller.abort();
+  assert.equal(textOf(await own), 'half of it');
+  await assert.rejects(runRemoteTool(services, call({ command: 'quick' }), 'dev_note', caller.signal), /Nothing ran here: the call was stopped before\./);
+
+  const other = new AbortController();
+  let over = false;
+  const company = runCompanyTool(services, call({ command: 'build' }), other.signal).finally(() => { over = true; });
+  await turnOver();
+  stop.stop();
+  await turnOver();
+  assert.equal(over, false, 'that company has its own stop');
+  other.abort();
+  await company;
+});
+
+test('5.1.22: a command a linked PC\'s call left running here ends too', async (t: TestContext) => {
+  const { services, registry, stop, call } = stopRig();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const signals: AbortSignal[] = [];
+  const shell = fileTools({ shell: (_command, options) => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: null, kill: () => true });
+    options.signal?.addEventListener('abort', () => child.emit('close', null), { once: true });
+    signals.push(options.signal!);
+    return child as never;
+  } }).find((item) => item.name === 'shell.exec')!;
+  registry.register({ ...shell, name: 'shell.long' });
+  const answer = runRemoteTool(services, call({ command: 'npm test' }, 'shell.long'), 'dev_note', signal());
+  await turnOver();
+  t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+  await turnOver();
+  assert.match(textOf(await answer), /wait: "run_\w+"/, 'its call has its answer, it runs on');
+  assert.deepEqual([signals.length, signals[0].aborted], [1, false]);
+  stop.stop();
+  assert.equal(signals[0].aborted, true);
 });

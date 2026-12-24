@@ -13,7 +13,7 @@
 import { isBoxCode, maskSpread } from '../../shared/secrets/code-boxes.ts';
 import { looseKey, looseReplace, maskInPlaces } from '../../shared/secrets/secret-places.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
-import { unfinishedEnd } from './unfinished.ts';
+import { known, unfinishedEnd, type Known } from './unfinished.ts';
 
 export const MIN_SECRET_CHARS = 8;
 /** A stored value this long or longer (and under MIN_SECRET_CHARS) is replaced in secret places only. */
@@ -71,6 +71,7 @@ export class Redactor {
   private boxes = new Map<string, string>(); // a value that fits one-character boxes → secret id (outlines only)
   private seeds = new Map<string, string>(); // secret id → a 2FA key as text, for unfinished() only (redact() has its pattern)
   private marks = new Map<string, string>(); // id → its own mark where it is no catalog handle (runtime-values.ts)
+  private begins: Known | undefined; // all of them as unfinished() compares them; made at its next question after a change
 
   /**
    * 28.11.2026: a value that is no catalog entry – the runtime's owner token, a wake key – learnt under `id`, replaced by
@@ -104,10 +105,12 @@ export class Redactor {
 
   /** `code` belongs to `id` and may stand one character per box. A 2FA entry's current code is learnt here only: it is stored nowhere. */
   spread(id: string, code: string): void {
+    this.begins = undefined;
     if (isBoxCode(code) && /\d/.test(code)) this.boxes.set(code, id);
   }
 
   remove(id: string): void {
+    this.begins = undefined;
     this.patterns.delete(id);
     this.seeds.delete(id);
     this.marks.delete(id);
@@ -131,7 +134,8 @@ export class Redactor {
 
   /** 6.1.14: how many characters at the end of `text`, raw, may be the start of a value redact() knows, its rest still to come; 0: none. */
   unfinished(text: string): number {
-    return unfinishedEnd(text, [...this.ordered, ...this.short.keys(), ...this.boxes.keys(), ...this.seeds.values()]);
+    this.begins ??= known([...this.ordered, ...this.short.keys(), ...this.boxes.keys(), ...this.seeds.values()]);
+    return unfinishedEnd(text, this.begins);
   }
 
   private reorder(): void {
