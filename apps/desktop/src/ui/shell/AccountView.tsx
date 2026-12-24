@@ -23,8 +23,9 @@ import { deviceState } from '../settings/connect-text.ts';
 import { Row, TextField, useInline } from '../settings/controls.tsx';
 import type { Ask } from '../settings/controls.tsx';
 import { devicePeople, type DeviceNode } from '../settings/device-people.ts';
-import { canRemove, deviceIcon, removeQuestion, useDevices } from '../settings/DevicesGroup.tsx';
+import { canRemove, deviceIcon, useDevices } from '../settings/DevicesGroup.tsx';
 import { pictureSteps, renameOwn } from '../settings/ProfilePage.tsx';
+import { removeQuestion } from '../settings/remove-question.tsx';
 
 /** The words of this menu name no kind of device: one wording for the PC and the phone (Stanislaus 23.12.2026). */
 const THIS_DEVICE = 'This device';

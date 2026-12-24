@@ -145,6 +145,12 @@ export interface Device {
   waiting?: { files: number; bytes: number };
 }
 
+/**
+ * Where else a device is (devices.elsewhere, runtime/remote/remove-elsewhere.ts): the person's other companies on this PC that
+ * have it now, by folder and name, and the names of those that could not be asked: closed here, or only on another device.
+ */
+export interface DeviceElsewhere { companies: { folder: string; name: string }[]; unasked: string[] }
+
 export interface PwaState {
   enabled: boolean;
   urls: string[]; // reachable URLs (localhost, LAN, tailnet)

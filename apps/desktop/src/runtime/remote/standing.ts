@@ -21,16 +21,30 @@ import type { RemoteDeps } from './service-deps.ts';
 /** Who speaks for the device: `vouched` – a linked company of the same person, where they tapped. Left out: nobody but itself. */
 export interface Speaks { vouched?: true }
 
-export function standingOf(deps: Pick<RemoteDeps, 'company' | 'numbers' | 'mergedAway' | 'isDevice' | 'ownRemoval'>, person: string, device: Asking, { vouched }: Speaks): Standing | undefined {
+type Known = Pick<RemoteDeps, 'numbers' | 'mergedAway' | 'isDevice'>;
+
+/**
+ * The entries of this company's own person of that kind of device (`rows`), and those among them that are this very device, by
+ * its key or its mark (`known`); undefined: that person is not this company's own, or the key is another device's here.
+ */
+export function entriesOf(deps: Known, person: string, device: Asking): { rows: DeviceEntry[]; known: DeviceEntry[] } | undefined {
   const numbers = deps.numbers();
   const user = numbers?.self()?.user;
-  if (!numbers || !user || mayAccept(numbers, deps.company.selfKey, user)) return undefined;
+  if (!numbers || !user) return undefined;
   const name = sameName(numbers.user(user)?.name ?? '');
   if (!name || name !== sameName(person)) return undefined;
   const listed = device.key ? numbers.deviceByKey(device.key) : undefined;
   if (listed && (listed.user !== user || listed.kind !== device.kind)) return undefined;
   const rows = numbers.devices({ withRemoved: true }).filter((row) => row.user === user && row.kind === device.kind && !deps.mergedAway?.(row.key));
-  const known = rows.filter((row) => row.key === device.key || (device.mark !== undefined && deps.isDevice?.(row.key, device.mark) === true));
+  return { rows, known: rows.filter((row) => row.key === device.key || (device.mark !== undefined && deps.isDevice?.(row.key, device.mark) === true)) };
+}
+
+export function standingOf(deps: Known & Pick<RemoteDeps, 'company' | 'ownRemoval'>, person: string, device: Asking, { vouched }: Speaks): Standing | undefined {
+  const numbers = deps.numbers();
+  const user = numbers?.self()?.user;
+  const entries = entriesOf(deps, person, device);
+  if (!numbers || !user || !entries || mayAccept(numbers, deps.company.selfKey, user)) return undefined;
+  const { rows, known } = entries;
   if (known.some((row) => row.removedAt === undefined)) return { as: 'tap' };
   const last = known.sort((a, b) => b.removedAt! - a.removedAt!)[0];
   const maybe = (row: DeviceEntry) => row === last || ((last || device.mark !== undefined ? sameName(row.name) === sameName(device.name) : true) && row.removedAt! >= (last?.removedAt ?? 0));

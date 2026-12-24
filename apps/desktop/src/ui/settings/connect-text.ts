@@ -12,7 +12,7 @@
 
 import type { FolderMember, FolderVersion, FolderView } from '../../shared/model/folders.ts';
 import type { DeviceGift } from '../../shared/api/methods-devices.ts';
-import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
+import { LINK_STALE_MS, type Device, type DeviceElsewhere } from '../../shared/model/devices.ts';
 import { validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
 import { SCAN_START } from '../../shared/person/scan-code.ts';
@@ -294,11 +294,29 @@ export function insideGoes(device: Pick<Device, 'id' | 'kind' | 'user'>, all: re
   return inside ? `${inside.name}, the Linux inside its Autark app, leaves with it. ` : '';
 }
 
-/** What Remove says will happen, also for the PC this page is connected to (5.1.20). app: a phone's app, which finds the next PC by itself. */
+/** What Remove says will happen, also for the PC this page is connected to (5.1.20); comesBack goes on. app: a phone's app, which finds the next PC by itself. */
 export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>, all: readonly Named[], app: boolean): string {
   const stops = device.self ? `Its agents stop. Nothing on it is deleted. ${app ? 'This phone goes on with another PC. ' : ''}` : '';
-  return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}It comes back only after Accept on a device of the company.`;
+  return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}`.trim();
 }
+
+/** The box in Remove's question for a device of the person's own; the names of the companies stand under it (24.12.2026). */
+export const ALSO_REMOVE = 'Also remove it from your other companies';
+/**
+ * What Remove says of the way back (runtime/remote/standing.ts). `where`: the person's other companies that have the device –
+ * undefined while they are asked, null for a device that is not the person's own. `also`: the box is ticked.
+ */
+export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceElsewhere | null | undefined, also: boolean): string {
+  if (device.self) return 'To come back, it may have to be let in again on a device of the company.'; // another PC removes this one
+  if (where === null) return 'To come back, it has to be let in again on a device of the company.';
+  if (!where) return 'Checking your other companies…';
+  const { companies, unasked } = where;
+  const still = companies.length && !also ? `This ${device.kind === 'phone' ? 'phone' : 'PC'} is still in ${listed(companies.map(({ name }) => name))}. From there it can come back with one tap.` : '';
+  const maybe = unasked.length ? `${listed(unasked)} could not be asked. If it is there too, it can come back from there with one tap.` : '';
+  return [still, maybe].filter(Boolean).join(' ') || (also ? '' : 'It comes back with one tap from another company of yours that still has it.');
+}
+/** Companies that were to remove it too and did not. */
+export const stillIn = (device: string, companies: string[]) => ({ title: `${device} is still in ${listed(companies)}`, body: 'It could not be removed there. Open that company and remove it there.' });
 
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
 export const COMM_ONLY = 'Agents off';

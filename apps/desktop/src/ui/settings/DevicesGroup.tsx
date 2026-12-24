@@ -45,7 +45,7 @@ import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { CompaniesField } from './CompaniesField.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
@@ -57,6 +57,7 @@ import { phoneSwitchHint, switchedOnPhone, usePhoneAgents } from '../lib/agents-
 import { PhoneAgentsGroup, SharedFilesRow } from './PhoneAgentsGroup.tsx';
 import { PhonePcRow } from './PhonePcRow.tsx';
 import { hereTitle } from './place.ts';
+import { removeQuestion } from './remove-question.tsx';
 import { modeTitle } from './security-model.ts';
 import { shownPc } from './SecurityPage.tsx';
 
@@ -85,12 +86,8 @@ export function useDevices() {
 
 export const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
 
-/** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may, and its question. */
+/** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may; its question is remove-question.tsx. */
 export const canRemove = (device: Device): boolean => device.status !== 'revoked' && can('devices.revoke'); // every user, any device, also the PC that answers this page (company/remove-self.ts)
-export const removeQuestion = (device: Device) => ({
-  title: `Remove ${device.name}?`, body: removeBody(device, deviceList.items.value, inNativeApp()), yes: 'Remove',
-  run: async () => { await rpc.call('devices.revoke', { id: device.id }); deviceList.reload(); }, // a colleague's phone hears no device events
-});
 
 /** One device, and below a phone the PC inside its app (`under`: it is that PC). */
 function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {

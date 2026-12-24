@@ -175,5 +175,7 @@ export interface RpcExtras {
   remote: RemoteApi;
   /** The companies the person has on their other devices (remote/company-offers.ts). */
   offers: Pick<import('../remote/company-offers.ts').AccountOffers, 'forThisPc' | 'addHere'>;
+  /** A device leaves the person's other companies on this PC too (remote/remove-elsewhere.ts). */
+  elsewhere: Pick<import('../remote/remove-elsewhere.ts').RemoveElsewhere, 'of' | 'plan' | 'take' | 'holds' | 'removeHere'>;
   relay: RelayApi;
 }
