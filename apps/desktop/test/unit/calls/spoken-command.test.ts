@@ -480,6 +480,30 @@ test('a "no" the recognizer wrote without its comma takes the call back as well'
   for (const words of ['Ruf Thomas an, ne, es geht um das Angebot.', 'Ruf Thomas an. Ne, der wartet schon.', 'Ruf Thomas an, ne, Hanna wartet auch.', 'Ruf Thomas an, ne?', 'Llama a Thomas. No espera hasta mañana.', 'Call Thomas. No worries if he is busy.']) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'call', words);
 });
 
+test('a "no" the recognizer made another word of: the other name behind the call is asked about, nobody is rung', async () => {
+  const asks = { kind: 'ask', action: 'call', among: ['Hanna', 'Thomas'] };
+  const whom = (found: Awaited<ReturnType<typeof read>>) => (found.kind === 'ask' ? { kind: found.kind, action: found.action, among: found.among.map((one) => one.name).sort() } : found);
+  for (const words of [
+    'er aut aruf Thomas an. Mein lieber Hanna.', 'Ruf Thomas an. Kein lieber Hanna.', 'Ruf Thomas an mein lieber Hanna', 'Ruf Thomas an. Ein Hanna.', 'Ruf Thomas an. Lieber Hanna.', 'Ruf Thomas an. Hanna.',
+    'Call Thomas. Now, Hanna.', 'Call Thomas. Know, rather Hanna.', 'Call Thomas. Or rather Hanna.', 'Appelle Thomas. Non, Hanna.',
+    'Ruf Thomas an. Ach was, Hanna.', 'Call Thomas. Not Thomas, Hanna.', 'Ruf Thomas an. Ne, nicht Thomas, Hanna.',
+  ]) for (const sure of [0.6, 0.95]) {
+    const found = await read({ words, places: true }, says('call', 'Thomas', { sure }));
+    assert.deepEqual(whom(found), asks, `${sure}: ${words}`);
+  }
+  for (const words of ['Ruf Thomas an. Ne, doch nicht.', 'Ruf Thomas an. Ne, warte.', 'Ruf Thomas an. Ne, egal.', 'Call Thomas. No, scratch that.', 'Call Thomas. No hang on.', 'Call Thomas. No hold on.']) assert.notEqual((await read({ words, places: true }, says('call', 'Thomas', { sure: 0.95 }))).kind, 'call', words);
+  for (const want of ['tell', 'add'] as const) {
+    const found = await read({ words: 'Ruf Thomas an. Mein lieber Hanna.', places: true }, says(want, 'Hanna'));
+    assert.deepEqual(whom(found), asks, `${want}: and nothing is written to her`);
+  }
+  assert.equal((await read({ words: 'Ruf Thomas an. Mein lieber Hanna.', places: true, amid: true }, says('call', 'Thomas'))).kind, 'more', 'nobody is asked while they speak');
+  // a name that only belongs to the reason, or is left out in so many words, holds no call back
+  for (const words of ['Call Thomas, not Hanna.', 'Ruf Thomas an, nicht Hanna.', 'Ruf Thomas an, nur nicht Hanna.', 'Ruf Thomas an, es geht um Hanna.', 'Call Thomas. It is about Hanna.', 'Ruf Thomas an, Hanna wartet auch.', 'Ruf Thomas an wegen Hanna.']) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'call', words);
+  // a message with a name ahead of it is still written
+  const note = 'Thomas called. Hanna, the tiles come on Monday.';
+  const found = await read({ words: note, places: true, final: true }, says('tell', 'Hanna'));
+  assert.equal('to' in found && found.to?.name, 'Hanna', JSON.stringify(found));
+});
 test('a message the words write to somebody goes without a question', async () => {
   for (const [name, ...said] of [
     ['Thomas', 'Sag Thomas, die Fliesen kommen am Montag.', 'Thomas, die Fliesen kommen Montag.', 'Tell Thomas I called Hanna.', 'Thomas, the tiles come on Monday.', 'Ruf Thomas an und sag ihm, die Fliesen kommen am Montag.', 'Call Thomas and tell him the tiles come on Monday.',
