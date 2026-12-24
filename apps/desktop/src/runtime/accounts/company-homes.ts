@@ -48,9 +48,10 @@ export function otherCompanies(app: CompanyApp): string[] {
 
 /** The homes (homeKey; defaultKey: a sign-in found on this PC, also one copied from there) a company's CLI accounts run in.
  * Throws when they cannot be read. `after`: only of accounts added later than that. */
-export function homesIn(folder: string, after = -1): Set<string> {
+export function homesIn(folder: string, after?: number): Set<string> {
   using db = new DatabaseSync(path.join(folder, DB_FILE), { readOnly: true });
-  return new Set(db.prepare("SELECT provider, home, detected FROM accounts WHERE auth = 'cli' AND created_at > ?").all(after).flatMap((row) => [
+  const since = after === undefined ? { sql: '', values: [] } : { sql: ' AND created_at > ?', values: [after] };
+  return new Set(db.prepare(`SELECT provider, home, detected FROM accounts WHERE auth = 'cli'${since.sql}`).all(...since.values).flatMap((row) => [
     ...(row.home === null ? [] : [homeKey(String(row.home))]),
     ...(row.home === null || (row.provider === 'codex' && row.detected) ? [defaultKey(row.provider as ProviderId)] : []),
   ]));

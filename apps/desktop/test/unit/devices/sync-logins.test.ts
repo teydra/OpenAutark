@@ -8,7 +8,8 @@
 // a Mac has none; an employee's PC gets the company's shared plan and its refresh comes back, the person's own stays; a
 // login that comes before its account's row comes again (the engine's retry) once the row is there; a login the CLI renews
 // the moment it arrives still goes back; one that comes while a sign-in to its plan runs waits for that one's end; the
-// workspace of a Claude Code login comes along and is noted, and is no change of its own.
+// workspace of a Claude Code login comes along and is noted, and is no change of its own; of two plans at one address a login
+// of another account id goes into the one of its workspace or into none, and never into the note of a sign-in that runs.
 
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { test } from 'node:test';
@@ -436,6 +437,55 @@ test('the workspace of a Claude Code login is noted on the other PC, goes on fro
   await until(async () => await read(file(b)) === claudeLogin('r3', 1_793_820_000_000));
   await until(async () => who(b) === undefined);
   assert.equal(who(b), undefined, 'a login nobody names a workspace for is not taken for the one before');
+});
+
+test('of two plans at one address a login goes into the one of its workspace, and into neither when no plan here is of it', async (t) => {
+  const at = (hours: number) => 1_793_800_000_000 + hours * 3_600_000;
+  const net = new Net();
+  const mine = (id: string) => plan(id, 'claude', { home: 'own', email: 'lena@example.com' });
+  const a = withLogins(net, 'dev_a', [mine('acc_seat')]);
+  const b = withLogins(net, 'dev_b', [mine('acc_own'), mine('acc_team')]);
+  t.after(() => { a.done(); b.done(); });
+  const file = (pc: LoginPc, id: string) => path.join(pc.own(id, 'claude'), '.credentials.json');
+  const signIn = async (pc: LoginPc, id: string, refresh: string, hours: number, org: string) => {
+    await put(file(pc, id), claudeLogin(refresh, at(hours)));
+    await put(path.join(pc.own(id, 'claude'), '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'lena@example.com', organizationUuid: org } }));
+  };
+  await signIn(b, 'acc_own', 'own-1', 1, 'org-own');
+  await signIn(b, 'acc_team', 'team-1', 1, 'org-team');
+  await signIn(a, 'acc_seat', 'team-2', 5, 'org-team');
+  for (const pc of [a, b]) pc.restart();
+  link(a, b);
+  await until(async () => await read(file(b, 'acc_team')) === claudeLogin('team-2', at(5)));
+  await settled();
+  assert.equal(await read(file(b, 'acc_team')), claudeLogin('team-2', at(5)), 'the plan of the same workspace takes it');
+  assert.equal(await read(file(b, 'acc_own')), claudeLogin('own-1', at(1)), 'the other one keeps its own');
+
+  await signIn(a, 'acc_seat', 'third-1', 9, 'org-third');
+  a.watchers.get(a.own('acc_seat', 'claude'))?.('rename', '.credentials.json');
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  await settled();
+  assert.deepEqual([await read(file(b, 'acc_own')), await read(file(b, 'acc_team'))], [claudeLogin('own-1', at(1)), claudeLogin('team-2', at(5))], 'a third workspace is neither of them');
+  assert.equal(await read(file(a, 'acc_seat')), claudeLogin('third-1', at(9)));
+});
+
+test('a sign-in that runs keeps its note as it is when the same login comes with its workspace', async (t) => {
+  const net = new Net();
+  const mine = () => [plan('acc_cl', 'claude', { home: 'own', email: 'lena@example.com' })];
+  const a = withLogins(net, 'dev_a', mine());
+  const b = withLogins(net, 'dev_b', mine());
+  t.after(() => { a.done(); b.done(); });
+  for (const pc of [a, b]) await put(path.join(pc.own('acc_cl', 'claude'), '.credentials.json'), claudeLogin('r1', 1_793_800_000_000));
+  await put(path.join(a.own('acc_cl', 'claude'), '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'lena@example.com', organizationUuid: 'org-own' } }));
+  writeNote(b.own('acc_cl', 'claude'), { signer: 'open', was: 'own', stamp: 'none', pid: process.pid });
+  a.restart();
+  link(a, b);
+  await settled();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await settled();
+  const calls = unitCalls(net, 'logins').length;
+  assert.ok(calls > 0, 'it came');
+  assert.deepEqual([readNote(b.own('acc_cl', 'claude')).signer, readNote(b.own('acc_cl', 'claude')).who], ['open', undefined]);
 });
 
 test('a login that comes before its account\'s row is answered as failed and comes again once the row is there', async (t) => {
