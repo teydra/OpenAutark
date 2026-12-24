@@ -623,15 +623,16 @@ public final class PhoneConnection {
         else directAgain.failed(System.currentTimeMillis());
     }
 
-    /** Only a pinned device without any address is asked for a port, and never the one that belongs on this phone. */
-    private boolean asks(String fp) { return !errand && pinned(fp) && !OnThisPhone.belongs(fp) && addressesOf(fp).isEmpty(); }
+    /** Only a device without any address is asked for a port – pinned, or of the company, as a phone that joined through a PC meets
+     *  the other phone – and never the one that belongs on this phone. */
+    private boolean asks(String fp) { return !errand && !OnThisPhone.belongs(fp) && addressesOf(fp).isEmpty(); }
 
     /** The small tunnels Door keeps from the page while its question is out: a direct channel takes the place of one, or the page gets it after all. */
     private void keptBack(List<String> order) {
         for (Map.Entry<String, PeerChannel> one : door.kept().entrySet()) {
             String fp = one.getKey();
             PeerChannel tunnel = one.getValue();
-            if (!order.contains(fp)) { door.release(fp); tunnel.close(); continue; } // let go meanwhile
+            if (!order.contains(fp)) { door.release(fp); tunnel.close(); continue; } // let go meanwhile, or a pinned PC is back
             boolean linked = door.link(fp, tunnel, false);
             if (!linked && !tunnel.isClosed() && door.waiting(tunnel)) continue;
             door.release(fp);

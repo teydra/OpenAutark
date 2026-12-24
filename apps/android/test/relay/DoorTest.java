@@ -1,8 +1,8 @@
 // Owns: the way from the tunnel to another phone that holds Autark (24.12.2026, Door) on a host JVM, over real sockets: a pretend
 // meeting server (FakeMeeting), a pretend runtime behind it that answers `direct.open`, and its port (FakePeer). Asked once and
 // linked with the page told nothing; an empty answer, an older runtime, a silent one; the stop after three questions and what ends
-// it; what an answer may name; the small tunnel kept from the page until the answer is in; who is never asked; and a device with
-// addresses, for which nothing changed.
+// it; what an answer may name; the small tunnel kept from the page until the answer is in; a device of the company the phone does not pin;
+// who is never asked; and a device with addresses, for which nothing changed.
 // Never: a real phone, Wi-Fi or hotspot (two emulators do that), or the runtime's side of the port.
 package com.teydralab.autark.android.relay;
 
@@ -33,7 +33,7 @@ public final class DoorTest {
         try {
             whatMayBeDialed();
             for (Case one : new Case[] { DoorTest::askedOnceAndLinked, DoorTest::linkEndsAndComesBack, DoorTest::emptyAnswerStops, DoorTest::olderRuntime, DoorTest::outsideIsNotDialed,
-                    DoorTest::silentRuntime, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks, DoorTest::smallTunnelSilent, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
+                    DoorTest::silentRuntime, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks, DoorTest::smallTunnelSilent, DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
                 Door.answerMs = answer;
                 Door.calmMs = calm;
                 Door.nets = WIFI;
@@ -57,6 +57,7 @@ public final class DoorTest {
         for (int i = 1; i <= 9; i++) many.add("http://192.168.1." + i + ":41234");
         check(Door.addresses(Json.map("addresses", many), asked).equals(many.subList(0, 4)), "at most four addresses are dialed");
         check(Door.addresses(Json.map("ok", true), asked).isEmpty() && Door.addresses(null, asked).isEmpty() && Door.addresses(Json.map("addresses", "http://192.168.1.7:1"), asked).isEmpty(), "an answer of another shape names nothing");
+        check(Door.addresses(Json.map("addresses", all), net("10.0.7.9", 0)).isEmpty(), "a network the question leaves out as too wide lets nothing in");
         List<int[]> own = new ArrayList<>(net("192.168.1.23", 24));
         own.addAll(net("10.0.7.9", 20));
         own.addAll(net("192.168.1.24", 24));
@@ -169,7 +170,7 @@ public final class DoorTest {
         DirectAgain.steps = new long[] { 60_000, 60_000, 60_000, 60_000 };
         Door.answerMs = 60_000;
         FakeMeeting.Pc second = new FakeMeeting.Pc(Crypto.newSeed());
-        try (Try t = new Try(second); FakePeer port = new FakePeer(t.pc.seed)) {
+        try (Try t = new Try(false, second); FakePeer port = new FakePeer(t.pc.seed)) {
             t.answer = call -> null;
             t.start();
             check(until(() -> t.questions() == 1 && t.up()), "the page is up and the question is out");
@@ -245,6 +246,34 @@ public final class DoorTest {
         }
     }
 
+    /** A device of the company this phone does not pin (it joined through a PC that is off) is asked like a pinned one; over a small
+     *  tunnel, when the PC is back before the answer, the tunnel closes and the page starts on the PC. */
+    private static void ofTheCompany() throws Exception {
+        try (Try t = new Try(true, new FakeMeeting.Pc(Crypto.newSeed())); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.answer = call -> opened(port.port());
+            t.start();
+            check(until(t::direct) && t.pc.fp.equals(t.connection.usedPc()), "the company's other phone is asked and linked: " + t.said);
+            check(t.questions() == 1, "once: " + t.asked);
+        }
+        Door.answerMs = 60_000;
+        FakeMeeting.Pc computer = new FakeMeeting.Pc(Crypto.newSeed());
+        try (Try t = new Try(true, computer); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.meeting.small = true;
+            t.answer = call -> null;
+            t.start();
+            check(until(() -> t.questions() == 1) && !t.up(), "asked over the small tunnel, the page waits");
+            t.meeting.small = false;
+            t.meeting.online(computer);
+            check(until(t::up) && computer.fp.equals(t.connection.usedPc()), "the PC is back: the page starts on it: " + t.said);
+            check(until(() -> t.meeting.closed.get() >= 1), "the kept tunnel closed");
+            Map<String, Object> late = opened(port.port());
+            late.put("id", t.asked.get(0).get("id"));
+            t.pc.say.accept(late);
+            Thread.sleep(700);
+            check(port.dialed.get() == 0 && computer.fp.equals(t.connection.usedPc()), "and a late answer moves nothing: " + port.dialed);
+        }
+    }
+
     /** Never without a network of this phone's own, never the runtime that belongs on this phone, never for a leave (LeaveTeller). */
     private static void whoIsNeverAsked() throws Exception {
         Door.nets = NONE;
@@ -301,9 +330,12 @@ public final class DoorTest {
         final PhoneConnection connection;
         volatile Function<Map<String, Object>, Map<String, Object>> answer = call -> Json.map("result", Json.map("addresses", new ArrayList<>()));
 
-        Try(String... addresses) throws Exception { this(null, addresses); }
+        Try(String... addresses) throws Exception { this(false, null, addresses); }
 
-        Try(FakeMeeting.Pc second, String... addresses) throws Exception {
+        /** With `ofCompany` the phone does not pin the device: the meeting server shows it with the company's certificate. `second` is pinned too, and offline. */
+        Try(boolean ofCompany, FakeMeeting.Pc second, String... addresses) throws Exception {
+            byte[] companySeed = Crypto.newSeed(), seed = Crypto.newSeed();
+            if (ofCompany) pc.cert = cert(companySeed, 2, pc.pub);
             pc.answers = call -> {
                 String method = String.valueOf(call.get("method"));
                 order.add(method);
@@ -314,9 +346,9 @@ public final class DoorTest {
             };
             meeting.online(pc);
             List<PhoneConnection.Pc> pcs = new ArrayList<>();
-            pcs.add(new PhoneConnection.Pc(pc.fp, pc.pub, "Phone A", "dev_a", Arrays.asList(addresses)));
+            if (!ofCompany) pcs.add(new PhoneConnection.Pc(pc.fp, pc.pub, "Phone A", "dev_a", Arrays.asList(addresses)));
             if (second != null) pcs.add(second.pinned());
-            paired = new PhoneConnection.Paired(meeting.url(), Crypto.b64url(Crypto.newSeed()), "dev_phone", pcs);
+            paired = new PhoneConnection.Paired(meeting.url(), Crypto.b64url(seed), "dev_phone", pcs, ofCompany ? member(companySeed, seed) : null);
             connection = new PhoneConnection(paired, new PhoneConnection.Status() {
                 @Override public void changed(String text, boolean connected) { said.add(connected + " " + text); }
                 @Override public void log(String line) { said.add(line); }
@@ -342,6 +374,19 @@ public final class DoorTest {
         boolean tunnelled() { PeerChannel used = connection.used(); return used != null && !used.direct() && !used.isClosed(); }
 
         @Override public void close() throws java.io.IOException { connection.stop(); meeting.close(); }
+    }
+
+    /** This phone's place in the company of `companySeed`, and the certificate the company gives a device. */
+    private static Membership member(byte[] companySeed, byte[] phoneSeed) throws Exception {
+        String company = Crypto.b64url(Crypto.ed25519Public(companySeed)), phone = Crypto.b64url(Crypto.ed25519Public(phoneSeed));
+        return Membership.of(Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "k"), "name", "Test Lab"), "cert", cert(companySeed, 3, phone),
+                "row", Json.map("user", Json.map("name", "Ana", "ref", "per_other"), "device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y"),
+                "me", Json.map("user", 2, "device", 3)))), phone);
+    }
+
+    private static Map<String, Object> cert(byte[] companySeed, int device, String key) {
+        String company = Crypto.b64url(Crypto.ed25519Public(companySeed));
+        return Json.map("company", company, "device", device, "user", 2, "key", key, "sig", Crypto.b64url(Crypto.sign(companySeed, Crypto.utf8(Proofs.certText(company, device, 2, key)))));
     }
 
     private static Map<String, Object> opened(int port) { return Json.map("result", Json.map("addresses", Collections.singletonList("http://127.0.0.1:" + port), "forMs", 20_000)); }
