@@ -26,9 +26,8 @@ const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch'
 const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
 /** A "no" as an answer: what a recognizer makes of it ("Mein.", "Kein."), and short ones of other languages. Anywhere else these are words of their own. */
 const NO_ANSWER = /^(nein|nee?|no|nope|[dkmsw]ein|n[ao][hijmno]|ne[ijmn]|nie|know|njet|nyet|hay[iı]r)$/;
-/** What turns down the name or the word beside it, and what makes a yes of that: "why not?" */
+/** What turns down the name or the word beside it. */
 const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)$/;
-const WHY = /^(why|warum|wieso|pourquoi)$/;
 /** "Thomas, not the other one": it is not Thomas who is turned down. */
 const OTHER = /^(other|ander\w*|first|second|third|erste\w?|zweite\w?|dritte\w?)$/;
 /** How "Hey Autark" begins, also in other spellings – "He is late, Thomas." does not. */
@@ -259,14 +258,14 @@ export function refused(target: CallTarget, asked: readonly CallTarget[], all: r
     let start = 0; // of its piece: "Nicht Clara." turns her down, "Nie, Clara." asks for her
     for (const part of parts) if (start + part.length <= hit.from) start += part.length; else break;
     const near = said.findLastIndex((word, n) => n < hit.from && word !== 't' && !small(word) && !calling(word));
-    if ((NOT.test(said[near] ?? '') && !WHY.test(said[near - 1] ?? '') && (who === target || near >= start)) || (lone && who === target && NO_ANSWER.test(said[near] ?? ''))) return true;
+    if ((NOT.test(said[near] ?? '') && (who === target || near >= start)) || (lone && who === target && NO_ANSWER.test(said[near] ?? ''))) return true;
     const [next = '', ...rest] = said.slice(hit.from + hit.count).filter((word) => !small(word));
     if (who === target && !rest.length && next !== 'ne' && NO_ANSWER.test(next)) return true; // "Thomas, non."
     return NOT.test(next) && !OTHER.test(rest[0] ?? '') && !heardNames(rest, all.filter((one) => one !== who)).length;
   };
   const others = heardNames(said, all.filter((one) => one !== target)).map((hit) => hit.target), left = others.filter((one) => !turnedDown(one));
   /** A "ne" that ends the words asks for a nod: "Ruf ihn an, ne?" Behind a yes "sein Handy" is his. */
-  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1) && !(yes && /^[dms]ein$/.test(word))) || (NOT.test(word) && !WHY.test(said[n - 1] ?? ''));
+  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1) && !(yes && /^[dms]ein$/.test(word))) || NOT.test(word);
   if (GIVES_UP.test(said.join(' ')) && !(instead && asksToRing(said))) return left;
   const agreed = yes && !said.some(no) && !parts.some((part) => namedInstead(part, target, all, false).length || heardNames(part, left).some((hit) => rung(part, hit.from, hit.count)));
   if (heardNames(said, [target]).length) return turnedDown(target) || (lone && left.length && !agreed) ? left : undefined; // "Thomas? I said Clara."
