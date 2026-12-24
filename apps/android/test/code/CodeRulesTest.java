@@ -1,4 +1,5 @@
-// Owns: CodeRules on a plain Java: what a request may ask for, how a long answer is cut, the answer's shape, the run's clock.
+// Owns: CodeRules on a plain Java: what a request may ask for, how a long answer is cut, the answer's shape, the run's clock,
+// which notifications are the code's own.
 // Never: runs code or asks Android; that is proven on emulators.
 package com.teydralab.autark.android.code;
 
@@ -19,6 +20,7 @@ public final class CodeRulesTest {
         cutting();
         clock();
         names();
+        notices();
         System.out.println("CodeRulesTest: " + checks + " checks passed");
     }
 
@@ -128,6 +130,22 @@ public final class CodeRulesTest {
             byte[] part = CodeRules.utf8(mixed, most);
             check(part.length <= most && mixed.startsWith(new String(part, StandardCharsets.UTF_8)), "whole characters at " + most);
         }
+    }
+
+    private static void notices() {
+        check(CodeRules.notice("notify", 3, "code.done") && CodeRules.notice("cancel", 2, "code.done"), "a notification of its own");
+        for (String method : new String[] { "createNotificationChannel", "deleteNotificationChannel", "createNotificationChannelGroup", "deleteNotificationChannelGroup" }) {
+            check(CodeRules.notice(method, 1, "code.done"), method + ": its own");
+            for (String wrong : new String[] { null, "", "messages", "calls-silent-ring", "code", "Code.done", " code.done", "my.code.done" })
+                check(!CodeRules.notice(method, 1, wrong), method + ": " + wrong);
+        }
+        for (String wrong : new String[] { null, "", "4108", "code" }) check(!CodeRules.notice("notify", 3, wrong) && !CodeRules.notice("cancel", 2, wrong), "the tag " + wrong);
+        // Without a tag, whatever the number is called.
+        check(!CodeRules.notice("notify", 2, "code.done") && !CodeRules.notice("cancel", 1, "code.done"), "no tag");
+        for (String never : new String[] { "createNotificationChannels", "createNotificationChannelGroups", "cancelAll", "cancelAsPackage", "notifyAsPackage", "notifyAsUser",
+                "setNotificationDelegate", "updateNotificationChannel" }) check(!CodeRules.notice(never, 1, "code.done"), never);
+        for (String free : new String[] { "getNotificationChannel", "getNotificationChannels", "areNotificationsEnabled", "getImportance", "setInterruptionFilter",
+                "getCurrentInterruptionFilter", "addAutomaticZenRule", "updateAutomaticZenRule", "toString" }) check(CodeRules.notice(free, 1, "messages"), free);
     }
 
     /** What the contract counts: the result and the log together, at most 256 KB. */

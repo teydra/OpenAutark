@@ -1,5 +1,5 @@
 // Owns: the rules of an agent's code on this phone, as plain Java: what a request may ask for, how long it may run, how much
-// it may bring back, how an answer that is too long is cut, and the shape of every answer.
+// it may bring back, how an answer that is too long is cut, the shape of every answer, and which notifications are the code's own.
 // Never: Android or the script engine, so the same rules run in host tests; a word of the code or its result in a log.
 package com.teydralab.autark.android.code;
 
@@ -15,7 +15,23 @@ final class CodeRules {
     static final int CODE_BYTES = 64 * 1024, ANSWER_BYTES = 256 * 1024, LOG_SHARE = 32 * 1024, MESSAGE_CHARS = 4000;
     static final int SECONDS = 20, SECONDS_MOST = 120, QUESTION_SECONDS = 75;
 
+    /** How the code's own notifications, channels and groups are called. */
+    static final String OWN_NOTICES = "code.";
+
     private CodeRules() { }
+
+    /** May the code call this method of Android's NotificationManager with so many arguments, the first of them this name (a tag, a channel's
+     *  or a group's id)? To Android the code is the app: it could take away an open question, or make the channel of calls silent for good. */
+    static boolean notice(String method, int arguments, String name) {
+        boolean own = name != null && name.startsWith(OWN_NOTICES);
+        switch (method) {
+            case "notify": return arguments == 3 && own;
+            case "cancel": return arguments == 2 && own;
+            case "createNotificationChannel": case "createNotificationChannelGroup":
+            case "deleteNotificationChannel": case "deleteNotificationChannelGroup": return arguments == 1 && own;
+            default: return !method.matches("(notify|cancel|create|delete).*|update.*Channel.*|setNotificationDelegate");
+        }
+    }
 
     /** What the PC asked for, checked; wrong says in one sentence what does not fit. */
     static final class Asked {

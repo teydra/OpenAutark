@@ -4,6 +4,9 @@
 // them before this class exists. Nor a right of Android's (that is Android's own question to the person).
 package com.teydralab.autark.android.code;
 
+import android.app.NotificationChannel;
+import android.app.NotificationChannelGroup;
+import android.app.NotificationManager;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -14,7 +17,9 @@ import android.content.pm.ProviderInfo;
 import android.net.Uri;
 import android.os.BadParcelableException;
 import android.os.Bundle;
+import android.os.IInterface;
 import android.provider.Settings;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Collection;
@@ -50,6 +55,7 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         "java.lang.ProcessBuilder", "java.io.ObjectInputStream", "java.security.KeyStore", "sun.misc.Unsafe", "jdk.internal", "libcore.io.Libcore",
         "libcore.io.Os", "android.system.Os", "android.security", "android.os.Debug", "android.app.ActivityThread", "android.app.AppGlobals",
         "android.app.Instrumentation", "android.app.AppComponentFactory", "android.os.ServiceManager",
+        "android.app.job", "android.app.JobSchedulerImpl", // it would call off the app's own jobs by their number
     };
     private static final String OWN = "com.teydralab", WEB = "android.webkit.";
     private static final Set<String> WEB_SHOWN = Set.of("android.webkit.MimeTypeMap", "android.webkit.URLUtil");
@@ -62,6 +68,9 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         .map(call -> Character.toLowerCase(call.charAt(3)) + call.substring(4)).collect(Collectors.toSet());
     private static final Set<String> WRITES = Set.of("insert", "bulkInsert", "update", "delete", "call", "applyBatch",
         "acquireContentProviderClient", "acquireUnstableContentProviderClient");
+    /** Of Intent's methods those that make one out of nothing: they are called on no Intent. */
+    private static final Set<String> MAKES_INTENT = methodsOfIntent(true);
+    static { MAKES_INTENT.removeAll(methodsOfIntent(false)); }
     /** Java calls that wait for something another callback brings. */
     private static final Set<String> WAITS = Set.of("await", "join", "sleep", "take", "acquire", "tryAcquire", "wait", "invokeAll", "invokeAny");
     /** How far a look goes into what a call is given: a list in a Bundle in an Intent and so on. */
@@ -90,14 +99,26 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
 
     // ---- Classes
 
+    /** The engine asks here for each class the code names, and for the class of each error the code catches: of a hidden one it then keeps
+     *  the Java side to itself. A refusal thrown there would take the place of the error that was to be caught. */
     @Override public boolean visibleToScripts(String wanted) {
-        if (below(wanted, OWN)) {
-            if (wanted.equals(CodeContext.class.getName()) || wanted.startsWith(CodeAdapters.class.getName() + "$")) return true;
-            throw no("use Autark's own classes");
-        }
-        for (String hidden : HIDDEN) if (below(wanted, hidden)) throw no("use " + wanted);
-        if (wanted.startsWith(WEB) && !WEB_SHOWN.contains(wanted)) throw no("use " + wanted);
-        return true;
+        String hidden = hidden(wanted);
+        if (hidden == null) return true;
+        if (error(wanted)) return false;
+        throw no("use " + hidden);
+    }
+
+    /** What the code may not name, as its refusal calls it; null for a class it may. */
+    private static String hidden(String wanted) {
+        if (below(wanted, OWN))
+            return wanted.equals(CodeContext.class.getName()) || wanted.startsWith(CodeAdapters.class.getName() + "$") ? null : "Autark's own classes";
+        for (String hidden : HIDDEN) if (below(wanted, hidden)) return wanted;
+        return wanted.startsWith(WEB) && !WEB_SHOWN.contains(wanted) ? wanted : null;
+    }
+
+    private static boolean error(String wanted) {
+        try { return Throwable.class.isAssignableFrom(Class.forName(wanted, false, CodeGuard.class.getClassLoader())); }
+        catch (ClassNotFoundException | LinkageError none) { return false; }
     }
 
     private static boolean below(String wanted, String hidden) {
@@ -109,6 +130,8 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     @Override public Scriptable wrapAsJavaObject(Context cx, Scriptable scope, Object object, TypeInfo type) {
         Object seen = object;
         if (seen instanceof Intent) intent((Intent) seen, 0);
+        // What stands behind Android's managers: the same calls once more, past every look at the managers' own.
+        if (seen instanceof IInterface) throw no("talk to Android's services past their own classes");
         if (seen instanceof android.content.Context && !(seen instanceof CodeContext) && name.equals(((android.content.Context) seen).getPackageName())) seen = context;
         TypeInfo kind = type;
         if (seen != null && (seen != object || type.shouldReplace() || seen instanceof List && !List.class.isAssignableFrom(type.asClass())
@@ -162,7 +185,7 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
             this.method = method;
             Object holder = ((Wrapper) of).unwrap();
             on = type(holder);
-            ofIntent = holder instanceof Intent;
+            ofIntent = holder instanceof Intent && !MAKES_INTENT.contains(getFunctionName());
         }
 
         @Override public Object call(Context cx, Scriptable scope, Scriptable self, Object[] args) {
@@ -235,6 +258,12 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
 
     // ---- What a call is given
 
+    private static Set<String> methodsOfIntent(boolean ofTheClass) {
+        Set<String> names = new HashSet<>();
+        for (Method method : Intent.class.getMethods()) if (Modifier.isStatic(method.getModifiers()) == ofTheClass) names.add(method.getName());
+        return names;
+    }
+
     private static Class<?> type(Object object) { return object instanceof Class ? (Class<?>) object : object.getClass(); }
 
     private void set(Object object, String member, Object value) {
@@ -244,11 +273,22 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     private void check(Class<?> on, String method, Object[] args) {
         if (NEVER.contains(method) || on == System.class && (method.equals("load") || method.equals("loadLibrary"))) throw no("call " + method);
         if (method.startsWith("put") && (on == Settings.Secure.class || on == Settings.Global.class)) throw no("change the phone's protected settings");
+        if (NotificationManager.class.isAssignableFrom(on) && !CodeRules.notice(method, args.length, args.length == 0 ? null : called(args[0])))
+            throw no("touch Autark's own notifications. Its own have a tag, and a channel, that begin with \"code.\": notify('code.done', 1, …), "
+                + "cancel('code.done', 1), createNotificationChannel with the id 'code.done', one channel at a time");
         boolean writes = ContentResolver.class.isAssignableFrom(on) && WRITES.contains(method);
         // The engine makes a text of any object, and asks it for that text only after this look.
         if (writes && args.length > 0 && !(bare(args[0]) instanceof CharSequence) && !(bare(args[0]) instanceof Uri))
             throw no("name a provider by anything but a text or a Uri");
         for (Object arg : args) look(writes, arg, 0);
+    }
+
+    /** The name a notification, a channel or a group goes by; null for what the engine would only make a text of after this look. */
+    private static String called(Object given) {
+        Object value = bare(given);
+        if (value instanceof NotificationChannel) return ((NotificationChannel) value).getId();
+        if (value instanceof NotificationChannelGroup) return ((NotificationChannelGroup) value).getId();
+        return value instanceof String || given instanceof CharSequence ? value.toString() : null;
     }
 
     private static Object bare(Object given) { return given instanceof Wrapper ? ((Wrapper) given).unwrap() : given; }
@@ -259,17 +299,29 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         if (value instanceof CharSequence) text(writes, value.toString());
         else if (value instanceof Uri) address(writes, (Uri) value);
         else if (value instanceof ComponentName) { if (name.equals(((ComponentName) value).getPackageName())) throw no("start parts of Autark"); }
-        else if (depth >= DEEPEST) return;
+        else if (!(value instanceof Intent || value instanceof Bundle || value instanceof ClipData || value instanceof Object[] || value instanceof Collection)) return;
+        else if (depth >= DEEPEST) throw no("pass on what lies this deep inside something else");
         else if (value instanceof Intent) intent((Intent) value, depth + 1);
-        else if (value instanceof Bundle) try {
-            for (String key : ((Bundle) value).keySet()) look(writes, ((Bundle) value).get(key), depth + 1);
-        } catch (BadParcelableException foreign) { /* another app's own class: Autark cannot read it either */ }
+        else if (value instanceof Bundle) bundle(writes, (Bundle) value, depth + 1);
         else if (value instanceof ClipData) for (int i = 0; i < ((ClipData) value).getItemCount(); i++) {
             ClipData.Item item = ((ClipData) value).getItemAt(i);
             look(writes, item.getUri(), depth + 1);
             look(writes, item.getIntent(), depth + 1);
         } else if (value instanceof Object[]) for (Object each : (Object[]) value) look(writes, each, depth + 1);
         else if (value instanceof Collection) for (Object each : (Collection<?>) value) look(writes, each, depth + 1);
+    }
+
+    /** Each entry by itself: what another app wrote with a class of its own Autark cannot read either, but it hides none of the others. */
+    private void bundle(boolean writes, Bundle bundle, int depth) {
+        Set<String> keys;
+        try { keys = bundle.keySet(); }
+        // Up to Android 12 the first look reads everything and keeps only what came before such a class; that is then all the Bundle holds.
+        catch (BadParcelableException foreign) { keys = bundle.keySet(); }
+        for (String key : keys) {
+            Object value;
+            try { value = bundle.get(key); } catch (BadParcelableException foreign) { continue; }
+            look(writes, value, depth);
+        }
     }
 
     private void text(boolean writes, String text) {

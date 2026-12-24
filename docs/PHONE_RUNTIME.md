@@ -352,9 +352,13 @@ that process ends with it.
 - **Android's services: `CodeGuard`.** What Android does in the app's name does not pass through the gate. So each call the code makes is
   looked at first: Autark's own screens, services and providers are refused, and so are the ways out of the engine (reflection, class loaders).
   An Intent is looked at again after each change, because Android's builders keep the very one they were given.
+  Of the notifications the code reaches those whose tag, and the channels whose id, begin with `code.`; it could otherwise take an open question
+  away or silence calls for good. The app's jobs, and the bare services behind Android's managers, are closed.
   The providers that hold private files refuse that process themselves as well.
 
-Whether a file exists, its size and its times stay visible. The gate's own attacks run with `native/code/test.sh` on both processors.
+Whether a file exists, its size and its times stay visible. The app's folder on the shared storage (`Android/data/<package>`) lies outside the
+gate, so the code can read it: files saved on Android 8 and 9, and shared files while they are on their way. Nothing private belongs there.
+The gate's own attacks run with `native/code/test.sh` on both processors.
 
 **From the PC to the phone.** It is one tool for what would else need a new one per idea: a fresh position, a sensor, Bluetooth, order in the
 photos. It works the same on a phone a PC reaches and on the phone an agent lives on.
