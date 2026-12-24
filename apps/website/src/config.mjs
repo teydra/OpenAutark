@@ -103,14 +103,22 @@ export const release = {
       "version": "0.3.75",
       "date": "2026-12-22",
       "sizeMb": 7
+    },
+    "androidFull": {
+      "version": "0.3.75",
+      "date": "2026-12-22",
+      "sizeMb": 7
     }
   },
 };
 
-// The app's pages in the two stores.
+// The app's pages in the stores. `play` stays empty until people can really install the app from Google Play; then
+// 'https://play.google.com/store/apps/details?id=com.teydralab.autark.android' goes in here, and /download/android/ shows
+// Google Play as its main button and the direct download as the second (platform.mjs; test/android.test.mjs has both states).
 export const stores = {
   apple: 'https://apps.apple.com/app/id6842164989',
   microsoft: 'https://apps.microsoft.com/store/detail/XPDC6KN7QFTL32',
+  play: '',
 };
 // false: joining a company with its Company ID does not work on the iPhone yet, and the site says so (iphoneCodeNote in
 // data/install.mjs). true, once the released iPhone app can do it: that sentence leaves every page.

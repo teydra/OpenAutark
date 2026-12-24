@@ -267,6 +267,7 @@ test('F27: one notice per take when the plan was asked first and another way hea
   assert.deepEqual(small.notices, [SMALL_MODEL_NOTE], 'no plan here and nothing better: said once per take');
 
   assert.deepEqual(fallbackNote('service'), { title: 'ChatGPT dictation was not reachable', body: 'The transcription service wrote it.' }, 'a service marks nothing');
+  assert.equal(fallbackNote('linked').body, 'Another PC of yours wrote it.');
   assert.match(fallbackNote('listener').body, /^A listening model wrote it; unsure words are highlighted\.$/);
 });
 

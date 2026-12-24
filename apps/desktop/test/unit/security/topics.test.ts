@@ -191,6 +191,23 @@ test('on a team PC (pcUse team) operating apps and changing files read their tea
   } finally { h.done(); }
 });
 
+test('Trust AI: a pending or saved device agreement displaces PC defaults without overriding personal texts', () => {
+  const h = rig('trust');
+  try {
+    const topics = h.make();
+    h.state.settings = { ...h.state.settings, security: { ...securityDefaults('trust'), pcUse: 'team' },
+      onboarding: { completed: true, step: 'done', deviceSetup: true } };
+    assert.match(topics.text('trust', 'computer'), /agreement for the named device/);
+    assert.match(topics.text('trust', 'phone'), /as agreed for that device/);
+    assert.doesNotMatch(topics.text('trust', 'write'), /team's own machine/);
+    topics.save('trust', 'computer', 'Do not touch open windows.', PERSON);
+    h.state.settings = { ...h.state.settings, profile: { ...h.state.settings.profile, deviceUse: 'Desk is shared.' },
+      onboarding: { completed: true, step: 'done' } };
+    assert.equal(topics.text('trust', 'computer'), 'Do not touch open windows.');
+    assert.match(topics.text('trust', 'phone'), /as agreed for that device/);
+  } finally { h.done(); }
+});
+
 test('Trust AI mode: an edit on disk is taken over and logged as an edit of the file', () => {
   const h = rig('trust');
   try {
