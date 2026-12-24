@@ -11,6 +11,7 @@ import { OwnHome } from '../../android/tools/phonepc/own-home.mjs';
 import { connectSecure, wrapWs } from '../../desktop/src/runtime/devices/channel.ts';
 import { fromB64url, signEd25519 } from '../../desktop/src/runtime/devices/keys.ts';
 import { isCall, isReply } from '../../desktop/src/shared/link/index.ts';
+import { TERMS_VERSION } from '../../desktop/src/shared/model/terms.ts';
 
 const WebSocket = createRequire(new URL('../../desktop/package.json', import.meta.url))('ws');
 
@@ -55,7 +56,11 @@ export async function startPhoneHome({ appRoot, relay, name }) {
   try {
     home = new OwnHome({ appRoot, home: folder, relay, name, args: ['--fake'] });
     await back();
-    await link.call('settings.update', { onboarding: { completed: true, step: 'done' } }); // the first questions are done, as in a company in use
+    // The test person already set up this throwaway company on Android. Onboarding alone leaves the terms card in place of
+    // the chat on every phone (2.1.118). Answer once through the Android app's link, as in phonepc/company.mjs, never on restart.
+    const terms = await link.call('terms.accept', { version: TERMS_VERSION });
+    if (!terms.accepted || terms.version !== TERMS_VERSION) throw new Error('the test phone did not keep its terms answer');
+    await link.call('settings.update', { onboarding: { completed: true, step: 'done' } });
   } catch (error) {
     try { home?.kill(); } finally { removeFolder(); }
     throw error;

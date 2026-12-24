@@ -59,6 +59,12 @@ final class RealPcInteropTests: XCTestCase {
         print("AUTARK-INTEROP attach listed \(pcs.value.count) PC(s); the grant pinned \(paired.pcs.count)")
         XCTAssertFalse(pcs.value.isEmpty, "attach listed the desktop's own PC")
         XCTAssertTrue(paired.pcs.allSatisfy { pin in pcs.value.contains { $0.fingerprint == pin.fingerprint } }, "the listed PCs include the grant's pins")
+        // Linux has no WebView: check the answer that decides whether the phone shows the chat or the terms card instead.
+        func checkPhoneTerms() throws {
+            let terms = try XCTUnwrap(try use.request("terms.state", [:], timeoutMs: 20_000) as? JSONObject)
+            XCTAssertTrue(terms["accepted"] as? Bool == true && terms["version"] != nil, "the iPhone must see the Android phone's terms answer")
+        }
+        if env["AUTARK_REAL_RESTART"] != nil { try checkPhoneTerms() }
         let chats = try use.request("chats.list", [:], timeoutMs: 20_000)
         XCTAssertNotNil(chats as? [Any], "chats.list answered over the link: \(String(describing: chats))")
         if let chat = Json.str(ready, "chatId") {
@@ -88,6 +94,7 @@ final class RealPcInteropTests: XCTestCase {
         eventually(60, "the runtime ended and started again") { self.harnessEvents(log).contains { Json.str($0, "event") == "home-back" } }
         eventually(60, "linked again by itself") { statuses.value.dropFirst(before).drop { $0.hasPrefix("+") }.contains { $0.hasPrefix("+Connected to") } } // gone, then back
         XCTAssertTrue(use.waitLinked(timeoutMs: 20_000), "attached again after the restart")
+        try checkPhoneTerms()
         _ = try use.request("messages.send", ["conversationId": chat, "body": "Nochmal vom Linux-Telefon", "clientId": "interop-2"], timeoutMs: 20_000)
         eventually(30, "the agent answered the second message") { self.harnessEvents(log).contains { Json.str($0, "event") == "message" && Json.str($0, "author") == "agent" && (Json.str($0, "body") ?? "").contains("Nochmal vom Linux-Telefon") } }
         let ways = harnessEvents(log).filter { Json.str($0, "event") == "phone-way" }
