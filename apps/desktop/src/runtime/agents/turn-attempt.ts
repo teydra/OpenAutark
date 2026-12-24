@@ -142,7 +142,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
-    watch.activity();
+    if (event.type !== 'limits') watch.activity(); // 6.1.23: a reading of the account, not of this turn (stall-watch.ts)
     if (ANSWERS.has(event.type)) answered = true;
     try {
       switch (event.type) {
