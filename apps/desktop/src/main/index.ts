@@ -38,7 +38,7 @@ import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
-import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies } from './launcher-companies.ts';
+import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from './launcher-companies.ts';
 import { sessionStart } from '../host/session-start.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { CRASH_WINDOW_MS } from '../shared/model/company-need.ts';
@@ -115,7 +115,7 @@ const updated = companies !== null && (process.platform !== 'win32' || process.a
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs ends here, before it starts anything from the
 // install folder (launcher.ts installHoldOff).
 const holdOff = flags.launcher && installHoldOff(installLockTime(), now);
-const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? 'login' : windowsTask
+const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? ordinaryLaunchMode(app.getPath('userData'), flags.signIn) : windowsTask
   ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt: session, peer: process.argv.includes(LAUNCHER_PEER_FLAG), now, helper: startHelper })
   : testData ? 'off' : companyLaunchMode(here.dir, app.getPath('userData'));
 const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock()

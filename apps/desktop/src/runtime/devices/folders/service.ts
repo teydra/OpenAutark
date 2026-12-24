@@ -205,7 +205,7 @@ export class FolderSync {
       const [id, engine] = here.find(([one]) => one === ask.keep) ?? here[0] ?? [];
       const place = id && this.store.member(folder, id);
       if (place) this.letAgent(agentId, place.device === selfId(this.s.db) ? place.path : undefined);
-      const why = engine ? await engine.settle(given, ask.shown, ask.keep) : 'This folder does not run there now.';
+      const why = engine ? await engine.settle(given, ask.shown, ask.keep) : SAID.idle;
       if (why) throw new WorkforceError(why === SAID.anew ? 'conflict' : 'unavailable', why);
       return { ok: true };
     }

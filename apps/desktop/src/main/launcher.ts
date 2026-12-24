@@ -4,7 +4,8 @@
 // (index.ts, before desktop.ts is even loaded). Who started this process (`LaunchSource`):
 //   * 'person' – the person, an update relaunch (the install helper's `--updated` start, updates/install-helper.ts,
 //     carries no `--launcher`, so the 10 minutes after an update quit never hold it back), the macOS/Linux sign-in
-//     item: always starts, counts an unexpected end and lifts the crash-loop cap;
+//     item (on Linux not for a company this PC was taken out of: launcher-companies.ts ordinaryLaunchMode): always starts,
+//     counts an unexpected end and lifts the crash-loop cap;
 //   * 'task' – the Windows task (launcher-windows.ts; `--launcher`): it fires at sign-in, after a crash or
 //     hang of the app's executable (Application log events 1000/1002, 30 s later) and at the next due work
 //     the person's last quit wrote – and cannot say which, so the state decides;
@@ -44,6 +45,7 @@ import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, UPD
 
 export const LAUNCHER_FLAG = '--launcher';
 export const BACKGROUND_FLAG = '--background';
+export const SIGN_IN_FLAG = '--sign-in'; // the Linux autostart entry's start
 export const RESTARTED_FLAG = '--restarted'; // a Windows task start after an unexpected close handed over (its notice)
 export const CAP_ENDS = 3;
 export const CAP_WINDOW_MS = 30 * 60_000;

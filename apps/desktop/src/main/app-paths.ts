@@ -89,10 +89,11 @@ export function appInfo(input: AppInfoInput): AppInfo {
 /**
  * Command-line flags main understands. `--background`: start with tray and runtime, no window;
  * `--launcher` (B-044): started by the OS launcher – launcher.ts decides at once whether to go on;
- * `--restarted`: the Windows task's start after an unexpected close handed over to this one (its notice).
+ * `--restarted`: the Windows task's start after an unexpected close handed over to this one (its notice);
+ * `--sign-in`: started by the Linux autostart entry.
  */
-export function launchFlags(argv: readonly string[]): { background: boolean; launcher: boolean; restarted: boolean } {
-  return { background: argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted') };
+export function launchFlags(argv: readonly string[]): { background: boolean; launcher: boolean; restarted: boolean; signIn: boolean } {
+  return { background: argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted'), signIn: argv.includes('--sign-in') };
 }
 
 /**
