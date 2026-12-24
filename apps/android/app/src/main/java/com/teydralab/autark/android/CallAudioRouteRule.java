@@ -283,6 +283,8 @@ public final class CallAudioRouteRule {
      */
     static final class Levels {
         private final Map<String, int[]> owed = new TreeMap<>();
+        /** The level this call set last, as it was told: `owed` may hold another output's, read just as the sound was switched. */
+        private final Map<String, Integer> set = new TreeMap<>();
         /** Outputs of the call that runs or just ended; and those the last look found nothing to give back on. */
         private final Set<String> mine = new HashSet<>(), right = new HashSet<>();
 
@@ -301,8 +303,9 @@ public final class CallAudioRouteRule {
         /** This call set `key` from `was` to `now` (the same: it only arrived there). A `was` that is not the level left here is the person's newer one. */
         void moved(String key, int was, int now) {
             int[] one = owed.get(key);
-            if (one != null && one[1] == was) one[1] = now;
+            if (one != null && left(key, one, was)) one[1] = now;
             else owed.put(key, new int[] { was, now });
+            set.put(key, now);
         }
 
         /** In a running call the volume keys moved `key`: that is the call's volume, so the level before still comes back. */
@@ -325,10 +328,16 @@ public final class CallAudioRouteRule {
         }
 
         /** The call and its end are over, or a phone call has the sound: a level that is not the one left here is the person's. */
-        void theirs() { mine.clear(); }
+        void theirs() { mine.clear(); set.clear(); }
 
         /** The same for `stream` alone: the call's voice does not use it after all. */
-        void theirs(int stream) { mine.removeIf(key -> key.startsWith(stream + "@")); }
+        void theirs(int stream) { ended(stream); set.keySet().removeIf(key -> key.startsWith(stream + "@")); }
+
+        /** The call is over and the volume keys move `stream` again: there only the level the call set last still counts as the call's. */
+        void ended(int stream) { mine.removeIf(key -> key.startsWith(stream + "@")); }
+
+        /** True when `level` is the one the call left on `key`. */
+        private boolean left(String key, int[] one, int level) { return one[1] == level || Integer.valueOf(level).equals(set.get(key)); }
 
         /**
          * The level `key` (now `now`) gets back, or -1: nothing borrowed, it has it, or the person moved it since. Only the second look in a
@@ -337,14 +346,14 @@ public final class CallAudioRouteRule {
         int back(String key, int now) {
             int[] one = owed.get(key);
             if (one == null) return -1;
-            if (one[0] != now && (one[1] == now || mine.contains(key))) { right.remove(key); return one[0]; }
+            if (one[0] != now && (mine.contains(key) || left(key, one, now))) { right.remove(key); return one[0]; }
             if (!right.add(key)) drop(key);
             return -1;
         }
 
         boolean owes(String key) { return owed.containsKey(key); }
 
-        private void drop(String key) { owed.remove(key); mine.remove(key); right.remove(key); }
+        private void drop(String key) { owed.remove(key); set.remove(key); mine.remove(key); right.remove(key); }
 
         @Override public String toString() {
             StringBuilder out = new StringBuilder();

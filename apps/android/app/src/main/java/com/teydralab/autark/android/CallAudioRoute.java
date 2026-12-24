@@ -64,8 +64,6 @@ final class CallAudioRoute {
     private static final long LEAVE_MAX_MS = 30_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable leaving;
-    /** Set while the loudspeaker is asked for only so that it gets its volume back (speaker): the next call does not begin there for it. */
-    private static boolean lent;
 
     /**
      * The one AudioManager for a call's sound, the app's own and never an activity's or a service's: every context has another one, and
@@ -236,7 +234,6 @@ final class CallAudioRoute {
                 else { plan = new CallAudioRouteRule.Plan(); wanted = null; }
                 String start = plan.begin(types(withoutWatch(devices(audio))), now);
                 if (start != null && !chosen) go(audio, start, true);
-                else if (lent && !chosen) leave(audio); // a headset is there: Android's own choice again
             }
             CallLoudness.moved();
         } catch (RuntimeException ignored) { /* the audio service went */ }
@@ -310,7 +307,6 @@ final class CallAudioRoute {
     /** This app asks for no route any more. */
     @SuppressWarnings("deprecation")
     private static void leave(AudioManager audio) {
-        lent = false;
         if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
         else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
     }
@@ -320,9 +316,7 @@ final class CallAudioRoute {
         if (Build.VERSION.SDK_INT < 31) return false;
         List<AudioDeviceInfo> devices = devices(audio);
         int at = CallAudioRouteRule.deviceFor(CallAudioRouteRule.SPEAKER, types(devices));
-        if (at < 0 || !audio.setCommunicationDevice(devices.get(at))) return false;
-        lent = true;
-        return true;
+        return at >= 0 && audio.setCommunicationDevice(devices.get(at));
     }
 
     private static void leaveIn(long ms, Context app, AudioManager audio) {

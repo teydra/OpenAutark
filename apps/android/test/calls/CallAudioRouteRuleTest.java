@@ -349,23 +349,23 @@ public final class CallAudioRouteRuleTest {
 
     /**
      * The web view closes its sound a moment before the hang-up arrives: the output reads earpiece already, the level is still the
-     * loudspeaker's. `stay` 0 is how it was: the earpiece kept the call's 11 instead of its 3.
+     * loudspeaker's 14, and so would be the one that is set. What the loudspeaker has after the hang-up's look; `stay` 0 is how it was.
      */
-    private static int earAfterHangUp(long stay) {
+    private static int speakerAtHangUp(long stay) {
         CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
         CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
         String ear = CallAudioRouteRule.Levels.key(0, 1);
-        levels.moved(ear, 3, 11); // earlier in this call
+        levels.arrived(ear, 3); // earlier in this call
+        levels.moved(ear, 3, 11);
         settled.left(2, 1_000, 1_000, stay); // the loudspeaker from then on
-        if (settled.left(1, 60_000, 60_000, stay) == 0) levels.seen(ear, 14);
-        int back = levels.back(ear, 11);
-        return back < 0 ? 11 : back;
+        int back = settled.left(1, 60_000, 60_000, stay) > 0 ? -1 : levels.back(ear, 14);
+        return back < 0 ? 14 : back;
     }
 
     /** An output counts once it stayed. */
     private static void settled() {
-        check(earAfterHangUp(0) == 11, "the fault: the hang-up reads the loudspeaker's level for the earpiece's, and the earpiece keeps the call's");
-        check(earAfterHangUp(150) == 3, "a hang-up right after a switch: the earpiece has its own level again");
+        check(speakerAtHangUp(0) == 3, "the fault: the hang-up takes the loudspeaker for the earpiece and sets the earpiece's level on it");
+        check(speakerAtHangUp(150) == 14, "a hang-up right after a switch: nothing is set before the output has stayed");
         check("14 then 14".equals(ear(0, LOGGED)), "the fault, as logged: the loudspeaker's level is set on the earpiece, in the call and after it");
         check("3 then 14".equals(ear(0, MIRRORED)), "... and the other way round: the loudspeaker's level is taken for the earpiece's, which is loud after the call");
         check("11 then 3".equals(ear(150, LOGGED)) && "11 then 3".equals(ear(150, MIRRORED)), "a call that rang: the earpiece is lifted in the call and has its own level again after it");
@@ -374,6 +374,15 @@ public final class CallAudioRouteRuleTest {
         check(settled.left(1, 9_010, 9_010, 150) == 150 && settled.left(2, 9_020, 9_020, 150) == 150 && settled.left(2, 9_170, 9_170, 150) == 0, "... another one, however short, and it begins anew");
         check(settled.left(1, 10_000, 10_202, 150) == 352 && settled.left(1, 10_203, 10_203, 150) == 149 && settled.left(1, 10_300, 10_500, 150) == 52 && settled.left(1, 10_352, 10_352, 150) == 0,
                 "a look Android kept waiting for 200 ms: the wait is no stay, neither for the look right behind it nor for one that waits as well");
+    }
+
+    /** A call whose voice played as media, just hung up: `key` was at 3, and the call left it at 10. */
+    private static CallAudioRouteRule.Levels played(String key) {
+        CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
+        levels.arrived(key, 3);
+        levels.moved(key, 3, 10);
+        levels.ended(3);
+        return levels;
     }
 
     /** What the phone gets back, per stream and output. */
@@ -421,18 +430,41 @@ public final class CallAudioRouteRuleTest {
         raced.theirs();
         check(raced.back(speaker, 8) == -1 && raced.back(speaker, 8) == -1 && !raced.owes(speaker), "long after the call, or after a phone call: moved by the person, theirs");
 
-        // 10.1.8: the voice played as media, and the hang-up's look reads another output's media level.
-        CallAudioRouteRule.Levels played = new CallAudioRouteRule.Levels("");
+        // 10.1.8: the voice played as media. From the hang-up on the volume keys move that volume again, so only the level the call set last is the call's.
+        CallAudioRouteRule.Levels played = played(music);
+        check(played.back(music, 10) == 3, "at the hang-up the media volume goes back at once");
+        played.seen(music, 3);
+        check(played.back(music, 4) == -1 && played.back(music, 5) == -1 && !played.owes(music), "... and the volume keys right after it are the person's");
+        played = played(music);
+        check(played.back(music, 6) == -1 && played.owes(music) && played.back(music, 10) == 3, "another output's media level read at the hang-up: nothing is set there, and the loudspeaker is still owed its own");
+        played.seen(music, 6);
+        check(played.back(music, 10) == 3 && played.owes(music), "... its own level set on that other output: the loudspeaker is still at the call's, and gets it");
+        played.seen(music, 6);
+        played.arrived(music, 10);
+        played.moved(music, 10, 12);
+        check(played.back(music, 12) == 3, "... and a new call before that keeps the level before the first");
+        played = played(music);
+        check(played.back(music, 7) == -1 && played.back(music, 7) == -1 && !played.owes(music), "moved by hand in the call and left there: theirs");
+        played = new CallAudioRouteRule.Levels("");
         played.arrived(music, 3);
         played.moved(music, 3, 10);
-        check(played.back(music, 6) == 3 && played.back(music, 10) == 3, "another output's media level read at the hang-up: the loudspeaker is still owed its own");
         played.arrived(music, 6);
         played.moved(music, 6, 11);
-        check(played.back(music, 11) == 3, "moved by the person in the call: that was the voice's volume, the level before the call comes back");
+        played.ended(3);
+        check(played.back(music, 11) == 3, "another output's level read in the call is not the person's move: the level before the call comes back");
+        played = new CallAudioRouteRule.Levels("");
+        played.arrived(music, 3);
+        played.moved(music, 3, 10);
         played.arrived(speaker, 4);
         played.moved(speaker, 4, 14);
         played.theirs(3);
-        check(played.back(music, 6) == -1 && played.back(speaker, 3) == 4, "the voice shows itself as a call's: the media volume is the person's again, the call volume stays the call's");
+        check(played.back(music, 6) == -1 && played.back(music, 10) == 3 && played.back(speaker, 3) == 4, "the voice shows itself as a call's: the media volume goes back, the call volume stays the call's");
+        played.seen(music, 3);
+        check(played.back(music, 10) == -1, "... and from then on the media volume is the person's, also at the level the call had there");
+        played = played(music);
+        played.theirs();
+        played.seen(music, 3);
+        check(played.back(music, 10) == -1, "... and so it is long after the call");
         CallAudioRouteRule.Levels late = new CallAudioRouteRule.Levels("3@2=3:10");
         late.arrived(music, 6);
         late.moved(music, 6, 11);

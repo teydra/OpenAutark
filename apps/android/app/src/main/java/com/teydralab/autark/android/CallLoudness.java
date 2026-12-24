@@ -10,7 +10,8 @@
 // Both are borrowed: Android keeps one level per output, and each gets its own back (Levels) – a headset at the call's end, the phone's own
 // outputs a moment later, when the web view has closed the sound (last), and one that is not in use when it is the current one again in a
 // next call. An app killed before that pays with its next page (PREFS), the loudspeaker too (stranded). What the person moved since the
-// call stays; in the call both volumes are the call's. A level set is read back and looked at once more, never assumed.
+// call stays, the media volume from the hang-up on; in the call both volumes are the call's. A level set is read back and looked at once
+// more, never assumed.
 // Never: routes (CallAudioRoute), raises the media volume for a voice that was seen as a call's, or touches a volume while a phone call
 // or its ring has the sound: that is the person's own call, on their own level.
 package com.teydralab.autark.android;
@@ -156,6 +157,7 @@ final class CallLoudness {
 
     private static void media(AudioManager audio, int callStream, long now) {
         int output = CallAudioRoute.output(audio, false), was = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+        if (CallAudioRoute.output(audio, false) != output) { again(SOON_MS, now); return; } // switched meanwhile: `was` may be the next output's
         long wait = voice.in(usages(audio), was == 0, now);
         if (wait > 0) again(wait, now);
         if (wait < 0 && voice.asCall()) {
@@ -215,6 +217,7 @@ final class CallLoudness {
         Context context = app;
         app = null;
         MAIN.removeCallbacks(LOOK);
+        levels.ended(AudioManager.STREAM_MUSIC); // the volume keys move it from here on
         try { context.unregisterReceiver(VOLUME); } catch (IllegalArgumentException gone) { /* never registered */ }
         AudioManager audio = CallAudioRoute.audio(context);
         if (audio == null) return true;
@@ -314,14 +317,16 @@ final class CallLoudness {
 
     /**
      * The output of the moment, a call's or media's, gets back what it had. True: it is still owed – just written, so the next look sees
-     * whether it holds, refused by Android, or hidden while it is muted.
+     * whether it holds, refused by Android, hidden while it is muted, or read while the sound was switched to another output.
      */
     private static boolean pay(AudioManager audio, boolean call) {
         int output = CallAudioRoute.output(audio, call), stream = call ? CallAudioRouteRule.callStream(output) : AudioManager.STREAM_MUSIC;
         String key = CallAudioRouteRule.Levels.key(stream, output);
         if (!levels.owes(key)) return false;
         if (audio.isStreamMute(stream)) return true; // it reads 0 now, whatever it is
-        int now = audio.getStreamVolume(stream), back = levels.back(key, now);
+        int now = audio.getStreamVolume(stream);
+        if (CallAudioRoute.output(audio, call) != output) return true; // `now` may be the next output's
+        int back = levels.back(key, now);
         if (back >= 0) levels.seen(key, write(audio, stream, now, back, false));
         return levels.owes(key);
     }

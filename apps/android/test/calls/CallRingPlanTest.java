@@ -267,12 +267,16 @@ public final class CallRingPlanTest {
                 "Android's sound service goes away in the last look: what is owed is asked for all the same (10.1.8)");
         String medias = loudness.substring(loudness.indexOf("private static void media("), loudness.indexOf("private static int write(")).replaceAll(" *//[^\n]*", "").replaceAll("\\s+", " ");
         check(medias.contains("if (got != was) { String key = CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output); levels.arrived(key, was); levels.moved(key, was, got); }")
-                && medias.contains("levels.theirs(AudioManager.STREAM_MUSIC); pay(audio, false);"), "the media volume a call sets is the call's until some seconds after it, and the person's at once when the voice does not use it (10.1.8)");
+                && medias.contains("levels.theirs(AudioManager.STREAM_MUSIC); pay(audio, false);")
+                && stops.contains("app = null; MAIN.removeCallbacks(LOOK); levels.ended(AudioManager.STREAM_MUSIC);") && stops.indexOf("levels.ended(") < stops.indexOf("pay(audio, false);"),
+                "the media volume a call sets is the call's until the hang-up, and the person's at once when the voice does not use it (10.1.8)");
+        String pays = loudness.substring(loudness.indexOf("private static boolean pay(")).replaceAll(" *//[^\n]*", "").replaceAll("\\s+", " ");
+        check(pays.contains("int now = audio.getStreamVolume(stream); if (CallAudioRoute.output(audio, call) != output) return true; int back = levels.back(key, now);")
+                && medias.contains("was = audio.getStreamVolume(AudioManager.STREAM_MUSIC); if (CallAudioRoute.output(audio, false) != output) { again(SOON_MS, now); return; } long wait ="),
+                "a level read while the sound was switched to another output is neither borrowed nor given back (10.1.8)");
         String watches = route.substring(route.indexOf("static AudioDeviceCallback watch(")).replaceAll("\\s+", " ");
         check(watches.contains("CallLoudness.owed(context); synchronized (CallAudioRoute.class) { if (CallLoudness.stranded()) leaveIn(LEAVE_MS, watch.app, audio); } return watch;")
                 && loudness.contains("return Build.VERSION.SDK_INT >= 33 && app == null && levels != null && levels.owes(LOUDSPEAKER);"), "an app killed right after a hang-up gives the loudspeaker its volume back with its next page (10.1.8)");
-        check(route.contains("else if (lent && !chosen) leave(audio);") && route.contains("        lent = true;\n        return true;") && route.contains("        lent = false;\n        if (Build"),
-                "the loudspeaker asked for after a call is not where a next call with a headset begins (10.1.8)");
         check(number(loudness, "OURS_MS = ") > number(loudness, "PAY_MS = { 1_500, "), "the call's levels stay the call's until the last look after it (10.1.7)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
