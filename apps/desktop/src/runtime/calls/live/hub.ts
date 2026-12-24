@@ -286,6 +286,8 @@ export class CallLive implements CallLiveHub {
     return voiceSink(this, entry, key, session);
   }
 
+  hasVoice(callId: string): boolean { return Boolean(this.entries.get(callId)?.voices.size); }
+
   /** A mouth came or went (F3): every voice gets its rules again – not in a call that is ending. */
   mouthChanged(entry: LiveEntry): void {
     if (!entry.closing) this.parts?.roles(entry);

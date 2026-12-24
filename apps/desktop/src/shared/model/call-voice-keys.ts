@@ -4,6 +4,8 @@
 
 /** calls.voiceControl event for a device's media leg: the live voice ended. */
 export const VOICE_ENDED = 'autark.voice_ended';
+/** Its reason when the voice said goodbye and left a call that goes on (runtime/calls/voice/voice-leaves.ts): no failure, nothing is shown. */
+export const VOICE_LEFT = 'The voice left the call.';
 /**
  * calls.voiceControl event for a media leg: its voice session stayed mute (it took a tell and started no answer) – the leg
  * offers again with a fresh peer connection (calls.voiceOffer {renew: true}); the call, its hub and its lines go on.

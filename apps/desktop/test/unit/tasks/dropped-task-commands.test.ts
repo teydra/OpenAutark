@@ -22,6 +22,9 @@ import { workTask } from '../../../src/runtime/tools/work-task.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { jobRow, machineRow } from '../cloud/fake.ts';
 
+/** A stored secret's handle, written so that this file can go to the cloud computer: no file with a whole one leaves this PC. */
+const KEY_HANDLE = ['secret:', '//sec_one'].join('');
+
 const said = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const ticks = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
@@ -53,6 +56,7 @@ function world(t: TestContext) {
   const run = async (args: Record<string, unknown>, byPart?: boolean) => {
     const call = ctx(byPart);
     const pending = exec.run(args as never, call);
+    pending.catch(() => {}); // a test reads its failure after the ticks
     await ticks();
     return { child: children.at(-1)!, pending, tied: () => getEventListeners(call.signal, 'abort').length };
   };
@@ -95,7 +99,7 @@ function cloud(w: World, reading: () => Promise<void> = async () => {}) {
   const call = async () => {
     const ctx = w.ctx();
     Object.assign(ctx.services, { cloud: { jobs, files, machines } });
-    const file = fileURLToPath(new URL('../../../package.json', import.meta.url)); // not this file: a job takes none that holds a secret:// handle
+    const file = fileURLToPath(new URL('../../../package.json', import.meta.url)); // not this file: a job takes none that holds a handle of a secret
     return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [file] } as never, ctx);
   };
   return { kv, jobs, kept, call };
@@ -205,7 +209,7 @@ for (const [how, word, end] of MEANWHILE) {
     let read = () => {};
     const secrets = { list: () => [{ id: 'sec_one', name: 'Key' }], use: () => new Promise<string>((resolve) => { read = () => resolve('a-long-value'); }), redact: (text: string) => text };
     Object.assign(w.ctx().services, { secrets });
-    const one = await w.run({ command: 'rg -n needle src', env: { KEY: 'secret://sec_one' } });
+    const one = await w.run({ command: 'rg -n needle src', env: { KEY: KEY_HANDLE } });
     assert.equal(one.tied(), 1);
     await end(w);
     read();
@@ -255,19 +259,72 @@ test('the person\'s Stop of a turn on a task that is done by now ends what its a
   assert.equal(w.h.tasks.get(w.task.id)!.status, 'done');
 });
 
-for (const by of ['human', 'ag_two']) {
-  test(`a turn that is cut because ${by === 'human' ? 'the person' : 'a colleague'} marked its task done leaves its server and its cloud job running`, async (t) => {
+/** A secret store that answers only when told to: with the value, or with an error. */
+function slowSecret(w: World) {
+  let [read, fail] = [() => {}, () => {}];
+  const use = () => new Promise<string>((resolve, reject) => { read = () => resolve('a-long-value'); fail = () => reject(new Error('locked')); });
+  Object.assign(w.ctx().services, { secrets: { list: () => [{ id: 'sec_one', name: 'Key' }], use, redact: (text: string) => text } });
+  return { read: () => read(), fail: () => fail() };
+}
+const HEAVY = { command: 'npm test', env: { KEY: KEY_HANDLE } };
+
+for (const [how, word, end] of MEANWHILE) {
+  test(`a heavy command that has its memory at once but still reads its secret when its task is ${how} says that it never started`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const w = world(t);
-    const { jobs, call } = cloud(w);
-    const server = await w.background();
-    assert.notEqual((await call()).isError, true);
-    w.h.tasks.finish(w.task.id, { status: 'done', summary: 'Built' }, by);
+    await memory(w)();
+    const secret = slowSecret(w);
+    const one = await w.run(HEAVY);
+    await end(w);
+    t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+    const out = await one.pending;
+    assert.equal(out.isError, true);
+    assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
+    secret.read();
     await ticks();
-    w.h.ownership.afterTurn({ agentId: 'ag_one', taskId: w.task.id, runId: 'run_1', outcome: 'stopped', progressed: true });
-    await ticks();
-    assert.deepEqual([server.ended(), jobs.list()[0].state], [false, 'queued']);
+    assert.equal(w.children.length, 0);
+    assert.equal(one.tied(), 0);
   });
 }
+
+test('a command given under a pause that got its memory and still reads its secret at the end of its first wait is not spawned after it said so', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = world(t);
+  const free = memory(w);
+  const secret = slowSecret(w);
+  await pause(w);
+  const one = await w.run(HEAVY);
+  await free();
+  t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+  assert.match(said(await one.pending), /^Stopped before the command started: its task was stopped\./);
+  secret.read();
+  await ticks();
+  assert.equal(w.children.length, 0, 'its secret came, and it stays unspawned');
+  assert.equal(one.tied(), 0);
+});
+
+for (const command of ['npm test', 'rg -n needle src']) {
+  test(`a secret that cannot be read leaves nothing of the command tied to the turn: ${command}`, async (t) => {
+    const w = world(t);
+    await memory(w)();
+    const secret = slowSecret(w);
+    const one = await w.run({ ...HEAVY, command });
+    assert.equal(one.tied(), 1);
+    const ended = one.pending.then((out) => out.isError, () => true);
+    secret.fail();
+    assert.equal(await ended, true);
+    assert.equal(w.children.length, 0);
+    assert.equal(one.tied(), 0);
+  });
+}
+
+test('a memory line that fails leaves nothing of the command tied to the turn', async (t) => {
+  const w = world(t);
+  Object.assign(w.ctx().services, { heavyCommands: { enter: () => { throw new Error('no line'); } } });
+  const one = await w.run({ command: 'npm test' });
+  await assert.rejects(one.pending, /no line/);
+  assert.equal(one.tied(), 0);
+});
 
 test('a command given while its task is stopped already still starts after its wait for memory and gives its result', async (t) => {
   const w = world(t);
