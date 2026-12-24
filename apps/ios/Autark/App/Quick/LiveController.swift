@@ -55,17 +55,15 @@ final class LiveController {
     func show(_ state: LiveState) {
         if state.state == .ended { end(state); return }
         if let current = running(job: state.job) {
-            if let old = activity, old.id != current.id { Task { await old.end(nil, dismissalPolicy: .immediate) } }
+            endOthers(than: current.id)
             if activity?.id != current.id { activity = current; watchToken(current) } // started by push: adopted, not doubled
             Task { await current.update(ActivityContent(state: state, staleDate: nil)) }
             report(current, working: state.state == .working)
             return
         }
         report(nil, working: false)
-        if let old = activity {
-            activity = nil
-            Task { await old.end(nil, dismissalPolicy: .immediate) }
-        }
+        endOthers(than: nil)
+        activity = nil
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { lastError = "Live Activities are off for Autark."; return }
         do {
             let next = try Activity.request(attributes: AutarkAgentActivityAttributes(device: UIDevice.current.name),
@@ -77,6 +75,15 @@ final class LiveController {
             report(next, working: state.state == .working)
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    /// One phone, one activity: every other one goes at once. Without push also one that an earlier start of the app left there: nothing else
+    /// would end it, and its buttons would take the watch off the run that is on. With push the PC ends those it started.
+    private func endOthers(than kept: String?) {
+        let shown = pushEnabled ? [activity].compactMap { $0 } : Activity<AutarkAgentActivityAttributes>.activities
+        for old in shown where old.id != kept && ending.insert(old.id).inserted {
+            Task { await old.end(nil, dismissalPolicy: .immediate) }
         }
     }
 

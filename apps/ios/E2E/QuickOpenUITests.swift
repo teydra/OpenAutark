@@ -38,13 +38,15 @@ final class QuickOpenUITests: XCTestCase {
     }
 
     /// Opens one entry and gives the responder's answer as text ("" when none came). An alert that asks whether Autark may open the app
-    /// is answered as the person would. `asks`: the app asks for notifications first, as one that is in use has.
+    /// is answered as the person would. `asks`: the app asks for notifications first, as one that is in use has. `keeps`: the activity of the
+    /// start before stays on the Lock Screen until this run begins.
     @MainActor
-    private func open(_ id: String, asks: Bool = false) -> String {
+    private func open(_ id: String, asks: Bool = false, keeps: Bool = false) -> String {
         file = dir + "/reply-" + UUID().uuidString + ".json"
         app = XCUIApplication()
         app.launchArguments = ["-AutarkQuickOpen", id, "-AutarkQuickOpenReply", file, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if asks { app.launchArguments += ["-AutarkQuickOpenAsk", "1"] }
+        if keeps { app.launchArguments += ["-AutarkQuickOpenKeep", "1"] }
         app.launch()
         var asked = false
         let end = Date().addingTimeInterval(30)
@@ -264,7 +266,7 @@ final class QuickOpenUITests: XCTestCase {
         guard last.count == 4 else { XCTFail("the app told \(last)"); return }
         XCTAssertEqual(last[1], 0, "nothing stays on the Lock Screen")
         XCTAssertGreaterThan(last[2], 10, "the PC's done, 15 s after the last step, mostly comes first")
-        XCTAssertGreaterThan(last[3], 1, "before the time was over")
+        XCTAssertGreaterThan(last[3], 5, "by the watch itself, before iOS calls the time over")
     }
 
     @MainActor func testMessages() { check(app: "app:com.apple.MobileSMS", brings: "com.apple.MobileSMS") }
@@ -273,16 +275,19 @@ final class QuickOpenUITests: XCTestCase {
 
     @MainActor func testAWebAddress() { check(app: "https://example.org/", brings: "com.apple.mobilesafari", shows: "example.org") }
 
-    /// By its universal link, and by its own scheme: neither may end in the browser.
+    /// By its universal link, and by its own scheme: neither may end in the browser. The second start of the app finds the activity of the
+    /// first one, whose run nobody ended: only the new run's may stay.
     @MainActor
     func testAMissingAppSaysSoAndNothingOpens() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.terminate()
-        for id in ["app:net.whatsapp.WhatsApp", "app:com.spotify.client"] {
-            let reply = open(id)
+        for (id, keeps) in [("app:net.whatsapp.WhatsApp", false), ("app:com.spotify.client", true)] {
+            let reply = open(id, keeps: keeps)
             XCTAssertTrue(reply.contains("\"unavailable\"") && reply.contains("Nothing opened"), "\(id): \(reply)")
             RunLoop.current.run(until: Date().addingTimeInterval(2))
-            XCTAssertEqual(Array(activities().prefix(2)), [1, 1], "\(id): Autark is in front, the run goes on")
+            let last = activities()
+            print("QUICK-OPEN \(id) the activities: \(last)")
+            XCTAssertEqual(last.count == 4 ? last[1] : -1, 1, "\(id): Autark is in front, the run goes on, and it is the only one")
             XCTAssertEqual(app.state, .runningForeground, "Autark stays in front")
             XCTAssertNotEqual(safari.state, .runningForeground)
         }

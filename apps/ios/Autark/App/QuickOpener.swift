@@ -140,10 +140,11 @@ enum QuickOpener {
     /// A check without a PC (launch argument -AutarkQuickOpen <entry id or web address>): the same step a PC sends, through the same responder; its
     /// answer is written to `path` for the UI test that asked, and beside it (.live), until none runs any more: how many activities ran when it
     /// came, how many run now, the seconds since, and the background time iOS has left for the app. No `done` follows, as when the PC is gone.
+    /// `keeps`: what an earlier start of the app left on the Lock Screen is still there when this run begins.
     @MainActor
-    static func runDemo(_ id: String, reply path: String?) {
+    static func runDemo(_ id: String, reply path: String?, keeps: Bool) {
         guard UIApplication.shared.applicationState == .active else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MainActor.assumeIsolated { runDemo(id, reply: path) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MainActor.assumeIsolated { runDemo(id, reply: path, keeps: keeps) } }
             return
         }
         let responder = PhoneUseResponder()
@@ -159,8 +160,8 @@ enum QuickOpener {
         }
         let args: JSONObject = id.hasPrefix("http") ? ["url": id] : ["shortcut": ["id": id] as JSONObject]
         Task { @MainActor in
-            await LiveController.shared.clear() // an earlier case's activity outlives that start of the app
-            responder.handle(PhoneUseResponder.Request(id: "demo", op: "open", args: args, job: "demo", by: "Demo"))
+            if !keeps { await LiveController.shared.clear() } // an earlier case's activity outlives that start of the app
+            responder.handle(PhoneUseResponder.Request(id: "demo", op: "open", args: args, job: "demo-" + UUID().uuidString, by: "Demo"))
         }
     }
 
