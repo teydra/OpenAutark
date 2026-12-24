@@ -221,6 +221,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         keys.postDelayed(this::testPage, 4000);
     }
 
+    private String testRoute; // THROWAWAY: what the app's own page was given before the test page stood
+    private boolean testThere;
+
     /** Throwaway: a page of its own in the interface's place, with the microphone and a call to itself. */
     @SuppressLint({ "SetJavaScriptEnabled", "JavascriptInterface" })
     private void testPage() {
@@ -252,7 +255,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
         web.loadUrl("https://probe.local/");
         pageUp = true;
-        String route = pendingRoute; // a call that started the app itself: the page takes it once it is up
+        String route = pendingRoute != null ? pendingRoute : testRoute; // a call that started the app itself: the page takes it once it is up; the app's own page may have been given it already
+        testRoute = null; testThere = true;
+        com.teydralab.autark.android.phoneuse.TestLink.log("start route: " + route + (pendingRoute != null ? ", waiting" : ", the app's page had it"));
         pendingRoute = null;
         if (route != null) keys.postDelayed(() -> toPage(route, SystemClock.elapsedRealtime()), 2000);
         com.teydralab.autark.android.phoneuse.TestLink.begin(this, () -> { MainActivity here = current; if (here != null) here.finishAndRemoveTask(); });
@@ -327,6 +332,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  that opened it (NativePort.opening). A call that waited longer than its bubble does opens the chat (PhoneRoutes.inTime). */
     private void toPage(String asked, long since) {
         String route = PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS);
+        if (!testThere) { testRoute = asked; com.teydralab.autark.android.phoneuse.TestLink.log("route to the app's own page: " + route); } // THROWAWAY
         port.opening(route);
         web.evaluateJavascript("location.hash='" + route + "'", null);
     }
