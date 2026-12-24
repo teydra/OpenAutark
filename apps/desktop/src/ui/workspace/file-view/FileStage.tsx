@@ -24,7 +24,6 @@ import { viewOf, type ViewFile, type ViewName, type ViewProps } from './view-fil
 
 type View = ComponentType<ViewProps>;
 const plain = (pick: (views: typeof import('./PlainViews.tsx')) => View) => retrying(() => import('./PlainViews.tsx').then((views) => ({ default: pick(views) })));
-const fallback = async () => ({ default: ({ file }: ViewProps) => <CannotDraw name={file.name} /> });
 const VIEWS: Record<ViewName, () => Promise<{ default: View }>> = {
   image: plain((views) => views.ImageView),
   video: plain((views) => views.PlayerView),
@@ -36,13 +35,13 @@ const VIEWS: Record<ViewName, () => Promise<{ default: View }>> = {
   word: retrying(() => import('./word/WordView.tsx')),
   sheet: retrying(() => import('./sheet/SheetView.tsx')),
   slides: retrying(() => import('./slides/SlidesView.tsx')),
-  'old-office': fallback,
+  'old-office': retrying(() => import('./old-office/OldOfficeView.tsx')),
   mail: retrying(() => import('./mail/MailView.tsx')),
-  cards: fallback,
+  cards: retrying(() => import('./cards/CardsView.tsx')),
   book: retrying(() => import('./book/BookView.tsx')),
   font: retrying(() => import('./book/FontView.tsx')),
   archive: retrying(() => import('./archive/ArchiveView.tsx')),
-  picture: fallback,
+  picture: retrying(() => import('./picture/PictureView.tsx')),
 };
 
 /** One file's view, by its kind. */

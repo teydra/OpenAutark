@@ -52,6 +52,8 @@
 @import "./file-view-sheet.css"; /* tables and workbooks */
 @import "./file-view-slides.css"; /* presentations */
 @import "./file-view-mail.css"; /* mail and its attachments */
+@import "./file-view-cards.css"; /* contacts and invitations */
+@import "./file-view-picture.css"; /* photographs and scans */
 @import "./file-view-book.css"; /* books, compressed files and fonts */
 @import "./notes.css"; /* Chat details › Notes row */
 @import "./splits.css"; /* B-057: split rows, the sidebar's split rows, a split's page */
