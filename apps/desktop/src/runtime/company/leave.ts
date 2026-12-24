@@ -19,6 +19,7 @@ import type { Db } from '../db/database.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { LEAVE_KEYS_MAX, leaveOk, leaveText, type Leave } from '../../shared/company/index.ts';
+import { HeardList, SKEW_MS } from './heard.ts';
 import { isCeo, isCeoDevice, liveDevice } from './rules.ts';
 
 /** A leave offered to a linked PC that answers whether it now keeps it (an older PC does not know the method: no answer). */
@@ -26,8 +27,8 @@ export const LEAVE_METHOD = 'company.leave';
 const NS = 'company';
 const MAX_LEAVES = 64;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
-/** How far another device's clock may be off: its removal may be dated this much earlier than its leave. */
-export const SKEW_MS = 5 * 60_000;
+/** Its removal may be dated this much earlier than its leave. */
+export { SKEW_MS };
 
 /** One leave, by who left, when and who signed it. */
 export const leaveId = (leave: Leave): string => `${leave.user}|${leave.at}|${leave.by}`;
@@ -139,10 +140,15 @@ export class Leaves {
     return liveDevice(numbers, from) ? this.carried(numbers, value) : undefined; // only a device of my list is heard
   }
 
-  /** A leave that was carried here, whoever carried it: kept when trusted (see the header); undefined when not taken. */
+  /**
+   * A leave that was carried here, whoever carried it: kept when trusted (see the header); undefined when not taken. One of a
+   * device that somebody took out is not taken any more, whatever time it has; one kept before that stays. A device that only
+   * said goodbye itself is still believed.
+   */
   async carried(numbers: Numbers, value: unknown): Promise<{ leave: Leave; fresh: boolean } | undefined> {
     const leave = await leaveOk(value);
     if (!leave || !trusted(numbers, leave)) return undefined;
+    if (new HeardList(this.deps.db, numbers).out(leave.by) && !this.list().some((entry) => leaveId(entry) === leaveId(leave))) return undefined;
     return { leave, fresh: this.keep(leave) };
   }
 

@@ -18,8 +18,12 @@ export function cleanName(value: unknown, field = 'name', max = 80): string {
   return value.trim().replace(/\s+/gu, ' ');
 }
 
+/** The longest role, for the tools' schemas too. */
+export const ROLE_MAX = 80;
+
 export function cleanText(value: unknown, field: string, max: number): string {
-  if (typeof value !== 'string' || value.length > max || value.includes('\u0000')) bad(`The ${field} is too long or invalid.`, field);
+  if (typeof value !== 'string' || value.includes('\u0000')) bad(`The ${field} is not plain text.`, field);
+  if (value.length > max) bad(`The ${field} is too long: ${value.length} characters, at most ${max}.`, field);
   return value;
 }
 
