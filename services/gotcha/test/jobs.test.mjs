@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { handout, mark, newTexts, productName } from '../jobs/check.mjs';
-import { allKeys, client, d1, names, r2 } from '../jobs/cloud.mjs';
+import { allKeys, client, d1, loginToken, masked, names, r2 } from '../jobs/cloud.mjs';
 import { braked, domain, down, migrate, workerSettings } from '../jobs/deploy.mjs';
 import { changedIn, keyOf, tell } from '../jobs/indexnow.mjs';
 import { countRows, saveReads } from '../jobs/reads.mjs';
@@ -80,6 +80,58 @@ test('client: waits and tries again, but not after a clear no, and never shows t
   const cf = client({ token: () => 'very-secret', gap: 0, fetch: async () => new Response('{"success":true,"result":1}', { status: answers.shift() }) });
   assert.equal(await cf.json('GET', '/x'), 1);
   await assert.rejects(cf.json('GET', '/x'), (e) => e.status === 403 && !e.message.includes('very-secret'));
+});
+
+test('an error names call, status and reason, but no id, no mail address and nothing else of the answer', async () => {
+  const id = '0123456789abcdef0123456789abcdef', db = '01234567-89ab-cdef-0123-456789abcdef';
+  const cf = (status, body) => client({ token: () => 't', gap: 0, fetch: async () => new Response(body, { status }) });
+  const error = (c, path = `/accounts/${id}/d1/database/${db}/query?x=1`) => c.json('POST', path, {}).then(() => '', (e) => e.message);
+  const said = JSON.stringify({ success: false, result: 'words of a stranger', errors: [{ code: 7500, message: `${id} of ann@example.org: no such table`, more: 'inside' }] });
+  assert.equal(await error(cf(400, said)), 'POST /accounts/<id>/d1/database/<id>/query answered 400: [{"code":7500,"message":"<id> of <mail>: no such table"}]');
+  assert.equal(await error(cf(200, said)), 'POST /accounts/<id>/d1/database/<id>/query: [{"code":7500,"message":"<id> of <mail>: no such table"}]');
+  for (const body of ['<html>words of a stranger', '', 'null', '{"errors":null}']) assert.equal(await error(cf(404, body), '/x'), 'POST /x answered 404: []');
+  assert.equal(masked('GOTCHA 12 at /find/postgresql-19'), 'GOTCHA 12 at /find/postgresql-19');
+});
+
+test('the login of wrangler: renewed when it is over, never before; a call under an ended login gets one more try', async (t) => {
+  const had = process.env.CLOUDFLARE_API_TOKEN;
+  delete process.env.CLOUDFLARE_API_TOKEN;
+  t.after(() => { if (had !== undefined) process.env.CLOUDFLARE_API_TOKEN = had; });
+  let login = { token: 'old', until: Date.now() + 60_000 }, renewed = 0;
+  const token = (next) => loginToken({ read: () => login, renew: () => { renewed++; login = next ?? login; } });
+  assert.deepEqual([token(), token(), renewed], ['old', 'old', 0]);
+  login = { token: 'old', until: Date.now() - 1 };
+  assert.throws(() => token(), /has run out/);
+  assert.deepEqual([token({ token: 'new', until: Date.now() + 60_000 }), token(), renewed], ['new', 'new', 2]);
+  const sent = [], cf = client({ token: () => `t${sent.length}`, gap: 0, fetch: async (_, { headers }) => { sent.push(headers.authorization); return Response.json({ success: true, result: 1 }, { status: sent.length === 2 ? 200 : 401 }); } });
+  assert.equal(await cf.json('GET', '/x'), 1);
+  assert.deepEqual(sent, ['Bearer t0', 'Bearer t1']);
+  await assert.rejects(cf.json('GET', '/x'), (e) => e.status === 401);
+  assert.equal(sent.length, 4, 'and no third one');
+});
+
+test('down: asks for all buckets, empties its own again when the timer wrote one more file, and gives up at last', async () => {
+  const run = async (refusals, status = 409) => {
+    const calls = [], n = names('gotcha-test');
+    const cf = {
+      zone: async () => ({ zone: 'z', account: 'a' }),
+      json: async (method, path) => {
+        calls.push(`${method} ${path}`);
+        if (method === 'GET') return path.includes('/r2/buckets') ? { buckets: [{ name: n.bucket }] } : [];
+        if (path.endsWith(n.bucket) && refusals-- > 0) throw Object.assign(new Error('not empty'), { status });
+        return null;
+      },
+      raw: async (method, path) => { calls.push(`${method} ${path}`); return Response.json({ result: [{ key: 'late' }] }); },
+    };
+    const error = await down(cf, n, { pause: 0 }).then(() => '', (e) => e.message);
+    return { error, calls, emptied: calls.filter((c) => c.startsWith('DELETE') && c.endsWith('/objects/late')).length, databases: calls.some((c) => c.includes('/d1/')) };
+  };
+  const fine = await run(2);
+  assert.deepEqual([fine.error, fine.emptied, fine.databases], ['', 3, true]);
+  assert.ok(fine.calls.some((c) => c.endsWith('/r2/buckets?per_page=1000')));
+  const never = await run(9);
+  assert.deepEqual([never.error, never.emptied], ['not empty', 4]);
+  assert.equal((await run(1, 403)).emptied, 1, 'another no is not asked again');
 });
 
 test('d1 and r2 speak to the API as the Worker does to its bindings', async () => {

@@ -59,6 +59,8 @@ place of their own changes them there, and the imprint and the terms in `src/leg
 
 `up` does not switch the brake on. For the real name it makes the address only while the brake runs, and stops before that otherwise: the order
 stands in `guard/README.md` under Opening the real place. What the brake catches and what it does not stands there too.
+`up` also puts the route of the first page back, so `guard/rules.mjs on` follows after every `up`, not only the first.
+The first `up` of the real name takes about 14 minutes: almost 3,000 calls, one after another, to stay below Cloudflare's limit for one login.
 
 ## Look after it
 

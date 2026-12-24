@@ -44,16 +44,26 @@ function loginFile() {
   return { token: value('oauth_token'), until: Date.parse(value('expiration_time') ?? '') || 0 };
 }
 
-function loginToken() {
+const whoami = () => execFileSync(...wranglerCommand(['whoami']), { stdio: 'ignore', timeout: 90_000 });
+/** Wrangler renews its login by itself, but only when it is over. Asked any earlier it would start before every single call and change nothing. */
+export function loginToken({ read = loginFile, renew = whoami } = {}) {
   if (process.env.CLOUDFLARE_API_TOKEN) return process.env.CLOUDFLARE_API_TOKEN;
-  let login = loginFile();
-  if (login.until - Date.now() < 180_000) {
-    execFileSync(...wranglerCommand(['whoami']), { stdio: 'ignore', timeout: 90_000 }); // wrangler renews its login by itself
-    login = loginFile();
-    if (login.until < Date.now()) throw new Error('the login of wrangler has run out: run "wrangler login"');
+  let login = read();
+  if (login.until <= Date.now()) {
+    renew();
+    login = read();
+    if (login.until <= Date.now()) throw new Error('the login of wrangler has run out: run "wrangler login"');
   }
   return login.token;
 }
+
+/** Errors land in logs that others read: no account, zone or database id and no mail address in them. */
+export const masked = (text) => String(text)
+  .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{32}\b/gi, '<id>')
+  .replace(/[^\s"'<>@]+@[^\s"'<>@]+\.[a-z]{2,}/gi, '<mail>');
+/** Cloudflare's own errors, code and message. Nothing else of an answer: it may hold what strangers wrote. */
+const reasons = (errors) => masked(JSON.stringify([errors].flat().filter(Boolean).map(({ code, message }) => ({ code, message })))).slice(0, 300);
+const errorsIn = (text) => { try { return JSON.parse(text).errors; } catch { return []; } };
 
 /** A client for Cloudflare's API. `token` is a function, so that a long job outlives one login. */
 export function client({ token = loginToken, fetch: go = fetch, gap = GAP } = {}) {
@@ -70,9 +80,9 @@ export function client({ token = loginToken, fetch: go = fetch, gap = GAP } = {}
       const r = await go(API + path, { method, body, headers: { authorization: `Bearer ${token()}`, ...headers }, signal: AbortSignal.timeout(timeout) })
         .catch((error) => { if (i >= tries) throw error; return null; });
       if (r && (r.ok || ok.includes(r.status))) return r;
-      if (r && (i >= tries || (r.status !== 429 && r.status < 500))) {
-        const text = await r.text();
-        throw Object.assign(new Error(`${method} ${path.split('?')[0]} answered ${r.status}: ${text.slice(0, 300)}`), { status: r.status });
+      // 401 gets one more try: a login may end while its call is on the way.
+      if (r && (i >= tries || (r.status !== 429 && r.status < 500 && !(r.status === 401 && i === 1)))) {
+        throw Object.assign(new Error(`${method} ${masked(path.split('?')[0])} answered ${r.status}: ${reasons(errorsIn(await r.text()))}`), { status: r.status });
       }
       await new Promise((go2) => setTimeout(go2, Math.min(longest, r?.status === 429 ? 30_000 * i : 1500 * i)));
     }
@@ -81,14 +91,14 @@ export function client({ token = loginToken, fetch: go = fetch, gap = GAP } = {}
     const r = await raw(method, path, { body: body === undefined ? undefined : JSON.stringify(body), headers: { 'content-type': 'application/json' }, ok });
     if (ok?.includes(r.status)) return null;
     const answer = await r.json();
-    if (answer.success === false) throw new Error(`${method} ${path.split('?')[0]}: ${JSON.stringify(answer.errors).slice(0, 300)}`);
+    if (answer.success === false) throw new Error(`${method} ${masked(path.split('?')[0])}: ${reasons(answer.errors)}`);
     return answer.result;
   }
   // One more try and never longer than a minute in all: the brake asks here, and it must still get to closing.
   async function graphql(query, variables) {
     const r = await raw('POST', '/graphql', { body: JSON.stringify({ query, variables }), headers: { 'content-type': 'application/json' }, tries: 2, timeout: 20_000, longest: 15_000 });
     const answer = await r.json();
-    if (answer.errors?.length || !answer.data) throw new Error(`statistics: ${JSON.stringify(answer.errors ?? answer).slice(0, 300)}`);
+    if (answer.errors?.length || !answer.data) throw new Error(`statistics: ${reasons(answer.errors)}`);
     return answer.data;
   }
   async function zone(name) {

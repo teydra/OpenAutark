@@ -11,7 +11,7 @@ import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES, FRONT, PROGRAM } from '../guard/addresses.mjs';
 import { ALIVE } from '../guard/decide.mjs';
-import { allKeys, client, cloudEnv, d1, names, option, r2, wranglerCommand } from './cloud.mjs';
+import { allKeys, client, cloudEnv, d1, masked, names, option, r2, wranglerCommand } from './cloud.mjs';
 import { filesBelow, firstTexts, mirrorResults, putChanged } from './files.mjs';
 import { SIZE } from '../src/config.mjs';
 
@@ -40,7 +40,7 @@ function wrangler(settings) {
     writeFileSync(join(dir, 'wrangler.json'), JSON.stringify(settings));
     execFileSync(...wranglerCommand(['deploy', '--config', join(dir, 'wrangler.json')]), { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
   } catch (error) {
-    throw new Error(`wrangler deploy failed: ${`${error.stdout ?? ''}${error.stderr ?? ''}`.slice(-1500) || error.message}`);
+    throw new Error(`wrangler deploy failed: ${masked(`${error.stdout ?? ''}${error.stderr ?? ''}` || error.message).slice(-1500)}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 export { wrangler };
@@ -71,6 +71,9 @@ async function upload(bucket, folder, prefix) {
     .map((path) => ({ path, body: readFileSync(join(folder, path)), type: TYPES[extname(path)] }));
   say(`uploaded  ${await putChanged(bucket, prefix, list)} of ${list.length} files to ${prefix}, the others are the same`);
 }
+
+/** The names of all buckets. Without a number Cloudflare shows only the first twenty. */
+const buckets = async (cf, account) => (await cf.json('GET', `/accounts/${account}/r2/buckets?per_page=1000`)).buckets.map((b) => b.name);
 
 async function secret(cf, account, worker) {
   const path = `/accounts/${account}/workers/scripts/${worker}/secrets`;
@@ -143,12 +146,17 @@ export async function words(env) {
   return count;
 }
 
-/** Waits until the name is known. Asked at a public name server, because our own would remember a "not found" for half an hour. */
+const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
+/** Asked at a public name server, because our own would remember a "not found" for half an hour. null = it did not answer. */
+const resolves = async (host) => {
+  const r = await fetch(`https://1.1.1.1/dns-query?name=${host}&type=A`, { headers: { accept: 'application/dns-json' } }).then((x) => x.json()).catch(() => null);
+  return r && Boolean(r.Answer?.length);
+};
+/** Waits until the name is known. */
 async function known(host) {
   for (let i = 0; i < 40; i++) {
-    const r = await fetch(`https://1.1.1.1/dns-query?name=${host}&type=A`, { headers: { accept: 'application/dns-json' } }).then((x) => x.json()).catch(() => null);
-    if (r?.Answer?.length) return true;
-    await new Promise((go) => setTimeout(go, 5000));
+    if (await resolves(host)) return true;
+    await sleep(5000);
   }
   return false;
 }
@@ -179,8 +187,7 @@ export async function up(cf, n, { empty, bare = false }) {
   // Before the program: it names indexes that a migration makes (public/0007), and without them /open, /all and /topics/<topic> fail.
   await migrate(d1(cf, account, ids.publicDb), join(ROOT, 'migrations/public'));
   await migrate(d1(cf, account, ids.secretDb), join(ROOT, 'migrations/secret'));
-  const buckets = (await cf.json('GET', `/accounts/${account}/r2/buckets`)).buckets;
-  if (!buckets.some((b) => b.name === n.bucket)) { await cf.json('POST', `/accounts/${account}/r2/buckets`, { name: n.bucket, locationHint: 'weur' }); say(`made      bucket ${n.bucket}`); }
+  if (!(await buckets(cf, account)).includes(n.bucket)) { await cf.json('POST', `/accounts/${account}/r2/buckets`, { name: n.bucket, locationHint: 'weur' }); say(`made      bucket ${n.bucket}`); }
   const pages = r2(cf, account, n.bucket);
   await upload(pages, join(ROOT, 'site'), 'a/');
   const made = releasesMade(join(ROOT, 'data/since'));
@@ -202,25 +209,28 @@ export async function check(cf, n) {
   const { zone, account } = await cf.zone(n.zone);
   const list = [
     ['databases', (await cf.json('GET', `/accounts/${account}/d1/database?per_page=100`)).map((d) => d.name).filter((x) => [n.publicDb, n.secretDb].includes(x))],
-    ['bucket', (await cf.json('GET', `/accounts/${account}/r2/buckets`)).buckets.map((b) => b.name).filter((x) => x === n.bucket)],
+    ['bucket', (await buckets(cf, account)).filter((x) => x === n.bucket)],
     ['programs', (await cf.json('GET', `/accounts/${account}/workers/scripts`)).map((s) => s.id).filter((x) => [n.worker, n.guard].includes(x))],
     ['routes', (await cf.json('GET', `/zones/${zone}/workers/routes`)).filter((r) => r.pattern.startsWith(`${n.host}/`)).map((r) => (r.script ? `${r.pattern.slice(n.host.length)} -> ${r.script}` : r.pattern.slice(n.host.length)))],
   ];
   return Object.fromEntries(list);
 }
 
-export async function down(cf, n) {
+export async function down(cf, n, { pause = 3000 } = {}) {
   if (!n.test) throw new Error('down is only for test names. The real place is never deleted by a program.');
   const { zone, account } = await cf.zone(n.zone);
   for (const r of await cf.json('GET', `/zones/${zone}/workers/routes`)) if (r.pattern.startsWith(`${n.host}/`)) await cf.json('DELETE', `/zones/${zone}/workers/routes/${r.id}`);
   const missing = { ok: [404] };
   for (const script of [n.worker, n.guard]) await cf.json('DELETE', `/accounts/${account}/workers/scripts/${script}?force=true`, undefined, missing);
-  const buckets = (await cf.json('GET', `/accounts/${account}/r2/buckets`)).buckets;
-  if (buckets.some((b) => b.name === n.bucket)) {
+  if ((await buckets(cf, account)).includes(n.bucket)) {
     await cf.json('DELETE', `/accounts/${account}/r2/buckets/${n.bucket}/domains/custom/${n.host}`, undefined, missing);
     const pages = r2(cf, account, n.bucket);
-    await pages.delete(await allKeys(pages));
-    await cf.json('DELETE', `/accounts/${account}/r2/buckets/${n.bucket}`);
+    for (let i = 1; ; i++) {
+      await pages.delete(await allKeys(pages));
+      // A run of the timer that began before its program was gone may write one more file, and only an empty bucket can go.
+      try { await cf.json('DELETE', `/accounts/${account}/r2/buckets/${n.bucket}`, undefined, missing); break; }
+      catch (error) { if (error.status !== 409 || i >= 4) throw error; await sleep(pause); }
+    }
   }
   for (const d of await cf.json('GET', `/accounts/${account}/d1/database?per_page=100`)) if ([n.publicDb, n.secretDb].includes(d.name)) await cf.json('DELETE', `/accounts/${account}/d1/database/${d.uuid}`);
 }
@@ -236,5 +246,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const there = await check(cf, n);
     say(JSON.stringify(there, null, 1));
     if (there.routes.length && await known(n.host)) say(JSON.stringify(await look(n.base), null, 1));
+    if (!there.routes.length) {
+      const name = await resolves(n.host);
+      say(name === null ? 'The name server did not answer: run "check" again.' : !name ? `${n.host} is not known to a public name server.`
+        : `${n.host} is still known to a public name server, which may remember it for five minutes. Run "check" again after that. If it stays, delete its DNS record in the dashboard.`);
+    }
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
