@@ -78,8 +78,8 @@ final class LiveController {
         }
     }
 
-    /// One phone, one activity: every other one goes at once. Without push also one that an earlier start of the app left there: nothing else
-    /// would end it, and its buttons would take the watch off the run that is on. With push the PC ends those it started.
+    /// One phone, one activity: every other one that still runs goes at once. Without push also one that an earlier start of the app left there:
+    /// nothing else would end it, and its buttons would take the watch off the run that is on. With push the PC ends those it started.
     private func endOthers(than kept: String?) {
         let shown = pushEnabled ? [activity].compactMap { $0 } : Activity<AutarkAgentActivityAttributes>.activities
         for old in shown where old.id != kept && ending.insert(old.id).inserted {
@@ -162,7 +162,10 @@ final class LiveController {
     /// Ends every activity of Autark, also those of an earlier start of the app.
     func clear() async {
         report(nil, working: false)
-        for old in Activity<AutarkAgentActivityAttributes>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+        for old in Activity<AutarkAgentActivityAttributes>.activities {
+            ending.insert(old.id)
+            await old.end(nil, dismissalPolicy: .immediate)
+        }
         activity = nil
     }
 

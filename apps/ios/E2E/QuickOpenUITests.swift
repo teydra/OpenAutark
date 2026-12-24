@@ -62,8 +62,9 @@ final class QuickOpenUITests: XCTestCase {
         return ""
     }
 
-    /// "<agent> is using this phone" on the Lock Screen: how many ran when the last answer came, how many run now, the seconds since then, and
-    /// the background time iOS had left. The app writes it twice a second; empty when it told nothing within 10 s.
+    /// "<agent> is using this phone" on the Lock Screen: how many ran when the last answer came, how many run now, the seconds since then,
+    /// the background time iOS had left, and how many an earlier start of the app had left there before the run began. The app writes it twice a
+    /// second; empty when it told nothing within 10 s.
     @MainActor
     private func activities() -> [Double] {
         let end = Date().addingTimeInterval(10)
@@ -257,13 +258,13 @@ final class QuickOpenUITests: XCTestCase {
         check(app: "app:com.apple.Maps", brings: "com.apple.Maps")
         var last = activities()
         let end = Date().addingTimeInterval(45)
-        while last.count == 4, last[1] > 0, Date() < end {
+        while last.count == 5, last[1] > 0, Date() < end {
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             last = activities()
         }
         print("QUICK-OPEN the activity behind Maps: \(last)")
         look("after-maps")
-        guard last.count == 4 else { XCTFail("the app told \(last)"); return }
+        guard last.count == 5 else { XCTFail("the app told \(last)"); return }
         XCTAssertEqual(last[1], 0, "nothing stays on the Lock Screen")
         XCTAssertGreaterThan(last[2], 10, "the PC's done, 15 s after the last step, mostly comes first")
         XCTAssertGreaterThan(last[3], 5, "by the watch itself, before iOS calls the time over")
@@ -287,7 +288,8 @@ final class QuickOpenUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(2))
             let last = activities()
             print("QUICK-OPEN \(id) the activities: \(last)")
-            XCTAssertEqual(last.count == 4 ? last[1] : -1, 1, "\(id): Autark is in front, the run goes on, and it is the only one")
+            if keeps { XCTAssertEqual(last.last, 1, "\(id): the activity of the start before was still there, so this case checks something") }
+            XCTAssertEqual(last.count == 5 ? last[1] : -1, 1, "\(id): Autark is in front, the run goes on, and it is the only one")
             XCTAssertEqual(app.state, .runningForeground, "Autark stays in front")
             XCTAssertNotEqual(safari.state, .runningForeground)
         }
