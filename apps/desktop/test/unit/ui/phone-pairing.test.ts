@@ -96,7 +96,7 @@ function blank(): void {
 /** The phone as Olga left it: her chat, its lines, a task, an agent, the first screen her last use wrote, a picture, and what she did not send. */
 async function olgasPhone(t: TestContext) {
   const page = () => {
-    const one = new LocalPage(new PhoneUnits(idbUnitBackend, async ({ after }) => ({ rows: [], next: after, more: false, epoch: 'pc' })));
+    const one = new LocalPage(new PhoneUnits(idbUnitBackend, async ({ after }) => ({ rows: [], next: after ?? 0, more: false, epoch: 'pc' })));
     t.after(() => one.stop());
     return one;
   };
