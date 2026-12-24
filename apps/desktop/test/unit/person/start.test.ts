@@ -64,7 +64,8 @@ test('alone: it takes its number by itself, keeps it over a restart, and a secon
   assert.equal((await one.get()).elsewhere, undefined);
   assert.equal((await one.get()).companies, 2, 'Ben\'s company is not counted');
   await assert.rejects(two.call('myId.remove', { key: there.devices[0]!.key, asked: [], mine: [] }), says('conflict'));
-  assert.equal((await two.call<{ number: string }>('myId.qr', { size: 'large' })).number, number);
+  assert.equal((await one.call<{ number: string }>('myId.qr', { size: 'large' })).number, number);
+  assert.equal(await two.call('myId.qr', { size: 'large' }), null, 'a code is only worth something in the window that hears who scanned it');
 
   // The first one ends: the second speaks, with the same key and number.
   one.wiring.stop();

@@ -800,7 +800,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.type(inScript('18', '۰')); // Persian digits
     await waitCalls('enter', 2);
     assert.deepEqual((await calls('enter')).at(-1).params, { digits: '18' });
-    await see('That did not match. Tap New numbers on the new device.'); // a new PC has no camera of ours
+    await see('That did not work. Tap New numbers on the new device. If it fails again, wait 5 minutes.'); // a new PC has no camera of ours
     assert.doesNotMatch(await text(), /scan/i);
 
     // More than one, and a phone among them.

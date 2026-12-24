@@ -5,6 +5,7 @@
 // - list.ts     who was ever in, who is in, joining two lists, the limits
 // - taking.ts   from whom entries are taken, what a device that is out hears, what a removal takes along
 // - proof.ts    what the meeting server and a new device are shown; the nine digits
+// - scan-code.ts  the code a device shows so that a new one need not type them
 // Owns: the door to them. Never: files, clock, network, private keys (runtime/person has the first and the last).
 
 export { isKey, isSig, type Verify } from './keys.ts';
@@ -17,7 +18,8 @@ export {
   type Entries, type Finish, type Standing,
 } from './list.ts';
 export {
-  cannotJoin, cannotLetIn, fallsWith, firstList, give, hear, joinList, MAX_ENTRIES, MAX_WRONG, noticeFor, removalOf, take,
+  cannotJoin, cannotLetIn, fallsWith, firstList, give, hear, joinList, MAX_ENTRIES, MAX_WRONG, meet, noticeFor, removalOf, take,
   type Falls, type NoRoom, type Notice, type Taken,
 } from './taking.ts';
 export { isPersonNumber, longOf, MAX_LINKS, personNumberOf, proofOf, proofOk, type PersonLink, type PersonProof } from './proof.ts';
+export { MOST_PLACES, readScan, SCAN_START, scanText, type ScanCode } from './scan-code.ts';

@@ -39,7 +39,7 @@ export function PcOff(props: { chat: Pick<ConversationSummary, 'members'> }) {
         const first = waiting.findIndex((other) => other.pcId === agent.pcId) === index; // one PC, one Start
         return (
           <div class="pc-off-row" key={agent.id} data-agent-id={agent.id}>
-            <span class="pc-off-text">{pcOffLine(agent, start)}</span>
+            <span class="pc-off-text">{pcOffLine(agent, { ...start, rests: pc.away?.rests === true })}</span>
             {start.button && first && (
               <button type="button" class="button secondary small pc-off-start" aria-label={`${start.busy ? STARTING : START} ${pc.name}`} disabled={start.busy} onClick={() => void startPc(pc)}>
                 {start.busy ? STARTING : START}
