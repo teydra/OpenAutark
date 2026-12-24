@@ -54,13 +54,13 @@ public final class CodeRulesTest {
         Map<String, Object> over = CodeRules.ran(Json.write(text('a', CodeRules.ANSWER_BYTES)), none(), false, 1);
         equal(true, over.get("cut"));
         check(over.get("result") instanceof String, "what is too long comes back as the beginning of its text");
-        fits(over);
+        cutToFit(over);
 
         // A long result leaves the log its share, and the first lines stay.
         List<String> log = new ArrayList<>();
         for (int i = 0; i < 4000; i++) log.add("line " + i + " " + text('x', 40));
         Map<String, Object> both = CodeRules.ran(Json.write(text('\n', CodeRules.ANSWER_BYTES)), log, false, 1);
-        fits(both);
+        cutToFit(both);
         List<?> kept = (List<?>) both.get("log");
         equal(log.get(0), kept.get(0));
         check(kept.size() > 500 && kept.size() < 700, "the log keeps about 32 KB: " + kept.size());
@@ -68,7 +68,12 @@ public final class CodeRulesTest {
         // Without a long result the log may use all of it.
         Map<String, Object> logs = CodeRules.ran("1", log, false, 1);
         fits(logs);
-        check(((List<?>) logs.get("log")).size() > 3900, "a long log beside a short result");
+        equal(log, logs.get("log"));
+        check(!logs.containsKey("cut"), "a long log beside a short result stays whole");
+        for (int i = 4000; i < 8000; i++) log.add("line " + i + " " + text('x', 40));
+        Map<String, Object> longer = CodeRules.ran("1", log, false, 1);
+        cutToFit(longer);
+        check(((List<?>) longer.get("log")).size() > 4800, "a log that is too long keeps what fits");
 
         // Never half of a character pair, at any room.
         String faces = "a\uD83D\uDE00\uD83D\uDE00\"\u0001";
@@ -81,7 +86,7 @@ public final class CodeRulesTest {
 
         Map<String, Object> error = CodeRules.failed(text('e', 100_000), 1, log, false, 1);
         check(((String) ((Map<?, ?>) error.get("error")).get("message")).length() <= CodeRules.MESSAGE_CHARS + 2, "a long message is cut");
-        fits(error);
+        cutToFit(error);
     }
 
     private static void clock() {
@@ -127,9 +132,13 @@ public final class CodeRulesTest {
 
     /** What the contract counts: the result and the log together, at most 256 KB. */
     private static void fits(Map<String, Object> answer) {
-        equal(true, answer.get("cut"));
         int size = CodeRules.bytes(Json.write(answer.get(answer.containsKey("result") ? "result" : "error"))) + CodeRules.bytes(Json.write(answer.get("log")));
         check(size <= CodeRules.ANSWER_BYTES + 2, "the answer is within its limit: " + size);
+    }
+
+    private static void cutToFit(Map<String, Object> answer) {
+        equal(true, answer.get("cut"));
+        fits(answer);
     }
 
     private static List<String> none() { return Collections.emptyList(); }
