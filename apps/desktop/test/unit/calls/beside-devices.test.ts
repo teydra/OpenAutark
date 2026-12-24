@@ -2,6 +2,7 @@
 // startLive, VoiceSessions) on the real RPC table and call log. A person's two devices never listen side by side: Call where
 // the call is not known brings it here, Call on the device whose sound the person took elsewhere says so and leaves the call as
 // it is. Beside another person's device a page reads nothing out until it heard a line itself, also when it came by the call's id.
+// 7.1.16: the same holds for a person's two devices in a call that another person's device holds.
 // Played: the microphone (a talking VoiceSessions), the reading voice, what was heard, and time.
 // Owns: these assertions only. Never: audio or a provider.
 
@@ -9,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord } from '../../../src/shared/model/call.ts';
+import { soundLeg } from '../../../src/shared/model/call-audio.ts';
 import { VoiceSessions, type ConversationRpc } from '../../../src/shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
@@ -21,6 +23,9 @@ import { startLive } from '../../../src/ui/chat/call/realtime-call.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
+
+/** A second paired device of the same person. */
+const TABLET: typeof PHONE = { kind: 'device', deviceId: 'dev_tablet' } as typeof PHONE;
 
 /** Which voice the page tries first: a live one, a realtime one, or none of both (the voice conversation at once). */
 type Way = 'live' | 'realtime' | 'none';
@@ -40,7 +45,7 @@ function stage(t: { after: (fn: () => void) => void }) {
   const row = () => f.chats.messages(chat.id, { limit: 50 }).find((message) => callRecord(message))!;
   const record = () => callRecord(row())!;
 
-  const page = async (scope: typeof OWNER, way: Way = 'none') => {
+  const page = async (scope: typeof OWNER | typeof PHONE, way: Way = 'none') => {
     const client = new TestClient(f.server, scope);
     const heard: string[] = [], read: string[] = [], told: string[] = [];
     const call = async (method: string, params?: unknown): Promise<unknown> => {
@@ -80,6 +85,8 @@ function stage(t: { after: (fn: () => void) => void }) {
     page, record,
     /** Who has the sound, and who else is in. */
     legs: () => [record().participant, ...(record().joined ?? []).map((leg) => `${leg.participant}${leg.quiet ? ' quiet' : ''}`)],
+    /** The device that has the sound of the person whose phone is in the call. */
+    sound: () => { const mine = record().joined?.find((leg) => leg.participant === 'device:dev_phone')?.personId; return mine ? soundLeg(record(), mine)?.split('/')[1] : undefined; },
     /** The device that holds the call is another person's. */
     someoneElse: () => writeCallRow(f.services as RuntimeServices, row().id, (one) => ({ ...one, personId: 'user:9', person: 'Sam' })),
     answer: async (body: string) => {
@@ -142,3 +149,53 @@ for (const way of ['realtime', 'none'] as const) {
     assert.deepEqual(phone.read, ['It costs nothing.']);
   });
 }
+
+/** Another person's window holds the call; the person of the phone and the tablet is in it with the phone, which talks. */
+async function inTheirCall(t: Parameters<typeof stage>[0]) {
+  const s = stage(t);
+  const theirs = await s.page(OWNER), phone = await s.page(PHONE), tablet = await s.page(TABLET);
+  await theirs.tap();
+  s.someoneElse();
+  await phone.accept(s.record().id);
+  assert.deepEqual([theirs.talks(), phone.talks(), s.sound()], [true, true, 'device:dev_phone']);
+  return { ...s, theirs, phone, tablet };
+}
+
+test('7.1.16: in another person\'s call, Join on the tablet brings the person\'s sound there: the phone goes quiet and stays in, the other person talks on', async (t) => {
+  const s = await inTheirCall(t);
+  await s.tablet.join(s.record().id);
+  assert.deepEqual([s.tablet.talks(), s.phone.talks(), s.theirs.talks()], [true, false, true], 'one microphone per person');
+  assert.equal(s.sound(), 'device:dev_tablet');
+  assert.deepEqual(s.legs(), ['device:pc', 'device:dev_phone quiet', 'device:dev_tablet']);
+  await s.phone.join(s.record().id);
+  assert.deepEqual([s.tablet.talks(), s.phone.talks(), s.theirs.talks(), s.sound()], [false, true, true, 'device:dev_phone'], 'and back');
+  assert.deepEqual(s.legs(), ['device:pc', 'device:dev_phone', 'device:dev_tablet quiet']);
+  assert.deepEqual([...s.tablet.told, ...s.phone.told], [], 'nothing to say about it');
+});
+
+test('7.1.16: Call on the tablet that does not know the call: it comes there, and only the tablet listens for this person', async (t) => {
+  const s = await inTheirCall(t);
+  await s.tablet.tap();
+  assert.deepEqual([s.tablet.talks(), s.phone.talks(), s.theirs.talks(), s.sound()], [true, false, true, 'device:dev_tablet']);
+});
+
+for (const way of ['live', 'realtime', 'none'] as const) {
+  test(`7.1.16: Call on the quiet tablet in another person's call (first voice: ${way}): no second microphone beside the phone's, said once, and it stays in`, async (t) => {
+    const s = await inTheirCall(t);
+    await s.tablet.join(s.record().id);
+    await s.phone.join(s.record().id);
+    const again = await s.page(TABLET, way);
+    await again.tap();
+    assert.deepEqual([again.talks(), s.phone.talks(), s.theirs.talks(), s.sound()], [false, true, true, 'device:dev_phone']);
+    assert.deepEqual(s.legs(), ['device:pc', 'device:dev_phone', 'device:dev_tablet quiet'], 'the tablet stays in');
+    assert.equal(again.told.length, 1, 'said once');
+    assert.match(again.told[0]!, /other device.*Join/);
+  });
+}
+
+test('7.1.16: a line said on the tablet that has the sound does not wake the phone', async (t) => {
+  const s = await inTheirCall(t);
+  await s.tablet.join(s.record().id);
+  await s.tablet.say('Can you hear me?');
+  assert.deepEqual([s.tablet.talks(), s.phone.talks(), s.theirs.talks()], [true, false, true]);
+});

@@ -10,8 +10,8 @@ import type { CallDevice } from '../../shared/model/call.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { sameStay } from './stay.ts';
 
-/** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). */
-export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
+/** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). `asks`: the audio epoch in which it asked for its person's sound (call-attach.ts soundOnOther). */
+export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
 
 /** A leg of `device` whose connection (`signal`) closing makes it `leave` – a person's device after DROP_GRACE_MS, unless `back` comes with its new connection first; a leg that is no person (the Audio Port: its socket is the leg) at once. A phone's link is redialed whenever its app probes it: the new connection (CallLog.relinked) or the next request into the call takes the leg up again, so a silent call holds too. */
 export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave: () => void, timers: Timers): Member {

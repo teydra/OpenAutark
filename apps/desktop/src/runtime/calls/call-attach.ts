@@ -8,7 +8,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { callHolder, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
-import { soundLeg } from '../../shared/model/call-audio.ts';
+import { audioEpoch, soundLeg } from '../../shared/model/call-audio.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
 
 /** How a device comes into a call: it answers a ring, takes its person's own call, or joins beside the devices in it. */
@@ -44,11 +44,12 @@ export const callMeansJoin = (record: CallRecord | undefined, now: number, devic
   record?.pc !== undefined && !seen(record.pc) && callHolder(record) !== who && attachKind(record, callState(record, now), device) === 'take';
 
 /**
- * 7.1.14: whether Call on `device` (`who` in the call) finds its person's own call with their sound on another device of theirs:
- * then it opens no microphone beside that one. A phone the call names on the PC it was on before is this phone (same-phone.ts).
+ * 7.1.14: whether Call on `device` (`who` in the call) finds its person's sound on another device of theirs, whoever holds the
+ * call (7.1.16): then it opens no microphone beside that one. A phone the call names on the PC it was on before is this phone
+ * (same-phone.ts). `asks` (Member.asks): it asked for the sound itself, and a row of that epoch does not know it yet.
  */
-export function soundOnOther(record: CallRecord, device: Pick<CallDevice, 'key' | 'personId'>, who: string): boolean {
-  const has = ownCall(record, device) ? soundLeg(record, device.personId!) : undefined;
+export function soundOnOther(record: CallRecord, device: Pick<CallDevice, 'key' | 'personId'>, who: string, asks?: number): boolean {
+  const has = device.personId && asks !== audioEpoch(record) ? soundLeg(record, device.personId) : undefined;
   return has !== undefined && has !== who && !samePhone({ participant: has.slice(has.indexOf('/') + 1) }, { participant: `device:${device.key}` });
 }
 

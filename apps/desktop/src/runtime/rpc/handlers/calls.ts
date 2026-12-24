@@ -28,10 +28,11 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callHolder, callSignal, type CallDevice } from '../../../shared/model/call.ts';
+import { soundLeg } from '../../../shared/model/call-audio.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { autoCall } from '../../calls/auto-target.ts';
-import { callMeansJoin, soundOnOther } from '../../calls/call-attach.ts';
+import { callMeansJoin } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { spokenCommand } from '../../calls/spoken-command.ts';
@@ -167,8 +168,9 @@ export function register(table: HandlerTable): void {
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
       const voice = voiceOffer(ctx.services, engine);
+      const here = record && device.personId ? soundLeg(record, device.personId) === holder : false;
       return {
-        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const, ...(soundOnOther(record, device, holder) ? { own: true as const } : {}) } : {}),
+        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const, ...(log.soundElsewhere(conversationId, callId, device) ? { own: true as const } : {}), ...(here ? { sound: true as const } : {}) } : {}),
         ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),
       };
     };

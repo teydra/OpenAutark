@@ -162,7 +162,16 @@ export function applyNote(record: CallRecord, noted: { device: CallJoin; left: b
   const all = stayed(known ? signsAs(record, who, device.signs) : { ...(person ? pinAudio(record, person) : record), joined: [...(record.joined ?? []), device] }, who, stay);
   const joined = all.recording && unseen(all) ? withoutRecording(all) : all;
   const asked = person !== undefined && noted.handoff !== undefined && noted.handoff.from === had;
-  return asked ? grantAudio(joined, who) : joined;
+  return asked ? handedOver(joined, who, had) : joined;
+}
+
+/** The row with the sound handed to `who`. The leg beside the holder that `had` it is `quiet` from now on: its page goes quiet (conversation-parts.ts outOf) – one that only lost its connection never is. */
+function handedOver(row: CallRecord, who: string, had: string | undefined): CallRecord {
+  const joined = row.joined?.map((leg) => {
+    const { quiet: _quiet, ...plain } = leg, id = callHolder(leg);
+    return id === who ? plain : id === had ? { ...plain, quiet: true as const } : leg;
+  });
+  return grantAudio(joined ? { ...row, joined } : row, who);
 }
 
 /** A line a live voice heard from the other side of a call (the caller, another app's audio), stored as a system row. */
