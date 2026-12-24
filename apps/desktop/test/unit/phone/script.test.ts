@@ -177,7 +177,7 @@ test('it is judged as running code: phone use and running a command, the whole c
   assert.deepEqual(needs.map((need) => need.capability), ['phone', 'commands']);
   assert.equal(needs.some((need) => 'job' in need && need.job), false, 'no yes for the rest of a job');
   const said = tool.describe!({ serial: GALAXY, code } as never, context());
-  assert.deepEqual([said.reversible, said.external, said.summary], [false, false, 'Run code in the Autark app on the phone (51 characters, up to 20 s)']);
+  assert.deepEqual([said.reversible, said.external, said.summary], [false, false, 'Run code in the Autark app on the phone (53 characters, up to 20 s)']);
   assert.equal(detailOf(said.ask, said.summary), code);
   const sentence = (capability: 'phone' | 'commands') => plainSentence(askStep({ ask: said.ask }, capability, false));
   assert.equal(sentence('commands'), 'I want to run my own code in the Autark app on your phone.');

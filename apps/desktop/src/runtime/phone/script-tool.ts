@@ -15,7 +15,7 @@ const bytes = (code: string) => Buffer.byteLength(code, 'utf8');
 export function scriptTool(driver: ScriptPhone): ToolDef {
   const tool = defineTool<{ serial?: string; code: string; seconds?: number }>({
     name: 'phone.script',
-    description: "Runs my own JavaScript inside the Autark app on the person's Android phone and gives back what it returns. It is for what no other tool does there: a fresh GPS position, a sensor, Bluetooth, or finding, sorting, renaming and deleting photos and files – copying them to a PC or back stays with phone.files and phone.push_media. The code is the body of a function, without async/await; it has context, java, android and Packages, and autark.log, autark.ask(permission), autark.until, autark.sleep, autark.location, autark.trash and autark.restore. Android may ask the person for a permission first. The person switches this on in the Autark app; an iPhone and the edition from Google Play do not have it. A PC's own files and programs are shell.exec's job. Ready examples: knowledge.open devices/phone-script.",
+    description: "Runs my own JavaScript inside the Autark app on the person's Android phone and gives back what it returns: for what no other tool does there, such as a fresh GPS position, a sensor, Bluetooth, or sorting and deleting photos. The code is the body of a function, without async/await. Helpers (autark.location, autark.ask and more) and ready examples: knowledge.open devices/phone-script. Android may ask the person for a permission first. The person switches this on in the Autark app; an iPhone and the Google Play edition do not have it. Copies go through phone.files and phone.push_media, a PC's own files through shell.exec.",
     inputSchema: {
       type: 'object',
       properties: {
