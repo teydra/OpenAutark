@@ -434,7 +434,8 @@ public final class TodoTest {
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java").contains("view.setId(R.id.autark_ai_bar);"));
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
-        check(button.contains("if (next != Look.PANEL) {\n            endTyping();\n            BubbleTyping.end(host);"));
+        // A panel that goes takes its typing with it, and is no longer the one the spoken words opened (wakePanel).
+        check(button.contains("if (next != Look.PANEL) {\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
         check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));
@@ -659,7 +660,9 @@ public final class TodoTest {
         String kept = button.substring(button.indexOf("private boolean attach(List<BubbleSound.Kept>"), button.indexOf("/** Runs once the draft as it is now"));
         check(kept.contains("item = new TodoPost.Item(TodoPost.Item.AUDIO, path,") && kept.contains("post.keep(item);") && kept.contains("if (there) continue;")); // one recording is never two chips
         check(!audio.contains("new Dictation(") && !audio.contains("voice.transcribe") && !audio.contains("hearing()") && !audio.contains("SpokenAudio.transcribe"));
-        check(!note.contains("voice.transcribe") && !note.contains("Dictation") && !note.contains("hearing") && note.contains("AudioSource.MIC") && note.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)"));
+        check(!note.contains("voice.transcribe") && !note.contains("Dictation") && !note.contains("hearing") && note.contains("setAudioSource(source())") && note.contains("call ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC") && note.contains("boolean call = KeepAlive.callLive() || mode == AudioManager.MODE_IN_COMMUNICATION") && note.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)"));
+        // a call in which nobody speaks for a while has lost Android's call mode; a dictation of the page is no call
+        check(source("app/src/main/java/com/teydralab/autark/android/KeepAlive.java").contains("callLive() { return nativeCall || (pageVoice && \"call\".equals(pageKind)); }"));
         String outbox = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
         String upload = outbox.substring(outbox.indexOf("static String store(Wire wire, InputStream in,"), outbox.indexOf("static String store(Wire wire, byte[] bytes,"));
         check(upload.contains("\"files.uploadChunk\"") && upload.contains("TodoPost.chunk(uploadId, index, piece, length, index == count - 1, name, mime)") && !upload.contains("voice.transcribe"));

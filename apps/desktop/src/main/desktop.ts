@@ -38,7 +38,7 @@ import { reportPowerSource } from './power-source.ts';
 import { desktopBroker } from './broker-consent.ts'; // B-080; 02.12.2026: Autark's own consent dialog (main 8ae34b27)
 import { storedBrokerVersions } from './broker-setup.ts';
 import { dueFollower } from './launcher-windows.ts';
-import { RunStateMarks, installHoldOff, installLockTime } from './launcher.ts';
+import { RunStateMarks, installHoldOff, installLockTime, launchMode } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
 import { openMainLog } from './main-log.ts';
 import { ProtocolHandlers, registerProtocolHandlers } from './protocols/handlers.ts';
@@ -190,7 +190,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const wakes = wakeCleanup({ companies, platform, packaged: app.isPackaged, testMode, localAppData: process.env.LOCALAPPDATA, trash: folder => shell.trashItem(folder), log: line => log.line(line) });
   const sweepCompanies = () => (companies ? sweepRemoved({
     companies, now: Date.now, trash: folder => shell.trashItem(folder), log: line => log.line(line), notify: notify('company'), unwake: wakes.unwake,
-    unregister: (id, dir) => applyLauncher(false, launcherDeps(app, { platform, testMode, name: productName, company: id, dataDir: dir, log: line => log.line(line) })),
+    unregister: (id, dir) => applyLauncher('off', launcherDeps(app, { platform, testMode, name: productName, company: id, dataDir: dir, log: line => log.line(line) })),
   }) : Promise.resolve([]));
   if (companies) app.on('second-instance', () => { void sweepCompanies(); void companyMenus?.refresh(); });
   // B-081: the AI cursor over this PC's screen while an agent moves the real pointer (computer use; Windows)
@@ -327,9 +327,9 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (!previous || next.profile?.company !== previous.profile?.company || next.profile?.name !== previous.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
-    if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake
-    const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (sleeper.ts)
-    if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker); if (previous?.onboarding.step !== 'done') offerRights(); // right after the first run's Start
+    const wakeHelper = next.devices?.wakeHelper !== false, wakeChanged = !previous || wakeHelper !== (previous.devices?.wakeHelper !== false); // 0.3.19: "Wake while closed"
+    if (changed.includes('openAtLogin') || wakeChanged || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(launchMode(prefs.openAtLogin, wakeHelper), launcher)); task.arm(); } // B-044 "Keep agents running"; wake
+    if (wakeChanged) void applyWaker(wakeHelper, waker); if (previous?.onboarding.step !== 'done') offerRights(); // the broker's waker registration (sleeper.ts); right after the first run's Start
   });
 
   // ---------------------------------------------------------------- window

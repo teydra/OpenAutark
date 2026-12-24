@@ -5,7 +5,8 @@
 // CLI's aliases ("opus", "sonnet[1m]", "default") to model ids, and context windows that
 // `result.modelUsage` reported for a model. A 1M-context variant gets the bracket-free catalog id
 // `<id>-1m` (RPC and catalog ids allow no brackets); cliModel() turns it back into Claude Code's
-// `<id>[1m]` for `--model` and for modelUsage lookups.
+// `<id>[1m]` for `--model` and for modelUsage lookups. Also which model Autark knows that is newer than all a program names
+// (newerKnown; tries.ts asks the account for it).
 // Never: spawns processes, reads files, or keeps account details beyond the values it returns.
 
 import type { Effort } from '../../../shared/model/providers.ts';
@@ -15,10 +16,13 @@ import { isRecord, normalizeEffort, str } from '../shared.ts';
 export const CLAUDE_EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** Used when the CLI cannot be asked (not installed, probe failed) or names no model we can map. */
 export const CLAUDE_MODELS: EngineModel[] = [
+  // The newest version of a family first: a bare alias ("fable") maps to the first one listed (idOf).
+  // Opus 5.6 and Sonnet 5.6: efforts and window as Claude Code 2.1.354 reports them (run live 24.12.2026).
+  { model: 'claude-opus-5-6', name: 'Claude Opus 5.6', efforts: CLAUDE_EFFORTS, defaultEffort: 'medium', vision: true, contextTokens: 1_000_000 },
   { model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: CLAUDE_EFFORTS, defaultEffort: 'medium', vision: true, contextTokens: 1_000_000 },
+  { model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', efforts: CLAUDE_EFFORTS, defaultEffort: 'high', vision: true, contextTokens: 1_000_000 },
   { model: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts: CLAUDE_EFFORTS, defaultEffort: 'high', vision: true, contextTokens: 1_000_000 },
   { model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', efforts: CLAUDE_EFFORTS, defaultEffort: 'medium', vision: true, contextTokens: 1_000_000 },
-  // The newest version of a family first: a bare alias ("fable") maps to the first one listed (idOf).
   { model: 'claude-fable-5-2', name: 'Claude Fable 5.2', efforts: CLAUDE_EFFORTS, defaultEffort: 'high', vision: true, contextTokens: 1_000_000 },
   { model: 'claude-fable-5-1', name: 'Claude Fable 5.1', efforts: CLAUDE_EFFORTS, defaultEffort: 'high', vision: true, contextTokens: 1_000_000 },
 ];
@@ -104,6 +108,31 @@ function displayName(id: string, entry: ClaudeListedModel, long: boolean): strin
   const listed = entry.value.toLowerCase().includes('claude-') ? entry.name : undefined; // an alias's own name is just "Opus"
   const name = known ?? built ?? listed ?? id;
   return long ? `${name} (1M context)` : name;
+}
+
+/** Family and version of a model id, dated and 1M variants alike ("claude-opus-4-1-20250805" → opus, 4.1). */
+function versionOf(id: string): { family: string; version: number } | undefined {
+  const parts = /^claude-(opus|sonnet|haiku|fable)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{6,8})?(?:-1m)?$/.exec(id);
+  return parts ? { family: parts[1], version: Number(parts[2]) * 100 + Number(parts[3] ?? 0) } : undefined;
+}
+
+/**
+ * The newest model Autark knows of each family `models` names, where it is newer than all of that family there. A family the
+ * program does not name is left alone: the plan may lack it.
+ */
+export function newerKnown(models: readonly EngineModel[]): EngineModel[] {
+  const newest = new Map<string, number>();
+  for (const { model } of models) {
+    const at = versionOf(model);
+    if (at) newest.set(at.family, Math.max(newest.get(at.family) ?? 0, at.version));
+  }
+  return CLAUDE_MODELS.filter(({ model }) => {
+    const { family, version } = versionOf(model)!;
+    const named = newest.get(family);
+    if (named === undefined || version <= named) return false;
+    newest.set(family, version); // CLAUDE_MODELS has a family's newest first: only that one
+    return true;
+  });
 }
 
 /** Window `result.modelUsage` reported for `model` (exact id or a dated variant, same 1M suffix). */

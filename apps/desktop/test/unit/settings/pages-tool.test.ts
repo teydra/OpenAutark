@@ -225,8 +225,8 @@ test('an agent of a linked PC or another company is never taken for this company
   const own = await h.call('settings.change', { call: decide }).then(textOf, (error: Error) => error.message);
   assert.doesNotMatch(own, /own step/, 'this company\'s own agent passes the guard in Trust AI (the request itself is unknown)');
   // 2.1.82 review: a join is answered with the tools that check the code, never through settings.change
-  for (const [method, tool] of [['remote.decide', 'devices.decide'], ['remote.connect', 'devices.connect'], ['remote.state', 'devices.requests']]) {
-    const named = await h.call('settings.change', { call: { method, params: method === 'remote.decide' ? { id: 'req_none', accept: true } : {} } }).then(textOf, (error: Error) => error.message);
+  for (const [method, tool] of [['remote.decide', 'devices.decide'], ['remote.connect', 'devices.connect'], ['remote.state', 'devices.requests'], ['devices.revoke', 'devices.remove']]) {
+    const named = await h.call('settings.change', { call: { method, params: method === 'remote.decide' ? { id: 'req_none', accept: true } : method === 'devices.revoke' ? { id: 'dev_tower' } : {} } }).then(textOf, (error: Error) => error.message);
     assert.ok(named.includes(`${method} runs with the tool ${tool}, not here`), named);
   }
 });

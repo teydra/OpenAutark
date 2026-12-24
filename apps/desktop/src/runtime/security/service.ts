@@ -52,7 +52,7 @@ import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
 import { refuseOnMemberPc } from './pc-security.ts';
 import { allowPaidUse, checkClickAnswer, PAID_ON } from './person-click.ts';
-import { isPersonScope } from './rpc-guard.ts';
+import { isPersonClick } from './rpc-guard.ts';
 import { paidAllowed } from '../accounts/paid-lock.ts';
 
 export { WAIT_MS } from './approvals.ts';
@@ -149,7 +149,7 @@ export class Security implements SecurityService {
     const request = store.get(id);
     if (!request) throw new WorkforceError('not_found', 'This request is no longer waiting.', { details: { id } });
     if (answer === 'place' && !request.place) throw new WorkforceError('bad_request', 'This request names no place.');
-    if (request.click) checkClickAnswer(answer, caller, isPersonScope);
+    if (request.click) checkClickAnswer(answer, caller, isPersonClick);
     const s = this.services();
     if (request.click && answer === 'once') allowPaidUse(s.settings); // the click is the change: the agent's call finds it done
     if (answer === 'setting' || answer === 'place') {

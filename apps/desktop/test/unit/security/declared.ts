@@ -14,7 +14,7 @@ import { resolveNeed, type MethodNeed, type RpcNeed } from '../../../src/runtime
 /** Every Autark tool definition (stand-in services: nothing here may run). */
 export function realTools(): ToolDef[] {
   const fake = new Proxy({}, { get: () => () => undefined }) as never;
-  const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake });
+  const devices = deviceTools({ computer: { activity: fake, platform: 'win32', canControl: () => false } as never, browser: fake, phone: fake, link: fake, removal: { ...fake as object, list: () => [] } as never });
   return [...builtinTools(), ...devices, signInTool(fake), ...settingsTools(fake)];
 }
 

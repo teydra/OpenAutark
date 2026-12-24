@@ -72,6 +72,7 @@ export interface MeetingDeps {
   port(): number | undefined;
   timers?: Timers;
   socket?: RelayClientDeps['socket'];
+  addresses?: RelayClientDeps['addresses'];
   /** Phone apps over the server: their tunnels (F29: and their traffic, direct and through the server; P5: an unknown one by its row). */
   phones?: Pick<PhoneBridge, 'accept' | 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune' | 'acceptUnknown'>>;
   /** identity-sync P5: what protocol 2 registers (runtime/company relay()) and when it changes; absent: pins only. */
@@ -130,7 +131,7 @@ export class Meeting {
     }
     this.repo = new DevicesRepo(deps.db);
     this.relay = new RelayClient({
-      identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket,
+      identity: deps.identity, log: deps.log, timers: deps.timers, socket: deps.socket, addresses: deps.addresses,
       events: {
         changed: () => this.changed(),
         // A new connection says only what can be read now: an old certificate or removed list would show this PC to a removed device again.

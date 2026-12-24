@@ -1,8 +1,6 @@
-// 2.1.113 (22.12.2026): one found address read as text to work by – knowledge.open {id: "https://…"} and the first look
-// knowledge.find takes at each page it found. Two places have a better door than their web page, both open to anyone:
-// GitHub's own file (a repository's SKILL.md or README, a file of it) and Stack Exchange's answers with their votes.
-// Every other address is its web page, cut down to its main text (page.ts).
-// A site that turns the request away as a bot is left alone: the reader says so and the next page is read instead.
+// 2.1.113: one found address read as text to work by. Two places have a better door than their web page, both open to anyone:
+// GitHub's own file (a repository's SKILL.md or README, a file of it) and Stack Exchange's answers with their votes. Every other
+// address is its web page, cut down to its main text (page.ts); one that turns the request away as a bot is left alone.
 // Owns: which address is asked for a hit, and its text. Never: solves or gets round a bot check, or judges the text.
 
 import { NotPublic, htmlToText, type PageAnswer } from '../tools/builtin/web.ts';
@@ -86,17 +84,10 @@ const shut = (why: string): NotRead => ({ why, kind: 'shut' });
 /** The page behind an address, or a few words on why there is none. */
 export async function readFound(href: string, ask: AskPage): Promise<FoundPage | NotRead> {
   const url = new URL(href);
-  const files = githubFiles(url);
-  if (files) {
-    const name = url.pathname.split('/').filter(Boolean).filter((_, index) => index !== 2 && index !== 3).join('/');
-    const page = await firstRead(files, ask, (raw) => markdownPage(raw, name));
-    if (page) return page;
-  }
-  const question = stackQuestion(url);
-  if (question) {
-    const page = await firstRead([question], ask, stackPage);
-    if (page) return page;
-  }
+  const files = githubFiles(url), question = stackQuestion(url);
+  const name = url.pathname.split('/').filter(Boolean).filter((_, index) => index !== 2 && index !== 3).join('/');
+  const better = files ? await firstRead(files, ask, (raw) => markdownPage(raw, name)) : question ? await firstRead([question], ask, stackPage) : undefined;
+  if (better) return better;
   let answer: PageAnswer;
   try { answer = await ask(href); } catch (error) { return { why: (error as Error).message.slice(0, 200) || 'no answer', kind: error instanceof NotPublic ? 'inside' : 'silent' }; }
   if (answer.refused) return shut(`${url.hostname} lets no program read it`);

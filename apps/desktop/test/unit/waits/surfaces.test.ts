@@ -89,7 +89,7 @@ function phone(answer?: string) {
   const adb = {
     tap: async () => {},
     state: async () => ({ serial: 'S9', interactive: true, locked: false, front: { pkg: 'app.notes' } }),
-    uiTree: async () => ({ nodes: [{ pkg: 'app.notes', text: ++looks < 2 ? 'Speichern' : 'Gespeichert' }], truncated: false }),
+    uiTree: async () => ({ nodes: [{ parent: -1, pkg: 'app.notes', text: ++looks < 2 ? 'Speichern' : 'Gespeichert' }], truncated: false }),
     say: async () => ({ serial: 'S9', answer }),
   };
   return registryOf(phoneTools(adb as never));

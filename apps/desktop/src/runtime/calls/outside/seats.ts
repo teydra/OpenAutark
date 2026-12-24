@@ -11,6 +11,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_LEG, type CallDevice } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, type AudioSource } from '../../../shared/model/call-live.ts';
 import { MEETING_NAMES, type MeetingLink, type MeetingPhase, type MeetingPicture, type MeetingSound } from '../../../shared/model/outside-meeting.ts';
+import { NO_CALLS_HERE } from '../../devices/removed-here.ts';
 import type { CallLog } from '../call-log.ts';
 import { MEETING_IDLE_MS, PAID_MAX_MS, PAID_SOON_MS, type Limit, type MeetingSeat } from '../voice/call-limits.ts';
 import { TRANSPORT, autoEngine } from '../voice/engine-choice.ts';
@@ -26,6 +27,8 @@ const LIMIT_ENDS: Record<Limit, string> = { idle: `nobody spoke there for ${MEET
 export interface SeatDeps extends DoorDeps {
   log: Pick<CallLog, 'start' | 'end' | 'onEnd'>;
   voice: () => Pick<VoiceCalls, 'candidates' | 'connect' | 'watch' | 'onCut' | 'onRenew' | 'parting'> | undefined;
+  /** Fires when this device is removed from the company (devices/removed-here.ts whileHere). */
+  stay: () => AbortSignal;
 }
 
 export interface JoinAsk {
@@ -95,10 +98,12 @@ export class OutsideSeats {
   /** Answers when the agent is in, cannot get in, or still waits after ANSWER_MS (the seat then stays at the door). */
   async join(ask: JoinAsk): Promise<SeatState> {
     const service = MEETING_NAMES[ask.meeting.service];
+    const stay = this.deps.stay();
     for (let old = this.seats.get(ask.agentId); old?.over; old = this.seats.get(ask.agentId)) { // it still says goodbye: its voice and its name there go first
       if (old.callId) this.deps.voice()?.parting.leaves(old.callId);
       await this.close(old);
     }
+    if (stay.aborted) throw new WorkforceError('forbidden', NO_CALLS_HERE);
     const here = this.seats.get(ask.agentId);
     if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${MEETING_NAMES[here.meeting.service]}): leave it first.`);
     if (here) return this.told(here);
@@ -139,6 +144,9 @@ export class OutsideSeats {
     for (const seat of this.seats.values()) if (seat.within === callId && seat.meeting.url === url) void this.drop(seat, 'the whole call I joined it from is in this meeting now and speaks for me there');
   }
 
+  /** This PC was removed from its company (calls/end-here.ts): also a seat still at the door goes, which no call's end reaches. */
+  leaveAll(why: string): void { for (const seat of this.seats.values()) void this.drop(seat, why); }
+
   /** The runtime stops: main closes the windows with the app; these words are for one that goes on. */
   stop(): void {
     this.off();
@@ -177,13 +185,14 @@ export class OutsideSeats {
     try { seat.later(text); } catch (error) { this.deps.warn('outside meeting: the agent was not told', { seat: seat.id, error: reason(error) }); }
   }
 
-  /** An end the agent did not ask for: it hears why – from `join` while that still waits. `why`: no phase says it. */
+  /** An end the agent did not ask for: it hears why – from `join` while that still waits; not after a removal, no agent works here then. `why`: no phase says it. */
   private async drop(seat: Seat, why?: string): Promise<void> {
     if (seat.over) return;
     if (why) { seat.phase = 'ended'; seat.why = why; }
     const { answered } = seat;
+    const stay = this.deps.stay();
     await this.close(seat);
-    if (answered) this.tell(seat, whyText(seat, MEETING_NAMES[seat.meeting.service]));
+    if (answered && !stay.aborted) this.tell(seat, whyText(seat, MEETING_NAMES[seat.meeting.service]));
   }
 
   /** The seat's life: the door, the voice, until it is over. */

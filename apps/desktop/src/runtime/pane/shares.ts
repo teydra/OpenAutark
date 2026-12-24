@@ -1,9 +1,9 @@
 // What this PC shares with other people (shared/model/pane.ts): per share key (a website tab 'web-…', an agent's
 // browser 'agent:<id>', a path 'path:<abs>') the people who see and use it and where it was put – a person's pane on one
 // PC, in one space – so ending a share takes it out of exactly their copy. Kept in kv ('pane.shares') on the tab's
-// origin – the PC every call for it ends on. reach() is the one check for a call from another PC: the CEO's own PCs reach
-// everything of the CEO's (one person) unless they pass on a colleague's device's call (`for`); any other caller only
-// what is shared with its person – an employee's PC is that employee, the company's PC calls for the CEO ('owner' here)
+// origin – the PC every call for it ends on. reach() is the one check for a call from another PC: a person's own PCs reach
+// everything of theirs unless they pass on a colleague's device's call (`for`); any other caller only
+// what is shared with its person – an employee's PC is that employee, another CEO's PC that CEO, the company's PC calls for the CEO ('owner' here)
 // or for the colleague whose call it passes on (`for`). A path share covers what lies inside it (case folded on Windows
 // and macOS only).
 // Owns: the records, the caller's person and that check. Never: puts or removes tabs (put.ts), or calls another PC.
@@ -14,7 +14,7 @@ import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { linkOf } from '../devices/sync/home.ts';
+import { isOwnPc, linkOf, pcPerson } from '../devices/sync/home.ts';
 
 const NS = 'pane.shares';
 const PERSON = /^(?:owner|per_[\w-]{1,80})$/;
@@ -22,7 +22,7 @@ type Services = Pick<RuntimeServices, 'db' | 'clock'>;
 
 /** Where a shared thing was put: a person's pane on one PC, in one space (the CEO's own panes too, as 'human'). */
 export interface SharePlace { person: string; pc: string; space: string }
-/** One shared thing: who sees it (never 'human': the CEO's own PCs reach everything) and where it was put. */
+/** One shared thing: who sees it (never 'human': the person's own PCs reach everything) and where it was put. */
 export interface ShareRecord { people: string[]; places: SharePlace[] }
 
 export function shareOf(s: Pick<RuntimeServices, 'db'>, key: string): ShareRecord | undefined {
@@ -61,7 +61,11 @@ export function callerPerson(s: Pick<RuntimeServices, 'db'>, from: string, forPe
   const link = linkOf(new DevicesRepo(s.db).get(from));
   if (!link) return undefined;
   const named = typeof forPerson === 'string' && PERSON.test(forPerson) ? forPerson : undefined;
-  if (link.kind === 'ceo') return named ?? HUMAN_ID; // my own PC passing on a colleague's device's call names them
+  if (link.kind === 'ceo') {
+    if (isOwnPc(s.db, from)) return named ?? HUMAN_ID; // my own PC passing on a colleague's device's call names them
+    const person = pcPerson(s.db, from);
+    return person === HUMAN_ID ? undefined : person; // the company's first CEO: `human` is this PC's own person here
+  }
   if (link.kind === 'employee') return link.personId;
   return named ?? OWNER_ALIAS;
 }

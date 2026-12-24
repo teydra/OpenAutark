@@ -6,7 +6,7 @@
 // Owns: these assertions only.
 
 import '../db/synthetic-replacement.ts';
-import { assertRejected, windows } from '../db/replacement-refusal.ts';
+import { assertDisabled, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ import { mainSkillRoots, mainSkillsDir } from '../../../src/runtime/agent-core/l
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { applyPendingRestore } from '../../../src/runtime/portability/restore.ts';
+import { applyPendingRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { RESOURCES, recordingBus } from '../store/helpers.ts';
@@ -58,12 +58,12 @@ test('backup carries the agent folders; restore brings them back with the databa
     rmSync(skillDir, { recursive: true, force: true });
     if (windows) {
       core.stop();
-      await assertRejected(f.root, () => f.portability.restore(backup.path));
+      assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
       assert.equal(text(f.paths.data, 'agents', agent.id, 'SYSTEM.md'), 'Changed later.\n');
       assert.equal(existsSync(skillDir), false);
       return;
     }
-    await f.portability.restore(backup.path);
+    stageRestore(f.paths.data, backup.path, f.time.now());
     core.stop();
     f.db.close();
     assert.equal(applyPendingRestore(f.paths.data, new MemoryLogger(), { now: f.time.now(), workspace: f.paths.workspace }), true);
@@ -111,9 +111,9 @@ async function backupAndRestore(f: PortabilityFixture, core: AgentCore, before?:
   before?.();
   if (windows) {
     core.stop();
-    return assertRejected(f.root, () => f.portability.restore(backup.path));
+    return assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
   }
-  await f.portability.restore(backup.path);
+  stageRestore(f.paths.data, backup.path, f.time.now());
   core.stop();
   f.db.close();
   assert.equal(applyPendingRestore(f.paths.data, new MemoryLogger(), { now: f.time.now(), workspace: f.paths.workspace }), true);

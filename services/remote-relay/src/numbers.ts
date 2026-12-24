@@ -48,24 +48,43 @@ export interface PersonLink { pub: string; sig: string; join?: string }
 /** What a device proves: the person's root key and long form, the number, and the steps down to its own key. */
 export interface PersonProof { root: string; long: string; number: string; links: PersonLink[] }
 
+/** 32 and 64 bytes in base64url with the unused last bits at zero: one key and one signature have one spelling. */
+const KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+const SIG = /^[A-Za-z0-9_-]{85}[AQgw]$/;
+/** The points of small order as hex with the sign bit taken off, then every y from 2^255-19 on (a second spelling of a small one). */
+const WEAK = /^(?:0[01]0{62}|ecf{60}7f|26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05|c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a|(?:e[def]|f[0-9a-f])f{60}7f)$/;
+/**
+ * Whether a key, or the point a signature begins with, is none of WEAK. OpenSSL takes such signatures in one version and
+ * refuses them in the next, so without this rule the answer would change with the server's image. The apps have the same rule
+ * (apps/desktop/src/shared/person/keys.ts); a test there holds both against each other.
+ */
+function plain(text: string): boolean {
+  const point = Buffer.from(text, 'base64url').subarray(0, 32);
+  point[31] &= 0x7f;
+  return !WEAK.test(point.toString('hex'));
+}
+export const isPersonKey = (value: unknown): value is string => typeof value === 'string' && KEY.test(value) && plain(value);
+export const isPersonSig = (value: unknown): value is string => typeof value === 'string' && SIG.test(value) && plain(value);
+const personKey = (value: unknown): Buffer | undefined => (isPersonKey(value) ? key32(value) : undefined);
+
 /** The proof in `value` for the device with fingerprint `fp`, checked signature by signature; else undefined. */
 export function personOf(value: unknown, fp: string): PersonProof | undefined {
   const given = value as { root?: unknown; links?: unknown } | null | undefined;
   if (!given || typeof given !== 'object' || !Array.isArray(given.links) || given.links.length < 1 || given.links.length > MAX_PERSON_LINKS) return undefined;
-  const rootKey = key32(given.root);
-  const last = key32((given.links.at(-1) as { pub?: unknown } | null)?.pub);
+  const rootKey = personKey(given.root);
+  const last = personKey((given.links.at(-1) as { pub?: unknown } | null)?.pub);
   if (!rootKey || !last || fingerprintOf(last) !== fp) return undefined; // cheap, before any signature
   const root = b64url(rootKey);
   const links: PersonLink[] = [];
   let by = rootKey;
   for (const link of given.links as Array<{ pub?: unknown; sig?: unknown; join?: unknown } | null>) {
-    const pub = key32(link?.pub);
+    const pub = personKey(link?.pub);
     if (!pub) return undefined;
     const key = b64url(pub);
     const first = !links.length;
     if (!first && !opaque(link!.join, 64)) return undefined;
-    if (!signed(by, first ? openText(root, key) : addText(root, b64url(by), key, link!.join as string), link!.sig)) return undefined;
-    links.push({ pub: key, sig: link!.sig as string, ...(first ? {} : { join: link!.join as string }) });
+    if (!isPersonSig(link!.sig) || !signed(by, first ? openText(root, key) : addText(root, b64url(by), key, link!.join as string), link!.sig)) return undefined;
+    links.push({ pub: key, sig: link!.sig, ...(first ? {} : { join: link!.join as string }) });
     by = pub;
   }
   const long = fingerprintOf(rootKey);

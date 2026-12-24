@@ -21,6 +21,7 @@ import { CallLimits, IDLE_GRACE_MS, IDLE_MS, PAID_MAX_MS, PAID_SOON_MS } from '.
 import { LAST_TURN_ASK } from '../../../src/runtime/calls/voice/last-turn.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { NO_CALLS_HERE, REMOVED_REASON } from '../../../src/runtime/devices/removed-here.ts';
 import { callOutsideTools } from '../../../src/runtime/tools/builtin/call-outside.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -133,7 +134,8 @@ function setup(t: { after(fn: () => void): void }, looks: MeetingTell[], paid = 
     if (ask.do === 'look') return looks.length > 1 ? looks.shift()! : looks[0];
     return ask.do === 'offer' ? { sdp: 'v=0 offer' } : ask.do === 'share' ? { shown: 'screen 0 (640×400)' } : {};
   };
-  const seats = new OutsideSeats({ log, voice: () => voice, meeting, warn: () => undefined, wait: () => new Promise((done) => { setImmediate(done); }) });
+  const stay = new AbortController(); // this PC in its company; aborted: it was removed
+  const seats = new OutsideSeats({ log, voice: () => voice, meeting, warn: () => undefined, stay: () => stay.signal, wait: () => new Promise((done) => { setImmediate(done); }) });
   t.after(() => { seats.stop(); voice.stop(); });
   const later: string[] = [];
   const chats: string[] = [];
@@ -143,7 +145,7 @@ function setup(t: { after(fn: () => void): void }, looks: MeetingTell[], paid = 
   });
   const done = () => asked.map((one) => one.do).filter((one) => one !== 'look');
   const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 3_000 && !check(); i++) await new Promise((r) => { setImmediate(r); }); assert.ok(check(), what); };
-  return { h, log, seats, ask, asked, done, later, chats, sources, until, timers, told, session, voice, events: () => events! };
+  return { h, log, seats, stay, ask, asked, done, later, chats, sources, until, timers, told, session, voice, events: () => events! };
 }
 
 test('a seat waits at the door, then gets its own call with the meeting as `app:` sound; it shares, stops and leaves', async (t) => {
@@ -338,6 +340,30 @@ test('joining while the old seat still leaves gives a new one, also in another m
     assert.notEqual(second.callId, first.callId);
     assert.deepEqual(f.done().filter((one) => one === 'open' || one === 'close'), ['open', 'close', 'open'], 'the old window is gone first');
     assert.equal(f.seats.state('ag_ava')?.callId, second.callId);
+  }
+});
+
+test('5.1.22: the PC is removed while a new seat waits for the old one to leave: no second meeting opens', async (t) => {
+  const f = setup(t, [{ phase: 'in' }]);
+  await f.seats.join(f.ask());
+  const left = f.seats.leave('ag_ava');
+  const second = f.seats.join(f.ask());
+  f.stay.abort();
+  await assert.rejects(second, new RegExp(NO_CALLS_HERE));
+  await left;
+  assert.deepEqual(f.done().filter((one) => one === 'open' || one === 'close'), ['open', 'close']);
+  assert.deepEqual([f.chats.length, f.seats.state('ag_ava')], [1, undefined], 'no chat for it either');
+});
+
+test('5.1.22: a seat that leaves with the removal of its PC tells its agent nothing', async (t) => {
+  for (const removed of [false, true]) {
+    const f = setup(t, [{ phase: 'in' }]);
+    await f.seats.join(f.ask());
+    await f.until(() => f.sources.length > 0, 'its voice runs');
+    if (removed) f.stay.abort();
+    f.seats.leaveAll(REMOVED_REASON);
+    await f.until(() => f.done().includes('close'), 'its window closes');
+    assert.equal(f.later.length, removed ? 0 : 1, `removed: ${removed}`);
   }
 });
 

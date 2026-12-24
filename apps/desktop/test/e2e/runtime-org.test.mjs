@@ -5,13 +5,15 @@
 //  2. Hiring: the Manager's agents.create {template:'secretary'} runs at once (agents may do everything – no
 //     approval to-do); the Secretary exists once,
 //     reports to the person (no manager, her own root) and works in the new Private space – her
-//     own system prompt says so.
-//  3. Delegation: the Manager gives a web developer a job (tasks.add for the developer); the
-//     developer finishes it with tasks.update (status done) in its 'task' turn; its giver hears how it
-//     ended (tasks/lifecycle.ts tellGiver) – tasks rebuild P2: the person whose chat line started it is
+//     own system prompt says both.
+//  3. Delegation: the Manager gives a web developer a job (tasks.save for the developer, with doneWhen:
+//     work for a colleague names its outcome); the developer finishes it with tasks.save's old name
+//     tasks.update (status done) in its 'task' turn; its giver hears how it ended (tasks/lifecycle.ts
+//     tellGiver) – tasks rebuild P2: the person whose chat line started it is
 //     its giver (a 'done' notice), the chat is only its origin (no 1:1 work room, no ledger.givenIn).
 //  4. Scale: 30 agents in 3 spaces under 3 managers (and the Manager above them) – org depth and
-//     counts, the identity's report list cap (15 + "and N more"), the size of agents.list for a
+//     counts, the chain of command in each prompt (lead first, then the reports, 16 agents by name
+//     and "+N more"), the size of agents.list for a
 //     model, the setup-facts cap, RPC and turn response times, and that hiring costs no turns
 //     (only the four agents asked run, once each).
 // Fake engine directives (src/runtime/engines/fake.ts): [[tool:…]], [[prompt:<text>]] (lines of
@@ -108,11 +110,14 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
 
   const errands = await client.call('chats.create', { title: 'Errands', agentIds: [secretary.id] });
   await client.call('events.subscribe', { topics: [`chat:${errands.id}`] });
-  const own = await ask(client, errands.id, secretary.id, 'Who do you work for? [[prompt:I report directly]] [[prompt:My area]]', { pattern: /prompt → / });
+  const own = await ask(client, errands.id, secretary.id, 'Who do you work for? [[prompt:to whom I report]] [[prompt:private space]]', { pattern: /prompt → / });
   const told = promptLines(own.message.body);
-  // "# Who I am" holds area, manager and reports on one line (resources/prompts/identity.md).
-  assert.ok(told.some((line) => line.includes('I report directly to ')), `her prompt names no manager: ${told.join(' | ')}`);
-  assert.ok(told.some((line) => line.includes('My area: Private.')), told.join(' | '));
+  // Whom she reports to stands in "# Where I am" (context/environment.ts peopleLine): the person, no agent. Her area stands in
+  // her job, from the secretary template (resources/agents/secretary.md, filled into her SYSTEM.md).
+  const [people, agentsThere = ''] = (told.find((line) => line.startsWith('People: ')) ?? '').split(' Agents: ');
+  assert.match(people, /^People: [^;]+, CEO, to whom I report\.$/, `her prompt names no manager: ${told.join(' | ')}`);
+  assert.doesNotMatch(agentsThere, /to whom I report|reports to me/, 'no agent leads her, and she leads none');
+  assert.ok(told.some((line) => line.includes('in their private space')), `her prompt names no area: ${told.join(' | ')}`);
 
   // 3. Delegation: a web developer under the Manager gets a job and finishes it.
   const dev = await client.call('agents.create', { template: 'web-developer', managerId: manager.id });
@@ -122,14 +127,14 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
   const brief = await client.call('chats.create', { title: 'Website', agentIds: [manager.id] });
   await client.call('events.subscribe', { topics: ['system', `chat:${brief.id}`, `runs:${dev.id}`, `runs:${manager.id}`] });
 
-  // tasks.update closes the turn's own task when it names none.
+  // tasks.update (an old name of tasks.save) closes the turn's own task when it names none.
   const complete = '[[tool:tasks.update {"status":"done","result":"Built"}]]';
   // The fake engine runs directives only from new input: the developer's turn reads the Manager's wake note ("<Manager> gave
   // me "<title, 120 characters>"") as new – no chat line holds the task (tasks rebuild P2) – so the finishing directive
   // stands whole in the title's characters 61–120, past the 60 its line labels quote (a cut-off directive there would swallow it).
   const head = 'Build the landing page: headline, three benefits, a sign-up.';
   assert.ok(head.length >= 60 && head.length + 1 + complete.length <= 120, `${head.length + 1 + complete.length} characters`);
-  const job = { for: dev.id, title: `${head} ${complete}`, notes: 'One page; brand colours; works on phones.' };
+  const job = { for: dev.id, title: `${head} ${complete}`, doneWhen: 'The page is live in the preview and works on phones.', notes: 'One page; brand colours; works on phones.' };
   // The task's room quotes the person's line as a status line of 300 characters (tasks/thread.ts keepLine): the
   // brief comes first, so no directive of the Manager's own call reaches the developer.
   const text = 'The landing page presents the product on one screen: a headline, three short benefits, the pricing table and a sign-up '
@@ -138,14 +143,14 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
   assert.ok(text.length > 300);
   const doneTask = later(waitForNew(client, 'task.upserted', (task) => task.title === job.title && task.status === 'done', 30_000));
   const notice = later(waitForNew(client, 'notify', (note) => note.kind === 'done' && note.title.startsWith('Done: Build the landing page'), 30_000));
-  const sent = await ask(client, brief.id, manager.id, `${text} [[tool:tasks.add ${hidden(job)}]]`, { pattern: /tasks\.add → / });
-  const delegated = toolResult(sent.message.body, 'tasks.add');
+  const sent = await ask(client, brief.id, manager.id, `${text} [[tool:tasks.save ${hidden(job)}]]`, { pattern: /tasks\.save → / });
+  const delegated = toolResult(sent.message.body, 'tasks.save');
   assert.deepEqual([delegated.ok, delegated.owner], [true, `${dev.name} (${dev.id})`], JSON.stringify(delegated));
 
   const done = await doneTask;
   assert.equal(done.id, delegated.taskId);
   // Tasks rebuild P2: a task never enters a chat – the brief chat is its origin, nobody is seated anywhere, and the person
-  // whose line started the Manager's tasks.add is its giver (no ledger.givenIn).
+  // whose line started the Manager's tasks.save is its giver (no ledger.givenIn).
   assert.deepEqual([done.conversationId, done.origin?.source, done.assignedBy], [undefined, `chat:${brief.id}`, 'human']);
   assert.deepEqual([done.assigneeId, done.createdBy, done.parentId], [dev.id, manager.id, undefined]);
   assert.equal(done.result?.summary, 'Built');
@@ -223,23 +228,32 @@ test('scale: 30 agents in 3 spaces under 3 managers', { timeout: FILE_LIMIT_MS }
   await client.call('events.subscribe', { topics: Object.values(chatOf).map((id) => `chat:${id}`) });
   const turn = (agent, body, pattern) => ask(client, chatOf[agent.id], agent.id, body, { pattern, timeoutMs: TURN_MS });
   const together = await timed(() => Promise.all([
-    turn(seed, '[[tool:app.status {}]] [[prompt:My direct reports]]', /app\.status → /),
-    turn(lead.Ada, '[[prompt:My direct reports]] [[size:agents.list {}]]', /agents\.list size → /),
-    turn(lead.Bea, '[[prompt:My direct reports]] [[prompt:I report to]]', /prompt → /),
-    turn(lead.Cy, '[[prompt:My direct reports]]', /prompt → /),
+    turn(seed, '[[tool:app.status {}]] [[prompt:reports to me]]', /app\.status → /),
+    turn(lead.Ada, '[[prompt:reports to me]] [[size:agents.list {}]]', /agents\.list size → /),
+    turn(lead.Bea, '[[prompt:reports to me]]', /prompt → /),
+    turn(lead.Cy, '[[prompt:reports to me]]', /prompt → /),
   ]));
   const [seedTurn, adaTurn, beaTurn, cyTurn] = together.value;
   Object.assign(timings, { turns: together.ms, seedTurn: seedTurn.ms, adaTurn: adaTurn.ms, beaTurn: beaTurn.ms, cyTurn: cyTurn.ms });
   for (const [name, ms] of [['seed', seedTurn.ms], ['Ada', adaTurn.ms], ['Bea', beaTurn.ms], ['Cy', cyTurn.ms]]) assert.ok(ms < TURN_MS, `${name}'s turn took ${ms} ms`);
 
-  // Identity: at most 15 reports by name, then "and N more".
-  const reportsLine = (body) => [...new Set(promptLines(body).map((line) => /My direct reports: .*$/.exec(line)?.[0]).filter(Boolean))]; // one identity line, quoted once per [[prompt:…]] it matches
-  const listed = (agents) => [...agents].sort((a, b) => a.name.localeCompare(b.name)).map((agent) => `${agent.name} (${agent.role})`);
-  assert.deepEqual(reportsLine(adaTurn.message.body), [`My direct reports: ${listed(acme).slice(0, 15).join(', ')} and 3 more.`]);
-  assert.deepEqual(reportsLine(beaTurn.message.body), [`My direct reports: ${listed(studio).join(', ')}.`]);
-  assert.deepEqual(reportsLine(cyTurn.message.body), [`My direct reports: ${listed(lab).join(', ')}.`]);
-  assert.deepEqual(reportsLine(seedTurn.message.body), [`My direct reports: ${listed([lead.Ada, lead.Bea, lead.Cy]).join(', ')}.`]);
-  assert.ok(promptLines(beaTurn.message.body).some((line) => line.includes(`I report to ${seed.name} (${seed.role}).`)));
+  // The chain of command, one line of "# Where I am" (context/environment.ts peopleLine): the person, then at most 16 agents
+  // by name – my lead first, then my direct reports in the order they were hired – and "+N more (agents.list)" for the rest.
+  const chain = (body) => {
+    const lines = [...new Set(promptLines(body).filter((line) => line.startsWith('People: ')))];
+    assert.equal(lines.length, 1, `one line names who is here: ${lines.join(' | ')}`);
+    const [people, agents] = lines[0].split(' Agents: ');
+    const rest = / \+(\d+) more \(agents\.list\)\.$/.exec(agents);
+    const entries = agents.slice(0, rest ? rest.index : -1).split('; '); // -1: the closing full stop
+    const tied = (tie) => entries.filter((entry) => entry.endsWith(`, ${tie}`)).map((entry) => entry.split(/ \(user \d+\)|, /)[0]);
+    return { underPerson: people.endsWith('to whom I report.'), lead: tied('to whom I report'), reports: tied('reports to me'), named: entries.length, more: Number(rest?.[1] ?? 0) };
+  };
+  const names = (agents) => agents.map((agent) => agent.name);
+  const capped = { named: 16, more: 13 }; // 29 other agents
+  assert.deepEqual(chain(adaTurn.message.body), { underPerson: false, lead: [seed.name], reports: names(acme).slice(0, 15), ...capped });
+  assert.deepEqual(chain(beaTurn.message.body), { underPerson: false, lead: [seed.name], reports: names(studio), ...capped });
+  assert.deepEqual(chain(cyTurn.message.body), { underPerson: false, lead: [seed.name], reports: names(lab), ...capped });
+  assert.deepEqual(chain(seedTurn.message.body), { underPerson: true, lead: [], reports: names([lead.Ada, lead.Bea, lead.Cy]), ...capped });
 
   // agents.list as a model gets it: all 30, whole (never cut into a file).
   const size = toolResult(adaTurn.message.body, 'agents.list size');
@@ -248,7 +262,7 @@ test('scale: 30 agents in 3 spaces under 3 managers', { timeout: FILE_LIMIT_MS }
   assert.ok(size.chars < MAX_TEXT_CHARS, `agents.list is ${size.chars} characters for a model`);
 
   // Setup facts: within the cap, the real counts per space, in app.status (the prompt has no team section: the team
-  // stands in "# Who I am" and agents.list – kontext-neu standing/live-part.md §5).
+  // stands in "# Where I am" and agents.list).
   const setupPart = seedTurn.message.body.split('\n\n').find((part) => part.startsWith('app.status → '));
   const setup = setupPart.slice('app.status → '.length);
   timings.setupChars = setup.length;

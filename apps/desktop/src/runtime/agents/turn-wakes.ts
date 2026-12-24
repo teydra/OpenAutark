@@ -43,6 +43,16 @@ export function saveClaim(s: RuntimeServices, e: RunEntry): void {
   catch (error) { s.log.warn('turn claim not linked; original wake still queued', { runId: e.runId, error: String(error) }); }
 }
 
+/** What a person's Stop writes is kept whole or not at all, so a crash leaves no half of it. When it cannot be kept whole it is
+ *  written again piece by piece, because the Stop holds either way: `write` may run twice. */
+export function keepWhole<T>(s: Pick<RuntimeServices, 'log'> & Partial<Pick<RuntimeServices, 'db'>>, write: () => T): T {
+  if (!s.db) return write();
+  try { return s.db.tx(write); } catch (error) {
+    s.log.warn('a Stop was not kept whole', { error: String(error) });
+    return write();
+  }
+}
+
 /** What the person's Stop does to the turn's task (tasks/ownership.ts stopped); false when that failed. */
 function stopWork(s: RuntimeServices, runId: string, { agentId, taskId }: { agentId: string; taskId?: string }): boolean {
   try { if (taskId) s.ownership.stopped({ agentId, taskId }); return true; }

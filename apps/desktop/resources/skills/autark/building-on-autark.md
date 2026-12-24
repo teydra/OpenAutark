@@ -90,7 +90,9 @@ tab. Editing it reloads the open tab; deleting it removes it. It runs in a frame
   `wf.state.get()` and `wf.state.set(value)`: a small state kept per page.
   `wf.theme` and CSS variables such as `--wf-fg` follow the app's look; `wf.chart(element, spec)` draws a small chart.
 - The frame loads and fetches what it likes, so a chart library from a CDN works, and so does an API that allows other
-  origins (the frame's own is opaque). `wf.open(url)` opens a link in a tab of the same area; a plain `<a href>` stays where it is
+  origins (the frame's own is opaque). `wf.openChat(id)` and `wf.openTask(id)` show that chat or task in the main window, so a
+  dashboard's button leads to where the person answers; `wf.open('#/settings/models')` opens any other place in the app.
+  `wf.open(url)` opens a link in a tab of the same area; each rejects with the reason when it cannot. A plain `<a href>` stays where it is
   and an inner frame shows no website, so a site goes in a tab.
 - `side-tabs.json` can open one: `{"id":"page:<name>","panel":"page","name":"<name>"}`. Pages are for the desktop window.
 

@@ -10,6 +10,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { QuietCommands } from '../../../src/runtime/agents/quiet-commands.ts';
+import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import type { UsageRow } from '../../../src/runtime/system/pc-usage.ts';
 import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -47,7 +48,7 @@ function fixture(t: TestContext) {
   const wakes: string[] = [];
   const news: string[] = [];
   const services = {
-    paths: { workspace: process.cwd(), data }, secrets: { redact: (value: string) => value }, quietCommands, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) },
+    paths: { workspace: process.cwd(), data }, secrets: { redact: (value: string) => value, unfinished: () => 0 }, quietCommands, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) },
     splits: { commandStarted: () => true, get: () => undefined, commandEnded: () => true, commandNews: (splitId: string, id: string, text: string) => news.push(`${splitId} ${id} ${text}`) },
   };
   const run = (args: Record<string, unknown>, extra = {}) => tool.run(args as never, {
@@ -132,7 +133,7 @@ test('a background command that falls silent wakes its agent once, with its last
   assert.equal(f.wakes.length, 1);
   assert.ok(f.wakes[0].startsWith(`My background command "node job.js" (${id}) shows no sign of work`), f.wakes[0]);
   assert.match(f.wakes[0], QUIET);
-  assert.match(f.wakes[0], new RegExp(`shell\\.exec \\{stop: "${id}"\\} ends it\\. Its output is in .+\\.log`));
+  assert.match(f.wakes[0], new RegExp(`shell\\.exec \\{stop: "${id}"\\} ends it\\. Its output is in .+\\.log, the last of it:\\nContinue\\? \\(y/n\\)$`));
   await f.minutes(40);
   assert.deepEqual([f.wakes.length, f.aborted()], [1, false]);
   f.children[0].say('\nall done\n'); f.children[0].close(0);
@@ -320,7 +321,7 @@ test('silence that is five minutes old just when the limit comes is told once, w
 test('of a long log only its end is read, in whole characters', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.background();
-  f.children[0].say(`${'€ä😀 passed\n'.repeat(40_000)}Overwrite the file? `);
+  f.children[0].say(`${'€ä😀 passed\n'.repeat(40_000)}Overwrite the file?\n`);
   await f.minutes(1);
   let said = '';
   for (let i = 0; i < 100 && !said.includes('Overwrite'); i++) { const wait = f.run({ wait: id, seconds: 1 }); await f.tick(1_000); said = textOf(await wait); }
@@ -328,4 +329,138 @@ test('of a long log only its end is read, in whole characters', LIMIT, async (t)
   const shown = said.slice(said.indexOf('Output so far:\n') + 15);
   assert.equal(shown.length <= 2_000 && shown.length > 1_900, true, String(shown.length));
   assert.doesNotMatch(shown, /\ufffd|node job\.js/);
+});
+
+// 6.1.14 (23.12.2026): a silent command mostly hangs on a question, and exactly that was cut off its report. Synthetic values.
+const catalog = 'synthetic-catalog-fixture-9ACD7';
+const stripe = 'sk_live_' + 'd3adb33f'.repeat(6);
+const QUESTION = 'Overwrite the old archive? (y/n) ';
+const LONG = { timeoutSeconds: 3600 }; // the usual limit would end a held one before it is silent
+/** What a wait of a second on it answers. */
+const look = async (f: ReturnType<typeof fixture>, id: string) => { const call = f.run({ wait: id, seconds: 1 }); await flush(); await f.tick(1_000); return textOf(await call); };
+const masked = (f: ReturnType<typeof fixture>) => {
+  const redactor = new Redactor();
+  redactor.set('fixture', catalog);
+  Object.assign(f.services.secrets, { redact: (value: string) => redactor.redact(value), list: () => [{ id: 'fixture' }], use: async () => catalog });
+  return f;
+};
+
+test('the question a silent command hangs on: a waiting call shows it once the command is silent, and new output hides the end again', LIMIT, async (t) => {
+  const f = fixture(t);
+  const id = await f.hold(LONG);
+  f.children[0].say(QUESTION);
+  await f.minutes(1);
+  const before = await look(f, id);
+  assert.match(before, /its last 512 characters not shown yet\]$/, 'asking alone shows nothing');
+  assert.doesNotMatch(before, /Overwrite/);
+  const long = f.run({ wait: id, seconds: 3600 });
+  await f.minutes(7);
+  const said = textOf(await long);
+  assert.match(said, QUIET);
+  assert.ok(said.endsWith(`\n${QUESTION}`), said.slice(-300));
+  assert.match(said, /run it again so that it asks nothing, with a flag such as -y or its input given\..*This is the only word of it until it ends, or works again and then falls silent for twice as long\./);
+  f.children[0].say('y\nnow the next');
+  const after = await look(f, id);
+  assert.match(after, /its last 512 characters not shown yet\]$/);
+  assert.doesNotMatch(after, /Overwrite|now the next/);
+});
+
+test('a background command: its word and a wait on it end with the question, and new output hides it again', LIMIT, async (t) => {
+  const f = fixture(t);
+  const id = await f.background();
+  f.children[0].say(`packing\n${QUESTION}`);
+  let said = '';
+  for (let i = 0; i < 100 && !said.includes('packing'); i++) said = await look(f, id); // its log is written in real time
+  assert.match(said, /Output so far:\npacking$/, 'not before it is silent');
+  await f.minutes(7);
+  await come(f.wakes);
+  assert.ok(f.wakes[0].endsWith(`, the last of it:\npacking\n${QUESTION}`), f.wakes[0]);
+  assert.ok((await look(f, id)).endsWith(`Output so far:\npacking\n${QUESTION}`));
+  f.children[0].say('y');
+  assert.match(await look(f, id), /Output so far:\npacking$/);
+});
+
+test('moved to the background while its silence was not read yet: the answer has the question, which its log does not', LIMIT, async (t) => {
+  const f = fixture(t);
+  const id = await f.hold(LONG);
+  f.children[0].say(QUESTION);
+  await f.minutes(8);
+  assert.ok(textOf(await f.run({ wait: id, background: true })).includes(`Its last line, not in the log yet: ${QUESTION}`));
+});
+
+test('and a stored secret in that line comes masked there, half of one not at all; a line that is whole stands in the log alone', LIMIT, async (t) => {
+  const f = masked(fixture(t));
+  const moved = async (end: string) => {
+    const id = await f.hold(LONG);
+    f.children.at(-1)!.say(end);
+    await f.minutes(8);
+    const said = textOf(await f.run({ wait: id, background: true }));
+    f.children.at(-1)!.close(0); await flush();
+    return said;
+  };
+  assert.match(await moved(`Use ${catalog}`), /Its last line, not in the log yet: Use secret:\/\/fixture\n/);
+  const half = await moved(`Use ${catalog.slice(0, 20)}`);
+  assert.match(half, /shows no sign of work/);
+  assert.ok(!half.includes(catalog.slice(0, 9)), half);
+  assert.doesNotMatch(await moved('packing\n'), /not in the log yet/);
+});
+
+test('at the end of a silent command a stored secret and a key come masked, and half of one not at all', LIMIT, async (t) => {
+  const f = masked(fixture(t));
+  /** What the word of a background command says, and what a call that waits on one says. */
+  const report = async (end: string) => {
+    const from = f.wakes.length;
+    await f.background();
+    f.children.at(-1)!.say(end);
+    await f.minutes(8);
+    await come(f.wakes, from + 1);
+    const word = f.wakes[from];
+    f.children.at(-1)!.close(0);
+    await come(f.wakes, from + 2);
+    const id = await f.hold(LONG);
+    f.children.at(-1)!.say(end);
+    await f.minutes(8);
+    const said = textOf(await f.run({ wait: id }));
+    f.children.at(-1)!.close(0); await flush();
+    return [word, said];
+  };
+  for (const said of await report(`Use ${catalog}`)) assert.ok(said.endsWith('\nUse secret://fixture'), said.slice(-200));
+  for (const said of await report(`Use ${stripe}`)) assert.match(said, /\nUse ‹secret:stripe-[^›]+›$/);
+  for (const half of [catalog.slice(0, 20), stripe.slice(0, 20)]) {
+    for (const said of await report(`Use ${half}`)) {
+      assert.ok(said.endsWith('\nUse \n… [its last 20 characters not shown: they may be part of a secret]'), said.slice(-200));
+      assert.ok(!said.includes(half.slice(0, 9)));
+    }
+  }
+});
+
+test('silent or not: a call with a secret in its env stays withheld, and so does output the masker fails on', LIMIT, async (t) => {
+  const f = masked(fixture(t));
+  const env = { env: { FIXTURE: 'secret://fixture' } };
+  const id = await f.hold({ ...env, ...LONG });
+  f.children[0].say(QUESTION);
+  await f.minutes(8);
+  assert.match(textOf(await f.run({ wait: id })), /no sign of work[\s\S]*Output so far:\n\[command output withheld\]$/);
+  await f.background(env);
+  f.children[1].say(QUESTION);
+  await f.minutes(8);
+  await come(f.wakes);
+  assert.match(f.wakes[0], /no sign of work[\s\S]*: no whole line yet\.$/);
+  await f.background();
+  f.children[2].say(QUESTION);
+  Object.assign(f.services.secrets, { redact: () => { throw new Error('fixture redactor failed'); } });
+  await f.minutes(8);
+  await come(f.wakes, 2);
+  assert.match(f.wakes.at(-1)!, /the last of it:\n\[command output withheld\]$/);
+});
+
+test('a silent command that its time limit ends shows its question too', LIMIT, async (t) => {
+  const f = fixture(t);
+  await f.background({ timeoutSeconds: 1200 });
+  f.children[0].say(QUESTION);
+  await f.minutes(8);
+  await come(f.wakes);
+  await f.minutes(12);
+  await come(f.wakes, 2);
+  assert.match(f.wakes[1], /after its time limit of 1200 s[\s\S]*exit timeout\nOverwrite the old archive\? \(y\/n\)/);
 });

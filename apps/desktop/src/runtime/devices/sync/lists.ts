@@ -15,9 +15,12 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
-import { placeable } from '../../company/rules.ts';
+import { addedInTime, endedByOther, noteBrought } from '../../company/heard.ts';
+import { liveDevice, placeable } from '../../company/rules.ts';
+import { takenOut } from '../../company/state.ts';
+import { current } from '../../numbers/lists.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { mayHave, shapeOut } from './access.ts';
+import { endOfEarlier, mayHave, shapeOut } from './access.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED } from './kinds/assigned.ts';
 import type { Wire } from './kinds/kind.ts';
@@ -29,10 +32,10 @@ export const LISTS_METHOD = 'sync.lists';
 
 /** Lists as they came; `member`: they came from a member's device – a user it adds is a member (only a CEO user's device gives roles). */
 function listsIn(value: unknown, member = false): Lists {
-  const lists = (value ?? {}) as { users?: unknown; devices?: unknown };
+  const lists = (value ?? {}) as { users?: unknown; devices?: unknown; earlier?: unknown };
   const users = (Array.isArray(lists.users) ? lists.users.filter((user): user is UserEntry => Boolean(user) && Number.isSafeInteger((user as UserEntry).n) && typeof (user as UserEntry).ref === 'string') : [])
     .map((user) => (member && user.role === 'ceo' ? { ...user, role: 'member' as const } : user));
-  const devices = Array.isArray(lists.devices) ? lists.devices.filter((device): device is DeviceEntry => Boolean(device) && Number.isSafeInteger((device as DeviceEntry).n)) : [];
+  const devices = [lists.devices, lists.earlier].flatMap((some: unknown) => (Array.isArray(some) ? some : [])).filter((device): device is DeviceEntry => Boolean(device) && Number.isSafeInteger((device as DeviceEntry).n));
   return { users, devices };
 }
 
@@ -53,8 +56,12 @@ export async function takeLists(core: DeviceSync, id: string): Promise<boolean> 
   return Array.isArray((answer as { assigned?: unknown } | undefined)?.assigned) && users.some((user) => user.n === owner && user.role === 'ceo');
 }
 
-/** My lists for `id`, with what was decided about their entries: whose a device is, who is a CEO (kinds/assigned.ts). */
-async function listsFor(core: DeviceSync, id: string): Promise<Lists & { assigned: Wire[] }> {
+/**
+ * My lists for `id`, with what was decided about their entries: whose a device is, who is a CEO (kinds/assigned.ts).
+ * `earlier`: the rows a phone paired again under its key had before – beside the list, because a PC on a version from before
+ * 5.1.8 takes two entries of one key for one device and would give it the smaller number back.
+ */
+async function listsFor(core: DeviceSync, id: string): Promise<Lists & { earlier: DeviceEntry[]; assigned: Wire[] }> {
   const self = core.self();
   const peer = core.peer(id);
   const assigned: Wire[] = [];
@@ -62,14 +69,22 @@ async function listsFor(core: DeviceSync, id: string): Promise<Lists & { assigne
     const wire = await wireOf(core, line);
     if (wire && mayHave(core.s, wire, self, peer)) assigned.push(shapeOut(core.s, wire, self, peer));
   }
-  return { ...listsOf(core), assigned };
+  const { users, devices: all } = listsOf(core);
+  const devices = all.filter((device) => device.removedAt === undefined || !endedByOther(core.s.db, core.numbers, device.key, self?.device.key)); // told signed only
+  const now = new Set(current(devices).values());
+  const isEarlier = (device: DeviceEntry): boolean => device.kind === 'phone' && Boolean(device.key) && !now.has(device);
+  return { users, devices: devices.filter((device) => !isEarlier(device)), earlier: devices.filter(isEarlier), assigned };
 }
 
 /** The other device's lists and decisions, taken here; from then on both see the same owners and roles – or say that they do not (pull.ts). */
 async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): Promise<void> {
   const sender = core.peer(id);
   if (!sender) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
-  renumber(core, core.numbers.take({ users: lists.users, devices: placeable(core.numbers, sender.user.n, lists) }));
+  const at = core.s.clock.now();
+  const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry) && !endOfEarlier(core.numbers, entry));
+  const fresh = devices.filter((entry) => entry.key && !liveDevice(core.numbers, entry.key));
+  renumber(core, core.numbers.take({ users: lists.users, devices }, (entry) => addedInTime(core.s.db, core.numbers, entry, at)));
+  for (const { key } of fresh) if (liveDevice(core.numbers, key)) noteBrought(core.s.db, core.numbers, key, [sender.device.key], at);
   const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
   const peer = core.peer(id); // asked again: the merge can move its number
   if (peer && Array.isArray(assigned)) await core.apply(assigned.filter((wire) => (wire as Wire | null)?.k === ASSIGNED), peer, false);
@@ -107,20 +122,28 @@ function joined(core: DeviceSync, id: string, answer: Join): boolean {
   core.s.db.run('DELETE FROM feed WHERE kind = ?', [ASSIGNED]); // decided in a company of its own: the one it joins decides now
   new KvRepo(core.s.db).deletePrefix(ASSIGNED, '');
   const moved = core.numbers.join({ users: answer.users, devices: answer.devices }, answer.me);
-  renumber(core, moved);
+  renumber(core, moved, true);
   core.onLists?.();
   core.s.log.info('this PC is a device of the company now', { user: answer.me.user, device: answer.me.device, users: moved.users.length, devices: moved.devices.length });
   return true;
 }
 
-/** Ids that moved keep their lines; the users' and devices' own lines are noted anew under their numbers. */
-export function renumber(core: DeviceSync, moved: Renumbered): void {
+/**
+ * Ids that moved keep their lines; the users and devices that moved are noted anew under their numbers. The others keep
+ * their lines: noted anew, an entry as it is here would win over what another device changed on it meanwhile (5.1.8).
+ * `all`: a join – the lines of the company this PC had alone go.
+ */
+export function renumber(core: DeviceSync, moved: Renumbered, all = false): void {
   if (!moved.users.length && !moved.devices.length && !moved.ids.length) return;
   core.s.db.tx(() => {
     core.feed.renamed(moved.ids);
-    if (moved.users.length || moved.devices.length) core.s.db.run("DELETE FROM feed WHERE kind IN ('users', 'devices')");
+    if (all && (moved.users.length || moved.devices.length)) core.s.db.run("DELETE FROM feed WHERE kind IN ('users', 'devices')");
+    else for (const kind of ['users', 'devices'] as const) for (const n of new Set(moved[kind].flat())) core.s.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind, String(n)]);
   });
-  for (const user of core.numbers.users()) void core.touch('users', String(user.n));
-  for (const device of core.numbers.devices({ withRemoved: true })) void core.touch('devices', String(device.n));
+  // a number that an entry left can be another's now: that one's line comes from the device that has it
+  const here = { users: core.numbers.users(), devices: core.numbers.devices({ withRemoved: true }) };
+  for (const kind of ['users', 'devices'] as const) {
+    for (const n of all ? here[kind].map((entry) => entry.n) : moved[kind].map(([, to]) => to)) void core.touch(kind, String(n));
+  }
   core.s.log.info('sync renumbered', { users: moved.users, devices: moved.devices, ids: moved.ids.length });
 }

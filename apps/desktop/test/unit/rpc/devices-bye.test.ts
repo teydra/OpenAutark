@@ -1,6 +1,6 @@
 // Sicher-Runde 19.11.2026 (D2): devices.bye (src/runtime/rpc/handlers/devices.ts) answers main's own link only – it says
 // goodbye through the mesh, writes <data>/wake.json fresh when an own PC is linked and a meeting server is set (the helper
-// may start after the person's quit) and removes it otherwise; devices.wake goes to the mesh's wake. 17.12.2026 (owner): a quit
+// may start after the person's quit) and removes it otherwise; devices.wake goes to the mesh's wake, devices.waiting to its waiting. 17.12.2026 (owner): a quit
 // moves nobody – the agents that run here stay on this PC and wait for it.
 // Owns: these assertions only. Never: network or a real helper.
 
@@ -17,6 +17,7 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
 import { cutByShutdown } from '../../../src/runtime/runs/journal.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { agent } from '../chat/harness.ts';
 import { RESOURCES } from '../store/helpers.ts';
 
@@ -52,6 +53,30 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   assert.equal(bad.error?.code, 'bad_request');
   assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), { ok: true });
   assert.deepEqual(woken, ['dev_tower0000001']);
+  for (const [went, said] of [[{ packet: true, helper: true }, { ok: true, packet: true, helper: true }], [{ packet: true, helper: false }, { ok: true, packet: true }], [{ packet: false, helper: true }, { ok: true, helper: true }]] as const) {
+    (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, wake: async () => went };
+    assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), said, 'only what went out is named');
+  }
+});
+
+test('devices.waiting: the mesh\'s answer as it is, its refusal too, and it wakes nobody', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const woken: string[] = [];
+  const asked: string[] = [];
+  let answer: () => Promise<boolean> = async () => true;
+  (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, wake: async (id: string) => { woken.push(id); }, waiting: (id: string) => { asked.push(id); return answer(); } };
+  const window = new TestClient(f.server, OWNER);
+  assert.deepEqual(await window.call('devices.waiting', { id: 'dev_tower' }), { waiting: true });
+  answer = async () => false;
+  assert.deepEqual(await window.call('devices.waiting', { id: 'dev_tower' }), { waiting: false });
+  answer = async () => { throw new WorkforceError('unavailable', 'no meeting server'); };
+  assert.equal((await window.request('devices.waiting', { id: 'dev_tower' })).error?.code, 'unavailable', 'nobody can tell: no false "it is off"');
+  assert.equal((await window.request('devices.waiting', {})).error?.code, 'bad_request');
+  (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, waiting: undefined };
+  assert.equal((await window.request('devices.waiting', { id: 'dev_tower' })).error?.code, 'unavailable');
+  assert.deepEqual(asked, ['dev_tower', 'dev_tower', 'dev_tower']);
+  assert.deepEqual(woken, []);
 });
 
 test('devices.bye moves nobody: a quit, an update and a session end leave the agents on this PC, another PC online or not', async (t) => {

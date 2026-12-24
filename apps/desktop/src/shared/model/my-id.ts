@@ -1,0 +1,178 @@
+// My ID (23.12.2026): one number per person, the list of that person's own devices, and how a device joins it with two
+// digits. The rule behind it is shared/person; this file is what a screen sees of it and what it may ask for.
+//
+// - Any window of this device may read. What the person key signs (first, connect, remove, enter) is taken only from the
+//   window of the process that speaks for the key, or from an agent of this device (`elsewhere` says it is another window).
+// - The two digits a new device shows go to the view that shows them and to nobody else: they stand in the answers of
+//   myId.get, myId.connect and myId.again to that window, never in the event, a log or an agent's answer.
+// - Before two devices have proved the digits to each other, a request is only "a PC" or "a phone": no name, no text.
+//
+// Owns: the shapes shared by runtime and screens for My ID, the myId.* methods and the myId.updated event (augmenting
+// Methods / EventMap). Never: keys, signatures, the value inside the QR code, or the old My ID of one company (remote.ts).
+
+/**
+ * Off until joining works on PC and phone. While it is off nothing changes for anybody: no key and no record is made, no
+ * connection opened, myId.* answers 'unavailable', and every screen looks as it did. Tests turn it on through their own deps.
+ */
+export const MY_ID_ON: boolean = false;
+
+export type MyDeviceKind = 'pc' | 'phone';
+
+/** One of the person's own devices. */
+export interface MyDevice {
+  /** Its person device key: what myId.falls and myId.remove name it by. */
+  key: string;
+  /** Absent while this device has not heard it yet: the screen says "PC" or "Phone", or "Device" without a kind. */
+  name?: string;
+  kind?: MyDeviceKind;
+  here?: true;
+  online?: true;
+  /** When this device last heard from it (ms). */
+  lastSeen?: number;
+  /** It went by itself, on this day (ms) as seen here. It stays in the list, with Remove, for what it had let in. */
+  left?: number;
+  /** It has not heard of a removal made on this device: "Home PC does not know yet". */
+  behind?: true;
+}
+
+/** Something that happened to the list, for one line in the menu. Names are what this device knew at that moment. */
+export interface MyIdNews {
+  id: string;
+  at: number;
+  what: 'added' | 'removed' | 'left';
+  device: string;
+  /** The own device it was done on, and the agent when one did it. */
+  by?: string;
+  agent?: string;
+}
+
+/** New devices asking here. The digits are tried against all of them at once, so there is one field and no list. */
+export interface MyIdAsking {
+  count: number;
+  /** 'both': a PC and a phone are asking. */
+  kind: MyDeviceKind | 'both';
+  /** One of them scanned this device's code: digits go against that one alone. */
+  scanned?: true;
+  /** No digits are taken now: too many devices ask. The person opens the QR code and scans it with the new device. */
+  full?: true;
+  /** When the last of them is over (ms). */
+  until: number;
+}
+
+/** Why this device's own request stands still. */
+export type JoinStop =
+  | 'no-match' // a wrong proof, or two right ones: "New numbers"
+  | 'two-ids' // devices of two different My IDs answer to this number: a scan, or a new number there
+  | 'late' // nobody typed the digits in time
+  | 'declined'
+  | 'nobody' // no device answers under this number
+  | 'full' // every device holds others' requests
+  | 'rest' // five wrong proofs in a row: typing this number rests for an hour, a scan does not
+  | 'offline' // a typed number needs the internet
+  | 'busy' // the server asks to wait
+  | 'old-app' // the other device needs a newer Autark
+  | 'removed' // the devices that answer have removed this one
+  | 'finished'; // that My ID reached its limit
+
+/** This device is asking to join a My ID. */
+export interface MyIdJoining {
+  /** The two digits to type on the other device. Only for the window that shows them. */
+  digits?: string;
+  until?: number;
+  scanned?: true;
+  /** The digits were proved; the list is on its way. */
+  proved?: true;
+  stop?: JoinStop;
+  /** With 'busy' and 'rest': when it may go on (ms). */
+  again?: number;
+}
+
+/**
+ * `ask`: "Is this your first device?" has no answer yet. `in`: one of the person's devices. `left`, `out` (another device
+ * removed it) and `finished` (its limit is reached): the same two choices as `ask`. `lost`: the record is gone or
+ * damaged. `copied`: the key was made on another PC, so this one is a copy; what helps is the same as with `lost`.
+ * `sealed`: the key does not open right now (a locked keychain, a slow start): try again first, though it can also stay so.
+ * `newer`: a newer Autark wrote the record; this one touches nothing.
+ */
+export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'copied' | 'sealed' | 'newer';
+
+export interface MyId {
+  is: MyIdIs;
+  /** Nine digits. Only once the server has said yes to it, twice. */
+  number?: string;
+  /** No number yet: 'offline' = "Appears when you are online", 'soon' = "Appears soon". */
+  waits?: 'offline' | 'soon';
+  devices: MyDevice[];
+  /** Companies on this device: every device of the My ID it joins can open them. The person is told before typing one. */
+  companies: number;
+  /** With `out`: the device that removed this one. */
+  outBy?: string;
+  asking?: MyIdAsking;
+  /** Three requests in a row were declined, wrong or late: they still show here and no longer ring. */
+  quiet?: true;
+  joining?: MyIdJoining;
+  news: MyIdNews[];
+  /** Another window of this device speaks for the key; `company` is its id for companies.open (null: the first company). Buttons that sign say "Show". */
+  elsewhere?: { company: string | null };
+}
+
+export interface MyIdQr {
+  number: string;
+  /** What the code holds. One code in two sizes. */
+  url: string;
+  qrDataUrl: string;
+}
+
+/** A device that goes when another one is removed: that one had let it in, or one it had let in. */
+export interface MyIdFalls {
+  key: string;
+  name?: string;
+  kind?: MyDeviceKind;
+  /** Who let it in, by name. */
+  by?: string;
+  /** The day this device first saw it (ms); absent: it was there before this device joined. */
+  seen?: number;
+}
+
+/** What two typed digits came to. */
+export type MyIdEntered =
+  | { ok: true; device: string }
+  | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row
+
+declare module '../api/methods.ts' {
+  interface Methods {
+    /** Owner: this person's My ID as this device knows it. */
+    'myId.get': { params: void; result: MyId };
+    /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this. */
+    'myId.first': { params: { instead?: boolean }; result: MyId };
+    /** Own screen or this device's agent: joins the My ID typed (`number`) or scanned (`url`). `instead` as above, once the new one has proved. */
+    'myId.connect': { params: { number?: string; url?: string; instead?: boolean }; result: MyId };
+    /** Own screen: "New numbers" – a new request with new digits, in the place of the last one. */
+    'myId.again': { params: void; result: MyId };
+    /** Own screen: ends this device's request. */
+    'myId.cancel': { params: void; result: MyId };
+    /** Owner: the QR code. Asking for it says that a menu shows it: 'small' in the bar, 'large' in the QR view. */
+    'myId.qr': { params: { size: 'small' | 'large' }; result: MyIdQr | null };
+    /** Owner: the menu with the code is closed; the value in it runs out. */
+    'myId.qrClosed': { params: void; result: { ok: true } };
+    /** Owner: what else goes when this device is removed. */
+    'myId.falls': { params: { key: string }; result: { falls: MyIdFalls[] } };
+    /**
+     * Own screen or this device's agent: removes one; `asked` are the keys myId.falls showed, `mine` the ticked ones, which
+     * stay. 'changed': the list is another one now, ask again. 'full': nothing was removed, because this device has signed as
+     * many removals as one may; another own device can still do it, or the person starts a new My ID.
+     */
+    'myId.remove': { params: { key: string; asked: string[]; mine: string[] }; result: { ok: true } | { no: 'changed' | 'full' } };
+    /** Own screen or this device's agent: the two digits a new device shows. */
+    'myId.enter': { params: { digits: string }; result: MyIdEntered };
+    /** Own screen or this device's agent: "Not yours?" – ends every request waiting here. */
+    'myId.decline': { params: void; result: { ok: true } };
+  }
+}
+
+declare module '../api/events.ts' {
+  interface EventMap {
+    /** Something of myId.get changed; it carries nothing, the screen asks again (topic: system, owner). */
+    'myId.updated': { at: number };
+  }
+}

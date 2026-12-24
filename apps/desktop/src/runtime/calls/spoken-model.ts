@@ -3,8 +3,8 @@
 // ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 1.5 s); without one the decisions' model is asked
 // with what is left of the time. The phone waits ten seconds for its PC (WakeTalk.READ_MS): no answer by then is no answer.
 // No answer is never an error here: the caller still has the exact names and keeps the words.
-// The time of a reminder, and whether the person has said all of it, are small questions of their own, sent at the same moment
-// (spoken-reading.ts TIME_SYSTEM says why). What a locked phone or a doubtful take needs besides stands in the reading itself.
+// The time of a reminder, whether the person has said all of it, and whether a call was taken back are small questions of their own,
+// sent at the same moment (spoken-reading.ts TIME_SYSTEM says why). What a locked phone or a doubtful take needs besides stands in the reading itself.
 // The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
 // (nameModel; the question is spoken-name.ts), and whether words after the phone's own line are for Autark (afterModel;
 // spoken-after.ts). Only the one they were measured with: any other, or none, is no answer there.
@@ -20,7 +20,8 @@ import { relatedWork } from '../tasks/related.ts';
 import type { CallTarget } from './auto-target.ts';
 import { AFTER_SCHEMA, AFTER_SYSTEM, afterSure } from './spoken-after.ts';
 import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
-import { DONE_SCHEMA, DONE_SYSTEM, doneInput, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withDone, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading, type Want } from './spoken-reading.ts';
+import { BACK_SCHEMA, BACK_SYSTEM, backInput, DONE_SCHEMA, DONE_SYSTEM, doneInput, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withBack, withDone, withLater, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading, type Want } from './spoken-reading.ts';
+import { pieces } from './spoken-words.ts';
 
 /** What is dictated: it may have a time, and it goes out once the person has said all of it. */
 const DICTATED: ReadonlySet<Want> = new Set(['tell', 'add', 'task', 'note']);
@@ -54,14 +55,17 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
       const soon = Math.min(LEAN_MS, by - s.clock.now());
       if (soon >= LEAST_MS && leanDecides(s, PURPOSE)) {
         const lean = (question: Pick<LeanCall, 'system' | 'input' | 'schema' | 'signal'>) => plan(s, { ...question, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
-        // Both are asked at the same moment, so a reminder waits no longer than a call does. An answer to a question back has neither, and after a long quiet nobody asks whether more comes.
+        // All are asked at the same moment, so a reminder waits no longer than a call does. An answer to a question back has none, after a long quiet nobody asks whether more comes, and in one piece nothing is taken back.
         const unused = new AbortController();
         const beside = (system: string, input: string, schema: Record<string, unknown>) => lean({ system, input, schema, signal: unused.signal }).catch(() => undefined);
         const time = ask.question ? undefined : beside(TIME_SYSTEM, timeInput(ask), TIME_SCHEMA);
         const done = ask.question || ask.final || ask.amid ? undefined : beside(DONE_SYSTEM, doneInput(ask), DONE_SCHEMA);
+        const back = ask.question || pieces(ask.words).length < 2 ? undefined : beside(BACK_SYSTEM, backInput(ask), BACK_SCHEMA);
         try {
           const answer = await lean({ system, input, schema });
-          const reading = answer && readingOf(answer.text, ask);
+          const read = answer && readingOf(answer.text, ask);
+          const meant = read && (read.want === 'call' || read.want === 'join' || DICTATED.has(read.want)) ? withBack(read, (await back)?.text, ask) : read;
+          const reading = meant?.back ? withLater(meant, (await time)?.text, ask) : meant;
           if (reading && !DICTATED.has(reading.want)) return reading;
           if (reading) return withDone(reading.want === 'task' || reading.want === 'note' ? withTime(reading, (await time)?.text, ask) : reading, (await done)?.text);
         } finally { unused.abort(); }

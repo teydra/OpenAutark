@@ -24,6 +24,7 @@
 // `task.draft` (the PC's unsent line changed) goes to the bubble's draft alone (onDraft, DraftSync).
 // The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap).
 // An adb stream with the phone's debugging rights (op `shell`, 2.1.145) goes to shell/FullAccess, which asks its own switch.
+// A program an agent wrote for the app (op `code`) goes to code/AgentCode, which has a switch of its own too; every 'done' of its job ends it.
 // Each attach answer also keeps the plan login the phone hears with by itself young, for a time without the PC (T62).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
@@ -36,6 +37,7 @@ import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.CallNotice;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.UpdatePhoneGate;
+import com.teydralab.autark.android.code.AgentCode;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.shell.FullAccess;
@@ -169,6 +171,7 @@ public final class UseLink {
         deadline.stop();
         sharedFiles.stop();
         FullAccess.end(deviceId);
+        AgentCode.end(deviceId);
         UseService service = UseService.current();
         if (service != null) service.link(owner, false);
         if (linked == this) { linked = null; tellLinked(); }
@@ -347,6 +350,7 @@ public final class UseLink {
         if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         if ("shell".equals(op)) { FullAccess.request(context, deviceId, request, reply); return; }
+        if ("code".equals(op)) { AgentCode.request(context, deviceId, request, reply); return; }
         // One recording per phone, answered at once: queued behind the open one it would wait out its whole time (09.12.2026)
         if ("record".equals(op) && RecordSession.busy()) { reply.error("conflict", RecordSession.ALREADY_OPEN); return; }
         synchronized (lock) {
@@ -374,6 +378,7 @@ public final class UseLink {
             if (!stopped && service != null && UseConsent.agreed(context)) service.finished(owner, job);
             if (really && service != null) service.over(job);
         }
+        AgentCode.finished(deviceId, job);
         reply.result(Json.map());
     }
 
@@ -429,6 +434,7 @@ public final class UseLink {
             if (service != null) service.link(owner, false);
         }
         FullAccess.end(deviceId);
+        AgentCode.end(deviceId);
         Events ear = events;
         if (ear != null) ear.closed();
     }

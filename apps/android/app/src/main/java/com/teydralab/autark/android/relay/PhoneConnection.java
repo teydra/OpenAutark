@@ -197,6 +197,8 @@ public final class PhoneConnection {
     private volatile java.util.function.BiConsumer<Map<String, Object>, Runnable> others;
     private volatile java.util.function.Consumer<String> turnedAway;
     private volatile Runnable removed;
+    private volatile Runnable letGo;
+    private volatile Runnable served;
     /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
      *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
     private volatile java.util.function.Supplier<PhoneConnection> lender = () -> null;
@@ -336,6 +338,12 @@ public final class PhoneConnection {
     /** Runs on the channel's thread when a pinned PC said {t:'removed'}: the company removed this phone, or its person's access
      *  ended. An older PC only closes, and a phone without a channel at that moment hears nothing. */
     public void onRemoved(Runnable listener) { removed = listener; }
+
+    /** 2.1.199: runs right after it when the PC also said gone:true – the company let this phone go, not only that PC. */
+    public void onLetGo(Runnable listener) { letGo = listener; }
+
+    /** Runs on the channel's thread at the first frame of the one frame set on each channel: a PC serves this phone, so it is in the company. */
+    public void onServed(Runnable listener) { served = listener; }
 
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
     void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
@@ -657,6 +665,7 @@ public final class PhoneConnection {
         // and waited out its whole time there; now it waits here until the channel is known (the PC's own channel.ts keeps a backlog).
         java.util.concurrent.CountDownLatch known = new java.util.concurrent.CountDownLatch(1);
         long[] openedAt = { 0 };
+        boolean[] serves = { false };
         PeerChannel.Listener listener = new PeerChannel.Listener() {
             @Override public void message(Map<String, Object> message) {
                 try { known.await(); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
@@ -669,13 +678,19 @@ public final class PhoneConnection {
                 if (heardLeft(message, heardBy != null && (pinned(fp) || LeaveHeard.carried(message.get("left"), paired.pcs, Crypto.ed25519Public(seed)))
                         ? () -> heardBy.accept(answer) : null)) return; // 21.12.2026: the PC closes next; MainActivity forgets the company here – an unpinned mate's bare one never counts
                 if ("removed".equals(message.get("t"))) {
-                    Runnable gone = removed;
-                    if (gone != null && pinned(fp)) gone.run();
+                    Runnable gone = removed, out = letGo;
+                    if (!pinned(fp)) return;
+                    if (gone != null) gone.run();
+                    if (out != null && Boolean.TRUE.equals(message.get("gone"))) out.run();
                     return;
                 }
                 PhoneFloor heard = PhoneFloor.heard(message, fp, nameOf(fp));
                 if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
-                if (current != null) pageLink.fromPc(current, message); // P8: the one frame set
+                if (current == null) return;
+                Runnable first = serves[0] ? null : served;
+                serves[0] = true;
+                if (first != null) first.run();
+                pageLink.fromPc(current, message); // P8: the one frame set
             }
             @Override public void closed() { channelEnded(fp, holder[0], openedAt[0]); }
         };

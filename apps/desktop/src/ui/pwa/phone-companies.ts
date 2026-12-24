@@ -23,8 +23,11 @@ import { startKeyboardPaste } from './keyboard-paste.ts';
 export interface PhoneCompany { id: string; name: string; person?: string; avatar?: string; logo?: string; current: boolean; pc?: string }
 /** (Floor hint 0.3.29): why a PC gave this app no channel – 'app': this app is older than `pc` (Autark `app`), 'pc': `pc` is older. */
 export interface PhoneFloor { side: 'app' | 'pc'; pc: string; app?: string }
-/** `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none). */
-export interface PhoneStatus { pc?: string; connected: boolean; limit?: number; floor?: PhoneFloor }
+/**
+ * `limit` (Konrad #1425): the meeting server's daily limit holds for this phone until then at the latest (ms; absent: none).
+ * `removed` (2.1.199): the company let this phone go; the app keeps that until a PC serves the phone or it is added again.
+ */
+export interface PhoneStatus { pc?: string; connected: boolean; limit?: number; floor?: PhoneFloor; removed?: true }
 
 /** The companies this phone is paired with (empty outside the Android app). */
 export const phoneCompanies = signal<PhoneCompany[]>([]);
@@ -63,7 +66,15 @@ export function parseStatus(msg: Record<string, unknown>): PhoneStatus {
   const floorApp = text(msg.floorApp, 40);
   const side = msg.floor === 'app' ? 'app' : msg.floor === 'pc' ? 'pc' : undefined;
   const floor: PhoneFloor | undefined = side && floorPc ? { side, pc: floorPc, ...(floorApp && side === 'app' ? { app: floorApp } : {}) } : undefined;
-  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(limit ? { limit } : {}), ...(floor ? { floor } : {}) };
+  return { connected: msg.connected === true, ...(pc ? { pc } : {}), ...(limit ? { limit } : {}), ...(floor ? { floor } : {}), ...(msg.removed === true ? { removed: true } : {}) };
+}
+
+/** The app's word on the link. Removed is what a browser hears as 4403: the page shows its screen for it (App.tsx) and drops its
+ *  copy (device-copy.ts), until a PC answers (lib/rpc.ts). */
+export function takeStatus(msg: Record<string, unknown>): void {
+  const now = parseStatus(msg);
+  phoneStatus.value = now;
+  if (now.removed && !now.connected) rpc.refused.value = 4403;
 }
 
 /** The app's list, and what it holds of the company in front (lib/app-card.ts: the stand-in for its picture and names). */
@@ -159,7 +170,7 @@ export function startPhoneShell(): void {
   if (wired || typeof window === 'undefined') return;
   wired = true;
   onNative('companies', takeCompanies);
-  onNative('status', (msg) => { phoneStatus.value = parseStatus(msg); });
+  onNative('status', takeStatus);
   startShare();
   startKeyboardPaste(); // FCMWSZNH: a picture from the keyboard's clipboard row
   let card = '';

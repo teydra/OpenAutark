@@ -1,10 +1,11 @@
 // One notification on a link: ask for new rows, or take an ephemeral snapshot (live runs, a tab position) right now.
-// Owns: feed.changed for all devices and the CEO link gate for snapshots (an own PC, and the two agree whose they are).
+// Owns: feed.changed for all devices and the link gate for snapshots (the two agree whose they are): a tab position only
+// between a person's own PCs; live runs between the PCs of the company's CEOs, to another CEO's only those of chats they read.
 // Never: replays or forwards them.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { isCeoPc } from './home.ts';
+import { isCeoPc, isOwnPc } from './home.ts';
 import type { DeviceSync, Has } from './pull.ts';
 import type { LiveSync } from './live.ts';
 import { tabPositions } from './positions.ts';
@@ -41,11 +42,11 @@ export class FeedNotices {
 
   online(id: string): void {
     this.linked.add(id);
-    if (this.ownPc(id)) this.live?.refresh?.();
+    if (this.ceoPc(id)) this.live?.refresh?.();
   }
 
   /** Both say now whose the two devices are (pull.ts agreed): what runs here may go there. */
-  agreed(id: string): void { if (this.ownPc(id)) this.live?.refresh?.(); }
+  agreed(id: string): void { if (this.ceoPc(id)) this.live?.refresh?.(); }
 
   offline(id: string): void {
     this.linked.delete(id);
@@ -60,7 +61,7 @@ export class FeedNotices {
     this.detachLive = live.attach((runs) => this.broadcast({ runs }));
   }
 
-  private ownPc(id: string): boolean {
+  private ceoPc(id: string): boolean {
     if (!this.linked.has(id) || !this.core.s.devices.online(id) || !isCeoPc(this.core.s.db, id) || !this.core.agrees(id)) return false;
     return this.core.peer(id)?.device.kind === 'pc';
   }
@@ -68,8 +69,10 @@ export class FeedNotices {
   /** Whether a PC was there to tell: live runs pulse only then (live.ts attach). */
   private broadcast(notice: Notice): boolean {
     let sent = false;
-    for (const id of this.linked) if (this.ownPc(id)) {
-      this.tell(id, notice);
+    for (const id of this.linked) if (this.ceoPc(id)) {
+      const mine = isOwnPc(this.core.s.db, id);
+      if (!mine && 'position' in notice) continue;
+      this.tell(id, mine || !('runs' in notice) ? notice : { runs: this.live?.shown(notice.runs, id) ?? [] });
       sent = true;
     }
     return sent;
@@ -82,9 +85,9 @@ export class FeedNotices {
   async changed(params: unknown, from: string): Promise<{ ok: true }> {
     if (params && typeof params === 'object' && ('runs' in params || 'position' in params)) {
       if (!this.core.agrees(from)) await this.core.agree(from);
-      if (!this.ownPc(from)) throw new WorkforceError('forbidden', 'Live updates are only for your own PCs.');
+      if (!this.ceoPc(from)) throw new WorkforceError('forbidden', 'Live updates are only between the PCs of the company\'s CEOs.');
       if ('runs' in params && Array.isArray(params.runs)) this.live?.receive(params.runs, from);
-      if ('position' in params) tabPositions(this.core.s).receive(params.position, from);
+      if ('position' in params && isOwnPc(this.core.s.db, from)) tabPositions(this.core.s).receive(params.position, from);
     } else void this.core.pull(from);
     return { ok: true };
   }

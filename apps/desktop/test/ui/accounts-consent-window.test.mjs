@@ -2,9 +2,9 @@
 // (1) a plan login this PC found – or another company on it made – is a compact row with provider, account, source,
 // Use / Not here, no account until Use; Use is one click; (2) every account row carries its On/Off switch and a visible "…"
 // button whose menu holds Sign in / Sign out and Remove (one confirm); (3) a plan login has the switch for the provider's
-// paid extra usage – off by default, its cost line shows once on; (4) with other people in the company it has "Share with
-// team" (off = only the person's own PCs); (5) a login on another PC of the person is offered with that PC's name, without Use while
-// it is off, and a PC whose owner is not known yet is asked about here or named with what to do there (2.1.164).
+// paid extra usage – off by default, its cost line shows once on; (4) with other people in the company it says who
+// uses it (Only me = all of the person's own devices, or Everyone), and Use asks the same; (5) a login on another PC of the person
+// is offered with that PC's name, without Use while it is off, and no PC is asked about (2.1.164, CEO 23.12.2026).
 // The demo engine never scans this PC and has no plan accounts, so the page's answers are replaced (as accounts-detect-window.test.mjs
 // and away-sign-in-window.test.mjs do): an init script answers accounts.list / detect / update / useFound / declineFound / planPc / remove
 // from a small in-page state and pushes the runtime events (account.upserted / account.removed / person.upserted); every other
@@ -43,7 +43,7 @@ const FAKE = `(() => {
       { key: 'codex:default', provider: 'codex', where: 'this-pc' },
       { key: 'claude:acc_lena', provider: 'claude', where: 'other-company', company: 'Studio', email: 'lena@example.com' },
     ],
-    planPcs: undefined,
+    notMine: undefined,
   };
   let port = null;
   const deliver = (data) => dispatch.call(port, new MessageEvent('message', { data }));
@@ -53,13 +53,13 @@ const FAKE = `(() => {
     deliver({ event: 'account.upserted', data: account });
   };
   const addColleague = () => deliver({ event: 'person.upserted', data: { id: 'per_lena', name: 'Lena', role: 'member', status: 'active', createdAt: 1 } });
-  /** The person's other PCs come up: one login on a PC that is on, one on a PC that is off, one PC to vouch for, one that waits. */
+  /** The person's other PCs come up: one login on a PC that is on, one on a PC that is off, and a PC they once refused. */
   const addPcs = () => {
     state.found = [
       { key: 'device:laptop:claude:acc_studio', provider: 'claude', where: 'other-device', device: 'Laptop', company: 'Studio', email: 'studio@example.com' },
       { key: 'device:desk:codex:default', provider: 'codex', where: 'other-device', device: 'Desk', cli: true, email: 'desk@example.com', off: true },
     ];
-    state.planPcs = { asks: [{ device: 'mini', name: 'Mini', added: Date.UTC(2026, 11, 14, 12) }], waits: ['Mini'] };
+    state.notMine = [{ device: 'mini', name: 'Mini' }];
     upsert({ id: 'acc-key', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 9, enabled: true, detected: false, createdAt: now });
   };
   Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague, addPcs } });
@@ -73,7 +73,7 @@ const FAKE = `(() => {
     if (method !== 'accounts.list' && method !== 'accounts.detect') calls.push({ method, params });
     if (method === 'accounts.list') return answer(state.accounts);
     if (method === 'accounts.detect') {
-      return answer({ checkedAt: Date.now(), localServers: [], envKeys: [], found: state.found, ...(state.planPcs ? { planPcs: state.planPcs } : {}),
+      return answer({ checkedAt: Date.now(), localServers: [], envKeys: [], found: state.found, ...(state.notMine ? { notMine: state.notMine } : {}),
         clis: [{ provider: 'codex', path: 'codex.cmd', loggedIn: true, method: 'ChatGPT' }, { provider: 'claude', path: 'claude.exe', loggedIn: true, method: 'claude.ai' }, { provider: 'gemini-cli', path: 'gemini.cmd' }] });
     }
     if (method === 'accounts.update') {
@@ -90,7 +90,7 @@ const FAKE = `(() => {
       const offer = state.found.find((entry) => entry.key === params.key);
       state.found = state.found.filter((entry) => entry !== offer);
       const account = { id: 'acc-new-' + offer.provider, provider: offer.provider, label: offer.provider === 'codex' ? 'Codex' : 'Claude Code 2', auth: 'cli', state: 'ok', plan: offer.provider === 'codex' ? 'pro' : 'max',
-        priority: 5, enabled: true, detected: offer.where === 'this-pc', createdAt: Date.now(), ...(offer.email ? { email: offer.email } : {}) };
+        priority: 5, enabled: true, ...(params.everyone ? {} : { thisPcOnly: true }), detected: offer.where === 'this-pc', createdAt: Date.now(), ...(offer.email ? { email: offer.email } : {}) };
       upsert(account);
       return answer(account);
     }
@@ -99,7 +99,7 @@ const FAKE = `(() => {
       return answer({ ok: true });
     }
     if (method === 'accounts.planPc') {
-      state.planPcs = { ...state.planPcs, asks: [], said: [{ device: params.device, name: 'Mini', mine: params.mine }] };
+      state.notMine = params.mine ? undefined : [{ device: params.device, name: 'Mini' }];
       return answer({ ok: true });
     }
     state.accounts = state.accounts.filter((entry) => entry.id !== params.id); // accounts.remove
@@ -206,7 +206,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.ok(!(await items(gemini)).includes('Sign out'), 'no Sign out where Autark cannot sign the login out');
 
   // ---- (3) the extra-usage switch: off without a line; its cost once on; none where the provider has none
-  // (15.12.2026: it and Share sit in the row's closed Details)
+  // (15.12.2026: it sits in the row's closed Details)
   await claude.locator('.account-details > summary').click();
   const extra = claude.locator('.account-extra');
   assert.equal((await extra.locator('.account-switch').textContent())?.trim(), 'When the plan runs out: continue with paid extra usage');
@@ -219,15 +219,16 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', extraUsage: true } });
   assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^On: costs money once the plan is used up, billed by Claude at API rates/);
 
-  // ---- (4) Share with team: on for an account that exists; off and on again without a question
+  // ---- (4) who uses it: everyone, for an account that exists; only me and back again without a question
   await page.evaluate(() => window.__wfConsent.addColleague());
-  const share = claude.getByRole('switch', { name: 'Share Claude Code with the team', exact: true });
-  assert.equal(await share.getAttribute('aria-checked'), 'true');
-  await share.click();
-  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="switch"]')?.getAttribute('aria-checked') === 'false');
+  const users = claude.getByRole('radiogroup', { name: 'Who uses Claude Code', exact: true });
+  const user = (name) => users.getByRole('radio', { name, exact: true });
+  assert.equal(await user('Everyone').getAttribute('aria-checked'), 'true');
+  await user('Only me').click();
+  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="radio"]')?.getAttribute('aria-checked') === 'true');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: true } });
-  await share.click();
-  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="switch"]')?.getAttribute('aria-checked') === 'true');
+  await user('Everyone').click();
+  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="radio"]')?.getAttribute('aria-checked') === 'false');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: false } });
   await size(390, 844);
   await fits('390 rows');
@@ -244,18 +245,20 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.declineFound', params: { key: 'claude:acc_lena' } });
   assert.equal(await declined.locator('.set-row-hint').textContent(), 'Studio · Not used here');
   assert.equal((await declined.locator('.set-row-label').textContent())?.trim(), 'Claude Code · lena@example.com');
-  assert.deepEqual(await declined.locator('.button').allTextContents(), ['Use']);
-  await declined.getByRole('button', { name: 'Use' }).click();
+  assert.deepEqual(await declined.locator('.button').allTextContents(), ['Use for me', 'Use for everyone'], 'with other people here Use says for whom');
+  await declined.getByRole('button', { name: 'Use for me' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#settings-models .account-row.provider-claude').length === 2);
   assert.equal(await page.locator('.panel-view').count(), 0, 'no question');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'claude:acc_lena' } });
   const second = group.locator('.account-row.provider-claude').filter({ hasText: 'Claude Code 2' });
   assert.equal((await second.locator('.account-login').textContent())?.trim(), 'lena@example.com', 'the row says which login it is');
+  assert.equal(await second.getByRole('radio', { name: 'Only me', exact: true }).getAttribute('aria-checked'), 'true');
 
-  await codexOffer.getByRole('button', { name: 'Use' }).click();
+  await codexOffer.getByRole('button', { name: 'Use for everyone' }).click();
   const codex = group.locator('.account-row.provider-codex');
   await codex.waitFor({ timeout: 10_000 });
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default' } });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default', everyone: true } });
+  assert.equal(await codex.getByRole('radio', { name: 'Everyone', exact: true }).getAttribute('aria-checked'), 'true');
   // the offer leaves with the page's next look at the PC (it rescans when an account comes), which may follow the row
   await codexOffer.waitFor({ state: 'detached', timeout: 10_000 });
   assert.equal(await codex.getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Calls');
@@ -266,30 +269,27 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.match((await claude.locator('.account-tier').textContent())?.trim() ?? '', /^Max plan/, 'the plan tier as the person knows it');
   await shot('06-used-1280-light');
 
-  // ---- Remove: from the menu, one confirm that names the company's other PCs
+  // ---- Remove: from the menu, one confirm that says it goes from all their companies and PCs, and what stays
   await gemini.locator('.account-more').click();
   await menu.getByRole('menuitem', { name: 'Remove' }).click();
   const dialog = page.locator('.panel-view'); // the question shows in the window's one fixed area
   await dialog.waitFor({ timeout: 5_000 });
-  assert.match((await dialog.textContent()) ?? '', /It also goes from this company's other PCs\./);
-  assert.match((await dialog.textContent()) ?? '', /Nothing is signed out: the sign-in stays on this PC/, 'Remove never signs the PC out (#232)');
+  assert.match((await dialog.textContent()) ?? '', /This removes the plan from all your companies, here and on your other PCs\. The sign-in Gemini CLI itself has on this PC stays\./, 'the CLI\'s own sign-in on the PC is never ended (#232)');
+  assert.match((await dialog.textContent()) ?? '', /To stop using it in this company only, turn it off instead\./);
+  await shot('06b-remove-1280-light');
   await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#settings-models .account-row.provider-gemini-cli'));
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.remove', params: { id: 'acc-gemini' } });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.remove', params: { id: 'acc-gemini', everywhere: true } });
 
-  // ---- (5) the person's other PCs: whose login, on which PC; no Use while that PC is off; the question about a PC
+  // ---- (5) the person's other PCs: whose login, on which PC; no Use while that PC is off; no question whose PC it is
   await page.evaluate(() => window.__wfConsent.addPcs());
   const laptop = found.filter({ hasText: 'studio@example.com' });
   await laptop.waitFor({ timeout: 10_000 });
   const desk = found.filter({ hasText: 'desk@example.com' });
   assert.equal(await laptop.locator('.set-row-hint').textContent(), 'Studio on Laptop');
-  assert.ok(await laptop.getByRole('button', { name: 'Use' }).isEnabled());
+  assert.ok(await laptop.getByRole('button', { name: 'Use for me' }).isEnabled());
   assert.equal(await desk.locator('.set-row-hint').textContent(), 'CLI on Desk · Off: turn Desk on to use it');
-  assert.ok(await desk.getByRole('button', { name: 'Use' }).isDisabled(), 'the login is on a PC that is off');
-  const asked = found.filter({ hasText: 'Is Mini your PC?' });
-  assert.match((await asked.locator('.set-row-hint').textContent()) ?? '', /^Added .*2026.*If yes, you can use the plans/, 'when that PC came, so that an unknown one stands out');
-  assert.deepEqual(await asked.locator('.button').allTextContents(), ["Yes, it's mine", 'No']);
-  assert.equal(await found.filter({ hasText: 'Plans on Mini' }).locator('.button').count(), 0, 'said at that PC, not here');
+  for (const name of ['Use for me', 'Use for everyone']) assert.ok(await desk.getByRole('button', { name }).isDisabled(), 'the login is on a PC that is off');
   await laptop.evaluate(intoView);
   await fits('1280 other PCs');
   await shot('07-other-pcs-1280-light');
@@ -301,18 +301,14 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await shot('09-other-pcs-390-dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await size(1280, 820);
-  await asked.getByRole('button', { name: "Yes, it's mine" }).click();
-  await asked.waitFor({ state: 'detached', timeout: 10_000 });
+  // a PC they refused once stands there until they take it back
+  const refused = found.filter({ hasText: 'Mini is not your PC' });
+  await refused.getByRole('button', { name: "It's mine" }).click();
+  await refused.waitFor({ state: 'detached', timeout: 10_000 });
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.planPc', params: { device: 'mini', mine: true } });
-  // The answer stays on the page and can be changed.
-  const said = found.filter({ hasText: 'Mini is your PC' });
-  await said.getByRole('button', { name: 'Not mine' }).click();
-  await found.filter({ hasText: 'Mini is not your PC' }).waitFor({ timeout: 10_000 });
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.planPc', params: { device: 'mini', mine: false } });
-  await size(390, 844);
-  await fits('390 answered');
-  await found.filter({ hasText: 'Mini is not your PC' }).evaluate(intoView);
-  await shot('10-answered-390-light');
+  await laptop.getByRole('button', { name: 'Use for everyone' }).click();
+  await laptop.waitFor({ state: 'detached', timeout: 10_000 });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'device:laptop:claude:acc_studio', everyone: true } });
   await size(1280, 820);
 
   await fits('1280 end');

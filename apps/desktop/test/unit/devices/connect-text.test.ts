@@ -130,7 +130,7 @@ test('no join text names one device "the PC" or "your PC"', () => {
 const row = (extra: Partial<Device> = {}): Device => ({ id: 'dev_a', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: {}, status: 'online', self: false, ...extra });
 const clock = () => '14:02';
 const NOW = 10_000_000;
-const state = (extra: Partial<Device>, page: { here?: boolean; open?: boolean } = {}) => { const { dot, text } = deviceState(row(extra), clock, { now: NOW, ...page }); return [dot, text]; };
+const state = (extra: Partial<Device>, page: { here?: boolean; open?: boolean; waiting?: boolean } = {}) => { const { dot, text } = deviceState(row(extra), clock, { now: NOW, ...page }); return [dot, text]; };
 
 test('a device row says connected now, else when it was last seen', () => {
   assert.deepEqual(state({ self: true }), ['online', 'Connected now']);
@@ -191,6 +191,16 @@ test('after a goodbye: app closed, updating (and not back), signed out; online a
   assert.deepEqual(away('session-end', 0), ['offline', 'Signed out or shut down · 14:02']);
   assert.deepEqual(state({ away: { reason: 'quit', at: NOW } }), ['online', 'Connected now']);
   assert.equal(awayText({ status: 'offline' }, clock), '');
+});
+
+// 23.12.2026: its wake helper answers – the PC is on and only Autark is closed there (settings/device-start.ts).
+test('a PC whose Autark waits to be started reads "On, Autark closed", with when it closed where that is known', () => {
+  const waits = (extra: Partial<Device>) => state({ status: 'offline', lastSeenAt: 1, ...extra }, { waiting: true });
+  assert.deepEqual(waits({ away: { reason: 'quit', at: NOW } }), ['offline', 'On, Autark closed · 14:02']);
+  assert.deepEqual(waits({}), ['offline', 'On, Autark closed'], 'it said no goodbye: no time');
+  assert.deepEqual(waits({ away: { reason: 'session-end', at: NOW } }), ['offline', 'On, Autark closed'], 'that was when the PC went off, not when Autark closed');
+  assert.deepEqual(waits({ away: { reason: 'update', at: NOW } }), ['offline', 'Updating… · since 14:02'], 'it comes back by itself');
+  assert.deepEqual(waits({ status: 'online' }), ['online', 'Connected now']);
 });
 const copy = (name: string, extra: Partial<FolderMember> = {}): FolderMember => ({ id: `m_${name}`, device: `dev_${name}`, name, path: `/${name}`, online: true, files: 3, waiting: 0, problems: 0, ...extra });
 

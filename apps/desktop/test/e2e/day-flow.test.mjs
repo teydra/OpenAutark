@@ -9,13 +9,14 @@
 //     kind (calendar.add 'event') stand side by side; moving the to-do's row (calendar.move) moves its `at`.
 //   * Ticking off a timed to-do keeps it on the calendar at the time it was done (the logbook).
 //   * "Later" (todos.snooze) moves the to-do's time.
-//   * "Send to team" (tasks.give to "team") takes a to-do off the person's list; Autark picks its one owner at once.
+//   * "Send to team" (tasks.give to "team") takes a to-do off the person's list; the give answers at once with a "team"
+//     row, and Autark picks its one owner a moment later (tasks/give.ts giveToTeam).
 // Owns: this flow check. Never: touches the person's data (temp profile).
 // Run: npm run build && node --test test/e2e/day-flow.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRuntime } from './lib/runtime-client.mjs';
+import { startRuntime, waitForNew } from './lib/runtime-client.mjs';
 
 const MIN = 60_000;
 
@@ -121,11 +122,15 @@ test('Tasks page flow: the line, a time, a quest, a slot, check-off, Later and U
   });
 
   await t.test('Send to team: the to-do leaves the person\'s list and gets one owner of the team', async () => {
+    const picked = waitForNew(client, 'task.upserted', (item) => item.id === taxes.id && item.assigneeKind === 'agent', 30_000);
+    picked.catch(() => undefined); // awaited below: no unhandled rejection when an assertion fails first
     const sent = await client.call('tasks.give', { id: taxes.id, to: 'team' });
-    assert.deepEqual([sent.assigneeKind, sent.assigneeId], ['agent', manager.id], 'handed to the team: its one owner picked now');
+    assert.deepEqual([sent.assigneeKind, sent.assigneeId], ['team', undefined], 'handed to the team at once: nobody owns it before the pick');
+    assert.equal((await picked).assigneeId, manager.id, 'its one owner picked');
     await new Promise((resolve) => setTimeout(resolve, 1500)); // the owner's turn may run meanwhile
     const after = await client.call('todos.list', { limit: 200 });
     assert.ok(!after.some((task) => task.id === taxes.id), 'off the person\'s list');
-    assert.equal((await client.call('tasks.get', { id: taxes.id })).assigneeId, manager.id, 'still with that owner');
+    const kept = await client.call('tasks.get', { id: taxes.id });
+    assert.deepEqual([kept.assigneeKind, kept.assigneeId], ['agent', manager.id], 'still with that owner');
   });
 });

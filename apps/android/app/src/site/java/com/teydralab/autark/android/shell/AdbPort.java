@@ -35,7 +35,11 @@ final class AdbPort {
                 NsdServiceInfo one = search.found.poll(left, TimeUnit.MILLISECONDS);
                 if (one == null) break;
                 int port = resolve(nsd, one, Math.min(2_000, Math.max(1, end - SystemClock.elapsedRealtime())));
-                if (port > 0 && answers(port)) return port; // an announcement can outlive its port by a moment
+                if (port == 0) continue;
+                if (answers(port)) return port;
+                // An announcement can outlive its port by a moment. Switched on again right after, wireless debugging has the same name and another port, and no search tells of it anew: asked again, the name leads there.
+                Thread.sleep(300);
+                search.found.add(one);
             }
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();

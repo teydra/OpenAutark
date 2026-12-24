@@ -20,7 +20,7 @@ import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { PURGE_ARGS } from '../../../src/runtime/engines/claude/purge.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { account, fakeFinder, fakeSpawn, memoryFiles, testSupervisor, tick, turnInput } from '../engines/fakes.ts';
+import { account, fakeFinder, fakeSpawn, helpAnswered, memoryFiles, testSupervisor, tick, turnInput } from '../engines/fakes.ts';
 import { clock, memoryDb } from '../store/helpers.ts';
 
 const ROOT = path.resolve('/data/accounts');
@@ -147,7 +147,9 @@ test('engine: Claude Code runs purge with the account home and reads its answer'
 test('Claude Code: a turn of the account that starts during the purge waits for it; a second purge is refused meanwhile', async () => {
   const order: string[] = [];
   let finish: (() => void) | undefined;
-  const cli = fakeSpawn(({ child, args }) => {
+  const cli = fakeSpawn((call) => {
+    if (helpAnswered(call)) return;
+    const { child, args } = call;
     if (args[0] === 'purge') {
       order.push('purge');
       finish = () => { child.stdout.write('Purged 1 item(s) across all projects.'); child.exit(0); };

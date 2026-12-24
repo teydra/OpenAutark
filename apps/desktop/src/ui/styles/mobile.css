@@ -187,8 +187,8 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 .mobile-shell :is(.w-option, .segmented button, .b-segmented button) { min-height: 44px; }
 .mobile-shell .w-checklist li > button { min-height: 44px; }
 /* small controls keep their look; an invisible ring grows the hit area to 44 × 44 */
-:where(.mobile-shell, body:has(.mobile-shell) .popover) :where(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action) { position: relative; }
-:is(.mobile-shell, body:has(.mobile-shell) .popover) :is(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action)::after {
+:where(.mobile-shell, body:has(.mobile-shell) .popover) :where(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action, .chat-away-start) { position: relative; }
+:is(.mobile-shell, body:has(.mobile-shell) .popover) :is(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action, .chat-away-start)::after {
   content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2));
 }
 /* the reply chip's cancel X sits at the chip's edge: a real 44 px square (as with a coarse

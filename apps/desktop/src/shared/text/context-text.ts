@@ -138,16 +138,16 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
     const all = [...outer, ...types], type = all.at(-1) ?? '', top = places[0] ?? below, own = places.at(-1) ?? below;
     const says = (word: RegExp) => [...all, own].find((one) => word.test(one));
     const call = says(CALL), result = says(RESULT), work = says(WORK);
-    let kind: ContextKind = top === 'tools' ? 'tool' : call ? 'call' : result ? 'result' : work ? 'work'
+    let kind: ContextKind = top === 'tools' ? 'tool' : call ? 'call' : result ? 'result' : work ? 'work' : own === 'tools' ? 'tool' // Codex: a developer item of its input holds them
       : ROLE[role] ?? OWN[type] ?? (AREA[top] === 'system' ? 'system' : own === 'input' && !type ? 'user' : 'plain');
     if (kind === 'call' && ['name', 'function.name', 'input.name'].some((key) => CHAT_SEND.test(marks.get(key) ?? ''))) kind = 'agent';
     // The system prompt can be a message; one after the prompt and the tools belongs to the chat.
-    area = kind === 'system' && area !== 'chat' && (area === 'system' || !prompt) ? 'system' : AREA[top] ?? area;
+    area = kind === 'system' && area !== 'chat' && (area === 'system' || !prompt) ? 'system' : AREA[kind === 'tool' ? 'tools' : top] ?? area;
     prompt ||= area === 'system';
     const block: ContextBlock = { ...piece, kind, ...(area ? { area } : {}), ...(marks.get('is_error') === 'true' || marks.get('ok') === 'false' ? { failed: true as const } : {}) };
     if (!FOLDS.has(kind)) return block;
     const gist = [...marks].filter(([key, value]) => !ASIDE.test(key) && value !== 'null').map(([key, value]) => (/(^|\.)name$/.test(key) ? value : `${key.replace(/^.*\./, '')}: ${value}`));
-    return { ...block, name: kind === 'tool' ? parts[0]! : call ?? result ?? work ?? role, line: oneLine([...gist, piece.body.replace(INNER, '')].join(' ')) };
+    return { ...block, name: kind === 'tool' ? parts.find((part) => part.startsWith('tools ')) ?? parts[0]! : call ?? result ?? work ?? role, line: oneLine([...gist, piece.body.replace(INNER, '')].join(' ')) };
   });
 }
 

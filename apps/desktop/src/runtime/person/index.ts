@@ -1,0 +1,22 @@
+// This device in its person's My ID (23.12.2026), on the PC: the key and the signed list at the root, and who speaks for them.
+// - store.ts    where the record lies, and the way to a Speaker
+// - look.ts     what this device is now
+// - speaker.ts  everything done in this device's name
+// - record.ts   the file: one change whole or not at all, and never emptier than it was
+// - lock.ts     one process at a time
+// - own.ts      the key while the process runs: made, sealed, opened
+// - seal.ts     how the private key lies on the disk
+// The rule itself is shared/person. What runs on top of them, and who uses what:
+// - start.ts       turns it on for one company of the PC (main.ts); alone.ts and beside.ts: whether this PC is alone
+// - service.ts     My ID while Autark runs, for the calls (rpc/handlers/my-id.ts) and the agents' tool; view.ts: what the menu sees
+// - own-screen.ts  who may sign: the one check for every step in the person's name; agents.ts and remove-tool.ts: an agent's way
+// - meeting.ts     the person's own connection to our server; number.ts: how the number is taken
+// - links.ts       the lines to the person's other devices, line.ts: what is said on them, near.ts: finding them on this network
+// - whom.ts        which devices those are; patience.ts and turns.ts: how much work they may make here, one thing after the other
+// - notes.ts       names, and which removal has not reached whom: beside the signed list, never deciding anything
+// Owns: the door to the key, the list and the Speaker. Never: screens, connections, loading a company.
+
+export { personStore, PersonStore, type PersonDeps } from './store.ts';
+export type { Is, Look } from './look.ts';
+export type { Speaker } from './speaker.ts';
+export type { Seen, Unusable } from './record.ts';

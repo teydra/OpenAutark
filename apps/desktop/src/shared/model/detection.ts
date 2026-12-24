@@ -21,16 +21,8 @@ export interface FoundLogin {
   off?: true;
 }
 
-/**
- * 22.12.2026 (2.1.164): a PC tells another one of its person's plans only after the person's word there (remote/plan-offers.ts).
- * `asks`: PCs that wait for this word here; `waits`: the names of the PCs where this PC waits for it.
- */
-export interface PlanPcs {
-  asks: Array<{ device: string; name: string; added?: number }>; // `added`: when that PC joined this company
-  waits: string[];
-  said?: Array<{ device: string; name: string; mine: boolean }>; // answered: the person can change it
-}
-
+/** A PC in the person's devices that they said is not theirs: it hears of none of their plans (remote/plan-offers.ts), until they take it back. */
+export interface NotMyPc { device: string; name: string }
 /** What fetching a CLI into Autark's Linux on a phone takes, in MB: over the network, and kept on the phone. */
 export interface CliDownload { fetchMb: number; keepMb: number }
 /** Task 2.1.101: measured 22.12.2026 (Claude Code 2.1.354, Codex 0.179.0, arm64), for the question before the first install on a phone. */
@@ -45,7 +37,7 @@ export interface DetectionReport {
   localServers: Array<{ provider: 'ollama' | 'lmstudio' | 'llamacpp' | 'vllm'; baseUrl: string; models: string[]; dismissed?: boolean }>;
   envKeys: string[]; // names of provider env vars that are set (never values; ENV_KEY_PROVIDERS)
   found?: FoundLogin[]; // 17.11.2026: plan logins offered, not adopted (FoundLogin); absent in an old report
-  planPcs?: PlanPcs; // absent while no PC waits for the person's word
+  notMine?: NotMyPc[]; // absent while there is none
   tailscale?: { running: boolean; dnsName?: string };
   /** Task 2.1.101: this runtime is Autark's Linux on a phone – of the plan programs only those in PHONE_CLI_DOWNLOADS run there. */
   phone?: true;

@@ -6,7 +6,8 @@
 // 'autark.voice_renew' offers again on a fresh peer connection over the same microphone, 'autark.mouth' opens or closes an
 // agent's own voice beside this one (mouth-leg.ts; a cut never mutes a mouth). This connection stays the call's one ear, and
 // its one eye: it offers a video line, on which the videos an agent chose go out (voice-sight.ts).
-// Sound that no longer comes out here is noticed (playback.ts), told to the runtime (PLAYBACK) and played anew.
+// Sound that no longer comes out here is noticed (playback.ts), told to the runtime (PLAYBACK) and played anew; so is somebody
+// who begins to speak (mic-voice.ts, MIC_LOUD).
 // Mute disables the microphone track; the meters read microphone and voice through analysers; realtimePhase turns 'listening'
 // once the connection is up. The leg ends when its connection fails, the call is gone from calls.live, or another device holds
 // it (TAKEN_OVER). After a hang-up its connection stays a few seconds, silent both ways (quiet-line.ts).
@@ -15,13 +16,14 @@
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
-import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
+import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
 import type { LegAudio, LegChannel, LegEvents, LegPeer, LevelReader, MediaLegDeps } from './leg-peer.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { MicLine } from './mic-line.ts';
+import { MicVoice } from './mic-voice.ts';
 import { closePeer, Mouths, offerSdp, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 import { PlaybackWatch, type Repair } from './playback.ts';
@@ -76,6 +78,7 @@ export class MediaLeg {
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
   private readonly mics = new MicLine();
+  private readonly micVoice = new MicVoice();
   private readonly sight: VoiceSight | undefined;
   private readonly playback: PlaybackWatch;
 
@@ -366,11 +369,12 @@ export class MediaLeg {
     if (this.cut && now - this.cutAt >= CUT_MAX_MS + CUT_LOST_MS) this.mute(false);
     if (this.connected && !this.cut && !this.renewing && this.pc && this.audio?.srcObject) this.playback.tick(this.pc, this.audio);
     this.mouths.look();
-    const mic = callMuted.peek() ? 0 : (this.micLevel?.() ?? 0);
-    micMeter.push(mic, now);
+    const mic = callMuted.peek() ? undefined : this.micLevel?.();
+    micMeter.push(mic ?? 0, now);
     // the loudest voice playing: the shared one or a mouth
     const voice = Math.max(this.cut ? 0 : (this.voiceLevel?.() ?? 0), this.mouths.level());
     if (voice >= SPEAKER_FLOOR) { this.loudAt = now; this.speak(true); } else if (this.speaking && now - this.loudAt >= QUIET_MS) this.speak(false);
+    if (this.micVoice.speaks(mic, now, this.loudAt) && this.connected) this.tell({ type: MIC_LOUD });
     if (this.speaking) playMeter.queue(voice, now, METER_MS); // queued audio reads as "Speaking" (playMeter.playing): silence queues nothing
   }
 

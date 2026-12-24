@@ -125,6 +125,11 @@ public final class PairScreens {
         return false;
     }
 
+    /** The 9 digits of the link the person opened, or those they typed, while their code level or its wait is up; else null. */
+    public static String held(Activity owner) {
+        return owner == activity && !typed.isEmpty() && (level == CODE || level >= WAIT && from == CODE) ? typed : null;
+    }
+
     /** True while owner shows the levels (not parked). */
     public static boolean shown(Activity owner) { return owner == activity && !parked; }
 

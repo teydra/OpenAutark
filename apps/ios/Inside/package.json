@@ -1,0 +1,10 @@
+{
+  "name": "autark-inside-shell",
+  "private": true,
+  "type": "module",
+  "description": "The shell and git of the runtime inside the iPhone app (prototype, 2.1.120)",
+  "dependencies": {
+    "isomorphic-git": "1.45.16",
+    "just-bash": "3.6.5"
+  }
+}

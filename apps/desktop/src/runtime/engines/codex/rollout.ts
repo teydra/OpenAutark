@@ -3,7 +3,7 @@
 // every later turn, resume and injection (seen on disk with codex-cli 0.167.0-alpha.3.2). A path the mark already holds is
 // taken again only while it still lies under that home's sessions folder, bears the thread id in its name and exists; else
 // the day folders are searched newest first.
-// Owns: finding a thread's rollout file. Never: reads a rollout's content (the mark hashes its tail), or the home's login files.
+// Owns: finding a thread's rollout file. Never: reads a rollout's content (the mark hashes its tail, stale.ts reads its first line), or the home's login files.
 
 import { promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';

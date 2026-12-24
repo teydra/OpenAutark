@@ -138,7 +138,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
     const epoch = live.current.epoch;
     const alive = () => live.current.epoch === epoch;
     try {
-      const next = await openIfWanted(openStream('audio', 'any', devices.chooser?.wanted()), alive, stopStream);
+      const next = await openIfWanted(openStream('audio', 'any', devices.chooser?.wanted(), false), alive, stopStream);
       if (!next) return;
       live.current.stream = next;
       setStream(next);

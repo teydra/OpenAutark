@@ -5,7 +5,7 @@
 // 4-digit code both screens show, "Joining Dojo as a device of Anna"); the words of a device asking here ("as Anna's
 // device" / "as a device of the company", "waits on Tower"). Texts say "a device", never one device as the main one.
 // Also the two lines of each device row (2.1.163): `deviceState`, whether it is connected and else when it was seen (B-084 a
-// phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye), and the quiet `deviceFacts`; whose it is stands above the row
+// phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye, 23.12.2026 a PC that is on with Autark closed), and the quiet `deviceFacts`; whose it is stands above the row
 // (device-people.ts); G 22.11.2026 its round trip; the Notifications row of a phone or browser,
 // "Delete from this phone". 2.1.87: the "Join code" rows (a code for a cloud PC, each made code's state).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
@@ -227,9 +227,9 @@ export interface DeviceState { dot: 'online' | 'connecting' | 'offline'; text: s
 
 /**
  * "Connected now", "Last seen 14:02", "App closed · 14:02". `here`: this page runs on it, so it is connected exactly while the
- * page is (`open`).
+ * page is (`open`). `waiting`: this PC was heard just now, only Autark is closed there (device-start.ts).
  */
-export function deviceState(device: Device, time: (at: number) => string, page: { here?: boolean; open?: boolean; now?: number } = {}): DeviceState {
+export function deviceState(device: Device, time: (at: number) => string, page: { here?: boolean; open?: boolean; now?: number; waiting?: boolean } = {}): DeviceState {
   const now = page.now ?? Date.now();
   // Round 16: a link that looks fine while its data lags (devices/sync/health.ts behindSince) says so
   const behind = device.behindSince ? ` · Not up to date since ${time(device.behindSince)}` : '';
@@ -245,6 +245,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
   if (device.outdated) return { dot: 'offline', text: `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link` };
   const away = awayText(device, time, now);
+  if (page.waiting && device.status === 'offline' && device.away?.reason !== 'update') return { dot: 'offline', text: `On, Autark closed${device.away && device.away.reason !== 'session-end' ? ` · ${time(device.away.at)}` : ''}` };
   if (away) return { dot: 'offline', text: away };
   if (device.status === 'online') return connected;
   if (device.status === 'connecting') return { dot: 'connecting', text: 'Connecting…' };
@@ -265,10 +266,12 @@ export function deviceFacts(device: Device, page: { here?: boolean; added?: stri
 export const hereMark = (kind: Device['kind']): string => (kind === 'phone' ? 'This phone' : kind === 'browser' ? 'This browser' : 'This PC');
 /** Above the devices nobody is known for, once a person stands above others. */
 export const NOBODYS_DEVICES = 'Other devices';
+/** The closed list of the company's other users with their devices (23.12.2026). */
+export const OTHER_USERS = 'Other users';
 /** What the PC inside the phone it stands under is. */
 export const INSIDE_THIS = 'Linux inside this phone’s Autark app, no screen or browser';
 
-type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status'>;
+type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status' | 'user'>;
 /** 22.12.2026: a PC inside a phone's Autark app (caps.onPhone) says which phone: the list shows the two as two devices. */
 export function insideHint(device: Pick<Device, 'caps'>, all: readonly Named[]): string {
   if (!device.caps.onPhone) return '';
@@ -276,9 +279,15 @@ export function insideHint(device: Pick<Device, 'caps'>, all: readonly Named[]):
   return `Linux inside the Autark app${phone ? ` on ${phone.name}` : ' of a phone'}, no screen or browser`;
 }
 /** What Remove says of the PC inside this phone: it goes with it (rpc/handlers/devices.ts). */
-export function insideGoes(device: Pick<Device, 'id' | 'kind'>, all: readonly Named[]): string {
-  const inside = device.kind === 'phone' ? all.find((entry) => entry.kind === 'pc' && entry.status !== 'revoked' && entry.caps.onPhone === device.id) : undefined;
+export function insideGoes(device: Pick<Device, 'id' | 'kind' | 'user'>, all: readonly Named[]): string {
+  const inside = device.kind === 'phone' ? all.find((entry) => entry.kind === 'pc' && entry.status !== 'revoked' && entry.caps.onPhone === device.id && entry.user === device.user) : undefined;
   return inside ? `${inside.name}, the Linux inside its Autark app, leaves with it. ` : '';
+}
+
+/** What Remove says will happen, also for the PC this page is connected to (5.1.20). app: a phone's app, which finds the next PC by itself. */
+export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>, all: readonly Named[], app: boolean): string {
+  const stops = device.self ? `Its agents stop. Nothing on it is deleted. ${app ? 'This phone goes on with another PC. ' : ''}` : '';
+  return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}It comes back only after Accept on a device of the company.`;
 }
 
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */

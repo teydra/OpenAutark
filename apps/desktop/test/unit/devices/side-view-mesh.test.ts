@@ -50,7 +50,7 @@ function rig() {
 test('every link reaches the four view methods; a tab shared with nobody answers only the CEO\'s own PCs', async () => {
   const r = rig();
   assert.deepEqual([...r.handlers.keys()].sort(), ['side.input', 'side.nav', 'side.open', 'side.pull', 'side.pullPart']);
-  for (const method of ['side.pull', 'side.pullPart', 'side.input', 'side.nav']) assert.deepEqual(r.kinds.get(method), ['ceo', 'employee', 'employer'], method);
+  for (const method of ['side.pull', 'side.pullPart', 'side.input', 'side.nav']) assert.deepEqual(r.kinds.get(method), ['ceo', 'coceo', 'employee', 'employer'], method);
   assert.equal(r.kinds.get('side.open'), undefined, 'side.open keeps the default links (and checks for a CEO PC itself)');
   for (const from of ['dev_emp', 'dev_boss', 'dev_gone', 'dev_unknown', 'dev_self']) {
     for (const [method, params] of [

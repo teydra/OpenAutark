@@ -195,8 +195,8 @@ sockets at once.
   and a removed device's copy of the company key buys it nothing: it is refused everywhere and cannot sign rows anyone
   takes.
 - **Authority**: any device may add a new member and a device for a new user or its own user (that is Accept) and may
-  rename itself; changing roles or managers of existing users and removing devices are taken only from a device of a
-  CEO user. What a link carries is the user's access (§3.5), never the device's.
+  rename itself; changing roles or managers of existing users is taken only from a device of a CEO user. Removing a device
+  was too until 23.12.2026; since then every device of a user of the company removes any other. What a link carries is the user's access (§3.5), never the device's.
 - **Communication only** (`devices.commOnly`): no tools, no computer use, no agent moves or runs there; settable only
   while no agent has the device as a home (refused with the agents' names otherwise).
 
@@ -220,7 +220,7 @@ additive: v1 stays served until the version floor of §3.5 removes the old apps.
 4. Accept: name the device; for a Company ID join also name the person and pick where they stand – under a human or an
    AI employee (the org picker of the Team page). The accepting device makes the user (if new) and the device number,
    signs the certificate, hands over the company key and the devices list in the sealed answer, and the new device links.
-5. Sync brings everything else. Remove on any CEO device writes `removedAt`; links end everywhere at once.
+5. Sync brings everything else. Remove on any device of the company (until 23.12.2026: a CEO's) writes `removedAt`; links end everywhere at once.
 
 Goes: address connect, the nearby list, `pwa.link` + 6-digit code, `people.invite`/`people.join` and their host to-dos,
 Team › Add person's own QR flow, "Invite a device", roster/siblings/mirror/company-admit/company-facts, ID trees and
@@ -415,7 +415,7 @@ Size XL (~+2,500/−5,500). Risk high (data). Removes: `stamps.ts`, cursors, the
 `employee.ts` special paths, `held-push.ts`. Collides: `ui/lib/store.ts`, `store-events.ts`, chat views (other session).
 *Merged into round Schlank 01.12.2026 (after P5, P8, P9).* The roster went with P5 (the devices list is a unit, lists
 first); the company key, the rows signed about a device and the signed removals stay `company.state` (runtime/company) –
-the rows are per receiver and needed at the handshake, before any sync, and a removal carries its CEO device's signature so
+the rows are per receiver and needed at the handshake, before any sync, and a removal carries its author's signature so
 any device may pass it on while each receiver checks the author (a unit's access checks the sender) – moving the key and
 the removals alone would leave two mechanisms instead of one. A phone's `device.upserted` (P8) runs the units' link-up
 alone, its window is one rule (`shared/window.ts`) for sender and phone. The lease never goes to a communication-only home

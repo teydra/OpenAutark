@@ -90,17 +90,22 @@ test('pictures and plans stay on a phone that starts without its PC', { timeout:
     await menu.waitFor();
     await page.waitForTimeout(500);
     await shot(`${state}-2-menu`);
-    const seen = { chats, menu: (await faces(page)), rings: await menu.locator('.usage-ring-arc').count(), team: [] };
+    const seen = { chats, menu: (await faces(page)), rings: await menu.locator('.usage-ring-arc').count(), settings: [], team: [] };
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
-    for (const [at, hash] of [[3, '#/settings/models'], [4, '#/tasks'], [5, '#/settings'], [6, '#/team']]) { await go(hash); await shot(`${state}-${at}-${hash.split('/').at(-1)}`); }
+    for (const [at, hash] of [[3, '#/settings/models'], [4, '#/tasks'], [5, '#/settings'], [6, '#/team']]) {
+      await go(hash);
+      await shot(`${state}-${at}-${hash.split('/').at(-1)}`);
+      if (hash === '#/settings') seen.settings = await faces(page); // the company stands on top of Settings (settings/CompanyHead.tsx)
+    }
     seen.team = (await faces(page)).filter((face) => face.name === 'Alex Example');
     return seen;
   };
   const hasPictures = (seen, state) => {
-    for (const name of ['Alex Example', 'Demo Workshop']) {
-      const found = seen.menu.filter((face) => face.name === name);
-      assert.ok(found.length > 0 && found.every((face) => face.drawn), `${state}: ${name} has its picture: ${JSON.stringify(seen.menu)}`);
+    // the person in the profile menu, the company's logo on top of Settings (the menu no longer names the company, 23.12.2026)
+    for (const [name, where] of [['Alex Example', seen.menu], ['Demo Workshop', seen.settings]]) {
+      const found = where.filter((face) => face.name === name);
+      assert.ok(found.length > 0 && found.every((face) => face.drawn), `${state}: ${name} has its picture: ${JSON.stringify(where)}`);
     }
     const agents = seen.chats.filter((face) => face.name === agent.name);
     assert.ok(agents.length > 0 && agents.every((face) => face.drawn), `${state}: ${agent.name} has its picture: ${JSON.stringify(seen.chats)}`);

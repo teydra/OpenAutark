@@ -2,7 +2,7 @@
 // CLI, may still be saving a refreshed sign-in after its answer. It never reads or writes a sign-in; it only appends
 // JSON lines {pid, home, kind, event, at} to $FAKE_DIR/log.jsonl (start, answered – a probe's answer –, input-ended,
 // saved, exit).
-// Kinds by arguments: `auth status --json`, the probe (`-p --safe-mode`, answers initialize and get_usage), a turn (`-p`).
+// Kinds by arguments: `--help` (answers and ends, writes no line), `auth status --json`, the probe (`-p --safe-mode`, answers initialize and get_usage), a turn (`-p`).
 // FAKE_MODE: '' ends by itself FAKE_SAVE_MS after its input ended ("saved", exit 0; auth status: after its answer);
 //   'hang' answers, then ignores the end of its input and never exits by itself;
 //   'slow' answers the probe only after FAKE_ANSWER_MS;
@@ -15,7 +15,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
-const kind = args.includes('auth') ? 'status' : args.includes('--safe-mode') ? 'probe' : 'turn';
+const kind = args.includes('--help') ? 'help' : args.includes('auth') ? 'status' : args.includes('--safe-mode') ? 'probe' : 'turn';
 const mode = process.env.FAKE_MODE ?? '';
 const saveMs = Number(process.env.FAKE_SAVE_MS ?? 1500);
 const home = process.env.CLAUDE_CONFIG_DIR ?? '';
@@ -28,8 +28,9 @@ const signIn = existsSync(signInFile) ? JSON.parse(readFileSync(signInFile, 'utf
 const usage = () => (signIn.limits && signIn.loggedIn !== false ? { rate_limits_available: true, subscription_type: signIn.plan ?? 'max', rate_limits: { five_hour: { utilization: 12, resets_at: '2026-11-24T05:00:00Z' } } } : {});
 const init = () => ({ models: [], ...(signIn.email ? { account: { email: signIn.email } } : {}) });
 
-log('start');
-if (kind === 'status') {
+if (kind !== 'help') log('start');
+if (kind === 'help') process.stdout.write('Usage: claude [options]\n');
+else if (kind === 'status') {
   process.stdout.write(JSON.stringify({ loggedIn: signIn.loggedIn !== false, authMethod: 'claude.ai', subscriptionType: signIn.plan ?? 'max', ...(signIn.email ? { email: signIn.email } : {}) }));
   if (mode === 'hang') keepAlive(); else finish();
 } else {

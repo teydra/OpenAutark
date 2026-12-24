@@ -11,7 +11,7 @@ import { inputText, keycode, sdkCandidates, shQuote } from '../../../src/runtime
 import { parseBounds, parseDevices, parseDump, parseWmSize, renderDump, screenOf } from '../../../src/runtime/phone/uiautomator.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { MemoryLogger } from '../fakes.ts';
-import { sentTo } from './fakes.ts';
+import { sentTo, utf8 } from './fakes.ts';
 import { fakeSpawn, testSupervisor } from '../engines/fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
@@ -28,7 +28,7 @@ const DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy
 </hierarchy>`;
 
 const stateDump = (args: string[], state = 'mWakefulness=Awake\n  KeyguardServiceDelegate\n   showing=false\nAutarkWindowFocus:\nmCurrentFocus=Window{abc u0 com.example/.Main}') =>
-  args.some((arg) => arg.includes('dumpsys -t 2 power')) ? { stdout: Buffer.from(state) } : undefined;
+  args.some((arg) => arg.includes('dumpsys -t 2 power')) ? { stdout: utf8(state) } : undefined;
 
 const DEVICES = 'List of devices attached\n192.168.1.20:37099      device product:oriole model:Pixel_6 device:oriole transport_id:3\nR58N123 unauthorized usb:1-1 transport_id:4\n\n';
 
@@ -41,7 +41,7 @@ function fakeAdb(answers: Array<(args: string[]) => Partial<ExecResult> | undefi
       const result = answer(args);
       if (result) return { code: 0, stdout: new Uint8Array(), stderr: '', ...result };
     }
-    if (args[0] === 'devices') return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' };
+    if (args[0] === 'devices') return { code: 0, stdout: utf8(DEVICES), stderr: '' };
     return { code: 0, stdout: new Uint8Array(), stderr: '' };
   };
   const phone = new AdbPhone({ log: new MemoryLogger(), exec, finder: { find: async () => ({ command: 'C:\\sdk\\adb.exe', prefixArgs: [], path: 'C:\\sdk\\adb.exe' }) } });
@@ -50,8 +50,8 @@ function fakeAdb(answers: Array<(args: string[]) => Partial<ExecResult> | undefi
 
 test('KI-Runde 17.11.2026: the serials attached here are known without asking adb again (phone/linked.ts counts them as linked)', async () => {
   const { phone } = fakeAdb([
-    (args) => (args[0] === 'connect' ? { stdout: Buffer.from(`connected to ${args[1]}\n`) } : undefined),
-    (args) => (args[0] === 'disconnect' ? { stdout: Buffer.from(`disconnected ${args[1]}\n`) } : undefined),
+    (args) => (args[0] === 'connect' ? { stdout: utf8(`connected to ${args[1]}\n`) } : undefined),
+    (args) => (args[0] === 'disconnect' ? { stdout: utf8(`disconnected ${args[1]}\n`) } : undefined),
   ]);
   assert.deepEqual(phone.attached(), [], 'nothing before the first answer');
   await phone.devices();
@@ -66,7 +66,7 @@ test('the look at the start: on a Mac no adb server is started for it (macOS wou
   const look = async (platform: NodeJS.Platform, runs: boolean) => {
     const calls: string[] = [];
     const phone = new AdbPhone({ log: new MemoryLogger(), platform, serverRuns: async () => runs, finder: { find: async () => ({ command: '/sdk/adb', prefixArgs: [], path: '/sdk/adb' }) },
-      exec: async (_command, args) => { calls.push(args.join(' ')); return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' }; } });
+      exec: async (_command, args) => { calls.push(args.join(' ')); return { code: 0, stdout: utf8(DEVICES), stderr: '' }; } });
     await phone.firstLook();
     return { calls, installed: phone.installed(), attached: phone.attached() };
   };
@@ -88,7 +88,7 @@ test('adb\'s server: its port on this PC answers, or it does not run', async () 
 test('E.3: whether adb is installed here is known without running it, and a change of the attached phones is told once', async () => {
   let changes = 0;
   const answers = [DEVICES, DEVICES, 'List of devices attached\n\n'];
-  const exec = async (_command: string, args: string[]) => ({ code: 0, stdout: Buffer.from(args[0] === 'devices' ? answers.shift() ?? '' : ''), stderr: '' });
+  const exec = async (_command: string, args: string[]) => ({ code: 0, stdout: utf8(args[0] === 'devices' ? answers.shift() ?? '' : ''), stderr: '' });
   const phone = new AdbPhone({ log: new MemoryLogger(), exec, changed: () => { changes += 1; }, finder: { find: async () => ({ command: 'C:\\sdk\\adb.exe', prefixArgs: [], path: 'C:\\sdk\\adb.exe' }) } });
   assert.equal(phone.installed(), false, 'not looked yet');
   assert.equal(await phone.available(), true);
@@ -127,7 +127,7 @@ test('uiautomator dumps become a compact outline; passwords are masked; bounds g
 });
 
 test('commands are argument arrays with the selected device; text and keys are escaped and allow-listed', async () => {
-  const { phone, calls } = fakeAdb([(args) => (args.includes('wm') ? { stdout: Buffer.from('Physical size: 1080x2400') } : stateDump(args))]);
+  const { phone, calls } = fakeAdb([(args) => (args.includes('wm') ? { stdout: utf8('Physical size: 1080x2400') } : stateDump(args))]);
   await phone.tap(undefined, 540.4, 0);
   assert.deepEqual(calls.at(-1), ['C:\\sdk\\adb.exe', '-s', '192.168.1.20:37099', 'shell', 'input', 'tap', '540', '0']);
   await assert.rejects(phone.tap(undefined, 5000, 10), /outside the phone screen/);
@@ -168,9 +168,9 @@ test('ADB open skips the foreground app, opens behind a known lock and says so, 
 });
 
 test('device selection: none, several, and missing adb give clear errors', async () => {
-  const none = fakeAdb([(args) => (args[0] === 'devices' ? { stdout: Buffer.from('List of devices attached\n\n') } : undefined)]);
+  const none = fakeAdb([(args) => (args[0] === 'devices' ? { stdout: utf8('List of devices attached\n\n') } : undefined)]);
   await assert.rejects(none.phone.key(undefined, 'home'), /No Android phone is connected/);
-  const two = fakeAdb([(args) => (args[0] === 'devices' ? { stdout: Buffer.from('List of devices attached\nA device model:One\nB device model:Two\n') } : undefined)]);
+  const two = fakeAdb([(args) => (args[0] === 'devices' ? { stdout: utf8('List of devices attached\nA device model:One\nB device model:Two\n') } : undefined)]);
   await assert.rejects(two.phone.key(undefined, 'home'), /Several phones are connected \(A One, B Two\)/);
   await two.phone.key('B', 'home');
   assert.deepEqual(two.calls.at(-1)!.slice(1), ['-s', 'B', 'shell', 'input', 'keyevent', 'KEYCODE_HOME']);
@@ -187,8 +187,8 @@ test('screenshots come from exec-out screencap and are downscaled; the UI tree i
   const png = encodePng(tall);
   const { phone, calls } = fakeAdb([
     (args) => (args.includes('screencap') ? { stdout: png } : undefined),
-    (args) => (args.includes('uiautomator') ? { stdout: Buffer.from('UI hierchary dumped to: /data/local/tmp/workforce-ui.xml') } : undefined),
-    (args) => (args.includes('cat') ? { stdout: Buffer.from(DUMP) } : undefined),
+    (args) => (args.includes('uiautomator') ? { stdout: utf8('UI hierchary dumped to: /data/local/tmp/workforce-ui.xml') } : undefined),
+    (args) => (args.includes('cat') ? { stdout: utf8(DUMP) } : undefined),
   ]);
   const shot = await phone.screenshot();
   assert.deepEqual(calls.at(-1)!.slice(1), ['-s', '192.168.1.20:37099', 'exec-out', 'screencap', '-p']);
@@ -200,7 +200,7 @@ test('screenshots come from exec-out screencap and are downscaled; the UI tree i
   assert.ok(calls.some((call) => call.join(' ').endsWith('shell uiautomator dump /data/local/tmp/workforce-ui.xml')));
   await phone.tap(undefined, 1079, 2399); // size known from the dump: no extra wm size call
   assert.equal(calls.some((call) => call.includes('wm')), false);
-  const black = fakeAdb([(args) => (args.includes('screencap') ? { stdout: Buffer.from('not a png') } : undefined)]);
+  const black = fakeAdb([(args) => (args.includes('screencap') ? { stdout: utf8('not a png') } : undefined)]);
   await assert.rejects(black.phone.screenshot(), /returned no screenshot/);
 });
 

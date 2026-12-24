@@ -8,6 +8,7 @@
 // any navigation closes it. Destination tabs are always there; one this connection may not read shows its empty body.
 // In a chat a sideways swipe switches messages and area or replies to a message (workspace/phone-swipe.ts); Back goes
 // layer by layer (pwa/back.ts); a pull down on a tab root refreshes (pwa/pull-refresh.ts).
+// A tap on "A new PC wants to join" leaves a pushed screen for the chats, where the profile menu is.
 // Until a phone's person accepted the terms, their card is the whole frame (pwa/phone-terms.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
 
@@ -17,7 +18,7 @@ import { Icon } from '../lib/ui.tsx';
 import { Header, backCell, searchCell } from '../lib/header.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
 import { messagesFor, route } from '../lib/store.ts';
-import { leaveSettings, settingsOriginBehind } from '../lib/router.ts';
+import { leaveSettings, navigate, settingsOriginBehind } from '../lib/router.ts';
 import { platform } from '../lib/platform.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
@@ -40,6 +41,7 @@ import { watchCalls } from '../calls/calls-list-store.ts';
 import { CallPillRow } from '../calls/CallPill.tsx';
 import { PanelHost } from '../lib/panel.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
+import { requestWaits } from './my-id/state.ts';
 import { phoneView } from './views.ts';
 import { destinations, navBadge } from './Rail.tsx';
 import { navOrder } from './rail-order.ts';
@@ -108,6 +110,13 @@ export function MobileShell() {
   // Tasks) and a settings section (Back to all settings)
   const terms = termsAsked.value; // the question alone, nothing of the company beside it; a call still rings over it (Shell.tsx Overlays)
   const deep = view.pushed || !!view.back || terms;
+  // a tap on "A new PC wants to join": the menu that answers it stands in the frame's row – a pushed screen has none, and the sheet lies over it
+  const asked = requestWaits() && !terms;
+  useEffect(() => {
+    if (!asked) return;
+    phonePaneOpen.value = false;
+    if (view.pushed) navigate({ view: 'chats' });
+  }, [asked]);
   useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []);
   return (
     <div class={`mobile-shell${deep ? ' pushed' : ''}${view.pushed ? ' own-header' : ''}`}>

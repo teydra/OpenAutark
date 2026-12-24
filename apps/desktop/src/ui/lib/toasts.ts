@@ -8,7 +8,9 @@
 // They show as lines of the status line (shell/StatusLine.tsx). B-082: a toast may carry one `action` (its button, e.g.
 // a kept recording's "Transcribe again"); such a toast is the last one a newer toast pushes out. A notice with its own
 // `tag` replaces the toast shown under it and goes after its `closeAfterMs` – the due notice, which the runtime builds
-// once (runtime/notify/due.ts: "3 to-dos due", Open → its route, the Tasks page; feedback c0b0a7d6, 17.11.2026).
+// once (runtime/notify/due.ts: "3 to-dos due", Open → its route, the Tasks page; feedback c0b0a7d6, 17.11.2026). 7.1.10:
+// why a call ended by itself (toastError `callEnded`) stays until Dismiss or the next call, shows whole, and no newer
+// toast pushes it out.
 // Konrad 24.11.2026: an action that failed only because the connection was away is no toast (toastError, `unsent`).
 // Owns: the toast queue. Never: OS notifications (main process), their look or persistent state, or a notice's wording.
 
@@ -32,6 +34,8 @@ export interface Toast {
   tag?: string;
   /** A failed start notice: the version its PC ran then. It is true only as long as that PC runs it. */
   still?: string;
+  /** 7.1.10: says why a call ended by itself. */
+  callEnded?: true;
 }
 
 export const toasts = signal<Toast[]>([]);
@@ -41,7 +45,7 @@ let nextId = 1;
 export function pushToast(toast: Omit<Toast, 'id'>, ttlMs = 6000): void {
   const id = nextId++;
   const list = [...toasts.value, { ...toast, id }];
-  while (list.length > 3) { const plain = list.findIndex((entry) => !entry.action); list.splice(plain >= 0 ? plain : 0, 1); }
+  while (list.length > 3) { const plain = list.findIndex((entry) => !entry.action && !entry.callEnded); list.splice(plain >= 0 ? plain : list.findIndex((entry) => !entry.callEnded), 1); }
   toasts.value = list;
   if (ttlMs > 0) setTimeout(() => dismissToast(id), ttlMs);
 }
@@ -109,13 +113,21 @@ export const unsent = signal<string[]>([]);
 
 /** Shows a short error toast for a failed action – but a failure that only says the connection was away is no toast
  *  (Konrad 24.11.2026: one quiet line for all of them, the status line's connection line): 'lost' (it was on its way and
- *  may have arrived) says nothing more, 'unsent' is said once afterwards (unsent). */
-export function toastError(error: unknown, title = 'Action failed'): void {
+ *  may have arrived) says nothing more, 'unsent' is said once afterwards (unsent). `callEnded`: a call ended by itself –
+ *  whoever was not looking reads why later, so it stays (clearCallEnded takes it away); there is one, the newest: three would fill the line. */
+export function toastError(error: unknown, title = 'Action failed', callEnded = false): void {
   const failure = connectionFailure(error);
   if (failure) {
     if (failure === 'unsent' && !unsent.peek().includes(title)) unsent.value = [...unsent.peek(), title];
     return;
   }
   const body = error instanceof Error ? error.message : typeof error === 'string' ? error : undefined;
-  pushToast({ title, body, tone: 'error' });
+  if (!callEnded) { pushToast({ title, body, tone: 'error' }); return; }
+  clearCallEnded();
+  pushToast({ title, body, tone: 'error', callEnded: true }, 0);
+}
+
+/** The next call starts: what said why the last one ended goes. */
+export function clearCallEnded(): void {
+  dismissToastsWhere((shown) => shown.callEnded === true);
 }

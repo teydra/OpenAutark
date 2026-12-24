@@ -35,24 +35,29 @@ import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { actTool } from './act-tool.ts';
-import { SHOW_SINCE } from './old-app.ts';
+import { OWN_APP, SHORTCUTS_SINCE, SHOW_SINCE } from './old-app.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
+import { scriptTool } from './script-tool.ts';
+import type { ScriptPhone } from './script.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
+import { phoneShortcuts } from './shortcuts.ts';
 import { askUseTool } from './ask-use.ts';
 import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
 import { describeEntry, enterOnPhone } from './input-tools.ts';
 import { BOX_SCHEMA, recordingIn } from '../secrets/input-replay.ts';
 import type { Area } from '../secrets/input-place.ts';
 
-type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
+type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & ScriptPhone & { fileStep?: PhoneFileStep };
 
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
 const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
+/** The answer names another app as `front`. */
+const ELSEWHERE = 'The app in "front" shows instead: it led on there, the page closed itself, as developer options do while they are off, or it is still starting.';
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
 /** A say is a question with ask or with buttons. */
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
@@ -61,10 +66,8 @@ const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 /** A phone's number in the device list, also written as text; no ADB serial is that short. */
 const numbered = (value: number | string): number | undefined => (/^\d{1,4}$/.test(String(value).trim()) ? Number(value) : undefined);
 
-/** Autark's own app is no place a yes is kept for: its screen holds the person's asks and settings. */
-const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;
-
-/** Where a 'use' step acts, for the person's yes (security/needs.ts scope). */
+/** Where a 'use' step acts, for the person's yes (security/needs.ts scope). Autark's own app is no place a yes is kept for: its screen
+ *  holds the person's asks and settings. */
 function scopeOfApp(app: PhoneApp | undefined): JobScope | 'look' | undefined {
   if (!app || OWN_APP.test(app.pkg)) return undefined;
   return app.home ? 'look' : { id: app.pkg, name: app.label || app.pkg };
@@ -234,36 +237,47 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const open = defineTool<{ url?: string; package?: string; app?: string; screen?: 'main'; serial?: string }>({
+  const shortcuts = phoneShortcuts(adb);
+
+  const open = defineTool<{ url?: string; package?: string; app?: string; shortcut?: string; screen?: 'main'; serial?: string }>({
     name: 'phone.open',
-    description: "Opens a link or an installed app on the phone. The app goes by the name under its icon or by its package. Where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
+    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. The app goes by the name under its icon or by its package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode it always opens in front of the person. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
         url: { type: 'string', maxLength: 4000, description: 'http(s) or tel: (app 0.3.48+); a private link works as its secret:// handle.' },
         app: { type: 'string', maxLength: 100, description: 'The name under the icon, e.g. WhatsApp (Autark app).' },
         package: { type: 'string', maxLength: 200, description: 'e.g. com.whatsapp.' },
+        shortcut: { type: 'string', maxLength: 700, description: 'An id from phone.shortcuts: straight to a settings page, an app\'s shortcut or the home screen.' },
         screen: { type: 'string', enum: ['main'], description: 'main: in front of the person, when they should see it or an app does not run on a second screen.' },
       },
       additionalProperties: false,
     },
     category: 'device', remote: true, onPhone: true,
-    wire: (args) => ({ name: 'phone.open', args: { ...args }, ...(args.screen === undefined ? {} : { since: '0.3.76-beta.1' }) }),
+    wire: (args) => ({ name: 'phone.open', args: { ...args }, ...(args.shortcut !== undefined ? { since: SHORTCUTS_SINCE } : args.screen === undefined ? {} : { since: '0.3.76-beta.1' }) }),
     // an open is a use in the app it opens
     needs: { gate: 'phone', job: (args) => (args.url === undefined ? 'use' : undefined), scope: async (args, ctx) => {
+      if (typeof args.shortcut === 'string' && args.shortcut) {
+        const entry = await shortcuts.of(args.shortcut, typeof args.serial === 'string' ? args.serial : undefined, step(ctx)).catch(() => undefined);
+        if (entry?.id === 'place:home') return 'look'; // like the key home
+        return entry?.package ? inApp(args, ctx, { package: entry.package }) : entry ? inFront(args, ctx) : undefined;
+      }
       const named = { ...(typeof args.package === 'string' && args.package ? { package: args.package } : {}), ...(typeof args.app === 'string' && args.app ? { app: args.app } : {}) };
       return named.package || named.app ? inApp(args, ctx, named) : undefined;
     } }, waitsOn: 'phone',
-    describe: (args, ctx) => phone(`Open ${short(args.url ?? args.package ?? args.app)} on the phone`, ctx, false), // a link can start an action in an app; tel: only fills the dialer
+    describe: (args, ctx) => phone(`Open ${short(args.url ?? args.package ?? args.app ?? args.shortcut)} on the phone`, ctx, false), // a link can start an action in an app; tel: only fills the dialer
     async run(args, ctx) {
-      if (!args.url && !args.package && !args.app) return failure('Give url, app or package.');
+      if (!args.url && !args.package && !args.app && !args.shortcut) return failure('Give url, app, package or shortcut.');
+      if (args.shortcut && (args.url || args.package || args.app)) return failure('shortcut goes alone: its id says what opens.');
+      const entry = args.shortcut ? await shortcuts.of(args.shortcut, args.serial, step(ctx)) : undefined;
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
-      const opened = await adb.open(args.serial, { url: link?.text, package: args.package, app: args.app, ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
+      const opened = await adb.open(args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
       const named = link !== undefined && link.text !== args.url;
-      const result = typeof opened === 'string' ? { opened } : opened;
+      const result: Exclude<typeof opened, string> = typeof opened === 'string' ? { opened } : { ...opened };
+      if (ctx.fromCompany !== undefined) Object.assign(result, { screen: 'main', why: 'Only this company\'s own agents have a second screen here.' });
       const note = result.already ? 'Already in front – not reopened.' : result.biometric
-        ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
-      return json({ ...result, opened: named ? args.url : result.opened, ...(named ? { masked: MASKED } : {}), note });
+        ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : result.front ? `${ELSEWHERE} ${VERIFY}` : VERIFY;
+      return json({ ...result, opened: named ? args.url : entry?.title ?? result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
   });
 
@@ -351,8 +365,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
   });
 
   return [
+    scriptTool(adb),
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[...connectTools(adb), screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[...connectTools(adb), screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

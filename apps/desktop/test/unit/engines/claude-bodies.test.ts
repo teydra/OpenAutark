@@ -162,13 +162,13 @@ test('claude bodies: a turn that never reached the model records nothing; one no
   await h.engine.dispose();
 });
 
-/** A data folder as a crash leaves it: `left` are bodies of two turns; `at` makes a file with its folders. */
+/** A data folder as a crash leaves it: `left` are bodies of two turns and a Codex process's recording (codex/recording.ts); `at` makes a file with its folders. */
 function crashed(t: TestContext) {
   const data = mkdtempSync(path.join(os.tmpdir(), 'wf-bodies-'));
   t.after(() => rmSync(data, { recursive: true, force: true, maxRetries: 5 }));
   const temp = path.join(data, 'tmp');
   const at = (...names: string[]) => { const file = path.join(...names); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, 'hunter2'); return file; };
-  const left = ['claude-run_1-0a1b2c3d.bodies', 'claude-run_01KC-x-ffffffff.bodies'].map((name) => path.join(temp, name));
+  const left = ['claude-run_1-0a1b2c3d.bodies', 'claude-run_01KC-x-ffffffff.bodies', 'codex-acc_1-0a1b2c3d.trace'].map((name) => path.join(temp, name));
   for (const dir of left) at(dir, 'a.request.json');
   const running = (pid: number) => writeFileSync(path.join(data, 'runtime.json'), JSON.stringify({ port: 4100, token: 'token', pid }));
   return { data, temp, at, left, running };
@@ -179,12 +179,13 @@ test('claude bodies: a start deletes the folders a crash left, and nothing else 
   const keep = [
     at(temp, 'claude-run_1-0a1b2c3d.prompt.md'), at(temp, 'claude-run_1-0a1b2c3d.bodies.txt', 'a.request.json'), at(temp, 'claude-run_1.bodies', 'a.request.json'),
     at(temp, 'my-claude-run_1-0a1b2c3d.bodies', 'a.request.json'), at(temp, 'claude-run_2-0a1b2c3d.bodies'), // the last one is a file of that name
+    at(temp, 'codex-audio-0a1b2c3d.wav'), at(temp, 'codex-acc_1-0a1b2c3d.trace.txt', 'trace.jsonl'),
     at(temp, 'other', 'claude-run_1-0a1b2c3d.bodies', 'a.request.json'), at(data, 'claude-run_1-0a1b2c3d.bodies', 'a.request.json'),
   ];
   const target = at(data, 'elsewhere', 'a.request.json'), link = path.join(temp, 'claude-run_3-0a1b2c3d.bodies');
   symlinkSync(path.dirname(target), link, 'junction');
   clearBodies(temp, data);
-  assert.deepEqual(left.map((dir) => existsSync(dir)), [false, false]);
+  assert.deepEqual(left.map((dir) => existsSync(dir)), [false, false, false]);
   assert.deepEqual([...keep, target, link].filter((file) => !existsSync(file)), [], 'a link is not followed, and stays');
   clearBodies(path.join(data, 'missing'), data); // no temp folder yet: nothing to do
 });
@@ -193,11 +194,11 @@ test('claude bodies: while another runtime runs on this data folder its turns ke
   const { data, temp, left, running } = crashed(t);
   running(process.ppid); // a process that runs and is not this one
   clearBodies(temp, data);
-  assert.deepEqual(left.map((dir) => existsSync(dir)), [true, true]);
+  assert.deepEqual(left.map((dir) => existsSync(dir)), [true, true, true]);
   const gone = spawnSync(process.execPath, ['-e', '']).pid;
   running(gone);
   clearBodies(temp, data);
-  assert.deepEqual(left.map((dir) => existsSync(dir)), [false, false]);
+  assert.deepEqual(left.map((dir) => existsSync(dir)), [false, false, false]);
   mkdirSync(left[0]!);
   running(process.pid); // the system gave this process the number of the one that crashed
   clearBodies(temp, data);

@@ -3,6 +3,7 @@
 // through that PC (relay/Offers), one deleted from this phone ("again") or one whose PC wants an Accept (`ask`) as an ordinary
 // pairing request the app starts itself (PairRun.run) – nothing is typed. 'offerAdded' says how it ended; what was added is
 // stored also with no screen open (unseen). Main thread; the link reports through MainActivity.offers.
+// 23.12.2026: on a screen an agent works on (AgentScreen) nothing is offered or added: other companies do not show there.
 // Never: adds without a tap, switches the company on screen, or gives the page a key's seed, a code or a goodbye.
 package com.teydralab.autark.android;
 
@@ -15,10 +16,8 @@ import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.Offers;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -26,8 +25,8 @@ import org.json.JSONObject;
 
 final class CompanyOffers {
     static final String NOT_ADDED = "This company could not be added now. Try again in a moment.";
-    /** The companies a request of this app runs for, whatever screen is open: a second tap starts none. */
-    private static final Set<String> ASKING = new HashSet<>();
+    /** The requests of this app that run, whatever screen is open. */
+    private static final OfferAsks ASKING = new OfferAsks();
 
     private final Context app;
     private final Companies companies;
@@ -63,8 +62,8 @@ final class CompanyOffers {
         return new PairScreens.Again(wish.paired, wish.at, OfferRows.nameOf(wish), wish.icon, wish.person);
     }
 
-    /** The page asked for the list. */
-    void send() { sent = null; changed(); }
+    /** The page asked for the list: one built anew (a rotation) also gets the digits of what still runs, after the rows they belong to. */
+    void send() { sent = null; changed(); ASKING.again(this::asking); }
 
     /** The list goes to the page when it is not what the page has. */
     void changed() {
@@ -74,6 +73,7 @@ final class CompanyOffers {
     }
 
     private List<Object> rows() {
+        if (companies.screen() != null) return Collections.emptyList();
         PhoneConnection now = link.get();
         return OfferRows.rows(now == null ? Collections.emptyList() : now.offers(), companies, CompanyLink.wishes(app));
     }
@@ -101,20 +101,23 @@ final class CompanyOffers {
     }
 
     private void request(String key, String relay, String code, String name, String known, LeaveWishes.Wish deleted) {
-        if (!ASKING.add(key)) return;
+        if (!ASKING.begin(key)) return;
         String person = OfferRows.joins(companies, known);
         PhoneConnection.Pairing running = new PhoneConnection.Pairing();
         running.have = HeldCompanies.keys(companies, CompanyLink.wishes(app));
         running.mark = DeviceMark.of(app);
         if (person != null) running.whoJoins = () -> running.choose(person, false);
         if (deleted != null) running.comesBack(deleted.paired, deleted.at);
-        PairRun.run(relay, code, name, running, (digits, pcName, joining) -> MainActivity.offers(app, (shown) -> shown.say(key, "asking", true)),
-                (paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.remove(key); shown.store(key, running.companies, paired, why); }));
+        PairRun.run(relay, code, name, running, (digits, pcName, joining) -> MainActivity.offers(app, (shown) -> { if (ASKING.digits(key, digits)) shown.asking(key, digits); }),
+                (paired, why) -> MainActivity.offers(app, (shown) -> { ASKING.end(key); shown.store(key, running.companies, paired, why); }));
     }
+
+    private void asking(String key, String digits) { say(key, "asking", true, "digits", digits); }
 
     private void store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why) {
         String id = paired == null ? null : OfferRows.add(companies, key, extras, paired);
         if (id == null) { say(key, "error", why == null ? NOT_ADDED : why); return; }
+        CompanyLink.removedMark(app).clear(id);
         LeaveJob.tell(app); // a wish this withdrew leaves no job behind
         say(key, "ok", true, "id", id);
         listed.run();

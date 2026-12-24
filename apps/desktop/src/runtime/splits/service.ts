@@ -64,6 +64,8 @@ declare module '../contracts/splits.ts' {
     commandEnded?(splitId: string, id: string, note: string | undefined): boolean;
     /** Its end cannot come before a person does something: the part reads `note` and waits for it no longer. False: no such part. */
     commandHeld?(splitId: string, id: string, note: string): boolean;
+    /** That job goes on: a part that has not read `note` yet waits for its end again. Optional for fakes. */
+    commandResumed?(splitId: string, id: string): void;
     /** The cloud jobs are back after a start (compose/cloud.ts): a part's row on one that brings no end any more is settled. Optional for fakes. */
     settleCommands?(): void;
     /** 2.1.204: word of that command while it runs on – it shows no sign of work, say. The part reads it at its next step; one that waits for the command goes on with it. Optional for fakes. */
@@ -254,13 +256,10 @@ export class SplitServiceImpl implements SplitService {
     if (split) this.core.emit([split.groupId]);
   }
 
-  commandEnded(splitId: string, id: string, note: string | undefined): boolean {
-    const known = this.core.commands.ended(splitId, id, note);
-    this.pump(); // a part that waited for it goes on
-    return known;
-  }
-
+  /** Each of these pumps: a part that waited for it may go on. */
+  commandEnded(splitId: string, id: string, note: string | undefined): boolean { const known = this.core.commands.ended(splitId, id, note); this.pump(); return known; }
   commandHeld(splitId: string, id: string, note: string): boolean { const known = this.core.commands.held(splitId, id, note); this.pump(); return known; }
+  commandResumed(splitId: string, id: string): void { this.core.commands.resumed(splitId, id); this.pump(); }
   settleCommands(): void { this.core.commands.settle(); this.pump(); }
   commandNews(splitId: string, id: string, news: string): void { this.core.commands.news(splitId, id, news); this.pump(); }
 

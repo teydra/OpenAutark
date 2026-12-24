@@ -1,5 +1,5 @@
 // What the phone proofs share (turn.mjs, join.mjs, plans.mjs): a stand-in for the model that answers from here, starting the real headless
-// runtime, and calling its methods.
+// runtime, calling its methods, and a port the phone can open too.
 // Owns: the stand-in (how it is asked and answers: dialects.mjs) that walks a list of tool calls named in the person's line and closes the
 // app's own tasks, its book of every turn and what each step gave, the runtime's start and its last error lines,
 // and what a process and those under it hold in memory.
@@ -7,6 +7,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { dialectOf } from './dialects.mjs';
 
@@ -16,6 +17,17 @@ export const clip = (text, max = 700) => { const one = String(text).trim(); retu
 export function logger() {
   const t0 = Date.now();
   return (text) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${text}`);
+}
+
+/** A free port under those a system gives to connections going out (Linux and Android: from 32768). The phone opens the same number at
+ *  its own loopback address (adb reverse), anew after every restart, and one from up there can be taken by then: "cannot bind listener:
+ *  Address already in use" (24.12.2026, Android 11 just started; what held it was not written down, EmulatorPhone.ways now does). */
+export async function lowPort(host = '127.0.0.1') {
+  for (let tries = 1; ; tries++) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000), probe = net.createServer();
+    if (await new Promise((resolve) => { probe.once('error', () => resolve(false)); probe.listen(port, host, () => probe.close(() => resolve(true))); })) return port;
+    if (tries === 50) throw new Error('no free port between 20000 and 32000');
+  }
 }
 
 /** What the turn is about: its last words from outside the model. A to-do of the app's own that came due (context/quest-text.ts names
@@ -36,7 +48,7 @@ const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped'
  * (`CHAT=… WORKDIR=…`): with them the stand-in makes the calls of `plan(marks, tools, results so far)` one after another – a later step may be
  * made of what an earlier one gave – and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
  * tool that was found for it. A request without marks or without tools (a title, a weighing) gets one word.
- * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results and whether each was right.
+ * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results, whether each was right, and the pictures it was shown (chat dialect).
  */
 export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined }) {
   const seen = { requests: 0, turns: [], tools: {} }; // tools: the names offered to the turn about it
@@ -51,7 +63,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { log(`a request to ${req.url} that is no JSON (${req.headers['content-encoding'] ?? 'plain'})`); res.writeHead(400).end(); return; }
       seen.requests += 1;
-      const { tools, text, results } = dialect.read(body, (words) => subject(words) !== undefined);
+      const { tools, text, results, pictures } = dialect.read(body, (words) => subject(words) !== undefined);
       const about = tools.length ? subject(text) : undefined;
       const steps = !about ? [] : about.task ? closing(about.task) : plan(about, tools, results);
       const step = steps[results.length];
@@ -61,7 +73,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       if (about) {
         const key = about.task ? `task ${about.task}` : about.tag ?? about.dir;
         if (!results.length) { seen.turns.push({ about: key, at: Date.now() }); seen.tools[key] = tools.map((one) => one.name); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
-        Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step });
+        Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step, ...(pictures?.length ? { pictures } : {}) });
         if (results.length) log(`  step ${results.length} of ${key} gave${wrong.includes(results.length) ? ' something else than it should' : ''}: ${clip(results.at(-1), 500)}`);
       }
       log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${tool ? `${tool.name} ${clip(JSON.stringify(args), 260)}` : step ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);
@@ -72,7 +84,10 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       if (wait) void wait.then(write); else write();
     });
   });
-  return new Promise((resolve) => server.listen(0, host, () => resolve({ port: server.address().port, seen, close: () => { server.close(); server.closeAllConnections(); } })));
+  return lowPort(host).then((port) => new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => resolve({ port, seen, close: () => { server.close(); server.closeAllConnections(); } }));
+  }));
 }
 
 /** VmRSS of a process and everything under it, in MB, from /proc (Linux only; elsewhere empty). */

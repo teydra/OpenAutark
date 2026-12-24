@@ -217,8 +217,9 @@ export class RealtimeCalls {
     this.deps.log.hangUp(session.callId, deviceKey); // the person ended the call on this device
   }
 
-  stop(): void {
-    for (const session of [...this.sessions.values()]) this.end(session, 'The app is closing.');
+  /** Every session ends with `reason`, also one a take-over is about to replace: that one is still in this list, no longer among the call's voices. */
+  stop(reason = 'The app is closing.'): void {
+    for (const session of [...this.sessions.values()]) this.end(session, reason);
   }
 
   // ------------------------------------------------------------------ internals

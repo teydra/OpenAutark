@@ -374,3 +374,34 @@ test('a sibling company ends the entry its phone never used, by its keys; one th
   await level(one, two);
   assert.deepEqual(phonesOf(two), [alike, live], 'the leftover went, the other Pixel stays');
 });
+
+test('another phone took the place of one that never said its mark: a sibling company keeps the entry of the old one', async (t) => {
+  let second: Pc | undefined;
+  const two = await makePc(world(), 'Two', 'http://10.0.0.9:47812', { setUp: true });
+  const { app, siblings } = await account(t, two.dev, undefined, (key, mark, was) => second!.entries!.marks.sibling(key, mark, was));
+  second = two;
+  const one = await makePc(world(), 'One', 'http://10.0.0.1:47812', { setUp: true, siblings, app });
+  const mark = await phone('one');
+  const [keysOld, keysNew] = [phoneKeys(), phoneKeys()];
+
+  // an older app says no mark; its phone is listed in both companies and was never opened in the second one
+  const old = await pair(one, { keys: keysOld });
+  await link(one, old);
+  const waiting = await pair(two, { keys: keysOld });
+  await unlink(one, old);
+  later(HOUR, one, two);
+
+  // a new phone of the same model: "Replace the old …" was said in the first company, and only there
+  const fresh = await pair(one, { keys: keysNew, about: { mark }, replace: true });
+  assert.deepEqual(phonesOf(one), [fresh], 'replaced where the person said so');
+  const live = await pair(two, { keys: keysNew });
+  later(1000, one, two);
+  await link(two, live);
+  await link(one, fresh, mark);
+  await level(one, two);
+  later(SETTLE_MS + 1000, one, two);
+  await link(two, live);
+  await link(one, fresh, mark);
+  await level(one, two);
+  assert.deepEqual(phonesOf(two), [waiting, live], 'nobody took the old phone out of the second company');
+});

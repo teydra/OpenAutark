@@ -2,7 +2,7 @@
 // Autark.exe as Node (ELECTRON_RUN_AS_NODE, sleeper-main.ts – Smart App Control blocks every new unsigned executable),
 // without window, runtime or database: one outbound WebSocket to the meeting server under the helper's own key
 // (wake-sign.ts; findable, pinning nobody), and one message it takes: a sealed 'pair' request carrying a wake signed by
-// one of my own linked PCs, fresh and once (checkWake). Then it answers, starts the app (an ordinary start) and ends;
+// one of my own linked PCs, fresh and once (checkWake). Then it answers, starts the app (in the background) and ends;
 // anything else is refused. It ends too when the server hands its key to another helper (close 4009) or the app starts
 // by itself (run-state.json), and quietly once its company is gone (deps.gone, 21.12.2026: a removed company's folder came back).
 // Reconnects by shared/flow/again.ts (PACE.link); 60 s without a server ping ends the socket;
@@ -31,11 +31,13 @@ export interface SleeperSocket {
 export interface SleeperDeps {
   file: WakeFile;
   socket(url: string): SleeperSocket;
-  /** Starts the app the ordinary way (sleeper-main.ts: the same executable, without the Node switch). */
+  /** Starts the app without a window (sleeper-main.ts: the same executable, without the Node switch, with --background). */
   startApp(): void;
   exit(): void;
   /** Its company is gone (sleeper-life.ts companyGone): looked at before each connection and wait and at each server ping, then it ends. */
   gone?(): boolean;
+  /** The meeting server took the connection of the last `socket` (sleeper-main.ts keeps its address). */
+  ready?(): void;
   now?(): number;
   timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
   log?(line: string): void;
@@ -114,6 +116,7 @@ export class Sleeper {
       send(ws, { t: 'hello', v: 1, pub: this.deps.file.key.pub, sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [], findable: true });
     } else if (frame.t === 'ready') {
       this.attempt = 0;
+      if (this.ws === ws) this.deps.ready?.();
       this.deps.log?.('waiting for a wake at the meeting server');
     } else if (frame.t === 'pair') {
       await this.pair(ws, frame);

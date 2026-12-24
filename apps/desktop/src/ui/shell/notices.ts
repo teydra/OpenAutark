@@ -25,6 +25,8 @@ export interface Notice {
   text: string;
   /** The text's tooltip. */
   detail?: string;
+  /** Shows its whole text on as many lines as it needs (else one line, cut with …). */
+  whole?: boolean;
   actions?: readonly NoticeAction[];
   /** Higher first (NOTICE_PRIORITY). */
   priority: number;

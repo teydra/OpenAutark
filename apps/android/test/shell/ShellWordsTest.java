@@ -25,10 +25,22 @@ public final class ShellWordsTest {
         hasNot(ShellWords.OTHER, "wait", "nothing to wait for");
         has(ShellWords.OTHER, "Open this one there", "and what to do instead");
 
+        // Without a fingerprint: what to do, how long, and the way that works with a screen reader
+        has(ShellWords.SECOND, "three seconds, or hold down a volume key", "both ways are named from the start");
+        has(ShellWords.NO_HAND, "volume keys for three seconds", "a touch that does not count gets the way that does");
+        has(ShellWords.READER, "Turn it off for a moment, hold down one volume key for three seconds", "a screen reader keeps finger and keys from the page");
+        has(ShellWords.AGENT, "nothing was turned on", "an agent on the phone ends it, and the person knows how it stands");
+        equal("Keep holding… 2", ShellWords.holding(2), "the button counts");
+        equal(ShellWords.EARLY + "\n\n" + owed, ShellWords.off(ShellWords.EARLY, null, ShellGiveBack.WAIT), "why a hold ended stands under the button like every other line");
+
         // "Android lets only you" is a sentence about the version, not about a phone that has no right yet
         has(ShellWords.hand(true), "Android lets only you", "this version refuses every app");
         hasNot(ShellWords.hand(false), "Android lets only you", "a phone whose app just holds no right");
-        for (boolean by : new boolean[] { true, false }) has(ShellWords.hand(by), "open it, switch it on, come back here and tap Connect", "both name the taps");
+        for (boolean by : new boolean[] { true, false }) {
+            has(ShellWords.hand(by), "open it and switch it on. Autark connects", "the switch is all the person does (14.1.6)");
+            has(ShellWords.hand(by), "switches it off again", "and wireless debugging does not stay on");
+            has(ShellWords.hand(by), "come back here and tap Connect", "and there is a way on when Autark missed it");
+        }
         String refused = ShellWords.failed(new AdbFailure(AdbFailure.Kind.NOT_THERE, "refused", new SecurityException()));
         hasNot(refused, "still off", "the search may only have missed it");
         has(refused, "switched on", "and it names what to look at");
@@ -40,6 +52,16 @@ public final class ShellWordsTest {
             hasNot(ShellWords.idle(32, why), "by itself", "Android 12 never comes back alone " + why);
         }
         has(ShellWords.idle(33, ShellWhy.WIFI), "comes back by itself", "Android 13 does");
+        has(ShellWords.idle(33, ShellWhy.ELSEWHERE), "not allowed on this Wi-Fi yet. Tap Connect", "on a new Wi-Fi it is one tap");
+        has(ShellWords.idle(37, ShellWhy.ELSEWHERE), "From then on it comes back by itself here too", "and only once");
+        // While it runs, the page says what a restart will ask of the person, and that wireless debugging goes on for seconds only
+        for (int sdk : new int[] { 33, 36, 37 }) {
+            has(ShellWords.on(sdk, false), "comes back by itself", "after a restart, Android " + sdk);
+            has(ShellWords.on(sdk, false), "for a few seconds then, and off again", "what they may see then");
+        }
+        for (int sdk : new int[] { 31, 32 }) hasNot(ShellWords.on(sdk, false), "by itself", "Android 12 asks after each restart");
+        has(ShellWords.on(37, true), "this version of Android needs you once", "nothing promises a return by itself there");
+        hasNot(ShellWords.on(37, true), "comes back by itself", "only the person can switch it on there");
         has(ShellWords.idle(37, ShellWhy.SETUP), "Debugging is off", "known to be off");
         hasNot(ShellWords.idle(37, ShellWhy.SILENT), "is off", "Android 17: no answer is not \"off\"");
         has(ShellWords.idle(37, ShellWhy.SILENT), "tap Connect", "and the way on is named");

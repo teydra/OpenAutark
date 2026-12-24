@@ -8,6 +8,7 @@ import { notConnected } from './connect.ts';
 import type { PhoneDriver, PhoneWireless } from './driver.ts';
 import { darkOf, type ScreenDark } from './dark.ts';
 import { holdingPc } from './linked.ts';
+import type { AdbReach } from './uiautomator.ts';
 
 /** 8-1.2: the screenDark flags of this PC (dark.ts); none in a context without a data folder. */
 function darkStore(ctx: ToolContext): ScreenDark | undefined {
@@ -20,7 +21,10 @@ export const USE_OFF_HINT = ' (phone.ask_use shows the person the notification "
 /** What an offline phone waits for: its app opens the link by itself (Android LinkReturn, UseService). */
 export const COMES_BACK = 'It comes back by itself once it is switched on, was unlocked once after a restart and has internet; if it stays away, the person opens the Autark app on it once (knowledge.open devices/phone-app).';
 
-type Lister = Pick<PhoneDriver, 'available' | 'devices'> & Pick<PhoneWireless, 'discover'>;
+/** Whether adb reaches the phone, for the tools that need it. A link through the app opens by itself when one of them runs. */
+const REACH: Record<AdbReach, string> = { up: ' · adb link up', repairing: ' · adb link being repaired (ready again in a few seconds)', off: ' · adb link not up' };
+
+type Lister = Pick<PhoneDriver, 'available' | 'devices' | 'adbTrouble'> & Pick<PhoneWireless, 'discover'>;
 
 /** A phone's number in the agent's device list. A linked PC that asks has a list of its own: it gets the serials only. */
 function numberOf(serial: string, ctx: ToolContext): number | undefined {
@@ -44,15 +48,17 @@ export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutp
       : "No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one needs adb, which is not installed here (knowledge.open devices/adb).");
   }
   const list = await adb.devices();
-  const nearby = notConnected(await adb.discover().catch(() => []), list);
+  // Looking for others asks adb, which waits for its repair; the answer that it is being repaired must not.
+  const nearby = list.some((d) => d.adb === 'repairing') ? [] : notConnected(await adb.discover().catch(() => []), list);
   const dark = darkStore(ctx);
   const lines = list.map((d) => {
     const n = d.transport === 'autark-app' ? numberOf(d.serial, ctx) : undefined;
-    return `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}${dark?.has(d.serial) ? ' · screenDark (nothing may light it: phone.ui_tree reads it)' : ''}${d.state === 'phone use off' ? USE_OFF_HINT : ''}`;
+    return `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.adb ? REACH[d.adb] : ''}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}${dark?.has(d.serial) ? ' · screenDark (nothing may light it: phone.ui_tree reads it)' : ''}${d.state === 'phone use off' ? USE_OFF_HINT : ''}`;
   });
+  const trouble = adb.adbTrouble?.();
   const near = nearby.map((n) => `- ${n.address} · ${n.service === 'pairing' ? 'pairing dialog open (phone.pair with the code shown there)' : 'paired phone ready to connect (phone.connect)'}`);
   const offline = offlineLines(ctx, list.map((d) => d.serial));
-  if (!lines.length && !near.length && !offline.length) return text("No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one with wireless debugging (knowledge.open devices/adb, then phone.pair).");
-  const body = [lines.length ? lines.join('\n') : 'No phone is connected.', offline.length ? `Linked, but offline:\n${offline.join('\n')}\n${COMES_BACK}` : '', near.length ? `Nearby:\n${near.join('\n')}` : ''].filter(Boolean).join('\n');
+  if (!lines.length && !near.length && !offline.length && !trouble) return text("No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one with wireless debugging (knowledge.open devices/adb, then phone.pair).");
+  const body = [lines.length ? lines.join('\n') : 'No phone is connected.', offline.length ? `Linked, but offline:\n${offline.join('\n')}\n${COMES_BACK}` : '', near.length ? `Nearby:\n${near.join('\n')}` : '', trouble ?? ''].filter(Boolean).join('\n');
   return { ...text(body), structured: { devices: list.map((d) => (dark?.has(d.serial) ? { ...d, screenDark: true } : d)), nearby } };
 }

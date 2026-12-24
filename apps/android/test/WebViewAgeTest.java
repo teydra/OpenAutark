@@ -55,10 +55,10 @@ public final class WebViewAgeTest {
         String load = main.substring(main.indexOf("private void loadPage() {"), main.indexOf("web.loadUrl(origin + \"/\")"));
         check(load.contains("if (tooOld()) return;"), "the page never starts on one too old");
         check(main.contains("private void showPair(String code, boolean adding) {\n        if (tooOld()) return;"), "nor does a pairing, which would only end there");
-        check(main.contains("unhandled = state == null ? getIntent() : state.getParcelable(UNHANDLED);") && main.contains("out.putParcelable(UNHANDLED, unhandled);")
-                && start.contains("if (!WebViewScreen.on(content)) { Intent intent = unhandled; unhandled = null; arrive(intent); }"), "a pair link, share or notice waits for a WebView that can show it, and is handled once");
-        check(main.contains("if (port != null && !WebViewScreen.on(content)) arrive(intent);\n        else if (!intent.hasCategory(Intent.CATEGORY_LAUNCHER)) unhandled = intent;"), "one that comes in meanwhile waits too; the app's icon does not take its place");
-        check(main.contains("if (state != null && state.getBoolean(SENT)) sent = unhandled;") && main.contains("out.putBoolean(SENT, unhandled == sent);"), "a link just tapped stays a fresh one for ConnectionAddress.follows");
+        check(main.contains("Intent first = state == null ? getIntent() : state.getParcelable(UNHANDLED);") && main.contains("out.putParcelable(UNHANDLED, waits);")
+                && main.contains("new Arrivals<>(() -> started && !moving && !WebViewScreen.on(content) && java.util.Objects.equals(AgentScreen.sign(this), companies.screen()), this::arrive)") && start.indexOf("else showPair(null, false);") > 0 && start.indexOf("else showPair(null, false);") < start.indexOf("arrivals.pass()"), "a pair link, share or notice waits for a WebView that can show it, and is handled once (Arrivals)");
+        check(main.contains("if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return;") && main.indexOf("if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return;") < main.indexOf("arrivals.came(intent, "), "one that comes in meanwhile waits too; the app's icon does not take its place");
+        check(main.contains("if (state != null && state.getBoolean(SENT)) sent = first;") && main.contains("out.putBoolean(SENT, waits == sent);"), "a link just tapped stays a fresh one for ConnectionAddress.follows");
         String look = main.substring(main.indexOf("private void lookAgain() {"), main.indexOf("private void resumed() {"));
         check(look.contains("keys.removeCallbacks(look);\n        if (paused) return;") && look.contains("if (WebView.getCurrentWebViewPackage() != null && WebViewScreen.there(this)) recreate(); else keys.postDelayed(look, 3000);")
                 && main.contains("if (viewless) { paused = false; lookAgain(); return; }"), "without a WebView the app in front looks again by itself");

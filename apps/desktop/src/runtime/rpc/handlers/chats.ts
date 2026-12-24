@@ -22,6 +22,7 @@ import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
 import { membership } from '../../people/access.ts';
+import { asideScope } from '../../security/person-click.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { chatNeed } from '../../security/rpc-needs.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
@@ -213,6 +214,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const { chat, member } = who.reads(id(o));
+    if (asideScope(ctx.scope)) return { ok: true }; // 14.1.8: an agent has the app open on its own screen – the person read nothing. No error: the page would take its mark back and send it again
     // phone-local 02.12.2026: a phone that reads its local store names the newest line it read by id (its seqs are its own) – this PC's seq of it; a line not here (yet) moves nothing
     const line = optId(o, 'messageId');
     const read = line === undefined ? num(o, 'seq', { min: 0 }) : ctx.services.chats.message(line)?.conversationId === chat.id ? ctx.services.chats.message(line)!.seq : undefined;

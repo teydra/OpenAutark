@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs, own.mjs and screen.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs and calls.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -45,14 +45,20 @@ export class EmulatorPhone {
   async state() { return JSON.parse(await this.tell('state')); }
   async agents() { return JSON.parse(await this.tell('agents')); }
 
-  launch() { return shell(`am start -W -n ${ACTIVITY}`); }
-  async open() {
-    await this.launch();
+  launch(extras = {}) { return shell(`am start -W -n ${ACTIVITY}${Object.entries(extras).map(([key, value]) => ` --es ${key} ${quoted(value)}`).join('')}`); }
+  async open(extras) {
+    await this.launch(extras);
+    await this.attach();
+  }
+  /** To the page of the app as it stands, without opening it. */
+  async attach() {
     if (!this.withPage) return;
     await this.tell('devtools');
     this.page?.close();
     this.page = await Page.open(this.until);
   }
+  /** The app opened at that place of its page. */
+  openAt(route, more = {}) { return this.open({ route, ...more }); }
   async openSettings(shows = MAIN) {
     await this.open();
     if (!this.withPage) return;
@@ -85,16 +91,19 @@ export class EmulatorPhone {
     const holds = await this.page.type(text);
     if (holds !== text) throw new Error(`the field ${selector} holds ${clip(JSON.stringify(holds), 200)} after typing`);
   }
-  /** What Android itself has on the screen, the app's own windows among it; `middles`: where that stands. */
-  onScreen() { return shell('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'); }
+  /** What Android itself has on the screen, the app's own windows among it; `middles`: where that stands. A screen that does not come to
+   *  rest gives no dump: then this is empty, never the screen before it. */
+  onScreen() { return shell('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml 2>/dev/null || true'); }
   middles(seen, what) { return [...seen.matchAll(new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'gi'))].map(([, ...edges]) => { const [left, top, right, bottom] = edges.map(Number); return { x: (left + right) / 2, y: (top + bottom) / 2 }; }); }
+  /** The words on that screen, for a proof that misses one. */
+  words(seen) { return [...seen.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map(([, word]) => word).join(' | '); }
   press(at) { return shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`); }
   /** A button outside the page, by its text; one further down is scrolled to, as a finger would. */
   async pressText(text, ms = 40_000) {
     const [width, height] = /(\d+)x(\d+)/.exec(await shell('wm size')).slice(1).map(Number);
     await this.press(await this.until(async () => {
-      const [at] = this.middles(await this.onScreen(), `text="${text}"`);
-      if (!at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
+      const seen = await this.onScreen(), [at] = this.middles(seen, `text="${text}"`);
+      if (seen && !at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
       return at;
     }, (at) => at?.x > 0, `"${text}" on the screen`, ms, 1000));
   }
@@ -124,6 +133,7 @@ export class EmulatorPhone {
       await adb('logcat', '-G', '8M');
       await this.asRoot();
       await this.noForeignDialogs();
+      await this.settled();
     }
     this.page?.close(); this.page = undefined;
     await adb('install', '-r', apk);
@@ -264,6 +274,21 @@ export class EmulatorPhone {
     await this.tap('switch', SCREEN);
     await this.until(() => this.agents(), (state) => state?.screen === (on ? 'on' : 'off'), `"${SCREEN}" to say ${on ? 'on' : 'off'}`, 15_000);
   }
+  /** A phone that says it has started goes on telling its apps so, and noForeignDialogs has just ended its home screen. An app opened
+   *  while that one came back stayed black, and the tap on it hit no window (24.12.2026, own). So Android gets through with both first:
+   *  at most 90 s and 40 s; a phone that takes longer is gone on with, and the log says so. */
+  async settled() {
+    const began = Date.now();
+    await look('timeout 90 am wait-for-broadcast-idle >/dev/null 2>&1', 110_000);
+    const told = Date.now();
+    let front, same = 0;
+    while (same < 3 && Date.now() - told < 40_000) {
+      await sleep(1500);
+      const now = await look('dumpsys window | grep mCurrentFocus');
+      same = now === front && now.includes('/') ? same + 1 : 0; front = now;
+    }
+    this.log(`   Android is through with its start: ${Math.round((told - began) / 1000)} s until its apps were told, ${Math.round((Date.now() - told) / 1000)} s until ${same < 3 ? 'nothing was waited for any more, in front' : 'one window stayed in front'}: ${clip(front, 160)}`);
+  }
   /** Android's own "Pixel Launcher isn't responding" lay over the app on a slow emulator: such an app ends without a word
    *  instead. Android reads the setting when the look changes, and what is shown already goes with its app. */
   async noForeignDialogs() {
@@ -280,16 +305,25 @@ export class EmulatorPhone {
   }
   /** What the phone reaches out here at its own loopback address; gone whenever adbd starts anew. */
   async ways() {
-    if (this.relayPort) await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`); // own.mjs has no meeting server
-    await adb('reverse', `tcp:${this.modelPort}`, `tcp:${this.modelPort}`);
+    const way = (there, here) => adb('reverse', `tcp:${there}`, `tcp:${here}`).catch(async (error) => { throw new Error(`${error.message}; on the phone that port is held by: ${await look(`netstat -tanp | grep ':${there} '`) || 'nothing now'}`); });
+    if (this.relayPort) await way(this.relayPort, this.cablePort); // own.mjs has no meeting server
+    await way(this.modelPort, this.modelPort);
   }
   /** adbd without root, as on a phone one buys: what an app of ours starts through it is the user shell then, and no more than that.
    *  The proof's own looks as root go through su from here on. */
   async unroot() {
     this.page?.close(); this.page = undefined;
-    await adb('unroot'); await sleep(3000); await adb('wait-for-device'); root.su = true;
-    const [theirs, ours] = [await run(['shell', 'id -u'], undefined, { asShell: true }), await run(['shell', 'id -u'])].map((id) => String(id).trim());
-    if (theirs !== '2000' || ours !== '0') throw new Error(`adb's shell is user ${theirs} and su is ${ours}, not 2000 and 0`);
+    const user = async (asShell) => String(await run(['shell', 'id -u'], undefined, { asShell })).trim();
+    // adbd starts anew on this very line, and its answer is lost when it is quicker than that: whoever its shell is afterwards tells
+    for (let tries = 1, lost = ''; ; tries++) {
+      await adb('unroot').catch((error) => { lost = `; ${error.message}`; }); await sleep(3000); await adb('wait-for-device');
+      const theirs = await user(true).catch((error) => error.message);
+      if (theirs === '2000') break;
+      if (tries === 5) throw new Error(`adb's shell is user ${theirs}, not 2000${lost}`);
+    }
+    root.su = true;
+    const ours = await user(false);
+    if (ours !== '0') throw new Error(`su is user ${ours}, not 0`);
     await this.ways();
   }
   /** Bytes the app and its Linux received, by Android's own count, and the whole device over its networks (loopback left out). */
@@ -307,7 +341,8 @@ export class EmulatorPhone {
       await this.tap('button', 'Turn on');
     } else {
       await this.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: this.name })).code });
-      await shell('input keyevent HOME'); await sleep(1000); await this.launch(); // no page that asks: the app does when it is opened
+      await shell('input keyevent HOME'); await this.until(() => look(FRONT), (text) => /launcher/i.test(text), 'the home screen in front', 60_000); // see Person.home
+      await this.launch(); // no page that asks: the app does when it is opened
     }
     await this.battery();
     const seen = [];
@@ -468,7 +503,19 @@ export class EmulatorPhone {
         // right after a deep sleep Android let the word to open the shade fall (22.12.2026, Android 16): said again
         if (arrow) { await this.press(arrow); await sleep(1500); } else if (!title) await shade();
       };
-      await this.press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
+      // A press beside Stop is not the app's silence (24.12.2026, Android 16): Android counts the ones that hit. Only one it did not
+      // count is made again; after one it counted, the app has to be off.
+      const counted = () => look(`logcat -d -b events | grep 'notification_action_clicked.*${APP}' | tail -n 1`);
+      for (let tries = 1; ; tries++) {
+        const before = await counted();
+        await this.press(await this.until(find, (at) => Number.isFinite(at?.x), 'the notice’s Stop', 40_000));
+        const hit = await this.until(async () => { const last = await counted(); return (last !== '' && last !== before) || (await this.state()).state === 'off'; },
+          (value) => value === true, 'Android to count the press on Stop', 8000).catch(() => false);
+        if (hit) break;
+        await this.picture('stop-missed');
+        if (tries === 3) throw new Error('Android counted none of three presses on the notice’s Stop');
+        this.fact(`press ${tries} on the notice’s Stop: Android counted no press; pressed again`);
+      }
       await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);
       await shell('cmd statusbar collapse');
     };

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SdkTools, sdkRoots } from '../../../src/runtime/phone/sdk-tools.ts';
 import type { Lease, SpawnInput } from '../../../src/runtime/system/supervisor.ts';
+import { utf8 } from './fakes.ts';
 
 test('emulator locates the SDK, lists AVDs with argv, and stops only a lease it started', async () => {
   const argv: Array<{ command: string; args: string[] }> = [];
@@ -12,7 +13,7 @@ test('emulator locates the SDK, lists AVDs with argv, and stops only a lease it 
   const sdk = new SdkTools({
     env: { ANDROID_SDK_ROOT: '/sdk' }, platform: 'linux', home: '/home/phone-test',
     exists: (file) => file === '/sdk/emulator/emulator',
-    exec: async (command, args) => { argv.push({ command, args }); return { code: 0, stdout: Buffer.from('Bench_Test\nOtherAvd\n'), stderr: '' }; },
+    exec: async (command, args) => { argv.push({ command, args }); return { code: 0, stdout: utf8('Bench_Test\nOtherAvd\n'), stderr: '' }; },
     devices: async () => [{ serial: 'emulator-5554', state: 'device' }, { serial: 'serial-01', state: 'device' }],
     adbAvailable: async () => true,
     supervisor: { spawn: (input) => { spawned.push(input); return { pid: 3, exited, release: async () => { releases++; exit(0); } } as Lease; } },

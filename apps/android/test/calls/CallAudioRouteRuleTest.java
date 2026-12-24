@@ -2,10 +2,12 @@
 // 'earpiece', 'speaker' or 'bluetooth', which routes a phone offers (once each, in the page's order) and which one is current when
 // Android names a communication device and when it only has the speakerphone and Bluetooth SCO switches; where a call's sound belongs
 // from its start to its end (Plan); the outputs and their volume streams, the media volume of a voice that plays as media (MediaVoice,
-// MediaFollow) and the levels the phone gets back (Levels). Never: switches a real route or sets a real volume.
+// MediaFollow) and the levels the phone gets back (Levels); the call mode over a long call, against Android's rule for it (ModeKeeper), and its route against the web view's (RouteKeeper). Never: switches a real route or sets a real volume.
 package com.teydralab.autark.android;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 public final class CallAudioRouteRuleTest {
     private static int assertions;
@@ -71,6 +73,9 @@ public final class CallAudioRouteRuleTest {
         voice();
         media();
         levels();
+        settled();
+        mode();
+        route();
         System.out.println(assertions + " call audio route assertions passed.");
     }
 
@@ -203,6 +208,174 @@ public final class CallAudioRouteRuleTest {
         check(follow.look(3, 15, 15, 0, 15) == 9, "a headset level refused whole is tried again");
     }
 
+    /** The call mode over ten minutes of a call whose voice plays as media and whose microphone does not count as a call's. */
+    private static void mode() {
+        long now = 0, busy = 0, looks = 0, three = 0;
+        for (int seed = 0; seed < 60; seed++) {
+            now += withoutMode(seed, Integer.MAX_VALUE, true, 200);
+            busy += withoutMode(seed, Integer.MAX_VALUE, true, 1_500);
+            looks += withoutMode(seed, Integer.MAX_VALUE, false, 200);
+            three += withoutMode(seed, 3, false, 200);
+        }
+        String all = " (ms in 60 calls: now " + now + ", on a busy phone " + busy + ", with looks alone " + looks + ", three times only " + three + ")";
+        check(now < 60 * 100 && busy < 60 * 200, "the phone stays in call mode for the whole call" + all);
+        check(looks > 60 * 1_000, "... which looks alone do not do: a leave from before comes true at the next change" + all);
+        check(three > 60 * 300_000, "... and three times only (until 24.12.2026) lose more than half of such a call" + all);
+        CallAudioRouteRule.ModeKeeper keeper = new CallAudioRouteRule.ModeKeeper();
+        check(!keeper.gone(3) && !keeper.gone(2) && !keeper.gone(1) && keeper.mends() == 0, "a call, a phone call, a ring: somebody has the mode, nothing is taken");
+        check(keeper.gone(0) && keeper.tells(false) && keeper.gone(0) && keeper.gone(0) && keeper.tells(false) && keeper.gone(0) && !keeper.tells(false) && keeper.gone(0) && keeper.mends() == 5, "put back each time, told three times, counted always");
+        check(keeper.strayed(true) && keeper.tells(true) && !keeper.tells(false) && keeper.mends() == 6, "a route put back after them is told all the same");
+    }
+
+    /**
+     * How many ms of the call the phone is out of call mode. Android's side as AudioService has it: setMode makes the app count as playing
+     * and recording and looks again 6 s later, then at every sound and recording of the app; a player or a recording that changes is looked
+     * at at once, and only a call's own kind counts there; an app that no longer counts loses the mode 6 s later, unless it is set before.
+     * The looks of this app come up to `late` ms late and put the mode back `most` times; `soon`: they also come after each change.
+     */
+    private static long withoutMode(int seed, int most, boolean soon, int late) {
+        Random chance = new Random(seed);
+        CallAudioRouteRule.ModeKeeper keeper = new CallAudioRouteRule.ModeKeeper();
+        List<Long> checks = new ArrayList<>(), leaving = new ArrayList<>();
+        boolean plays = true, records = true, inCall = true, voice = false;
+        long out = 0, look = 0, event = 200, coming = Long.MAX_VALUE;
+        checks.add(6_000L);
+        for (long now = 0; now < 600_000; now += 10) {
+            final long at = now;
+            if (checks.removeIf((due) -> due <= at)) {
+                boolean counted = plays || records;
+                plays = voice;
+                records = true; // the microphone is open all the time
+                if (counted != (plays || records)) inCall = plays || records;
+            }
+            if (leaving.removeIf((due) -> due <= at)) inCall = plays || records;
+            if (now >= event) {
+                boolean counted = plays || records;
+                if (chance.nextInt(3) > 0) { voice = !voice; plays = false; } else records = false;
+                if (counted && !plays && !records) leaving.add(now + 6_000);
+                event = now + 300 + chance.nextInt(5_000);
+                if (soon && coming == Long.MAX_VALUE) coming = now + CallAudioRouteRule.ModeKeeper.SOON_MS + chance.nextInt(late);
+            }
+            if (now >= look || now >= coming) {
+                if (keeper.gone(plays || records ? 3 : 0) && keeper.mends() <= most) {
+                    plays = records = inCall = true;
+                    leaving.clear();
+                    checks.add(now + 6_000);
+                }
+                if (now >= look) look = now + CallAudioRouteRule.ModeKeeper.LOOK_MS + chance.nextInt(late);
+                if (now >= coming) coming = Long.MAX_VALUE;
+            }
+            if (!inCall) out += 10;
+        }
+        return out;
+    }
+
+    /** The route over a call in which the web view asks for the loudspeaker at each microphone it opens, the mode being in order. */
+    private static void route() {
+        List<String> all = List.of("earpiece", "speaker", "bluetooth");
+        CallAudioRouteRule.RouteKeeper keeper = new CallAudioRouteRule.RouteKeeper();
+        String now = "earpiece";
+        int back = 0;
+        for (int look = 0; look < 200; look++) { // a microphone between any two looks
+            keeper.look();
+            check(!keeper.strayed("earpiece", now, all, look * 4_000L), "in place: left alone");
+            now = "speaker";
+            if (keeper.strayed("earpiece", now, all, look * 4_000L + 2_000)) { keeper.sent(false, look * 4_000L + 2_000); now = "earpiece"; back++; }
+        }
+        check(back == 200, "the voice goes back to the ear after every microphone, not three times only (" + back + " of 200)");
+        keeper.look();
+        int asks = 0;
+        for (int i = 0; i < 50; i++) {
+            if (keeper.strayed("earpiece", "speaker", all, 900_000 + i)) asks++;
+            keeper.strayed("earpiece", "earpiece", all, 900_000 + i);
+        }
+        check(asks == CallAudioRouteRule.RouteKeeper.ASKS, "something that moves it each time: no quarrel, " + asks + " times until the next look");
+        keeper.look();
+        check(keeper.strayed("earpiece", "speaker", all, 904_000), "... and then again");
+        check(!keeper.strayed(null, "speaker", all, 0) && !keeper.strayed("bluetooth", "earpiece", List.of("earpiece", "speaker"), 0), "Android's own choice and a headset that went: left alone");
+        keeper = new CallAudioRouteRule.RouteKeeper();
+        keeper.sent(true, 10_000);
+        check(!keeper.strayed("bluetooth", "earpiece", all, 14_999) && keeper.strayed("bluetooth", "earpiece", all, 15_000), "a Bluetooth headset has 5 s to connect");
+        asks = 1;
+        for (long at = 15_000; at < 600_000; at += 4_000) { keeper.look(); if (keeper.strayed("bluetooth", "earpiece", all, at + 5_000)) { keeper.sent(false, at + 5_000); asks++; } }
+        check(asks == CallAudioRouteRule.RouteKeeper.ASKS, "one that refuses is asked three times in a row, not for the whole call (" + asks + ")");
+        keeper.sent(true, 700_000);
+        keeper.look();
+        check(keeper.strayed("bluetooth", "earpiece", all, 705_000), "the person chose it again: asked again");
+        keeper.strayed("bluetooth", "bluetooth", all, 706_000);
+        for (int i = 1; i <= 5; i++) {
+            keeper.look();
+            check(keeper.strayed("bluetooth", "earpiece", all, 706_000 + i * 10_000L), "one that connected each time comes back each time");
+            keeper.sent(false, 706_000 + i * 10_000L);
+            keeper.strayed("bluetooth", "bluetooth", all, 708_000 + i * 10_000L);
+        }
+        for (int api = 26; api <= 37; api++) {
+            check(CallAudioRouteRule.ours(1, api) && !CallAudioRouteRule.ours(-2, api), "Android " + api + ": the route is this call's with the focus, and another app's while that has the sound");
+            check(CallAudioRouteRule.ours(-1, api) == (api >= 31), "Android " + api + ": a focus that is gone may be the web view's; below 12 the speaker switch is the whole phone's, so nothing is touched");
+        }
+        CallAudioRouteRule.ModeKeeper told = new CallAudioRouteRule.ModeKeeper();
+        check(!told.strayed(false) && told.mends() == 0 && told.strayed(true) && told.mends() == 1 && told.gone(0) && told.mends() == 2, "a route put back counts beside the mode");
+    }
+
+    /** A call that rang, after the log of an Android 16 emulator (ms after Accept): the loudspeaker is found, the level waits and is the earpiece's. */
+    private static final int[][] LOGGED = { { 299, 501, 2, 1 }, { 1_171, 1_171, 2, 2 }, { 1_321, 1_321, 2, 2 }, { 4_530, 4_530, 1, 1 }, { 4_680, 4_680, 1, 1 } };
+    /** The other way round, worked out from Android's code: the earpiece is found, the level waits and is the loudspeaker's. */
+    private static final int[][] MIRRORED = { { 150, 151, 1, 2 }, { 500, 500, 2, 2 }, { 700, 700, 2, 2 }, { 4_530, 4_530, 1, 1 }, { 4_680, 4_680, 1, 1 } };
+
+    /**
+     * What the earpiece, at 3 of its own, has in and after a call with these looks: when one began to ask, when it had the output, that
+     * output, and the one Android was on after the wait, whose level it reads and sets. `stay` 0 is how it was, with one question for the output.
+     */
+    private static String ear(long stay, int[][] looks) {
+        CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
+        CallAudioRouteRule.CallVolume volume = new CallAudioRouteRule.CallVolume();
+        CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
+        int[] phone = { 0, 3, 14 }; // per output: 1 the earpiece, 2 the loudspeaker, still lifted from the call before
+        for (int[] look : looks) {
+            int found = look[2], then = look[3], now = phone[then];
+            long left = settled.left(found, look[0], look[1], stay);
+            if (stay > 0 && (left > 0 || then != found)) continue;
+            int next = volume.arrive(found, now, 15);
+            String key = CallAudioRouteRule.Levels.key(0, found);
+            if (next < 0) { levels.seen(key, now); continue; }
+            levels.arrived(key, now);
+            if (next == now) continue;
+            phone[then] = next;
+            levels.moved(key, now, next);
+        }
+        int back = levels.back(CallAudioRouteRule.Levels.key(0, 1), phone[1]);
+        return phone[1] + " then " + (back < 0 ? phone[1] : back);
+    }
+
+    /**
+     * The web view closes its sound a moment before the hang-up arrives: the output reads earpiece already, the level is still the
+     * loudspeaker's. `stay` 0 is how it was: the earpiece kept the call's 11 instead of its 3.
+     */
+    private static int earAfterHangUp(long stay) {
+        CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
+        CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
+        String ear = CallAudioRouteRule.Levels.key(0, 1);
+        levels.moved(ear, 3, 11); // earlier in this call
+        settled.left(2, 1_000, 1_000, stay); // the loudspeaker from then on
+        if (settled.left(1, 60_000, 60_000, stay) == 0) levels.seen(ear, 14);
+        int back = levels.back(ear, 11);
+        return back < 0 ? 11 : back;
+    }
+
+    /** An output counts once it stayed. */
+    private static void settled() {
+        check(earAfterHangUp(0) == 11, "the fault: the hang-up reads the loudspeaker's level for the earpiece's, and the earpiece keeps the call's");
+        check(earAfterHangUp(150) == 3, "a hang-up right after a switch: the earpiece has its own level again");
+        check("14 then 14".equals(ear(0, LOGGED)), "the fault, as logged: the loudspeaker's level is set on the earpiece, in the call and after it");
+        check("3 then 14".equals(ear(0, MIRRORED)), "... and the other way round: the loudspeaker's level is taken for the earpiece's, which is loud after the call");
+        check("11 then 3".equals(ear(150, LOGGED)) && "11 then 3".equals(ear(150, MIRRORED)), "a call that rang: the earpiece is lifted in the call and has its own level again after it");
+        CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
+        check(settled.left(2, 1_000, 1_000, 150) == 150 && settled.left(2, 1_100, 1_100, 150) == 50 && settled.left(2, 1_150, 1_150, 150) == 0 && settled.left(2, 9_000, 9_000, 150) == 0, "an output counts once it stayed, and then for good");
+        check(settled.left(1, 9_010, 9_010, 150) == 150 && settled.left(2, 9_020, 9_020, 150) == 150 && settled.left(2, 9_170, 9_170, 150) == 0, "... another one, however short, and it begins anew");
+        check(settled.left(1, 10_000, 10_202, 150) == 352 && settled.left(1, 10_203, 10_203, 150) == 149 && settled.left(1, 10_300, 10_500, 150) == 52 && settled.left(1, 10_352, 10_352, 150) == 0,
+                "a look Android kept waiting for 200 ms: the wait is no stay, neither for the look right behind it nor for one that waits as well");
+    }
+
     /** What the phone gets back, per stream and output. */
     private static void levels() {
         CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
@@ -226,10 +399,27 @@ public final class CallAudioRouteRuleTest {
         check(next.back(speaker, 14) == 3, "a second call before it was given back: the level before the first");
         next.moved(ear, 7, 11);
         check(next.back(ear, 11) == 7, "... unless the person moved it in between");
-        next.drop(ear);
-        check(next.back(ear, 11) == -1, "given back once");
+        next.seen(ear, 7);
+        check(next.back(ear, 7) == -1 && next.owes(ear) && next.back(ear, 7) == -1 && !next.owes(ear), "given back once; the second look that finds it there ends the debt");
         check("0@2=3:13".equals(new CallAudioRouteRule.Levels("0@2=3:13 x 3@2=a:4 3@2 0@1=1:2:3").toString()) && new CallAudioRouteRule.Levels(null).toString().isEmpty(), "broken text: only its whole entries");
         levels.moved("3@3", 6, 6);
         check(levels.back("3@3", 6) == -1, "refused, or never changed: nothing to set");
+
+        // 10.1.7, as logged on Android 16 and 17: the loudspeaker is named, the level read is the earpiece's 3 (the loudspeaker's own is 3 too).
+        CallAudioRouteRule.Levels raced = new CallAudioRouteRule.Levels("");
+        raced.arrived(speaker, 3);
+        raced.moved(speaker, 3, 14);
+        raced.seen(speaker, 10);
+        check(raced.back(speaker, 3) == -1 && raced.back(speaker, 10) == 3, "the earpiece's level read at the hang-up: the loudspeaker is still owed its own");
+        raced.seen(speaker, 3);
+        check(raced.back(speaker, 10) == 3, "... and in the call's last look: the call's level is not the person's move");
+        raced.seen(speaker, 3);
+        raced.arrived(speaker, 10);
+        check(raced.back(speaker, 10) == 3, "... and a new call before it was given back keeps the level before the first");
+        raced.seen(speaker, 3);
+        check(raced.back(speaker, 10) == 3 && raced.back(speaker, 3) == -1 && raced.back(speaker, 10) == 3 && raced.owes(speaker), "set on the wrong output: the next look finds the call's level and sets it again");
+        raced.theirs();
+        check(raced.back(speaker, 8) == -1 && raced.back(speaker, 8) == -1 && !raced.owes(speaker), "long after the call, or after somebody else's: moved by the person, theirs");
+        check(CallAudioRouteRule.builtIn(1) && CallAudioRouteRule.builtIn(2) && !CallAudioRouteRule.builtIn(7) && !CallAudioRouteRule.builtIn(3), "the phone's own outputs are there after the call too, a headset may be gone");
     }
 }

@@ -18,7 +18,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { importSecrets, importParsed, startReview, type SecretImportResult } from '../../secrets/import.ts';
 import { MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts';
 import { exportSecrets } from '../../secrets/export.ts';
-import { isPersonScope } from '../../security/rpc-guard.ts';
+import { isPersonClick } from '../../security/rpc-guard.ts';
 import { heldByApp } from '../../secrets/units.ts';
 import { registerChatCapture } from '../../secrets/chat-capture.ts';
 import '../../contracts/secret-files.ts';
@@ -41,7 +41,7 @@ const isPlain = (value: unknown): value is Obj => typeof value === 'object' && v
 /** A person who writes a key's new value into the catalog enters that key themselves: the yes they gave the old one goes on
  *  (accounts/new-key.ts keySwapped ends it for whoever else writes it). */
 async function keepYes<T>(ctx: HandlerContext, entries: ReadonlyArray<string | undefined>, save: () => Promise<T>): Promise<T> {
-  const own = isPersonScope(ctx.scope) ? ctx.services.accounts.list().filter((account) => account.personKey !== undefined && entries.includes(account.personKey)) : [];
+  const own = isPersonClick(ctx.scope) ? ctx.services.accounts.list().filter((account) => account.personKey !== undefined && entries.includes(account.personKey)) : [];
   const saved = await save();
   for (const account of own) ctx.services.accounts.keyByPerson?.(account.id, true);
   return saved;

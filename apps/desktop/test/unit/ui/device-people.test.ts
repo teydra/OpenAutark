@@ -1,6 +1,6 @@
 // Settings › Devices by person (ui/settings/device-people.ts, 2.1.163): the one using the page first, then the others by name,
 // devices of nobody known last; the device in the hand first and marked; a PC inside a phone under its phone; two phones of one
-// model told apart; and the same list while no PC answers (device-wake.ts unreachableView).
+// model told apart; whose devices stand open and whose in the closed list; and the same list while no PC answers (device-wake.ts unreachableView).
 // Owns: these assertions (pure). Never: the rows' words (devices/connect-text.test.ts) or a window (ui/devices-window.test.mjs).
 
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import { deviceHere, devicePeople, type DeviceNode, type DevicePage } from '../../../src/ui/settings/device-people.ts';
+import { apart, countDevices, deviceHere, devicePeople, type DeviceNode, type DevicePage } from '../../../src/ui/settings/device-people.ts';
 import { unreachableView } from '../../../src/ui/settings/device-wake.ts';
 
 const device = (id: string, extra: Partial<Device> = {}): Device => ({
@@ -32,6 +32,22 @@ test('each person once with their devices, the one using the page first, their o
   assert.deepEqual(says(company, window), ['Stan (you): *desk tower phone', 'Anna: studio annas-phone']);
   assert.deepEqual(says(company, onPhone('phone')), ['Stan (you): *phone desk tower', 'Anna: studio annas-phone'], 'the phone in the hand, not the PC that answers');
   assert.deepEqual(says(company, onPhone('annas-phone')), ['Anna (you): *annas-phone studio', 'Stan: desk tower phone'], 'on hers she comes first');
+});
+
+test('the person\'s own devices stand open, everyone else\'s in the closed list; with nobody known as that person all stand open', () => {
+  const names = (list: Device[], page: DevicePage) => { const { yours, others } = apart(devicePeople(list, page)); return [yours, others].map((persons) => persons.map((person) => person.name ?? '–')); };
+  const nobodys = device('stray');
+  assert.deepEqual(names([...company, nobodys], window), [['Stan'], ['Anna', '–']]);
+  assert.deepEqual(names([...company, nobodys], onPhone('annas-phone')), [['Anna'], ['Stan', '–']], 'on hers his are in it, a CEO or not');
+  assert.deepEqual(names(company.filter((entry) => entry.user === 1), window), [['Stan'], []], 'alone in the company: no such list');
+  assert.deepEqual(names([device('studio', anna), nobodys], { ...onPhone('gone'), session: { kind: 'device' } }), [['Anna', '–'], []]);
+  assert.deepEqual(names([], window), [[], []]);
+});
+
+test('the closed list counts every device in it, the PC inside a phone\'s app too', () => {
+  const list = [device('annas-pc', anna), device('annas-phone', { ...anna, kind: 'phone' }), device('linux', { ...anna, caps: { onPhone: 'annas-phone' } }), device('stray')];
+  assert.equal(countDevices(devicePeople(list, window)), 4);
+  assert.equal(countDevices([]), 0);
 });
 
 test('a person is drawn by their id in the people list of this page', () => {
@@ -77,9 +93,10 @@ test('a device without a person is shown last, with no name put to it', () => {
   assert.deepEqual(says([device('desk', { self: true }), device('b')], window), ['–: *desk b'], 'a company without numbers yet');
 });
 
-test('the PC inside a phone stands under its phone, whoever it is entered for; without its phone it stands for itself', () => {
-  const inside = device('linux', { ...anna, caps: { onPhone: 'phone' } });
+test('the PC inside a phone stands under its phone, if both are one person\'s; without its phone it stands for itself', () => {
+  const inside = device('linux', { ...stan, caps: { onPhone: 'phone' } });
   assert.deepEqual(says([...company, inside], window), ['Stan (you): *desk tower phone(linux)', 'Anna: studio annas-phone']);
+  assert.deepEqual(says([...company, { ...inside, ...anna }], window), ['Stan (you): *desk tower phone', 'Anna: studio linux annas-phone'], 'hers says it is in his phone: it stays hers, as it does not leave with his phone');
   assert.deepEqual(says([device('desk', { ...stan, self: true }), { ...inside, ...stan }], window), ['Stan (you): *desk linux']);
   assert.deepEqual(says([device('desk', { ...stan, self: true }), device('phone', { ...stan, kind: 'phone', status: 'revoked' }), { ...inside, ...stan }], window), ['Stan (you): *desk linux'], 'its phone was removed');
 });

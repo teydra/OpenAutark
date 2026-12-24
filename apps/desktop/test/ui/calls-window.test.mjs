@@ -2,6 +2,7 @@
 // the demo engine and the screens' demo call (localStorage 'autark.demoCall', src/ui/calls/call-live-store.ts – no audio,
 // no runtime call; set, then reload):
 //   * the accept address (#/chat/<id>?answer=<callId>&autoAudio=1) answers only when the Android app confirms it;
+//   * the call address (#/chat/<id>?call=1) opens the chat and starts no call in a browser or PC window;
 //   * the call sheet: a 1:1 says "Call Ava" and starts this chat's call without a scope; a group says "Call everyone
 //     here" with Luna's line, a tapped row "Call Ben" (scope pick); Whole system "Call everyone" (scope system) with search;
 //   * the in-call screen (PC: docked beside the chat; phone: full screen): who is in, the Digest line under each face,
@@ -121,6 +122,42 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.deepEqual(JSON.parse(await answered() ?? 'null'), { conversationId: group.id, callId: 'demo-ring', autoAudio: true });
   await demo({ recent: true });
   await page.locator('.composer').waitFor({ timeout: 15_000 });
+
+  // the call address (#/chat/<id>?call=1) opens the chat; here no Android app opened it: no call, no sheet, and the query is gone
+  await go('#/tasks');
+  await page.evaluate((id) => { location.hash = `#/chat/${id}?call=1`; }, direct.id);
+  await callCell.waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(3_000);
+  assert.equal(await page.evaluate(() => location.hash), `#/chat/${direct.id}`, 'the chat is open, without the query');
+  assert.equal(await started(), null, 'the address started no call');
+  assert.equal(await sheet.count(), 0);
+  // inside the Android app: `opened` is the chat whose call its bubble opened ('' none), null no callOpened in its status
+  const inApp = async (opened) => {
+    await go('#/tasks');
+    await page.evaluate((chat) => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 AutarkAndroid/0.0.0-test', configurable: true });
+      const channel = new MessageChannel();
+      let left = chat;
+      channel.port1.onmessage = (event) => {
+        if (JSON.parse(event.data).t !== 'call.opened' || left === null) return;
+        channel.port1.postMessage(JSON.stringify({ t: 'call.opened', chat: left }));
+        left = '';
+      };
+      channel.port1.postMessage(JSON.stringify({ t: 'status', connected: true, callPc: true, ...(chat === null ? {} : { callOpened: true }) }));
+      window.postMessage('autark-port', '*', [channel.port2]);
+    }, opened);
+    await page.evaluate((id) => { location.hash = `#/chat/${id}?call=1`; }, direct.id);
+    await callCell.waitFor({ timeout: 15_000 });
+    for (const end = Date.now() + 3_000; Date.now() < end && !(await started()); ) await page.waitForTimeout(100);
+    const call = await started();
+    await clearStarted();
+    return call;
+  };
+  assert.equal(await inApp(''), null, 'the app did not open this call itself');
+  assert.equal(await inApp(group.id), null, 'it opened another chat\'s call');
+  assert.deepEqual(await inApp(direct.id), { conversationId: direct.id }, 'its bubble opened this chat\'s call');
+  assert.deepEqual(await inApp(null), { conversationId: direct.id }, 'without callOpened in its status the bubble\'s call starts');
+  await demo({ recent: true });
 
   await openChat(direct);
   await openSheet();

@@ -111,6 +111,11 @@ export class Feed {
     this.db.run('UPDATE feed SET h = ? WHERE kind = ? AND id = ?', [h, kind, id]);
   }
 
+  /** The row of `id` went on this PC only (a plan's twin, accounts/twins.ts): its line tells nobody of it, and any version from another PC wins. The line stays, so no number of this list is given twice. */
+  hereOnly(kind: string, id: string): void {
+    this.db.run("UPDATE feed SET gone = 0, l = 0, at = 0, by = '' WHERE kind = ? AND id = ?", [kind, id]);
+  }
+
   /** Sends lines again (same version): the ids of `kinds` that are `id` or start with `id:`; without one, all. */
   bump(kinds: readonly string[], id = ''): void {
     this.db.run(

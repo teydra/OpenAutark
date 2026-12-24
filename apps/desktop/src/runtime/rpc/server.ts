@@ -67,6 +67,11 @@ const MAX_INFLIGHT = 64;
 /** runId → agentId entries kept for routing `run.item` events. */
 const RUN_CACHE = 512;
 const NEVER = new AbortController().signal;
+
+/** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
+function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
+  return request.aside === true && (scope.kind === 'device' || scope.kind === 'person') ? { ...scope, aside: true } : scope;
+}
 /** Events whose payload is the whole current state of something no method reads: the last one goes to every new subscriber. */
 const KEPT: ReadonlySet<EventName> = new Set(['update.state']);
 
@@ -199,7 +204,7 @@ export class RpcServer {
     let reply: RpcResponse;
     let replied = false;
     try {
-      const ctx = this.context(client.scope, client.topics, client.abort.signal);
+      const ctx = this.context(callScope(client.scope, request), client.topics, client.abort.signal);
       ctx.replyNow = (result) => {
         if (replied) return;
         replied = true;

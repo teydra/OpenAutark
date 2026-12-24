@@ -3,20 +3,20 @@
 // this company (backup.ts, the same as system.backup) plus secrets.csv with the secrets' values readable
 // (secrets/export.ts) – a backup's own values stay bound to the folder that wrote them, so another place reads them from
 // that file. Import = an export (or any backup folder) becomes a new company on this PC: a new folder beside the others,
-// the restore staged in it (restore.ts), then main opens it (companies.open) and its first start puts the data in,
-// making its own identity there (machine-bound.ts forgetBound). No new format.
-// Owns: the export folder and the new company's folder with its staged restore. Never: writes into another company's
-// folder, starts a company itself (main does), or puts secrets.csv into a data folder (restore.ts leaves it out).
+// the backup staged in it (new-company.ts), then main opens it (companies.open) and its first start puts the data in,
+// making its own identity there, with its agents' work stopped until the person presses Start. Settings › About › Restore
+// (service.ts) takes the same way: no company is ever replaced. No new format.
+// Owns: the export folder and the new company's folder with its staged backup. Never: writes into another company's
+// folder, starts a company itself (main does), or puts secrets.csv into a data folder (new-company.ts leaves it out).
 
-import { requireReplacement, startupOwnership } from '../../host/company-ownership.ts';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId } from '../../shared/model/companies.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { exportSecrets } from '../secrets/export.ts';
-import { EXPORT_SECRETS, MANIFEST_FILE, checkBackup, isInside, stamp } from './backup.ts';
-import { stageRestore } from './restore.ts';
+import { EXPORT_SECRETS, MANIFEST_FILE, isInside, stamp } from './backup.ts';
+import { checkSnapshot, stageNewCompany } from './new-company.ts';
 
 /** A name that is safe as a folder name on every OS ('' when nothing is left). */
 const folderName = (text: string): string => text.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 60);
@@ -49,17 +49,16 @@ export async function exportCompany(
 export async function importCompany(services: Pick<RuntimeServices, 'host' | 'clock' | 'log'>, target: string): Promise<{ ok: true; id: string }> {
   const { host } = services;
   const info = host.app.companies;
-  if (!info || !host.openCompany) throw new WorkforceError('unavailable', 'Companies are imported only in the desktop app.');
+  if (!info || !host.openCompany) throw new WorkforceError('unavailable', 'A backup opens as a new company only in the Autark desktop app.');
   const folder = path.basename(target) === MANIFEST_FILE ? path.dirname(target) : path.resolve(target);
-  checkBackup(folder);
-  requireReplacement();
+  checkSnapshot(folder);
   let taken: string[] = [];
   try { taken = readdirSync(info.dir); } catch { /* no other company yet */ }
   const id = nextCompanyId(taken);
   const dir = path.join(info.dir, id);
-  using lease = startupOwnership(dir);
-  mkdirSync(dir, { mode: 0o700 });
-  stageRestore(dir, folder, services.clock.now());
+  mkdirSync(info.dir, { recursive: true, mode: 0o700 });
+  mkdirSync(dir, { mode: 0o700 }); // fails when another start took this folder just now
+  stageNewCompany(dir, folder, services.clock.now());
   services.log.info('company import staged', { id, from: folder });
   await host.openCompany({ id });
   return { ok: true, id };

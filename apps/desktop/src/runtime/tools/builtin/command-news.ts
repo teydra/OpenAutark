@@ -15,6 +15,8 @@ export type Word = { quiet: Silence } | { went: { after: number; most: number } 
 export class News {
   /** Set once it is a background command: takes a word no call waits for. */
   taker?: (word: Word) => void;
+  /** Of a command that has fallen silent: its last line, masked, when no line break ended it – most questions. Its log has whole lines only. */
+  open: () => string = () => '';
   private unread: Word[] = [];
   private readonly hearing = new Set<(word: Word) => void>();
 
@@ -69,7 +71,7 @@ const minutes = (ms: number): string => `${Math.max(1, Math.floor(ms / 60_000))}
 export function wordText(word: Word): string {
   if ('went' in word) return `still worked when its usual time limit of ${word.went.after} s came. Nobody had chosen that limit, so it goes on, up to ${word.went.most} s at most.`;
   const { ms, processes, data } = word.quiet;
-  return `shows no sign of work: for ${minutes(ms)} no output, next to no processor time${data ? ', next to no data read, written or sent' : ''} and no new process (${processes === 1 ? 'its one process was' : `all its ${processes} processes were`} looked at). Nothing was stopped. It may hang: on a question it asks, a lock, a connection that is gone. Leaving it is right for a server, a watcher or a place in a line, and when its work runs where this PC cannot see it (WSL, SSH, a container). I hear of it again only if it works and then falls silent for twice as long.`;
+  return `shows no sign of work: for ${minutes(ms)} no output, next to no processor time${data ? ', next to no data read, written or sent' : ''} and no new process (${processes === 1 ? 'its one process was' : `all its ${processes} processes were`} looked at). Nothing was stopped. It may hang: on a question it asks, a lock, a connection that is gone. If it asks something, nobody answers it here: I stop it and run it again so that it asks nothing, with a flag such as -y or its input given. Leaving it is right for a server, a watcher or a place in a line, and when its work runs where this PC cannot see it (WSL, SSH, a container). This is the only word of it until it ends, or works again and then falls silent for twice as long.`;
 }
 
 /** When its limit ends a command a call waits on, in the question of command.ts. `most`: nobody chose that limit, so it goes on while it works. */

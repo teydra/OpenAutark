@@ -96,11 +96,6 @@ test('labels and text size; weekly ring without a 5-hour window', { timeout: 240
   }
   await size(1280, 820);
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.evaluate(() => { location.hash = '#/settings/scheduled'; }); // the Scheduled page (owner 21.11.2026) at the large sizes
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: path.join(shots, 'scheduled-large.png') });
-  const add = page.getByRole('button', { name: /^New/ }).first();
-  if (await add.count()) { await add.click(); await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'scheduled-new.png') }); await page.keyboard.press('Escape'); }
   await page.evaluate(() => { location.hash = '#/'; });
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(shots, 'home-large.png') });

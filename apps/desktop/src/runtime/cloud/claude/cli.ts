@@ -71,7 +71,7 @@ const json = (text: string): Record<string, unknown> | undefined => {
 /** One call about a machine at a time: a message and a look never overtake each other. */
 async function call(deps: CloudCliDeps, account: Account, group: string, args: string[], stdin: string): Promise<CliResult> {
   const exe = await deps.finder.find('claude');
-  if (!exe) throw new CloudError('other', 'Claude Code is not installed on this PC.');
+  if (!exe) throw new CloudError('other', 'Claude Code is not installed on this PC.', { unsent: true });
   await mkdir(deps.cwd, { recursive: true });
   const result = await runCli(deps.supervisor, exe, args, {
     env: cloudEnv(account, deps.env), cwd: deps.cwd, stdin, endInput: true, timeoutMs: CALL_MS, maxBytes: ANSWER_BYTES, owner: `cloud:${account.id}`, group, graceMs: CLAUDE_EXIT_GRACE_MS,

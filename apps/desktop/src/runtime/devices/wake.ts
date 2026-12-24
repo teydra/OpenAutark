@@ -6,9 +6,11 @@
 //   the helper (sleeper.ts) when the meeting server is set and at least one own PC or phone is linked – else it is removed.
 //   W (19.11.2026, owner: "vom Handy … auch erwachen lassen. Auch wenn die App komplett zu ist"): my own paired phones are
 //   pinned too, so a phone wakes this PC itself through the meeting server when none of my PCs is online.
-// - sendWake: the Wake button (devices.wake → mesh.ts wake): the meeting server finds the helper by its key's Remote ID,
+// - sendWake: the Start button (devices.wake → mesh.ts wake): the meeting server finds the helper by its key's Remote ID,
 //   and one sealed request carries the signed wake (wake-sign.ts) – the relay's existing 'find' and 'pair' frames, so the
 //   meeting server needs no change.
+// - helperWaits (23.12.2026, devices.waiting): the same find without the wake. A helper that waits proves that the PC is on
+//   and only its Autark is closed – what the views may then say (ui/settings/device-start.ts). It starts nothing.
 // Owns: the helper key, its file and the sending side of a wake. Never: logs or returns a private key, wakes another
 // person's PC (only my own linked PCs, CEO links), or starts anything on this PC.
 
@@ -28,11 +30,19 @@ const NS = 'device';
 const KEY = 'wake';
 /** How long a wake waits for the helper's answer through the meeting server. */
 export const WAKE_REPLY_MS = 10_000;
+/** How long the question "is only its Autark closed?" waits for the meeting server: a view shows the answer, so it is short. */
+export const WAITING_MS = 4_000;
 
 /** Device capabilities for an output that must not identify the wake helper. */
 export function wakeSafeCaps(caps: DeviceCaps): Omit<DeviceCaps, 'wakeKey'> & { wakeable?: true } {
   const { wakeKey, ...rest } = caps;
   return { ...rest, ...(wakeKey ? { wakeable: true as const } : {}) };
+}
+
+/** What this PC tells a linked PC about itself: what wakes it only to `mine`, a PC of its own person. */
+export function capsTold(caps: DeviceCaps, mine: DeviceRecord | undefined): DeviceCaps {
+  const { wakeKey: _key, macs: _macs, ...rest } = caps;
+  return mine ? caps : rest;
 }
 
 /** Read just the private half for output redaction, without creating or changing any key. */
@@ -52,7 +62,7 @@ export function wakeKey(db: Db, now = Date.now()): { pub: string; pkcs8: string 
   return key;
 }
 
-/** My own linked PC (no employee's PC, none whose company I joined as an employee), with its device key. */
+/** My own linked PC (no employee's PC, none whose company I joined as an employee), with its device key. Another CEO's is left out before (mesh.ts, wake-keeper.ts: sync/home.ts ownRow). */
 export const ownPc = (record: DeviceRecord): boolean =>
   record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing'
   && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
@@ -91,15 +101,25 @@ export interface Waker {
 
 const unavailable = (message: string, deviceId?: string) => new WorkforceError('unavailable', message, deviceId ? { details: { deviceId } } : undefined);
 
-/** One wake to a linked own PC's helper: found at the meeting server under its key, then the signed wake, sealed. */
-export async function sendWake(waker: Waker | undefined, record: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number): Promise<void> {
+/** The helper of a linked own PC at the meeting server, found under its key; `entry` is undefined when none waits there. */
+async function findHelper(waker: Waker | undefined, record: DeviceRecord | undefined, signal?: AbortSignal) {
   if (!record || !ownPc(record)) throw new WorkforceError('not_found', 'That PC is not one of your linked PCs.');
   const pub = record.caps.wakeKey;
-  if (!pub) throw unavailable(`${record.name} runs an Autark that cannot be woken yet – start it there once.`, record.id);
-  if (!waker) throw unavailable('Waking goes through the meeting server, and this PC is not connected to one.', record.id);
+  if (!pub) throw unavailable(`${record.name} runs an Autark that cannot be started from here yet – start it there once.`, record.id);
+  if (!waker) throw unavailable('Starting goes through the meeting server, and this PC is not connected to one.', record.id);
   const fp = wakeFpOf(pub);
-  const entry = (await waker.find(remoteIdOf(fp))).find((found) => found.fp === fp && found.pub === pub);
-  if (!entry) throw unavailable(`${record.name} is not waiting at the meeting server – the PC is off or asleep, has no internet, or its app was not closed from the app.`, record.id);
-  const reply = await waker.request(fp, entry.box, signWake(sign, fp, entry.box, now, b64url(randomBytes(18))), { timeoutMs: WAKE_REPLY_MS }) as { ok?: unknown } | undefined;
-  if (reply?.ok !== true) throw unavailable(`${record.name} did not take the wake.`, record.id);
+  return { record, fp, entry: (await waker.find(remoteIdOf(fp), signal)).find((found) => found.fp === fp && found.pub === pub) };
+}
+
+/** Is that PC on, with only its Autark closed? True while its helper waits; it starts nothing. Rejects when nobody can tell. */
+export async function helperWaits(waker: Waker | undefined, device: DeviceRecord | undefined, timeoutMs = WAITING_MS): Promise<boolean> {
+  return Boolean((await findHelper(waker, device, AbortSignal.timeout(timeoutMs))).entry);
+}
+
+/** One wake to a linked own PC's helper: found at the meeting server under its key, then the signed wake, sealed. */
+export async function sendWake(waker: Waker | undefined, device: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number): Promise<void> {
+  const { record, fp, entry } = await findHelper(waker, device);
+  if (!entry) throw unavailable(`${record.name} does not answer: it is off, asleep or offline, or Autark was not closed normally there.`, record.id);
+  const reply = await waker!.request(fp, entry.box, signWake(sign, fp, entry.box, now, b64url(randomBytes(18))), { timeoutMs: WAKE_REPLY_MS }) as { ok?: unknown } | undefined;
+  if (reply?.ok !== true) throw unavailable(`${record.name} did not accept the start.`, record.id);
 }

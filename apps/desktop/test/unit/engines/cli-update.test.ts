@@ -293,7 +293,7 @@ const ARCH = process.arch;
 const EXE = (name: string) => (PLATFORM === 'win32' ? `${name}.exe` : name);
 
 /** A PC with one copy of the CLI at `version`, npm whose latest is `latest`, and Autark's programs folder (empty). */
-async function scriptedPc(cli: OwnCli, options: { pc: (tmp: string) => string; version: string; latest: string; pcCode?: number }) {
+async function scriptedPc(cli: OwnCli, options: { pc: (tmp: string) => string; version: string; latest: string; pcCode?: number; stable?: string }) {
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'autark-own-'));
   const programs = path.join(tmp, 'programs');
   const pcFile = options.pc(tmp);
@@ -301,7 +301,7 @@ async function scriptedPc(cli: OwnCli, options: { pc: (tmp: string) => string; v
   await fsp.writeFile(pcFile, '');
   return {
     cli, tmp, programs, pc: exe(pcFile), npm: exe(path.join(tmp, EXE('npm'))),
-    state: { version: options.version, latest: options.latest, pcCode: options.pcCode ?? 0, installs: [] as string[], staged: new Map<string, string>(), runs: new Set<string>(), later: 0, broken: false, procs: [] as ProcessInfo[] },
+    state: { version: options.version, latest: options.latest, pcCode: options.pcCode ?? 0, stable: options.stable, installs: [] as string[], staged: new Map<string, string>(), runs: new Set<string>(), later: 0, broken: false, procs: [] as ProcessInfo[] },
     cleanup: () => fsp.rm(tmp, { recursive: true, force: true }),
   };
 }
@@ -338,7 +338,7 @@ function runtime(pc: ScriptedPc) {
         call.child.exit(0);
         return;
       }
-      if (state.pcCode === 0) state.version = state.latest; // the PC copy's own updater
+      if (state.pcCode === 0) state.version = state.stable ?? state.latest; // the PC copy's own updater; on a stable channel it stays there and exits 0 too
       call.child.exit(state.pcCode);
     });
   });
@@ -422,6 +422,41 @@ test('a Codex that runs for hours is never replaced under it: an own copy takes 
     await r.check();
     assert.equal(await exists(path.join(pc.programs, 'codex', '0.179.0')), false, 'gone once nothing runs from it');
     assert.deepEqual(r.log.infos.filter(([msg]) => msg === 'Codex old copies removed'), [['Codex old copies removed', { count: 1 }]]);
+  } finally { await pc.cleanup(); }
+});
+
+test('a Claude Code whose own updater ends well but stays behind npm\'s latest gets an own copy at the second look; the PC\'s copy keeps its channel (24.12.2026: autoUpdatesChannel stable, 2.1.352)', async () => {
+  const pc = await scriptedPc('claude', { pc: (tmp) => path.join(tmp, 'pc', EXE('claude')), version: '2.1.352', latest: '2.1.358', stable: '2.1.352' });
+  try {
+    const r = runtime(pc);
+    assert.equal(await r.check(), 'current');
+    assert.ok(r.lines().includes(`${pc.pc.command} update`), 'its own updater ran');
+    assert.deepEqual(pc.state.installs, [], 'right after a release the native download may only lag: nothing at the first look');
+
+    assert.equal(await r.check(), 'updated');
+    assert.deepEqual(pc.state.installs, ['2.1.358']);
+    assert.equal((await r.finder.find('claude'))?.path, ownExe(pc, '2.1.358'));
+    assert.equal(pc.state.version, '2.1.352', 'the copy of the person stays on its channel');
+    assert.deepEqual(r.log.infos.filter(([msg]) => msg === 'Claude Code updated'), [['Claude Code updated', { from: '2.1.352', to: '2.1.358', own: true }]]);
+
+    assert.equal(await r.check(), 'current');
+    assert.deepEqual(pc.state.installs, ['2.1.358'], 'installed once');
+  } finally { await pc.cleanup(); }
+});
+
+test('a Claude Code whose updater catches up by the next look gets no own copy, and a later release starts the count again', async () => {
+  const pc = await scriptedPc('claude', { pc: (tmp) => path.join(tmp, 'pc', EXE('claude')), version: '2.1.352', latest: '2.1.358', stable: '2.1.352' });
+  try {
+    const r = runtime(pc);
+    assert.equal(await r.check(), 'current');
+    pc.state.stable = undefined; // the download is there now
+    assert.equal(await r.check(), 'updated');
+    assert.equal(pc.state.version, '2.1.358');
+    pc.state.stable = '2.1.358';
+    pc.state.latest = '2.1.359';
+    assert.equal(await r.check(), 'current');
+    assert.deepEqual(pc.state.installs, []);
+    assert.equal((await r.finder.find('claude'))?.path, pc.pc.command);
   } finally { await pc.cleanup(); }
 });
 

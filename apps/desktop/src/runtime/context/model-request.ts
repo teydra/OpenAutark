@@ -3,11 +3,12 @@
 // was and which PC holds it, not its text (CEO 23.12.2026: "nicht immer zu allen Geräten streamen"): they ask for that when a
 // person opens the view (context/context-ask.ts).
 // No provider headers, attachment bytes or guesses from an engine transcript. Phones read via the secure owner RPC.
-// A provider request ('http') is kept as sent: the app's own API calls, and Claude Code's, which it writes down itself
-// (engines/claude/bodies.ts). An engine that doesn't hand out its request ('engine': Codex, ACP agents, a Claude Code that
-// writes none) is handed only the new turn, so its row is the app's own record: the tools it was offered under the names it
-// gives them, the prompt, and each turn of the same session with its journaled work (CEO 18.12.2026: what the model really
-// has) – and the row says that it is one and what is missing. It is whole in itself: linked PCs have no run journal of it.
+// A provider request ('http') is kept as sent: the app's own API calls, and what Claude Code and Codex write down themselves
+// (engines/claude/bodies.ts, engines/codex/recording.ts). An engine that doesn't hand out its request ('engine': ACP agents, a
+// Claude Code or Codex that writes none) is handed only the new turn, so its row is the app's own record: the tools it was
+// offered under the names it gives them, the prompt, and each turn of the same session with its journaled work (CEO
+// 18.12.2026: what the model really has) – and the row says that it is one and what is missing. It is whole in itself:
+// linked PCs have no run journal of it.
 import { readFileSync } from 'node:fs';
 import type { ContextPart } from '../../shared/api/methods.ts';
 import { engineInput, isEngineContext, type ContextTurn, type ContextWork, type EngineContext } from '../../shared/text/context-text.ts';
@@ -189,7 +190,7 @@ function sinceCompaction(turns: ContextTurn[]): ContextTurn[] {
 function recordLine(engine: string): string {
   if (engine === 'fake') return '';
   const [who, missing] = engine === 'claude' ? ['This Claude Code', 'the short system lines and notes it adds are missing']
-    : engine === 'codex' ? ['Codex', 'the instructions and tools it adds itself are missing'] : ['This engine', 'the prompt and tools it adds itself are missing'];
+    : engine === 'codex' ? ['This Codex', 'the instructions and tools it adds itself are missing'] : ['This engine', 'the prompt and tools it adds itself are missing'];
   return `${who} doesn't hand out its request, so from here on this is Autark's own record of the session: ${missing}, and long arguments are shortened.`;
 }
 

@@ -17,6 +17,7 @@ import type { Supervisor } from '../system/supervisor.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { CodexEngine } from './codex/engine.ts';
 import { ClaudeEngine } from './claude/engine.ts';
+import type { TriesHost } from './claude/tries.ts';
 import { OpenAiEngine } from './http/openai.ts';
 import { AnthropicEngine } from './http/anthropic.ts';
 import { CompatibleEngine } from './http/compatible.ts';
@@ -90,6 +91,8 @@ export function createEngineRegistry(deps: {
   managed?: ManagedPathStore;
   /** 2.1.101: this runtime runs in a phone, where Codex's own sandbox cannot and Claude Code refuses bypassPermissions. */
   onPhone?: boolean;
+  /** 24.12.2026: Claude Code accounts are asked for newer models than the program names (claude/tries.ts); not in a test profile or the demo. */
+  claudeTries?: TriesHost;
 }): EngineRegistry {
   const http = { apiKey: deps.apiKey, fetch: deps.fetch, warn: deps.warn };
   const processCwd = engineCwd(deps.paths);
@@ -103,7 +106,7 @@ export function createEngineRegistry(deps: {
     codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), shellEnv: gitConfigVars(env()), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed, noSandbox: deps.onPhone, idleMs }),
     claude: () => new ClaudeEngine({
       supervisor: deps.supervisor, finder: deps.finder, tempDir: deps.paths.temp, env: env(),
-      security: deps.security, managed: deps.managed, lifecycle: deps.lifecycle, onPhone: deps.onPhone,
+      security: deps.security, managed: deps.managed, lifecycle: deps.lifecycle, onPhone: deps.onPhone, tries: deps.claudeTries,
     }),
     openai: () => new OpenAiEngine(http),
     anthropic: () => new AnthropicEngine(http),

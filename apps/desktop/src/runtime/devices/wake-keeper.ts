@@ -11,6 +11,7 @@ import { relayAddress } from '../../shared/model/relay.ts';
 import { meetingAddress } from './meeting-address.ts';
 import { removedHere } from './removed-here.ts';
 import { DevicesRepo } from './repo.ts';
+import { ownRow } from './sync/home.ts';
 import { wakeFileFor, wakeKey, writeWakeFile } from './wake.ts';
 import type { WakeFile } from './wake-sign.ts';
 
@@ -24,7 +25,7 @@ export function currentWakeFile(s: Pick<RuntimeServices, 'settings' | 'db' | 'cl
   const settings = s.settings.get();
   if (!wakeHelperOn(settings) || removedHere(s.db)) return undefined;
   const relay = relayAddress(meetingAddress(settings.devices.relay) ?? '');
-  return wakeFileFor({ relay, key: wakeKey(s.db, s.clock.now()), devices: new DevicesRepo(s.db).list({ kinds: ['pc', 'phone'] }) }); // W: my phones wake it too
+  return wakeFileFor({ relay, key: wakeKey(s.db, s.clock.now()), devices: new DevicesRepo(s.db).list({ kinds: ['pc', 'phone'] }).filter((record) => ownRow(s.db, record.id)) }); // W: my phones wake it too
 }
 
 export interface WakeKeeperDeps {

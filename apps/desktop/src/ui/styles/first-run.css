@@ -26,9 +26,9 @@
 .first-run-rows > .set-row:last-child { border-bottom: 0; }
 .first-run-rows .set-row-text { flex-basis: 160px; }
 .first-run-rows .set-row-control { flex-wrap: nowrap; }
-/* the first run only connects a plan: the extra-usage and "all PCs" switches (Settings › Models, 17.11.2026) stay out of this card, so its rows stay short.
+/* the first run only connects a plan: the extra-usage switch and "Who uses it" (Settings › Models, 17.11.2026) stay out of this card, so its rows stay short.
    "Remove from this company" stays in view (07.12.2026): a person who takes the wrong login here must be able to take it back here. */
-.first-run-rows .account-details, .first-run-rows .account-add-key, .first-run-rows .account-more { display: none; }
+.first-run-rows .account-details, .first-run-rows .account-share, .first-run-rows .account-add-key, .first-run-rows .account-more { display: none; }
 /* a key or server that does not answer (settings/ConnectionRow.tsx) */
 .connection-problem { color: var(--danger); }
 

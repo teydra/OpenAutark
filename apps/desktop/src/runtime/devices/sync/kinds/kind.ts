@@ -78,6 +78,8 @@ export interface Kind {
   removal?(state: State): boolean;
   /** The service event after a write. */
   emit(key: string, ctx: Ctx, existed: boolean): void;
+  /** A line held here came again from the device `from`, with this state: nothing is written. For what counts only by the word of the device that says it. */
+  again?(key: string, state: State, from: Peer): void;
   /** A thing that became one that stays here (read says undefined while it is here) is a removal for the other devices. */
   retract?: true;
   /** Local events that name changed keys: [event, whether they say "removed", the field with the key or keys (default id)]. */

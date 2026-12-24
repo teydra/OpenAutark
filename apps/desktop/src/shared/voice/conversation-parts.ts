@@ -7,7 +7,7 @@
 import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
-import { callDevices, callMember, type CallRecord } from '../model/call.ts';
+import { callDevices, callHolder, type CallRecord } from '../model/call.ts';
 import type { Attachment, SpeechMeta } from '../model/chat.ts';
 import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
@@ -98,17 +98,29 @@ export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): s
   return name ? `${name}: ${reading.text}` : reading.text;
 }
 
-/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 7.1.7: a phone the call names on another PC now is still in it. */
+/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 8.1.22: the row may keep it as a `quiet` leg then; that one talks no more. 7.1.7: a phone the call names on another PC now is still in it. */
 export function outOf(chat: TalkingChat, record: CallRecord): boolean {
   if (chat.joined) return record.endedAt !== undefined;
   const me = { participant: chat.holder!.slice(chat.holder!.indexOf('/') + 1) };
-  return !callMember(record, chat.holder!) && !callDevices(record).some((leg) => samePhone(leg, me));
+  return !callDevices(record).some((leg) => !leg.quiet && (callHolder(leg) === chat.holder || samePhone(leg, me)));
 }
 
 /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
 export function otherReads(chat: TalkingChat): boolean {
   if (chat.heard === undefined) return chat.joined === true && chat.sentSeq === null;
   return chat.sentSeq === null || chat.heard > chat.sentSeq;
+}
+
+/**
+ * What calls.start answered, as the chat keeps it. 7.1.14: with `own` nothing starts here, and this device stays in the call
+ * without a sound; beside another device (`joined`) that one reads the replies until a line is said here – also in a call taken by its id.
+ */
+export function entered(chat: TalkingChat, call: ResultOf<'calls.start'> | undefined): void {
+  if (call?.own) throw new Error(ON_OTHER_DEVICE);
+  chat.callId = call?.callId ?? chat.callId;
+  chat.holder = call?.holder;
+  chat.joined = call?.joined === true;
+  if (chat.joined && chat.sentSeq === 0) chat.sentSeq = null;
 }
 
 /** The newest words said in the call by others, by row (the echo check). */
@@ -122,8 +134,10 @@ export function remember(chat: TalkingChat, id: string, body: string): void {
 export const MAX_VOICE_SESSIONS = 3;
 export const SESSIONS_FULL = `At most ${MAX_VOICE_SESSIONS} voice conversations run at once. End one to start another.`;
 export const REPEAT_HINT = 'I did not catch that. Please say it again.';
+/** Why Call opens no microphone here: the person's other device has the call's sound (calls.start `own`). */
+export const ON_OTHER_DEVICE = 'This call runs on your other device. Press Join to talk here.';
 /** Why a call ended that this device did not end: its connection dropped, and with it the call at the PC. */
-export const CALL_LOST = 'The connection dropped and the call ended. Tap Talk to call again.';
+export const CALL_LOST = 'The connection dropped and the call ended. Tap Call to call again.';
 /** No words of this chat are waiting or on their way to the PC. */
 export const noLineOut = (chat: TalkingChat): boolean => !chat.out && !chat.pending;
 /**

@@ -22,6 +22,7 @@ export interface Node {
   mesh: DeviceMesh;
   db: ReturnType<typeof memoryDb>;
   events: Array<{ event: string; data: unknown }>;
+  bus: ReturnType<typeof recordingBus>['bus'];
   timers: ManualTimers; clock: ManualClock;
   /** What each `accept` of a dial to this PC resolved to ('failed': it threw). */
   accepted: Array<string | undefined>;
@@ -120,7 +121,7 @@ export async function makeNode(name: string, address: string, log: Logger = sile
     },
   });
   mesh.updateSelf({ addresses: [address] });
-  const node: Node = { name, address, identity, mesh, db, events, timers, clock, accepted: [], down: false };
+  const node: Node = { name, address, identity, mesh, db, events, bus, timers, clock, accepted: [], down: false };
   nodes.set(address, node);
   return node;
 }

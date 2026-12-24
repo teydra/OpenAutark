@@ -13,6 +13,7 @@ const stubs: Record<string, string> = {
   'lib/header.tsx': 'export const Header = () => null;',
   'lib/ui.tsx': `import { h } from 'preact';
     export const Icon = () => null, IconButton = p => h('button', { 'aria-label': p.label, onClick: p.onClick });`,
+  'shell/connection-line.ts': 'export const notLoaded = { value: globalThis.waiting };',
   'tasks/TaskInput.tsx': 'export const TaskInput = () => null;',
   'tasks/TodoRow.tsx': 'export const TodoRow = () => null;',
   'tasks/jump.ts': 'export const openTask = () => {};',
@@ -38,12 +39,12 @@ const row = { id: 'dot', kind: 'event', ownerId: 'human', sourceId: 'local', cre
 const list = (events: object[]) => ({ tz: 'UTC', events, tasks: [] });
 const grants = { kind: 'device', allowedMethods: ['calendar.list', 'calendar.add', 'calendar.move'] };
 
-function fixture(desktop = false) {
+function fixture(desktop = false, waiting: string | null = null) {
   const document = { ...tinyDocument, createElementNS: (_: string, name: string) =>
     Object.assign(new Node(name), { style: {}, value: '', onclick: null, oninput: null, onsubmit: null }) };
   const calls: { method: string; params: Record<string, unknown>; resolve: (value: object) => void }[] = [];
   const call = (method: string, params: Record<string, unknown>) => new Promise((resolve) => calls.push({ method, params, resolve }));
-  const page = vm.runInNewContext(bundle.outputFiles[0].text + '\npage', { document, desktop, call, setTimeout, clearTimeout, queueMicrotask,
+  const page = vm.runInNewContext(bundle.outputFiles[0].text + '\npage', { document, desktop, waiting, call, setTimeout, clearTimeout, queueMicrotask,
     crypto: { getRandomValues: (bytes: Uint8Array) => bytes.fill(1) } });
   const { h, render, act, TasksPage, session, calendarDate, calendarMode, calendarWindow, dayRange, setDaySession, setDayZone } = page;
   session.value = grants;
@@ -76,6 +77,13 @@ function fixture(desktop = false) {
   }
   return { page, mount, show, act, windowOf, calls, answer };
 }
+
+test('an empty list says "Nothing to do." only once data was shown; before that it says what it waits for', () => {
+  const said = (waiting: string | null) => fixture(false, waiting).mount().root.all('p').find((p) => p.attributes.class === 'tasks-empty')?.textContent;
+  assert.equal(said('Waiting for Office-PC…'), 'Waiting for Office-PC…');
+  assert.equal(said('Loading…'), 'Loading…');
+  assert.equal(said(null), 'Nothing to do.');
+});
 
 test('an open entry leaves the pane with its row', () => {
   const { mount, show, page, windowOf, act } = fixture();

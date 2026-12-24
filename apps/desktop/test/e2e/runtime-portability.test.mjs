@@ -1,15 +1,18 @@
-// End-to-end flows of the 19.10.2026 round over the real headless runtime (demo engine, temp
-// profiles), exactly as the desktop window and the CLI reach them over WebSocket RPC:
-//  1. Backup → later changes → staged restore → restart: the next start brings the backed-up
-//     state back (chat, attached file) and keeps the replaced data as a fallback copy.
+// End-to-end flows of backup and restore over the real headless runtime (demo engine, temp
+// profiles), exactly as the desktop window and the CLI reach them over WebSocket RPC.
+// No installation replaces its data (836f74bdf8, #766): a backup opens as a new company beside the
+// running one (24.12.2026, runtime/portability/new-company.ts). Only the desktop app can open a
+// company, so the headless system.restore refuses; the new company is staged here as the desktop
+// does it, and its first start runs for real:
+//  1. Backup → later changes → the headless restore is refused and changes nothing; the backup
+//     opened as a new company has the backed-up state (chat, attached file) and waits for Start.
 //  2. (An agent's export file went: nobody called agents.export; Duplicate is the skill page team/duplicate.)
 //  3. Media library: an attachment is measured, an agent describes it with its media tool, and
 //     the person finds it by that description.
-//  4. MM7: a backup restored into a second installation (another data folder = another PC): the data comes back,
-//     no CLI login travels (accounts/ is not in a backup), and the headless runtime says it cannot restart itself
-//     (the desktop app's "Restart now" is RuntimeHost's, unit-tested). (Re-anchoring account homes and the re-entry
-//     to-dos went – Umbau Einfachheit.)
-//  5. MM8: a backup carries the workspace's and agents' skills back.
+//  4. MM7: beside a second installation (another data folder = another PC) the backup opens as a new
+//     company; no CLI login (accounts/ is not in a backup) and no secret value travels, and the headless
+//     runtime says it cannot restart itself (the desktop app's restart is RuntimeHost's, unit-tested).
+//  5. MM8: the workspace's and agents' skills are in the new company.
 // Run: npm run build && node --test test/e2e/runtime-portability.test.mjs
 
 import { test } from 'node:test';
@@ -19,10 +22,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stageNewCompany } from '../../src/runtime/portability/new-company.ts';
 import { startRuntime } from './lib/runtime-client.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ICON = path.join(root, 'assets', 'icon.png'); // real 1024×1024 PNG of this repo
+const REFUSED = { code: 'unavailable', message: /^A backup opens as a new company only in the Autark desktop app/ };
 
 async function attachIcon(client, conversationId, body) {
   const ref = await client.call('files.upload', { name: 'icon.png', mime: 'image/png', dataBase64: (await readFile(ICON)).toString('base64') });
@@ -40,7 +45,29 @@ async function until(check, what, timeoutMs = 20_000) {
   }
 }
 
-test('backup, staged restore and restart bring the backed-up state back', { timeout: 180_000 }, async (t) => {
+/** The backup opened as a new company: its first start puts the data in, and its agents wait for Start. */
+async function openCopy(t, backupPath) {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-copy-'));
+  stageNewCompany(dataDir, backupPath, Date.now());
+  const runtime = await startRuntime({ dataDir });
+  t.after(() => runtime.stop());
+  assert.ok(!existsSync(path.join(dataDir, 'restore-from.json')), 'the first start put the backup in');
+  const work = await runtime.client.call('work.state');
+  assert.equal(work.stopped, true, 'the agents of the new company wait');
+  assert.equal(work.why, 'restored');
+  assert.equal((await runtime.client.call('system.restoreStatus')).last?.from, path.resolve(backupPath));
+  return runtime;
+}
+
+/** No restore is waiting, none was tried and no data was moved aside. */
+function assertUntouched(dataDir) {
+  const names = readdirSync(dataDir);
+  assert.ok(!names.includes('restore-from.json'), 'no restore is staged for the next start');
+  assert.ok(!names.includes('restore-failed.json'), 'no restore was tried');
+  assert.ok(!names.some((name) => name.startsWith('before-restore-')), 'no data was moved aside');
+}
+
+test('a headless restore is refused and changes nothing; the backup opens as a new company with the backed-up state', { timeout: 180_000 }, async (t) => {
   const backups = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-backups-'));
   t.after(() => rm(backups, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const first = await startRuntime({ keepData: true });
@@ -62,9 +89,9 @@ test('backup, staged restore and restart bring the backed-up state back', { time
   assert.ok(existsSync(path.join(backup.path, 'manifest.json')), 'the manifest is written');
 
   const later = await client.call('chats.create', { title: 'Created after the backup', agentIds: [manager.id] });
-  await assert.rejects(client.call('system.restore', { path: path.join(first.dataDir, 'nowhere') }), /./, 'a folder inside the data folder is refused');
-  assert.deepEqual(await client.call('system.restore', { path: backup.path }), { ok: true, restartRequired: true });
-  // Staging changes nothing yet: the running installation is untouched until the next start.
+  await assert.rejects(client.call('system.restore', { path: path.join(first.dataDir, 'nowhere') }), { code: 'bad_request', message: /outside the data folder/ });
+  await assert.rejects(client.call('system.restore', { path: backup.path }), REFUSED);
+  assert.equal((await client.call('system.restoreStatus')).staged, undefined);
   assert.ok((await client.call('chats.list')).some((chat) => chat.id === later.id));
   await first.stop();
   firstStopped = true;
@@ -72,13 +99,15 @@ test('backup, staged restore and restart bring the backed-up state back', { time
   const second = await startRuntime({ dataDir: first.dataDir });
   t.after(() => second.stop());
   const chats = await second.client.call('chats.list');
-  assert.ok(chats.some((chat) => chat.id === kept.id), 'the backed-up chat is back');
-  assert.ok(!chats.some((chat) => chat.id === later.id), 'the later chat is gone with the restore');
-  const read = await second.client.call('files.read', { id: icon.id });
-  assert.equal(Buffer.from(read.dataBase64, 'base64').length, icon.size, 'the attached file came back with its bytes');
-  const names = readdirSync(first.dataDir);
-  assert.ok(names.some((name) => name.startsWith('before-restore-')), 'the replaced data is kept as a fallback copy');
-  assert.ok(!names.includes('restore-failed.json'), 'the restore did not fail');
+  assert.ok(chats.some((chat) => chat.id === kept.id) && chats.some((chat) => chat.id === later.id), 'the next start has everything, also what came after the backup');
+  assertUntouched(first.dataDir);
+
+  const copy = await openCopy(t, backup.path);
+  const saved = await copy.client.call('chats.list');
+  assert.ok(saved.some((chat) => chat.id === kept.id), 'the backed-up chat is in the new company');
+  assert.ok(!saved.some((chat) => chat.id === later.id), 'the later chat is not');
+  const read = await copy.client.call('files.read', { id: icon.id });
+  assert.equal(Buffer.from(read.dataBase64, 'base64').length, icon.size, 'the attached file is in it with its bytes');
 });
 
 test('media library: measured on attach, described by an agent, found by the person', { timeout: 180_000 }, async (t) => {
@@ -114,7 +143,7 @@ test('media library: measured on attach, described by an agent, found by the per
   assert.equal(edited.describedBy, 'human', 'a person’s edit is recorded as the person’s');
 });
 
-test('restore into a second installation: data back, no login travels', { timeout: 240_000 }, async (t) => {
+test('beside a second installation the backup opens as a new company; no login and no secret value travels', { timeout: 240_000 }, async (t) => {
   const backups = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-backups-'));
   t.after(() => rm(backups, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const oldPc = await startRuntime({ keepData: true });
@@ -126,15 +155,16 @@ test('restore into a second installation: data back, no login travels', { timeou
   const manager = (await oldPc.client.call('agents.list')).find((agent) => agent.template === 'manager');
   const moved = await oldPc.client.call('chats.create', { title: 'Moved to the new PC', agentIds: [manager.id] });
   await oldPc.client.call('secrets.save', { label: 'Shop login', kind: 'password', value: 'e2e-placeholder-value' });
+
+  // A CLI login of the old installation (a placeholder file in its home), there before the backup is taken.
+  const login = path.join('accounts', 'codex', 'acc_e2emovedhome01', 'auth.json');
+  await mkdir(path.dirname(path.join(oldPc.dataDir, login)), { recursive: true });
+  await writeFile(path.join(oldPc.dataDir, login), '{"note":"e2e placeholder, not a login"}');
   const backup = await oldPc.client.call('system.backup', { dir: path.join(backups, 'snapshot') });
+  assert.ok(existsSync(path.join(oldPc.dataDir, login)), 'the old installation has the login');
+  assert.ok(!existsSync(path.join(backup.path, 'accounts')), 'no CLI login in the backup');
   await oldPc.stop();
   oldStopped = true;
-
-  // A CLI login of the old installation (a placeholder file in its home): the backup leaves accounts/ out.
-  const oldHome = path.join(oldPc.dataDir, 'accounts', 'codex', 'acc_e2emovedhome01');
-  await mkdir(oldHome, { recursive: true });
-  await writeFile(path.join(oldHome, 'auth.json'), '{"note":"e2e placeholder, not a login"}');
-  assert.ok(!existsSync(path.join(backup.path, 'accounts')), 'no CLI login in the backup');
 
   const newPc = await startRuntime({ keepData: true });
   const newData = newPc.dataDir;
@@ -143,34 +173,25 @@ test('restore into a second installation: data back, no login travels', { timeou
     if (running) await running.stop();
     await rm(newData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
   });
-  assert.deepEqual(await newPc.client.call('system.restore', { path: backup.path }), { ok: true, restartRequired: true });
-  const staged = await newPc.client.call('system.restoreStatus');
-  assert.equal(staged.staged?.path, backup.path);
-  assert.equal(staged.canRestart, false, 'a headless runtime cannot restart itself');
+  await assert.rejects(newPc.client.call('system.restore', { path: backup.path }), REFUSED);
+  const status = await newPc.client.call('system.restoreStatus');
+  assert.equal(status.staged, undefined);
+  assert.equal(status.canRestart, false, 'a headless runtime cannot restart itself');
   await assert.rejects(newPc.client.call('system.restartRuntime'), (error) => error.code === 'unavailable');
   running = null;
   await newPc.stop();
 
-  const restored = await startRuntime({ dataDir: newData, keepData: true });
-  running = restored;
-  const { client } = restored;
-  assert.ok((await client.call('chats.list')).some((chat) => chat.id === moved.id), 'the data came back');
-
-  assert.ok(!existsSync(path.join(newData, 'accounts', 'codex', 'acc_e2emovedhome01', 'auth.json')), 'the login never travels');
-  const status = await client.call('system.restoreStatus');
-  assert.equal(status.staged, undefined);
-  assert.equal(status.last?.ok, true);
-  assert.equal(status.last?.from, backup.path);
-
-  // The next start keeps it.
-  running = null;
-  await restored.stop();
   running = await startRuntime({ dataDir: newData, keepData: true });
-  assert.ok((await running.client.call('chats.list')).some((chat) => chat.id === moved.id), 'still there after the next start');
-  assert.ok(!readdirSync(newData).includes('restore-failed.json'));
+  assert.ok(!(await running.client.call('chats.list')).some((chat) => chat.id === moved.id), 'nothing of the backup arrived');
+  assertUntouched(newData);
+
+  const copy = await openCopy(t, backup.path);
+  assert.ok((await copy.client.call('chats.list')).some((chat) => chat.id === moved.id), 'the data is in the new company');
+  assert.ok(!existsSync(path.join(copy.dataDir, login)), 'the login never travels');
+  assert.equal((await copy.client.call('system.restoreStatus')).last.reentry.secrets, 1, 'the secret has to be entered again');
 });
 
-test('skills move with a backup: the restore brings the workspace’s and the agents’ skills back', { timeout: 180_000 }, async (t) => {
+test('the workspace’s and the agents’ skills are in the company opened from the backup', { timeout: 180_000 }, async (t) => {
   const backups = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-backups-'));
   t.after(() => rm(backups, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const first = await startRuntime({ keepData: true });
@@ -184,24 +205,29 @@ test('skills move with a backup: the restore brings the workspace’s and the ag
   const manager = (await client.call('agents.list')).find((agent) => agent.template === 'manager');
   await client.call('skills.save', { name: 'house-voice', description: 'How we write.', body: 'Short and warm.' });
   await client.call('skills.save', { name: 'weekly-review', description: 'The manager’s weekly review.', body: 'Check every team.', ownerAgentId: manager.id });
+  const before = await client.call('skills.list');
+  const reviewAt = before.find((skill) => skill.name === 'weekly-review').path;
+  const slug = path.basename(path.dirname(path.dirname(reviewAt))); // <workspace>/agents/<slug>/skills/<name>
+
   const backup = await client.call('system.backup', { dir: path.join(backups, 'snapshot') });
   const manifest = JSON.parse(await readFile(path.join(backup.path, 'manifest.json'), 'utf8'));
   assert.equal(manifest.format, 'workforce-backup');
-  assert.ok(existsSync(path.join(backup.path, 'workspace-skills', 'house-voice', 'SKILL.md')), 'the workspace skills are in the backup');
+  const voiceSaved = path.join(backup.path, 'workspace-skills', 'house-voice');
+  const reviewSaved = path.join(backup.path, 'workspace-agent-skills', slug, 'weekly-review');
+  assert.match(await readFile(path.join(voiceSaved, 'SKILL.md'), 'utf8'), /Short and warm/, 'the workspace skills are in the backup');
+  assert.match(await readFile(path.join(reviewSaved, 'SKILL.md'), 'utf8'), /Check every team/, 'the agents’ own skills too');
 
   await client.call('skills.delete', { name: 'house-voice' });
   await client.call('skills.delete', { name: 'weekly-review' });
-  await client.call('system.restore', { path: backup.path });
+  await assert.rejects(client.call('system.restore', { path: backup.path }), REFUSED);
+  assert.ok(!(await client.call('skills.list')).some((skill) => skill.name === 'house-voice' || skill.name === 'weekly-review'), 'the refused restore brought nothing back');
   await first.stop();
   firstStopped = true;
 
-  const second = await startRuntime({ dataDir: first.dataDir });
-  t.after(() => second.stop());
+  const second = await openCopy(t, backup.path);
   const skills = await second.client.call('skills.list');
-  const voice = skills.find((skill) => skill.name === 'house-voice');
-  assert.ok(voice, 'the workspace skill is back');
-  assert.equal(voice.disabled, undefined, 'restored skills are the person’s own: enabled as before');
+  assert.ok(skills.some((skill) => skill.name === 'house-voice'), 'the workspace skill is there');
   const review = skills.find((skill) => skill.name === 'weekly-review');
-  assert.equal(review?.ownerAgentId, manager.id, 'the manager’s own skill is back');
+  assert.equal(review?.ownerAgentId, manager.id, 'the manager’s own skill is there');
   assert.match((await second.client.call('files.readPath', { path: path.join(review.path, 'SKILL.md') })).text, /Check every team/);
 });

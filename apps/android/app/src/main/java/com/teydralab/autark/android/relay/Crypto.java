@@ -51,6 +51,19 @@ public final class Crypto {
         catch (GeneralSecurityException error) { throw new IllegalStateException(error); }
     }
 
+    static byte[] sha512(byte[] data) {
+        try { return MessageDigest.getInstance("SHA-512").digest(data); }
+        catch (GeneralSecurityException error) { throw new IllegalStateException(error); }
+    }
+
+    static byte[] hmac(byte[] key, byte[] data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return mac.doFinal(data);
+        } catch (GeneralSecurityException error) { throw new IllegalStateException(error); }
+    }
+
     public static String hex(byte[] data) {
         StringBuilder out = new StringBuilder();
         for (byte b : data) out.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));

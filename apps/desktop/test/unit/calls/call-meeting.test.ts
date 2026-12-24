@@ -10,6 +10,7 @@ import { callRecord, type CallRecord, type LiveCall } from '../../../src/shared/
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
+import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { leaveEnds } from '../../../src/runtime/calls/leave-rule.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
@@ -148,6 +149,48 @@ test('my hang-up takes my quiet leg on another PC of mine along', () => {
   assert.deepEqual(h.record(id).joined?.map((leg) => leg.pc), ['dev_ben']);
 });
 
+test('7.1.13: a device whose start failed leaves as one that dropped out: a 1:1 of two people goes on, with nobody left it ends', () => {
+  const h = setup(['per_ben']);
+  const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
+  h.ben(id, false);
+  h.log.dropStart(id, PC.key, 'older');
+  assert.equal(h.record(id).holderOut, undefined, 'a stay that is over already takes no newer one along');
+  h.log.dropStart(id, PC.key, 'first');
+  assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, true], 'Ben talks on');
+  const one = setup([]);
+  const alone = one.log.start(one.chat.id, MINE);
+  one.log.dropStart(alone, PC.key);
+  assert.ok(one.record(alone).endedAt !== undefined, 'nobody is in');
+});
+
+test('7.1.13: a failed start told once more ends no call that others talk on in, also while their PC is out of reach', () => {
+  const linked = [pcRecord('dev_ben', { personId: 'per_ben' })];
+  const h = setup(['per_ben'], { linked });
+  const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
+  h.ben(id, false);
+  h.log.dropStart(id, PC.key, 'first');
+  linked.length = 0; // Ben's PC is away for a moment
+  h.log.dropStart(id, PC.key, 'first');
+  assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, true], 'Ben talks on');
+});
+
+test('7.1.13: such a leave from a call another PC holds: its note says no hang-up', async () => {
+  const h = setup(['per_owner'], { self: 'dev_ben', linked: [pcRecord('dev_ava', { joinedAs: 'employee' } as Partial<DeviceRecord>)] });
+  h.row({}, { id: 'call_ava', participant: 'device:pc', name: 'office', pc: 'dev_ava', person: 'Ava', startedAt: h.clock.now(), lines: [] });
+  h.log.joinDevice(h.chat.id, 'call_ava', MINE);
+  h.log.dropStart('call_ava', PC.key);
+  await new Promise<void>((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(h.sent.filter((params) => params.left === true).map((params) => params.hungUp), [undefined]);
+});
+
+test('7.1.13: a failed start of a device that is in nowhere is refused, unless it names a stay: that one is over already', () => {
+  const h = setup(['per_ben']);
+  const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
+  assert.throws(() => h.log.dropStart(id, 'tablet'), { code: 'forbidden' });
+  h.log.dropStart(id, 'tablet', 'gone');
+  assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, undefined], 'the call of the other device goes on');
+});
+
 /** A runtime with calls and the agents Cleo (lead) and Dax in one chat. */
 function runtime(t: { after(fn: () => void): void }, room: boolean) {
   const table = s1Table();
@@ -182,4 +225,15 @@ test('outside a room nothing changes: the lead is in, the others listen and are 
   const { callId } = await r.owner.call<{ callId: string }>('calls.start', { conversationId: r.chat.id });
   assert.deepEqual(r.roles(callId), [['Cleo', 'in'], ['Dax', 'listening']]);
   assert.deepEqual(await r.members(), ['Cleo']);
+});
+
+test('7.1.13: calls.end with `dropped` from a page: the other device of the person talks on, where a hang-up ends the call', async (t) => {
+  const goesOn = async (over: { dropped?: true }) => {
+    const r = runtime(t, false);
+    const { callId } = await r.owner.call<{ callId: string }>('calls.start', { conversationId: r.chat.id });
+    callLogOf(r.services)!.joinDevice(r.chat.id, callId, { key: 'phone', name: 'phone', personId: ownerPersonId(r.services as RuntimeServices) });
+    await r.owner.call('calls.end', { callId, ...over });
+    return (await r.owner.call<{ calls: LiveCall[] }>('calls.live', {})).calls.map((one) => one.callId === callId);
+  };
+  assert.deepEqual([await goesOn({}), await goesOn({ dropped: true })], [[], [true]]);
 });

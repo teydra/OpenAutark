@@ -1,7 +1,7 @@
 // Pane tab › a view from <data>/pages: the file in a frame of its own (opaque origin, wf-sandbox://page/<name>) that fills the tab
 // and speaks the mini-tools' bridge (shared/blocks/app-bridge.ts) with the same helper wf.js, plus the app's RPC (wf.rpc) and
 // events (wf.listen). Whoever wrote the file may do what the window may do; nothing here reviews it. A changed file reloads
-// (the frame's key is the file's time), the theme follows, and a link opens in a tab of the same surface.
+// (the frame's key is the file's time), the theme follows, and a link opens in a tab of the same surface, a chat or a task in the main zone (page-links.ts).
 // Owns: that frame and its bridge. Never: reads the file itself (main's protocol does) or limits a page's calls.
 
 import { useEffect, useRef } from 'preact/hooks';
@@ -11,7 +11,7 @@ import { hostContext } from '../blocks/app-tools.ts';
 import { theme } from '../blocks/host.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { EmptyState } from '../lib/ui.tsx';
-import { openWebsite } from './pages.ts';
+import { openFromPage } from './page-links.ts';
 import { useSpace } from './space.ts';
 import { userPages } from './user-pages.ts';
 
@@ -51,7 +51,7 @@ function PageFrame(props: { name: string }) {
       switch (msg.method) {
         case APP_METHODS.initialize: return { protocolVersion: APP_BRIDGE_PROTOCOL, hostContext: hostContext('fullscreen', frame), hostCapabilities: { openLinks: {}, serverTools: {} } };
         case APP_METHODS.toolsCall: return tool(msg.params.name, (msg.params.arguments ?? {}) as Record<string, unknown>);
-        case 'ui/open-link': await openWebsite(String(msg.params.url), { space }); return {};
+        case 'ui/open-link': await openFromPage(String(msg.params.url), space); return {};
         case APP_METHODS.displayMode: return { mode: 'fullscreen' };
         default: return msg.id === undefined ? undefined : toolError(`${msg.method} is not available in a page.`);
       }

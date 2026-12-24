@@ -11,6 +11,8 @@ import { callDevices, callHolder, callState } from '../../../shared/model/call.t
 import type { MediaRelayAnswer, MediaRelayLogin } from '../../../shared/model/media-relay.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { watchNetwork } from '../../devices/net-change.ts';
+import { EVERY_LINK } from '../../devices/mesh-methods.ts';
+import { removedHere } from '../../devices/removed-here.ts';
 import { links } from '../../devices/sync/home.ts';
 import { Pinhole } from '../../http/pinhole.ts';
 import { PortMap, unreachableIp } from '../../http/portmap.ts';
@@ -25,7 +27,6 @@ import { RelayProcess, relayProgram } from './relay-process.ts';
 import type { Word } from './turn.ts';
 
 const METHOD = 'calls.relay';
-const LINKS = ['ceo', 'employee', 'employer'] as const;
 /** The PC that holds the call may have to open a relay first. */
 const LOGIN_MS = 25_000;
 /** After a no of the meeting server it is not asked again for so long. */
@@ -38,6 +39,7 @@ const wired = new WeakMap<object, Parts>();
 const testAddress = (): string | undefined => (process.env.WORKFORCE_TEST_DATA ? process.env.WORKFORCE_TEST_RELAY || undefined : undefined);
 const mayRelay = (s: RuntimeServices): boolean => {
   if (process.env.WORKFORCE_TEST_DATA && !testAddress()) return false;
+  if (removedHere(s.db)) return false; // it carries no meeting of a company it is not in
   const { peer, meetingRelay } = s.settings.get().devices;
   return peer === 'lan' && meetingRelay !== false && relayProgram() !== undefined;
 };
@@ -65,7 +67,7 @@ function relayHost(s: RuntimeServices): RelayHost {
   });
 }
 
-/** This PC, then the CEO's, then the employees', as far as they are online. */
+/** This PC, then the CEOs', then the employees', as far as they are online. */
 function pcsNow(s: RuntimeServices): string[] {
   const pc = thisPc(s);
   const linked = quiet(() => links(s.db), []).filter(({ record }) => s.devices.online(record.id));
@@ -103,7 +105,7 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings }: { log: Call
   const parts: Parts = { host, desk, log, rings, stop: () => { offEnd(); offNet(); desk.stop(); void host.stop(); } };
   wired.set(s, parts);
   const mesh = s.devices as unknown as { register?: (method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly string[]) => void } | undefined;
-  if (typeof mesh?.register === 'function') mesh.register(METHOD, (params, from) => serve(s, parts, params, from), LINKS);
+  if (typeof mesh?.register === 'function') mesh.register(METHOD, (params, from) => serve(s, parts, params, from), EVERY_LINK);
 }
 
 export function stopMeetingRelay(services: object): void { wired.get(services)?.stop(); wired.delete(services); }

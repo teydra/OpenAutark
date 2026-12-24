@@ -52,6 +52,7 @@ const STUBS: Record<string, string> = {
   'settings/account-forms.tsx': `import { h } from 'preact';
     export const ConnectionForm = (p) => h('div', { class: 'connection-form', 'data-form': [p.kind, p.plan?.accountId, p.again ? 'again' : undefined].filter(Boolean).join(' ') });`,
   'settings/AccountRow.tsx': `import { h } from 'preact';
+    export const canShare = () => false;
     export const AccountRow = (p) => h('div', { class: 'account-row' }, p.account.label, p.download && h('i', { class: 'row-download' }, String(p.download.fetchMb)), p.onAddKey && h('button', { class: 'add-key', onClick: p.onAddKey }, '+ API key'));`,
   'settings/ConnectionRow.tsx': `import { h } from 'preact';
     export const ConnectionRow = (p) => h('div', { class: 'connection-row' }, p.account.label, h('button', { class: 'enter-again', onClick: () => p.onAgain({ kind: 'api', service: 'openai' }) }, 'Enter again'));`,

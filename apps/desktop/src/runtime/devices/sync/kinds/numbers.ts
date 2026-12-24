@@ -9,6 +9,9 @@
 
 import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
+import { addedInTime, noteBrought, noteEnded } from '../../../company/heard.ts';
+import { liveDevice } from '../../../company/rules.ts';
+import { heldPairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { assignedKind } from './assigned.ts';
 import type { Changed, Kind, State } from './kind.ts';
@@ -72,8 +75,9 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
     keys: () => numbers.devices({ withRemoved: true }).map((device) => String(device.n)),
     compared: ({ user: _user, securityAt: _at, ...rest }) => rest,
     write: (key, state, ctx) => {
-      const { securityAt: came, ...entry } = deviceOf(key, state);
-      const here = entry.key ? numbers.deviceByKey(entry.key) : undefined;
+      const now = s.clock.now();
+      const { securityAt: came, ...entry } = addedInTime(s.db, numbers, deviceOf(key, state), now);
+      const here = heldPairing(numbers, entry); // 5.1.8: an earlier pairing of a phone lends the new one nothing, not even its person
       // 2.1.83: a security held here changes by a CEO user's device only. A member's PC's row that access.ts took with
       // another one (its rename or agents switch made before the CEO's word reached it) keeps it, and 'kept' sends it back
       // as this device's newer change – that PC takes the CEO's word from it, and the next round finds both the same.
@@ -88,7 +92,11 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const at = fromCeo ? came ?? heldAt : heldAt;
       const kept = held !== undefined && entry.security !== undefined && (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held);
       const securityAt = ceoHere ? Math.max(at, heldAt) : 0;
+      const before = Boolean(entry.key && liveDevice(numbers, entry.key));
       numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
+      const after = Boolean(entry.key && liveDevice(numbers, entry.key));
+      if (after && !before) noteBrought(s.db, numbers, entry.key, [ctx.from.device.key], now); // who brought it, and when (company/heard.ts)
+      if (before && !after) noteEnded(s.db, entry.key, ctx.from.device.key, now);
       return kept ? 'kept' : undefined;
     },
     drop: () => {}, // a device is never deleted: removedAt says it left

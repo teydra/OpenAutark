@@ -2,15 +2,15 @@
 // plan tier and state chip, whose login it is,
 // one hint line (provider, address, when a paused plan is back, models), a line only when something is wrong, a plan's
 // windows one short line each with its reset clock, and one Details disclosure for its models and switches (paid extra
-// usage – "Paid extra usage on" also shows closed; "Share with team" where the company has other people – Account.thisPcOnly
-// off = their PCs get it too, the person's own PCs always do). Then a plan login's "+ API key" or, at a key no person entered
+// usage – "Paid extra usage on" also shows closed). Where the company has other people a plan says who uses it, always in
+// sight: "Only me" (Account.thisPcOnly: all of the person's own devices) or "Everyone" (CEO 23.12.2026). Then a plan login's "+ API key" or, at a key no person entered
 // while paid use is off, "Let agents use it" (22.12.2026, charge.ts keyWaits), one action slot (Sign in /
 // Replace key / Use reset / Plan credits), On/Off and the "…" menu (also the right-click menu). Another login of a plan
 // is its tile in ModelSetup.tsx, not a menu item here. The ChatGPT Live voice switch lives in Settings › Models › Calling.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
-import { PROVIDER_NAMES, type Account, type CliDownload, type InstallableCli, type ModelInfo } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type CliDownload, type InstallableCli, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState, readsUsage } from '../../shared/model/plan-roles.ts';
 import { creditsPossible, keyWaits } from '../../shared/model/charge.ts';
@@ -29,7 +29,7 @@ import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
-import { ActionButton, Row, Toggle, useBusy } from './controls.tsx';
+import { ActionButton, Row, Segmented, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
 import { cliInstalls, getCli, installingText } from './phone-clis.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
@@ -96,6 +96,10 @@ function hintOf(account: Account, title: string, repair: string | undefined, cou
   ].filter(Boolean).join(' · ');
 }
 
+/** Whether a plan of this provider can go to the company's other people, and there are some (devices/sync/plan-peers.ts personPlan). */
+export const canShare = (provider: ProviderId): boolean => isPlanProvider(provider) && colleagues().length > 0;
+const USERS = [{ value: 'me', label: 'Only me' }, { value: 'everyone', label: 'Everyone' }] as const;
+
 /**
  * `siblings`: the same provider's accounts in the router's order (providers.ts groupAccounts; Move up / down swaps the
  * priority with the neighbour – it decides among plans whose week resets at the same time and among keys); `running`: the
@@ -119,7 +123,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     });
   };
   const remove = async () => {
-    if (await confirmRemove(account)) await run(() => rpc.call('accounts.remove', { id: account.id }));
+    if (await confirmRemove(account)) await run(() => rpc.call('accounts.remove', { id: account.id, ...(account.auth === 'cli' ? { everywhere: true } : {}) }));
   };
   // B-078: the name the rail and this card show; empty gives the provider's name back (the rail then names the plan by its e-mail)
   const rename = async () => {
@@ -181,7 +185,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
     : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
   const tier = cli ? planLabel(account.plan) : undefined;
-  const share = cli && colleagues().length > 0;
+  const share = cli && canShare(account.provider);
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
@@ -195,7 +199,13 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class={`account-credits-hint account-quota ${planInk(account.provider, account.tone)}`}>{line}</div>)}
         {plan && signedIn && <LimitBars account={account} />}
         {extra?.possible && account.extraUsage === true && <div class="account-paid">Paid extra usage on</div>}
-        {(listed.length > 0 || extra?.possible || share) && (
+        {share && (
+          <div class="account-share" title="Only me: all of your own devices. Everyone: the others in this company too.">
+            <span>Who uses it</span>
+            <Segmented label={`Who uses ${account.label}`} value={account.thisPcOnly ? 'me' : 'everyone'} options={USERS} disabled={busy} onChange={(who) => update({ thisPcOnly: who === 'me' })} />
+          </div>
+        )}
+        {(listed.length > 0 || extra?.possible) && (
           <details class="account-details">
             <summary>Details</summary>
             {listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}
@@ -207,12 +217,6 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
                 </label>
                 {account.extraUsage === true && <div class="account-extra-hint">{extra.hint}</div>}
               </div>
-            )}
-            {share && (
-              <label class="account-switch account-share" title="Others in this company can use it too">
-                <Toggle label={`Share ${account.label} with the team`} checked={account.thisPcOnly !== true} disabled={busy} onChange={(shared) => update({ thisPcOnly: !shared })} />
-                <span>Share with team</span>
-              </label>
             )}
           </details>
         )}

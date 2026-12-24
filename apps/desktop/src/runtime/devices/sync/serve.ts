@@ -6,10 +6,12 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
 import { KvRepo } from '../../store/kv.ts';
+import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
 import { hashState } from './apply.ts';
 import { hashOf, type Entry } from './feed.ts';
+import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
 import { filesIn } from './kinds/rows.ts';
 import { HAS_NS } from './notices.ts';
@@ -82,7 +84,9 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     for (const one of outgoing(sync.s, wire, self, peer)) {
       if (!mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it
+      if (peer.device.kind === 'pc' && one.k === 'devices' && one.s?.removedAt !== undefined && endedByOther(sync.s.db, sync.numbers, String(one.s.key), self.device.key)) continue; // told signed only (company/heard.ts)
       for (const [parent, parentKey] of needs(one)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
+      if (one.k === ASSIGNED) for (const [parent, parentKey] of theirDevices(sync, one)) await add(parent, parentKey);
       const shaped = shapeOut(sync.s, one, self, peer);
       chars += JSON.stringify(shaped).length;
       rows.push(shaped);
@@ -146,6 +150,21 @@ function userLine(sync: DeviceSync, key: string, self: string): Entry | undefine
   const state = sync.feed.get('users', key) ? undefined : kind?.read(key) as State | undefined;
   if (kind && state) sync.feed.put('users', key, { l: 0, at: 0, by: self, h: hashState(kind, state) });
   return sync.feed.get('users', key);
+}
+
+/**
+ * Whose a person's devices are goes in one answer, ahead of the line that makes them a CEO: from the moment another PC holds
+ * them for a CEO who has a device it takes no more for them by this one's word (company/rules.ts mayMove), and what was
+ * given with that step or before it would be refused there for good. The way back too: who is no CEO any more goes ahead of
+ * what they gave back.
+ */
+function theirDevices(sync: DeviceSync, wire: Wire): Array<[string, string]> {
+  const ref = wire.s?.role === 'ceo' ? sync.numbers.users().find((user) => personKey(user.ref) === wire.id)?.ref : wire.s?.user;
+  const owner = typeof ref === 'string' ? sync.numbers.userOf(ref) : undefined;
+  const gave = wire.s?.from; // who is no CEO any more: their role goes with what they gave back
+  const lines: Array<[string, string]> = typeof gave === 'string' && sync.numbers.userOf(gave)?.role === 'member' ? [[ASSIGNED, personKey(gave)]] : [];
+  if (owner?.role === 'ceo') for (const device of sync.numbers.devices()) if (device.user === owner.n) lines.push(['devices', String(device.n)], [ASSIGNED, deviceKey(device)]);
+  return lines;
 }
 
 /** What a line points at, sent ahead of it: a device's person; a row's chat, parent task, manager, space and the stored files it names. */

@@ -48,6 +48,8 @@ const DEADLINE: Record<DisplayOp, number> = {
 const CODES: Record<string, ErrorCode> = { conflict: 'conflict', not_found: 'not_found', bad_request: 'bad_request', forbidden: 'forbidden' };
 
 export class PhoneDisplay {
+  /** Android's number of this screen, from the answer to `start`. */
+  id?: number;
   /** Phone pixels, from the answer to `start`. */
   width = 0;
   height = 0;
@@ -79,11 +81,12 @@ export class PhoneDisplay {
   }
 
   /** Opens the screen; its process ends again when that fails. A phone that cannot do it throws with `details.unsupported`. */
-  static async open(deps: DisplayDeps, options: { notice: DisplayNotice; keepOut: readonly string[] }): Promise<PhoneDisplay> {
+  static async open(deps: DisplayDeps, options: { notice: DisplayNotice; sign?: string }): Promise<PhoneDisplay> {
     const display = new PhoneDisplay(deps);
     try {
-      const { width, height, facts } = await display.call<{ width: number; height: number; facts?: unknown }>('start', { ...options });
+      const { display: id, width, height, facts } = await display.call<{ display?: number; width: number; height: number; facts?: unknown }>('start', { ...options });
       display.facts = facts;
+      if (Number.isInteger(id) && id! > 0) display.id = id; // 0 is the person's own
       display.width = width;
       display.height = height;
       return display;

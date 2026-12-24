@@ -6,6 +6,8 @@
 // neither Trust AI mode nor an open switch answers it. The request says exactly what the call does, so the call holds
 // nothing else (rpc-needs.ts settingsNeed 'mixed'). Off is every agent's to say, and with paid use on nothing here applies.
 // The credits mark of a key, the other way round the lock, is refused where it is set (rpc/handlers/providers.ts).
+// 23.12.2026: an agent in Trust AI mode uses Autark's own app on its second screen (docs/PHONE_SECOND_SCREEN.md), and its taps look
+// like a finger to the app. So a yes to paid use counts only from the app on the phone's own screen; the app marks the others (`aside`).
 // Owns: the click's rule, its words for the agent and what it does. Never: makes, holds or ends a request (service.ts).
 
 import type { ClientScope } from '../../shared/api/protocol.ts';
@@ -24,6 +26,12 @@ export const PAID_STEP = 'Switch on paid use';
 /** What the agent hears once it is done, by the click or another way. */
 export const PAID_ON = 'I do not send the setting again; I go on with what waited for it, unless that is done or no longer needed.';
 
+/** What a yes from the app on another display hears; the person reads it as well as an agent. */
+export const ASIDE_CLICK = 'Paid use is switched on by the person\'s own tap: in Autark on the phone\'s own screen, or on a PC. Nothing was changed.';
+
+/** True for a call of the phone's app while it was on another display than the phone's own (shared/api/protocol.ts). */
+export const asideScope = (scope: ClientScope | undefined): boolean => (scope?.kind === 'device' || scope?.kind === 'person') && scope.aside === true;
+
 /** What a declared click still needs now: nothing once paid use is on. */
 export function clickDue(click: ClickNeed | undefined, settings: Pick<SettingsService, 'get'> | undefined): ClickNeed | undefined {
   return click && !paidAllowed(settings) ? click : undefined;
@@ -40,6 +48,7 @@ export function clickRefusal(click: ClickNeed, asks: boolean, name: string): str
 export function checkClickAnswer(answer: ApprovalAnswer, scope: ClientScope | undefined, isPerson: (scope: ClientScope) => boolean): void {
   if (answer === 'decline') return;
   if (answer !== 'once') throw new WorkforceError('bad_request', 'Paid use is switched on with "Allow paid use"; this request has no "Always".');
+  if (asideScope(scope)) throw new WorkforceError('forbidden', ASIDE_CLICK);
   if (scope && !isPerson(scope)) throw new WorkforceError('forbidden', 'Paid use is switched on by the person whose Autark this is.');
 }
 

@@ -185,8 +185,10 @@ public final class SpokenTurnTest {
     private static void unheard() {
         Fake f = room(true, false);
         check(f.speak(800).told().equals("say Autark does not answer. Your words are kept for the bubble.") && f.spoken().told().equals("over kept:"), "nobody heard the name and no PC read it: after three minutes it ends, says so and keeps what was said");
-        check(!room(true, true).speak(60_000).turn.over(), "a take that holds the name is his: it lasts as long as he speaks");
-        check(!room(false, false).speak(60_000).turn.over(), "one that does not wait for its PC stays as it was");
+        for (boolean later : new boolean[] { true, false }) {
+            f = room(later, later); // it says so before it is over: what was said shows an end, too
+            check(!f.speak(60_000).turn.over() && !f.told().contains("say"), later ? "a take that holds the name is his: it lasts as long as he speaks" : "one that does not wait for its PC stays as it was");
+        }
         f = room(true, false);
         f.quiet(1_400);
         check(f.turn.over() || f.told().startsWith("say "), "a pause just then changes nothing");

@@ -7,7 +7,9 @@
      service that runs its Linux and the page of licences; it runs only after the person switched it on. And full access
      (shell/FullAccess, 2.1.145): its page, and the door where the helper with the user `shell` hands itself over; the door is open to
      that user alone and only while the person has full access on (ShellDoor). The agents' work in the phone's Files app (WorkFiles) is
-     behind a permission that only Android itself holds. Never: part of the Play build. -->
+     behind a permission that only Android itself holds. And code from agents (code/AgentCode): the process it runs in, its page, and what
+     such code may ask the person for; Android asks for each one when code first wants it, never at the installation. No SMS, no call
+     log: Play Protect blocks an app from the web that has them. Never: part of the Play build. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- From Android 12: lets SelfUpdate's USER_ACTION_NOT_REQUIRED count, so Android may install Autark's own update
@@ -38,11 +40,42 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Full access talks to the phone's own adbd on 127.0.0.1; Android will ask for this line there. -->
     <uses-permission android:name="android.permission.USE_LOOPBACK_INTERFACE" />
+    <!-- While the page of full access is open, Android hides other apps' windows over it. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!-- Full access says so when Android's Advanced Protection forbids debugging. -->
     <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
+    <!-- Code from agents. The Lite app has none of these (src/playLite takes them out again). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <application android:requestLegacyExternalStorage="true">
         <activity android:name=".phoneuse.FilesDisclosure" android:exported="false" />
         <activity android:name=".shell.ShellSetup" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".code.CodeSetup" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".code.CodeAsk" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity=""
+            android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode" />
+        <service android:name=".code.CodeService" android:exported="false" android:process=":code" />
         <provider android:name=".shell.ShellDoor" android:authorities="${applicationId}.shell" android:exported="true" />
         <activity android:name=".phonepc.LicencesActivity" android:exported="false" android:label="Licences" />
         <service android:name=".phonepc.PhonePcService" android:exported="false" android:foregroundServiceType="specialUse">

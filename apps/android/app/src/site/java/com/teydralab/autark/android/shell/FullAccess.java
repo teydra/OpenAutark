@@ -8,6 +8,7 @@ package com.teydralab.autark.android.shell;
 // ShellSetup; all are looked at on every request.
 
 import android.app.Activity;
+import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -40,7 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class FullAccess {
-    private static final int NOTICE = 4112, MOST_STREAMS = 16;
+    private static final int NOTICE = 4112, NOTICE_GROUP = 4114, MOST_STREAMS = 16;
     /** The PC waits 20 seconds for an answer. */
     private static final long COMES_MS = 17_000;
     private static final String OFF = "Full access is off on this phone.", FORGOTTEN = "Android has forgotten Autark. Tap to pair it again.";
@@ -108,7 +109,8 @@ public final class FullAccess {
         if (ShellReturn.need(context, COMES_MS)) { reply.result(Json.map("state", "on")); return; }
         ShellWhy why = ShellReturn.why();
         if (why == ShellWhy.PAIR) ask(context, device, FORGOTTEN);
-        else if (why == ShellWhy.TAP || why == ShellWhy.SETUP || why == ShellWhy.SILENT || why == ShellWhy.HAND) ask(context, device, "An AI agent needs it. Tap to connect again.");
+        else if (why == ShellWhy.SETUP) ask(context, device, "An AI agent needs it, and debugging is off. Tap to switch it on again.");
+        else if (why == ShellWhy.TAP || why == ShellWhy.ELSEWHERE || why == ShellWhy.SILENT || why == ShellWhy.HAND) ask(context, device, "An AI agent needs it. Tap to connect again.");
         reply.result(Json.map("state", "waiting", "why", why(why)));
     }
 
@@ -116,33 +118,40 @@ public final class FullAccess {
     private static String why(ShellWhy why) {
         String ended = "Full access has ended on the phone, as at every restart. ";
         switch (why) {
-            case WIFI: return ended + "Android starts it again only on Wi-Fi: by itself on one where the person allowed it, on another after Connect in Autark on the phone (Settings, Devices, Full access).";
-            case TAP: return ended + "Android 12 asks the person once after each restart: on Wi-Fi they tap Autark's notification on the phone, then Connect, then Allow.";
+            case WIFI: return ended + "Android starts it again only on Wi-Fi, and the phone is on none: by itself on one where the person allowed it, on another after Connect in Autark on the phone (Settings, Devices, Full access).";
+            case ELSEWHERE: return ended + "The phone is on a Wi-Fi where the person has not allowed it yet. They tap Autark's notification on the phone and, if Android asks, Allow. On a Wi-Fi where they allowed it, it starts again by itself.";
+            case TAP: return ended + "Android 12 asks the person once after each restart: on Wi-Fi they tap Autark's notification on the phone, then Allow.";
             case PAIR: return "Android no longer knows Autark's key. The person taps Autark's notification on the phone and pairs again.";
-            case SETUP: return ended + "Debugging is off on the phone. The person taps Autark's notification there, then Connect.";
-            case SILENT: return "Full access is not running on the phone, and its debugging does not answer. On Wi-Fi the person taps Autark's notification there, then Connect.";
-            case HAND: return "Full access is not running on the phone, and only the person can switch wireless debugging on there now. On Wi-Fi they tap Autark's notification on the phone, then Open Wireless debugging, switch it on, go back to Autark and tap Connect.";
+            case SETUP: return "Full access is not running on the phone, because debugging is off there. On Wi-Fi the person taps Autark's notification there, and it connects again.";
+            case SILENT: return "Full access is not running on the phone, and its debugging does not answer. On Wi-Fi the person taps Autark's notification there, and it tries again.";
+            case HAND: return "Full access is not running on the phone, and only the person can switch wireless debugging on there now. On Wi-Fi they tap Autark's notification on the phone, then Open Wireless debugging, and switch it on; Autark connects by itself and switches it off again.";
             default: return ended + "It is starting again; I ask once more in a minute.";
         }
     }
 
-    /** Android dropped the key: the phone was away from an allowed Wi-Fi for more than a week and then restarted, or the person removed it. */
+    /** Android dropped the key: the phone was away from an allowed Wi-Fi for about a week after a restart, or the person removed it. */
     static void forgotten(Context context) {
         String device = ShellState.some(context);
         if (device != null) ask(context, device, FORGOTTEN);
     }
 
+    /** One tap has to reach the page. Android bundles an app's notifications from two on, and a tap on its bundle opens the app instead, so
+     *  this one stands in a group of its own; a group without its summary is bundled too (Android 16). Android shows the two as one. */
     private static void ask(Context context, String device, String words) {
-        PendingIntent open = PendingIntent.getActivity(context, NOTICE, ShellSetup.intent(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent open = PendingIntent.getActivity(context, NOTICE, ShellSetup.asked(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PhoneUseAsk.post(context, NOTICE, PhoneUseAsk.builder(context).setContentTitle("Full access is waiting for you")
-            .setContentText(words).setContentIntent(open).build());
+        Notification.Builder notice = PhoneUseAsk.builder(context).setContentTitle("Full access is waiting for you")
+            .setContentText(words).setContentIntent(open).setGroup("full-access");
+        PhoneUseAsk.post(context, NOTICE, notice.build());
+        PhoneUseAsk.post(context, NOTICE_GROUP, notice.setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).build());
     }
 
-    /** It is back, or no longer wanted: nothing left to ask. */
+    /** Tapped, back, or no longer wanted: nothing left to ask. */
     static void settled(Context context) {
         NotificationManager notices = context.getSystemService(NotificationManager.class);
-        if (notices != null) notices.cancel(NOTICE);
+        if (notices == null) return;
+        notices.cancel(NOTICE);
+        notices.cancel(NOTICE_GROUP);
     }
 
     /** The bytes of one adb connection. An update of Autark waits for its end, as for every step on this phone. */

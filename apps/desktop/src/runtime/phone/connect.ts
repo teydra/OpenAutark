@@ -12,9 +12,10 @@ import { isIPv6 } from 'node:net';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { NearbyPhone } from '../../shared/model/phone.ts';
 import type { ExecResult } from './adb-exec.ts';
+import type { LinkRun } from './adb-link.ts';
 
-/** AdbPhone's runner: adb with these arguments (no shell); `allowFailure` returns a non-zero exit. */
-export type AdbRun = (args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }) => Promise<ExecResult>;
+/** AdbPhone's runner: adb with these arguments (no shell); `allowFailure` returns a non-zero exit, `again`: what a repair of the link may repeat (adb-link.ts). */
+export type AdbRun = (args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean; stdin?: string } & LinkRun) => Promise<ExecResult>;
 
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const HOSTNAME = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$/;
@@ -94,7 +95,7 @@ export async function pairPhone(run: AdbRun, address: string, code: string): Pro
  *  one adb (app-shell.ts), so the address is taken as it is; it can be a file. */
 export async function connectPhone(run: AdbRun, address: string, made = false): Promise<{ address: string; already: boolean }> {
   const target = made ? { address } : parseAddress(address);
-  const out = said(await run(['connect', target.address], { timeoutMs: 20_000, allowFailure: true }));
+  const out = said(await run(['connect', target.address], { timeoutMs: 20_000, allowFailure: true, again: true }));
   if (/already connected to/i.test(out)) return { address: target.address, already: true };
   if (/^\s*connected to /im.test(out)) return { address: target.address, already: false };
   if (made) throw new WorkforceError('unavailable', `adb did not come${lastLine(out) ? `: ${lastLine(out)}` : ''}.`);
@@ -114,7 +115,7 @@ export async function disconnectPhone(run: AdbRun, serial: string, made = false)
   const target = made || MDNS_SERIAL.test(value) ? value : (() => {
     try { return parseAddress(value).address; } catch { throw new WorkforceError('bad_request', 'Only phones on wireless debugging can be disconnected here (unplug a USB cable instead).'); }
   })();
-  const out = said(await run(['disconnect', target], { timeoutMs: 15_000, allowFailure: true }));
+  const out = said(await run(['disconnect', target], { timeoutMs: 15_000, allowFailure: true, again: true }));
   if (/no such device|not connected/i.test(out)) return { serial: target, was: false };
   if (/disconnected/i.test(out)) return { serial: target, was: true };
   throw new WorkforceError('unavailable', `Could not disconnect ${target}${lastLine(out) ? `: ${lastLine(out)}` : ''}.`);
@@ -122,7 +123,7 @@ export async function disconnectPhone(run: AdbRun, serial: string, made = false)
 
 /** Phones announcing wireless debugging nearby; empty when this adb has no mDNS support. */
 export async function discoverPhones(run: AdbRun): Promise<NearbyPhone[]> {
-  const result = await run(['mdns', 'services'], { timeoutMs: 10_000, allowFailure: true });
+  const result = await run(['mdns', 'services'], { timeoutMs: 10_000, allowFailure: true, again: true });
   if (result.code !== 0) return [];
   return parseMdns(Buffer.from(result.stdout).toString('utf8'));
 }

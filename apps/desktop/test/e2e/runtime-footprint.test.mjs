@@ -1,6 +1,7 @@
 // End-to-end measurement (audit 23.10., 8 GB reference): memory and CPU of the real headless runtime
 // (built app/runtime-cli.mjs, deterministic fake engine, real WebSocket RPC, temp profile) after start,
-// idle, while agents work (several chats with turns at once, task tools included) and idle again.
+// idle, while agents work and idle again. The load: four agents with a turn each at once (an agent has one main turn at a
+// time, whatever chats it is in – agents/dispatcher.ts), then one agent written to in four chats at once, then a task each.
 // Reads the runtime's own numbers (system.resources › runtime: rss, heap, CPU time) and prints them as
 // diagnostics; CPU shares are CPU-time deltas over wall time (the sampler's reads would reset the
 // field cpuPercent). Asserts the budgets the 8 GB laptop needs: idle < 2 % of one core once start-up
@@ -14,7 +15,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MESSAGE_EVENTS, startRuntime } from './lib/runtime-client.mjs';
 
-const CHATS = 4;
+const CHATS = 4; // one agent each: turns at once
 const ROUNDS = 3;
 const SETTLE_MS = 15_000; // start-up / after-turn background work (indexing, memory scans) ends
 const IDLE_WINDOW_MS = 20_000;
@@ -45,34 +46,44 @@ test('runtime footprint: start, idle, fake-engine load, idle again', { timeout: 
   t.diagnostic(`idle ${IDLE_WINDOW_MS / 1000} s (after ${SETTLE_MS / 1000} s): ${fmt(idle)}, cpu ${quiet.cpu.toFixed(2)} %`);
 
   const manager = (await client.call('agents.list')).find((agent) => agent.template === 'manager');
-  const chats = [];
-  for (let i = 0; i < CHATS; i++) {
-    const chat = await client.call('chats.create', { title: `Load ${i + 1}`, agentIds: [manager.id] });
+  const chatWith = async (title, agent) => {
+    const chat = await client.call('chats.create', { title, agentIds: [agent.id] });
     await client.call('events.subscribe', { topics: [`chat:${chat.id}`] });
-    chats.push(chat);
+    return { ...chat, agent };
+  };
+  const chats = [];
+  const shared = []; // four chats of the one manager
+  for (let i = 0; i < CHATS; i++) {
+    chats.push(await chatWith(`Load ${i + 1}`, await client.call('agents.create', { name: `Load agent ${i + 1}`, managerId: manager.id })));
+    shared.push(await chatWith(`Shared ${i + 1}`, manager));
   }
+  /** Sends `body` into `chat`; resolves once its agent said it back, in one of the chats `where`. */
+  const said = async (chat, body, where) => {
+    await client.call('messages.send', { conversationId: chat.id, body });
+    await client.waitFor(MESSAGE_EVENTS, (m) => where.some((one) => one.id === m.conversationId) && m.authorId === chat.agent.id && m.state === 'final' && m.body.includes(body), 90_000);
+  };
   let peak = 0;
   let peakHeap = 0;
   let sampling = true;
   const sampler = (async () => {
     while (sampling) { const u = await usage(client).catch(() => undefined); if (u) { peak = Math.max(peak, u.rssMb); peakHeap = Math.max(peakHeap, u.heapUsedMb); } await sleep(250); }
   })();
+  t.after(() => { sampling = false; }); // a failure below must not leave the sampler running: it kept the file's process alive
   const loadStart = Date.now();
   const loadFrom = await usage(client);
   for (let round = 0; round < ROUNDS; round++) {
-    await Promise.all(chats.map(async (chat, i) => {
-      const body = `Round ${round + 1} in chat ${i + 1}: please answer briefly`;
-      await client.call('messages.send', { conversationId: chat.id, body });
-      await client.waitFor(MESSAGE_EVENTS, (m) => m.conversationId === chat.id && m.authorId === manager.id && m.state === 'final' && m.body.includes(`Round ${round + 1} in chat ${i + 1}`), 90_000);
-    }));
+    await Promise.all(chats.map((chat, i) => said(chat, `Round ${round + 1} in chat ${i + 1}: please answer briefly`, [chat])));
   }
-  await Promise.all(chats.map((chat) => client.call('tasks.create', { conversationId: chat.id, title: `Load task ${chat.title}`, to: manager.id })));
+  // One agent, four chats at once: a turn takes the lines of every chat and the fake answers in the newest one's chat, so
+  // each line has to come back, in whichever of the four – none may get lost.
+  await Promise.all(shared.map((chat, i) => said(chat, `Shared line ${i + 1}: please answer briefly`, shared)));
+  await Promise.all(chats.map((chat) => client.call('tasks.create', { conversationId: chat.id, title: `Load task ${chat.title}`, to: chat.agent.id })));
   await sleep(3000);
   const load = await usage(client);
   sampling = false;
   await sampler;
   const turns = CHATS * ROUNDS;
-  t.diagnostic(`load (${turns} turns in ${CHATS} chats + ${CHATS} tasks, ${((Date.now() - loadStart) / 1000).toFixed(1)} s): ${fmt(load)}, cpu ${cpu(loadFrom, load).toFixed(1)} %, peak rss ${peak.toFixed(0)} MB, peak heap ${peakHeap.toFixed(0)} MB`);
+  t.diagnostic(`load (${turns} turns of ${CHATS} agents, ${CHATS} chats of one agent, ${CHATS} tasks, ${((Date.now() - loadStart) / 1000).toFixed(1)} s): ${fmt(load)}, cpu ${cpu(loadFrom, load).toFixed(1)} %, peak rss ${peak.toFixed(0)} MB, peak heap ${peakHeap.toFixed(0)} MB`);
 
   const calm = await idleWindow(client);
   const after = calm.usage;

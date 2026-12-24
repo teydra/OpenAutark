@@ -3,6 +3,7 @@
 // Owns: that wiring and the lookups the tool uses. Never: a seat's life (seats.ts, bridge.ts).
 
 import type { RuntimeServices } from '../../contracts.ts';
+import { whileHere } from '../../devices/removed-here.ts';
 import type { CallParts } from '../wiring.ts';
 import { voiceCallsOf } from '../voice/wiring.ts';
 import { Bridges } from './bridge.ts';
@@ -14,7 +15,7 @@ export function wireOutside(services: RuntimeServices, { log }: CallParts): void
   const meeting = services.host?.meeting?.bind(services.host);
   if (!meeting) return; // a headless host has no window to send
   const warn = (text: string, details: Record<string, unknown>) => { try { services.log.warn(text, details); } catch { /* no log */ } };
-  const seats = new OutsideSeats({ log, meeting, voice: () => voiceCallsOf(services), warn });
+  const seats = new OutsideSeats({ log, meeting, voice: () => voiceCallsOf(services), warn, stay: () => whileHere(services.db) });
   all.set(services, { seats, bridges: new Bridges(services, { log, meeting, warn, alone: (callId, url) => seats.giveWay(callId, url) }) });
 }
 

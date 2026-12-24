@@ -8,7 +8,8 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
-import { leaveCall, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
+import { heldElsewhere, leaveCall, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
+import { staying } from '../../../src/ui/chat/call/stay.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { realtimeChat, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -202,6 +203,56 @@ test('a hang-up is said again only when the connection lost it', async () => {
   assert.equal(said, 3, 'and never a third time');
 });
 
+test('7.1.9: a hang-up said again after the person joined again means the stay that is over, not the new one', async () => {
+  const said: Array<string | undefined> = [];
+  let lost = true;
+  const page = staying((async (method: string, params: { stay?: string }) => {
+    if (method === 'calls.start') return { callId: 'call_back' };
+    said.push(params.stay);
+    if (lost) throw new Error(LOST_TEXT);
+    return { ok: true };
+  }) as unknown as typeof rpc.call);
+  rpc.status.value = 'open';
+  await page('calls.start', { conversationId: 'ch_1' });
+  rpc.status.value = 'closed';
+  await assert.rejects(leaveCall(page, 'call_back'));
+  lost = false;
+  await page('calls.start', { conversationId: 'ch_1', callId: 'call_back' });
+  rpc.status.value = 'open';
+  await flush();
+  await leaveCall(page, 'call_back');
+  assert.equal(said.length, 3);
+  assert.ok(said[0]);
+  assert.equal(said[1], said[0], 'the repeat');
+  assert.notEqual(said[2], said[0], 'the second stay');
+});
+
+test('7.1.13: a leave nobody hung up for says so, also when it is said again; a PC that does not know a word is asked without that word only', async () => {
+  const leave = async (unknown: string[], linked = true) => {
+    const said: string[][] = [];
+    const page = staying((async (method: string, params: object) => {
+      if (method === 'calls.start') return { callId: 'call_drop' };
+      if (rpc.status.peek() !== 'open') throw new Error(LOST_TEXT);
+      said.push(Object.keys(params).sort());
+      const word = unknown.find((one) => one in params);
+      if (word) throw new RpcError({ code: 'bad_request', message: `Invalid parameter "params.${word}": unknown property.`, details: { param: `params.${word}` } });
+      return { ok: true };
+    }) as unknown as typeof rpc.call);
+    rpc.status.value = 'open';
+    await page('calls.start', { conversationId: 'ch_1' });
+    if (!linked) rpc.status.value = 'closed';
+    const left = leaveCall(page, 'call_drop', true);
+    if (linked) await left; else { await assert.rejects(left); rpc.status.value = 'open'; await flush(); }
+    return said;
+  };
+  const whole = ['callId', 'dropped', 'stay'];
+  assert.deepEqual(await leave([]), [whole]);
+  assert.deepEqual(await leave([], false), [whole], 'the connection lost it: said again as it was');
+  assert.deepEqual(await leave(['dropped']), [whole, ['callId', 'stay']]);
+  assert.deepEqual(await leave(['stay']), [whole, ['callId', 'dropped']]);
+  assert.deepEqual(await leave(['stay', 'dropped']), [whole, ['callId', 'dropped'], ['callId']], 'an older PC: a plain leave, as before');
+});
+
 /** The phone app's answer to a page's call while it has no channel to a PC (relay/PageLink.java UNLINKED). */
 const unlinked = () => new RpcError({ code: 'unavailable', message: 'Autark is not reachable right now.' });
 
@@ -270,4 +321,17 @@ test('the call left the list and the phone app has no channel to ask why: the ca
   rpc.status.value = 'open';
   await flush();
   assert.equal(app.arrived, 1, 'the PC that still holds this device in the call hears it');
+});
+
+test('8.1.22: a voice that did not connect gives its call up only when the PC names another device as the holder', async () => {
+  const ME = 'dev_b/device:dev_phone';
+  const says = (answer: () => unknown) => (async () => answer()) as unknown as typeof rpc.call;
+  const held = (holder: string, more: object = {}) => says(() => ({ calls: [{ callId: 'call_other', state: 'running', holder: 'dev_b/device:pc' }, { callId: CALL, state: 'running', holder, ...more }] }));
+  assert.equal(await heldElsewhere(held('dev_a/device:pc'), CALL, ME), true);
+  assert.equal(await heldElsewhere(held(ME), CALL, ME), false, 'it holds the call itself');
+  assert.equal(await heldElsewhere(held('dev_a/device:dev_phone'), CALL, ME), false, 'the same phone, by another PC of the company');
+  assert.equal(await heldElsewhere(held('dev_a/device:pc', { state: 'ringing' }), CALL, ME), false);
+  assert.equal(await heldElsewhere(says(() => ({ calls: [] })), CALL, ME), false, 'not listed');
+  assert.equal(await heldElsewhere(says(() => ({ sdp: 'v=0' })), CALL, ME), false, 'an answer it cannot read');
+  assert.equal(await heldElsewhere(says(() => { throw new Error(NOT_SENT_PHONE); }), CALL, ME), false, 'no answer');
 });

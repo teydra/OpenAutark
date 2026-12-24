@@ -8,11 +8,13 @@
 // 23.12.2026: the loudspeaker stayed asked for until the app's process ended, and the earpiece never got its own volume back).
 // 09.12.2026 (owner: the agent's voice was far too quiet, and the speaker was a menu away): while a call's voice is live (begin, from
 // KeepAlive's call hold) the phone is in MODE_IN_COMMUNICATION, and CallLoudness keeps the volumes of the outputs the call reaches: it
-// hears of every switch (moved), starts with begin and gives the phone its own levels back in reset, before the mode and route go.
+// hears of every switch (moved), starts with begin and gives the phone its own levels back in reset, before the mode and route go; on
+// Android 13+ the loudspeaker and the earpiece in leaveAgain, once the web view has closed the sound (24.12.2026, 10.1.7).
 // 20.12.2026 (6S3, owner #25 "the speaker button is still there"): a call's first begin with no route chosen yet goes to the
 // loudspeaker unless a headset is there (CallAudioRouteRule.startRoute).
 // 22.12.2026 (task 2.1.152): another app, or the web view when it closes a microphone, can take the call's mode and route away in the
-// middle of a call; mend (CallSound says when) sets both again, the route being the one last chosen here.
+// middle of a call; mend (CallSound says when) sets both again, the route being the one last chosen here. 24.12.2026 (10.1.6): the
+// route also when it went alone, the mode being in order (strayed), at once where Android tells of it.
 // 23.12.2026 (2.1.195, owner: the voice came out at the ear, not at the main speaker): a call answered from a ring is Telecom's
 // (AutarkConnection). Telecom then owns the phone's sound mode and route, and Android ignores this app's setCommunicationDevice; so the
 // route is asked for there (AutarkConnection.route), and its answer (telecom) says where the sound is. Where it belongs, from the
@@ -52,6 +54,7 @@ final class CallAudioRoute {
     private static String wanted;
     /** Where this call's sound belongs. */
     private static CallAudioRouteRule.Plan plan = new CallAudioRouteRule.Plan();
+    private static CallAudioRouteRule.RouteKeeper keeper = new CallAudioRouteRule.RouteKeeper();
     /** The newest watch: its callback, and what tells its page that the route may have moved. */
     private static AudioDeviceCallback watching;
     private static Runnable moved;
@@ -159,15 +162,16 @@ final class CallAudioRoute {
         AudioManager audio = audio(context);
         if (audio == null || !CallAudioRouteRule.valid(route)) return message(context, "Unknown route.");
         if (!available(audio).contains(route)) return message(context, "This phone has no " + route + " now.");
-        boolean done = go(audio, route);
+        boolean done = go(audio, route, true);
         if (done) { plan.choose(route); chosenAt = SystemClock.elapsedRealtime(); }
         return message(context, done ? null : "Android did not switch to " + route + ".");
     }
 
-    /** Sends the call's sound to `route`; false when the phone has none now or Android would not. */
+    /** Sends the call's sound to `route`, `anew` or back to it; false when the phone has none now or Android would not. */
     @SuppressWarnings("deprecation")
-    private static boolean go(AudioManager audio, String route) {
+    private static boolean go(AudioManager audio, String route, boolean anew) {
         if (!available(audio).contains(route)) return false;
+        keeper.sent(anew, SystemClock.elapsedRealtime());
         AutarkConnection telecom = CallConnectionService.accepted();
         if (telecom != null) {
             telecom.route(route);
@@ -194,7 +198,7 @@ final class CallAudioRoute {
         try {
             String next = plan.telecom(route, onlyWatch(audio), SystemClock.elapsedRealtime());
             List<String> on = CallAudioRouteRule.telecomRoutes(route);
-            if (next != null) go(audio, next);
+            if (next != null) go(audio, next, true);
             else if (!on.isEmpty()) { wanted = on.get(0); CallLoudness.moved(); }
         } catch (RuntimeException ignored) { /* the audio service went */ }
         if (moved != null) moved.run();
@@ -206,7 +210,7 @@ final class CallAudioRoute {
         if (audio == null || !started) return;
         try {
             String next = plan.devices(types(withoutWatch(devices(audio))), SystemClock.elapsedRealtime());
-            if (next != null) go(audio, next);
+            if (next != null) go(audio, next, true);
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }
 
@@ -223,11 +227,13 @@ final class CallAudioRoute {
             CallLoudness.start(context);
             if (!started) {
                 started = true;
+                keeper = new CallAudioRouteRule.RouteKeeper();
                 long now = SystemClock.elapsedRealtime();
                 boolean chosen = changed && now - chosenAt < CHOICE_MS;
-                if (!chosen) { plan = new CallAudioRouteRule.Plan(); wanted = null; }
+                if (chosen) keeper.sent(true, chosenAt); // a headset chosen a moment ago is still connecting
+                else { plan = new CallAudioRouteRule.Plan(); wanted = null; }
                 String start = plan.begin(types(withoutWatch(devices(audio))), now);
-                if (start != null && !chosen) go(audio, start);
+                if (start != null && !chosen) go(audio, start, true);
             }
             CallLoudness.moved();
         } catch (RuntimeException ignored) { /* the audio service went */ }
@@ -241,9 +247,30 @@ final class CallAudioRoute {
             if (!CallAudioRouteRule.free(audio.getMode())) return;
             audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
             List<String> routes = available(audio);
-            if (CallAudioRouteRule.lost(wanted, current(audio, routes), routes)) go(audio, wanted);
+            if (CallAudioRouteRule.lost(wanted, current(audio, routes), routes)) go(audio, wanted, false);
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }
+
+    /** The call mode alone, when nobody has it: whether the route goes back too is strayed's to say (a headset may be connecting). */
+    static synchronized void mode(Context context) {
+        AudioManager audio = audio(context);
+        if (audio == null || !started) return;
+        try { audio.setMode(AudioManager.MODE_IN_COMMUNICATION); }
+        catch (RuntimeException ignored) { /* the audio service went */ }
+    }
+
+    /** True when the running call left its route and mend is to send it back. Telecom's route is Telecom's, a phone call's the phone's. */
+    static synchronized boolean strayed(Context context) {
+        AudioManager audio = audio(context);
+        if (audio == null || !started || CallConnectionService.accepted() != null) return false;
+        try {
+            List<String> routes = available(audio);
+            return CallAudioRouteRule.free(audio.getMode()) && keeper.strayed(wanted, current(audio, routes), routes, SystemClock.elapsedRealtime());
+        } catch (RuntimeException ignored) { return false; /* the audio service went */ }
+    }
+
+    /** CallSound's regular look begins. */
+    static synchronized void look() { keeper.look(); }
 
     /** The route the call is on now. */
     static String route(Context context) {
@@ -257,9 +284,12 @@ final class CallAudioRoute {
         return audio == null ? "" : String.join(" ", available(audio));
     }
 
-    /** The call ended: the phone's own volumes first, while the sound is still where the call had it; then Android chooses route and mode again. */
+    /**
+     * The call ended: the phone's own volumes first, while the sound is still where the call had it; then Android chooses route and mode
+     * again. When the volumes could not go back yet, the route waits for leaveAgain.
+     */
     static synchronized void reset(Context context) {
-        CallLoudness.stop();
+        boolean paid = CallLoudness.stop();
         if (!changed && !started) return;
         changed = false;
         started = false;
@@ -268,7 +298,7 @@ final class CallAudioRoute {
         AudioManager audio = audio(context);
         if (audio == null) return;
         try {
-            leave(audio);
+            if (paid) leave(audio);
             audio.setMode(AudioManager.MODE_NORMAL);
         } catch (RuntimeException ignored) { /* the audio service went */ }
         leaveIn(LEAVE_MS, context.getApplicationContext(), audio);
@@ -281,6 +311,14 @@ final class CallAudioRoute {
         else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
     }
 
+    /** After a call the sound goes to the loudspeaker once more, for CallLoudness.last; leave takes it back. False: Android would not. */
+    static boolean speaker(AudioManager audio) {
+        if (Build.VERSION.SDK_INT < 31) return false;
+        List<AudioDeviceInfo> devices = devices(audio);
+        int at = CallAudioRouteRule.deviceFor(CallAudioRouteRule.SPEAKER, types(devices));
+        return at >= 0 && audio.setCommunicationDevice(devices.get(at));
+    }
+
     private static void leaveIn(long ms, Context app, AudioManager audio) {
         if (leaving != null) MAIN.removeCallbacks(leaving);
         leaving = () -> leaveAgain(ms, app, audio);
@@ -290,12 +328,15 @@ final class CallAudioRoute {
     /**
      * What the web view asked for after reset goes too, unless a call began or a route was chosen since, and then the output the phone
      * returns to gets its volumes. Looked at again after twice the time: once in any case, because the web view can be later than the first
-     * look, and as long as the phone is not back in its normal mode (a slow end, or somebody else's call).
+     * look, and as long as the phone is not back in its normal mode (a slow end, or somebody else's call). The output in use until then gets
+     * its volumes first: Android sets a level only where the sound is.
      */
     private static synchronized void leaveAgain(long ms, Context app, AudioManager audio) {
-        if (started || changed) return;
+        if (started || changed) { CallLoudness.owed(app); return; }
         try {
             boolean over = audio.getMode() == AudioManager.MODE_NORMAL;
+            long left = CallLoudness.last();
+            if (left > 0) { MAIN.postDelayed(leaving, left); return; }
             if (over) leave(audio);
             if (over) CallLoudness.owed(app);
             if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);
@@ -332,7 +373,7 @@ final class CallAudioRoute {
         moved = changed;
         audio.registerAudioDeviceCallback(watch, handler);
         if (Build.VERSION.SDK_INT >= 31) {
-            AudioManager.OnCommunicationDeviceChangedListener switched = device -> { CallLoudness.moved(); changed.run(); };
+            AudioManager.OnCommunicationDeviceChangedListener switched = device -> { CallSound.moved(); CallLoudness.moved(); changed.run(); };
             audio.addOnCommunicationDeviceChangedListener(handler::post, switched);
             watch.switched = switched;
         }

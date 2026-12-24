@@ -1,6 +1,7 @@
 // Start guard (23.10.2026): a small file <data>/boot.json, outside the database (which may be the
 // problem), records each start of the runtime utility process. A start that fails with an
-// UpgradeError (db/upgrade.ts) pins a repair problem at once; other failures and hard crashes
+// UpgradeError (db/upgrade.ts), or on a backup that did not open (portability/new-company.ts),
+// pins a repair problem at once; other failures and hard crashes
 // (the process died before the runtime was stable, STABLE_MS after ready) count, and the start
 // after MAX_ATTEMPTS of them in a row shows the repair screen ('crash_loop'). The pinned problem
 // stays until the person presses Retry or restores data (clearRepair) or another app version
@@ -16,6 +17,7 @@ import type { StartProblem, StartProblemCode } from '../../shared/model/repair.t
 import { redactText } from '../../shared/secrets/redact-text.ts';
 import { DeviceKeyUnavailable } from '../devices/identity.ts';
 import { isUpgradeError } from '../db/upgrade.ts';
+import { BackupNotOpened } from '../portability/new-company.ts';
 
 /** Failed or crashed starts in a row before the next one shows the repair screen. */
 export const MAX_ATTEMPTS = 3;
@@ -109,6 +111,8 @@ export class BootJournal {
       schema = { ...(error.dataSchema !== undefined ? { dataSchema: error.dataSchema } : {}), appSchema: error.appSchema };
     } else if (error instanceof DeviceKeyUnavailable) {
       code = 'device_key_unavailable';
+    } else if (error instanceof BackupNotOpened) {
+      code = 'backup_not_opened';
     } else if (attempts >= MAX_ATTEMPTS) {
       code = 'crash_loop';
     }

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { broadcastTargets, lanHosts, magicPacket, macsOf, normalMac, ownMacs, RESEND_MS, sendMagic, wakeOnLan, WOL_PORTS, type WolSocket } from '../../../src/runtime/devices/wol.ts';
+import dgram from 'node:dgram';
+import { EventEmitter } from 'node:events';
+import { broadcastTargets, lanHosts, magicPacket, macsOf, normalMac, ownMacs, RESEND_MS, sendMagic, wakeOnLan, wakeOwn, WOL_PORTS, type WolSocket } from '../../../src/runtime/devices/wol.ts';
 
 function mockSocket() {
   const sent: { packet: Buffer; port: number; host: string }[] = [];
@@ -56,4 +58,21 @@ test('wakeOnLan: learned MACs only, once per RESEND_MS unless forced', async () 
   assert.equal(await wakeOnLan(owner, record, { now: 2000 + RESEND_MS, open: mock.open, interfaces: ifaces }), true);
   assert.equal(await wakeOnLan(owner, { id: 'pc-3', caps: {}, addresses: [] } as never, { now: 0, open: mock.open }), false);
   assert.deepEqual(macsOf({ caps: { macs: ['x', 'A4:BB:6D:01:02:03'] } } as never), ['a4:bb:6d:01:02:03']);
+});
+
+test('wakeOwn says what went out: the packet, and whether its helper took the start', async (t) => {
+  const packets: string[] = [];
+  t.mock.method(dgram, 'createSocket', () => Object.assign(new EventEmitter(), { // no real packet leaves this PC
+    bind: (_port: number, ready: () => void) => queueMicrotask(ready), setBroadcast: () => undefined, close: () => undefined,
+    send: (_packet: Buffer, _port: number, host: string, done: () => void) => { packets.push(host); done(); },
+  }) as unknown as dgram.Socket);
+  const own = { kind: 'pc', status: 'offline', publicKey: 'test' };
+  const tower = { ...own, id: 'pc-4', caps: { macs: ['A4:BB:6D:01:02:03'] }, addresses: ['192.168.1.20:47812'] } as never;
+  const unknownCard = { ...own, id: 'pc-5', caps: {}, addresses: [] } as never;
+  const refused = async () => { throw new Error('nobody waits there'); };
+  assert.deepEqual(await wakeOwn({}, tower, 1000, async () => undefined), { packet: true, helper: true });
+  assert.ok(packets.includes('192.168.1.20'));
+  assert.deepEqual(await wakeOwn({}, tower, 1000, refused), { packet: true, helper: false }, 'only a packet into the network');
+  assert.deepEqual(await wakeOwn({}, unknownCard, 1000, async () => undefined), { packet: false, helper: true });
+  await assert.rejects(wakeOwn({}, unknownCard, 1000, refused), /nobody waits there/, 'nothing went out: its reason');
 });

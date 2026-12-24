@@ -30,18 +30,15 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { callHolder, callSignal, type CallDevice } from '../../../shared/model/call.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
-import { autoCall } from '../../calls/auto-target.ts';
+import { callMeansJoin, soundOnOther } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
-import { spokenCommand } from '../../calls/spoken-command.ts';
-import { saidAfter } from '../../calls/spoken-after.ts';
-import { afterModel, nameModel, spokenModel, type ReadSpoken } from '../../calls/spoken-model.ts';
-import { isNamed } from '../../calls/spoken-name.ts';
+import { STAY_MAX, stayIn } from '../../calls/stay.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
 import { relayLogin } from '../../calls/relay/relay-wiring.ts';
-import { voiceOffer } from '../../calls/voice/wiring.ts';
+import { voiceOffer, voiceReached } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
@@ -50,8 +47,8 @@ import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
-import { readerDevice } from '../actor.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { registerSaid } from './calls-said.ts';
 
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */
 const HEARD_BY = ['plan', 'local', 'service', 'listener', 'unknown'] as const;
@@ -142,13 +139,14 @@ export function register(table: HandlerTable): void {
       there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – while that PC is reachable another PC refuses (conflict, details.rang = that PC), so the phone\'s page can move there. Absent: answered here.' },
       scope: { type: ['object', 'null'] },
       engine: { type: ['string', 'null'], enum: [...VOICE_ENGINES, null] },
+      stay: { type: ['string', 'null'], maxLength: STAY_MAX, description: 'This device\'s stay in the call: a new id for each Join, said again by its spoken lines and by calls.end.' },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
-    const device = callDevice(ctx);
     const o = input(params);
+    const device = { ...callDevice(ctx), ...stayIn(o['stay']) };
     const requested = id(o, 'conversationId');
-    const take = optText(o, 'callId', { max: 64 });
+    let take = optText(o, 'callId', { max: 64 });
     const there = optBool(o, 'there') === true;
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
     const handoff = optBool(o, 'handoff'); // Meetings 10.12.2026: false joins a person's second device without taking its sound (the one explicit action is Join, absent or true)
@@ -166,23 +164,33 @@ export function register(table: HandlerTable): void {
       const record = log.record(conversationId, callId);
       const voice = voiceOffer(ctx.services, engine);
       return {
-        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const } : {}),
+        callId, holder, ...(say ? { say } : {}), ...(record && callHolder(record) !== holder ? { joined: true as const, ...(soundOnOther(record, device, holder) ? { own: true as const } : {}) } : {}),
         ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),
       };
     };
     if (!take) {
       let opened = false;
       const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; }, handoff: handoff !== false });
-      if (!opened) return answer(callId); // the chat's running call: this device is in it, its roles stay
-      const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
-      for (const person of place.people) {
-        const state = hub?.state(callId);
-        if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
+      if (opened) {
+        const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
+        for (const person of place.people) {
+          const state = hub?.state(callId);
+          if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
+        }
+        return answer(callId, undefined, live);
       }
-      return answer(callId, undefined, live);
+      // The chat's running call: this device is in it, its roles stay. 8.1.22: out of a PC that is out of reach it brings the call
+      // back like a Join – it only heard "you are in", so the button did nothing.
+      const { clock, devices } = ctx.services;
+      if (handoff === false || !callMeansJoin(log.record(conversationId, callId), clock.now(), device, log.who(device.key), (pc) => devices.online(pc))) return answer(callId);
+      take = callId;
     }
     // call-log.ts attachKind decides: answer a ring, take the person's own call (their other device stays in, quiet), or join
     // beside another person's devices.
+    if (handoff !== false) {
+      await voiceReached(ctx.services, log.record(conversationId, take), device); // 8.1.22: the voice there ends with the take, so first the way to a new one
+      if (ctx.signal?.aborted) throw new WorkforceError('unavailable', 'The connection closed before the call moved.');
+    }
     const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false, ...(there ? { there } : {}) });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
@@ -192,58 +200,16 @@ export function register(table: HandlerTable): void {
     const live = ringed ? configureCall(hub, taken.callId, { scope: 'chat', ...ringed }, ctx.services.log) : undefined;
     return answer(taken.callId, opening?.say, live);
   });
-  // CEO 15.12.2026 (#83): the bubble's Auto call – the chat the spoken words pick, the words posted there (calls/auto-target.ts).
-  table.add('calls.auto', { agent: 'person', params: {
-    type: 'object',
-    description: 'The bubble\'s Auto call: the chat the spoken words pick (an agent, a group, a meeting room), the words posted there as the person\'s quiet line, except in a room; null when nothing is picked (the device asks back or calls the chat it shows).',
-    properties: { words: { type: ['string', 'null'], maxLength: 4000 } },
-    additionalProperties: false,
-  } }, async (params, ctx) => {
-    callDevice(ctx); // the person's own window or device only
-    const words = text(input(params), 'words', { max: 4000, multiline: true }).trim();
-    if (!words) bad('words', 'the spoken words');
-    const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running, readerDevice(ctx))) ?? null;
-  });
-  // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
-  table.add('calls.said', { agent: 'person', params: {
-    type: 'object',
-    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. doubt: the phone could not make out its name in these words, which start where the take does; the answer says in meant whether they are for it, and names a deed only with a yes. called: the phone knows its name by the sound, but these words, which start where the take does, hold only what a recognizer made of it; it is left out of the answer. locked: anybody may have spoken, so a request or a note that asks for something risky or strange comes with hold and waits for the person. amid: somebody is still speaking, so the words are cut off somewhere and an order may stand in the middle of them. after: the line the phone said before these words, without a new "Hey Autark"; when they do not go on with it, the answer is other. Nothing is started or posted.',
-    properties: {
-      words: { type: ['string', 'null'], maxLength: 20000 },
-      final: { type: ['boolean', 'null'] },
-      asked: { type: ['object', 'null'], properties: { action: { type: 'string', enum: ['call', 'join', 'tell'] }, among: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } }, text: { type: ['string', 'null'], maxLength: 20000 } }, additionalProperties: false },
-      places: { type: ['boolean', 'null'] },
-      unsure: { type: ['boolean', 'null'] },
-      doubt: { type: ['boolean', 'null'] },
-      called: { type: ['boolean', 'null'] },
-      locked: { type: ['boolean', 'null'] },
-      amid: { type: ['boolean', 'null'] },
-      after: { type: ['string', 'null'], maxLength: 200 },
-    },
-    additionalProperties: false,
-  } }, async (params, ctx) => {
-    callDevice(ctx); // the person's own window or device only
-    const o = input(params);
-    const words = text(o, 'words', { max: 20_000, multiline: true });
-    if (optBool(o, 'unsure')) return { kind: 'named', named: await isNamed(words, nameModel(ctx.services)) };
-    const back = o.asked ? input(o.asked) : undefined;
-    const about = back?.text ? text(back, 'text', { max: 20_000, multiline: true }) : '';
-    const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: (Array.isArray(back.among) ? back.among : []).filter((entry): entry is string => typeof entry === 'string'), ...(about ? { text: about } : {}) } : undefined;
-    const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    const after = optText(o, 'after', { max: 200 });
-    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, called: optBool(o, 'called') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, model);
-    const model = spokenModel(ctx.services);
-    return after ? saidAfter(after, words, afterModel(ctx.services), model, read) : read(model);
-  });
+  registerSaid(table, callDevice);
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',
     description: 'This device leaves its call; the call ends with the last device in it (its row gets endedAt).',
-    properties: { callId: { type: ['string', 'null'], maxLength: 64 } },
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, stay: { type: ['string', 'null'], maxLength: STAY_MAX, description: 'The stay that is over (calls.start); a newer one of this device stays in.' }, dropped: { type: ['boolean', 'null'], description: 'Nobody hung up: the start of this device failed, so it goes out as one whose connection closed.' } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    callLog(ctx).hangUp(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
+    const leave = [text(o, 'callId', { max: 64 }), callDevice(ctx).key, stayIn(o['stay']).stay] as const;
+    if (optBool(o, 'dropped')) callLog(ctx).dropStart(...leave); else callLog(ctx).hangUp(...leave);
     return { ok: true };
   });
   table.add('calls.showsRecording', { agent: 'person', params: {

@@ -102,13 +102,16 @@ export const KEY_GONE = 'The saved key is gone.';
 /** The same for a connection whose check found no key at all (engines/http/base.ts). */
 export const KEY_MISSING = 'Add an API key for this connection.';
 
+/** Switched off in Settings, or by itself after the provider refused the plan: no new work goes to it. */
+export const switchedOff = (account: Pick<Account, 'enabled' | 'state'>): boolean => !account.enabled || account.state === 'disabled';
+
 /**
  * 11.12.2026: whether `account` is switched on and is one of the accounts that serve `model` (its provider; when the catalog names
  * accounts, one of them). Signed-out, cooling or failing accounts still serve it – they come back; off ones do not. The one rule
  * for "a model has an account": the router (routing/router.ts, pins.ts) and the composer's model chip both call it.
  */
 export function servesModel(account: Pick<Account, 'id' | 'provider' | 'enabled' | 'state'>, model: Pick<ModelInfo, 'provider' | 'accounts'>): boolean {
-  return account.enabled && account.state !== 'disabled' && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id));
+  return !switchedOff(account) && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id));
 }
 
 /** The provider refused this connection's key: nothing helps but a new one (routing, the waiting banner and Settings say it). */
@@ -334,7 +337,7 @@ export interface UsageSummary {
   limits?: AccountLimits;
 }
 
-export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type PlanPcs } from './detection.ts';
+export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc } from './detection.ts';
 
 // ------------------------------------------------------------------ provider keys in the environment (PR5)
 

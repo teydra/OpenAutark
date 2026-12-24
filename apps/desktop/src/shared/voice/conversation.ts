@@ -18,11 +18,10 @@
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
-// quietly, without calls.end, and so does one whose agent hung up; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
+// quietly, without calls.end, also while the row keeps it as that person's `quiet` leg (8.1.22), and so does one whose agent hung up; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
 // 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
 // once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
-// device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one.
-// add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
+// device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one. add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
 // Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
 // holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
 // device that heard the person's newest line of it: a person's line of my call said on another device makes this one
@@ -41,7 +40,7 @@ import { callRecord } from '../model/call.ts';
 import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -109,10 +108,8 @@ export class VoiceSessions {
       chat.release = release;
       const taking = callId ? { conversationId, callId } : { conversationId };
       const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId) throw error; return undefined; }); // a person's page talks without a call row
-      if (!this.chats.includes(chat)) { this.endCall(call?.callId); throw new Error('Voice conversation was cancelled.'); }
-      chat.callId = call?.callId;
-      chat.holder = call?.holder;
-      chat.joined = call?.joined === true;
+      if (!this.chats.includes(chat)) { this.endCall(call?.callId, conversationId); throw new Error('Voice conversation was cancelled.'); }
+      entered(chat, call);
       chat.starting = false;
       this.publish();
       return this.current();
@@ -123,9 +120,9 @@ export class VoiceSessions {
   }
 
   /** Ends the chat's conversation – without one the listening chat's. */
-  stop(conversationId?: string): void {
+  stop(conversationId?: string, error?: string): void {
     const chat = conversationId === undefined ? this.chats[0] : this.chats.find((other) => other.conversationId === conversationId);
-    if (chat) this.end(chat);
+    if (chat) this.end(chat, error);
   }
 
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
@@ -188,7 +185,7 @@ export class VoiceSessions {
       const text = typeof heard?.text === 'string' ? heard.text.trim() : '';
       this.transcribing = false;
       if (!this.chats.includes(chat)) { this.publish(); return; }
-      if (!text) { this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again
+      if (!text) { if (chat === this.chats[0]) this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again – to the chat that listens (7.1.9: never another one)
       const lately = chat.lately?.values() ?? [];
       if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
       this.submit(chat, text);
@@ -217,7 +214,7 @@ export class VoiceSessions {
       chat.sentSeq = Math.max(chat.sentSeq ?? 0, message.seq);
       this.awaitReply(chat);
     } catch {
-      if (this.chats.includes(chat)) this.hint = REPEAT_HINT; // not even sent: say it again
+      if (chat === this.chats[0]) this.hint = REPEAT_HINT; // not even sent: say it again
     } finally {
       chat.out = (chat.out ?? 1) - 1;
     }
@@ -408,8 +405,10 @@ export class VoiceSessions {
     this.publish();
   }
 
-  private endCall(callId: string | undefined): void {
-    if (callId) void this.deps.rpc.call('calls.end', { callId }).catch(() => undefined);
+  /** Leaves the call. `unawaited`: only the late answer of a cancelled start there named it – a chat the person started there since leaves it when it ends. */
+  private endCall(callId: string | undefined, unawaited?: string): void {
+    const next = unawaited === undefined ? undefined : this.chats.find((chat) => chat.conversationId === unawaited);
+    if (next) next.callId ??= callId; else if (callId) void this.deps.rpc.call('calls.end', { callId }).catch(() => undefined);
   }
 
   private clearTimer(chat: Chat): void {

@@ -16,6 +16,7 @@
 // Owner 25.11.2026 (anonymous usage count, README › What Autark counts): copyUsageReceiver puts the feedback receiver's file (project and
 // public web key of the Firestore counter, public by design – no secret) into assets/usage/receiver.json, so the phone's count reaches
 // the same counter as the PCs' (usage/UsageCount).
+// 24.12.2026: Rhino, a JavaScript engine in plain Java, runs the code an agent writes for the app (src/site …/code); site alone has it.
 // Never: bundles desktop credentials, or holds a key or password itself.
 plugins { id 'com.android.application' }
 def releaseKeystore = System.getenv('AUTARK_ANDROID_KEYSTORE')
@@ -40,8 +41,8 @@ android {
         // 21.11.: 0.3.18 – the phone hears dictation itself at the person's ChatGPT plan (page and bubble; the PC's way
         // when that gives nothing).
         // 24.11.: 0.3.19 – the Tasks page's day line, month and Tasks/Calendar switch (page), sign-in work to an agent.
-        versionCode = 87
-        versionName = '0.3.76-beta.7'
+        versionCode = 88
+        versionName = '0.3.76-beta.8'
     }
     sourceSets { main { assets.srcDir('build/generated/ui'); assets.srcDir('build/generated/usage') } } // the interface (build.ps1); the usage counter's address
     flavorDimensions = ['store']
@@ -107,4 +108,5 @@ dependencies {
     // Ed25519 and X25519 for Android 8+ (the platform has them only from Android 13); the same version Gradle already caches.
     implementation 'org.bouncycastle:bcprov-jdk18on:1.79'
     implementation 'com.google.zxing:core:3.5.3' // QR decoding for the in-app pairing scanner (pair/QrDecode), pure Java
+    siteImplementation 'org.mozilla:rhino:1.9.3' // an agent's own code (code/CodeScript), interpreted; MPL 2.0 (THIRD_PARTY_NOTICE.md)
 }

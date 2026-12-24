@@ -17,7 +17,8 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact'; export { Popover, Menu } from './popover.tsx';
-    export const HumanAvatar = () => null; export const IconButton = (props) => h('button', { class: 'icon-button', 'aria-label': props.label, onClick: props.onClick }); export const paletteIndex = () => 0;`,
+    export const HumanAvatar = () => null; export const IconButton = (props) => h('button', { class: 'icon-button', 'aria-label': props.label, onClick: props.onClick }); export const paletteIndex = () => 0;
+    export const Button = () => null; export const Spinner = () => null;`, // both for My ID's views, which show nothing while it is off
   'lib/icons.tsx': 'export const Icon = () => null;',
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
@@ -33,7 +34,8 @@ const STUBS: Record<string, string> = {
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
-  'settings/controls.tsx': 'export const act = async () => undefined;',
+  'settings/controls.tsx': `export const act = async () => undefined;
+    export const Row = () => null; export const useSubmit = () => ({ busy: false, error: '', submit: async () => {}, clear() {} });`,
   'shell/AccountView.tsx': `import { h } from 'preact'; export const OwnPicture = ({ face }) => h('span', null, face); export const OwnName = ({ name }) => h('span', null, name);
     export const AccountView = ({ onBack }) => h('button', { class: 'menu-item account-back', onClick: onBack }, 'Back');`,
   'lib/devices.ts': 'export const deviceList = { use() {} };',
@@ -143,6 +145,7 @@ function open(mobile: boolean) {
     document, innerWidth: 384, innerHeight: 742, console, setTimeout, clearTimeout, queueMicrotask,
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     addEventListener() {}, removeEventListener() {},
+    TextEncoder, TextDecoder, crypto, // every browser has them; shared/bytes.ts, which My ID's views bring in, reads them as it loads
   };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
@@ -425,7 +428,8 @@ test('Connect to an existing company: nobody answers the code – the reason sho
 test('Connect to an existing company: what it says is scrolled into view, below however many profiles', async () => {
   const seen: string[] = [];
   const scrolls = Node.prototype as unknown as { scrollIntoView?: () => void };
-  scrolls.scrollIntoView = function (this: Node) { seen.push(this.textContent); };
+  let own: Node | undefined; // the pages share Node: what the test before still scrolls on a slow PC does not count here
+  scrolls.scrollIntoView = function (this: Node) { if (own?.contains(this)) seen.push(this.textContent); };
   try {
     let refuse = () => {};
     const it = connectForm((page) => new Promise((_, reject) => { refuse = () => reject(new page.RpcError('No device with this code is online.')); }));
@@ -435,6 +439,7 @@ test('Connect to an existing company: what it says is scrolled into view, below 
         await settle(5);
       }
     };
+    own = it.form;
     it.type(it.code, '482913076');
     await settle(50);
     assert.deepEqual(seen, [], 'typing moves nothing');

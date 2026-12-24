@@ -7,7 +7,8 @@
 // WakeActivity, below Android 14 a short wake lock when the screen stayed dark; Awake keeps the phone reachable and a
 // woken screen lit –, wake – the same under a black cover, so the phone still looks dark (DarkCover; 22.12.2026) –, show – the
 // cover goes and the phone is the person's as it is (23.12.2026) –, lock – the display goes off and the phone locks –, back, home, recents, notifications,
-// quick_settings, enter), open (an app by its package or by the name under its icon – AppNames –, or a link) and say
+// quick_settings, enter), open (an app by its package or by the name under its icon – AppNames –, a link, or an entry of the `shortcuts`
+// list: an app, a settings page or an app's shortcut – Shortcuts, 23.12.2026) and say
 // (16.11.2026: the AI's short line in the
 // bubble, or with ask its question with ✓ and ✕ – {answer: yes|no|none}, none after ASK_MS; a ✓ makes the job active;
 // owner 19.11.2026: with `buttons` the AI's own labels, small ones beside the line and bigger ones under it, answered
@@ -67,6 +68,7 @@ import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import com.teydralab.autark.android.AgentsHere;
@@ -171,6 +173,9 @@ public final class UseService extends AccessibilityService {
     }
 
     static boolean appFront() { return appFront; }
+
+    /** An agent touched the screen less than `ms` ago: a tap that arrives now may be its own, not the person's (ShellSetup). */
+    public static boolean touched(long ms) { return BubbleTyping.aiTouched(ms); }
 
     /** task_7h78g0xj – "Forget this phone" (MainActivity, main thread): the to-do bubble's draft and its outbox entries for the
      *  company at `origin` were written for the company the phone forgets; they go with it (the Forget dialog says so) instead
@@ -463,7 +468,7 @@ public final class UseService extends AccessibilityService {
         synchronized (state) {
             // Asked again under halt()'s own lock: a step let in just before the switch went off would begin after halt() and undo it.
             if (!AgentsHere.screen(this)) throw new UseError("off", AgentsHere.refusal(this));
-            if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || "notifications".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
+            if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || "notifications".equals(op) || "shortcuts".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
                 UseState.Refusal refused = state.read(step);
                 if (refused != null) throw new UseError(refused.code, refused.message);
                 // No show(), Awake hold, or new typing target on a passive read. status and logcat (10.12.2026) only read: Android's plain
@@ -474,6 +479,7 @@ public final class UseService extends AccessibilityService {
                     return out;
                 };
                 if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
+                if ("shortcuts".equals(op)) return () -> Shortcuts.list(this, args.get("actions"));
                 if ("notifications".equals(op)) return () -> noticesNow().list(Json.num(args, "since", 0));
                 return "state".equals(op) ? () -> readState(step, args, by) : () -> passiveTree();
             }
@@ -520,15 +526,23 @@ public final class UseService extends AccessibilityService {
         return answer;
     }
 
+    /** When an agent last touched this phone, typed or opened something, in ms since the phone started; 0: not since the app did.
+     *  Now, for as long as such a step runs: one played-back recording holds many touches. */
+    public static long acted() { return acting.get() > 0 ? SystemClock.elapsedRealtime() : acted; }
+    private static volatile long acted;
+    private static final AtomicInteger acting = new AtomicInteger();
+
     private Object runStep(UseState.Run step, String op, Map<String, Object> args) throws UseError {
+        boolean acts = RecordRule.TOUCHING.contains(op) && !("key".equals(op) && forPerson(Json.str(args, "key")));
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         // An unlock while such a step runs is the AI's, also one by the person's face as the display goes on under the cover.
         // wakeup and show are for the person, so there it is theirs.
-        boolean touches = RecordRule.TOUCHING.contains(op) && !RecordSession.busy() && !forPerson(Json.str(args, "key"))
+        boolean touches = acts && !RecordSession.busy()
                 || "screenshot".equals(op) && !interactive();
         Relock lock = touches ? relock : null;
         if (lock != null) lock.touches(locked());
+        if (acts) acting.incrementAndGet();
         try {
             // The person's own touches go to the phone while a recording is open (21.12.2026): no other link's touch mixes in.
             String recording = RecordRule.whileRecording(RecordSession.busy() && RecordRule.TOUCHING.contains(op), "touching the phone");
@@ -546,7 +560,7 @@ public final class UseService extends AccessibilityService {
                 }
                 case "type": { String now = type(step, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
                 case "key": return pressed(step, Json.str(args, "key"));
-                case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
+                case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"), args.get("shortcut"));
                 case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
                 case "gesture": { Map<String, Object> on = needsDisplay(step); replay(args); return on; }
                 case "let_through": {
@@ -562,6 +576,7 @@ public final class UseService extends AccessibilityService {
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
         } finally {
+            if (acts) { acted = SystemClock.elapsedRealtime(); acting.decrementAndGet(); } // in this order: no moment without it
             if (lock != null) lock.touched();
             synchronized (state) { if (state.presenting(step)) show(); }
         }
@@ -1308,6 +1323,7 @@ public final class UseService extends AccessibilityService {
                 String[] icon = AppNames.match(launcherApps(), app);
                 if (icon != null) named = icon[1];
             }
+            if (args.get("shortcut") != null) named = Shortcuts.target(this, args.get("shortcut"));
             if (named != null) seen.put("target", Json.map("pkg", named, "title", appLabel(named)));
         }
         return seen;
@@ -1330,9 +1346,13 @@ public final class UseService extends AccessibilityService {
         return "android".equals(pkg) ? null : pkg;
     }
 
-    private Map<String, Object> open(String url, String pkg, String app) throws UseError {
+    private Map<String, Object> open(String url, String pkg, String app, Object shortcut) throws UseError {
         Intent intent;
-        if ((pkg == null || pkg.isEmpty()) && app != null && !app.trim().isEmpty()) {
+        Shortcuts.Entry entry = shortcut == null ? null : Shortcuts.find(this, shortcut);
+        if (entry != null) {
+            intent = entry.intent;
+            pkg = entry.pkg;
+        } else if ((pkg == null || pkg.isEmpty()) && app != null && !app.trim().isEmpty()) {
             List<String[]> apps = launcherApps();
             String[] icon = AppNames.match(apps, app);
             if (icon == null) throw new UseError("not_found", AppNames.missing(apps, app));
@@ -1352,9 +1372,11 @@ public final class UseService extends AccessibilityService {
         }
         boolean lockScreen = locked();
         if (!lockScreen && authenticationPrompt()) throw new UseError("conflict", "Nothing was opened. Android is showing an authentication prompt; the person confirms or dismisses it on the phone.");
+        String before = "";
         if (pkg != null && !pkg.isEmpty()) {
             AccessibilityNodeInfo root = front();
-            if (root != null && pkg.equals(str(root.getPackageName()))) return Json.map("opened", pkg, "already", true);
+            if (root != null) before = str(root.getPackageName());
+            if (pkg.equals(before) && (entry == null || entry.sole)) return Json.map("opened", pkg, "already", true);
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notLate();
@@ -1364,6 +1386,7 @@ public final class UseService extends AccessibilityService {
         watchingFront = pkg != null && !pkg.isEmpty();
         try {
             try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
+            if (entry != null) return awaitEntry(entry, before);
             if (watchingFront) awaitFront(pkg, app);
         } finally {
             watchingFront = false;
@@ -1407,8 +1430,29 @@ public final class UseService extends AccessibilityService {
         throw new UseError("conflict", AppNames.notInFront(shown, pkg, now != null && !now.isEmpty() ? now : cameUp, OPEN_WAIT_MS, Build.VERSION.SDK_INT >= 30));
     }
 
+    /** An entry of the `shortcuts` list came up (ShortcutRule.arrived): its own app, or the one it led on to (`front`); else as awaitFront. */
+    private Map<String, Object> awaitEntry(Shortcuts.Entry entry, String before) throws UseError {
+        String home = homePackage(), now = "";
+        long from = SystemClock.elapsedRealtime();
+        for (int looks = 0; ShortcutRule.lookAgain(before, now, home, SystemClock.elapsedRealtime() - from, OPEN_WAIT_MS); ) {
+            try { Thread.sleep(300); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
+            if (authenticationPrompt()) return Json.map("opened", entry.pkg, "biometric", true);
+            AccessibilityNodeInfo root = front();
+            String seen = root == null ? "" : str(root.getPackageName());
+            looks = seen.equals(now) ? looks + 1 : 1;
+            now = seen;
+            String there = ShortcutRule.arrived(entry.pkg, before, cameUp, now, home, looks, SystemClock.elapsedRealtime() - from);
+            if (there == null) continue;
+            if (!there.equals(entry.pkg)) return Json.map("opened", entry.pkg, "front", there, "biometric", false);
+            // Its app was in front already: a page that closed itself leaves the one from before there, which looks the same from here.
+            return Json.map("opened", entry.pkg, "stateUnknown", before.equals(entry.pkg), "biometric", false);
+        }
+        throw new UseError("conflict", AppNames.notInFront(entry.label, entry.pkg, !now.isEmpty() ? now : cameUp, OPEN_WAIT_MS, Build.VERSION.SDK_INT >= 30));
+    }
+
     /** StepDeadline gave up on this step (its worker was interrupted): no tap, text or app start may follow late. */
-    private static void notLate() throws UseError {
+    static void notLate() throws UseError {
         if (Thread.currentThread().isInterrupted()) throw new UseError("timeout", "The step ran out of time on the phone; nothing more was done.");
     }
 

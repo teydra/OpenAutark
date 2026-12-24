@@ -1,0 +1,127 @@
+# The iPhone prototype (docs/PHONE_RUNTIME.md "iPhone, plainly"): an iPhone app that runs Autark's own runtime inside its process, with
+# agents that write files, use a shell and push with git. Built and driven on the Simulator; the model is a stand-in, so no key and no
+# account takes part.
+#   job `parts` (Linux): the runtime's archive and the app's own shell, and the shell's test in a Node without JIT and without WebAssembly.
+#   job `app` (macOS): Node.js for iOS by its fixed checksum, the app, and drive.mjs, which prints what was measured.
+# When: by hand, or a push to ci/iphone-* whose head commit says [inside]. Never on a pull request: it proves a prototype, no product.
+# Never: signs, uses a secret, or publishes. The run's log is public: it carries measured numbers and a stand-in's words.
+name: iPhone inside
+
+on:
+  push:
+    branches: ['ci/iphone-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-inside-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  parts:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[inside]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: The runtime's archive
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          node scripts/build.mjs --only cli,wf
+          node scripts/runtime-tarball.mjs
+          mkdir -p "$RUNNER_TEMP/parts"
+          cp dist/autark-runtime-linux-x64.tar.gz "$RUNNER_TEMP/parts/runtime.tar.gz"
+      - name: The app's own shell, and its test without JIT and WebAssembly
+        working-directory: apps/ios/Inside
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          node build.mjs "$RUNNER_TEMP/shell-test" --test
+          AUTARK_SHELL="$RUNNER_TEMP/shell-test/shell-worker.mjs" node --jitless --test "$RUNNER_TEMP/shell-test/shell.test.mjs"
+          node build.mjs "$RUNNER_TEMP/shell"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/parts/shell.tar.gz" shell
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: parts
+          path: ${{ runner.temp }}/parts
+          retention-days: 3
+
+  app:
+    needs: parts
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      NODE_MOBILE: https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-ios-24.22.1-0.zip
+      NODE_MOBILE_SHA256: 3fa1b8fb0720768b01c2e0dae3a17e788476e8c1613a1d9a54e206793b45326e
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: parts
+          path: ${{ runner.temp }}/parts
+      - name: Pick and boot a simulator (newest iOS runtime, an iPhone)
+        id: sim
+        run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi
+          xcodebuild -version
+          UDID=$(xcrun simctl list devices available -j | node -e '
+          const { devices } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+          const all = Object.entries(devices).flatMap(([runtime, list]) => {
+            const version = /SimRuntime\.iOS-(\d+)-(\d+)/.exec(runtime);
+            return version ? list.filter((one) => one.isAvailable && one.name.startsWith("iPhone")).map((one) => ({ ...one, version: version[1] * 100 + Number(version[2]) })) : [];
+          }).sort((a, b) => b.version - a.version || Number(/Pro$/.test(b.name)) - Number(/Pro$/.test(a.name)) || b.name.localeCompare(a.name));
+          if (!all.length || all[0].version < 1700) { console.error("no iPhone simulator with iOS 17 or newer"); process.exit(1); }
+          console.error(`simulator: ${all[0].name}, iOS ${all[0].version / 100}`);
+          console.log(all[0].udid);')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+      - name: The parts side by side
+        run: |
+          IN=apps/ios/build/inside
+          mkdir -p "$IN" "$RUNNER_TEMP/node-mobile"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/node-mobile.zip" "$NODE_MOBILE"
+          echo "$NODE_MOBILE_SHA256  $RUNNER_TEMP/node-mobile.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/node-mobile.zip" "$RUNNER_TEMP/node-mobile"
+          FRAMEWORK=$(find "$RUNNER_TEMP/node-mobile" -maxdepth 4 -name NodeMobile.xcframework -type d | head -1)
+          test -n "$FRAMEWORK"
+          cp -R "$FRAMEWORK" "$IN/NodeMobile.xcframework"
+          tar -C "$IN" -xzf "$RUNNER_TEMP/parts/runtime.tar.gz" && mv "$IN/autark-runtime" "$IN/runtime"
+          tar -C "$IN" -xzf "$RUNNER_TEMP/parts/shell.tar.gz"
+          find "$IN/runtime" "$IN/shell" \( -name '*.node' -o -name '*.so' -o -name '*.exe' -o -name '*.dll' \) -print -delete | sed 's/^/left out, a program has no place in an iPhone app: /'
+          du -shL "$IN"/NodeMobile.xcframework/* "$IN/runtime" "$IN/shell"
+      - name: Build the app for the Simulator
+        working-directory: apps/ios/Inside
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build -project AutarkInside.xcodeproj -scheme AutarkInside -configuration Release \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd" \
+            ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:|ld: |Undefined|^  "_' "$RUNNER_TEMP/build.log" | head -40; tail -20 "$RUNNER_TEMP/build.log"; exit 1; }
+          du -sh "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/AutarkInside.app"
+      - name: Agents work inside the app
+        run: node apps/ios/Inside/drive.mjs "${{ steps.sim.outputs.udid }}" "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/AutarkInside.app" "$RUNNER_TEMP/drive"

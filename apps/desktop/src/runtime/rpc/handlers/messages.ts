@@ -27,6 +27,7 @@ import { rememberConversation } from './system.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { addKeysSaved } from '../../secrets/text-capture.ts';
+import { stayIn } from '../../calls/stay.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { drivenBy } from '../../chat/driven-input.ts';
@@ -168,8 +169,8 @@ export function registerMessages(table: HandlerTable): void {
     const mentions = optMemberIds(o, 'mentions', 50);
     // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else the one running there, else a new
     // one – calls/call-log.ts).
-    const speech = o.speech as { live?: unknown; call?: unknown } | undefined;
-    const device = speech?.live === true && isPersonScope(ctx.scope) ? callDevice(ctx) : undefined;
+    const speech = o.speech as { live?: unknown; call?: unknown; stay?: unknown } | undefined;
+    const device = speech?.live === true && isPersonScope(ctx.scope) ? { ...callDevice(ctx), ...stayIn(speech.stay) } : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     // Audit 20.12.2026: a line an agent just typed into this window or the phone app (computer.* / phone.*) is that agent's, never the person's (chat/driven-input.ts).
     const driver = drivenBy(ctx.scope.kind === 'device' ? { phone: ctx.scope.deviceId } : 'pc', Date.now());

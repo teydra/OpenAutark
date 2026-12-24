@@ -45,6 +45,7 @@ const SNIPPET_CHARS = 300;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const SEARCH_LABEL = '[untrusted web search results';
 const CHALLENGE = /anomaly-modal|bots use duckduckgo|captcha|challenge-form/i;
+const BOT_CHECK = 'a bot check (this search cannot pass one)';
 const PROVIDER_NAMES: Record<ProviderKind | 'duckduckgo' | 'bing' | 'seznam', string> = { brave: 'Brave Search', tavily: 'Tavily', keenable: 'Keenable', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo', bing: 'Bing', seznam: 'Seznam' };
 /** The search page named when every source failed (web.fetch or browser.open reads it). */
 export const searchPage = (query: string): string => `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
@@ -253,7 +254,7 @@ async function viaPage(doFetch: SearchFetch, source: (typeof KEYLESS)[number], q
   const results = source.strays ? onSubject(source.name === PROVIDER_NAMES.seznam ? subjectOf(query) : query, found) : found;
   if (found.length && !results.length) throw new SearchProblem('results about something else');
   if (!results.length && (CHALLENGE.test(html) || response.status === 202 || response.status === 403 || response.status === 429)) {
-    throw new SearchProblem('a bot check (this search cannot pass one)');
+    throw new SearchProblem(BOT_CHECK);
   }
   if (!results.length && !response.ok) throw new SearchProblem(`HTTP ${response.status}`);
   return results;
@@ -272,8 +273,8 @@ const problemText = (error: unknown): string => (error instanceof SearchProblem 
 /** One search: the provider the person stored a key for, then the keyless pages. `by` answered; `note`: what failed before it. */
 export interface WebAnswer { results: SearchResult[]; by: string; note?: string }
 
-/** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). */
-export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal): Promise<WebAnswer> {
+/** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). `strays: false`: the pages that mix in what nobody asked for (KEYLESS) are not asked. `turnedAway`: told at once when DuckDuckGo answers with its bot check, while the next page is still being asked. */
+export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal, { strays = true, turnedAway }: { strays?: boolean; turnedAway?: () => void } = {}): Promise<WebAnswer> {
   const notes: string[] = [];
   let provider: Provider | undefined;
   try { provider = configuredProvider(ctx.services.secrets.list()); } catch { provider = undefined; }
@@ -292,8 +293,11 @@ export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, do
       return viaProvider(doFetch, used, key, query, limit, limited);
     }));
   }
-  for (const source of KEYLESS) {
-    ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (limited) => viaPage(doFetch, source, query, limit, limited)));
+  for (const source of KEYLESS.filter((each) => strays || !each.strays)) {
+    ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (limited) => viaPage(doFetch, source, query, limit, limited).catch((error: unknown) => {
+      if (source.name === PROVIDER_NAMES.duckduckgo && problemText(error) === BOT_CHECK) turnedAway?.();
+      throw error;
+    })));
   }
   try {
     // A provider's empty answer is its answer; an empty page is a soft miss (the next page may have results).

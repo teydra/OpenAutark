@@ -30,6 +30,7 @@ function stage(t: TestContext) {
   h.dispatcher.start();
   t.after(() => h.dispatcher.stop()); // also when a check fails: a dispatcher left running keeps the whole test run alive
   const children: Array<{ signal: AbortSignal; close: (code: number | null) => void }> = [];
+  t.after(() => { for (const child of children) child.close(null); }); // so does a command still open then: its time limit is an hour
   const tool = fileTools({ shell: (_command, options) => {
     const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout: new EventEmitter(), stderr: null, kill: () => true });
     options.signal?.addEventListener('abort', () => setImmediate(() => child.emit('close', null)), { once: true });
@@ -186,6 +187,23 @@ test('Autark ends while it keeps the end of a command, or the word after the res
   }
 });
 
+test('Autark ends in the middle of "Stop all", before it reached the command: the next start says that it was stopped, not that its outcome is unknown', async (t) => {
+  const { h, stop, children, start, notes, wakes, services } = stage(t);
+  h.dispatcher.setHalted!(true); // nobody reads
+  const id = await start();
+  services.wakes.wake(silent(id));
+  // Only the latch was kept: that start of Autark reads it back (compose/services.ts) and finds the command's row.
+  bindWorkStop(services, { stopped: true, signal: AbortSignal.abort() } as unknown as WorkStop);
+  assert.equal(recoverBackground(services), 1);
+  assert.deepEqual(wakes().map((wake) => [wake.reason, wake.note]), [['schedule', `My background command "npm run build" (${id}) was stopped: the person had stopped all agent work.`]]);
+  assert.equal(recoverBackground(services), 0, 'once');
+  bindWorkStop(services, stop);
+  h.dispatcher.setHalted!(false);
+  await flush(20);
+  assert.equal(notes().filter((note) => note.text.includes(id)).length, 1, 'read after the Resume');
+  children[0].close(0);
+  await flush(20);
+});
 test('one that starts while all is stopped ends at once; one begun after the Resume is its own again', async (t) => {
   const { h, stop, children, start } = stage(t);
   stop.stop();

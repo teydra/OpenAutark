@@ -19,16 +19,20 @@
 // - Once: a leave that went here is done here (leave.ts), so a company put back from the recycle bin stays, and what this
 //   PC still had to tell the others about it is taken back.
 // Where no desktop app runs the company (a headless device) its data stays: it says its goodbye and the person hears it.
+// A phone that was given to another person (company/give.ts) may still carry the wish of whom it was with, and says only when
+// that was asked for. So its wish counts only when it was asked for clearly after the gift (23.12.2026: else the leave of the
+// one before took the new person out of the company on all their devices). Asked for live, without a time, it is refused too:
+// the phone apps keep the wish and send it again with its time.
 // A PC inside a phone (docs/PHONE_RUNTIME.md) takes no phone's wish: the phone app deletes it with the company, and with it the
 // list of whom it still had to tell. The phone keeps its wish and tells the next PC.
 // Owns: these steps and their order. Never: the rules (leave.ts), the removal itself (main), a phone's wipe (the phone app).
 
 import type { Logger } from '../contracts.ts';
-import type { Numbers } from '../numbers/types.ts';
+import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Leave } from '../../shared/company/index.ts';
 import { LEFT, type ByeReason } from '../devices/away.ts';
-import { leaveId, names, type Wish } from './leave.ts';
+import { leaveId, names, SKEW_MS, type Wish } from './leave.ts';
 import type { ParcelTarget, Parting } from './parcels.ts';
 import { isCeo, isCeoDevice } from './rules.ts';
 import type { Company } from './index.ts';
@@ -59,6 +63,8 @@ export interface LeavingDeps {
   removed?(): boolean;
   /** This PC runs inside a phone (its caps.onPhone). */
   inPhone?(): boolean;
+  /** When this device was given to the person it belongs to now (devices/sync/kinds/assigned.ts); undefined for one that never was. */
+  givenAt(device: DeviceEntry): number | undefined;
   /** Ends the access of the person with this record id (people/service.ts revoke); absent where there are no people. */
   revoke?(ref: string): void;
   notify(note: { title: string; body: string }): void;
@@ -136,7 +142,8 @@ export class Leaving {
    * A phone's "Remove <person> from <company>" (phone.leave) for its person: on a PC of that same person as above; on a CEO's PC for a
    * member, signed and kept here and passed on like a heard one. `at`: when the person asked, for a wish the phone kept
    * while no PC answered – the devices added since are not in it. `answer` replies to the phone once the leave is kept,
-   * before its channel closes. Throws, with nothing changed, otherwise.
+   * before its channel closes. Throws, with nothing changed, otherwise – also for a wish that may be of the person who had
+   * this phone before (see the header).
    */
   async forPhone(key: string, answer: () => void, at?: number): Promise<void> {
     const numbers = this.deps.numbers();
@@ -144,6 +151,9 @@ export class Leaving {
     const self = this.deps.company.self();
     if (!numbers || !phone || phone.kind !== 'phone' || phone.removedAt !== undefined || !self) throw new WorkforceError('forbidden', 'This phone is not in the devices list here.');
     if (this.deps.inPhone?.()) throw new WorkforceError('unavailable', 'This PC runs inside a phone and goes with it. Another PC has to take this.');
+    const given = this.deps.givenAt(phone);
+    // not 'unavailable': the phone would ask this PC again and again instead of the next one
+    if (given !== undefined && !(at !== undefined && at >= given + SKEW_MS && at <= this.deps.now() + SKEW_MS)) throw new WorkforceError('conflict', 'This phone was given to another person, and this may be the wish of whoever had it before.');
     // a phone's clock may be off: its wish is no older than this phone's own row (added again, it has a new key), nor in the future
     const wish = at === undefined ? undefined : { at: Math.max(Math.min(at, this.deps.now()), phone.addedAt), key };
     if (phone.user !== self.user) {

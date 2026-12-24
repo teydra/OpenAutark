@@ -57,7 +57,7 @@ function buildEntries(): Entry[] {
     ...(iosStoreTextOnly() ? [] : [{ id: 'a:feedback' as const, group: 'Actions', label: 'Feedback', icon: 'megaphone' as IconName, run: openFeedback }]), // not "Send": a build without a sender saves only
     // the emergency stop (no Stop in the chat): Stop while work may run, Resume while stopped
     ...(workStop.value?.stopped
-      ? [{ id: 'a:work-resume' as const, group: 'Actions', label: 'Resume agent work', icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]
+      ? [{ id: 'a:work-resume' as const, group: 'Actions', label: workStop.value.why === 'restored' ? 'Start agent work' : 'Resume agent work', icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]
       : [{ id: 'a:work-stop' as const, group: 'Actions', label: 'Stop all agent work', icon: 'stop-circle' as IconName, run: () => { void stopAllWork(); } }]),
   ];
   const setup: Entry[] = setupAgainAllowed() // the same confirmed flow as Team's Add › Start setup again

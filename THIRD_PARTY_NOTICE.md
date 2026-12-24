@@ -22,6 +22,12 @@ Copyright (c) Vanilagy. Mozilla Public License 2.0, https://www.mozilla.org/en-U
 The one native program that lets Autark's Android app run a small Linux on the phone (docs/PHONE_RUNTIME.md): `libproot.so` and `libproot-loader.so`, built by `apps/android/native/proot/build.sh` from PRoot as the Termux project released it (https://github.com/termux/proot), linked with talloc (https://talloc.samba.org) and the C library and compiler helpers of the Android NDK. No binary lies in this repository. The app from the website and its test build `phonepc` contain them, the Play version does not.
 PRoot: Copyright (C) 2015 STMicroelectronics and contributors, GNU GPL 2.0 or any later version. talloc: Copyright (C) Andrew Tridgell 2004, Stefan Metzmacher 2006, GNU LGPL 3.0 or any later version. Passed on together under the GNU GPL 3.0; both texts are in `apps/android/native/proot/licenses`. The build puts the full notice, with those of the NDK, into the APK (`assets/phonepc/licenses`) and packs the complete source as `autark-android-proot-source.tar.gz`, to be offered beside every APK that contains the programs.
 
+## Rhino
+
+The JavaScript engine that runs an agent's code inside the Android app from the website ("Code from agents", apps/android, `app/src/site/java/com/teydralab/autark/android/code`); version 1.9.3, unmodified, as the library `org.mozilla:rhino` from Maven Central. The Play version does not contain it. Its source: https://github.com/mozilla/rhino/tree/Rhino1_9_3_Release
+Copyright (c) the Rhino contributors (Mozilla). Mozilla Public License 2.0, https://www.mozilla.org/en-US/MPL/2.0/
+Parts of it carry their own terms: number conversion, Copyright 2010-2015 the V8 project authors, BSD 3-Clause; double-to-text conversion, Copyright 2018-2020 Raffaello Giulietti, MIT License. The full texts are in the app, on its page of licences (`app/src/site/assets/phonepc/licenses/RHINO.txt`).
+
 ## Geist, Geist Mono and Instrument Serif
 
 The fonts of the website (apps/website/public/fonts), self-hosted as WOFF2 subsets. The licence with the copyright lines is next to them in `apps/website/public/fonts/OFL.txt`.

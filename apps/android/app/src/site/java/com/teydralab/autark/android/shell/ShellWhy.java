@@ -6,8 +6,10 @@ package com.teydralab.autark.android.shell;
  */
 enum ShellWhy {
     NOTHING,
-    /** Not on an allowed Wi-Fi. */
+    /** On no Wi-Fi. */
     WIFI,
+    /** On a Wi-Fi the person has not allowed yet: one tap there. */
+    ELSEWHERE,
     /** Android 12 asks the person again after each restart. */
     TAP,
     /** Android forgot the key. */

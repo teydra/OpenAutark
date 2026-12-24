@@ -25,19 +25,19 @@ import { relationOf } from '../company/index.ts';
 import { rowDeviceOf, rowUserOf } from '../company/rows.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { peerInfoOf, type PeerInfo } from '../devices/pair-proof.ts';
-import type { Numbers } from '../numbers/types.ts';
+import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { keepHand } from './profile-pc.ts';
 import type { Accepted } from './requests.ts';
 
 export interface AcceptDeps {
   db: Db;
   log: Logger;
-  company: Pick<Company, 'keys' | 'certFor' | 'sign' | 'state'>;
+  company: Pick<Company, 'keys' | 'certFor' | 'sign' | 'state' | 'confirmed'>;
   numbers(): Numbers | undefined;
   /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add); numbered as `user`'s device. */
   addPc(info: PeerInfo, row: { personId?: string; joinedAs?: 'employee' | 'colleague'; user: number }): void;
-  /** Stores a phone with its key (pwa/service.ts pairPhone): mine, or that person's; numbered as `user`'s device. */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user: number; replace?: boolean }): { deviceId: string; /** the earlier rows it takes the place of */ old?: string[] };
+  /** Stores a phone with its key (pwa/service.ts pairPhone): mine, or that person's; numbered as `user`'s device; `after`: when it left before; dated later than that. */
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user: number; replace?: boolean; after?: number }): { deviceId: string; /** the earlier rows it takes the place of */ old?: string[] };
   /** Ends these rows for the whole company; after the grant, whose length was measured with them (refuseTooLong). */
   endPhones?(ids: string[]): void;
   /** Makes the person Accept named (people.save) and returns their id. */
@@ -64,9 +64,11 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   if (!numbers || !self || !key) throw new WorkforceError('unavailable', 'This device has no company key or numbers yet – accept on another device of the company.');
   const { info } = accepted;
   const listed = numbers.deviceByKey(info.pub);
-  if (listed?.removedAt !== undefined) throw new WorkforceError('forbidden', 'This device was removed from the company; a removed device does not come back with the same key.');
-  // a device that joins again takes its old place, and only as the person Accept named
-  if (listed && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
+  const removal = deps.company.state.removals().find((one) => one.key === info.pub);
+  refuseGone(info.kind, listed, removal);
+  const left = Math.max(removal?.at ?? 0, listed?.removedAt ?? 0); // a phone's new pairing is dated later, so that it brings the phone back on every PC (company/rules.ts bringsBack)
+  // a device that joins again takes its old place, and only as the person Accept named; a phone that left has none any more
+  if (listed && listed.removedAt === undefined && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
   refuseTakenPlace(deps, numbers, accepted);
   refuseTooLong(deps, numbers, key, accepted); // no await from here to the stored row: the lists stay as measured
   let user = accepted.user;
@@ -85,7 +87,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   if (info.kind === 'pc') deps.addPc(peerInfoOf(info), { ...relation, user });
   else {
     if (!deps.addPhone) throw new WorkforceError('unavailable', 'Phones cannot be added on this device.');
-    const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, user, ...(relation.personId ? { personId: relation.personId } : {}), ...(accepted.replace ? { replace: true } : {}) });
+    const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, user, ...(relation.personId ? { personId: relation.personId } : {}), ...(accepted.replace ? { replace: true } : {}), ...(left ? { after: left } : {}) });
     phone = { deviceId: added.deviceId };
     old = added.old ?? [];
     ref = added.deviceId;
@@ -102,6 +104,12 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
     body: `${info.name} joined as ${owner.name}'s ${info.kind === 'pc' ? 'device' : 'phone'} (device ${(grant.me as { device: number }).device}). Remove it in Settings › Devices.`,
   });
   return { ...grant, ...(phone ? { phone } : {}) };
+}
+
+/** A device that left or was taken out does not come back with its key – except a phone, which gets a new row per pairing (numbers/pairing.ts). */
+function refuseGone(kind: Accepted['info']['kind'], listed: DeviceEntry | undefined, removal: Removal | undefined): void {
+  if (kind !== 'pc' && (!listed || listed.kind === 'phone')) return;
+  if (listed ? listed.removedAt !== undefined : removal !== undefined) throw new WorkforceError('forbidden', 'This device was removed from the company; a removed device does not come back with the same key.');
 }
 
 /**
@@ -180,7 +188,7 @@ function listsOf(deps: GrantDeps, numbers: Numbers): Lists {
       const record = id ? repo.get(id) : undefined;
       return id && device.key ? [{ ...rowDeviceOf(device, id), ...(record?.kind === 'pc' && record.addresses.length ? { addresses: record.addresses.slice(0, 8) } : {}) }] : [];
     }),
-    removed: deps.company.state.removals(),
+    removed: deps.company.state.said().map((removal) => deps.company.confirmed(removal)),
   };
 }
 

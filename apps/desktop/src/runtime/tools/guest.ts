@@ -15,7 +15,8 @@
 //   agent learns what this company has), and a name this company lacks gets this company's closest ones (registry.ts); never
 //   tools.call. It runs only here – a `device` that names this PC is dropped, one naming another PC is refused (it never
 //   travels on);
-// - its gate: first what only a guest passes – it names one of its agents, never the person or the system
+// - its gate: first what only a guest passes – its call has not ended yet (a linked PC's while the person's "Stop all" holds
+//   here: devices/tools.ts), and it names one of its agents, never the person or the system
 //   (security/tool-gate.ts gateForwarded; a device with agents off refused it before, in place – devices/comm-only.ts) –, then the
 //   gate every call passes, for that agent with this runtime's settings (tool-gate.ts gateToolCall, in the registry);
 // - what goes back: redacted and never cut (the caller cuts a long output and keeps it on its own PC, outputs.ts), and
@@ -32,6 +33,7 @@ import { DEVICE_ARG } from './types.ts';
 import { CALL_TOOL } from './core-sets.ts';
 import { placePhone, resolveDevice, safeSelfId } from './placement.ts';
 import { gateForwarded } from '../security/tool-gate.ts';
+import { stopWords } from '../agents/work-stop.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 
 const NAME_MAX = 60;
@@ -83,7 +85,7 @@ export function admit(services: RuntimeServices, tool: ToolDef | undefined, call
   const { [DEVICE_ARG]: device, ...args } = call.args;
   if (device === undefined) return { args };
   if (tool.onPhone) { // the phone it names may hang off this PC only
-    const at = placePhone(services, call.args, { deviceId: safeSelfId(services) });
+    const at = placePhone(services, call.args, { deviceId: safeSelfId(services) }, tool.onPc);
     if ('error' in at) return at;
     if (!at.target) return { args: at.input };
   }
@@ -94,6 +96,7 @@ export function admit(services: RuntimeServices, tool: ToolDef | undefined, call
 
 /** What a guest passes before the gate every call passes (see the file header): my refusal, or undefined. */
 export function guestGate(ctx: ToolContext): string | undefined {
+  if (ctx.signal?.aborted) return `Nothing ran here: ${ctx.signal.reason instanceof WorkforceError ? stopWords(ctx.signal.reason.message) : 'the call was stopped before'}.`;
   try { gateForwarded(ctx.agent.id); return undefined; } catch (error) { return toErrorData(error).message; }
 }
 

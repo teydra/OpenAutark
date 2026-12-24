@@ -1,4 +1,4 @@
-// A file, folder or media tab from another of the CEO's PCs reads and writes there (mesh method 'files.path'):
+// A file, folder or media tab from another of a person's own PCs reads and writes there (mesh method 'files.path'):
 // files.readPath / writePath / listPath / uploadPath name that PC in `device`, and this PC asks it – a PC whose link is
 // down answers "<name> is offline" at once. The other PC answers with its own file-tab rules (rpc/handlers/files-path.ts
 // PATH_OPS). A stored media file comes back with its `files` row, taken like a synced unit (apply.ts); its bytes follow
@@ -9,10 +9,10 @@
 // an agent's read/list/store passes `read`, its write `write`; a call naming neither passes only what is open; the
 // person's passes as it is. Every request but the person's is refused while agents are off here (comm-only.ts), and a
 // network path (`\\host\share\…`) from an agent or a script until the person confirmed that host here (files/net-hosts.ts).
-// An employee's PC or the company's PC (pane/relay.ts) gets a path only inside a path shared with that person
+// An employee's PC, another CEO's or the company's PC (pane/relay.ts) gets a path only inside a path shared with that person
 // (pane/shares.ts, key 'path:<abs>'; never 'root'); a link inside a share is checked where it leads, `near` stays here,
-// and `by.person` counts only from the CEO's own PCs. A PC that is no link here is asked through the company's PC (callPc).
-// Owns: this forwarding and the peer method. Never: answers an unshared path to a PC that is no 'ceo' link, passes a
+// and `by.person` counts only from the person's own PCs. A PC that is no link here is asked through the company's PC (callPc).
+// Owns: this forwarding and the peer method. Never: answers an unshared path to a PC that is not this person's own, passes a
 // request on to a third PC, or logs a path or a file's content.
 
 import { realpathSync } from 'node:fs';
@@ -28,7 +28,7 @@ import { fingerprintOf } from '../../security/policy.ts';
 import { WAIT_MS } from '../../security/approvals.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { DevicesRepo } from '../repo.ts';
-import { isCeoPc, linkOf } from './home.ts';
+import { isOwnPc, linkOf } from './home.ts';
 import { refuseAgentsOff } from '../comm-only.ts';
 import { reach } from '../../pane/shares.ts';
 import { callPc } from '../../pane/relay.ts';
@@ -78,15 +78,15 @@ export class RemotePaths {
     return ref;
   }
 
-  /** 'files.path' from a linked PC: the operation here – for anyone but the CEO's own PCs only on a path shared with its person. */
+  /** 'files.path' from a linked PC: the operation here – for anyone but this person's own PCs only on a path shared with its person. */
   async serve(params: unknown, from: string): Promise<unknown> {
     const { op, by: claimed, for: forPerson, ...rest } = plain(params) ? params : {};
-    const ceo = isCeoPc(this.s.db, from);
-    if (!ceo) rest.path = this.sharedPath(op, rest.path, from, forPerson);
-    const by = ceo ? claimed : plain(claimed) ? { ...claimed, person: undefined } : claimed; // only my own PCs speak for me
+    const mine = isOwnPc(this.s.db, from);
+    if (!mine) rest.path = this.sharedPath(op, rest.path, from, forPerson);
+    const by = mine ? claimed : plain(claimed) ? { ...claimed, person: undefined } : claimed; // only my own PCs speak for me
     if (!(plain(by) && by.person === true)) checkNetHost(this.s.db, rest.path); // the person's PC asked its person already
     await this.gate(op, rest, by, from);
-    const out = (answer: unknown) => (ceo || !plain(answer) ? answer : { ...answer, near: undefined }); // no names from outside a share
+    const out = (answer: unknown) => (mine || !plain(answer) ? answer : { ...answer, near: undefined }); // no names from outside a share
     if (op === 'read') {
       const answer = await this.ops.read(rest);
       if (!plain(answer) || bytesOf(answer) <= FRAME_ROOM) return out(answer);
