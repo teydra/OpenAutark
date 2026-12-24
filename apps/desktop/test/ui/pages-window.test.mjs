@@ -214,6 +214,8 @@ await wf.ready; line.textContent = 'tock ' + (await wf.rpc('system.info')).versi
   assert.equal(await address(), `#/tasks/${copy.id}`);
   assert.match(await press('openTask', '9.9.99999'), /There is no task 9\.9\.99999/);
   assert.match(await press('open', '#/nowhere'), /no address in Autark/);
+  assert.match(await press('open', '#/calls/ch_nothing'), /There is no chat ch_nothing/);
+  assert.match(await press('openTask', 'abc'), /abc is no task id/);
   assert.equal(await address(), `#/tasks/${copy.id}`, 'a refused address leaves the window where it was');
 
   // ---- a right click on its row opens the file in a file tab

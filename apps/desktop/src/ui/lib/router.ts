@@ -111,7 +111,8 @@ export function appAddress(address: string): Route | undefined {
   const [, view = '', rest = ''] = /^#\/([^/?]*)(?:\/([^/?]*))?/.exec(address) ?? [];
   let to: Route | undefined;
   try { to = VIEWS.has(view) ? parseRoute(address) : undefined; } catch { /* a broken %-escape */ }
-  if (!to || (to.view === 'tasks' && rest && !to.task)) throw new Error(`${address} is no address in Autark. A chat is #/chat/<id>, a task #/tasks/<id>.`);
+  if (to?.view === 'tasks' && rest && !to.task) throw new Error(`${address} is no address in Autark: ${rest} is no task id, one looks like 1.1.56.`);
+  if (!to) throw new Error(`${address} is no address in Autark. A chat is #/chat/<id>, a task #/tasks/<id>.`);
   return to;
 }
 

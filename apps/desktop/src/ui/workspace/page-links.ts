@@ -23,8 +23,8 @@ export async function openFromPage(url: string, space: string): Promise<void> {
 /** The step that shows `to`, once it is known that there is something to show. */
 async function doorOf(to: Route): Promise<() => void> {
   if (to.view === 'tasks' && to.task) return taskDoor(to.task);
-  if (to.view !== 'chat' && to.view !== 'meeting') return () => navigate(to);
-  const id = to.view === 'chat' ? to.id : to.chat;
+  const id = to.view === 'chat' ? to.id : to.view === 'meeting' ? to.chat : to.view === 'calls' ? to.chat ?? to.settings : undefined;
+  if (!id) return () => navigate(to);
   const chat = await ensureConversation(id);
   if (chat?.task) return taskDoor(id); // a task's room opens as its task
   if (!chat || !canOpenChat(id)) throw new Error(`There is no chat ${id} that this window can open.`);
