@@ -1,0 +1,101 @@
+// What the page believes of the phone app's My ID answers (door.ts): the shapes of shared/model/my-id.ts and nothing beside
+// them. Of new devices that ask it takes how many, which kind and until when – whatever else stands there (a name, a text) is
+// dropped, because nobody has proved it yet.
+// Owns: reading one answer. Never: a guess – what has not its shape is no answer.
+
+import type { Methods } from '../../../shared/api/methods.ts';
+import type { JoinStop, MyDevice, MyDeviceKind, MyId, MyIdAsking, MyIdEntered, MyIdFalls, MyIdIs, MyIdJoining, MyIdNews, MyIdQr } from '../../../shared/model/my-id.ts';
+import type { MyIdMethod } from './door.ts';
+
+type Fields = Record<string, unknown>;
+const IS: readonly MyIdIs[] = ['ask', 'in', 'left', 'out', 'finished', 'lost', 'copied', 'sealed', 'newer'];
+const STOPS: readonly JoinStop[] = ['no-match', 'two-ids', 'late', 'declined', 'nobody', 'full', 'rest', 'offline', 'busy', 'old-app', 'removed', 'finished'];
+const LISTED = 200; // more than a My ID can hold
+const QR_CHARS = 200_000;
+
+const fields = (value: unknown): Fields | undefined => (value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : undefined);
+const text = (value: unknown, max = 80): string | undefined => (typeof value === 'string' && value.trim() ? value.slice(0, max) : undefined);
+const count = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
+const kindOf = (value: unknown): MyDeviceKind | undefined => (value === 'pc' || value === 'phone' ? value : undefined);
+const nine = (value: unknown): string | undefined => (typeof value === 'string' && /^\d{9}$/.test(value) ? value : undefined);
+/** Only what is there: a missing field stays missing. */
+const kept = <T extends object>(value: { [K in keyof T]: T[K] | undefined }): T => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
+const each = <T>(value: unknown, read: (row: Fields) => T | undefined): T[] => (Array.isArray(value) ? value.slice(0, LISTED) : [])
+  .map((row) => { const found = fields(row); return found && read(found); }).filter((row): row is T => row !== undefined);
+
+const device = (row: Fields): MyDevice | undefined => {
+  const key = text(row.key, 200);
+  return key === undefined ? undefined : kept<MyDevice>({
+    key, name: text(row.name), kind: kindOf(row.kind), here: row.here === true || undefined, online: row.online === true || undefined,
+    lastSeen: count(row.lastSeen), left: count(row.left), behind: row.behind === true || undefined,
+  });
+};
+
+const news = (row: Fields): MyIdNews | undefined => {
+  const id = text(row.id, 200);
+  const at = count(row.at);
+  const name = text(row.device);
+  const what = row.what === 'added' || row.what === 'removed' || row.what === 'left' ? row.what : undefined;
+  return id && at !== undefined && name && what ? kept<MyIdNews>({ id, at, what, device: name, by: text(row.by), agent: text(row.agent) }) : undefined;
+};
+
+const asking = (row?: Fields): MyIdAsking | undefined => {
+  const many = count(row?.count);
+  const kind = row?.kind === 'both' ? 'both' : kindOf(row?.kind);
+  const until = count(row?.until);
+  return row && many && kind && until !== undefined ? kept<MyIdAsking>({ count: many, kind, until, scanned: row.scanned === true || undefined, full: row.full === true || undefined }) : undefined;
+};
+
+const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoining>({
+  digits: typeof row.digits === 'string' && /^\d\d$/.test(row.digits) ? row.digits : undefined,
+  until: count(row.until), scanned: row.scanned === true || undefined, proved: row.proved === true || undefined,
+  stop: STOPS.find((stop) => stop === row.stop), again: count(row.again),
+});
+
+export function readMyId(value: unknown): MyId | undefined {
+  const row = fields(value);
+  const is = IS.find((known) => known === row?.is);
+  if (!row || !is || !Array.isArray(row.devices) || !Array.isArray(row.news)) return undefined;
+  if (row.number !== undefined && row.number !== null && !nine(row.number)) return undefined; // half an answer would empty the menu
+  return kept<MyId>({
+    is, number: nine(row.number), waits: row.waits === 'offline' || row.waits === 'soon' ? row.waits : undefined,
+    devices: each(row.devices, device), companies: count(row.companies) ?? 0, outBy: text(row.outBy), asking: asking(fields(row.asking)),
+    quiet: row.quiet === true || undefined, joining: joining(fields(row.joining)), news: each(row.news, news),
+    elsewhere: undefined, // a phone has one place that speaks for its key
+  });
+}
+
+const NO: ReadonlyArray<Extract<MyIdEntered, { no: string }>['no']> = ['no-match', 'two', 'full', 'none', 'scan'];
+
+function readQr(row?: Fields): MyIdQr | undefined {
+  const number = nine(row?.number);
+  const url = text(row?.url, 2000);
+  const qr = row?.qrDataUrl;
+  return number && url && typeof qr === 'string' && qr.length <= QR_CHARS && qr.startsWith('data:image/') ? { number, url, qrDataUrl: qr } : undefined;
+}
+
+const falls = (row: Fields): MyIdFalls | undefined => {
+  const key = text(row.key, 200);
+  return key === undefined ? undefined : kept<MyIdFalls>({ key, name: text(row.name), kind: kindOf(row.kind), by: text(row.by), seen: count(row.seen) });
+};
+
+function answer(method: MyIdMethod, value: unknown): unknown {
+  const row = fields(value);
+  switch (method) {
+    case 'myId.qr': return value === null ? null : readQr(row);
+    case 'myId.falls': return Array.isArray(row?.falls) ? { falls: each(row.falls, falls) } : undefined;
+    case 'myId.remove': return row?.ok === true ? { ok: true } : row?.no === 'changed' || row?.no === 'full' ? { no: row.no } : undefined;
+    case 'myId.enter': {
+      if (row?.ok === true) return { ok: true, device: text(row.device) ?? 'The new device' };
+      const no = NO.find((known) => known === row?.no);
+      return no && { no };
+    }
+    case 'myId.decline': case 'myId.qrClosed': return row?.ok === true ? { ok: true } : undefined;
+    default: return readMyId(value);
+  }
+}
+
+/** The app's answer to `method`; undefined when it has not the shape of one. */
+export function readAnswer<K extends MyIdMethod>(method: K, value: unknown): Methods[K]['result'] | undefined {
+  return answer(method, value) as Methods[K]['result'] | undefined;
+}

@@ -1,18 +1,36 @@
 // Whose turn it is to start a voice on this device. A start takes seconds – the PC opens the call, an answered ring is asked
 // again, the microphone opens – and nothing is shown of it yet; a hang-up or a newer start meanwhile makes it an old one, and
 // its late answer must open no voice any more. One start counts at a time: the one tapped last.
-// Owns: that turn, and that one chat's call is asked for once at a time (startOnce). Never: a call, a
+// 7.1.13: a start may wait for a broken link, so the phone's app hears of the call from its tap on (startingChat, reported by
+// boot/voice-live.ts): a hang-up outside the page then reaches it. And it waits only so long in all, however many breaks it meets.
+// Owns: that turn and its time, and that one chat's call is asked for once at a time (startOnce). Never: a call, a
 // voice or a microphone (call-start.ts, realtime-call.ts ask here and do the rest).
 
-let turn = 0;
-/** The chat whose start is on its way now (null: none). */
-let starting: string | null = null;
+import { signal, type ReadonlySignal } from '@preact/signals';
 
-/** Runs a start of `conversationId` from its tap; `still` says whether it counts: nobody hung up and no newer start came. */
-export async function inTurn<T>(conversationId: string, run: (still: () => boolean) => Promise<T>): Promise<T> {
+let turn = 0;
+const starting = signal<string | null>(null);
+/** The chat whose start is on its way now (null: none). */
+export const startingChat: ReadonlySignal<string | null> = starting;
+
+/** How long after its tap a new call is still asked for when the link broke: as long as a PC keeps a device whose link is down
+ *  (DROP_GRACE_MS). A phone's page that just went behind another app needed more than 15 s for one break (24.12.2026). */
+export const START_ASK_MS = 30_000;
+let began = 0;
+let longest = START_ASK_MS;
+
+/** Runs a start of `conversationId` from its tap; `still` says whether it counts: nobody hung up and no newer start came. `askMs`: how long its questions may wait for the link, in all. */
+export async function inTurn<T>(conversationId: string, run: (still: () => boolean) => Promise<T>, askMs = START_ASK_MS): Promise<T> {
   const mine = ++turn;
-  starting = conversationId;
-  try { return await run(() => turn === mine); } finally { if (turn === mine) starting = null; }
+  began = Date.now();
+  longest = askMs;
+  starting.value = conversationId;
+  try { return await run(() => turn === mine); } finally { if (turn === mine) starting.value = null; }
+}
+
+/** How long the start on its way may still wait for the link, in ms; a voice that starts outside a turn has START_ASK_MS for each break. */
+export function startLeft(): number {
+  return starting.peek() === null ? START_ASK_MS : Math.max(0, Math.min(longest, began + longest - Date.now()));
 }
 
 /** Whether the start that asks now still counts later, for a step inside it. */
@@ -22,7 +40,7 @@ export function sameTurn(): () => boolean {
 }
 
 /** A start of this chat is on its way. */
-export function startsNow(conversationId: string): boolean { return starting === conversationId; }
+export function startsNow(conversationId: string): boolean { return starting.peek() === conversationId; }
 
 /** The chats whose call was asked for and has not settled, each with the ask that holds it. */
 const asked = new Map<string, object>();
@@ -43,7 +61,7 @@ export async function startOnce(chatId: string, start: () => Promise<void>): Pro
 /** A hang-up: the start on its way in `conversationId` – without one, in any chat – no longer counts. */
 export function cancelStart(conversationId?: string): void {
   if (conversationId === undefined) asked.clear(); else asked.delete(conversationId);
-  if (conversationId !== undefined && conversationId !== starting) return;
+  if (conversationId !== undefined && conversationId !== starting.peek()) return;
   turn++;
-  starting = null;
+  starting.value = null;
 }

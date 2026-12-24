@@ -168,7 +168,7 @@ export class Recordings {
     return found;
   }
 
-  /** The runtime stops: everything stays on the disk for the next start. */
+  /** The runtime stops, or this device was removed from the company: everything stays on the disk for the next start. */
   close(): void {
     this.stopped = true;
     for (const rec of this.all.values()) this.options.timers.clear(rec.idle);
@@ -313,6 +313,7 @@ export class Recordings {
       }
       if (this.stopped) return; // heard again at the next start
     }
+    if (this.stopped) return; // its last try failed after the stop: the turn is not marked and its sound stays, for the next start
     rec.lostInARow = text === undefined ? rec.lostInARow + 1 : 0;
     await this.jot(rec, { heard: turn.turn, ...(text === undefined ? {} : { text }) });
     await rm(this.turnFile(rec, turn.turn), { force: true }).catch(() => undefined);
@@ -322,6 +323,7 @@ export class Recordings {
     const file = await this.s.files.put(pcm16Wav([pcm], RATE), `${rec.start.id}-${turn.turn}.wav`, 'audio/wav');
     let text = '';
     try {
+      if (this.stopped) return ''; // stopped, or removed from the company, while its sound was read and stored: nobody hears it, and hear() leaves the turn for the next start
       text = flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId, wordsOnly: true })).text, 20_000);
       return text;
     } finally {

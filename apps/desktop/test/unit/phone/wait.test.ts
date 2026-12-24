@@ -51,6 +51,23 @@ test('gone ignores failed, empty, changed and truncated observations', async () 
   assert.equal(result.afterMs, 4000);
 });
 
+// Android lists the topmost window first; `state` names the app below a video's small window, so the first root is another app's.
+test('text and gone are judged for the app in front although a small window lies above it', async () => {
+  const [app] = tree().nodes;
+  const small = { ...app, pkg: 'org.example.video', text: 'Playing' };
+  const both = [small, { ...app, index: 1 }, { ...app, index: 2, depth: 1, parent: 1, text: 'Saved' }];
+  const met = async (nodes: PhoneTree['nodes'], wait: { for: 'text' | 'gone'; value: string }) => {
+    const driver = { async state() { return ready; }, async uiTree() { return tree({ nodes }); } };
+    return (await waitForPhone(driver, 'one', { ...wait, timeoutS: 5 }, {}, fakeClock())).met;
+  };
+  assert.equal(await met(both, { for: 'text', value: 'saved' }), true);
+  assert.equal(await met(both, { for: 'gone', value: 'loading' }), true);
+  assert.equal(await met(both, { for: 'gone', value: 'saved' }), false);
+  // the app in front was not read at all, or stands only inside another app's window: nothing is proven
+  assert.equal(await met([small], { for: 'gone', value: 'saved' }), false);
+  assert.equal(await met([small, { ...app, index: 1, depth: 1, parent: 0 }], { for: 'gone', value: 'saved' }), false);
+});
+
 test('wait cannot match password fields and never returns a screen tree to the caller', async () => {
   const driver = { async state() { return ready; }, async uiTree() { return tree(); } };
   const ctx = { status() {} } as unknown as ToolContext;

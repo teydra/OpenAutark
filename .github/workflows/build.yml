@@ -1,7 +1,7 @@
 # Owns: checking every pull request and every push to main (and release tags) from the sources of this repository – the
 # desktop app's typecheck per layer, its import boundaries, its unit tests and all its window tests on Linux, the meeting
-# server's types and tests; real RTC on Linux, real TCP binds and the real Recycle Bin on Windows. A branch without a pull
-# request: run it by hand (workflow_dispatch).
+# server's types and tests; real RTC on Linux, real TCP binds, the real Recycle Bin and a restore in the real app on
+# Windows. A branch without a pull request: run it by hand (workflow_dispatch).
 # Never: uses a secret, writes to the repository, builds or publishes a release package.
 name: Build from source
 
@@ -151,10 +151,14 @@ jobs:
           node-version: '24.22.2'
           package-manager-cache: false
       - run: npm ci --no-fund --no-audit
+      - name: A backup opens as a new company (real files, folders and locks on Windows)
+        run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts
       - name: Restart sign-in unit tests (no real login)
         run: node --test test/unit/computer/signin.test.ts
       - name: Ending a sign-in spares the browser (real processes under the name chrome.exe)
         run: node --test test/unit/accounts/sign-in-browser.test.ts
+      - name: A hung adb server is found and ended, and nothing else (real processes under the name adb.exe, on ports of their own)
+        run: node --test test/unit/phone/adb-server.test.ts
       - name: Secure mode Windows desktop gate (no real lock screen)
         run: node --test test/isolated/windows-secure-desktop.test.mjs
       - name: One bubble per person on a real named pipe (several companies, quit and crash takeover)
@@ -183,3 +187,8 @@ jobs:
           node --test test/native/files/recycle-bin.test.mjs
       - name: Real TCP port and company binds
         run: npm run test:native-tcp
+      - name: Restore opens a backup as a second company (the real app and its window, on Windows)
+        run: |
+          node scripts/build.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test --import ./test/ui/lib/env.mjs --test-reporter=spec test/ui/backup-second-company-window.test.mjs

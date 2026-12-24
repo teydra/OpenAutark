@@ -6,6 +6,7 @@
 package com.teydralab.autark.android.phoneuse;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -112,9 +113,37 @@ public interface WakeWord {
     static String afterNear(String text) {
         int end = nearest(plain(text))[1];
         if (end < 0) return text;
+        return rest(text, end);
+    }
+
+    /** What comes behind `end`, from its first letter on. */
+    private static String rest(String text, int end) {
         while (end < text.length() && !Character.isLetterOrDigit(text.charAt(end))) end++;
         String rest = text.substring(end);
         return rest.isEmpty() ? rest : rest.substring(0, 1).toUpperCase(Locale.ROOT) + rest.substring(1);
+    }
+
+    /** `text` without its first words when a hearing of the name alone (`names`, their texts) was written down as the same ones:
+     *  a greeting and more, up to a comma or a full stop. A hearing that holds the words counts only as far as they go. */
+    static String afterSame(String text, List<String> names) {
+        String plain = plain(text);
+        Matcher word = WORD.matcher(plain);
+        StringBuilder start = new StringBuilder();
+        int words = 0, begin = 0, end = -1;
+        while (end < 0 && words <= NAME_WORDS && word.find()) {
+            if (words == 0) begin = word.start();
+            start.append(word.group()).append(' ');
+            words++;
+            if (word.end() < plain.length() && ",.!?:;".indexOf(plain.charAt(word.end())) >= 0) end = word.end();
+        }
+        if (end < 0 || words < 2 || !GREETING.matcher(plain).region(begin, plain.length()).lookingAt()) return text;
+        for (String name : names) {
+            int to = wordsEnd(name);
+            StringBuilder said = new StringBuilder();
+            for (Matcher one = WORD.matcher(plain(to < 0 ? name : name.substring(0, to))); one.find(); ) said.append(one.group()).append(' ');
+            if (said.indexOf(start.toString()) == 0) return rest(text, end);
+        }
+        return text;
     }
 
     /** Whether a text in which the name is known to be is nothing else: a greeting and one word near it ("Hey Ottawa."). */

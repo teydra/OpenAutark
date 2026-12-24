@@ -74,22 +74,6 @@ export const ENTRIES = [
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
-  // 23.12.2026: the core of the new My ID, built and tested before anything uses it; the connections and screens come next.
-  'src/runtime/person/index.ts': 'My ID: the connections and screens use it next',
-  'src/runtime/person/lock.ts': 'My ID: used by runtime/person',
-  'src/runtime/person/look.ts': 'My ID: used by runtime/person',
-  'src/runtime/person/own.ts': 'My ID: used by runtime/person',
-  'src/runtime/person/record.ts': 'My ID: used by runtime/person',
-  'src/runtime/person/seal.ts': 'My ID: used by runtime/person',
-  'src/runtime/person/speaker.ts': 'My ID: used by runtime/person',
-  'src/runtime/person/store.ts': 'My ID: used by runtime/person',
-  'src/shared/person/entries.ts': 'My ID: used by runtime/person',
-  'src/shared/person/index.ts': 'My ID: used by runtime/person',
-  'src/shared/person/keys.ts': 'My ID: used by runtime/person',
-  'src/shared/person/list.ts': 'My ID: used by runtime/person',
-  'src/shared/person/main-group.ts': 'My ID: used by runtime/person',
-  'src/shared/person/proof.ts': 'My ID: used by runtime/person',
-  'src/shared/person/taking.ts': 'My ID: used by runtime/person',
 };
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;

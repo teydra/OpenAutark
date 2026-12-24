@@ -29,7 +29,7 @@ public final class PhoneUseAsk {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= 26) {
-            if (manager != null) manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Phone use requests", NotificationManager.IMPORTANCE_HIGH));
+            if (manager != null) manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Requests from agents", NotificationManager.IMPORTANCE_HIGH));
             builder = new Notification.Builder(context, CHANNEL);
         } else {
             builder = new Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH);
