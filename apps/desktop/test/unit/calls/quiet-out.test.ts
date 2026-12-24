@@ -148,13 +148,15 @@ function myPhoneAndTablet(t: { after: (fn: () => void) => void }) {
   return { h, phone, tablet: 'dev_ava/device:tablet', again: 'dev_third/device:mine' };
 }
 
-test('my phone hung up and is in again through another PC by a new stay before its hang-up is told: that leg stays in with my sound, the quiet tablet goes', (t) => {
+test('my phone hung up and is in again through another PC by a new stay before its hang-up is told: that leg stays in, the quiet tablet goes', (t) => {
   const { h, phone, tablet, again } = myPhoneAndTablet(t);
-  h.mine({ device: { ...phone, pc: 'dev_third', stay: 'my-phone-2' } });
+  // its Join asked against an older row there, which still had my sound on the window: the sound stays with the first stay
+  h.mine({ device: { ...phone, pc: 'dev_third', stay: 'my-phone-2' }, handoff: { from: AVA_LEG } });
+  assert.deepEqual(h.sound(), [WINDOW, 'dev_second/device:mine'].sort());
   h.mine({ device: phone, left: true, hungUp: true });
-  assert.equal(h.legs().includes(tablet), false, h.legs().join(', '));
+  assert.equal(h.legs().some((leg) => leg.startsWith(tablet)), false, h.legs().join(', '));
   assert.ok(h.legs().includes(again), h.legs().join(', '));
-  assert.deepEqual(h.sound(), [WINDOW, again].sort());
+  assert.equal(h.record().endedAt, undefined);
 });
 
 test('my phone went on through another PC, which tells the end of its earlier stay: nobody hung up, so the quiet tablet stays in', (t) => {
