@@ -53,6 +53,8 @@ export interface Host {
   decrypt(cipher: Uint8Array, options?: { deadlineMs?: number }): Promise<string>;
   /** Native notification; resolves true when clicked. */
   notify(input: { title: string; body: string; silent?: boolean; tag?: string }): Promise<boolean>;
+  /** 24.12.2026: takes the notifications with this tag back (host op 'notify.close'). Missing headless. */
+  unnotify?(tag: string): Promise<unknown>;
   openExternal(url: string): Promise<void>;
   openPath(path: string, reveal?: boolean): Promise<void>;
   capture?: HostCapture; // missing on headless hosts without a display

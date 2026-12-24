@@ -47,7 +47,7 @@ export interface DeskDeps {
   /** What the code says beside its value; undefined: there is no number yet. */
   place(): Omit<ScanCode, 'value'> | undefined;
   /** `met`: a device that was let in while this one was off stands in the list now. */
-  events: { changed(): void; ring(): void; came(add: Add, card: Card | undefined, kind: MyDeviceKind): void; met(key: string): void };
+  events: { changed(): void; ring(kind: MyDeviceKind): void; came(add: Add, card: Card | undefined, kind: MyDeviceKind): void; met(key: string): void };
 }
 
 type Place = 'server' | 'near' | 'scan';
@@ -226,7 +226,7 @@ export class Desk {
       sealed.say({ t: 'here' });
     }
     this.#deps.events.changed();
-    if (rings && this.#held.includes(one)) this.#deps.events.ring();
+    if (rings && this.#held.includes(one)) this.#deps.events.ring(one.kind);
   }
 
   /** The same request by the other way: on the own network it can still be tried when strangers have taken the server's places. */

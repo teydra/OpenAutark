@@ -109,7 +109,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     if (!store) return;
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
     s.myId = new MyIdService({
-      store, clock: s.clock, timers, log: s.log, company, card, changed,
+      store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed,
       alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
       companies: () => mine().length,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),

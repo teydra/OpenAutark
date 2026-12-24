@@ -13,12 +13,13 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { MyId, MyIdFalls } from '../../shared/model/my-id.ts';
 import { longOf, personNumberOf, type ScanCode } from '../../shared/person/index.ts';
 import type { Clock, Logger } from '../contracts.ts';
+import type { Host } from '../host.ts';
 import type { SocketLike } from '../devices/channel.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
 import { entryId } from './line.ts';
-import type { Entered } from './join/desk.ts';
+import type { DeskState, Entered } from './join/desk.ts';
 import type { Target } from './join/run.ts';
 import { Joining, type NearFind } from './joining.ts';
 import { Links, type Way } from './links.ts';
@@ -57,8 +58,8 @@ export interface MyIdDeps {
   near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop' | 'places'>;
   /** Who has a number on the own network (join/near-ask.ts). */
   nearFind?: NearFind;
-  /** A new device asks here: whatever tells the person when no menu is open. */
-  ring?(): void;
+  /** Tells the person that a new device asks while no menu is open (notice.ts). */
+  host?: Pick<Host, 'notify' | 'unnotify'>;
   relay?: { url?: string; socket?: RelayClientDeps['socket']; random?: () => number };
 }
 
@@ -147,11 +148,15 @@ export class MyIdService {
     const look = this.#look();
     const kept = this.#notes.read();
     const number = look.root && kept.number === look.root ? await personNumberOf(await longOf(look.root)) : undefined;
-    const { asking, quiet, run } = this.#joining;
+    const elsewhere = this.#busy && !now;
+    const { quiet, run } = this.#joining;
+    // The other window's word that somebody asks there; past its time that window may be gone.
+    const there = kept.asking && kept.asking.until > this.#deps.clock.now() ? kept.asking : undefined;
+    const asking: DeskState | undefined = elsewhere ? there : this.#joining.asking;
     const { digits, ...joining } = run.state() ?? {};
     const view = viewOf({
       look, kept, number, card: card(), companies: companies(), alone: alone(),
-      silent: this.#sealed, opened: this.#opened, elsewhere: this.#busy && !now, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
+      silent: this.#sealed, opened: this.#opened, elsewhere, waits: now ? now.meeting.waits : 'soon', online: (key) => now?.links.online(key) ?? false,
     });
     return {
       ...view, ...(asking ? { asking: { count: asking.count, kind: asking.kind, until: asking.until, ...(asking.scanned ? { scanned: true } : {}), ...(asking.full ? { full: true } : {}) } } : {}),
@@ -334,7 +339,7 @@ export class MyIdService {
     this.#busy = false;
     this.#opened = true;
     this.#held = 0;
-    notes.change((kept) => { kept.company = this.#deps.company; });
+    notes.change((kept) => { kept.company = this.#deps.company; delete kept.asking; }); // left by a window that broke off
     const noted = () => this.#deps.changed();
     const ways: Way[] = [];
     const links = new Links({

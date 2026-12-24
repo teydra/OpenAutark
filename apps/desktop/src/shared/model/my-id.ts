@@ -16,6 +16,9 @@
  */
 export const MY_ID_ON: boolean = false;
 
+/** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
+export const MY_ID_TAG = 'my-id';
+
 export type MyDeviceKind = 'pc' | 'phone';
 
 /** One of the person's own devices. */

@@ -16,6 +16,7 @@ import { ServerLine } from './join/server-line.ts';
 import { Tries } from './join/tries.ts';
 import type { PersonMeeting } from './meeting.ts';
 import type { Near, NearHear } from './near.ts';
+import { Notice } from './notice.ts';
 import type { Notes } from './notes.ts';
 import type { MyIdDeps } from './service.ts';
 import type { Speaker } from './speaker.ts';
@@ -70,16 +71,17 @@ export class Joining {
   /** The service speaks for `me` now. `near` comes a moment later, because it is told of requests from its first moment. */
   open({ speaker, meeting, root, me }: Omit<Open, 'digits' | 'near'>): void {
     this.close();
-    const { store, clock, timers, card, changed, ring } = this.#deps;
+    const { store, clock, timers, card, changed, host } = this.#deps;
     const open: Open = this.#open = { speaker, meeting, root, me, digits: longOf(root).then(personNumberOf) };
     void open.digits.then((digits) => { if (this.#open === open) this.#number = digits; });
-    this.#desk = new Desk({
+    const notice = new Notice(this.#notes, host);
+    const desk = this.#desk = new Desk({
       speaker, store, tries: this.#tries, clock, timers, card,
       box: () => meeting.box,
       place: () => { const number = this.number; return number ? { number, device: fingerprintOf(fromB64url(me)), at: this.#open?.near?.places() ?? [] } : undefined; },
       events: {
-        changed,
-        ring: () => ring?.(),
+        changed: () => { notice.look(desk.state()); changed(); },
+        ring: (kind) => notice.ring(kind),
         came: (add, other) => {
           if (other) this.#notes.change((kept) => { kept.cards[add.key] = other; });
           this.#host.listChanged();

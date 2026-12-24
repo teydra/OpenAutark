@@ -12,6 +12,8 @@ interface Kept {
   v: 1;
   /** The company whose window holds the lock; null: the first one of this PC, which has no id. */
   company?: string | null;
+  /** New devices ask in that window right now, for the line in the others (notice.ts). Over at `until`, whatever became of that window. */
+  asking?: { count: number; kind: MyDeviceKind | 'both'; until: number };
   /** The root whose number the server said yes to, twice. */
   number?: string;
   /** Numbers in a row that belonged to somebody else, and when the last one did. */
@@ -29,6 +31,7 @@ interface Kept {
 
 const MAX_TEXT = 60;
 const MAX_ROWS = 512;
+const KINDS: readonly string[] = ['pc', 'phone', 'both'];
 const MAX_BYTES = 512 * 1024;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -63,10 +66,12 @@ export class Notes {
       if (fs.statSync(this.#file).size > MAX_BYTES) return empty();
       const value = JSON.parse(fs.readFileSync(this.#file, 'utf8')) as unknown;
       if (!isRecord(value) || value.v !== 1) return empty();
-      const { taken } = value;
+      const { taken, asking } = value;
       return {
         v: 1,
         ...(typeof value.company === 'string' ? { company: value.company.slice(0, 100) } : value.company === null ? { company: null } : {}),
+        ...(isRecord(asking) && Number.isSafeInteger(asking.count) && (asking.count as number) > 0 && (asking.count as number) < 10 && KINDS.includes(asking.kind as string) && Number.isFinite(asking.until)
+          ? { asking: { count: asking.count as number, kind: asking.kind as MyDeviceKind, until: asking.until as number } } : {}),
         ...(typeof value.number === 'string' ? { number: value.number.slice(0, 100) } : {}),
         ...(isRecord(taken) && Number.isSafeInteger(taken.count) && Number.isFinite(taken.at) ? { taken: { count: taken.count as number, at: taken.at as number } } : {}),
         cards: rows(value.cards, (row) => { const card = cardOf(row); return card && { ...card, ...(isRecord(row) && row.own === true ? { own: true as const } : {}) }; }),
