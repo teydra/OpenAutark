@@ -179,22 +179,24 @@ test("the phone's networks from its app: they may stand right behind the key, a 
   const net = (address: string, ...more: string[]) => [{ name: 'wlan0', kind: 'wifi', addresses: [`${address}/24`, ...more], gateway: '192.0.2.1' }];
   const phone = start(dir, OWN, [{ key }, { nets: net('192.0.2.23') }]);
   await phone.heard('company');
-  const blocks = () => phone.err().split('network addresses changed').length - 1;
+  const log = () => readFileSync(path.join(dir, 'logs', 'runtime.log'), 'utf8'); // the block says so there, not on stderr
+  const blocks = () => log().split('"network addresses changed"').length - 1;
   const quiet = () => new Promise((resolve) => { setTimeout(resolve, 700); });
-  await quiet();
-  assert.equal(blocks(), 0, 'the list at the start');
+  const ran = async (count: number, why: string) => {
+    for (const until = Date.now() + 10_000; blocks() < count && Date.now() < until;) await new Promise((resolve) => { setTimeout(resolve, 25); });
+    await quiet(); // and not once more
+    assert.equal(blocks(), count, `${why}; the log ends with ${log().slice(-600)}`);
+  };
+  await ran(0, 'the list at the start');
   phone.send({ nets: net('192.0.2.23', '2001:db8::20/64') });
   phone.send({ reconnect: true }); // an app from before the list: the mesh redials, the block is the 15 s check's
-  await quiet();
-  assert.equal(blocks(), 0, 'IPv6 alone, and the old line');
+  await ran(0, 'IPv6 alone, and the old line');
   phone.send({ reconnect: true, nets: net('192.0.2.40') });
-  await quiet();
-  assert.equal(blocks(), 1, phone.err().slice(-600));
+  await ran(1, 'another address');
   phone.send({ nets: [] });
-  await quiet();
-  assert.equal(blocks(), 2, 'the last network is gone');
+  await ran(2, 'the last network is gone');
   assert.equal(await phone.end(), 0);
-  assert.doesNotMatch(phone.out() + phone.err(), /192\.0\.2\.|2001:db8/);
+  assert.doesNotMatch(phone.out() + phone.err() + log(), /192\.0\.2\.|2001:db8/);
 });
 
 test('no key, no start: nothing is opened, the exit says 3, and what stood there instead is not repeated', { timeout: 100_000 }, async (t) => {
