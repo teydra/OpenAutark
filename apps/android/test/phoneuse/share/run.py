@@ -67,6 +67,7 @@ stubs = {
             public Builder setShowWhen(boolean on) { return this; }
             public Builder setWhen(long at) { return this; }
             public Builder setUsesChronometer(boolean on) { return this; }
+            public Builder setSortKey(String key) { return this; }
             public Builder setVisibility(int to) { return this; }
             public Builder setCategory(String to) { return this; }
             public Builder setOnlyAlertOnce(boolean on) { return this; }
@@ -318,9 +319,16 @@ stubs = {
         public void close() {}
     """,
     package + ".AppNotices": "static android.app.Notification.Builder branded(android.app.Notification.Builder builder) { return builder; }",
-    package + ".CallAudioRoute": "static void begin(Object on) {} static void reset(Object on) {} static void unwatch(Object on, Object watch) {}",
+    package + ".CallAudioRoute": "static void begin(Object on) { CallSound.did.add(\"mode\"); } static void reset(Object on) { CallSound.did.add(\"reset\"); } static void unwatch(Object on, Object watch) {}",
     package + ".CallSession": "static void end(Object context) {}",
-    package + ".CallSound": "static void start(Object on) {} static void stop() {} static void connected() {} static void unlisten(Object to) {}",
+    package + ".CallSound": """
+        /** What the service did with the phone's sound, in order, CallAudioRoute's part with it. */
+        static final java.util.List<String> did = new java.util.ArrayList<>();
+        static void start(Object on) { did.add("focus"); }
+        static void stop() { did.add("stop"); }
+        static void connected() { did.add("connected"); }
+        static void unlisten(Object to) {}
+    """,
     package + ".CallVoiceNote": 'static final String TEXT = "";',
     package + ".MainActivity": """
         static int voiceStops;
@@ -365,11 +373,11 @@ stubs = {
         }
 """ + answer,
     package + ".NativePort": """
-        interface Listener { void voiceLive(boolean on, String kind, boolean connected); default boolean inFront() { return true; } }
+        interface Listener { void voiceLive(boolean on, String kind, boolean connected, boolean starting); default boolean inFront() { return true; } }
         static final class Quiet { void stop() {} void cancel() {} }
         private final Activity activity = new Activity();
         private final Supplier<PhoneConnection> connection;
-        private final Listener listener = (on, kind, connected) -> KeepAlive.voice(new Activity(), on, kind, connected);
+        private final Listener listener = (on, kind, connected, starting) -> KeepAlive.voice(new Activity(), on, kind, connected, starting);
         private PageLink attached;
         private PageLink.Page sink;
         private final Handler main = new Handler(Looper.getMainLooper());
@@ -391,7 +399,9 @@ stubs = {
         }
         /** A new document of the page. */
         void newPage() { close(); port = new WebMessagePort(); attachLink(port); Handler.pass(0); }
-        void live(boolean on) { voice(on, "call", true, on ? "ch_1" : null); }
+        void live(boolean on) { voice(on, "call", true, false, on ? "ch_1" : null); }
+        /** What a page says of its voice before it is connected: its `kind`, null when it is over. */
+        void says(String kind, boolean starting) { voice(kind != null, kind, false, starting, null); }
         ScreenShare screen() { return screen; }
 """ + methods,
 }

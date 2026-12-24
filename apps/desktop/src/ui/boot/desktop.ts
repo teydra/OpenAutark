@@ -15,7 +15,7 @@ import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { callLink, callRequest, navigate, route } from '../lib/router.ts';
-import { focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
+import { callVoiceHere, focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
@@ -124,13 +124,14 @@ export function startDesktopBridge(): void {
     dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, starting: startingChat, // a take: dictated or recorded
     title: (id) => { const chat = conversationMap.value.get(id); return chat ? chatTitle(chat) : 'Call'; },
   });
+  follow(voice.kind, (kind) => { callVoiceHere.value = kind === 'call'; });
   if (platform === 'pwa') {
     const onVisible = (fn: () => void) => {
       const shown = () => { if (document.visibilityState === 'visible') fn(); };
       document.addEventListener('visibilitychange', shown);
       return () => document.removeEventListener('visibilitychange', shown);
     };
-    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held);
+    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held, voice.starting);
     onNative('voice.stop', stopAllVoice);
     startSignInBack(); // 2.1.110: a plan sign-in confirmed in the phone's browser, and one still open after a reload
     // 21.12.2026: nothing follows the Android app's "Count my use anonymously" any more – it covers only the phone's own

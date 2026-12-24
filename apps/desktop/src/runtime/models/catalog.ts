@@ -156,6 +156,11 @@ export class Catalog implements ModelCatalog {
     return this.drain();
   }
 
+  /** 24.12.2026: this account's list has changed (engines/claude/tries.ts) – read again soon, also while a refresh that already read it runs. */
+  relistAccount(accountId: string): void {
+    this.schedule({ accounts: [accountId] });
+  }
+
   /** The stored lists serve; start() reads them again when they are due. A plan can gain models without changing the account
    *  fingerprint, so who opted in has Codex read at every start. The full refresh timestamp stays. */
   private refreshAtStart(): Promise<void> {

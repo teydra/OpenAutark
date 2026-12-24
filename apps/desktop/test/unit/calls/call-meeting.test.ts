@@ -10,6 +10,7 @@ import { callRecord, type CallRecord, type LiveCall } from '../../../src/shared/
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
+import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { leaveEnds } from '../../../src/runtime/calls/leave-rule.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
@@ -162,6 +163,17 @@ test('7.1.13: a device whose start failed leaves as one that dropped out: a 1:1 
   assert.ok(one.record(alone).endedAt !== undefined, 'nobody is in');
 });
 
+test('7.1.13: a failed start told once more ends no call that others talk on in, also while their PC is out of reach', () => {
+  const linked = [pcRecord('dev_ben', { personId: 'per_ben' })];
+  const h = setup(['per_ben'], { linked });
+  const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
+  h.ben(id, false);
+  h.log.dropStart(id, PC.key, 'first');
+  linked.length = 0; // Ben's PC is away for a moment
+  h.log.dropStart(id, PC.key, 'first');
+  assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, true], 'Ben talks on');
+});
+
 test('7.1.13: such a leave from a call another PC holds: its note says no hang-up', async () => {
   const h = setup(['per_owner'], { self: 'dev_ben', linked: [pcRecord('dev_ava', { joinedAs: 'employee' } as Partial<DeviceRecord>)] });
   h.row({}, { id: 'call_ava', participant: 'device:pc', name: 'office', pc: 'dev_ava', person: 'Ava', startedAt: h.clock.now(), lines: [] });
@@ -211,7 +223,7 @@ test('7.1.13: calls.end with `dropped` from a page: the other device of the pers
   const goesOn = async (over: { dropped?: true }) => {
     const r = runtime(t, false);
     const { callId } = await r.owner.call<{ callId: string }>('calls.start', { conversationId: r.chat.id });
-    callLogOf(r.services)!.joinDevice(r.chat.id, callId, { key: 'phone', name: 'phone', personId: 'user:1' });
+    callLogOf(r.services)!.joinDevice(r.chat.id, callId, { key: 'phone', name: 'phone', personId: ownerPersonId(r.services as RuntimeServices) });
     await r.owner.call('calls.end', { callId, ...over });
     return (await r.owner.call<{ calls: LiveCall[] }>('calls.live', {})).calls.map((one) => one.callId === callId);
   };

@@ -26,7 +26,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
 import { ownerSubs, pushTo, type HeldSub } from '../pwa/held.ts';
 import type { PushFetch } from '../pwa/push.ts';
-import { isSeat, links } from '../devices/sync/home.ts';
+import { isSeat, links, ownPc } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
@@ -138,7 +138,7 @@ export class Rings {
       const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : request.vibrate === false ? { vibrate: false } : {}) };
       void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     }
-    const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer, link }) => link.kind === 'ceo' && s.devices.online(peer.id)).length, 0);
+    const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer }) => ownPc(s.db, peer) && s.devices.online(peer.id)).length, 0);
     return { callId: id, rowId: row.id, until, online: { pcs, phones: phones.length } };
   }
 

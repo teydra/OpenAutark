@@ -213,8 +213,8 @@ test('given up without a call id while a second call of the chat runs: this devi
 /** What the phone's app hears of the page's voice, wired like boot/desktop.ts. */
 function app() {
   const voice = voiceSignals({ dictation: signal(false), chats: signal([]), realtime: realtimeChat, phase: realtimePhase, starting: startingChat, title: () => 'Call' });
-  const heard: Array<{ on: boolean; connected?: true }> = [];
-  const stop = reportToApp(voice.kind, { send: ({ on, connected }) => { heard.push({ on, ...(connected ? { connected } : {}) }); return true; }, onPort: () => () => undefined }, voice.connected, voice.held);
+  const heard: Array<{ on: boolean; connected?: true; starting?: true }> = [];
+  const stop = reportToApp(voice.kind, { send: ({ on, connected, starting }) => { heard.push({ on, ...(connected ? { connected } : {}), ...(starting ? { starting } : {}) }); return true; }, onPort: () => () => undefined }, voice.connected, voice.held, voice.starting);
   return { heard, stop, live: voice.live };
 }
 
@@ -223,10 +223,10 @@ test('the phone app hears of the call from its tap on, and hung up there while t
   const phoneApp = app();
   const work = settled(startCall(CHAT, undefined, p.deps));
   await flush();
-  assert.deepEqual(phoneApp.heard, [{ on: true }], 'a call on its way, not connected: its End goes to the page');
+  assert.deepEqual(phoneApp.heard, [{ on: true, starting: true }], 'a call on its way, not connected: its End goes to the page');
   assert.equal(phoneApp.live.peek(), false, 'no voice yet for the desktop window');
   stopRealtime(); // what the app's voice.stop does here (boot/desktop.ts stopAllVoice)
-  assert.deepEqual(phoneApp.heard, [{ on: true }, { on: false }]);
+  assert.deepEqual(phoneApp.heard, [{ on: true, starting: true }, { on: false }]);
   rpc.status.value = 'open';
   await flush();
   assert.deepEqual([work.done, p.voices, p.mics(), p.left], [true, [], 0, ['call_1']]);
@@ -243,6 +243,7 @@ test('the phone app hears one call from the tap to the voice, never off between 
   await flush();
   assert.equal(realtimeChat.peek(), CHAT);
   assert.ok(phoneApp.heard.length >= 2 && phoneApp.heard.every((one) => one.on), JSON.stringify(phoneApp.heard));
+  assert.deepEqual(phoneApp.heard.map((one) => !!one.starting), phoneApp.heard.map((_, i) => i === 0), 'starting until the voice is there, and never again after it');
   stopRealtime();
   assert.deepEqual(phoneApp.heard.at(-1), { on: false });
   await flush();
@@ -254,7 +255,7 @@ test('the phone app hears one call from the tap to the voice, never off between 
   t.mock.timers.tick(START_ASK_MS);
   await flush();
   assert.equal(work.done, true);
-  assert.deepEqual(phoneApp.heard, [{ on: true }, { on: false }]);
+  assert.deepEqual(phoneApp.heard, [{ on: true, starting: true }, { on: false }]);
   phoneApp.stop();
 });
 

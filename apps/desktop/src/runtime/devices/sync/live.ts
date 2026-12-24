@@ -8,7 +8,8 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { GAP_MS, type ChatLive } from '../../chat/live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { StopHere } from '../../rpc/handlers/org.ts';
-import { isCeoPc } from './home.ts';
+import { isOwnPc, pcPerson } from './home.ts';
+import { ceoReads, chatOfRun } from './co-ceo.ts';
 import { errorText, plain, unref } from '../basics.ts';
 
 export const CANCEL_METHOD = 'sync.live.cancel';
@@ -122,22 +123,39 @@ export class LiveSync {
   }
 
   /**
-   * 'sync.live.cancel' from a CEO PC: the Stop of one of this PC's runs – that run, else (it is over here, the asking
+   * 'sync.live.cancel' from a PC of a CEO: the Stop of one of this PC's runs – that run, else (it is over here, the asking
    * PC's bar a moment behind) the run of the bar's agent that its chat shows here now. ok: something stopped, or the run
-   * is over here and nothing of that agent runs for that chat.
+   * is over here and nothing of that agent runs for that chat. Another CEO's PC stops only what belongs to a chat its person reads.
    */
   async cancel(params: unknown, from: string): Promise<{ ok: boolean }> {
-    if (!isCeoPc(this.s.db, from)) throw new WorkforceError('forbidden', 'A Stop comes only from the CEO\'s own PCs.');
+    const mine = isOwnPc(this.s.db, from);
+    if (!mine && !pcPerson(this.s.db, from)) throw new WorkforceError('forbidden', 'A Stop comes only from the PCs of the company\'s CEOs.');
+    const may = (id: string) => mine || this.shows(id, from);
     const body = plain(params) ? params : {};
     const runId = str(body.runId);
     if (!runId) throw new WorkforceError('bad_request', 'runId names the run to stop.');
+    if (!may(runId)) throw new WorkforceError('forbidden', 'This work is not in a chat you read. Only the person whose PC it runs on can stop it.');
     const here = await this.cancelHere(runId);
     if (here === 'stopped') return { ok: true };
     const agentId = str(body.agentId);
     const chatId = str(body.chatId);
-    const now = agentId && chatId ? this.live.of(chatId).filter((run) => !run.deviceId && run.agentId === agentId && !run.split && run.runId !== runId) : [];
+    const now = agentId && chatId ? this.live.of(chatId).filter((run) => !run.deviceId && run.agentId === agentId && !run.split && run.runId !== runId && may(run.runId)) : [];
     for (const run of now) if (await this.cancelHere(run.runId) === 'stopped') return { ok: true };
     return { ok: here === 'ended' && !now.length };
+  }
+
+  /** Whether the CEO whose PC `peer` is reads the chat this PC's run belongs to; false for work outside a chat. */
+  shows(runId: string, peer: string): boolean {
+    const person = pcPerson(this.s.db, peer);
+    if (!person) return false;
+    const chat = chatOfRun(this.s.db, runId) ?? this.live.all().find((run) => run.runId === runId && !run.deviceId)?.conversationId;
+    return ceoReads(this.s.db, person, chat);
+  }
+
+  /** `runs` as the CEO whose PC `peer` is hears of them: the work of the chats they read, naming no other chat it works for. */
+  shown(runs: readonly AgentActivity[], peer: string): AgentActivity[] {
+    const person = pcPerson(this.s.db, peer);
+    return person ? runs.filter((run) => this.shows(run.runId, peer)).map((run) => ({ ...run, chats: run.chats?.filter((chat) => ceoReads(this.s.db, person, chat)) })) : [];
   }
 
   /** F21: the PC whose live state names this run (never this PC's own). */

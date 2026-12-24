@@ -1,12 +1,13 @@
 // 0.3.19 (23.11.2026): the wake helper's own life (runtime/devices/sleeper-life.ts) and wake.json kept current while the
 // app runs (runtime/devices/wake-keeper.ts) – so a helper the broker starts after a Task Manager end finds a current file,
-// takes a dead app for a closed one, never runs twice, and recovers recently due work missed during broker startup. Owns: these assertions. Never: a real helper, network or the broker.
+// takes a dead app for a closed one and never runs twice. When the company is needed is shared/model/company-need.ts (its own test);
+// that the real helper starts the app then: test/unit/computer/wake-helper.test.ts. Owns: these assertions. Never: a real helper, network or the broker.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { appRunning, companyGone, dueDelay, dueStartAt, DUE_RECOVERY_MS, DUE_SETTLE_MS, DUE_TICK_MS, launchOnce, otherHelper } from '../../../src/runtime/devices/sleeper-life.ts';
+import { appRunning, companyGone, dueDelay, DUE_TICK_MS, launchOnce, otherHelper } from '../../../src/runtime/devices/sleeper-life.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { keepWakeFile, wakeHelperOn, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
@@ -40,37 +41,13 @@ test('companyGone (21.12.2026): a missing folder or wake file, or the removal ma
   assert.equal(companyGone({ folder: true, wake: true, removed: true }), true, '"Remove company" marked it');
 });
 
-test('dueStartAt without a previous mark: only work due after the helper began; dueDelay caps each timer', () => {
-  const began = 1_000_000;
-  assert.equal(dueStartAt(null, began), undefined);
-  assert.equal(dueStartAt(undefined, began), undefined);
-  assert.equal(dueStartAt(began - 1, began), undefined, 'overdue work waits for the next start');
-  assert.equal(dueStartAt(began, began), undefined);
-  assert.equal(dueStartAt(began + 60_000, began), began + DUE_SETTLE_MS, 'a minute after a quit: moved to 5 minutes');
-  assert.equal(dueStartAt(began + 3_600_000, began), began + 3_600_000);
-  assert.equal(dueStartAt(Number.NaN, began), undefined);
-  assert.equal(dueDelay(began + 3_600_000, began), DUE_TICK_MS);
-  assert.equal(dueDelay(began + 10_000, began), 10_000);
-  assert.equal(dueDelay(began - 10, began), 0);
+test('dueDelay: one timer runs at most a minute, so a time that came while the PC slept starts the app soon after', () => {
+  const now = 1_000_000;
+  assert.equal(DUE_TICK_MS, 60_000);
+  assert.equal(dueDelay(now + 3_600_000, now), DUE_TICK_MS);
+  assert.equal(dueDelay(now + 10_000, now), 10_000);
+  assert.equal(dueDelay(now - 10, now), 0);
 });
-
-test('dueStartAt: a Task Manager close does not drop work due before the broker started the helper', () => {
-  const began = 1_000_000;
-  const killed = { state: 'running', at: began - 3 * DUE_RECOVERY_MS, pid: 7 } as const;
-  assert.equal(dueStartAt(began - 14_000, began, killed), began);
-  assert.equal(dueStartAt(began + 10_000, began, killed), began + 10_000);
-  assert.equal(dueStartAt(began - DUE_RECOVERY_MS - 1, began, killed), undefined);
-  assert.equal(dueStartAt(began - 500, began, { ...killed, at: began - 100 }), undefined, 'stale due file from before last app start');
-});
-
-test('dueStartAt: a deliberate quit preserves settle time and does not reopen for earlier work', () => {
-  const began = 1_000_000;
-  const quit = { state: 'quit', by: 'person', at: began - 15_000 } as const;
-  assert.equal(dueStartAt(quit.at - 1, began, quit), undefined);
-  assert.equal(dueStartAt(quit.at + 1, began, quit), quit.at + DUE_SETTLE_MS);
-  assert.equal(dueStartAt(began + 3_600_000, began, quit), began + 3_600_000);
-});
-
 test('launchOnce: neither a running app nor a second simultaneous wake starts another process', () => {
   let running = true;
   const launches: string[][] = [];
@@ -78,9 +55,9 @@ test('launchOnce: neither a running app nor a second simultaneous wake starts an
   launch(['--company=company-2']);
   assert.deepEqual(launches, []);
   running = false;
-  launch(['--background', '--company=company-2']);
+  launch(['--company=company-2', '--background']);
   launch(['--company=company-2']);
-  assert.deepEqual(launches, [['--background', '--company=company-2']]);
+  assert.deepEqual(launches, [['--company=company-2', '--background']]);
 });
 
 const tower = () => {

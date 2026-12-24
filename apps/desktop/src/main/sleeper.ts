@@ -1,19 +1,21 @@
 // Main's side of the wake helper (runtime/devices/sleeper.ts) – what waits at the meeting server while the app is closed, so
 // my own PCs and phones can start it again. Two ways it starts:
 // 1. Main starts it after the person's own quit when the runtime said a wake is possible (devices.bye answered
-//    `sleeper: true`: <data>/wake.json written), and at a launcher start that stays quit while that file is there.
+//    `sleeper: true`: <data>/wake.json written), and at a launcher start that does not start the app while that file is there
+//    (launcher-companies.ts does the same for the other companies of this PC).
 // 2. Windows: while "Wake while closed" (devices.wakeHelper, absent = on) is on, the installed app keeps a registration file at
 //    <Local AppData>\AutarkDesktopBroker\wakers\<key>.json (shared/model/launch.ts WakerRegistration); the desktop broker
 //    service (resources/broker/Waker.cs) reads it and starts the helper whenever neither the app nor a helper runs.
 // The helper is this same Autark.exe as Node (ELECTRON_RUN_AS_NODE) with app/sleeper.mjs (unpacked) – Smart App Control blocks
 // new unsigned executables. On Windows the slim native AutarkWakeHelper.exe (resources/broker/WakeHelper.cs) goes first when
-// it is there; the Node helper is the fallback.
+// it is there; the Node helper is the fallback. Linux: an app that runs as a systemd service (our launcher unit, KDE's app
+// services) takes every process of that service down as it ends, so the helper gets a service of its own there (systemd-run).
 // Owns: those decisions, the spawn and the registration file. Never: imports electron, starts the helper while the app runs,
 // reads the key file, or writes outside the wakers folder.
 
-import { spawn as spawnChild } from '../host/child-process.ts';
+import { spawn as spawnChild, spawnSync } from '../host/child-process.ts';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { WAKER_DIR, type QuitBy, type WakerRegistration } from '../shared/model/launch.ts';
@@ -23,14 +25,18 @@ import type { LaunchDecision, LaunchSource } from './launcher.ts';
 export const WAKE_FILE = 'wake.json';
 const unpacked = (file: string) => file.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
 
-/** After the quit: only the person's own quit, and only when the runtime wrote the helper's file. */
+/**
+ * After the quit: only the person's own quit, and only when the runtime wrote the helper's file. Never at 'system': that mark is
+ * made only once the session really ends (session-end.ts), a process started then dies with it, and on Windows it can bring up an
+ * error box (0xc0000142) that holds the shutdown. After the restart the sign-in task looks after the company.
+ */
 export function sleeperAtQuit(by: QuitBy | undefined, bye: { sleeper?: boolean } | undefined): boolean {
   return by === 'person' && bye?.sleeper === true;
 }
 
-/** At a launcher start (sign-in, due work) that stays quit because the person had quit, with the helper's file there. */
+/** At a launcher start that leaves the app closed – the person had quit, nothing needs it, or it ended unexpectedly too often – with the helper's file there. */
 export function sleeperAtLaunch(decision: Pick<LaunchDecision, 'start' | 'reason'>, source: LaunchSource, wakeFile: boolean): boolean {
-  return source !== 'person' && !decision.start && decision.reason === 'quit' && wakeFile;
+  return source !== 'person' && !decision.start && ['quit', 'unneeded', 'capped'].includes(decision.reason) && wakeFile;
 }
 
 /** app/sleeper.mjs beside main.cjs (`appDir`: main's own folder), unpacked; undefined in a build without it. */
@@ -54,14 +60,36 @@ export interface SleeperStart {
   args: readonly string[]; // the app's own start arguments (another company's --company=<id>)
   spawn?: typeof spawnChild;
   exists?(file: string): boolean;
+  service?: ServiceRun; // Linux: inServiceOfItsOwn
   log?(line: string): void;
 }
+
+/** Runs the helper outside the systemd service this app runs as; false: there is none, or it could not. */
+export type ServiceRun = (exe: string, args: readonly string[]) => boolean;
+/** What the app needs from its environment when the helper starts it (named one by one: a command line is readable by others). */
+const SERVICE_ENV = ['PATH', 'LANG', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'APPIMAGE'];
+
+/** systemd-run's arguments: the helper as a service whose end leaves the app it started alone (KillMode=process). */
+export function helperServiceArgs(exe: string, args: readonly string[], env: NodeJS.ProcessEnv): string[] {
+  const passed = SERVICE_ENV.filter(name => env[name]).map(name => `--setenv=${name}=${env[name]}`);
+  return ['--user', '--quiet', '--collect', '--property=KillMode=process', '--setenv=ELECTRON_RUN_AS_NODE=1', ...passed, '--', exe, ...args];
+}
+
+/** Whether a process's cgroup (Linux: /proc/self/cgroup, v2) is a systemd service of its own. */
+export const isServiceCgroup = (cgroup: string): boolean => /^0::.*\/(?!user@)[^/]+\.service$/m.test(cgroup);
+
+const inServiceOfItsOwn: ServiceRun = (exe, args) => {
+  if (process.platform !== 'linux') return false;
+  try { if (!isServiceCgroup(readFileSync('/proc/self/cgroup', 'utf8'))) return false; } catch { return false; }
+  return spawnSync('systemd-run', helperServiceArgs(exe, args, process.env), { stdio: 'ignore', timeout: 5000 }).status === 0;
+};
 
 /** Starts the helper detached; false when the build or the data folder has no helper. Never throws. */
 export function startSleeper(input: SleeperStart): boolean {
   const wakeFile = path.join(input.dataDir, WAKE_FILE);
   if ((!input.script && !input.helper) || !(input.exists ?? existsSync)(wakeFile)) return false;
-  const node = () => (input.script ? run('wake helper', input.exe, [input.script, wakeFile, '--', ...input.args], { ...process.env, ELECTRON_RUN_AS_NODE: '1' }) : false);
+  const service = input.service ?? inServiceOfItsOwn;
+  const node = () => (input.script ? service(input.exe, [input.script, wakeFile, '--', ...input.args]) || run('wake helper', input.exe, [input.script, wakeFile, '--', ...input.args], { ...process.env, ELECTRON_RUN_AS_NODE: '1' }) : false);
   const run = (name: string, exe: string, args: string[], env: NodeJS.ProcessEnv, onError?: () => void): boolean => {
     try {
       const child = (input.spawn ?? spawnChild)(exe, args, { detached: true, stdio: 'ignore', windowsHide: true, env });

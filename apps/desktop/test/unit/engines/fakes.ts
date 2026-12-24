@@ -68,6 +68,16 @@ export function fakeSpawn(setup: (call: SpawnCall) => void = () => {}): { spawn:
 
 export const fakeOs = (platform: NodeJS.Platform = 'linux'): OsLike => ({ platform });
 
+/** A Claude CLI's answer to `--help`, which the engine asks before an agent's first turn (claude/lean.ts); true when `call` was that one. */
+export function helpAnswered({ args, child }: SpawnCall): boolean {
+  if (!args.includes('--help')) return false;
+  setImmediate(() => { child.stdout.write('Usage: claude [options]\n'); setImmediate(() => child.exit(0)); });
+  return true;
+}
+
+/** The calls without `--help`. */
+export const withoutHelp = (calls: readonly SpawnCall[]): SpawnCall[] => calls.filter((call) => !call.args.includes('--help'));
+
 export function testSupervisor(spawn: SpawnFn): Supervisor {
   return new Supervisor({ spawn, os: fakeOs(), killTree: async () => {} });
 }

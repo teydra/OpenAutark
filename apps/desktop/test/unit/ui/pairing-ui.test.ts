@@ -2,7 +2,7 @@
 // Settings › Devices shows the Company ID and My ID, each with its QR on show and Copy, and no code field; the field
 // "Enter a code" is the first run's "Connect to an existing company" card; a device asking here is accepted by one
 // click – an account of the company or "New person", no typed name on either side (CEO 16.12.2026); Remove is
-// offered only on a CEO's device, Communication only per device. Gone everywhere: the nearby list, connecting by address, the phone QR of one device, the browser pairing a
+// offered to every user (CEO 23.12.2026), Communication only per device. Gone everywhere: the nearby list, connecting by address, the phone QR of one device, the browser pairing a
 // device served (pwa.link / pwa.exchange, people.invite / people.join, phone.pairLink) and Team's invite card.
 // Owns: these assertions on the sources (a .tsx file cannot run under node --test). Never: renders or calls a runtime.
 
@@ -116,16 +116,16 @@ test('no person form anywhere: a person is named by their own device, title, rol
   assert.match(code('team/PersonView.tsx'), /label="Reports to"/, 'the org picker and the role stay on the person page');
 });
 
-test('the device list: Remove only on a CEO\'s device, Agents off per device with the runtime\'s refusal in the row', () => {
+test('the device list: Remove on every user\'s device, Agents off per device with the runtime\'s refusal in the row', () => {
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   // the account view of the profile menu lists the same devices (CEO 23.12.2026), so the rule and the question are one for both
-  assert.match(group, /export const canRemove = \(device: Device, ceo: boolean\): boolean => !device\.self && ceo && can\('devices\.revoke'\);/);
-  assert.match(group, /const removable = canRemove\(device, props\.ceo\);/);
-  assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device, props\.ceo\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
-  assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: \(\) => rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');
+  assert.match(group, /export const canRemove = \(device: Device\): boolean => device\.status !== 'revoked' && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20)');
+  assert.match(group, /const removable = \(!here \|\| device\.self\) && canRemove\(device\);/, 'not on the phone in hand, but on the PC in its own window');
+  assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
+  assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: async \(\) => \{ await rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');
   assert.match(group, /const remove = \(\) => inline\.ask\(removeQuestion\(device\)\);/);
-  assert.match(group, /menu=\{sections\} inline=\{inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
+  assert.match(group, /menu=\{sections\}\s+inline=\{start\.error && !inline\.asking && !inline\.error \? \{ \.\.\.inline, error: start\.error \} : inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
   assert.match(group, /inline\.run\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\)\)/);
   assert.match(group, /label: commOnly \? COMM_ONLY_OFF : COMM_ONLY/);
 });

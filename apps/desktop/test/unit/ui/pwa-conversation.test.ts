@@ -644,6 +644,22 @@ for (const [lost, callId, live] of [['chats.get', undefined, true], ['chats.get'
   });
 }
 
+test('7.1.13: the PC stays away while one chat talks and another starts: the one says that its call ended, the other that it did not start', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  rpc.status.value = 'open';
+  const lost: string[] = [];
+  const f = setup({ lost });
+  await f.conversation.start('ch_1');
+  lost.push('chats.get');
+  const started = assert.rejects(f.conversation.start('ch_2'), /did not start here/);
+  await tick();
+  t.mock.timers.tick(DROP_GRACE_MS);
+  await started;
+  assert.equal(f.errors.at(-1), CALL_LOST);
+  assert.equal(f.conversation.active, false);
+});
+
 test('7.1.13: hung up while the voice that takes a call over waits for the link: that call is left, and no error is shown', async (t) => {
   t.after(() => { rpc.status.value = 'connecting'; });
   rpc.status.value = 'open';

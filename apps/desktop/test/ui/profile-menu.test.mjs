@@ -380,15 +380,13 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(errors, [], 'no page errors');
   });
 
-  await t.test('the PC: a user who is no CEO can remove the device in use, and no other', async () => {
+  await t.test('the PC: a user who is no CEO has the same Remove', async () => {
     const { page, account, button, gear, open } = await start(false, pcFixture, { devices: pcDevices() });
     await page.evaluate(() => { window.fixture.ceo = false; });
     await open();
     await gear.click();
-    await account.getByText('Laptop', { exact: true }).waitFor({ timeout: 5000 });
-    await page.waitForTimeout(200); // the answer that would bring the buttons
-    assert.equal(await button('Remove Desk PC').count(), 1);
-    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 1);
+    await button('Remove Laptop').waitFor({ timeout: 5000 });
+    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 3, 'the device in use, the phone and the other PC');
     assert.equal(await button('Change your picture').count(), 1, 'the own name and picture are theirs');
   });
 
@@ -480,7 +478,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(errors, [], 'no page errors');
   });
 
-  await t.test('the phone: the account in the same sheet; the PC that answers it has no Remove', async () => {
+  await t.test('the phone: the account in the same sheet; the PC that answers it has a Remove too', async () => {
     const { page, errors, menu, account, button, gear, calls, open, shoot } = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
     await open();
     const before = await barBox(page);
@@ -491,8 +489,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await page.locator('.popover').count(), 1, 'one sheet');
     assert.deepEqual(await inside(page), [], 'nothing runs out of the sheet');
     assert.match(await account.innerText(), /Test Phone\s+This device/);
-    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 2, 'the laptop and this phone');
-    assert.equal(await button('Remove Desk PC').count(), 0, 'the PC that answers');
+    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 3, 'the laptop, this phone and the PC that answers');
+    assert.equal(await button('Remove Desk PC').count(), 1, 'the PC that answers');
     assert.equal(await account.locator('.profile-quota').count(), 0, 'no rings here');
     await shoot('phone-account');
     await shoot('phone-account-dark', 'dark');
@@ -504,6 +502,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await account.getByRole('alert').waitFor({ state: 'detached', timeout: 5000 });
     assert.equal(await account.count(), 1, 'the account stays');
     assert.deepEqual(await calls('devices.revoke'), [], 'nothing is removed');
+    // The focus is back on Remove a frame later: typing before that would lose the field to it, with a "blur" nobody asked for.
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove Laptop', undefined, { timeout: 5000 });
     // And with a name in the field: it goes back to the companies, and the name is kept.
     // Not every browser says "blur" for a field that leaves the page while it has the focus: only one the menu asks for counts here.
     await page.evaluate(() => {
