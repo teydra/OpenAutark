@@ -76,6 +76,8 @@ final class SpokenTurn {
         void over(String kept);
         /** Whether words that were not sent may wait in the bubble's line (SpokenTurn.keeps). */
         boolean keeps();
+        /** Whether the take waits on the phone for its PC when nobody hears it now (Dictation.later). */
+        boolean later();
     }
 
     /** Words for the agents. `to`: the chat or task they are for, or null (the team's router finds who it is for); `at`: when
@@ -153,6 +155,7 @@ final class SpokenTurn {
     private int looks; // which look is the newest one
     private int stale; // up to this one they were asked for before the phone locked: their answers do not know what has to wait
     private boolean nothing; // there was a sound, and no word in it: as if nobody had spoken yet
+    private boolean known; // the PC read something of this take, if only that there is no word in it
     private long empty; // … up to here: what was heard later may hold one, also while the PC still reads it
     private int asks;
     private String action;
@@ -232,8 +235,12 @@ final class SpokenTurn {
     /** The same for a take that ends in the middle – the microphone or the link went, its limit: somebody spoke, and nobody said yet
      *  that it was not for Autark. That "no" ends the turn itself, and nothing of it is kept. */
     boolean waits(long spokeAt) {
-        return keeps() || phase != Phase.OVER && (talked || spokeAt > since) && (!nothing || spokeAt > empty);
+        return keeps() || phase != Phase.OVER && (unread() || (talked || spokeAt > since) && (!nothing || spokeAt > empty));
     }
+
+    /** Said to the locked phone, and no PC read any of it: a short "call Thomas" is over before the phone knows that it was called, so
+     *  no voice since then is not "nobody said anything" (24.12.2026: without internet it was gone). LaterTake drops the bare name. */
+    private boolean unread() { return !known && !doubt && phone.later(); }
 
     /** Words that were not sent stay as a draft – on the locked phone only of a take that somebody meant (Dictation.sure). When
      *  its first seconds could not be heard, it may be a wrong reaction and the room's talk: nothing of that is kept. */
@@ -329,6 +336,7 @@ final class SpokenTurn {
         if (!looking || phase == Phase.OVER || look <= stale) return;
         Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
         String kind = String.valueOf(read.get("kind"));
+        known |= !read.isEmpty();
         if (doubt) {
             if (!"yes".equals(read.get("meant"))) { doubted(look, read, kind, now, spokeAt); return; }
             if (limit) last = false; // only the time was up, the person may go on
@@ -395,8 +403,10 @@ final class SpokenTurn {
         } else if (last) { // quiet for long, and nothing that acts
             if (action != null && !read.isEmpty()) miss(); // no answer to the question back
             else if (read.isEmpty()) {
-                unsure |= talked;
-                finish(!locked ? null : keeps() ? line("Autark does not answer. Your words are kept for the bubble.", "Autark antwortet nicht. Deine Worte sind für die Blase aufgehoben.")
+                boolean bare = !talked && unread(); // perhaps only the name
+                unsure |= talked || bare;
+                finish(!locked ? null : bare ? line("Autark does not answer. Anything you said is kept for the bubble.", "Autark antwortet nicht. Was du gesagt hast, ist für die Blase aufgehoben.")
+                    : keeps() ? line("Autark does not answer. Your words are kept for the bubble.", "Autark antwortet nicht. Deine Worte sind für die Blase aufgehoben.")
                     : line("Autark does not answer.", "Autark antwortet nicht."), "");
             }
             else if (text.isEmpty()) miss();
