@@ -385,6 +385,8 @@ final class TodoButton {
     private final WakePace wakePace = new WakePace();
     /** How the bubble looked before the words opened the panel: a wrong reaction folds back to it. */
     private Look wakeFrom = Look.PANEL;
+    /** Only a Tasks field already in sight at the hit starts its take synchronously (woke). A late attach cannot claim a draft. */
+    private boolean wakeTasksVisible;
     /** The panel is open only because the words opened it, and the call they asked for left it so: until a finger touches it, it is
      *  no panel he writes in, and the next words start from how the bubble looked before (wakeFrom). */
     private boolean wakePanel;
@@ -3955,6 +3957,7 @@ final class TodoButton {
         boolean dark = guarded();
         if (closed || micBusy()) { stopWake(); return; }
         if (!wakeAny) WakeLine.woke(service); // before anything is drawn; any voice only once the take proved to be for me (startDictation)
+        wakeTasksVisible = !dark && look == Look.PANEL && openRow == null && words() != null && words().isShown();
         if (!dark && root == null) { // not drawn yet (it lay under the dark cover): it comes out for what is said now
             summoned = true;
             ensure();
@@ -4048,7 +4051,13 @@ final class TodoButton {
         private WakeTalk hears;
         private boolean went; // a request of the locked phone was kept, to go out or to wait
 
-        WakeHost(UseLink link, Dictation take) { this.link = link; this.take = take; }
+        private final MicDraft tasksDraft;
+
+        WakeHost(UseLink link, Dictation take) {
+            this.link = link;
+            this.take = take;
+            tasksDraft = wakeTasksVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;
+        }
 
         private boolean dark() { return talk != null && talk.locked(); }
 
@@ -4105,11 +4114,14 @@ final class TodoButton {
         @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
             if (dictation != take) return;
             if (dark()) { sendLocked(request, (kept) -> { went = kept; sent.accept(kept); }); return; }
+            // DraftSync can bring a different line or files from the PC while we listen. Check even an
+            // initially empty field, before wakeEnded releases the take. Never wait for a file still joining.
+            boolean changedTasks = request.tasks && (tasksDraft != null ? !tasksDraft.current() : !draftEmpty() || !joining.isEmpty());
             take.cancel(); // PC and phone have the words: they go out without the end word
             WakeLine.done(service);
             wakeEnded();
             // No hidden draft, or one for somebody else, goes with these words.
-            if (!draftEmpty() && request.separate(wakeFrom == Look.PANEL, openRow)) { sendAlone(request); return; }
+            if (changedTasks || !draftEmpty() && request.separate(wakeFrom == Look.PANEL, openRow)) { sendAlone(request); return; }
             putWords(request.text);
             handsFree = true;
             submit(false, request);
@@ -4197,7 +4209,7 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ dictation
 
-    /** What was in plain sight at the first tap. Never send a line that changed while the person
+    /** What was in plain sight at the first tap or wake word. Never send a line that changed while the person
      *  spoke or the PC was thinking (the same line can be edited on another device). */
     private MicDraft micDraft;
 

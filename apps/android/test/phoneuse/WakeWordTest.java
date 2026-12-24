@@ -330,7 +330,19 @@ public final class WakeWordTest {
                 "only a complete take and only a closing order; the draft itself stays here");
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
         String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
-        check(sends.contains("if (!draftEmpty() && request.separate(wakeFrom == Look.PANEL, openRow)) { sendAlone(request); return; }") && sends.indexOf("sendAlone(request)") < sends.indexOf("putWords(request.text);"),
+        String wakeHost = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        private boolean dark()");
+        check(woken.contains("wakeTasksVisible = !dark && look == Look.PANEL && openRow == null && words() != null && words().isShown();")
+                && woken.indexOf("wakeTasksVisible =") < woken.indexOf("ensure();") && woken.contains("else if (words() != null) wakeDictate();")
+                && wakeHost.contains("private final MicDraft tasksDraft;")
+                && wakeHost.contains("tasksDraft = wakeTasksVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;"),
+                "only the Tasks field already in sight gets a snapshot, even when empty, never a later panel or chat");
+        check(snapshot.contains("final String text = currentText();") && snapshot.contains("final List<TodoPost.Item> files = post.files();")
+                && snapshot.contains("final List<TodoPost.Shot> shots = post.shots();") && snapshot.contains("return matches(currentText())")
+                && snapshot.contains("text.equals(now)") && snapshot.contains("!joining.isEmpty()")
+                && sends.contains("boolean changedTasks = request.tasks && (tasksDraft != null ? !tasksDraft.current() : !draftEmpty() || !joining.isEmpty());")
+                && sends.indexOf("tasksDraft.current()") < sends.indexOf("wakeEnded();"),
+                "a PC edit, a changed screenshot or a file still arriving keeps the draft out of a spoken Tasks send");
+        check(sends.contains("if (changedTasks || !draftEmpty() && request.separate(wakeFrom == Look.PANEL, openRow)) { sendAlone(request); return; }") && sends.indexOf("sendAlone(request)") < sends.indexOf("putWords(request.text);"),
                 "an unfinished line in the closed panel does not go along, nor an open one with words for somebody else");
         // spoken run 51493191796: the panel the words had opened stood open after their call, and the next words took the line in it along
         check(part(button, "    private void callByVoice(", "    private boolean spokenCall;").contains("wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !writes();")
