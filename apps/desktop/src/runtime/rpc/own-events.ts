@@ -1,7 +1,8 @@
 // Two CEOs in one company: what the open window or phone of one of them hears of the other's own chat with an agent
 // (chat/own-pair.ts). Its list row goes to nobody but its CEO. Its lines go to the first CEO too, who may read a chat of the
 // company by its id (rpc/actor.ts), never to a later one. A removal passes: it names an id and nothing else. Whose a chat is
-// is asked once and kept until that chat, a person or a device changes, because every line of a running turn comes by here.
+// is asked once and kept until that chat, a person or a device changes, because every line of a running turn comes by here;
+// where nothing is told apart (a member's PC, or before the numbers are given) that is asked again each time.
 // Owns: that answer for one event. Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
 // (people/events.ts); an agent's own session hears what it did before.
 
