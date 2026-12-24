@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { others } from './join-rig.ts';
-import { digitsOf, entries, firstHome, isIn, joiningOf, knows, LIMITS, names, newcomer, numberOf, online, rings, stopOf, typed } from './joining-homes.ts';
+import { digitsOf, entries, firstHome, isIn, joiningOf, knows, LIMITS, names, newcomer, numberOf, online, quick, rings, stopOf, typed } from './joining-homes.ts';
 import { press, until, type Home } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
@@ -117,10 +117,11 @@ test('its own number is refused; another My ID is left only once the new one let
   await typed(laptop, office, { instead: true });
   await knows(laptop, 'Laptop,Office');
   assert.equal(laptop.pc.store.look().root, office.pc.store.look().root);
+  await knows(tower, 'Tower');
 });
 
 test('a number needs the internet, and a number nobody has finds nobody', async (t) => {
-  const none = await newcomer(t, 'Pocket', undefined);
+  const none = await newcomer(t, 'Pocket', undefined, { timers: { ...quick, set: (run, ms) => quick.set(run, ms === 10_000 ? 200 : ms) } });
   await none.service.join({ number: NOBODYS }, {}, press());
   assert.equal(await stopOf(none), 'offline');
   const server = await meetingServer(t, { limits: LIMITS });
@@ -139,7 +140,7 @@ test('five wrong in a row: typing rests for an hour, also after a restart, and a
     await phone.service.join({ number }, {}, press());
     const digits = await digitsOf(phone);
     await rings(office);
-    assert.deepEqual(await office.service.enter(others(digits), press()), { no: 'no-match' });
+    assert.deepEqual(await office.service.enter(others(digits), press()), { no: i < 2 ? 'no-match' : 'scan' }); // from the third on it offers the code
     assert.equal(await stopOf(phone), i < 4 ? 'no-match' : 'rest');
   }
   assert.equal((await office.get()).quiet, true);
@@ -209,7 +210,7 @@ test('the server goes away after the PC let it in: once it is back, the new devi
   const digits = await digitsOf(phone);
   await rings(office);
   void office.service.enter(digits, press()).catch(() => {});
-  await until('the server is gone', () => gone);
+  await until('the server is gone', () => gone !== undefined);
   await gone;
   await meetingServer(t, { limits: LIMITS, port: Number(new URL(server.url).port), records: server.records });
   await until('it is in', async () => { phone.service.wake(); return (await phone.get()).is === 'in'; }, 25_000);

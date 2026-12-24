@@ -406,7 +406,7 @@ export class MyIdService {
     const { clock, timers } = this.#deps;
     for (const until = clock.now() + LEAVE_MS; clock.now() < until;) {
       const knows = this.#notes.read().knows[id] ?? [];
-      if (there.every((key) => knows.includes(key))) return;
+      if (there.every((key) => knows.includes(key) || !links.online(key))) return; // whoever hears that this device left ends its line
       await new Promise<void>((resolve) => { timers.set(resolve, 100); });
     }
   }

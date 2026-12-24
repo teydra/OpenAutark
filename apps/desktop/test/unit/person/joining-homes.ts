@@ -11,7 +11,7 @@ export const LIMITS = { asksPerMinute: 1_000, findsPerMinute: 1_000, missesPerHo
 
 /** The rests are short; what waits for an answer has time enough for one, and the first round of introductions comes at once. */
 export const quick: MyIdDeps['timers'] = {
-  set: (run, ms) => setTimeout(run, ms === 5_000 ? 1_500 : ms === 30_000 || ms === 120_000 ? 200 : ms < 10_000 ? Math.min(ms, 60) : ms),
+  set: (run, ms) => setTimeout(run, ms === 5_000 || ms === 30_000 ? 1_500 : ms === 120_000 ? 200 : ms < 10_000 ? Math.min(ms, 60) : ms),
   clear: (timer) => clearTimeout(timer as NodeJS.Timeout),
 };
 
