@@ -9,7 +9,7 @@ const ui = path.resolve(import.meta.dirname, '../../../src/ui');
 const stubs: Record<string, string> = {
   'lib/rpc.ts': `export const desktopPort = globalThis.desktop ? {} : undefined, errorText = String;
     export class RpcError extends Error {}
-    export const rpc = { on: () => () => {}, onOpen: () => () => {}, call: globalThis.call };`,
+    export const rpc = { status: { value: globalThis.waiting ? 'closed' : 'open' }, on: () => () => {}, onOpen: () => () => {}, call: globalThis.call };`,
   'lib/store.ts': 'export const isMobile = { value: false }, todoClock = { value: 0 };',
   'lib/header.tsx': 'export const Header = () => null;',
   'lib/ui.tsx': `import { h } from 'preact';
@@ -21,7 +21,7 @@ const stubs: Record<string, string> = {
 };
 const bundle = await build({
   stdin: { resolveDir: ui, contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
-    export { TasksPage } from './tasks/TasksPage.tsx'; export { calendarMode, calendarDate } from './tasks/page-state.ts';
+    export { TasksPage } from './tasks/TasksPage.tsx'; export { calendarMode, calendarDate, waitingLines } from './tasks/page-state.ts';
     export { session } from './lib/session.ts'; export { calendarSourceList } from './tasks/calendar-sources.ts';
     export { dayRange, calendarWindow, setDaySession, setDayZone } from './lib/day-store.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact',
@@ -84,6 +84,21 @@ test('an empty list says "Nothing to do." only once data was shown; before that 
   assert.equal(said('Waiting for Office-PC…'), 'Waiting for Office-PC…');
   assert.equal(said('Loading…'), 'Loading…');
   assert.equal(said(null), 'Nothing to do.');
+});
+
+test('a task given without a connection stands on the page until the PC has it, never "Nothing to do."', () => {
+  const { page, mount, act } = fixture(false, 'Waiting for Office-PC…');
+  const { root } = mount();
+  const waits = () => root.all('li').filter((li) => li.attributes.class === 'todo-row waiting').map((li) => li.textContent);
+  const empty = () => root.all('p').some((p) => p.attributes.class === 'tasks-empty');
+  assert.deepEqual([waits(), empty()], [[], true]);
+  const file = { fileId: 'picked/a/up_1', name: 'list.pdf' };
+  const entry = { at: 1, id: 'up_2', text: 'Sort the seed boxes', attachments: [file], picked: null, dropped: [], sound: { files: [] } };
+  act(() => { page.waitingLines.value = [entry, { ...entry, id: 'up_3', text: '' }]; });
+  const says = 'Waiting for a connection, then it goes out by itself';
+  assert.deepEqual([waits(), empty()], [[`Sort the seed boxeslist.pdf${says}`, `list.pdf${says}`], false]);
+  act(() => { page.waitingLines.value = []; });
+  assert.deepEqual([waits(), empty()], [[], true]);
 });
 
 test('an open entry leaves the pane with its row', () => {
