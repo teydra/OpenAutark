@@ -76,6 +76,11 @@ try {
 }
 ```
 
+## A notification from the code
+Mostly another `phone.*` tool sends it. From the code it needs a tag and a channel of its own, both beginning with `code.`:
+`createNotificationChannel` with the id `code.done`, one channel per call, then `notify('code.done', 1, …)`;
+`cancel('code.done', 1)` takes it away. Autark's own notifications and channels stay closed.
+
 ## Photos and files
 My code has a folder of its own, `context.getFilesDir()`. Every other file inside Autark is closed to it (`EACCES`), and I look for no way
 around that. The person's photos and shared files I reach through Android, with their permission.
