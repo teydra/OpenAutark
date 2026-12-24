@@ -225,7 +225,7 @@ public final class UseService extends AccessibilityService {
 
     void letSee() { Awake hold = awake; if (hold != null) hold.letSee(); }
 
-    /** The processor is kept up for the PC's next step (Awake), so a phone that does not sleep now is no poor sleeper (WakeRhythm). */
+    /** The processor is kept up for the PC's next step (Awake), so "Hey Autark" does not nap now (WakeRhythm). */
     boolean reaches() { Awake hold = awake; return hold != null && hold.reaches(); }
 
     void light() {

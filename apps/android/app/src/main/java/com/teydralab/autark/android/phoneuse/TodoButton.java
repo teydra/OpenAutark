@@ -3780,6 +3780,7 @@ final class TodoButton {
             if (state == WakeWhen.BUSY) stopWake();
             else if (wake == null && may) listen();
         }
+        boolean naps = doze.follow(wake, on && state.may(), !dark); // before all that reads the listener: a nap that ends here may find its microphone gone (wakeLost)
         boolean gives = wake != null && wake.sounds();
         if (gives) wakeDeaf = false;
         wakePace.gives(SystemClock.elapsedRealtime(), gives);
@@ -3792,7 +3793,6 @@ final class TodoButton {
         boolean gap = opening || state == WakeWhen.BUSY || wake == null && wakePace.soon(now); // from a take's microphone to the listener's no other one is open, nor from a lost one to its next try
         boolean hold = wakePace.holds(now, reached, gap) && would;
         wakeAlarm.at(wakePace.rings(now, would && !gives)); // the listener's own microphone keeps the processor on, and the link tries by itself; without it the alarm is the way back, also during a take
-        boolean naps = doze.follow(wake, on && state.may(), !dark);
         long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), Math.min(wakePace.due(now), doze.due()));
         main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
         if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);
