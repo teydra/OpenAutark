@@ -353,8 +353,8 @@
    ]
   },
   "skills/autark/settings.md": {
-   "v": 1,
-   "sha256": "a482e8d7be9d2e2c8988eea7b84b7148c5c9882b392982cdcb4a8e50368b451f",
+   "v": 2,
+   "sha256": "36f01bccc28e69de320e0b23dbf207a0f480355d5c67caec285a7c0128fd4e91",
    "minApp": "0.3.75",
    "uses": [
     "app.status",
