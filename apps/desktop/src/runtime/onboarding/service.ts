@@ -23,7 +23,7 @@ import { createCompanyRoom } from '../chat/company-room.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { isSetUp } from '../devices/connect.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { setupLines } from './brief.ts';
+import { setupBrief, setupLines } from './brief.ts';
 
 export interface OnboardingDeps {
   services: () => RuntimeServices;
@@ -52,16 +52,20 @@ export class Onboarding {
     if (!manager) throw new WorkforceError('not_found', 'There is no Manager on the team.');
     const conversationId = managerFirstChat(s.chats.list(), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
     const { start, answer } = setupLines(s);
+    const guided = Boolean(answer && setupBrief(s));
     const last = s.chats.messages(conversationId, { limit: 1 }).at(-1);
     if (answer && !(last?.authorId === manager.id && last.body === answer)) {
       // The start note and greeting appear together or not at all.
       s.db.tx(() => {
         if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false, meta: { via: 'start' } }); // a note in every view; the agent still reads it as the person's line
-        s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent' });
+        s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent', ...(guided ? { meta: { setupGreeting: true } } : {}) });
       });
     }
-    if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
-    s.settings.update({ onboarding: { completed: true, step: 'done' } });
+    const first = !isSetUp(s);
+    if (first) createCompanyRoom(s); // "Set up team again" makes no second one
+    // Never seed a shared user setting with a question: it could overwrite a real answer on another PC.
+    const ask = first && guided;
+    s.settings.update({ onboarding: { completed: true, step: 'done', ...(ask ? { deviceSetup: true } : {}) } });
     s.log.info('first run done', { managerId: manager.id, conversationId });
     return { conversationId };
   }

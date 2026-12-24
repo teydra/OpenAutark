@@ -3439,10 +3439,14 @@ area). On the phone, files open with the system app.
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
   here – let's begin.", F07, owner 15.11.; stored with `ChatService.send` `deliver: false` – no delivery, notification or
-  title) and the Manager's greeting right below (a few short, optional questions – language, way of working, setting
-  up, names, structure – and what it will do once the person answers). No model runs and nobody wakes at Start (B-090);
-  the person's answer is the Manager's first turn and reads all three lines. No "ask me first", nothing to store as a
-  permission; no technical switch stands behind any of it. A new profile's language is the PC's display language (main
+  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The Trust AI
+  greeting offers setup and asks about shared devices, interruptions and privacy. Its `setupGreeting` mark brings
+  that question and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
+  never as a message from the person. Neither text grants permission. The optional company marker
+  `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
+  `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
+  agents in Trust AI see it on the company page and can update it through settings.change. An older installation
+  with no text keeps its local `pcUse`; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
   (`shared/blocks/catalog.ts`; validated forgivingly) and ```app mini-tools that run in sandboxed frames
