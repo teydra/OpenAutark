@@ -59,23 +59,18 @@ public protocol WebSocketLink: AnyObject {
     var lastFrameAt: TimeInterval { get }
     /// Frames read so far.
     var frames: Int { get }
-    /// The other side has proved its key: from the next message on the socket takes `WebSocketOptions.proved`, if it has one.
-    func proved()
 }
 
 public extension WebSocketLink {
     func close(code: Int) { close() }
-    func proved() {}
 }
 
 /// What a connect may take: how long the TCP connect and the upgrade get, and the biggest message the socket accepts.
 public struct WebSocketOptions: Equatable {
     public var connectTimeoutMs: Int
     public var maxMessage: Int
-    /// The biggest message once the other side has proved its key (WebSocketLink.proved). nil: `maxMessage` all along, as for a company.
-    public var proved: Int?
-    public init(connectTimeoutMs: Int, maxMessage: Int, proved: Int? = nil) {
-        self.connectTimeoutMs = connectTimeoutMs; self.maxMessage = maxMessage; self.proved = proved
+    public init(connectTimeoutMs: Int, maxMessage: Int) {
+        self.connectTimeoutMs = connectTimeoutMs; self.maxMessage = maxMessage
     }
     /// The meeting server: 15 s, 2 MiB.
     public static let relay = WebSocketOptions(connectTimeoutMs: 15_000, maxMessage: 2 * 1024 * 1024)

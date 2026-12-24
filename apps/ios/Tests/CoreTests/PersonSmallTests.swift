@@ -1,6 +1,7 @@
-// Owns: the tests that a line of My ID is small until the other side has proved its key (Tunnel, PersonNear.options, PeerSides): how long a message
-// may be before, that the longest list arrives right afterwards, and that a company's connection has the one bound it always had. The two tunnels
-// over a meeting server are in PersonRelayTests. Never: what is said on a line.
+// Owns: the tests that a line of My ID is small until the other side has proved its key (Tunnel, PeerChannel, PeerSides): how long a message may be
+// before, that the longest list arrives right afterwards, and that a company's connection has the one bound it always had. In the own network
+// PeerChannel holds it alone, because the system's socket keeps the bound it starts with (PersonNear.options, PersonSocketTests). The two tunnels over
+// a meeting server are in PersonRelayTests. Never: what is said on a line.
 import Foundation
 import XCTest
 @testable import AutarkCore
@@ -97,20 +98,23 @@ final class PersonSmallTests: XCTestCase {
     // MARK: the handshake says when
 
     /// A pipe that writes down what was said on it and when it was told that the other side had proved its key. `adds`: so much longer it makes
-    /// each message.
+    /// each message of the handshake; `long`: so long it makes it.
     private final class Watched: LinkPipe {
         private let pipe: LinkPipe
         private let adds: Int
+        private let long: Int?
         private(set) var log = [String]()
-        init(_ pipe: LinkPipe, adds: Int = 0) { self.pipe = pipe; self.adds = adds }
+        init(_ pipe: LinkPipe, adds: Int = 0, long: Int? = nil) { self.pipe = pipe; self.adds = adds; self.long = long }
         func listen(_ listener: PipeListener) { pipe.listen(listener) }
         var isClosed: Bool { pipe.isClosed }
         var direct: Bool { pipe.direct }
         func sendText(_ text: String) {
             var said = (try? Json.object(text)) ?? [:]
             log.append(said["t"] as? String ?? "?")
-            if adds == 0 { pipe.sendText(text); return }
-            said["more"] = String(repeating: "x", count: adds)
+            if adds == 0 && long == nil { pipe.sendText(text); return }
+            said["more"] = ""
+            let more = long.map { $0 - Json.write(said).utf8.count } ?? adds
+            said["more"] = String(repeating: "x", count: more)
             pipe.sendText(Json.write(said))
         }
         func sendBinary(_ data: Bytes) { pipe.sendBinary(data) }
@@ -168,18 +172,16 @@ final class PersonSmallTests: XCTestCase {
 
     // MARK: the socket in the own network
 
-    /// A socket as the system has it: a message longer than its bound ends it, and it has the second bound once it is told of the proof.
+    /// A socket as the system has it: a message longer than the bound it starts with ends it.
     private final class BoundSocket: WebSocketLink, PipeListener {
         private let pipe: TestPipe
         private weak var listener: WebSocketListener?
-        private let options: WebSocketOptions
-        private var most: Int
+        private let most: Int
         private(set) var frames = 0
         private(set) var tooLong = 0
         init(_ pipe: TestPipe, _ listener: WebSocketListener, _ options: WebSocketOptions) {
             self.pipe = pipe
             self.listener = listener
-            self.options = options
             most = options.maxMessage
         }
         func start() { pipe.listen(self) }
@@ -191,7 +193,6 @@ final class PersonSmallTests: XCTestCase {
         func kill() { pipe.close() }
         var isClosed: Bool { pipe.isClosed }
         var lastFrameAt: TimeInterval { 0 }
-        func proved() { most = options.proved ?? options.maxMessage }
 
         func message(_ data: Bytes, text: Bool) {
             if data.count > most { tooLong += 1; pipe.close(); return }
@@ -223,50 +224,60 @@ final class PersonSmallTests: XCTestCase {
         } }
     }
 
-    func testALongMessageBeforeTheProofEndsASocketInTheOwnNetwork() throws {
-        for (count, tooLong) in [(4_096, 0), (4_097, 1)] {
-            let net = TestNet(), all = try net.people(("office", nil), ("phone", "office")), office = try found(all["office"])
-            let near = OwnNetwork(net.time) { $0.sendText(String(repeating: "x", count: count)) }
-            let a = try LineSite(net, office, ways: [way(near)])
-            a.links.reach()
-            net.pass(2_500) // the device with the smaller fingerprint dials at once, the other one after two seconds
-            let socket = try found(near.sockets.first)
-            XCTAssertEqual(socket.tooLong, tooLong)
-            XCTAssertEqual(socket.frames, 1 - tooLong)
-            XCTAssertTrue(socket.isClosed, "neither of them is a welcome")
-            XCTAssertEqual(a.takes, 0)
-        }
+    private struct Dialled {
+        let sockets: [BoundSocket]
+        /// The first one had ended before anybody closed it.
+        let ended: Bool
+        let takes: Int
+        let online: Bool
     }
 
-    func testTheLongestListRightAfterTheProofArrivesInTheOwnNetwork() throws {
+    /// The office finds the phone in the own network. The phone's welcome is `welcome` bytes long (nil: as it is), and then it says its list, by
+    /// `more` bytes longer than it is.
+    private func dials(welcome: Int? = nil, more: Int = 0) throws -> Dialled {
         let net = TestNet(), all = try net.people(("office", nil), ("phone", "office"))
         let office = try found(all["office"]), phone = try found(all["phone"]), his = try office.me
         let other = StolenPhone(net, phone)
         var list = other.says(try other.list())
-        list["cards"] = ["x": text(8 * mega - 64 * 1024)] as JSONObject
+        if more > 0 { list["cards"] = ["x": text(more)] as JSONObject }
         let me = PeerSelf(deviceId: "my-id", pub: try phone.me.bytes) { try found(Crypto.fromB64url(try phone.speaker.sign($0))) }
         var line: PeerChannel?
         let near = OwnNetwork(net.time) { pipe in
-            PeerChannel.answer(pipe, as: me, knows: { $0 == his.bytes }) { result in
+            PeerChannel.answer(Watched(pipe, long: welcome), as: me, knows: { $0 == his.bytes }) { result in
                 line = try? result.get()
                 line?.send(list)
             }
         }
         let a = try LineSite(net, office, ways: [way(near)])
         a.links.reach()
-        net.pass(3_000)
-        XCTAssertEqual(near.sockets.count, 1)
-        XCTAssertEqual(near.sockets.first?.tooLong, 0)
-        XCTAssertEqual(a.takes, 1, "it was read")
-        XCTAssertTrue(try a.online(phone))
+        net.pass(3_000) // the device with the smaller fingerprint dials at once, the other one after two seconds
+        let so = Dialled(sockets: near.sockets, ended: near.sockets.first?.isClosed == true, takes: a.takes, online: try a.online(phone))
         line?.close()
         net.settle()
+        return so
     }
 
-    func testOnlyMyIdBeginsSmall() {
-        XCTAssertEqual(PersonNear.options.maxMessage, 4_096)
-        XCTAssertEqual(PersonNear.options.proved, 8 * mega)
-        XCTAssertNil(DirectPipe.options.proved)
-        XCTAssertNil(WebSocketOptions.relay.proved)
+    /// The socket takes it, the channel does not: nothing of it is read, and the line is over.
+    func testALongMessageBeforeTheProofEndsALineInTheOwnNetwork() throws {
+        let most = try dials(welcome: 4_096)
+        XCTAssertEqual(most.sockets.count, 1)
+        XCTAssertEqual(most.takes, 1)
+        XCTAssertFalse(most.ended)
+        XCTAssertTrue(most.online)
+
+        let long = try dials(welcome: 4_097), socket = try found(long.sockets.first)
+        XCTAssertEqual(socket.frames, 1)
+        XCTAssertEqual(socket.tooLong, 0)
+        XCTAssertTrue(long.ended)
+        XCTAssertEqual(long.takes, 0)
+        XCTAssertFalse(long.online)
+    }
+
+    func testTheLongestListRightAfterTheProofArrivesInTheOwnNetwork() throws {
+        let long = try dials(more: 8 * mega - 64 * 1024)
+        XCTAssertEqual(long.sockets.count, 1)
+        XCTAssertEqual(long.sockets.first?.tooLong, 0)
+        XCTAssertEqual(long.takes, 1, "it was read")
+        XCTAssertTrue(long.online)
     }
 }

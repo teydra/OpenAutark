@@ -1,7 +1,7 @@
-// Owns: the bound of the system's own socket (URLSessionSocket) before and after the other side has proved its key: a long message ends it before,
-// the longest one arrives right afterwards on the same socket, and a company's socket has the one bound it always had. The server is Apple's own, on
-// this simulator's loopback. The sizes keep away from the bound itself, because Apple says of it only that a receive fails "once the task reaches"
-// it; the exact number is PeerChannel's, tested with everything above the socket in PersonSmallTests.
+// Owns: the bound of the system's own socket (URLSessionSocket): the longest message a channel may have arrives on a socket of My ID in the own
+// network, a longer one ends it, and a company's socket has the bound it always had. The server is Apple's own, on this simulator's loopback.
+// A running socket does not take another bound: raised from 4096 bytes after the first message, it still ended at a list of 8 MiB with EMSGSIZE
+// (24 Dec 2026). So PeerChannel alone is small until the other side has proved its key, tested with everything above the socket in PersonSmallTests.
 import Network
 import XCTest
 @testable import Autark
@@ -55,20 +55,15 @@ private final class SocketServer {
     }
 }
 
-/// Writes down how long the messages were. The first one counts as the proof if `proves`.
+/// Writes down how long the messages were.
 private final class SocketEars: WebSocketListener {
-    var link: WebSocketLink?
-    private let proves: Bool
     private let wanted: Int
     private let lock = NSLock()
     private let enough = DispatchSemaphore(value: 0)
     private var counts = [Int]()
     private var over = false
 
-    init(proves: Bool, wanted: Int) {
-        self.proves = proves
-        self.wanted = wanted
-    }
+    init(wanted: Int) { self.wanted = wanted }
 
     func text(_ text: String) {}
 
@@ -77,7 +72,6 @@ private final class SocketEars: WebSocketListener {
         counts.append(data.count)
         let so = counts.count
         lock.unlock()
-        if so == 1 && proves { link?.proved() }
         if so == wanted { enough.signal() }
     }
 
@@ -96,41 +90,32 @@ private final class SocketEars: WebSocketListener {
 
 final class PersonSocketTests: XCTestCase {
     private let mega = 1024 * 1024
-    private let own = PersonNear.options
 
-    private func hear(_ says: [Int], _ options: WebSocketOptions, proves: Bool) throws -> (counts: [Int], ended: Bool) {
-        let server = try SocketServer(says), ears = SocketEars(proves: proves, wanted: says.count)
+    private func hear(_ says: [Int], _ options: WebSocketOptions) throws -> (counts: [Int], ended: Bool) {
+        let server = try SocketServer(says), ears = SocketEars(wanted: says.count)
         defer { server.stop() }
         let link = try URLSessionConnector().connect(url: try server.start(), listener: ears, options: options)
-        ears.link = link
         link.start()
         let heard = ears.heard()
         link.close()
-        ears.link = nil
         return heard
     }
 
-    func testALongMessageBeforeTheProofEndsTheSystemsSocket() throws {
-        let heard = try hear([2_048, 64 * 1024], own, proves: false)
-        XCTAssertEqual(heard.counts, [2_048])
-        XCTAssertTrue(heard.ended)
-        XCTAssertFalse(URLSessionSocket.keeps, "that says nothing about the second bound")
-    }
-
-    /// Apple's documentation does not say that the bound may change on a socket that runs. If this is red, a list that is too long for the first
-    /// bound ends the first socket of an app's run, and the next one takes it (URLSessionSocket.keeps).
-    func testTheLongestMessageRightAfterTheProofArrivesOnTheSameSocket() throws {
-        let longest = 8 * mega - 64 * 1024
-        let heard = try hear([512, longest], own, proves: true)
-        XCTAssertEqual(heard.counts, [512, longest])
+    func testTheLongestMessageOfAChannelArrivesOnASocketOfMyId() throws {
+        let heard = try hear([512, 8 * mega], PersonNear.options)
+        XCTAssertEqual(heard.counts, [512, 8 * mega])
         XCTAssertFalse(heard.ended)
-        XCTAssertFalse(URLSessionSocket.keeps, "the second bound held on the same socket")
     }
 
-    func testACompanysSocketHasOneBoundAllAlong() throws {
-        let heard = try hear([512, mega, 3 * mega], .relay, proves: true)
+    func testALongerMessageEndsASocketOfMyId() throws {
+        let heard = try hear([512, 9 * mega], PersonNear.options)
+        XCTAssertEqual(heard.counts, [512])
+        XCTAssertTrue(heard.ended)
+    }
+
+    func testACompanysSocketHasTheBoundItAlwaysHad() throws {
+        let heard = try hear([512, mega, 3 * mega], .relay)
         XCTAssertEqual(heard.counts, [512, mega])
         XCTAssertTrue(heard.ended)
-        XCTAssertFalse(URLSessionSocket.keeps)
     }
 }

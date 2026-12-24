@@ -65,8 +65,10 @@ final class PersonNear {
     static let again: Int64 = 1_000
     /// Messages looked at per second: more than a home has, too few to keep a phone busy.
     static let most = 50
-    /// Until the other device has proved its key a message is as small as a handshake needs it, afterwards it may be a whole list.
-    static let options = WebSocketOptions(connectTimeoutMs: 5_000, maxMessage: PeerChannel.small, proved: 8 * 1024 * 1024)
+    /// The system's socket keeps the bound it starts with, so it takes a whole list from the start. PeerChannel alone is small until the other
+    /// device has proved its key: a longer message before that comes in once and ends the line unread. Only a place heard with the person's own
+    /// secret is dialled.
+    static let options = WebSocketOptions(connectTimeoutMs: 5_000, maxMessage: DirectPipe.maxMessage)
 
     /// One time a device was heard. Heard again in the same place, it is another one: what ended before has nothing to do with it.
     private final class Place {

@@ -117,5 +117,4 @@ final class PersonHeld: WebSocketLink {
     var isClosed: Bool { link.isClosed }
     var lastFrameAt: TimeInterval { link.lastFrameAt }
     var frames: Int { link.frames }
-    func proved() { link.proved() }
 }

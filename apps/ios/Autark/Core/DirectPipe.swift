@@ -140,8 +140,6 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
         if Date().timeIntervalSince1970 - link.lastFrameAt > DirectPipe.quietSeconds { probe() }
     }
 
-    public func proved() { current()?.proved() }
-
     // MARK: WebSocketListener (the platform's reader thread)
 
     public func text(_ text: String) {
