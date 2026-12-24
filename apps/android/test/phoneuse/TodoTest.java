@@ -197,8 +197,12 @@ public final class TodoTest {
         check(button.split("\\.cancel\\(\\)", -1).length > 1 && !part(button, "void close() {", "\n    }\n").contains("take.cancel"));
         // the take goes only after the draft (or the outbox) has its words and its recordings
         String dictated = part(button, "private void dictated(", "\n    }\n");
-        check(dictated.contains("attach(take.kept());") && dictated.indexOf("attach(take.kept());") < dictated.indexOf("afterDraft(take::taken);")
-                && dictated.indexOf("afterDraft(take::taken);") > dictated.lastIndexOf("setText(put.text, put.start);"));
+        String order = part(dictated, "if (order != null) {", "\n        }");
+        check(order.contains("putWords(order.text);") && order.indexOf("putWords(order.text);") < order.indexOf("afterDraft(take::taken);"));
+        String plain = dictated.substring(dictated.indexOf("if (!text.isEmpty()) putWords(text);"));
+        check(plain.indexOf("putWords(text);") < plain.indexOf("attach(take.kept());")
+                && plain.indexOf("attach(take.kept());") < plain.indexOf("afterDraft(take::taken);"));
+        check(part(button, "private void putWords(", "\n    }\n").contains("setText(put.text, put.start);"));
         // a start clears what was half written before anything records, then brings the left takes and recordings into the draft
         String start = part(button, "void start() {", "\n    }\n");
         check(start.contains("sound.clean();") && start.indexOf("sound.clean();") < start.indexOf("recoverTakes();"));
