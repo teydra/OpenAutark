@@ -1,0 +1,32 @@
+name: Compile and wake tests (throwaway)
+# Compiles the app on exactly the parent commit and runs the host tests that read the changed files. Never merged.
+on:
+  push:
+    branches: ['ci/hey-quick-*']
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 2 }
+      - run: |
+          echo "tested sources: $(git rev-parse HEAD^)"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          cd apps/android
+          bash gradlew --no-daemon -q :app:compileSiteDebugJavaWithJavac :app:compilePlayDebugJavaWithJavac :app:processSiteDebugResources :app:processPlayDebugResources
+          echo "COMPILE site play exit $?"
+          classes=$(find app/build/intermediates/javac/siteDebug -type d -name classes | head -1)
+          jar=$ANDROID_HOME/platforms/android-36/android.jar
+          code=0; ran=0
+          for test in WakeWordTest DotCallTest WakeRhythmTest WakeNapTest WakeHabitTest WakeWhenTest WakePaceTest; do
+            [ -f test/phoneuse/$test.java ] || { echo "not here: $test"; continue; }
+            rm -rf /tmp/out; mkdir -p /tmp/out
+            "$JAVA_HOME/bin/javac" -nowarn -encoding UTF-8 -cp "$classes:$jar" -sourcepath test/phoneuse -implicit:class -d /tmp/out test/phoneuse/$test.java \
+              && "$JAVA_HOME/bin/java" -ea "-Dautark.android=$PWD" -cp "/tmp/out:$classes:$jar" com.teydralab.autark.android.phoneuse.$test && ran=$((ran+1)) || { echo "FAILED $test"; code=1; }
+          done
+          echo "TESTS passed: $ran, exit $code"
+          exit $code
