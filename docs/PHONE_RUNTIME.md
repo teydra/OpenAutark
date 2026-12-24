@@ -115,8 +115,8 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
 - **The phone's networks.** Android hides them from the Linux, so the app tells them: `{"nets":[{"name","kind","addresses","gateway"}]}`
   right after the key, with `{"reconnect":true}` when the network, its name servers or an IPv4 address changed, alone when only an IPv6
   address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
-  needs the list right now asks for it. An address that left ends the connections that hung on it at once; one that came changes nothing
-  (`NetList`, `devices/phone-nets.ts`, `devices/net-change.ts`). `os.networkInterfaces()` stays empty there. No address is logged.
+  needs the list right now asks for it. An address that left ends the connections that hung on it at once (with an empty list
+  nobody can tell, and the keepalive ends them); one that came changes nothing (`NetList`, `devices/phone-nets.ts`, `devices/net-change.ts`). `os.networkInterfaces()` stays empty there. No address is logged.
 - **A port for seconds.** A phone of the company that is linked over the meeting server may ask for a direct way (`direct.open`, with the
   networks it is in). The runtime then opens one random port on its own Wi-Fi, cable or hotspot IPv4 address in one of those networks, for
   20 seconds at most and for that phone's key alone, and closes it once the two are linked; the link stays. It serves the upgrade on
