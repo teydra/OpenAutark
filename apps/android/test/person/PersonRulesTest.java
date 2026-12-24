@@ -315,6 +315,11 @@ public final class PersonRulesTest {
         equal(0, checks[0], "refused before anything is checked");
         check(Taking.take(held, pub("A"), pub("B"), tooLong.subList(0, 802), LIBRARY) != null, "as long as a list can be");
         equal(802, Taking.MAX_ENTRIES, "the longest list");
+        List<Object> filled = said("R:A A+B");
+        while (filled.size() < 802) filled.add(filled.get(1));
+        equal("AB", names(first(filled, "R", "B", "A")), "a first list as long as a list can be");
+        filled.add(filled.get(1));
+        check(first(filled, "R", "B", "A") == null, "one more, though all of it is right");
     }
 
     private static void firstLists() {

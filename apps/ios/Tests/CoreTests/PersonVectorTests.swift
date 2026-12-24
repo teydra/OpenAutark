@@ -96,7 +96,7 @@ final class PersonVectorTests: XCTestCase {
 
     func testEverySpelling() throws {
         let spelling = try XCTUnwrap(v["spelling"] as? JSONObject)
-        let sections: [(String, (String) -> Bool)] = [("keys", { PersonKey($0) != nil }), ("signatures", { PersonSignature($0) != nil }), ("joins", { PersonEntry.join($0) != nil })]
+        let sections: [(String, (String) -> Bool)] = [("keys", { PersonKey($0) != nil }), ("signatures", { PersonSignature($0) != nil }), ("joins", { PersonEntry.join($0) != nil }), ("numbers", { PersonNumber.isNumber($0) })]
         XCTAssertEqual(spelling.count, sections.count)
         for (name, holds) in sections {
             let texts = try XCTUnwrap(spelling[name] as? JSONObject, name)
@@ -134,7 +134,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testWhatADeviceTakes() throws {
-        for row in try rows("takes", 18) {
+        for row in try rows("takes", 19) {
             let held = try list(row["holds"]), given = try lines(row["given"]), me = try key(row, "me"), from = try key(row, "from")
             let (taken, looks) = cost { held.take(given, me: me, from: from, library: $0) }
             try assertLooks(looks, row)
@@ -146,7 +146,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testJoiningAPerson() throws {
-        for row in try rows("joins", 20) {
+        for row in try rows("joins", 22) {
             let me = try key(row, "me"), by = try key(row, "by"), root = try key(row, "root"), given = try lines(row["given"])
             let had = try numbered(row["held"]), held = had.isEmpty ? nil : listOf(had)
             let told = try XCTUnwrap(row["told"] as? [Any]).map { try lines($0) }
@@ -177,8 +177,8 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testWhatADeviceHears() throws {
-        for row in try rows("hears", 11) {
-            let notice: JSONObject = ["chain": try lines(row["chain"]), "removal": try XCTUnwrap(try lines([try XCTUnwrap(row["removal"])]).first)]
+        for row in try rows("hears", 13) {
+            let notice: JSONObject = ["chain": try lines(row["chain"]) + (row["beside"] as? [Any] ?? []), "removal": try XCTUnwrap(try lines([try XCTUnwrap(row["removal"])]).first)]
             let held = try list(row["holds"]), me = try key(row, "me"), from = try key(row, "from")
             let (heard, looks) = cost { held.hear(notice, me: me, from: from, library: $0) }
             try assertLooks(looks, row)
@@ -187,7 +187,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testTheQuestionBeforeARemoval() throws {
-        for (i, row) in try rows("asks", 6).enumerated() {
+        for (i, row) in try rows("asks", 7).enumerated() {
             let held = try list(row["holds"]), me = try key(row, "me"), target = try key(row, "target")
             let falls = try XCTUnwrap(row["falls"] as? [JSONObject]).map { PersonList.Falls(key: try key($0, "key"), by: try key($0, "by")) }
             XCTAssertEqual(held.fallsWith(target, me: me), falls, "\(i)")

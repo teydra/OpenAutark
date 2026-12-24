@@ -115,10 +115,11 @@ public final class PersonVectorsTest {
 
     private static void spelling() {
         Map<String, Object> spelling = map(file, "spelling");
-        equal(3, spelling.size(), "kinds of spelling");
+        equal(4, spelling.size(), "kinds of spelling");
         for (Map.Entry<String, Object> one : map(spelling, "keys").entrySet()) equal(one.getValue(), Keys.isKey(one.getKey()), "a key: " + one.getKey());
         for (Map.Entry<String, Object> one : map(spelling, "signatures").entrySet()) equal(one.getValue(), Keys.isSig(one.getKey()), "a signature: " + one.getKey());
         for (Map.Entry<String, Object> one : map(spelling, "joins").entrySet()) equal(one.getValue(), Entry.isJoin(one.getKey()), "a join value: " + one.getKey());
+        for (Map.Entry<String, Object> one : map(spelling, "numbers").entrySet()) equal(one.getValue(), PersonProof.isNumber(one.getKey()), "a person's number: " + one.getKey());
         for (Object value : new Object[] { null, 5.0, true, Collections.emptyMap(), Collections.singletonList("A") }) {
             check(!Keys.isKey(value) && !Keys.isSig(value) && !Entry.isJoin(value), "no text: " + value);
         }
@@ -193,7 +194,9 @@ public final class PersonVectorsTest {
 
     private static void hears() {
         for (Map<String, Object> one : rows("hears")) {
-            Object notice = Json.map("chain", values(one, "chain"), "removal", VALUES.get((int) Json.num(one, "removal", -1)));
+            List<Object> chain = values(one, "chain");
+            if (one.get("beside") != null) chain.addAll(JsonRows.<Object>list(one, "beside")); // no entries: they have no number
+            Object notice = Json.map("chain", chain, "removal", VALUES.get((int) Json.num(one, "removal", -1)));
             People.Asked asked = new People.Asked();
             DeviceList got = Taking.hear(People.listOf(values(one, "holds")), pub(one, "me"), pub(one, "from"), notice, asked);
             looks(one, asked);
