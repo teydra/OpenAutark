@@ -123,6 +123,14 @@ function nearlyNamed(part: readonly string[], target: CallTarget, all: readonly 
   });
 }
 
+/** A name missing from a report is no safer than the one in the quote. The model chose a third person for a message
+ * after "Gestern habe ich dem Handy gesagt. Ruf Thomas an." (24.12.2026). An explicit "Tell Hanna …" still names Hanna. */
+function absentFromReport(target: CallTarget, cut: readonly string[], parts: readonly string[][]): boolean {
+  if (heardNames(parts.flat(), [target]).length) return false;
+  return parts.some((part, n) => RANG.test(part.join(' ')) || saidFirst(part)
+    || (saysSo(cut[n - 1] ?? '') && (part.some(calling) || tellsAt(part) >= 0)));
+}
+
 /**
  * The order for `target` is told, not given: it stands right behind who said it, or it is what somebody did. "She said to me. Call Thomas and tell
  * him that the offer is ready." was read as a call twice in four looks and as a message to him twice (24.12.2026). An order beside it that is
@@ -141,6 +149,8 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly st
     const ring = rings(part);
     const said = saidFirst(part);
     if (!ring && !((said || starts(part, tellsAt(part))) && heardNames(part, [target]).length)) continue;
+    // "And called somebody else." lost the "it". A past verb after the quote does not give the order anew.
+    if (from >= 0 && ring && /^(called|phoned|rang|rung|diall?ed|rief|angerufen)$/.test(part.find(calling) ?? '')) continue;
     if (!said && !saysSo(cut[n - 1] ?? '') && !(ring && RANG.test(part.join(' ')))) return -1;
     if (from < 0) from = n;
   }
@@ -158,7 +168,7 @@ export function uncalled(target: CallTarget, all: readonly CallTarget[], text: s
   /** He is to ring me, or he is said to ring: no order for him. */
   const rings = cut.filter((piece, n) => (!orders.length && ringsMe(parts[n])) || heardNames(parts[n], [target]).some((one) => theyRing(piece, one.from, one.count)));
   const given = cut.some((piece, n) => parts[n].some(calling) && !rings.includes(piece));
-  if (toldAt(target, all, cut) >= 0 || (!given && rings.length)) return true;
+  if (absentFromReport(target, cut, parts) || toldAt(target, all, cut) >= 0 || (!given && rings.length)) return true;
   if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
   return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
 }
@@ -307,6 +317,7 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   const cut = pieces(text), parts = cut.map(plain);
   const instead = toldInstead(target, all, text);
   if (instead) return { whom: 'tell', among: [...instead, target], from: 0 };
+  if (absentFromReport(target, cut, parts)) return { among: [target], from: 0 };
   // whatever the verb ahead of the name; "Thomas nichts geht mehr" has none
   const firstName = soundOf(plain(target.name)[0] ?? '');
   if (parts.some((part) => {
