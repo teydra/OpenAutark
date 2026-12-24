@@ -1,0 +1,154 @@
+// Owns: the isolated picker document. A row is good for one snapshot. Main holds the selection;
+// changing it replaces the whole view, never just the heading above someone's companies.
+// Never: access to the company renderer, its data or storage. All labels are text, not markup.
+import type { PickerAction, PickerResult } from '../shared/model/local-user-picker.ts';
+import { button, face, node, userForm, type FormKind } from './local-users-form.ts';
+import { localUsersStyle } from './local-users-style.ts';
+
+type List = Extract<PickerResult, { view: 'list' }>;
+type Home = Extract<PickerResult, { view: 'home' }>;
+type Failure = Extract<PickerResult, { view: 'error' }>;
+const title = 'Users on this device';
+const display = (name: string) => name.trim() || 'Unnamed user';
+
+function choices({ users }: List, send: (action: PickerAction) => void) {
+  const rows = node('div', 'rows');
+  const count = new Map<string, number>();
+  const seen = new Map<string, number>();
+  const names = users.map(({ name }) => display(name).normalize().toLowerCase());
+  for (const key of names) count.set(key, (count.get(key) ?? 0) + 1);
+  users.forEach(({ name, photo, row }, index) => {
+    const key = names[index];
+    const total = count.get(key)!;
+    const position = (seen.get(key) ?? 0) + 1;
+    seen.set(key, position);
+    const select = button('', 'row', () => send({ op: 'select', row }));
+    select.append(face(name, photo), node('bdi', '', display(name)));
+    // Main sorts ties by identity, not the current company. Never show an id or reveal a company here.
+    if (total > 1) select.append(node('small', '', position + ' of ' + total));
+    rows.append(select);
+  });
+  return rows;
+}
+
+function identity({ name, photo }: Home, compact = false) {
+  const header = compact ? node('div', 'identity compact') : node('h1', 'identity');
+  header.append(face(name, photo), node('bdi', '', display(name)));
+  return header;
+}
+
+export function mountLocalUsers(invoke: (action: PickerAction) => Promise<PickerResult>) {
+  document.title = title + ' – Autark';
+  document.head.append(node('style', '', localUsersStyle));
+  const main = node('main');
+  const status = node('p');
+  status.role = 'status';
+  document.body.append(main, status);
+  let draft: ReturnType<typeof userForm> | undefined;
+  let active: Promise<PickerResult> | undefined;
+  let looking = false;
+  let escape = () => window.close();
+  let refreshable = false;
+
+  function changeUser() { void send({ op: 'back' }); }
+  function refresh() { void send({ op: 'refresh' }); }
+  function switchUser() { return button('Switch user', 'quiet back', changeUser); }
+
+  function edit(kind: FormKind, home?: Home) {
+    if (active) return;
+    refreshable = false; // also when the native file chooser returns focus; refresh on leaving the draft
+    escape = () => looking ? void send({ op: 'cancel' }) : refresh();
+    draft = userForm(kind, send, escape);
+    main.replaceChildren();
+    if (home) main.append(switchUser(), identity(home, true));
+    main.append(node('h1', '', kind === 'create' ? 'Create a new user' : kind === 'join' ? 'Join an existing company' : 'New company'));
+    if (!home) main.append(node('p', 'hint', 'Saved on this device. You can add a company later.'));
+    main.append(draft.form);
+    draft.input.focus();
+  }
+
+  function list(result: List) {
+    escape = () => window.close();
+    main.append(node('h1', '', title));
+    if (result.users.length) main.append(choices(result, send));
+    main.append(button('Add another user', 'primary', () => edit('create')));
+  }
+
+  function home(result: Home) {
+    escape = changeUser;
+    main.append(switchUser(), identity(result));
+    if (result.companies.length) {
+      const rows = node('div', 'rows');
+      for (const { row, label } of result.companies) {
+        const open = button('', 'row', () => void send({ op: 'open', row }));
+        open.append(node('bdi', '', label));
+        rows.append(open);
+      }
+      main.append(node('h2', '', 'Companies'), rows);
+    } else main.append(node('p', 'empty', 'No companies yet'));
+    if (result.name.trim()) {
+      main.append(button('New company', 'primary', () => edit('newCompany', result)),
+        button('Join an existing company', '', () => edit('join', result)));
+    } else main.append(node('p', 'hint', 'Set your name in Settings › Profile before adding a company.'));
+  }
+
+  function failure({ reason }: Failure) {
+    escape = changeUser;
+    const problem = node('p', 'hint', reason === 'reload' ? 'Check what was saved before trying again.'
+      : reason === 'busy' ? 'Still working. Refresh in a moment.' : 'Could not load this view.');
+    problem.role = 'alert';
+    main.append(node('h1', '', title), problem, button('Refresh', 'primary', refresh), switchUser());
+  }
+
+  async function ask(action: PickerAction): Promise<PickerResult> {
+    try { return await invoke(action); }
+    catch { return { view: 'error', reason: 'reload' }; }
+  }
+
+  async function send(action: PickerAction): Promise<void> {
+    const prior = active;
+    const op = action.op;
+    if (prior && !(looking && (op === 'cancel' || op === 'back'))) return;
+    looking = op === 'join';
+    const request = active = ask(action);
+    if (draft && (op === 'create' || op === 'newCompany' || looking)) draft.progress(true);
+    else {
+      main.inert = true;
+      if (draft || op === 'back') main.replaceChildren();
+      draft = undefined;
+    }
+    status.textContent = looking ? 'Looking for the company…' : op === 'open' ? 'Opening company…'
+      : op === 'create' || op === 'newCompany' ? 'Saving…' : 'Loading…';
+    let result = await request;
+    // Cancel/Back can overtake a lookup. Once main has already dispatched the start, though, only
+    // the original result counts. Never retry a write, not even after a lost reply.
+    if (prior && result.view === 'error' && result.reason === 'busy') result = await prior;
+    if (active !== request) return;
+    active = undefined;
+    looking = false;
+    status.textContent = '';
+    if (result.view === 'error' && draft && (result.reason === 'lookup' || result.reason === 'invalid')) {
+      draft.progress(false, result.reason === 'lookup' ? 'Could not connect. Check the code and try again.' : 'Check your entry and try again.');
+      return;
+    }
+    draft = undefined;
+    main.replaceChildren();
+    main.inert = false;
+    refreshable = result.view === 'list' || result.view === 'home';
+    if (result.view === 'opened') return refresh();
+    if (result.view === 'list') list(result);
+    else if (result.view === 'home') home(result);
+    else failure(result);
+    const heading = main.querySelector('h1')!;
+    heading.tabIndex = -1;
+    heading.focus();
+  }
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.repeat || event.isComposing || (active && !looking)) return;
+    event.preventDefault();
+    escape();
+  });
+  window.addEventListener('focus', () => { if (!active && refreshable) refresh(); });
+  void send({ op: 'list' });
+}
