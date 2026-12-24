@@ -190,7 +190,7 @@ files, `files/store.ts`; the layout, the HTTP Range rule and the content types a
 keeps them in the PC's shared `<Autark Companies>/logins/<provider>/<folder>`, §6), `browser-profiles/<agentId>/`, `logs/`,
 `tmp/`, `backups/`, `exports/`, `engine-cwd/` (empty folder CLI engines start in), `engine-prompts/`,
 `models/speech/` (local speech models), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
-`run-state.json`, `next-due.json`, `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
+`run-state.json`, `work-state.json`, `next-due.json`, `relay-address.json` (the meeting server's last working addresses), `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
 and artifacts is `<home>/Workforce` (`downloads/`, `inbox/`, shared skills in `skills/<name>/SKILL.md`); another
 company's is `<data>/workspace`.
 
@@ -316,6 +316,8 @@ watcher's ring and morning-pass timers §4.3).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
+* **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
+  open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since
   21.11.2026 other due groups that are plain chat groups woken only by agents' lines (no line or answer of a person, no
@@ -1023,9 +1025,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
   the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
   text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
-  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
-  go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
-  hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
+  the provider request as sent for the HTTP engines, Claude Code (its own request bodies, `engines/claude/bodies.ts`; they go
+  with the turn) and Codex (each app-server process records its threads in the company's temp folder,
+  `engines/codex/recording.ts`; a thread's folder goes when the thread leaves the process, all of it with the process) – what a
+  crash left of either goes at the next start –, the app's own record for ACP agents, which don't hand theirs out, and where
+  nothing was recorded – the row says so and what is missing, and its parts have plain names, no provider's.
   `context/context-file.ts` appends what the app hands the engine, with the answer, to `agents/<id>/context.md` (system
   prompt only when changed; past 4 MB whole blocks leave; the skill `system-prompt` hands that file over). Beside it `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
   its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier
@@ -3624,7 +3628,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Tools | `runtime/tools/*` (registry, placement incl. `placeCompany`, core sets), `runtime/tools/builtin/*` |
 | Connectors | `runtime/apps/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
-| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
+| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, the two digits a person's new device proves (`digit-proof.ts` over `cpace.ts` and `elligator.ts`), on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java` and `ProofVectorsTest.java`, Swift `DesktopVectors.swift` and `ProofVectors.swift`) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |

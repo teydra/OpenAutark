@@ -144,6 +144,20 @@ test('over the mesh: a PC that becomes the person\'s own on the link that is the
   assert.equal(seen(), true);
 });
 
+test('over the mesh: another CEO\'s PC is neither asked about nor started from here, also where its key is still known', async () => {
+  for (const owner of [LENA, STAN]) {
+    const { a, b } = await linked(owner);
+    b.mesh.updateSelf({ caps: { os: 'win32', wakeKey: 'wake_pub' } });
+    await settle();
+    assert.equal(a.mesh.list().find((device) => device.id === idOf(b))!.caps.wakeKey, 'wake_pub', 'the key is known here');
+    let looked = 0;
+    a.mesh.setWaker({ find: async () => { looked++; return []; }, request: async () => ({ ok: true }) });
+    if (owner === STAN) assert.equal(await a.mesh.waiting(idOf(b)), false, 'my own PC: asked, and nothing waits there');
+    else for (const ask of [() => a.mesh.waiting(idOf(b)), () => a.mesh.wake(idOf(b))]) await assert.rejects(ask(), code('not_found'));
+    assert.equal(looked, owner === STAN ? 1 : 0, 'the meeting server is asked only about my own PC');
+  }
+});
+
 test('commands, files, screen and security answers keep to the person\'s own PCs', () => {
   const d = desk();
   const kinds = new Map<string, readonly string[] | undefined>();

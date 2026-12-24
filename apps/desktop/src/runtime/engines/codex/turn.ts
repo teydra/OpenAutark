@@ -375,7 +375,7 @@ export async function runCodexTurn(args: {
     const session = input.session ? { ...input.session, ref: threadId } : { ref: threadId, generation: 1 };
     if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session }; // stopped while the server or the thread opened (e.g. "Stop all work" during a cold start): no model call after the Stop
     input.beforeDispatch?.();
-    input.onRequest?.('engine', { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), ...(args.developer ? { developer: args.developer } : {}), method: 'turn/start', params });
+    rpc.recording.begin(threadId, input.onRequest, { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), ...(args.developer ? { developer: args.developer } : {}), method: 'turn/start', params });
     starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0).then((answer) => str(answer?.turn?.id)); // waits for Codex without a timer; the turn signal still interrupts a late start
     try {
       turnId = await orStopped(starting, input.signal);
@@ -427,7 +427,7 @@ export async function runCodexTurn(args: {
     input.signal.removeEventListener('abort', onAbort);
     unregister();
     inCodex.leave();
-    endTurn();
+    await rpc.recording.end(threadId).finally(endTurn); // read before the process may restart
     void audio.release();
   }
 }

@@ -105,9 +105,9 @@ function unseenMissed(call: RecentCall, state: CallState, seenAt: number): boole
 
 /**
  * The list: one entry per chat (its newest call), in day sections newest first; a running or ringing call heads Today.
- * `title` names a chat as the person sees it (the search filters by it).
+ * `title` names a chat as the person sees it (the search filters by it). `lost`: the page's PC does not answer (call-link.ts).
  */
-export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; rooms?: readonly ListChat[]; query?: string; title: (id: string, call: RecentCall) => string }): CallSection[] {
+export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; rooms?: readonly ListChat[]; query?: string; lost?: boolean; title: (id: string, call: RecentCall) => string }): CallSection[] {
   const byChat = new Map<string, RecentCall[]>();
   for (const call of [...calls].sort((a, b) => b.startedAt - a.startedAt)) {
     const list = byChat.get(call.conversationId);
@@ -123,7 +123,7 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
     if (state === 'running' && options.rooms?.some((room) => room.id === conversationId)) continue; // one Join, on the meeting card
     entries.push({
       conversationId, variant: variantOf(chatOf(conversationId), last), count: list.length, last, state,
-      line: itemLine(record, now), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
+      line: itemLine(record, now, options.lost), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
     });
   }
   const live = entries.filter((entry) => isLive(entry.state));
@@ -136,6 +136,22 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
     else sections.push({ title, entries: [entry] });
   }
   return sections;
+}
+
+/** What stands at an entry's end. */
+export type EntryTrail = 'accept' | 'open' | 'join' | 'delete' | 'again' | 'none';
+
+/**
+ * Accept while it rings here, Open where this device talks in it, Join while its call is offered (call-notices.ts
+ * offeredCalls), while editing delete – so no tap there calls –, else call again. 7.1.10: a row can say running long after
+ * its call ended, as only the PC that ran it writes the end; without an offer it can still be called again.
+ */
+export function entryTrail(state: CallState, at: { rings: boolean; here: boolean; offered: boolean; editing: boolean; deletable: boolean }): EntryTrail {
+  if (state === 'ringing' && at.rings) return 'accept';
+  if (state === 'running' && at.here) return 'open';
+  if (state === 'running' && at.offered) return 'join';
+  if (at.editing) return at.deletable ? 'delete' : 'none';
+  return 'again';
 }
 
 /** The person's 1:1s and groups with no call in the list – rows to call from (rooms, archived and system chats and task rooms stay out). */

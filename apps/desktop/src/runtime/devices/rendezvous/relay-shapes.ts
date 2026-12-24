@@ -5,6 +5,7 @@
 import type WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import type { Timers } from '../mesh.ts';
+import type { RelayAddressFile } from './relay-dial.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 import type { Cert } from '../../../shared/company/index.ts';
 
@@ -32,5 +33,7 @@ export interface RelayClientDeps {
   timers?: Timers;
   random?: () => number;
   socket?: (url: string) => WebSocket;
+  /** Where the server's last addresses are kept, for a name lookup that fails (relay-dial.ts). Absent: the lookup only. */
+  addresses?: RelayAddressFile;
   now?: () => number;
 }
