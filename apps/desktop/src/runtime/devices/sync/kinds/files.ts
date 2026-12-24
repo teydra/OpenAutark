@@ -15,6 +15,7 @@
 // the later writer wins (over a removal too), and one saved here while its pull ran stays – what stays travels back ('kept'). A pull that
 // failed is answered as failed and comes again (engine retry, then the next link-up). What arrives for one path is written
 // one after the other: two runs side by side (a link that moved, two PCs) never take each other's file for a save here.
+// One that waits too long for its turn is answered as failed, so nothing else waits with it.
 // Owns: the manifest, the scans and the pulls of the root `data`. Never: writes outside the root or through a link.
 
 import { createHash } from 'node:crypto';
@@ -37,6 +38,8 @@ import { SHA256, unref } from '../../basics.ts';
 const DATA = ROOTS.data;
 const NS = 'sync.files';
 const PREFIX = 'data:';
+/** A write that waits longer for its path is answered as failed and comes again: the lines behind it in its run go on. */
+const TURN_MS = 5_000;
 
 /** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it. */
 export type WatcherTap = (listener: (name: string, parts?: readonly string[]) => void) => () => void;
@@ -44,6 +47,8 @@ export interface FileOptions {
   tap?: WatcherTap;
   /** The rename that puts a pulled file in place (tests make it refuse; default the writer's). */
   move?: (from: string, to: string) => void;
+  /** How long a write waits for the one before it on its path (tests; default TURN_MS). */
+  turnMs?: number;
 }
 
 const errorText = (error: unknown) => {
@@ -55,7 +60,14 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
   let scanning: Promise<unknown> = Promise.resolve();
-  const inTurn = keyedQueue();
+  const turns = keyedQueue();
+  /** One write per path at a time. The one before may hang on a dead link: then this one gives up its turn (TURN_MS). */
+  const inTurn = <T>(rel: string, job: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+    let over = false;
+    const timer = setTimeout(() => { over = true; reject(new Error('another write of it is still under way')); }, options.turnMs ?? TURN_MS);
+    unref(timer);
+    void turns(rel, async () => { if (over) return; clearTimeout(timer); await job().then(resolve, reject); });
+  });
 
   /** The guard of the folder a path lies in (<data>, or the workspace for skills/) – one per job. */
   const guards = (): ((rel: string) => Guard) => {
@@ -154,7 +166,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     const guardOf = guards();
     const later = await savedLater(rel, ctx.at, guardOf);
     const mine = kv.get<Seen>(NS, rel);
-    if (mine?.sha === sha) return undefined;
+    if (mine?.sha === sha) return ctx.overtaken?.() ? 'overtaken' : undefined; // the same bytes: an older version of them does not set the newer line back
     if (later) return 'kept';
     const guard = guardOf(rel);
     if (!await guard.ok(rel)) { s.log.info('synced file behind a link left alone', { rel }); return undefined; }
@@ -169,7 +181,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         holders: holders.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'get', rel, offset }) })),
         temp: () => tempBeside(file, DATA.part),
         place: (temp) => {
-          if (kv.get<Seen>(NS, rel)?.sha === sha) return false; // an overlapping pull put it in place
+          if (kv.get<Seen>(NS, rel)?.sha === sha) { late = Boolean(ctx.overtaken?.()); return false; } // these bytes are in place already
           // From here on in one synchronous step: no save here can land between the last look and the file in place.
           if (changedHere(rel, file, mine)) { stays = true; return false; }
           if (ctx.overtaken?.()) { late = true; return false; }
