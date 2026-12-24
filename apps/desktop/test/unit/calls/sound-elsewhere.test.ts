@@ -24,7 +24,6 @@ const theirs = (startedAt: number, sound: string, audioSeq: number): CallRecord 
 
 function otherPc(t: { after: (fn: () => void) => void }) {
   const h = harness();
-  t.after(h.cleanup);
   h.org.add(agent('ag_alex', 'Alex'));
   const services = h.services as RuntimeServices;
   const chat = h.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID });

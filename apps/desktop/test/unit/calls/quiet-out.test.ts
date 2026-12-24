@@ -29,7 +29,6 @@ type Kind = 'two' | 'group' | 'room';
 /** Ava's PC (`self`) holds the row in a chat of her and Ben, with Dee in a group. */
 function setup(t: { after: (fn: () => void) => void }, kind: Kind) {
   const h = harness();
-  t.after(h.cleanup);
   h.org.add(agent('ag_cleo', 'Cleo'));
   const chat = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo', ...(kind === 'room' ? { settings: { room: true as const } } : {}) });
   for (const id of kind === 'group' ? ['per_ben', 'per_dee'] : ['per_ben']) h.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, ?, 'human', 1)", [chat.id, id]);
