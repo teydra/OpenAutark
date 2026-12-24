@@ -27,7 +27,7 @@ import { heldPairing } from '../numbers/pairing.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
-import { broughtBy, broughtOf, HeardList, noteBefore, noteBrought, originsOf, removalsOf, standsFor, type Brought, type Dated, type Heard } from './heard.ts';
+import { broughtBy, broughtOf, HeardList, noteBefore, noteBrought, noteTold, originsOf, removalsOf, standsFor, type Brought, type Dated, type Heard } from './heard.ts';
 import type { CompanyKeys } from './keys.ts';
 import { SKEW_MS } from './leave.ts';
 import { bringsBack, isBack, isCeoDevice, liveDevice, mayRemove } from './rules.ts';
@@ -218,6 +218,7 @@ export class CompanyState {
     }
     const said = [message.earlier, message.removed, message.vouched].flatMap((list) => (Array.isArray(list) ? list.slice(0, MAX_REMOVALS) : []));
     const told: ToldBy = { from, words: message.words, listed: message.listed };
+    noteTold(this.deps.db, from, message.listed);
     for (const value of said) {
       if (await this.takeRemoval(numbers, value, told) || (!listed && await this.takeOwn(numbers, value, told))) out.removed++;
     }
@@ -232,14 +233,16 @@ export class CompanyState {
     const through = (await Promise.all((Array.isArray(word?.through) ? word.through : []).slice(0, MAX_THROUGH).map((one) => removalOk(one)))).flatMap((one) => (one && one.sig !== removal.sig ? [one] : []));
     const time = (value: unknown): number | undefined => (Number.isSafeInteger(value) ? value as number : undefined);
     const heard = !through.length && removal.by === told.from ? undefined : time(word?.heard); // when its own word was heard no device says itself
-    const brought = this.speaksForItself(removal, told.from) ? undefined : originsOf(told.listed, [removal, ...through].map((one) => one.by), now);
+    const brought = this.speaksForItself(removal, through, told.from) ? undefined : originsOf(told.listed, [removal, ...through].map((one) => one.by), now);
     return { at: Math.min(heard ?? now, now), ...(brought ? { brought } : {}), ...(through.length ? { words: chain([removal, ...through]) } : {}), ...(told.from ? { told: { by: told.from, at: now } } : {}) };
   }
 
   /** Whether the device `from` is the one this removal has out, or goes with it: what it says about who took it out does not count. */
-  private speaksForItself(removal: Removal, from: string | undefined): boolean {
+  private speaksForItself(removal: Removal, through: readonly Removal[], from: string | undefined): boolean {
+    const { db } = this.deps;
     const numbers = this.deps.numbers();
-    return from !== undefined && (from === removal.key || (numbers !== undefined && broughtBy(this.deps.db, numbers, removal.key, removal.at).includes(from)));
+    if (from === undefined || from === removal.key) return from !== undefined;
+    return numbers !== undefined && broughtBy(db, numbers, removal.key, new HeardList(db, numbers).from(removal, [removal, ...through])).includes(from);
   }
 
   /**
@@ -285,7 +288,7 @@ export class CompanyState {
     const note = list.note(before.key);
     const adopts = heard.words !== undefined && note?.words === undefined && before.by === told.from && before.at === signed.at;
     const out = signed.by !== signed.key && !liveDevice(numbers, before.key) && !isBack(numbers, before.key, signed.at);
-    const earlier = out && signed.at < list.since(before);
+    const earlier = out && list.from(signed, heard.words) < list.since(before);
     const first = earlier ? { removal: signed, at: heard.at, ...(heard.words ? { words: heard.words } : {}) } : note?.first;
     if (adopts || earlier) list.write(before, { ...(adopts ? heard : note ?? { at: before.at }), ...(first ? { first } : {}) });
     return (out && this.goesWith(numbers, signed, heard, told)) || earlier;
@@ -317,14 +320,16 @@ export class CompanyState {
 
   /**
    * The device of `first` is out by it: those it brought in after that go too (heard.ts broughtBy), each by a removal signed
-   * here that says for whose word. Two stay: one the teller stands for (heard.ts standsFor), and the one whose word this is: a
+   * here that says for whose word. Two stay: one the teller stands for (heard.ts standsFor; where it cannot say so yet, only
+   * until the next telling), and the one whose word this is: a
    * new PC takes the old one out that let it in, and a PC that was off hears of both at once. Whoever only copied the time of
    * the real removal does not stand in the words of the others who tell it, and goes then. Not by the device's own word, nor
    * by an app from before, which does not say whose word it is. True: one went.
    */
   private endBrought(numbers: Numbers, first: Dated & { words: Removal[] }, told: ToldBy): boolean {
     const { db, signed, selfKey } = this.deps;
-    const { key, at: since, by } = first.removal;
+    const { key, by } = first.removal;
+    const since = new HeardList(db, numbers).from(first.removal, first.words);
     if (!signed || by === key || (told.from && !Array.isArray(told.words))) return false;
     const whose = new Set(first.words.filter((one) => one.key === key).map((one) => one.by));
     const all = broughtBy(db, numbers, key, since, (one) => whose.has(one));
@@ -332,9 +337,9 @@ export class CompanyState {
     const now = this.now();
     const not = new Set([key, selfKey, ...all]);
     const listed = (told.from && !not.has(told.from) && told.listed && typeof told.listed === 'object' ? told.listed : {}) as Record<string, unknown>;
-    const spared = new Set(all.filter((one) => liveDevice(numbers, one) && Object.hasOwn(listed, one) && standsFor(listed[one], since, whose, not)));
-    const gone = broughtBy(db, numbers, key, since, (one) => whose.has(one) || spared.has(one)).filter((one) => one !== selfKey);
-    for (const one of spared) noteBrought(db, numbers, one, [told.from!], now, true);
+    const stands = new Map(all.map((one) => [one, liveDevice(numbers, one) && Object.hasOwn(listed, one) ? standsFor(listed[one], since, whose, not) : false] as const));
+    const gone = broughtBy(db, numbers, key, since, (one) => whose.has(one) || (stands.has(one) && stands.get(one) !== false)).filter((one) => one !== selfKey);
+    for (const [one, sure] of stands) if (sure) noteBrought(db, numbers, one, [told.from!], now, true);
     let went = false;
     for (const one of gone) {
       const device = liveDevice(numbers, one);
@@ -352,7 +357,7 @@ export class CompanyState {
   private wentWith(numbers: Numbers, key: string, first: Dated): void {
     const list = new HeardList(this.deps.db, numbers);
     const kept = list.gone(key);
-    if (kept && first.removal.at < list.since(kept)) list.write(kept, { ...(list.note(key) ?? { at: kept.at }), first });
+    if (kept && list.from(first.removal, first.words) < list.since(kept)) list.write(kept, { ...(list.note(key) ?? { at: kept.at }), first });
   }
 
   /** The removal of this very device: believed from a signer my list allows, unless this device was added again since. */

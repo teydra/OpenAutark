@@ -5,82 +5,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
-import { removalText, rowText, type Removal, type RowBody, type SignedRow } from '../../../src/shared/company/index.ts';
 import { addedInTime, HeardList, noteBrought } from '../../../src/runtime/company/heard.ts';
 import { SKEW_MS } from '../../../src/runtime/company/leave.ts';
-import { liveDevice } from '../../../src/runtime/company/rules.ts';
-import type { StateMessage } from '../../../src/runtime/company/state.ts';
-import { admitByRow } from '../../../src/runtime/company/trust.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { silentLog } from '../devices/fakes.ts';
-import { World, settle, type Dev } from './rig.ts';
-
-const HOUR = 3_600_000;
-
-/** A company of one person, all of whose PCs list each other. */
-async function companyOf(...names: string[]): Promise<Dev[]> {
-  const world = new World({ realNumbers: true });
-  const devs: Dev[] = [];
-  for (const [i, name] of ['Alpha', ...names].entries()) {
-    const dev = await world.add(name, `http://10.0.0.${i + 1}:47812`, i ? { setUp: false } : {});
-    await settle();
-    if (i) {
-      const [holder] = devs;
-      await world.ask(dev, holder.company.ids().myId!);
-      await holder.remote.decide((holder.remote.state().incoming.find((entry) => !entry.via) ?? holder.remote.state().incoming[0]).id, true);
-      for (let n = 0; n < 100 && dev.remote.state().outgoing?.status !== 'accepted'; n++) await settle(20);
-    }
-    devs.push(dev);
-  }
-  await settle(20);
-  for (const dev of devs) for (const other of devs) if (dev !== other) dev.numbers.take({ users: other.numbers.users(), devices: other.numbers.devices() });
-  for (const dev of devs) for (const other of devs) assert.ok(live(dev, keyOf(other)), `${dev.name} lists ${other.name}`);
-  later(HOUR, ...devs);
-  return devs;
-}
-
-const keyOf = (dev: Dev): string => dev.company.selfKey;
-const live = (on: Dev, key: string): boolean => liveDevice(on.numbers, key) !== undefined;
-const later = (ms: number, ...devs: Dev[]): void => { for (const dev of devs) dev.clock.advance(ms); };
-/** The signed word of `by` that the device with key `key` is out since `at`; nothing is applied or sent. */
-const saysOut = (by: Dev, key: string, at = by.clock.now()): Removal => by.company.confirmed({ key, at, by: '', sig: '' });
-const hears = (on: Dev, removal: Removal): Promise<boolean> => on.company.state.takeRemoval(on.numbers, removal);
-const says = (from: string, to: Dev, message: StateMessage) => to.company.state.receive(JSON.parse(JSON.stringify(message)), from);
-/** What `from` tells `to` at a link-up about removals. */
-const tells = (from: Dev, to: Dev) => says(keyOf(from), to, from.company.state.message(undefined, (removal) => from.company.passedOn(removal)));
-const toldOn = (from: Dev, key: string): boolean => from.company.state.said().some((one) => one.key === key);
-
-/** A device outside the rig, with a key of its own to sign with. */
-class Fresh {
-  private readonly pair = generateKeyPairSync('ed25519');
-  readonly key = this.pair.publicKey.export({ format: 'jwk' }).x!;
-  readonly ref: string;
-  constructor(ref: string) { this.ref = ref; }
-
-  saysOut(key: string, at: number): Removal {
-    const body = { key, at, by: this.key };
-    return { ...body, sig: this.signs(removalText(body)) };
-  }
-
-  /** The row about this device that `by` signs for the person of `person`. */
-  row(by: Dev | Fresh, person: Dev, kind: 'pc' | 'phone' = 'pc'): SignedRow {
-    const me = person.numbers.user(person.numbers.self()!.user)!;
-    const body: RowBody = {
-      device: { n: 40, user: me.n, kind, name: 'Fresh', key: this.key, ref: this.ref, addedAt: person.clock.now() },
-      user: { n: me.n, kind: 'human', name: me.name, role: me.role === 'ceo' ? 'ceo' : 'member', ref: me.ref, addedAt: me.addedAt ?? 0 },
-    };
-    return by instanceof Fresh ? { ...body, by: by.key, sig: by.signs(rowText(body, by.key)) } : by.company.sign(body);
-  }
-
-  signs(text: string): string { return sign(null, Buffer.from(text, 'utf8'), this.pair.privateKey as KeyObject).toString('base64url'); }
-}
-
-/** `on` meets the device that shows `row`. */
-async function meets(on: Dev, row: SignedRow): Promise<void> {
-  const { key, ref, kind } = row.device;
-  assert.equal(await admitByRow({ db: on.db, numbers: on.numbers, log: silentLog, clock: on.clock }, [row], key, ref, kind === 'phone' ? 'phone' : 'pc'), true, `${on.name} lets it in`);
-}
+import { companyOf, Fresh, hears, HOUR, keyOf, later, live, meets, says, saysOut, tells, toldOn } from './outsiders.ts';
+import type { Dev } from './rig.ts';
 
 // ------------------------------------------------------------------ whose word the removal is
 
@@ -320,21 +249,23 @@ for (const [when, early] of [['now', false], ['before it came', true]] as const)
 }
 
 const TELLERS = ['a PC that is out', 'a device it brought in', 'a device it brought in, like an app from before,', 'a device of its that another PC let in'] as const;
-for (const [had, noted] of [['for long', false], ['from the lists', true]] as const) for (const [when, early] of [['now', false], ['long ago', true]] as const) for (const teller of TELLERS) {
-  if (teller === TELLERS[3] && noted && early) continue;
+const KNOWN = ['for long', 'from the lists', 'from the lists of that very one'] as const;
+for (const had of KNOWN) for (const [when, early] of [['now', false], ['long ago', true]] as const) for (const teller of TELLERS) {
+  // Where a device came from is the word of the one it came from: one that nobody has out may say it.
+  if (had === KNOWN[2] && (!early || teller === TELLERS[3])) continue;
   test(`${teller} cannot say that the one that took it out, known here ${had}, came with the one it takes out itself, dated ${when}`, async () => {
     const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
     const [a, b, c, d, e] = devs;
     const long = c.clock.now();
     later(HOUR, ...devs);
-    if (noted) noteBrought(c.db, c.numbers, keyOf(d), [keyOf(e)], c.clock.now());
+    const evil = new Fresh('dev_evil0000006');
+    const from = teller === TELLERS[0] ? keyOf(b) : evil.key;
+    if (had !== KNOWN[0]) noteBrought(c.db, c.numbers, keyOf(d), [had === KNOWN[1] ? keyOf(e) : from], c.clock.now());
     later(HOUR, ...devs);
     const word = saysOut(d, keyOf(b));
     for (const on of [a, d]) await hears(on, word);
-    const evil = new Fresh('dev_evil0000006');
     later(HOUR, ...devs);
     if (teller !== TELLERS[0]) await meets(c, evil.row(teller === TELLERS[3] ? e : b, b));
-    const from = teller === TELLERS[0] ? keyOf(b) : evil.key;
     later(HOUR, ...devs);
     const back = saysOut(b, keyOf(a), early ? long : b.clock.now());
     later(HOUR, ...devs);

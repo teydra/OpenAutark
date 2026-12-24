@@ -1,0 +1,149 @@
+// Devices that went from list to list before anybody there heard of a removal (company/heard.ts told, from; state.ts endBrought):
+// they go with the one that brought them in, however many PCs they came over, and an honest one stays.
+// Owns: these assertions only.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { broughtOf, noteBrought } from '../../../src/runtime/company/heard.ts';
+import { companyOf, Fresh, hears, HOUR, keyOf, later, live, meets, says, saysOut, tells, toldOn } from './outsiders.ts';
+import type { Dev } from './rig.ts';
+
+/** `to` takes the device with key `key` from the list of `from`. */
+function passes(from: Dev, to: Dev, key: string): void {
+  to.numbers.take({ users: from.numbers.users(), devices: from.numbers.devices().filter((one) => one.key === key) });
+  assert.equal(live(to, key), true, `${to.name} has it from ${from.name}`);
+  noteBrought(to.db, to.numbers, key, [keyOf(from)], to.clock.now());
+}
+
+/** Each of these tells each other one, `rounds` times. */
+async function all(rounds: number, ...devs: Dev[]): Promise<void> {
+  for (let round = 0; round < rounds; round++) for (const from of devs) for (const to of devs) if (from !== to) await tells(from, to);
+}
+
+test('a PC that one taken out brought in goes everywhere, also after it went from list to list', async () => {
+  const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+  const [a, b, c, d, e] = devs;
+  await hears(d, saysOut(d, keyOf(b)));
+  later(HOUR, ...devs);
+  const evil = new Fresh('dev_evil0000010');
+  await meets(c, evil.row(b, b));
+  for (const [from, to] of [[c, e], [e, d], [d, a]] as const) {
+    later(HOUR, ...devs);
+    passes(from, to, evil.key);
+    if (from !== c) await tells(from, to);
+    if (to === d) await tells(d, e);
+  }
+  later(HOUR, ...devs);
+  await tells(a, c);
+  assert.equal(live(c, evil.key), false, 'Alpha has it from Delta, and that one from a list too');
+  await all(2, a, c, d, e);
+  assert.deepEqual([a, c, d, e].map((on) => [live(on, evil.key), live(on, keyOf(b))]), Array(4).fill([false, false]));
+});
+
+test('honest: a PC that the one who made the removal has on a signed word stays, though this one had it from the PC that is out', async () => {
+  const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+  const [a, b, c, d, e] = devs;
+  await hears(d, saysOut(d, keyOf(b)));
+  later(HOUR, ...devs);
+  const good = new Fresh('dev_good0000010');
+  await meets(d, good.row(e, e));
+  await meets(c, good.row(b, b));
+  later(HOUR, ...devs);
+  passes(d, a, good.key);
+  await tells(d, a);
+  later(HOUR, ...devs);
+  await tells(a, c);
+  assert.deepEqual([live(c, keyOf(b)), live(c, good.key), broughtOf(c.db)[good.key].by], [false, true, [keyOf(a)]], 'and Gamma can stand for it now');
+});
+
+for (const [how, signed] of [['a signed word', true], ['a list', false]] as const) {
+  test(`where the teller does not know yet where a device came from, it stays until it does: here from ${how}`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    await hears(d, saysOut(d, keyOf(b)));
+    later(HOUR, ...devs);
+    const one = new Fresh('dev_either00001');
+    await meets(c, one.row(b, b));
+    if (signed) await meets(d, one.row(e, e));
+    else for (const [from, to] of [[c, e], [e, d]] as const) passes(from, to, one.key);
+    later(HOUR, ...devs);
+    await tells(d, a);
+    passes(d, a, one.key); // after what Delta told
+    later(HOUR, ...devs);
+    await tells(a, c);
+    assert.deepEqual([live(c, keyOf(b)), live(c, one.key), broughtOf(c.db)[one.key].by], [false, true, [keyOf(b)]], 'Gamma does not stand for it so far');
+    later(HOUR, ...devs);
+    await tells(d, a);
+    await tells(a, c);
+    assert.equal(live(c, one.key), signed);
+  });
+}
+
+test('where a device came from is taken from the one it came from alone, and only where that can be read', async () => {
+  const devs = await companyOf('Beta', 'Gamma', 'Delta');
+  const [, b, c, d] = devs;
+  const [listed, met] = [new Fresh('dev_listed00001'), new Fresh('dev_met00000001')];
+  await meets(d, listed.row(d, d));
+  passes(d, c, listed.key);
+  await meets(c, met.row(d, d));
+  later(HOUR, ...devs);
+  const at = c.clock.now();
+  const told = async (from: Dev, had: unknown): Promise<unknown[]> => {
+    await says(keyOf(from), c, { removed: [], listed: { [listed.key]: had, [met.key]: had } } as Parameters<typeof says>[2]);
+    return [listed, met].map((one) => broughtOf(c.db)[one.key].told);
+  };
+  assert.deepEqual(await told(b, { by: [keyOf(b)], at }), [undefined, undefined], 'not from another PC');
+  for (const odd of [{ by: [], at }, { by: [1], at }, { by: 'x', at }, { by: [keyOf(b)], at: 0.5 }, 'x', null]) assert.deepEqual(await told(d, odd), [undefined, undefined], JSON.stringify(odd));
+  assert.deepEqual(await told(d, { by: [keyOf(b)], at }), [{ by: [keyOf(b)], at }, undefined], 'nor about one that came on a signed word');
+  assert.deepEqual(await told(d, 0), [0, undefined], 'the latest counts');
+});
+
+for (const [when, early] of [['now', false], ['long ago', true]] as const) for (const first of ['Delta', 'Epsilon'] as const) {
+  test(`what a device that came over another PC's list says for the one that is out does not stand, dated ${when}, told by ${first} first`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    const word = saysOut(a, keyOf(b));
+    for (const on of [a, d]) await hears(on, word);
+    later(HOUR, ...devs);
+    const evil = new Fresh('dev_evil0000012');
+    await meets(e, evil.row(b, b));
+    later(HOUR, ...devs);
+    passes(e, c, evil.key);
+    later(HOUR, ...devs);
+    const at = early ? c.numbers.deviceByKey(keyOf(a))!.addedAt + 1 : c.clock.now();
+    await says(evil.key, c, { removed: [evil.saysOut(keyOf(a), at)], words: [{ key: keyOf(a), at, heard: 1 }], listed: {} });
+    assert.equal(live(c, keyOf(a)), false, 'Gamma cannot know yet');
+    later(HOUR, ...devs);
+    if (first === 'Epsilon') await tells(d, e);
+    await tells(first === 'Delta' ? d : e, c);
+    if (first === 'Epsilon') assert.deepEqual([live(c, keyOf(b)), toldOn(c, keyOf(a))], [false, false], 'at once, for Epsilon, whom Gamma has it from, says where it came from');
+    later(HOUR, ...devs);
+    await all(2, d, e, c);
+    assert.deepEqual([c, d, e].map((on) => [live(on, keyOf(b)), live(on, evil.key), toldOn(on, keyOf(a))]), Array(3).fill([false, false, false]));
+    assert.deepEqual([d, e].map((on) => live(on, keyOf(a))), [true, true]);
+  });
+}
+
+for (const known of [true, false]) test(`honest: a removal by a phone that was out and is paired again counts from the time it gives, ${known ? 'not from when the phone came back' : 'also on a PC that never had the phone before'}`, async () => {
+  const devs = await companyOf('Beta', 'Gamma');
+  const [a, b, c] = devs;
+  const [mine, theirs] = [new Fresh('dev_phone000010'), new Fresh('dev_phone000011')];
+  for (const on of known ? [a, c] : [a]) await meets(on, mine.row(a, a, 'phone'));
+  later(HOUR, ...devs);
+  const word = mine.saysOut(keyOf(b), a.clock.now());
+  await says(mine.key, a, { removed: [word], words: [{ key: word.key, at: word.at, heard: word.at }], listed: {} });
+  assert.equal(live(a, keyOf(b)), false);
+  later(HOUR, ...devs);
+  await meets(c, theirs.row(b, b, 'phone'));
+  later(HOUR, ...devs);
+  const out = saysOut(a, mine.key);
+  for (const on of [a, c]) await hears(on, out);
+  later(HOUR, ...devs);
+  const before = a.numbers.deviceByKey(mine.key)!;
+  const paired = { ...before, n: 60, ref: 'dev_phone000012', addedAt: a.clock.now(), removedAt: undefined }; // a new row and number under its key
+  for (const on of [a, c]) on.numbers.put({ list: 'devices', entry: paired });
+  assert.deepEqual([a, c].map((on) => live(on, mine.key)), [true, true], 'paired again');
+  later(HOUR, ...devs);
+  await tells(a, c);
+  assert.deepEqual([keyOf(b), theirs.key, mine.key].map((key) => live(c, key)), [false, false, true]);
+});
