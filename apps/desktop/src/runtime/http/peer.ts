@@ -2,7 +2,8 @@
 // `POST /peer/pair` (pairing proofs, ≤ 64 KB, rate-limited per address) and the `GET /peer`
 // WebSocket upgrade handed to the device mesh (pinned-key handshake + encrypted channel).
 // The runtime HTTP server (server.ts) routes them among its other routes; PeerRoutes builds the
-// servers of the dedicated peer listener (peer-server.ts), which answer 404 to every other path.
+// servers of the dedicated peer listener (peer-server.ts), which answer 404 to every other path, and those of a phone's door
+// (door.ts): the upgrade on /peer/phone alone, for the keys it is open for.
 // Owns: the HTTP side of these routes, the Host/Origin/tailnet gate of the peer listener and the
 // peer sockets it accepted. B-080: a peer socket the keepalive cuts after a minute without any frame is logged
 // ('peer socket silent') and marked, so the mesh's 'peer link closed' line says code 4008 (devices/channel.ts).
@@ -59,9 +60,18 @@ export function misdirected(url: URL, pairing: PairingHttp): boolean {
   return typeof own === 'string' && own !== '' && to.toLowerCase() !== own.toLowerCase();
 }
 
-/** The phone bridge's side of /peer/phone (devices/rendezvous/phone.ts): the device id of an accepted phone, else it throws. */
+/**
+ * The phone bridge's side of /peer/phone (devices/rendezvous/phone.ts): the device id of an accepted phone, else it throws.
+ * `only` refuses, in the handshake itself, every key it says no to.
+ */
 export interface PhoneAccept {
-  acceptDirect(socket: SocketLike): Promise<string>;
+  acceptDirect(socket: SocketLike, only?: (key: string) => boolean): Promise<string>;
+}
+
+/** Whom a door is open for (http/door.ts), by public key (base64url), and that such a phone's straight link stands. */
+export interface DoorKeys {
+  admits(key: string): boolean;
+  linked(key: string): void;
 }
 
 export function serveWellKnown(req: IncomingMessage, res: ServerResponse, pairing: PairingHttp): void {
@@ -137,8 +147,8 @@ export function acceptPeer(ws: WebSocket, deps: { mesh: MeshAccept; log: () => L
 }
 
 /** F29: hands an upgraded `/peer/phone` socket to the phone bridge. */
-export function acceptPhone(ws: WebSocket, deps: { phones: PhoneAccept; log: () => Logger }, remote: string): Promise<boolean> {
-  return accept(ws, 'phone', 'info', deps.log, remote, (socket) => deps.phones.acceptDirect(socket), (deviceId) => deps.log().info('phone connected directly', { deviceId, remote }));
+export function acceptPhone(ws: WebSocket, deps: { phones: PhoneAccept; log: () => Logger }, remote: string, only?: (key: string) => boolean): Promise<boolean> {
+  return accept(ws, 'phone', 'info', deps.log, remote, (socket) => deps.phones.acceptDirect(socket, only), (deviceId) => deps.log().info('phone connected directly', { deviceId, remote }));
 }
 
 /** 'tailscale' servers answer tailnet peers only (they listen on tailnet addresses anyway). */
@@ -146,9 +156,12 @@ export type PeerListenMode = 'lan' | 'tailscale';
 
 export interface PeerRoutesDeps {
   pairing: PairingHttp;
-  mesh: MeshAccept;
+  /** The linked PCs; absent: phones only – every path but the upgrade on /peer/phone answers 404 (a door, http/door.ts). */
+  mesh?: MeshAccept;
   /** F29: the phone app's direct sockets (absent: /peer/phone answers 404). */
   phones?: PhoneAccept;
+  /** The only phones that get in (absent: every accepted one). */
+  door?: DoorKeys;
   log: () => Logger;
   interfaces?: InterfacesFn;
   /** Extra Host names to accept (the MagicDNS name). */
@@ -165,8 +178,9 @@ export class PeerRoutes {
   // closeTimeout is in ws 8.22, not yet in its types
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: PEER_MAX_PAYLOAD, perMessageDeflate: false, clientTracking: false, closeTimeout: PEER_CLOSE_WAIT_MS } as ServerOptions);
   private readonly peers = new Set<WebSocket>();
-  /** Sockets per remote address whose handshake has not finished. */
+  /** Sockets per remote address whose handshake has not finished, and those sockets. */
   private readonly handshakes = new Map<string, number>();
+  private readonly unproven = new Set<WebSocket>();
   private closed = false;
 
   constructor(deps: PeerRoutesDeps) {
@@ -196,7 +210,15 @@ export class PeerRoutes {
     this.wss.close();
   }
 
+  /** Ends only the sockets still in their handshake, and resolves when they are gone; every link that stands stays. */
+  async endHandshakes(): Promise<void> {
+    const ending = [...this.unproven];
+    for (const ws of ending) ws.close(4000, 'closed');
+    await endSockets(() => ending.filter((ws) => this.unproven.has(ws)));
+  }
+
   private async route(req: IncomingMessage, res: ServerResponse, mode: PeerListenMode): Promise<void> {
+    if (!this.deps.mesh) return sendError(res, 404, 'not_found', 'Not found.');
     const info = requestInfo(req);
     if (!info) return sendError(res, 400, 'bad_request', 'Invalid request URL.');
     const path = info.url.pathname;
@@ -213,7 +235,8 @@ export class PeerRoutes {
     const info = requestInfo(req);
     if (!info || this.closed) return rejectUpgrade(socket, 503);
     const phones = info.url.pathname === PHONE_PEER_PATH ? this.deps.phones : undefined;
-    if (info.url.pathname !== '/peer' && !phones) return rejectUpgrade(socket, 404);
+    const { mesh, door } = this.deps;
+    if (!phones && (info.url.pathname !== '/peer' || !mesh)) return rejectUpgrade(socket, 404);
     if (this.refuse(req, info, mode, true)) return rejectUpgrade(socket, 403);
     if (misdirected(info.url, this.deps.pairing)) {
       this.deps.log().debug('peer dial for another PC refused (another company on this PC?)', { remote: info.remote, path: info.url.pathname });
@@ -222,21 +245,26 @@ export class PeerRoutes {
     if (this.peers.size >= MAX_PEERS || (this.handshakes.get(info.remote) ?? 0) >= MAX_HANDSHAKES_PER_ADDRESS) return rejectUpgrade(socket, 503);
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       this.peers.add(ws);
-      const finished = this.handshaking(info.remote);
+      const finished = this.handshaking(ws, info.remote);
       ws.once('close', () => { this.peers.delete(ws); finished(); });
       if (phones) this.phoneKeepalive.add(ws); else this.keepalive.add(ws);
-      const accepted = phones ? acceptPhone(ws, { phones, log: this.deps.log }, info.remote) : acceptPeer(ws, { mesh: this.deps.mesh, log: this.deps.log }, info.remote);
-      void accepted.then((ok) => { if (ok) finished(); });
+      let key = ''; // the one it says it has: proven once the handshake succeeded
+      const only = door && ((said: string) => { key = said; return door.admits(said); });
+      const accepted = phones ? acceptPhone(ws, { phones, log: this.deps.log }, info.remote, only) : acceptPeer(ws, { mesh: mesh!, log: this.deps.log }, info.remote);
+      void accepted.then((ok) => {
+        if (!ok) return;
+        finished(); // first: a door that closes on this link must not take it for a handshake
+        door?.linked(key);
+      });
     });
   }
 
   /** Counts a socket of `remote` until its handshake succeeds or it closes; the returned function ends that, once. */
-  private handshaking(remote: string): () => void {
+  private handshaking(ws: WebSocket, remote: string): () => void {
     this.handshakes.set(remote, (this.handshakes.get(remote) ?? 0) + 1);
-    let counted = true;
+    this.unproven.add(ws);
     return () => {
-      if (!counted) return;
-      counted = false;
+      if (!this.unproven.delete(ws)) return;
       const left = (this.handshakes.get(remote) ?? 1) - 1;
       if (left > 0) this.handshakes.set(remote, left); else this.handshakes.delete(remote);
     };

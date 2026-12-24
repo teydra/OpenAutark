@@ -19,10 +19,19 @@ export function parseFrame(data: unknown): unknown {
   return value;
 }
 
+/** The phone's link a call came in on (devices/phones/link.ts): read from the channel its handshake proved, never from the call. */
+export interface CallVia {
+  /** Its own socket, or a tunnel of the meeting server. */
+  way?: 'direct' | 'relay';
+  /** The phone's public key (base64url). */
+  key: string;
+}
+
 export interface RpcConnection {
   /** Sends one frame (an object; string-based transports serialize it). Must not throw when closed. */
   send(frame: unknown): void;
   close(): void;
-  onMessage(listener: (data: unknown) => void): void;
+  /** `via`: only a phone's link says it. */
+  onMessage(listener: (data: unknown, via?: CallVia) => void): void;
   onClose(listener: () => void): void;
 }
