@@ -31,10 +31,11 @@ export interface Seen { sha: string; size: number; mtime: number; ctime?: number
 /** A look: the file, 'gone', or 'skip' (not carried here – never a deletion). */
 export type Look = Seen | 'gone' | 'skip';
 
-export function hashFile(file: string): Promise<string> {
+/** The sha256 of `file`; `size`: of its first bytes alone. */
+export function hashFile(file: string, size = Infinity): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256');
-    createReadStream(file).on('data', (chunk) => hash.update(chunk)).on('error', reject).on('end', () => resolve(hash.digest('hex')));
+    createReadStream(file, { end: size - 1 }).on('data', (chunk) => hash.update(chunk)).on('error', reject).on('end', () => resolve(hash.digest('hex')));
   });
 }
 

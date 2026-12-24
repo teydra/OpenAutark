@@ -93,7 +93,7 @@ export function ConnectView(props: { state: MyId; onBack: () => void }) {
           : stop ? <Stopped joining={joining!} instead={givesUp(props.state)} />
             : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Connected. Your devices are on their way.</p>
               : joining!.digits ? <Digits digits={joining!.digits} />
-                : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Looking for your other device</p>}
+                : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{joining!.scanned ? 'Waiting for your other device' : 'Looking for your other device'}</p>}
       </div>
     </>
   );

@@ -11,8 +11,8 @@ import type { Timers } from '../../shared/flow/timers.ts';
 import type { HeardNotes } from './heard-notes.ts';
 import { sameStay } from './stay.ts';
 
-/** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). */
-export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
+/** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). `asks`: the audio epoch in which it asked for its person's sound (call-attach.ts soundOnOther). */
+export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
 
 /** A leg of `device` whose connection (`signal`) closing makes it `leave` – a person's device after DROP_GRACE_MS, unless `back` comes with its new connection first; a leg that is no person (the Audio Port: its socket is the leg) at once. A phone's link is redialed whenever its app probes it: the new connection (CallLog.relinked) or the next request into the call takes the leg up again, so a silent call holds too. */
 export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave: () => void, timers: Timers): Member {
@@ -63,6 +63,14 @@ export const legsOfKey = (key: string, calls: Iterable<OpenCall | Guest | undefi
 export const release = (members: readonly Member[]) => { for (const member of members) member.off(); };
 /** These legs without the one of device `key`, which is released; one of another stay than `stay` is not meant (stay.ts). */
 export const without = (members: readonly Member[], key: string, stay?: string): Member[] => members.filter((member) => { if (member.device.key !== key || !sameStay(stay, member.device.stay)) return true; member.off(); return false; });
+/** These legs without the earlier one of `mine`'s device, which is released: what it shows and when it asked for the sound go on in `mine`. */
+export const replaced = (members: readonly Member[], mine: Member): Member[] => members.filter((other) => {
+  if (other.device.key !== mine.device.key) return true;
+  other.off();
+  mine.shows = other.shows;
+  mine.asks ??= other.asks;
+  return false;
+});
 
 /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
 export class Gone {

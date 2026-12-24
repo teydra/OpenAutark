@@ -2,8 +2,9 @@
 //   node scripts/set_mac_dmg.mjs --dmg <file.dmg> --version 0.3.29 --date 2026-12-05 --expect-sha256 <sha from the approved native acceptance record> [--root <apps/website copy>] [--out <dir>]
 // It reads the real file (SHA-256, bytes), then rewrites only: the "mac" entry, MAC_DMG and the "checksums" entry in
 // worker/release-map.mjs, the DMG line in src/data/release-sums.json, the DMG file name and the "mac" facts in
-// src/config.mjs. Windows, Linux, Android, the ZIP and every feed stay as they are. It uploads nothing: it writes the two
-// objects to upload (the DMG's immutable key and the new SHA256SUMS.txt) as a list in --out, for a person with bucket rights.
+// src/config.mjs. Windows, Linux, Android, the ZIP and every feed stay as they are. It uploads nothing: /get/mac
+// leads to this DMG in the public GitHub release v<version>, so it has to be there under its name (npm run check:downloads).
+// --out gets the new SHA256SUMS.txt to read before the deploy; the build writes the same text for the site.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -36,7 +37,7 @@ const mapFile = join(root, 'worker/release-map.mjs');
 const map = (await import(pathToFileURL(mapFile).href + '?t=' + Date.now())).default;
 const dmg = { key, name, bytes };
 const next = { ...map, mac: dmg, checksums: { key: sumsKey, name: 'SHA256SUMS.txt', bytes: Buffer.byteLength(sumsText) } };
-writeFileSync(mapFile, `// Reviewed download mapping. The Mac DMG is manual and separate (${version}); every other id is unchanged.\nexport default ${JSON.stringify(next, null, 2)};\n\n// The Mac DMG of this release in R2, or null. It has no /get/ id of its own: only "mac" above can serve it.\nexport const MAC_DMG = ${JSON.stringify(dmg, null, 2)};\n`);
+writeFileSync(mapFile, `// Reviewed download mapping. The Mac DMG is manual and separate (${version}); every other id is unchanged.\nexport default ${JSON.stringify(next, null, 2)};\n\n// The Mac DMG of this release, or null. It has no /get/ id of its own: only "mac" above can lead to it.\nexport const MAC_DMG = ${JSON.stringify(dmg, null, 2)};\n`);
 
 // config.mjs: DMG file name and the "mac" facts only
 const cfgFile = join(root, 'src/config.mjs');
@@ -50,6 +51,5 @@ writeFileSync(cfgFile, cfg);
 if (out) {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'SHA256SUMS.txt'), sumsText);
-  writeFileSync(join(out, 'UPLOAD-LIST.txt'), `${key}\t${bytes}\t${sha}\t(the DMG itself, never overwrite)\n${sumsKey}\t${Buffer.byteLength(sumsText)}\t(SHA256SUMS.txt in this folder)\n`);
 }
 console.log(JSON.stringify({ key, name, bytes, sha, sumsKey }, null, 2));

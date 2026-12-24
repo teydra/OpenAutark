@@ -37,7 +37,11 @@ const wired = new WeakMap<object, Parts>();
 
 /** The address a test profile relays at; without one it never relays, so that no test opens a port or asks a router. */
 const testAddress = (): string | undefined => (process.env.WORKFORCE_TEST_DATA ? process.env.WORKFORCE_TEST_RELAY || undefined : undefined);
+/** Runtimes whose process opens no port to others, whatever the setting says (the headless CLI's `--peer off` or `self`). */
+const shut = new WeakSet<object>();
+export const keepRelayShut = (services: object): void => { shut.add(services); };
 const mayRelay = (s: RuntimeServices): boolean => {
+  if (shut.has(s)) return false;
   if (process.env.WORKFORCE_TEST_DATA && !testAddress()) return false;
   if (removedHere(s.db)) return false; // it carries no meeting of a company it is not in
   const { peer, meetingRelay } = s.settings.get().devices;
@@ -107,6 +111,9 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings }: { log: Call
   const mesh = s.devices as unknown as { register?: (method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly string[]) => void } | undefined;
   if (typeof mesh?.register === 'function') mesh.register(METHOD, (params, from) => serve(s, parts, params, from), EVERY_LINK);
 }
+
+/** This PC passes the sound of a meeting on, also one that another PC holds. */
+export const relaysMeeting = (services: object): boolean => (wired.get(services)?.host.running ?? 0) > 0;
 
 export function stopMeetingRelay(services: object): void { wired.get(services)?.stop(); wired.delete(services); }
 

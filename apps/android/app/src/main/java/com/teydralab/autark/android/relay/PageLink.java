@@ -145,7 +145,16 @@ public final class PageLink {
         long id = nextApp.decrementAndGet();
         Map<String, Object> call = topics(Json.map("id", id, "method", method, "params", params == null ? Json.map() : params), method, appTopics, pageTopics);
         if (call == null) { if (answer != null) answer.result(Json.map("ok", true)); return; }
-        PeerChannel channel = channels.used();
+        call(channels.used(), id, call, answer);
+    }
+
+    /** The same on `channel`, also one the page does not ride (Door: the small tunnel before the page has it); no call about topics. */
+    void appCallOn(PeerChannel channel, String method, Map<String, Object> params, Answer answer) {
+        long id = nextApp.decrementAndGet();
+        call(channel, id, Json.map("id", id, "method", method, "params", params), answer);
+    }
+
+    private void call(PeerChannel channel, long id, Map<String, Object> call, Answer answer) {
         if (channel == null || channel.isClosed()) { if (answer != null) answer.error(UNLINKED, "unavailable"); return; }
         if (answer != null) { appCalls.put(id, answer); callChannel.put(id, channel); }
         send(channel, call);

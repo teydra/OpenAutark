@@ -1,7 +1,7 @@
 // The runtime's start and stop steps (runtime/compose/lifecycle.ts) exactly as main.ts runs
 // them: the restore at start gives the host more time and brings a backup's workspace skills back
-// (MM8); the stop runs every step in order, each awaited, past failures – the work state's last word (12.1.3) and the
-// restart pause (16.11.2026) first, the sign-ins (PR4), the connectors and the device connections (before the peer listener) included – and the database closes last.
+// (MM8); the stop runs every step in order, each awaited, past failures – the work state's first word (12.1.3) and the
+// restart pause (16.11.2026) first, its last one once nothing from outside can arrive any more, the sign-ins (PR4), the connectors and the device connections (before the peer listener) included – and the database closes last.
 // Owns: these assertions only. Never: a whole runtime, network, real CLIs or timers.
 
 import '../db/synthetic-replacement.ts';
@@ -117,11 +117,11 @@ function parts(fail: ReadonlySet<string> = new Set()) {
       paths: { temp: path.join(import.meta.dirname, 'no-such-tmp') }, accounts: { dispose: later('accounts.dispose') }, apps: { stop: later('apps.stop') }, db: { close: sync('db.close') },
       dataLifecycle: { stop: sync('dataLifecycle.stop') }, rootWatcher: { stop: sync('rootWatcher.stop') },
     },
-    workState: { stop: later('workState.stop') },
+    workState: { stop: later('workState.stop'), last: later('workState.last') },
     dispatcher: { stop: later('dispatcher.stop') },
     accountMonitor: { stop: sync('accountMonitor.stop') },
     mcp: { close: sync('mcp.close') },
-    scheduler: { stop: sync('scheduler.stop') },
+    scheduler: { stop: sync('scheduler.stop'), earliest: () => undefined },
     catalog: { stop: sync('catalog.stop') },
     mesh: { close: sync('mesh.close') },
     engines: { dispose: later('engines.dispose') },
@@ -142,7 +142,7 @@ function parts(fail: ReadonlySet<string> = new Set()) {
 const ORDER = [
   'workState.stop', 'restartPause.close', 'dispatcher.stop', 'accountMonitor.stop', 'accounts.dispose', 'apps.stop', 'mcp.close', 'scheduler.stop', 'catalog.stop',
   'browser.close', 'computer.dispose', 'rpc.close', 'devices.stop', 'peer.close', 'http.close',
-  'mesh.close', 'engines.dispose', 'supervisor.killAll', 'dataLifecycle.stop', 'rootWatcher.stop', 'db.close',
+  'mesh.close', 'workState.last', 'engines.dispose', 'supervisor.killAll', 'dataLifecycle.stop', 'rootWatcher.stop', 'db.close',
 ];
 
 test('stop: every step in order, each awaited; sign-ins after the dispatcher, the database last', async () => {
@@ -154,11 +154,11 @@ test('stop: every step in order, each awaited; sign-ins after the dispatcher, th
 });
 
 test('stop: a failing step is logged and the rest still runs, the database closes last', async () => {
-  const { core, network, calls } = parts(new Set(['accounts.dispose', 'mcp.close', 'devices.stop']));
+  const { core, network, calls } = parts(new Set(['accounts.dispose', 'mcp.close', 'devices.stop', 'mesh.close']));
   const log = new MemoryLogger();
   await runStopSteps(stopSteps(core, network), log);
   assert.deepEqual(calls, ORDER);
-  assert.deepEqual(log.entries.map((entry) => [entry.level, entry.data?.step]), [['warn', 'sign-ins'], ['warn', 'mcp'], ['warn', 'devices']]);
+  assert.deepEqual(log.entries.map((entry) => [entry.level, entry.data?.step]), [['warn', 'sign-ins'], ['warn', 'mcp'], ['warn', 'devices'], ['warn', 'mesh']]);
 });
 
 test('stop: the device connections right before the peer listener, the data folder watcher right before the database', () => {

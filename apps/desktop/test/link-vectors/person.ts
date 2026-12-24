@@ -103,6 +103,7 @@ export async function personVectors(): Promise<Record<string, unknown>> {
   const [begin, plain] = said('R:A A+B') as [Extract<Entry, { t: 'open' }>, Extract<Entry, { t: 'add' }>];
   const [a, b, c] = ['A', 'B', 'C'].map((name) => key(name).pub);
   const spelled = { ...key('A'), pub: again(a) }; // A, who writes its own key the other way and signs that
+  const person = { ...R, pub: again(R.pub) }; // the same with the key of the person
   const refused = [
     { why: 'a date', entry: { ...plain, at: 1_790_000_000_000 } },
     { why: 'a field with a date in words', entry: { ...leave(R, key('A')), date: '2026-12-23' } },
@@ -142,6 +143,7 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     { why: 'the signer says that it stays itself', entry: removed(key('A'), [b], [a]) },
     ...[begin, plain, remove(R, key('A'), [key('B')]), leave(R, key('A'))].map((entry) => ({ why: `the last signature in a second spelling: ${entry.t}`, entry: { ...entry, sig: again(entry.sig) } })),
     ...[add(R, spelled, key('B')), remove(R, spelled, [key('B')]), leave(R, spelled)].map((entry) => ({ why: `the signer in a second spelling: ${entry.t}`, entry })),
+    ...[add(person, key('A'), key('B')), remove(person, key('A'), [key('B')]), leave(person, key('A'))].map((entry) => ({ why: `R in a second spelling: ${entry.t}`, entry })),
   ];
 
   const A = key('A').pub;

@@ -151,7 +151,7 @@ test('a removal that would finish the My ID: the screen hears "full", the agent 
   assert.deepEqual((await office.get()).devices.filter(({ behind }) => behind), []);
 });
 
-test('without the switch the tool is not registered at all', (t) => {
+test('without the switch no tool of My ID is registered at all', (t) => {
   const app = open(t, root(t), { seed: ONE, start: { on: undefined } });
-  assert.equal(app.seen.tools.has('devices.remove_mine'), false);
+  assert.deepEqual([...app.seen.tools.keys()], []);
 });
