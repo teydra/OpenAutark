@@ -71,7 +71,11 @@ export function stopBackgroundOf(taskId: string, why: string, drop?: number): nu
 export function stopBackgroundIn(db: RuntimeServices['db'], why: string): number {
   return stopRuns((run) => run.db === db, why);
 }
-function stopRuns(which: (run: Pick<Running, 'taskId' | 'drop' | 'db'>) => boolean, why: string): number {
+/** This agent was removed from the company with this database (agents/removed.ts): its background and held commands end, waking nobody. */
+export function stopBackgroundOfAgent(db: RuntimeServices['db'], agentId: string, why: string): number {
+  return stopRuns((run) => run.db === db && run.agentId === agentId, why);
+}
+function stopRuns(which: (run: Pick<Running, 'agentId' | 'taskId' | 'drop' | 'db'>) => boolean, why: string): number {
   const runs = [...background.values()].filter(which);
   for (const run of runs) { run.stopped ??= why; run.controller.abort(); } // one that is ending already keeps its reason: after "Stop all" its agent hears of it
   return runs.length + stopHolds(which);
@@ -104,6 +108,8 @@ async function lastOf(file: string, chars: number): Promise<string> {
     return output.trim().slice(-chars);
   } catch { return ''; } finally { await log.close().catch(() => {}); }
 }
+/** The last of its output; of a silent one the line that no line break ended too (6.1.14): there stands the question it asks. */
+const lastSaid = async (run: Running, chars: number): Promise<string> => [await lastOf(run.file, chars), run.news.open()].filter(Boolean).join('\n').slice(-chars);
 /** shell.exec `wait` with a background command's id: its end, which is read then (no wake, no note), or how it stands after
  *  `seconds` – at once when it shows no sign of work any more. Undefined when this agent has none of that id running. */
 export async function waitBackground(id: string, ctx: ToolContext, seconds = WAIT_SECONDS): Promise<ToolOutput | undefined> {
@@ -117,7 +123,7 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   if (end === 'aborted') return textResult(`Stopped waiting for ${id}; it runs on.`, true);
   const ran = Math.round((Date.now() - (run.begun?.() ?? run.started)) / 1000); // from its start; while it waits, from when it was given
   if (end) return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
-  const sofar = await lastOf(run.file, 2000);
+  const sofar = await lastSaid(run, 2000);
   const heard = words.map((word) => `It ${wordText(word)} `).join('');
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
 }
@@ -128,18 +134,24 @@ type BackgroundRow = { agentId: string; command: string; taskId?: string; conver
 /** The one wake each command has: its end, or a restart, takes the place of a word not read yet. */
 const wakeKey = (id: string): string => `command:${id}`;
 
+/** The agents a background command runs for; the next start wakes them when Autark ends before it (wakes/work-state.ts). */
+export const backgroundAgents = (db: RuntimeServices['db']): string[] => new KvRepo(db).list<BackgroundRow>(BACKGROUND_NS).flatMap(({ value }) => value?.agentId ?? []);
+
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
  *  once – its outcome is unknown, never rerun blindly – and its row goes. A word of it not read yet (that it was silent, or ran on)
- *  goes too: it says that the command still runs. Returns how many woke. */
-export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>): number {
+ *  goes too: it says that the command still runs. Under the person's "Stop all", which a crash cut off before it reached the
+ *  command, its agent reads that it was stopped, as follow() tells it. Returns how many were told. */
+export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>): number {
   const kv = new KvRepo(s.db);
   let woken = 0;
   for (const { key, value } of kv.list<BackgroundRow>(BACKGROUND_NS)) {
     try {
       s.db.tx(() => { // one word of each, also when Autark ends again in here
         if (value?.agentId) {
-          s.wakes.cancelKey?.(value.agentId, wakeKey(key.slice(key.lastIndexOf(' ') + 1)));
-          s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
+          const id = key.slice(key.lastIndexOf(' ') + 1);
+          s.wakes.cancelKey?.(value.agentId, wakeKey(id));
+          if (workStopSignal(s)?.aborted) tellStopped(s, { ...value, id }, `My background command "${value.command}" (${id}) was stopped: ${ALL_STOPPED}.`);
+          else s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
             note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
         }
         kv.delete(BACKGROUND_NS, key);
@@ -195,7 +207,9 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const dir = path.join(ctx.services.paths?.data ?? os.tmpdir(), 'logs', 'background');
   const file = path.join(dir, `${id}.log`);
   const news = input.news ?? new News();
-  const unread = news.take().map((word) => `It ${wordText(word)} `).join('');
+  const heard = news.take().map((word) => `It ${wordText(word)} `).join('');
+  const last = heard && news.open().slice(-700);
+  const unread = `${heard}${last ? `Its last line, not in the log yet: ${last}\n` : ''}`;
   const run: Running = { id, agentId, db: ctx.services.db, words: input.words, news, ...work, controller: new AbortController(), file, started: Date.now(), reading: input.reading ?? { now: 0 } };
   background.set(id, run);
   const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
@@ -217,7 +231,7 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const name = `My background command "${command}" (${id})`;
   const { wakes } = ctx.services;
   const coalesceKey = wakeKey(id);
-  news.taker = (word) => void lastOf(file, 700).then((last) => {
+  news.taker = (word) => void lastSaid(run, 700).then((last) => {
     if (background.get(id) !== run || run.stopped) return; // its end says more
     const note = `${name} ${wordText(word)} shell.exec {stop: "${id}"} ends it. Its output is in ${file}${last ? `, the last of it:\n${last}` : ': no whole line yet.'}`;
     if (run.part) splits?.commandNews?.(run.part.splitId, id, note);

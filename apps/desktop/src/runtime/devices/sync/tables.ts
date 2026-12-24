@@ -29,7 +29,9 @@ import { CalendarRepo } from '../../calendar/repo.ts';
 import { chatStands } from './deleted-chats.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
+import { byAddress } from '../../accounts/address-home.ts';
 import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
+import { isTakingOut, takingOut } from '../../accounts/taking-out.ts';
 import { keyWord } from '../../accounts/new-key.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -302,17 +304,20 @@ const accounts: Table = {
       upsert(s.db, 'accounts', { ...rest, ...own });
       return own ? 'kept' : undefined;
     }
-    if (row.auth === 'cli' && sameLogin(s.db, row)) return;
     const provider = row.provider as ProviderId;
+    if (row.auth === 'cli' && isTakingOut(s.db, provider)) throw new Error('a plan of its CLI is just being taken out here'); // asked for again (engine retry)
+    if (row.auth === 'cli' && sameLogin(s.db, row)) return;
     const own = row.auth === 'cli' ? !onePerPc(provider, Boolean(home)) : Boolean(home);
     const there = own || row.auth === 'cli' ? arrivingHome(s.host?.app, s.paths.accounts, { id: String(row.id), provider, ...(typeof row.email === 'string' ? { email: row.email } : {}) }, own) : null;
     if (there === undefined) { s.log.info('plan not taken: the one sign-in of its CLI on this PC may be another person\'s', { account: String(row.id), provider }); return; }
+    byAddress.mark(s.db, String(row.id), there, s.clock.now()); // which of two plans at one address has that home, its login tells
     upsert(s.db, 'accounts', { ...rest, home: there });
   },
   drop: (id, { s }) => {
     // 17.11.2026: the login files this PC copied for it go with the row (login-cleanup.ts), so no token stays where the person did not want it
     const account = s.accounts.get(id);
-    void s.accounts.remove(id, { synced: true }).then(async () => {
+    void takingOut(s.db, account ? [account.provider] : [], async () => {
+      await s.accounts.remove(id, { synced: true });
       if (!account) return;
       using leases = new DisposableStack();
       await removeLoginFiles(droppedLoginFiles(s.host?.app, s.paths.accounts, account, s.accounts.list(), leases));

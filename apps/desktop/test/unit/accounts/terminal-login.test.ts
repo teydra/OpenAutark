@@ -21,7 +21,7 @@ test('windows: the window starts the CLI with its console mode, its arguments as
   assert.equal(launch.env.WORKFORCE_TERMINAL_ARGS, '"C:\\Program Files\\cli\\main.js" login');
   const window = script(/'-EncodedCommand','([^']+)'/.exec(script(launch.args.at(-1)!))![1]);
   assert.match(window, /UseShellExecute = \$false/);
-  assert.match(window, /Diagnostics\.Process\]::Start\(\$cli\)\.WaitForExit\(\)/);
+  assert.match(window, /\$run = \[Diagnostics\.Process\]::Start\(\$cli\)\n[\s\S]*\n\$run\.WaitForExit\(\)/);
   assert.doesNotMatch(window, /& \$env:WORKFORCE_TERMINAL_EXE/);
 });
 
@@ -31,6 +31,21 @@ test('windows: what the program showed last goes to the file asked for, and only
   const kept = terminalLaunch('win32', { ...KEPT, env: {} });
   assert.deepEqual([kept.env.WORKFORCE_TERMINAL_KEEP, kept.env.WORKFORCE_TERMINAL_DONE], [KEPT.keep.file, KEPT.keep.done]);
   assert.equal('WORKFORCE_TERMINAL_KEEP' in terminalLaunch('win32', { ...KEPT, keep: undefined, env: {} }).env, false);
+});
+
+test('windows: a quiet window opens small and without the keyboard, and shows itself when its time is over or it waits for Enter', () => {
+  const small = terminalLaunch('win32', { ...KEPT, quiet: 20_000, env: {} });
+  assert.equal(small.env.WORKFORCE_TERMINAL_QUIET, '20000');
+  assert.equal('WORKFORCE_TERMINAL_QUIET' in terminalLaunch('win32', { ...KEPT, env: {} }).env, false);
+  const launcher = script(small.args.at(-1)!);
+  assert.match(launcher, /if \(\$env:WORKFORCE_TERMINAL_QUIET\) \{ try \{ Add-Type .*\.Run\(.*, 7, \$true\); exit \} catch \{ \} \}\n/, '7: minimised, not active; only where the window can show itself again');
+  assert.match(launcher, /-WindowStyle Normal -PassThru/, 'else it opens in sight');
+  const window = script(/'-EncodedCommand','([^']+)'/.exec(launcher)![1]);
+  assert.match(window, /WaitForExit\(\[int\]\$env:WORKFORCE_TERMINAL_QUIET\)\) \{ Show-Quiet \}/);
+  assert.ok(window.lastIndexOf('\nShow-Quiet') < window.indexOf('Read-Host') && window.lastIndexOf('\nShow-Quiet') > window.indexOf('WORKFORCE_TERMINAL_DONE'), 'before it waits for Enter');
+  assert.doesNotMatch(window, /SetForegroundWindow/, 'it never takes the keyboard');
+  const line = [small.command, ...small.args].join(' ');
+  assert.ok(line.length < 32_767, `Windows takes no longer command line: ${line.length}`);
 });
 
 /** Runs the kept command in a real sh: `script` is a stand-in that writes what the program said to its log, like the real ones. `closed`: the window goes away under it. */

@@ -45,7 +45,9 @@ declare module '../api/methods.ts' {
      */
     'devices.bye': { params: { reason: AwayReason }; result: { ok: true; sleeper: boolean } };
     /** Wakes my own linked PC whose app is closed: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts). */
-    'devices.wake': { params: { id: string }; result: { ok: true } };
+    'devices.wake': { params: { id: string }; result: { ok: true; packet?: true; helper?: true } };
+    /** Is my own linked PC on, with only its Autark closed? True while its wake helper waits; it starts nothing, and rejects when nobody can tell. */
+    'devices.waiting': { params: { id: string }; result: { waiting: boolean } };
     /** The synced folders (19.12.2026, runtime/devices/folders/): their devices, state and conflicts. The AI sets one up (folders.sync). */
     'folders.list': { params: void; result: FolderView[] };
     /** Decides a conflict as it was shown: `keep` a version's id or 'both'. Refused (conflict) when a version changed since. */

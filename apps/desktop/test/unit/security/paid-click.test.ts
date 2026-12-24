@@ -10,6 +10,7 @@ import { agent } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture, settle } from '../rpc/s1-helpers.ts';
 import type { ApprovalRequest } from '../../../src/shared/api/methods-security-mode.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { securityOf } from '../../../src/shared/model/system.ts';
@@ -29,6 +30,7 @@ import { localAgentTurn, type ToolContext, type ToolOutput } from '../../../src/
 const TOM: ClientScope = { kind: 'owner', agentId: 'ag_tom' };
 const SCRIPT: ClientScope = { kind: 'owner' };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_1', secure: true };
+const ASIDE: ClientScope = { ...PHONE, aside: true };
 const COLLEAGUE: ClientScope = { kind: 'person', personId: 'per_2', deviceId: 'dev_2', tokenId: 'tok_2', secure: true };
 const GENERAL = { key: 'general', name: 'General', description: '', skills: [], tools: ['*'], category: 'chat', instructions: '' } as unknown as ModeInfo;
 const PAID = { routing: { allowPaidFallback: true } };
@@ -165,6 +167,56 @@ for (const mode of MODES) {
     }
   });
 }
+
+test('from the phone\'s app on another display than its own no yes to paid use counts, by any way; everything else does', async (t) => {
+  for (const mode of MODES) {
+    const h = rig(t, mode, 5);
+    for (const params of [PAID, { routing: { allowPaidFallback: true, costMode: 'best' } }, { ...PAID, security: securityDefaults(mode) }]) {
+      await assert.rejects(h.wf(params, ASIDE), /the person's own tap: in Autark on the phone's own screen, or on a PC\. Nothing was changed\./, JSON.stringify(params));
+    }
+    assert.deepEqual([h.paid(), h.services.settings.get().routing.costMode === 'best'], [false, false], 'nothing beside it either');
+    await assert.rejects(h.wf(PAID));
+    const { id, todoId } = await h.asked();
+    await assert.rejects(h.as(ASIDE).call('security.answer', { id, answer: 'once' }), /the phone's own screen/);
+    await assert.rejects(h.as(ASIDE).call('tasks.finish', { id: todoId, status: 'done', answer: { choice: 'once' } }), /the phone's own screen/, 'the to-do on the Tasks page');
+    assert.deepEqual([h.paid(), h.sec.requests().length], [false, 1], 'the question still waits for the person');
+    await h.as(ASIDE).call('security.answer', { id, answer: 'decline' });
+    assert.deepEqual([h.paid(), h.sec.requests().length], [false, 0], '"No" spends nothing');
+    await h.wf({ routing: { costMode: 'economy' } }, ASIDE);
+    h.services.settings.update(PAID);
+    await h.wf({ routing: { allowPaidFallback: true, costMode: 'best' } }, ASIDE);
+    assert.equal(h.services.settings.get().routing.costMode, 'best', 'with paid use on nothing is asked');
+    await h.wf({ routing: { allowPaidFallback: false } }, ASIDE);
+    assert.equal(h.paid(), false);
+  }
+});
+
+test('a paid question that another PC holds gets no yes from there either: it is refused before it travels', async (t) => {
+  const h = rig(t, 'trust', 5);
+  await assert.rejects(h.wf(PAID));
+  const { id, todoId } = await h.asked();
+  const calls: unknown[] = [];
+  Object.assign(h.services.security, { answer: () => { calls.push('held elsewhere'); throw new WorkforceError('not_found', 'This request is no longer waiting.', { details: { id } }); } });
+  await assert.rejects(h.as(ASIDE).call('tasks.finish', { id: todoId, status: 'done', answer: { choice: 'once' } }), /the phone's own screen/);
+  assert.deepEqual([calls, h.tasks.get(todoId!)?.status], [[], 'open']);
+});
+
+test('the mark comes with one call of a phone and takes only this away; no other session is touched by it', async (t) => {
+  const h = rig(t, 'trust', 5);
+  const sent = async (scope: ClientScope, aside: unknown): Promise<unknown> => {
+    const { raw } = h.as(scope);
+    const reply = () => (raw.received as Array<{ id?: number; error?: { message: string } }>).find((frame) => frame?.id === 7);
+    raw.send({ id: 7, method: 'settings.update', params: PAID, ...(aside === undefined ? {} : { aside }) });
+    for (let round = 0; round < 50 && !reply(); round += 1) await settle();
+    const paid = h.paid();
+    h.services.settings.update({ routing: { allowPaidFallback: false } });
+    return [paid, /the phone's own screen/.test(reply()?.error?.message ?? '')];
+  };
+  assert.deepEqual(await sent(PHONE, true), [false, true]);
+  assert.deepEqual(await sent(PHONE, undefined), [true, false], 'the same phone on its own screen');
+  assert.deepEqual(await sent(PHONE, 'yes'), [true, false]);
+  assert.deepEqual(await sent(OWNER, true), [true, false], 'the window on a PC has no such display');
+});
 
 test('switching paid use off, or back to its default, is every agent\'s in Trust AI mode', async (t) => {
   const h = rig(t, 'trust');

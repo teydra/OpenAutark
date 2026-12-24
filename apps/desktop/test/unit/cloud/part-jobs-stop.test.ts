@@ -25,6 +25,8 @@ function one(t: TestContext, data?: string) {
   splitAndEnd(a.w, [part('A')]);
   return { a, id: a.w.lanes.started[0] };
 }
+/** Its job outlasts the ten minutes till somebody is told: once the plan is back, it still runs there. */
+const lasts = (a: App) => { a.machine.plan = () => ({ ms: 25 * 60_000, exit: 3, output: 'two tests failed\n' }); };
 const folder = async (t: TestContext) => { const dir = await mkdtemp(path.join(os.tmpdir(), 'autark-cloud-')); t.after(() => rm(dir, { recursive: true, force: true })); return dir; };
 
 test('a part stopped while cloud.run still prepares its job: the script never goes out', async (t) => {
@@ -106,7 +108,7 @@ test('signed out for longer: a waiting part hears so once and goes on without th
   a.clock.go(); await ticks();
   assert.equal(a.w.services.cloud!.machines.list()[0].state, 'signed_out');
   assert.equal(statusOf(a, id), 'running');
-  assert.match(inputOf(a), /My cloud job "Tests" \(cj_\w+\) stands still: Claude Code is signed out on this PC/);
+  assert.match(inputOf(a), /My cloud job "Tests" \(cj_\w+\) had no end in sight at \d+ \w+ \d\d:\d\d: Claude Code was signed out on this PC/);
   assert.equal(a.jobs().openFor('ag_ava', 'task_one'), false, 'nothing here wakes the task: it is reminded again');
   for (let day = 0; day < 7; day++) { a.clock.at += DAY; a.jobs().poke('cm_one'); await ticks(3); }
   assert.deepEqual([a.jobs().get(job.id)!.state, jobWakes(a)], ['running', []]);
@@ -115,6 +117,21 @@ test('signed out for longer: a waiting part hears so once and goes on without th
   await a.w.services.cloud!.machines.check('cm_one'); await a.end();
   assert.equal(times(a.w.splits.pendingResults('ag_ava', CHAT)!.text), 1);
   assert.deepEqual(jobWakes(a), []);
+});
+
+test('a part that ended while its job stood still: its origin reads when that was, which stays true once the plan is back', async (t) => {
+  const { a, id } = one(t); lasts(a);
+  await a.start(id);
+  waits(a, id);
+  a.machine.faults.push(signedOut());
+  a.clock.go(); await ticks();
+  a.w.lanes.end(id, 'done', { answer: 'All but the tests.' });
+  assert.equal(statusOf(a, id), 'done');
+  a.clock.held = () => true; // the plan is back, and the job goes on there
+  a.w.services.cloud!.machines.accountChanged({ id: 'acc_one', state: 'ok' }); await ticks();
+  const read = a.w.splits.pendingResults('ag_ava', CHAT)!.text;
+  assert.match(read, /Its cloud job "Tests" \(cj_\w+\) stood still at .*\d\d:\d\d, as only the person could bring its machine back \(Settings › Models\); its end still comes by itself\./);
+  assert.doesNotMatch(read, /no end in sight/);
 });
 
 test('signed out for longer: a part at work reads it at its next step, and an end that comes right after is not lost with it', async (t) => {
@@ -132,6 +149,34 @@ test('signed out for longer: a part at work reads it at its next step, and an en
   assert.match(offered[1].read(), ENDED);
   offered[1].take();
   assert.deepEqual([rowsOf(a).length, jobWakes(a)], [0, []]);
+});
+
+test('a part that has not read yet that its job stands still waits for it again once the plan is back, and reads only its end', async (t) => {
+  const { a, id } = one(t); lasts(a);
+  await a.start(id);
+  a.machine.faults.push(signedOut());
+  a.clock.go(); await ticks(); // told while the part works
+  assert.match(JSON.stringify(rowsOf(a)), /had no end in sight/);
+  a.clock.held = () => true; // the plan is back, and the job goes on there
+  a.w.services.cloud!.machines.accountChanged({ id: 'acc_one', state: 'ok' }); await ticks();
+  waits(a, id); // it is not told now what no longer holds, and it waits as for any other job
+  await a.end();
+  assert.equal(statusOf(a, id), 'running');
+  assert.doesNotMatch(inputOf(a), /no end in sight/);
+  assert.equal(times(inputOf(a)), 1);
+});
+
+test('an agent whose wake about a job that stands still was not read yet: it goes once the plan is back', async (t) => {
+  const { a } = one(t); lasts(a);
+  await a.start();
+  a.clock.held = () => true;
+  a.machine.faults.push(signedOut()); a.jobs().poke('cm_one'); await ticks();
+  a.clock.at += HELD_MS; for (let i = 0; i < 2; i++) { a.jobs().poke('cm_one'); await ticks(); }
+  assert.equal(jobWakes(a).filter((note) => note.includes('had no end in sight')).length, 1);
+  a.w.services.cloud!.machines.accountChanged({ id: 'acc_one', state: 'ok' }); await ticks();
+  assert.deepEqual(jobWakes(a), []);
+  await a.end();
+  assert.deepEqual(jobWakes(a).map((note) => ENDED.test(note)), [true]);
 });
 
 test('signed out for longer: the job of a main turn wakes it once for that and once for the end; a short sign-out says nothing', async (t) => {

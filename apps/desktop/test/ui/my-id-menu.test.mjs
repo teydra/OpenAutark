@@ -1,0 +1,1115 @@
+// My ID in the profile menu (23.12.2026): the real menu and its real styles in a real renderer, with a stand-in that plays
+// shared/model/my-id.ts – over the RPC in the PC's window, over the app's port on the phone. What it holds: the number, the
+// QR view, the devices and their removal, the first question, joining and being asked work with mouse, keyboard and a screen
+// reader's names; nothing a request sent stands on the screen; what the key signs is offered only in the window that speaks
+// for it; a phone's page never asks a PC for My ID; with My ID off nothing of it is there; a tap on "A new PC wants to join"
+// opens the request from every screen of the real phone frame (MobileShell.tsx). Made-up names and numbers.
+// SCREENSHOTS=<folder> keeps the pictures.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import QRCode from 'qrcode';
+import { validRemoteId } from '../../src/shared/model/remote.ts';
+import { isPersonNumber } from '../../src/shared/person/proof.ts';
+
+const root = path.resolve(import.meta.dirname, '../..');
+const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : '';
+const numberFrom = (eight, is = isPersonNumber) => [...'0123456789'].map((last) => eight + last).find(is);
+const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
+/** The same number in the digits of another script, named by its zero. */
+const inScript = (digits, zero) => [...digits].map((digit) => String.fromCodePoint(zero.codePointAt(0) + Number(digit))).join('');
+const MINE = numberFrom('48291307');
+const OTHER = numberFrom('73150264');
+const COMPANY = numberFrom('73150264', validRemoteId); // the same digits as a Company ID, with that one's check digit
+const DAY = 86_400_000;
+const AT = Date.now();
+/** What a stranger's request could carry if a runtime ever let it through: none of it may reach the screen. */
+const STRANGER = 'PC, code 48';
+
+/** What MobileShell.tsx draws beside the profile menu, as stand-ins: a chat is a pushed screen, every other route a tab. */
+const FRAME = {
+  './views.ts': `import { h } from 'preact';
+    export const phoneView = (at) => ({ key: at.view, pushed: at.view === 'chat', title: at.view === 'chat' ? '' : 'A tab', body: h('p', {}, at.view === 'chat' ? 'Words of a chat' : 'Words of a tab') });`,
+  './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'x', views: [], open() {} }) }); export const navBadge = () => 0;`,
+  './StatusLine.tsx': 'export const StatusLine = () => null;',
+  './UpdateButton.tsx': 'export const UpdateButton = () => null;',
+  '../feedback/cell.tsx': `export const feedbackCell = () => ({ id: 'feedback', placeholder: true });`,
+  '../workspace/attention.ts': 'export const workspaceAttention = { value: false };',
+  '../workspace/phone-swipe.ts': 'export const chatSwipe = () => undefined; export const watchChatSwipe = () => undefined;',
+  '../workspace/phone-tabs.ts': 'export const phonePane = () => false;',
+  '../workspace/WorkspacePane.tsx': 'export const WorkspacePane = () => null;',
+  '../onboarding/TermsCard.tsx': 'export const TermsCard = () => null; export const termsAsked = { value: false };',
+  '../calls/calls-list-store.ts': 'export const watchCalls = () => undefined;',
+  '../calls/CallPill.tsx': 'export const CallPillRow = () => null;',
+  '../chat/message-tools.ts': 'export const canReply = () => false; export const reply = () => false;',
+};
+const frame = {
+  name: 'frame',
+  setup(esbuild) {
+    esbuild.onResolve({ filter: /^\.\.?\// }, ({ path: at, importer }) => (importer.endsWith('MobileShell.tsx') && FRAME[at] ? { path: at, namespace: 'frame' } : undefined));
+    esbuild.onLoad({ filter: /.*/, namespace: 'frame' }, ({ path: at }) => ({ contents: FRAME[at], loader: 'js', resolveDir: root }));
+  },
+};
+
+/** Runs in the page before the app's script: a drawn picture, the bridge of the PC window, and the stand-in for My ID. */
+function setUp({ phone }) {
+  const drawn = (paint) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 96; paint(canvas.getContext('2d')); return canvas.toDataURL('image/jpeg', 0.85); };
+  const disc = (c, color, x, y, r) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+  window.portrait = (back, shirt, hair) => drawn((c) => { c.fillStyle = back; c.fillRect(0, 0, 96, 96); disc(c, shirt, 48, 104, 38); disc(c, hair, 48, 38, 23); disc(c, '#e8b796', 48, 45, 18); });
+  window.logo = (back, front) => drawn((c) => { c.fillStyle = back; c.fillRect(0, 0, 96, 96); c.fillStyle = front; c.fillRect(24, 26, 48, 10); c.fillRect(43, 26, 10, 46); });
+  if (!phone) window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined } };
+  window.phoneTest = phone;
+
+  window.myIdCalls = [];
+  window.holds = {}; // method → a promise its answer waits for
+  window.answers = {}; // method → what it says instead, one after the other: {error} | {result, state}
+  const keep = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  window.playMyId = async (method, params) => {
+    window.myIdCalls.push({ method, params: keep(params) });
+    const { made } = window;
+    await window.holds[method];
+    const said = window.answers[method]?.shift();
+    if (said?.state) window.mine = { ...window.mine, ...said.state };
+    if (said?.error) throw new Error(said.error);
+    if (said && 'result' in said) return keep(said.result);
+    const mine = window.mine;
+    switch (method) {
+      case 'myId.qr':
+        if (window.noCode === 'error') throw new Error('No connection');
+        return mine.number && !window.noCode ? { number: mine.number, url: made.url, qrDataUrl: made.qr } : null;
+      case 'myId.qrClosed': return { ok: true };
+      case 'myId.first': window.mine = { is: 'in', number: made.number, companies: mine.companies, devices: [{ key: 'k-here', name: 'Alex’s PC', kind: 'pc', here: true }], news: [] }; break;
+      case 'myId.connect': window.mine = { ...mine, joining: { digits: '48', until: Date.now() + 300_000 } }; break;
+      case 'myId.scan': window.mine = { ...mine, joining: { digits: '35', until: Date.now() + 300_000, scanned: true } }; break;
+      case 'myId.again': window.mine = { ...mine, joining: { digits: '61', until: Date.now() + 300_000 } }; break;
+      case 'myId.cancel': window.mine = { ...mine, joining: undefined }; break;
+      case 'myId.falls': return { falls: keep(window.falls ?? []) };
+      case 'myId.remove': window.mine = { ...mine, devices: mine.devices.filter(({ key }) => key !== params.key && !(params.asked.includes(key) && !params.mine.includes(key))) }; return { ok: true };
+      case 'myId.decline': window.mine = { ...mine, asking: undefined }; return { ok: true };
+      case 'myId.enter':
+        if (params.digits !== '48') return { no: 'no-match' };
+        window.mine = { ...mine, asking: undefined, devices: [...mine.devices, { key: 'k-new', name: 'New Laptop', kind: 'pc', online: true }] };
+        return { ok: true, device: 'New Laptop' };
+      default:
+    }
+    return keep(window.mine);
+  };
+}
+
+const devices = () => [
+  { key: 'k-here', name: 'Alex’s PC', kind: 'pc', here: true },
+  { key: 'k-office', name: 'Office PC', kind: 'pc', online: true, lastSeen: AT },
+  { key: 'k-phone', name: 'Test Phone', kind: 'phone', lastSeen: AT - 3 * DAY },
+  { key: 'k-home', name: 'Home PC', kind: 'pc', lastSeen: AT - 9 * DAY, behind: true },
+  { key: 'k-tablet', name: 'Tablet', kind: 'phone', left: AT - 20 * DAY },
+];
+const inOne = (more = {}) => ({ is: 'in', number: MINE, devices: devices(), companies: 3, news: [], ...more });
+const none = (is, more = {}) => ({ is, devices: [], companies: 3, news: [], ...more });
+const asks = (more = {}) => ({ count: 1, kind: 'pc', until: AT + 300_000, name: STRANGER, text: STRANGER, device: STRANGER, ...more });
+
+test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
+  const qr = await QRCode.toDataURL(`https://example.test/my-id#${'made-up-'.repeat(6)}`, { margin: 1, width: 480 });
+  const bundle = (options) => build({
+    bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text', '.woff2': 'dataurl' },
+    define: { __APP_VERSION__: '"0.0.0-test"', __FEEDBACK_RECEIVER__: '""' }, ...options,
+  });
+  const { outputFiles: [script] } = await bundle({
+    plugins: [frame],
+    stdin: { resolveDir: root, contents: `
+      import { h, render } from 'preact';
+      import { MobileShell } from './src/ui/shell/MobileShell.tsx';
+      import { ProfileButton } from './src/ui/shell/ProfileMenu.tsx';
+      import { IdRows } from './src/ui/settings/connect-rows.tsx';
+      import { ConfirmHost } from './src/ui/lib/dialog.tsx';
+      import { isMobile } from './src/ui/lib/platform.ts';
+      import { navigate, route } from './src/ui/lib/router.ts';
+      import { rpc } from './src/ui/lib/rpc.ts';
+      import { session } from './src/ui/lib/session.ts';
+      import { settings } from './src/ui/lib/store.ts';
+      import { startBack } from './src/ui/pwa/back.ts';
+      import { startNativePort } from './src/ui/pwa/native-port.ts';
+      import { startPhoneShell } from './src/ui/pwa/phone-companies.ts';
+      import { companyList } from './src/ui/settings/settings-lists.ts';
+      import { myIdOn } from './src/ui/shell/my-id/door.ts';
+      import { digitsSince, showMyIdRequest, startMyIdRequests } from './src/ui/shell/my-id/state.ts';
+      import { phonePaneOpen } from './src/ui/workspace/phone-pane.ts';
+      window.rpcCalls = [];
+      window.fixture = { companies: [], devices: [] };
+      rpc.call = async (method, params) => {
+        window.rpcCalls.push({ method, params });
+        if (method.startsWith('myId.')) {
+          if (window.phoneTest) throw new Error('a phone page asked a PC for My ID');
+          return window.playMyId(method, params);
+        }
+        if (method === 'companies.list') return { companies: window.fixture.companies };
+        if (method === 'devices.list') return window.fixture.devices;
+        if (method === 'remote.state') return { self: { ceo: true }, hosts: [], incoming: [] };
+        if (method === 'companies.offers') return { offers: [] };
+        return { ok: true };
+      };
+      const heard = {};
+      rpc.on = (event, fn) => { (heard[event] ??= new Set()).add(fn); return () => heard[event].delete(fn); };
+      /** Something changed on this device: the stand-in has a new state and says so, as the runtime or the app would. */
+      window.put = (patch) => {
+        window.mine = { ...window.mine, ...patch };
+        if (window.phoneTest) window.toPage({ t: 'myId.updated' });
+        else for (const fn of heard['myId.updated'] ?? []) fn({ at: Date.now() });
+      };
+      window.app = { route, session, settings, companyList, myIdOn, digitsSince, showMyIdRequest, navigate, isMobile, phonePaneOpen, rpc };
+      if (window.phoneTest) { startNativePort(); startPhoneShell(); startBack(); startMyIdRequests(); isMobile.value = true; } // as boot/desktop.ts does
+      rpc.status.value = 'open';
+      window.hide = () => render(null, document.getElementById('root'));
+      window.show = () => render(window.inFrame ? h(MobileShell, {}) : h('div', { class: window.phoneTest ? 'mobile-shell' : undefined, style: 'padding:24px' }, h(ProfileButton, { placement: 'bottom-end' }), h(ConfirmHost, {}),
+        window.withRows ? h(IdRows, { self: { id: '700000000', name: 'Harbor Lab', companyId: '700000000', myId: '800000000', ceo: true } }) : null), document.getElementById('root'));
+    ` },
+  });
+  const { outputFiles: [style] } = await bundle({ entryPoints: [path.join(root, 'src/ui/styles/index.css')], outdir: 'out' });
+  const browser = await chromium.launch({ executablePath: process.env.AUTARK_TEST_CHROMIUM });
+  t.after(() => browser.close());
+  if (shots) await mkdir(shots, { recursive: true });
+
+  /** A window or phone page with the menu closed and `mine` as this device's My ID. `at`: the real phone frame on that route;
+   *  `late`: the app has not said its 'status' yet, window.online() says it. */
+  const start = async ({ phone = false, mine, falls, on = true, can = true, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false }) => {
+    const viewport = { width: width ?? (phone ? 360 : 760), height: height ?? (phone ? 740 : 720) };
+    const context = await browser.newContext({ viewport, deviceScaleFactor: 2 * zoom, ...(phone ? { hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}) });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const page = await context.newPage();
+    // Only the fixture and the app's own icons; no other traffic. (https: the clipboard needs a secure page.)
+    await page.route('**/*', (route) => {
+      const icon = /\/icons\/([\w-]+\.svg)$/.exec(route.request().url())?.[1];
+      return route.fulfill(icon ? { contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon) }
+        : { contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width"><body><div id="root"></div></body>' });
+    });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(setUp, { phone });
+    await page.goto('http://127.0.0.1/');
+    await page.addStyleTag({ content: style.text });
+    await page.addScriptTag({ content: script.text });
+    await page.evaluate((given) => {
+      const { app, fixture, logo, portrait } = window;
+      Object.assign(window, { mine: given.mine, falls: given.falls, made: given.made, withRows: given.rows });
+      app.myIdOn.value = given.on;
+      if (given.at) { window.inFrame = true; app.isMobile.value = true; app.navigate(given.at); }
+      const me = portrait('#cfe3dc', '#2f5d50', '#5b3a26');
+      const [harbor, north] = [logo('#23303f', '#ffd27a'), logo('#7a3e9d', '#ffffff')];
+      app.settings.value = { profile: { name: given.name, company: 'Harbor Lab', avatarFileId: 'file-me' } };
+      if (!given.phone) {
+        fixture.companies = [
+          { id: null, label: 'Harbor Lab', folder: 'workspace', current: true, role: 'owner', linkedPcs: [], logo: harbor, profile: { id: 'p-me', name: given.name, username: 'alex', photo: me, photoOf: 'file-me' } },
+          { id: 'c-north', label: 'Northlight Studio', folder: 'company-2', current: false, running: true, role: 'owner', linkedPcs: [], logo: north, profile: { id: 'p1', name: given.name, username: 'alex.north' } },
+        ];
+        fixture.devices = [{ id: 'pc-1', name: 'Desk PC', kind: 'pc', role: 'peer', user: 1, userName: given.name, fingerprint: 'pc-1', addresses: [], caps: {}, status: 'online', self: true }];
+        app.companyList.items.value = fixture.companies;
+        return;
+      }
+      app.session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: [] };
+      const { port1, port2 } = new MessageChannel();
+      window.shellMessages = [];
+      port1.onmessage = async ({ data }) => {
+        const said = JSON.parse(data);
+        window.shellMessages.push(said);
+        if (said.t !== 'myId') return;
+        try { window.toPage({ t: 'myId', id: said.id, result: (await window.playMyId(`myId.${said.call}`, said.params)) ?? null }); }
+        catch (cause) { window.toPage({ t: 'myId', id: said.id, error: cause.message }); }
+      };
+      window.toPage = (message) => port1.postMessage(JSON.stringify(message)); // the app sends JSON strings
+      window.postMessage('autark-port', location.origin, [port2]);
+      window.online = () => window.toPage({ t: 'status', connected: true, leave: true, offers: true, ...(given.can ? { myId: true } : {}) });
+      if (!given.late) window.online();
+      window.toPage({ t: 'companies', list: [
+        { id: 'harbor', name: 'Harbor Lab', current: true, person: given.name, avatar: me, logo: harbor },
+        { id: 'north', name: 'Northlight Studio', person: given.name, avatar: me, logo: north },
+      ] });
+    }, { phone, mine, falls, on, can, rows, name, at, late, made: { number: MINE, url: 'https://example.test/my-id', qr } });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; window.show(); });
+    const button = (label) => page.getByRole('button', { name: label, exact: true });
+    const popover = page.locator('.popover.profile-menu');
+    /** Two frames first: a view that grew is placed again a frame later (lib/popover.tsx, ResizeObserver). Then the slide. */
+    const settled = () => page.evaluate(async () => {
+      for (const _ of [1, 2]) await new Promise(requestAnimationFrame);
+      await Promise.all(document.querySelector('.popover').getAnimations().map((one) => one.finished));
+    });
+    return {
+      page, errors, button, popover, settled,
+      item: (label) => page.getByRole('menuitem', { name: label }),
+      text: () => popover.innerText(),
+      calls: (...methods) => page.evaluate((wanted) => window.myIdCalls.filter(({ method }) => wanted.includes(method)), methods.map((one) => `myId.${one}`)),
+      waitCalls: (method, count) => page.waitForFunction(([wanted, n]) => window.myIdCalls.filter((one) => one.method === wanted).length >= n, [`myId.${method}`, count], { timeout: 5000 }),
+      put: (patch) => page.evaluate((one) => window.put(one), patch),
+      answer: (method, ...said) => page.evaluate(([one, list]) => { window.answers[one] = list; }, [`myId.${method}`, said]),
+      open: async () => { await button('Profile menu').click(); await popover.waitFor({ timeout: 5000 }); await settled(); },
+      see: (words) => popover.getByText(words, { exact: typeof words === 'string' }).first().waitFor({ timeout: 5000 }),
+      /** No pop-up, nothing past the menu's edge, nothing past the window's; measured once the menu has slid in. */
+      fits: async (what) => {
+        await settled();
+        const out = await page.evaluate(() => {
+          const menu = document.querySelector('.popover.profile-menu');
+          const box = menu.getBoundingClientRect();
+          const past = [...menu.querySelectorAll('*')].filter((el) => !el.closest('svg') && !el.classList.contains('sr-only')).filter((el) => { const own = el.getBoundingClientRect(); return own.width && (own.right > box.right + .5 || own.left < box.left - .5); }).map((el) => el.className || el.tagName);
+          return { past, wide: box.right > innerWidth + .5 || box.left < -.5, high: box.bottom > innerHeight + .5 || box.top < -.5, menus: document.querySelectorAll('.popover').length };
+        });
+        assert.deepEqual(out, { past: [], wide: false, high: false, menus: 1 }, `${what}: everything inside one menu`);
+      },
+      shoot: async (file, theme = 'light') => {
+        if (!shots) return;
+        await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+        await page.mouse.move(2, viewport.height - 2);
+        await page.evaluate(() => Promise.all([...document.querySelectorAll('.popover .icon')].map((one) => { // a mask is drawn once its file is there
+          const image = new Image();
+          image.src = /url\("?([^")]+)/.exec(one.style.getPropertyValue('--icon'))?.[1] ?? '';
+          return image.decode().catch(() => undefined);
+        })));
+        await page.waitForTimeout(250);
+        await page.screenshot({ path: path.join(shots, `${file}.png`) });
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+      },
+    };
+  };
+  const both = async (name, run) => { for (const phone of [false, true]) await t.test(`${phone ? 'the phone' : 'the PC'}: ${name}`, () => run(phone, phone ? 'phone' : 'pc')); };
+
+  await both('with My ID off nothing of it is there, and nobody is asked', async (phone) => {
+    const { page, errors, button, popover, open, text, calls } = await start({ phone, on: false, mine: inOne({ asking: asks() }), rows: !phone });
+    await open();
+    assert.doesNotMatch(await text(), /My ID|wants to join/);
+    await button('Your account').click();
+    await page.getByRole('dialog', { name: 'Your account' }).waitFor({ timeout: 5000 });
+    assert.equal(await popover.locator('[class*="my-id"]').count(), 0, 'no part of it');
+    assert.equal(await page.evaluate(() => window.myIdCalls.length), 0, 'no call');
+    if (phone) assert.equal(await page.evaluate(() => window.shellMessages.filter(({ t: kind }) => kind === 'myId').length), 0);
+    else await page.locator('#root').getByText('My ID', { exact: true }).waitFor({ timeout: 5000 }); // Settings › Devices keeps its row
+    assert.deepEqual(await calls('get'), []);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('the number under the name, the QR code, the gear', async (phone, at) => {
+    const { page, errors, button, item, open, text, see, fits, shoot, put, calls, waitCalls } = await start({ phone, mine: inOne() });
+    await open();
+    await see(`My ID ${grouped(MINE)}`);
+    const small = button('Show the QR code of My ID');
+    await small.locator('img').waitFor({ timeout: 5000 });
+    await fits('the rows');
+    const boxes = async () => Promise.all([small, button('Your account')].map((one) => one.boundingBox()));
+    const [code, gear] = await boxes();
+    const drawn = await small.locator('img').boundingBox();
+    assert.ok(drawn.width === 40 && drawn.height === 40 && code.width <= 48, `a small square code (${drawn.width}×${drawn.height} in ${code.width})`);
+    assert.ok(code.x + code.width <= gear.x + .5, 'the gear stands after it');
+    await shoot(`${at}-rows`);
+    await shoot(`${at}-rows-dark`, 'dark');
+    assert.deepEqual((await calls('qr')).map(({ params }) => params), [{ size: 'small' }], 'asked for once');
+
+    await small.click();
+    await page.getByRole('dialog', { name: 'My ID' }).waitFor({ timeout: 5000 });
+    await see('On the new device, scan this or type My ID.');
+    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    assert.equal((await text()).split(grouped(MINE)).length, 2, 'the number stands once');
+    assert.equal(await button('Add a company').count(), 0, 'no plus');
+    await waitCalls('qr', 2);
+    assert.deepEqual((await calls('qr')).at(-1).params, { size: 'large' });
+    await fits('the QR view');
+    await shoot(`${at}-qr`);
+    await shoot(`${at}-qr-dark`, 'dark');
+    await button('Copy My ID').click();
+    await page.getByRole('status').filter({ hasText: 'Copied' }).waitFor({ timeout: 5000 });
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), grouped(MINE));
+
+    // Every way out: the code itself, Back, Escape.
+    const closed = async () => { await item(/^Settings/).waitFor({ timeout: 5000 }); await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ state: 'detached', timeout: 5000 }); };
+    await button('Close the QR code').click();
+    await closed();
+    await small.click();
+    await button('Back').click();
+    await closed();
+    await small.click();
+    await button('Close the QR code').waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await closed();
+    await focusIs(page, 'Show the QR code of My ID', 'the focus is back on the code');
+    await page.keyboard.press('Escape');
+    await waitCalls('qrClosed', 1);
+    assert.equal((await calls('qrClosed')).length, 1, 'the code runs out with the menu, once');
+
+    // No number yet.
+    await put({ number: undefined, waits: 'offline' });
+    await open();
+    await see('My ID appears when you are online');
+    assert.equal(await page.getByRole('button', { name: /QR code/ }).count(), 0, 'and no code');
+    await shoot(`${at}-no-number`);
+    await put({ waits: 'soon' });
+    await see('My ID appears soon');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a long name and a narrow window shorten the words, never the code or the gear', async (phone, at) => {
+    const { page, button, open, see, fits, shoot } = await start({ phone, mine: inOne(), name: 'Maximiliana Hohenberger-Winterfeld von der Sonnenalm', width: phone ? 280 : 420 });
+    await open();
+    await see(`My ID ${grouped(MINE)}`);
+    await fits('the long name');
+    for (const label of ['Show the QR code of My ID', 'Your account']) {
+      const box = await button(label).boundingBox();
+      assert.ok(box.width >= 28 && box.height >= 28, `${label} keeps its size (${box.width}×${box.height})`);
+    }
+    const cut = await page.evaluate(() => {
+      const line = document.querySelector('.popover .my-id-under');
+      const words = document.createRange();
+      words.selectNodeContents(line);
+      const { left, right } = words.getBoundingClientRect();
+      const over = [];
+      for (let el = line; el && !el.classList.contains('popover'); el = el.parentElement) {
+        const box = el.getBoundingClientRect();
+        if (getComputedStyle(el).overflowX !== 'visible' && (right > box.right + .5 || left < box.left - .5)) over.push(el.className);
+      }
+      return { drawn: right > left, over };
+    });
+    assert.deepEqual(cut, { drawn: true, over: [] }, 'the number stands there whole');
+    await shoot(`${at}-long-name`);
+  });
+
+  await both('without its code the QR view says so, and the code comes by itself with the next news', async (phone, at) => {
+    const { page, errors, button, open, put, see, text, fits, shoot, calls, waitCalls } = await start({ phone, mine: inOne() });
+    const code = page.getByRole('img', { name: 'QR code of My ID' });
+    for (const noCode of ['none', 'error']) {
+      await page.evaluate((value) => { window.noCode = value; }, noCode);
+      await open();
+      await button('Show the QR code of My ID').click();
+      await see('The code is not here yet. Type My ID instead.');
+      await see(grouped(MINE));
+      assert.equal(await code.count(), 0);
+      await fits(`no code (${noCode})`);
+      if (noCode === 'none') { await shoot(`${at}-qr-none`); await shoot(`${at}-qr-none-dark`, 'dark'); }
+      await page.evaluate(() => { window.noCode = undefined; });
+      await put({});
+      await code.waitFor({ timeout: 5000 });
+      assert.doesNotMatch(await text(), /not here yet/);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    }
+    if (!phone) { // the runtime was away: the code from before may be dead, so a new one is asked for
+      await open();
+      await button('Show the QR code of My ID').click();
+      await code.waitFor({ timeout: 5000 });
+      const before = (await calls('qr')).length;
+      await page.evaluate(() => { window.app.rpc.status.value = 'closed'; });
+      await page.evaluate(() => { window.app.rpc.status.value = 'open'; });
+      await waitCalls('qr', before + 1);
+      await code.waitFor({ timeout: 5000 });
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  await both('the account view: my devices and what happened', async (phone, at) => {
+    const news = [
+      { id: 'n1', at: AT - 2 * 3_600_000, what: 'added', device: 'Office PC', by: 'Test Phone', agent: 'Sarah' },
+      { id: 'n2', at: AT - 2 * DAY, what: 'removed', device: 'Old Laptop', by: 'Alex’s PC' },
+      { id: 'n3', at: AT - 20 * DAY, what: 'left', device: 'Tablet' },
+      { id: 'n4', at: AT - 25 * DAY, what: 'left', device: 'Kitchen PC' },
+    ];
+    const { page, errors, button, item, open, see, text, fits, shoot } = await start({ phone, mine: inOne({ news }) });
+    await open();
+    await see('Office PC was added by Test Phone, by the agent Sarah');
+    await shoot(`${at}-rows-news`);
+    await button('Your account').click();
+    await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
+    const said = await text();
+    for (const line of [/Alex’s PC\s+This device/, /Office PC\s+Connected now/, /Test Phone\s+Last seen/, /Tablet\s+Left on/, /Old Laptop was removed on this device/, /Home PC does not know yet/, /Kitchen PC left on/]) assert.match(said, line);
+    assert.doesNotMatch(said, /Tablet left on/, 'its row says it already');
+    assert.equal(said.includes(grouped(MINE)), phone, 'under a name that is a field stands no number');
+    assert.equal(await button('Remove Alex’s PC').count(), 0, 'this device is not removed here');
+    assert.equal(await page.getByRole('button', { name: /^Remove / }).count(), 4);
+    await fits('the account view');
+    await shoot(`${at}-devices`);
+    await shoot(`${at}-devices-dark`, 'dark');
+    await page.getByRole('button', { name: 'Add a device', exact: true }).click();
+    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    await focusIs(page, 'Close the QR code', 'the focus is on what closes it');
+    await button('Back').click();
+    await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
+    await button('Back').click();
+    await item(/^Settings/).waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await both('Remove asks once, shows what that device let in, ticks nothing and counts', async (phone, at) => {
+    const falls = [
+      { key: 'k-phone', name: 'Test Phone', kind: 'phone', by: 'Office PC', seen: AT - 40 * DAY },
+      { key: 'k-tablet', name: 'Tablet', kind: 'phone', by: 'Test Phone' },
+    ];
+    const { page, errors, button, open, see, text, fits, shoot, calls, answer } = await start({ phone, mine: inOne(), falls });
+    await open();
+    await button('Your account').click();
+    await button('Remove Office PC').click();
+    await see('Remove Office PC?');
+    const boxes = page.getByRole('checkbox');
+    await boxes.first().waitFor({ timeout: 5000 });
+    assert.deepEqual(await boxes.evaluateAll((all) => all.map((one) => one.checked)), [false, false], 'nothing is ticked');
+    await see(/First seen here/);
+    await see(/Here before this device joined, let in by Test Phone/);
+    await button('Remove 3 devices').waitFor({ timeout: 5000 });
+    await fits('Remove');
+    await shoot(`${at}-remove`);
+    await shoot(`${at}-remove-dark`, 'dark');
+    await page.getByRole('checkbox', { name: /Test Phone/ }).first().check();
+    await button('Remove 2 devices').waitFor({ timeout: 5000 });
+    assert.deepEqual(await calls('remove'), [], 'nothing went before the button');
+
+    // The list became another one: it asks anew, and what was ticked before does not count.
+    await answer('remove', { result: { no: 'changed' } });
+    await page.evaluate(() => { window.falls = [...window.falls, { key: 'k-more', name: 'Spare PC', kind: 'pc', by: 'Office PC', seen: Date.now() }]; });
+    await button('Remove 2 devices').click();
+    await see('The list has changed. Please look again.');
+    await button('Remove 4 devices').waitFor({ timeout: 5000 });
+    assert.deepEqual(await boxes.evaluateAll((all) => all.map((one) => one.checked)), [false, false, false], 'again nothing is ticked');
+    await shoot(`${at}-remove-changed`);
+    await page.getByRole('checkbox', { name: /Tablet/ }).check();
+    await page.evaluate(() => { const go = [...document.querySelectorAll('.popover button')].find((one) => one.textContent === 'Remove 3 devices'); go.click(); go.click(); });
+    await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
+    assert.deepEqual((await calls('remove')).map(({ params }) => params), [
+      { key: 'k-office', asked: ['k-phone', 'k-tablet'], mine: ['k-phone'] },
+      { key: 'k-office', asked: ['k-phone', 'k-tablet', 'k-more'], mine: ['k-tablet'] },
+    ], 'a double press removes once');
+    await button('Remove Office PC').waitFor({ state: 'detached', timeout: 5000 });
+
+    // Nothing let in: just the question.
+    await page.evaluate(() => { window.falls = []; });
+    await button('Remove Home PC').click();
+    await see('Remove Home PC?');
+    await button('Remove').waitFor({ timeout: 5000 });
+    await shoot(`${at}-remove-one`);
+    await button('Back').click();
+    assert.equal((await calls('remove')).length, 2, 'Back removes nothing');
+
+    // Refused: the reason stands there in the words it came with, and the device stays.
+    for (const reason of [
+      'This device is not in your list any more.',
+      'Another device is working this PC’s screen right now. Stop it, then press again.',
+    ]) {
+      await answer('remove', { error: reason });
+      await button('Remove Home PC').click();
+      await button('Remove').click();
+      await see(reason);
+      await fits('a refused removal');
+      await shoot(`${at}-remove-refused`);
+      await button('Back').click();
+      await button('Remove Home PC').waitFor({ timeout: 5000 });
+    }
+
+    // This device may remove no more: nothing was removed, what helps, and nothing to press again.
+    await page.evaluate(() => { window.falls = [{ key: 'k-tablet', name: 'Tablet', kind: 'phone', by: 'Home PC' }]; });
+    await answer('remove', { result: { no: 'full' } });
+    await button('Remove Home PC').click();
+    const sent = (await calls('remove')).length;
+    await button('Remove 2 devices').click();
+    await see('Nothing was removed. Remove it on another of your devices, or start a new My ID.');
+    assert.match(await text(), /Remove Home PC\?/);
+    assert.doesNotMatch(await text(), /The list has changed/);
+    assert.equal(await page.getByRole('button', { name: /^Remove/ }).count(), 0, 'nothing to press again');
+    assert.equal(await boxes.count(), 0);
+    await focusIs(page, /Nothing was removed/, 'the answer has the focus');
+    await fits('no more removals here');
+    await shoot(`${at}-remove-full`);
+    await button('Back').click();
+    await button('Remove Home PC').waitFor({ timeout: 5000 });
+    assert.equal((await calls('remove')).length, sent + 1, 'one try, and none by itself');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a copied device: the copy is said before anything its list says', async (phone, at) => {
+    const { page, errors, button, open, see, text, put, fits, shoot, calls, waitCalls } = await start({ phone, mine: inOne({ is: 'copied' }) }); // the list still has it in
+    await open();
+    await see('This device is a copy of another one. It is not in your My ID yet.');
+    await see('Is this your first device?');
+    assert.doesNotMatch(await text(), new RegExp(grouped(MINE)), 'no number');
+    assert.equal(await page.getByRole('button', { name: /QR code/ }).count(), 0, 'no code');
+    await fits('a copied device');
+    await shoot(`${at}-copied`);
+    await button('Your account').click();
+    await see('This device is a copy of another one. It is not in your My ID yet.');
+    assert.doesNotMatch(await text(), /Office PC|Home PC|Test Phone|Tablet/, 'and none of the original’s devices; the open company’s own list stays as it is');
+    assert.equal(await page.getByRole('button', { name: /^(Add a device|Use another My ID)$/ }).count(), 0);
+    await button('Back').click();
+    assert.deepEqual(await calls('first', 'connect', 'scan', 'remove'), [], 'nothing by itself');
+    await button('Yes').click();
+    await waitCalls('first', 1);
+    assert.deepEqual((await calls('first')).map(({ params }) => params ?? {}), [{}], 'it gives up nothing: the My ID stays the original’s');
+
+    // The first seconds after a start: in, this device alone, and the rest is on its way. No question, and nothing is called gone.
+    await put({ ...inOne(), number: undefined, waits: 'soon', devices: inOne().devices.filter(({ here }) => here), news: [] });
+    await see('My ID appears soon');
+    assert.doesNotMatch(await text(), /first device|left|removed/);
+    await put(inOne());
+    await see(`My ID ${grouped(MINE)}`);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('"Is this your first device?"', async (phone, at) => {
+    const { page, errors, button, open, see, fits, shoot, calls, waitCalls } = await start({ phone, mine: none('ask') });
+    await open();
+    await see('Is this your first device?');
+    await fits('the question');
+    await shoot(`${at}-first`);
+    await shoot(`${at}-first-dark`, 'dark');
+    await page.evaluate(() => { const yes = [...document.querySelectorAll('.popover button')].find((one) => one.textContent === 'Yes'); yes.click(); yes.click(); });
+    await see(`My ID ${grouped(MINE)}`);
+    await waitCalls('get', 2);
+    assert.deepEqual((await calls('first')).map(({ params }) => params ?? {}), [{}], 'once, and it gives up nothing');
+    assert.equal(await button('Yes').count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('left, removed, finished, lost and a newer Autark say what is the case', async (phone, at) => {
+    const { page, button, open, see, put, shoot } = await start({ phone, mine: none('left') });
+    await open();
+    const choices = async (count) => assert.equal(await button('No, connect it to my other device').count(), count);
+    await see('This device left your My ID.');
+    await choices(1);
+    await put({ is: 'out', outBy: 'Test Phone' });
+    await see('Test Phone removed this device from your My ID.');
+    await choices(1);
+    await shoot(`${at}-out`);
+    await put({ is: 'finished' });
+    await see('This My ID has reached its limit. Your companies stay.');
+    await choices(1);
+    await put({ is: 'lost' });
+    await see(/This device can’t open its My ID any more/);
+    await choices(1);
+    await shoot(`${at}-lost`);
+    await put({ is: 'newer' });
+    await see('Update Autark on this device to see your My ID.');
+    await choices(0);
+    assert.equal(await page.getByRole('group', { name: 'My ID' }).getByRole('button').count(), 0, 'nothing to press');
+  });
+
+  await both('sealed: try again, and "Set up again" only by the person’s own press', async (phone, at) => {
+    const { page, errors, button, open, see, put, fits, shoot, calls, waitCalls } = await start({ phone, mine: none('sealed') });
+    await open();
+    await see('This device can’t open your My ID right now.');
+    assert.equal(await button('Yes').count(), 0, 'not a fresh start');
+    assert.equal(await page.getByRole('button', { name: /QR code/ }).count(), 0);
+    await fits('sealed');
+    await shoot(`${at}-sealed`);
+    await shoot(`${at}-sealed-dark`, 'dark');
+    const asked = (await calls('get')).length;
+    await button('Try again').click();
+    await waitCalls('get', asked + 1);
+    await see('It still does not open.');
+    await put({}); // an update arrives, the keychain is still locked
+    await page.keyboard.press('Escape');
+    await open();
+    await see('This device can’t open your My ID right now.');
+    await page.keyboard.press('Enter'); // whatever has the focus as the menu opens
+    if (!(await button('Set up again').count())) { await page.keyboard.press('Escape'); await open(); }
+    await see('This device can’t open your My ID right now.');
+    assert.equal(await button('Yes').count(), 0, 'the choices are not there by themselves');
+    assert.deepEqual(await calls('first', 'connect', 'scan'), [], 'and nothing was made or joined');
+    await button('Set up again').click();
+    await see('Your other devices keep listing this device until you remove it there.');
+    await see('Is this your first device?');
+    assert.deepEqual(await calls('first', 'connect', 'scan'), [], 'one more press, by the person');
+    await shoot(`${at}-set-up-again`);
+    await button('Yes').click();
+    await waitCalls('first', 1);
+    assert.deepEqual((await calls('first')).map(({ params }) => params), [{ instead: true }]);
+    await see(`My ID ${grouped(MINE)}`);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('this device joins: the companies are named before the number, then the two digits', async (phone, at) => {
+    const { page, errors, button, item, open, see, text, put, fits, shoot, calls, answer } = await start({ phone, mine: none('ask', { companies: 5 }) });
+    await open();
+    await button('No, connect it to my other device').click();
+    await see('Every device of that My ID can then open the 5 companies on this device.');
+    const field = page.getByRole('textbox', { name: 'Type My ID' });
+    await hasFocus(field, 'the field has the focus');
+    assert.equal(await field.inputValue(), '', 'and the sentence stands there before anything is typed');
+    assert.equal(await button('Scan').count(), phone ? 1 : 0, 'only a phone scans');
+    assert.equal(await button('Connect').count(), phone ? 0 : 1, 'one button beside the field');
+    await shoot(`${at}-type`);
+    await shoot(`${at}-type-dark`, 'dark');
+    const wrong = OTHER.slice(0, 8) + (Number(OTHER[8]) + 1) % 10;
+    await field.fill(wrong);
+    await see('A digit is off – check the number');
+    assert.equal(await button('Scan').count(), 0, 'whoever types, connects');
+    assert.equal(await button('Connect').isDisabled(), true);
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await calls('connect'), [], 'a typo goes nowhere');
+    await field.fill(COMPANY);
+    await see('This is a Company ID, or your other device needs an update.');
+    assert.equal(await button('Connect').isDisabled(), true);
+    await field.fill('');
+    await page.keyboard.type(phone ? inScript(OTHER, '٠') : OTHER); // the number pad of a phone set to Arabic
+    assert.equal(await field.inputValue(), grouped(OTHER));
+    await page.keyboard.press('Enter');
+    await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
+    assert.deepEqual((await calls('connect')).map(({ params }) => params), [{ number: OTHER }]);
+    await see('Type them on your other device yourself. Don’t give them to other people.');
+    await focusIs(page, 'Your two numbers: 4 8', 'the digits are read out, and nothing is lit up');
+    assert.doesNotMatch(await text(), /Nothing arrives/);
+    await fits('the digits');
+    await shoot(`${at}-digits`);
+    await shoot(`${at}-digits-dark`, 'dark');
+    await page.evaluate(() => { window.app.digitsSince.value = Date.now() - 18_500; });
+    await page.waitForTimeout(300);
+    assert.doesNotMatch(await text(), /Nothing arrives/, 'not before 20 seconds');
+    await see('Nothing arrives? Open the QR code on your other device.');
+    await shoot(`${at}-digits-late`);
+
+    // Closing the menu keeps the request; opening it shows it again.
+    await page.keyboard.press('Escape'); // Back out of the view ends it …
+    await page.waitForFunction(() => window.myIdCalls.some(({ method }) => method === 'myId.cancel'), undefined, { timeout: 5000 });
+    await put({ joining: { digits: '48', until: Date.now() + 300_000 } });
+    await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
+    await page.mouse.click(5, phone ? 5 : viewportOf(page).height - 5); // … a press beside the menu does not (a phone's stands at the bottom)
+    await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal((await calls('cancel')).length, 1);
+    await open();
+    await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
+
+    // It stands still: why, and what helps.
+    for (const [stop, line, next] of [
+      ['no-match', /That did not match\. If you had not typed yet, somebody else answered\./, 'New numbers'],
+      ['late', 'Nobody typed the numbers in time.', 'New numbers'],
+      ['declined', 'Your other device declined.', 'New numbers'],
+      ['nobody', 'No device answers under this number. Open Autark on your other device.', 'Try again'],
+      ['offline', /^Connect to the internet first/, 'Try again'],
+      ['full', /^Other devices are asking right now/, 'Try again'],
+      ['old-app', 'Update Autark on the other device.', 'Try again'],
+    ]) {
+      await put({ joining: { stop } });
+      await see(line);
+      await button(next).waitFor({ timeout: 5000 });
+      if (!phone) assert.doesNotMatch(await text(), /scan/i, `${stop}: a PC is never told to scan`);
+      if (stop === 'no-match' || stop === 'full') await shoot(`${at}-stop-${stop}`);
+    }
+    await put({ joining: { stop: 'busy', again: Date.now() + 120_000 } });
+    await see(/^Too many tries right now\. Try again at /);
+    assert.equal(await button('Try again').isDisabled(), true, 'not before its time');
+    await put({ joining: { stop: 'rest', again: Date.now() + 3_600_000 } });
+    await field.waitFor({ timeout: 5000 });
+    if (!phone) assert.doesNotMatch(await text(), /scan/i);
+    await shoot(`${at}-stop-rest`);
+    await put({ joining: { stop: 'two-ids' } });
+    await see(phone ? 'Two different My IDs answer to this number. Scan the QR code on your other device.' : /^Two different My IDs answer to this number\. On your other device choose .Use another My ID., then type the new number here\.$/);
+    await field.waitFor({ timeout: 5000 });
+    assert.equal(await page.getByRole('img', { name: /^Your two numbers/ }).count(), 0, 'no digits to type');
+    if (!phone) assert.doesNotMatch(await text(), /scan/i);
+    await put({ joining: { stop: 'declined' } });
+    await answer('again', { error: 'No connection' }, undefined);
+    await button('New numbers').click();
+    await see('No connection');
+    await button('New numbers').click();
+    await page.getByRole('img', { name: 'Your two numbers: 6 1' }).waitFor({ timeout: 5000 });
+
+    // Proved, then in: the menu shows the devices.
+    await put({ joining: { proved: true } });
+    await see('Connected. Your devices are on their way.');
+    await put({ ...inOne(), joining: undefined });
+    await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await item(/^Settings/).waitFor({ timeout: 5000 });
+    assert.equal((await calls('cancel')).length, 1, 'nothing was ended on the way');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('Back while "Connect" is still on its way ends the request, and no digits come after it', async (phone) => {
+    const { page, errors, button, open, see, calls, waitCalls } = await start({ phone, mine: none('ask') });
+    const field = page.getByRole('textbox', { name: 'Type My ID' });
+    await open();
+    await button('No, connect it to my other device').click();
+    await field.waitFor({ timeout: 5000 });
+    await button('Back').click();
+    await see('Is this your first device?');
+    assert.deepEqual(await calls('cancel'), [], 'nothing was asked, so nothing is ended');
+
+    await button('No, connect it to my other device').click();
+    await field.fill(OTHER);
+    await page.evaluate(() => { window.holds['myId.connect'] = new Promise((done) => { window.release = done; }); });
+    await page.keyboard.press('Enter');
+    await waitCalls('connect', 1);
+    await button('Back').click();
+    await waitCalls('cancel', 1);
+    await see('Is this your first device?');
+    await page.evaluate(() => { window.holds = {}; window.release(); }); // the other device was reached after all
+    await waitCalls('cancel', 2);
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.mine.joining), undefined, 'the request is over on this device');
+    assert.equal(await page.getByRole('img', { name: /^Your two numbers/ }).count(), 0, 'and its digits open no view');
+    await see('Is this your first device?');
+    assert.equal((await calls('cancel')).length, 2);
+
+    // The next try is a request like any other.
+    await button('No, connect it to my other device').click();
+    await field.fill(OTHER);
+    await page.keyboard.press('Enter');
+    await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
+    assert.equal((await calls('cancel')).length, 2);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('"Use another My ID" says what it gives up and joins in its place', async (phone, at) => {
+    const { page, errors, button, open, see, shoot, calls, waitCalls } = await start({ phone, mine: inOne({ companies: 1 }) });
+    await open();
+    await button('Your account').click();
+    await page.getByRole('button', { name: 'Use another My ID', exact: true }).click();
+    await see(`This device then leaves My ID ${grouped(MINE)}. Its companies stay.`);
+    await shoot(`${at}-other`);
+    assert.deepEqual(await calls('first', 'connect'), []);
+    await button('No, connect it to my other device').click();
+    await see('Every device of that My ID can then open the company on this device.');
+    await hasFocus(page.getByRole('textbox', { name: 'Type My ID' }), 'the field has the focus');
+    await page.keyboard.insertText(` ${grouped(OTHER)}\n`); // pasted, with what a copy brings along
+    await button('Connect').click();
+    await waitCalls('connect', 1);
+    assert.deepEqual((await calls('connect')).map(({ params }) => params), [{ number: OTHER, instead: true }]);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a new device asks: two digits, and nothing it sent', async (phone, at) => {
+    const { page, errors, button, item, open, popover, see, text, put, fits, shoot, calls, waitCalls, answer } = await start({ phone, mine: inOne({ asking: asks() }) });
+    await open();
+    const view = page.getByRole('dialog', { name: 'A new PC wants to join' });
+    await view.waitFor({ timeout: 5000 });
+    const clean = async () => assert.doesNotMatch(await page.evaluate(() => document.querySelector('.popover').outerHTML), /code 48/, 'nothing the request carried is there, not even hidden');
+    await see('Enter its two numbers.');
+    await see('Only if you are adding a device right now. Not yours? Tap Decline.');
+    await clean();
+    const field = page.getByRole('textbox', { name: 'The two numbers' });
+    await hasFocus(field, 'typing works at once');
+    assert.deepEqual(await popover.getByRole('button').evaluateAll((all) => all.map((one) => one.textContent)), ['Decline'], 'one button');
+    assert.equal(await page.getByRole('button', { name: /QR code|Your account|Add a company/ }).count(), 0);
+    await fits('the request');
+    await shoot(`${at}-asks`);
+    await shoot(`${at}-asks-dark`, 'dark');
+
+    // Wrong: said, and empty again. The digits go by themselves, once.
+    await page.keyboard.type('1');
+    assert.deepEqual(await calls('enter'), []);
+    await shoot(`${at}-asks-one-digit`);
+    await page.keyboard.type('7');
+    await see('That did not match. Tap New numbers on the new device.');
+    await page.waitForFunction(() => document.querySelector('.my-id-digits input').value === '', undefined, { timeout: 5000 });
+    assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ digits: '17' }]);
+    await hasFocus(field, 'the next pair can be typed at once');
+    await shoot(`${at}-asks-wrong`);
+    await clean();
+    await answer('enter', { result: { no: 'scan' } });
+    await page.keyboard.type(inScript('18', '۰')); // Persian digits
+    await waitCalls('enter', 2);
+    assert.deepEqual((await calls('enter')).at(-1).params, { digits: '18' });
+    await see('That did not match. Tap New numbers on the new device.'); // a new PC has no camera of ours
+    assert.doesNotMatch(await text(), /scan/i);
+
+    // More than one, and a phone among them.
+    await put({ asking: asks({ count: 2, kind: 'both', until: AT + 310_000 }) });
+    await page.getByRole('dialog', { name: '2 new devices want to join' }).waitFor({ timeout: 5000 });
+    await see('Enter the two numbers of your new device.');
+    await clean();
+    await shoot(`${at}-asks-two`);
+    await put({ asking: asks({ count: 21, kind: 'phone', full: true, until: AT + 320_000 }) });
+    await see('Too many devices are asking. Open the QR code here and scan it with the new device.');
+    await shoot(`${at}-asks-full`);
+    await put({ asking: asks({ kind: 'phone', until: AT + 330_000 }) });
+    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+
+    // Escape leaves it open; it stays as a line. Pasted digits go too, and a second press while they are on their way does nothing.
+    await page.keyboard.press('Escape');
+    await item(/A new phone wants to join/).waitFor({ timeout: 5000 });
+    assert.deepEqual(await calls('decline'), []);
+    await clean();
+    await shoot(`${at}-asks-line`);
+    await item(/A new phone wants to join/).click();
+    await page.evaluate(() => { window.holds['myId.enter'] = new Promise((done) => { window.release = done; }); });
+    const before = (await calls('enter')).length;
+    await hasFocus(field, 'and without a click into it');
+    await page.keyboard.insertText(' 4 8\n');
+    await waitCalls('enter', before + 1);
+    await page.keyboard.type('48');
+    assert.equal(await button('Decline').isDisabled(), true);
+    await page.evaluate(() => window.release());
+    await see('New Laptop was added.');
+    assert.equal((await calls('enter')).length, before + 1, 'sent once');
+    await shoot(`${at}-added`);
+    await button('Back').click();
+
+    // Decline, pressed twice.
+    await put({ asking: asks({ until: AT + 340_000 }) });
+    await item(/A new PC wants to join/).click();
+    await page.evaluate(() => { const no = [...document.querySelectorAll('.popover button')].find((one) => one.textContent === 'Decline'); no.click(); no.click(); });
+    await item(/^Settings/).waitFor({ timeout: 5000 });
+    assert.equal((await calls('decline')).length, 1);
+    assert.equal(await item(/wants to join/).count(), 0, 'gone');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a request opens by itself once: over the QR code, from a notice; it goes when it was answered elsewhere', async (phone, at) => {
+    const { page, errors, button, item, open, put, see, shoot } = await start({ phone, mine: inOne() });
+    await open();
+    await button('Show the QR code of My ID').click();
+    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    await put({ asking: asks({ kind: 'phone' }) });
+    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    await put({ asking: undefined });
+    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+
+    await put({ asking: asks({ until: AT + 350_000 }) });
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.popover').count(), 0, 'no pop-up by itself');
+    await page.evaluate(() => (window.phoneTest ? window.toPage({ t: 'myId.show' }) : window.app.showMyIdRequest()));
+    await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await open();
+    await item(/A new PC wants to join/).waitFor({ timeout: 5000 }); // seen: a line, not the view again
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.hide(); window.show(); }); // the shell drew itself anew: an old tap opens nothing
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.popover').count(), 0);
+
+    // Three in a row came to nothing: no line of a request, one sentence that leads to the code.
+    await put({ quiet: true, asking: asks({ until: AT + 360_000 }) });
+    await open();
+    await see('Requests no longer ring here. Open the QR code to see them.');
+    assert.equal(await item(/wants to join/).count(), 0);
+    await shoot(`${at}-quiet`);
+    await item(/Requests no longer ring here/).click();
+    await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await both('too many ask at once: the QR code stays, with the request as a line above it', async (phone, at) => {
+    const { page, errors, button, item, open, put, see, fits, shoot } = await start({ phone, mine: inOne() });
+    const code = page.getByRole('img', { name: 'QR code of My ID' });
+    const field = page.getByRole('textbox', { name: 'The two numbers' });
+    await open();
+    await button('Show the QR code of My ID').click();
+    await code.waitFor({ timeout: 5000 });
+    await put({ asking: asks({ count: 21, kind: 'phone', full: true, until: AT + 370_000 }) });
+    await item(/21 new phones want to join/).waitFor({ timeout: 5000 });
+    await page.waitForTimeout(200);
+    assert.equal(await code.count(), 1, 'the way that helps stays open');
+    assert.equal(await field.count(), 0);
+    await fits('the code under the line');
+    await shoot(`${at}-qr-full`);
+    await item(/21 new phones want to join/).click();
+    await see('Too many devices are asking. Open the QR code here and scan it with the new device.');
+    await page.keyboard.press('Escape');
+    await code.waitFor({ timeout: 5000 });
+    await put({ asking: asks({ kind: 'phone', until: AT + 380_000 }) });
+    await page.getByRole('dialog', { name: 'A new phone wants to join' }).waitFor({ timeout: 5000 });
+    await field.waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('a tap on "A new PC wants to join" opens the request on every screen of the phone frame', async () => {
+    const chat = { view: 'chat', id: 'c-1' };
+    const tasks = { view: 'tasks' };
+    const mine = inOne({ asking: asks() });
+    const seen = async ({ page, errors }, view) => {
+      await page.getByRole('dialog', { name: 'A new PC wants to join' }).waitFor({ timeout: 5000 });
+      await hasFocus(page.getByRole('textbox', { name: 'The two numbers' }), 'typing works at once');
+      assert.equal(await page.evaluate(() => window.app.route.value.view), view);
+      assert.deepEqual(errors, []);
+    };
+    const inChat = async ({ page, button }) => {
+      await page.getByText('Words of a chat').waitFor({ timeout: 5000 });
+      assert.equal(await button('Profile menu').count(), 0, 'a pushed screen has no profile menu');
+    };
+    const tap = ({ page }) => page.evaluate(() => (window.phoneTest ? window.toPage({ t: 'myId.show' }) : window.app.showMyIdRequest()));
+
+    const open = await start({ phone: true, at: chat, mine });
+    await inChat(open);
+    await tap(open);
+    await seen(open, 'chats');
+    await open.fits('the request over the chats');
+    await open.shoot('phone-asks-from-a-chat');
+    await open.page.keyboard.press('Escape');
+    await open.page.keyboard.press('Escape');
+    await open.page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    await open.page.evaluate((to) => window.app.navigate(to), chat); // one tap, one time: the chat stays from now on
+    await inChat(open);
+    await open.page.waitForTimeout(200);
+    await inChat(open);
+
+    const cold = await start({ phone: true, at: chat, mine, late: true }); // the tap started the app: it comes before the app's 'status'
+    await tap(cold);
+    await cold.page.waitForTimeout(200);
+    await inChat(cold);
+    await cold.page.evaluate(() => window.online());
+    await seen(cold, 'chats');
+
+    const tab = await start({ phone: true, at: tasks, mine });
+    await tab.page.getByText('Words of a tab').waitFor({ timeout: 5000 });
+    await tap(tab);
+    await seen(tab, 'tasks');
+
+    const without = await start({ phone: true, at: chat, mine, can: false }); // an app without My ID: the tap moves nobody
+    await inChat(without);
+    await tap(without);
+    await without.page.waitForTimeout(200);
+    await inChat(without);
+
+    const narrow = await start({ at: chat, mine, width: 420 });
+    await inChat(narrow);
+    await tap(narrow);
+    await seen(narrow, 'chats');
+
+    const sheet = await start({ at: tasks, mine, width: 420 });
+    await sheet.page.evaluate(() => { window.app.phonePaneOpen.value = true; });
+    await sheet.page.locator('.phone-pane').waitFor({ timeout: 5000 });
+    await tap(sheet);
+    await seen(sheet, 'tasks');
+    assert.equal(await sheet.page.locator('.phone-pane').count(), 0, 'the browser sheet does not lie over it');
+  });
+
+  await t.test('another window speaks for the key: this one only shows, and "Show" opens that one', async () => {
+    const elsewhere = { company: 'c-north' };
+    const { page, errors, button, open, see, text, put, fits, shoot, calls } = await start({ mine: inOne({ elsewhere, asking: asks() }) });
+    const opened = () => page.evaluate(() => window.rpcCalls.filter(({ method }) => method === 'companies.open').map(({ params }) => params));
+    const signs = async (what) => {
+      assert.equal(await page.getByRole('textbox', { name: /two numbers|Type My ID/ }).count(), 0, `${what}: no field`);
+      assert.equal(await page.getByRole('button', { name: /^(Remove .*|Remove|Decline|Yes|No, connect.*|Use another My ID|New numbers|Set up again)$/ }).count(), 0, `${what}: no button that signs`);
+    };
+    await open();
+    await see('A new PC asks to join');
+    assert.doesNotMatch(await text(), /code 48|Enter its two numbers/);
+    await signs('the rows');
+    await fits('elsewhere');
+    await shoot('pc-elsewhere');
+    await page.getByRole('menuitem', { name: 'Show Northlight Studio' }).click();
+    await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(await opened(), [{ id: 'c-north' }]);
+    await open();
+    await button('Your account').click();
+    await see('To change this, open Northlight Studio');
+    await signs('the devices');
+    await shoot('pc-elsewhere-devices');
+    await button('Back').click();
+    await button('Show the QR code of My ID').click(); // reading is for every window
+    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    await signs('the code');
+    await button('Back').click();
+    for (const is of ['ask', 'left', 'out', 'finished', 'lost', 'copied', 'sealed']) {
+      await put({ is, number: undefined, devices: [], asking: undefined });
+      await page.getByRole('group', { name: 'My ID' }).getByRole('button', { name: 'Show Northlight Studio' }).waitFor({ timeout: 5000 });
+      await signs(is);
+      if (is === 'ask') await shoot('pc-elsewhere-first');
+    }
+    await put({ is: 'ask', joining: { until: AT + 300_000 } });
+    await see('This device is connecting to your My ID.');
+    await signs('joining');
+    assert.deepEqual(await calls('first', 'connect', 'again', 'cancel', 'enter', 'decline', 'remove', 'falls'), []);
+
+    // The first company of a PC has no id: it is null, and null is a window like any other.
+    await put({ ...inOne(), joining: undefined, elsewhere: { company: null }, asking: asks() });
+    await see('A new PC asks to join');
+    await signs('the rows, the first company speaking');
+    await page.getByRole('menuitem', { name: 'Show Harbor Lab' }).click();
+    await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual((await opened()).at(-1), { id: null });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('the phone: only the app answers for My ID, and without it there is nothing of it', async () => {
+    const old = await start({ phone: true, can: false, mine: inOne({ asking: asks() }) });
+    await old.open();
+    assert.doesNotMatch(await old.text(), /My ID|wants to join/);
+    await old.button('Your account').click();
+    assert.equal(await old.page.locator('.popover [class*="my-id"]').count(), 0);
+    assert.deepEqual(await old.page.evaluate(() => [window.myIdCalls, window.shellMessages.filter(({ t: kind }) => kind === 'myId'), window.rpcCalls.filter(({ method }) => method.startsWith('myId.'))]), [[], [], []], 'neither the app nor a PC is asked');
+
+    const { page, errors, button, open, see, calls, answer } = await start({ phone: true, mine: none('ask', { companies: 2 }) });
+    await open();
+    await button('No, connect it to my other device').click();
+    await answer('scan', { result: null });
+    await button('Scan').click();
+    await page.waitForFunction(() => window.myIdCalls.filter(({ method }) => method === 'myId.scan').length === 1, undefined, { timeout: 5000 });
+    await page.getByRole('textbox', { name: 'Type My ID' }).waitFor({ timeout: 5000 }); // the camera was closed: as before
+    await page.waitForFunction(() => ![...document.querySelectorAll('.popover button')].find((one) => one.textContent.includes('Scan')).disabled, undefined, { timeout: 5000 });
+    await button('Scan').click();
+    await page.getByRole('img', { name: 'Your two numbers: 3 5' }).waitFor({ timeout: 5000 });
+    assert.equal((await calls('scan')).length, 2);
+    // An answer with another shape changes nothing and breaks nothing.
+    await answer('get', { result: { is: 'in', number: '12', devices: 'none' } }, { result: 'nonsense' });
+    await page.evaluate(() => { window.toPage({ t: 'myId.updated' }); window.toPage({ t: 'myId.updated' }); });
+    await page.waitForTimeout(300);
+    await page.getByRole('img', { name: 'Your two numbers: 3 5' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await page.evaluate(() => window.rpcCalls.filter(({ method }) => method.startsWith('myId.'))), [], 'a PC, which may be another person’s, is never asked');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('Settings › Devices: My ID leaves once the menu shows the number, the Company ID stays', async () => {
+    const { page, errors, put } = await start({ mine: inOne({ number: undefined, waits: 'soon' }), rows: true });
+    const row = (label) => page.locator('#root').getByText(label, { exact: true });
+    await row('My ID').waitFor({ timeout: 5000 });
+    await row('Company ID').waitFor({ timeout: 5000 });
+    await put({ number: MINE, waits: undefined });
+    await row('My ID').waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await row('Company ID').count(), 1);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('200 % text: every view still fits and can be reached', async () => {
+    // The PC's zoom: half the room for the same words. The phone's own text size: every letter twice as high.
+    const twice = (page) => page.evaluate(() => {
+      const all = [...document.querySelectorAll('.popover, .popover *')].filter((el) => !el.closest('svg'));
+      const own = (window.ownSizes ??= new WeakMap()); // twice its own size, not twice the last view's
+      for (const el of all) { if (!own.has(el)) own.set(el, el.style.fontSize); el.style.fontSize = own.get(el); }
+      const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+      all.forEach((el, index) => { el.style.fontSize = `${sizes[index] * 2}px`; });
+    });
+    for (const phone of [false, true]) {
+      const at = phone ? 'phone' : 'pc';
+      const size = phone ? { phone } : { width: 380, height: 360, zoom: 2 };
+      const look = async (view, name) => {
+        if (phone) await twice(view.page);
+        await view.fits(`${at} ${name}`);
+        await view.shoot(`${at}-200-${name}`);
+      };
+      const bar = await start({ ...size, mine: inOne() });
+      await bar.open();
+      await bar.see(`My ID ${grouped(MINE)}`);
+      await look(bar, 'rows');
+      await bar.button('Your account').click();
+      await bar.page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
+      await look(bar, 'devices');
+      const ask = await start({ ...size, mine: inOne({ asking: asks() }) });
+      await ask.open();
+      await ask.see('Enter its two numbers.');
+      await look(ask, 'asks');
+      await ask.button('Decline').scrollIntoViewIfNeeded();
+      await ask.button('Decline').click({ timeout: 5000 });
+      const first = await start({ ...size, mine: none('ask', { companies: 5 }) });
+      await first.open();
+      await first.see('Is this your first device?');
+      await look(first, 'first');
+      await first.button('No, connect it to my other device').click();
+      await first.see(/Every device of that My ID/);
+      await look(first, 'type');
+    }
+  });
+});
+
+function viewportOf(page) { return page.viewportSize(); }
+/** The focus comes a frame after the view is drawn: it is given a moment, no press. */
+async function hasFocus(field, what) {
+  await field.waitFor({ timeout: 5000 });
+  assert.equal(await field.evaluate(async (el) => {
+    for (let round = 0; el !== document.activeElement && round < 40; round += 1) await new Promise((done) => { setTimeout(done, 50); });
+    return el === document.activeElement;
+  }), true, what);
+}
+/** The same by what has it: its label, else its words. */
+async function focusIs(page, wanted, what) {
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
+  const there = (now) => (typeof wanted === 'string' ? now === wanted : wanted.test(now));
+  for (let round = 0; round < 40 && !there(await focused()); round += 1) await page.waitForTimeout(50);
+  const now = await focused();
+  assert.ok(there(now), `${what}: ${wanted}, not ${now}`);
+}

@@ -8,10 +8,11 @@ import { callHolder, callRecord, callState, isNobodysKey, isNobodysLeg, type Cal
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { heldBy, quietLegs } from './call-attach.ts';
-import { release, type Gone, type Guest, type OpenCall } from './call-members.ts';
+import { release, type Gone, type Guest, type OpenCall, type OverStays } from './call-members.ts';
 import { otherPerson, takesPart } from './call-peer.ts';
 import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
 import { keepOpenRow } from './open-rows.ts';
+import { dropElsewhere } from './phone-legs.ts';
 import { left, leftovers, legStay, sameStay, stayed, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
@@ -25,6 +26,8 @@ export interface LeaveWays {
   out(callId: string, device: CallDevice): void;
   /** A device of this PC as a call names it (callHolder form). */
   who(deviceKey: string): string;
+  /** The stay by which a device of this PC is in the call now. */
+  stay(callId: string, deviceKey: string): string | undefined;
 }
 
 /** A device beside the holder leaves, alone. A device not in the call: forbidden. */
@@ -47,6 +50,24 @@ export function leaveGuest(ways: LeaveWays, guests: Map<string, Guest>, guest: G
     if (!dropped) ways.out(guest.id, member.device);
     ways.left(guest.conversationId, guest.id, joinOf(ways.s, dropped ? unstayed(member.device) : member.device), !dropped, member.device.says);
   }
+}
+
+/** A start that failed, as the PC knows it: `mine` is the leg its device has here, `asked` the stay it was for, `heard` the chat of the note that told it (none: the page said it here). */
+export interface FailedStart { callId: string; chat: string | undefined; key: string; mine: CallDevice | undefined; asked: string | undefined; heard: string | undefined }
+
+/**
+ * A device's start failed and nobody hung up: `drop` takes its leg here out as when its connection closed; one of a newer stay stays in.
+ * The phone's page may be on another PC than the one that took the start: the PC with the leg is told and drops it itself, and what a
+ * PC heard so it never tells on. A device that is in nowhere: `drop` refuses it.
+ */
+export function dropLeg(ways: LeaveWays, { callId, chat, key, mine, asked, heard }: FailedStart, drop: () => void): void {
+  if (heard !== undefined && heard !== chat) return;
+  const row = chat !== undefined ? ways.record(chat, callId) : undefined;
+  const out = row?.holderOut === true && callHolder(row) === ways.who(key); // told once more: its leg is only the call's place by now, others talk on
+  if (mine && !out && sameStay(asked, mine.stay)) drop();
+  if (heard !== undefined) return;
+  const told = chat !== undefined && dropElsewhere(ways.s, chat, ways.record(chat, callId), key, asked);
+  if (!told && !mine && !asked) drop();
 }
 
 /** The device with the person's sound hung up – their quiet legs leave with it (a drop hands on instead), but not that same device once it is in again by another stay. */
@@ -86,12 +107,21 @@ export function handOn(ways: LeaveWays, call: OpenCall, stay?: string): boolean 
  * A row that comes here late still names a stay this PC `heard` hang up: the PC holding the call is told, once. When that is
  * this PC now (handedLate), `takeUp` has the call taken up here and left at once. It waits until the row has gone round: who
  * hears of rows after the call log (rings, open pages) would else hear of the end first and of this running row last.
+ * A device that moved to another PC hung up nowhere: only its leg here is over, and the note says by which stay it goes on. That
+ * PC tells of it itself, so a leg elsewhere is not this PC's to say.
  */
-export function lateRow(ways: LeaveWays, message: Message, heard: Gone, held: (callId: string) => boolean, takeUp: (callId: string, device: CallDevice) => void): void {
+export function lateRow(ways: LeaveWays, message: Message, heard: OverStays, held: (callId: string) => boolean, takeUp: (callId: string, device: CallDevice) => void): void {
   const pc = thisPc(ways.s), given = (record: CallRecord | undefined) => (record && !held(record.id) && callState(record, ways.s.clock.now()) === 'running' ? handedLate(ways, record, heard) : undefined);
   const record = callRecord(message);
   if (!pc || !record || callState(record, ways.s.clock.now()) !== 'running') return;
-  if (!given(record)) { for (const leg of leftovers(record, heard)) ways.left(message.conversationId, record.id, { ...leg, pc }, true); return; }
+  if (!given(record)) {
+    for (const { next: away, ...leg } of leftovers(record, heard)) {
+      const here = ways.stay(record.id, leg.participant.slice('device:'.length)), next = here !== leg.stay ? here : undefined; // it moved here
+      if (next || !away) ways.left(message.conversationId, record.id, { ...leg, pc, ...(next ? { next } : {}) }, true);
+      else if (leg.pc === pc) ways.left(message.conversationId, record.id, { ...leg, next: away }, false);
+    }
+    return;
+  }
   queueMicrotask(() => { const device = given(ways.record(message.conversationId, record.id)); if (device) takeUp(record.id, device); });
 }
 
