@@ -20,7 +20,7 @@ import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, Li
 import { BEGIN_WAIT_MS, HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
-import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MIC_LOUD, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -186,6 +186,25 @@ function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}
   const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events: all, connect, instructions: 'You are Ava.', later, ...extra });
   return { session, socket: last(), sockets, log, timers, on: all };
 }
+
+test('sideband: of the person\'s own sound that comes back only its loudness is told; an empty or broken piece is silence', () => {
+  const peaks: number[] = [];
+  const { session, socket, log } = sideband({}, { micLevel: (peak) => peaks.push(peak) });
+  socket.emit('open');
+  const piece = (...samples: number[]) => { const pcm = Buffer.alloc(samples.length * 2); samples.forEach((one, at) => pcm.writeInt16LE(one, at * 2)); return pcm.toString('base64'); };
+  socket.message({ type: 'session.input_audio.append', audio: piece(12, -23_568, 4_000) });
+  socket.message({ type: 'session.input_audio.append', delta: piece(0, 17) });
+  socket.message({ type: 'session.input_audio.append', audio: piece(-32_768) });
+  for (const audio of ['', 'AA==', '%%%', 7, null, undefined]) socket.message({ type: 'session.input_audio.append', audio });
+  assert.deepEqual(peaks, [23_568, 17, 32_768, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(log, []);
+  session.close();
+  const without = sideband(); // nobody asks for it
+  without.socket.emit('open');
+  without.socket.message({ type: 'session.input_audio.append', audio: piece(9_000) });
+  assert.deepEqual(without.log, []);
+  without.session.close();
+});
 
 test('sideband: codex events become one heard line and one said line, in order; a delegation hands the ask to the agent', () => {
   const { session, socket, log } = sideband();
@@ -708,7 +727,7 @@ test('VoiceCalls: a cut and the device\'s words about its sound are in the log, 
   voice.cut(callId, true);
   const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
   const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', words: 'never logged' };
-  voice.relayed(callId, device.key, [still, null, 'x', phone]);
+  voice.relayed(callId, device.key, [still, null, 'x', phone, { type: MIC_LOUD }]);
   assert.deepEqual(logged, [
     ['info', 'call voice cut', { callId, on: true }],
     ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
