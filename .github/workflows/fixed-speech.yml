@@ -1,0 +1,41 @@
+name: Speech files installation proof
+on:
+  push:
+    branches: ['ci/fixed-speech-*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: Install and verify every model
+        run: |
+          node --experimental-strip-types --input-type=module <<'JS'
+          import {installModel} from './src/runtime/voice/local/download.ts';
+          import {isInstalled} from './src/runtime/voice/local/store.ts';
+          import {LOCAL_SPEECH_MODELS as list, SMART_TURN,SILERO_VAD,AUDIO_TAGGER} from './src/shared/model/local-speech-models.ts';
+          import assert from 'node:assert/strict';
+          for (const model of [list[2],SILERO_VAD,SMART_TURN,list[0],list[1],AUDIO_TAGGER]){
+           const dataDir=process.env.RUNNER_TEMP;
+           try{
+           await installModel(model,{dataDir,fetch:async(url, init)=>{const r=await fetch(url,init);console.log(model.id,url.split('/').pop(),r.status,r.headers.get('content-length'));return r}});
+           assert(isInstalled(dataDir,model));
+           await installModel(model,{dataDir,fetch:async()=>assert.fail('downloaded twice')});
+           console.log('INSTALLED',model.id,model.download.bytes);
+           }catch(e){console.error(model.id,e.message);process.exitCode=1}
+          }
+          JS
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test test/unit/voice/local-download.test.ts test/unit/voice/local-models.test.ts test/unit/voice/tagger-catalog.test.ts test/unit/voice/local-service.test.ts test/unit/abilities/facts.test.ts test/unit/abilities/ui-text.test.ts test/unit/abilities/status.test.ts test/unit/media/sounds-listen.test.ts test/unit/scripts/speech-models-watch.test.ts
+      - run: npm run typecheck
