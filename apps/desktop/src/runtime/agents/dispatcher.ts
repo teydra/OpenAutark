@@ -3,7 +3,7 @@
 // Owns: admission, ordering, interrupts and quiet pickup. Never: settles claims
 // (turn-wakes.ts) or schedules individual engine attempts.
 
-import { saveClaim } from './turn-wakes.ts';
+import { endStoppedWork, saveClaim } from './turn-wakes.ts';
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -122,11 +122,15 @@ export class DispatcherImpl implements Dispatcher {
     if (!halted) this.resumeQueue();
   }
 
-  /** Aborts every running turn at once as the person's Stop; its runs, and when they ended (≤ 5 s). */
-  haltAll(reason: string): { runIds: string[]; settled: Promise<void> } {
+  /** Aborts every running turn at once as the person's Stop; its runs, and when they ended (≤ 5 s). `endWork` ends the work of
+   *  their tasks – after the caller stopped every job itself: one that ends with its task tells its agent nothing. */
+  haltAll(reason: string): { runIds: string[]; settled: Promise<void>; endWork: () => void } {
     const entries = this.runs.entries();
-    for (const entry of entries) this.personStop(entry, reason);
-    return { runIds: entries.map((entry) => entry.runId), settled: settleWithin(entries.map((entry) => entry.finished), SETTLE_MS) };
+    for (const entry of entries) this.cut(entry, reason);
+    return {
+      runIds: entries.map((entry) => entry.runId), settled: settleWithin(entries.map((entry) => entry.finished), SETTLE_MS),
+      endWork: () => { for (const entry of entries) endStoppedWork(this.deps.services(), entry); },
+    };
   }
 
   private resumeQueue(): void {
@@ -138,10 +142,10 @@ export class DispatcherImpl implements Dispatcher {
   // ------------------------------------------------------------------ control
 
   /** Stops the agent's main-lane turn (in that chat). B-057: never its splits – the person's Stop in a chat ends those itself (messages.stop). */
-  async interrupt(agentId: string, conversationId?: string): Promise<void> {
+  async interrupt(agentId: string, conversationId?: string, taken = false): Promise<void> {
     const entry = this.runs.get(agentId);
     if (!entry || (conversationId && entry.conversationId !== conversationId)) return;
-    this.personStop(entry, 'The turn was stopped.');
+    this.personStop(entry, 'The turn was stopped.', taken);
     await settleWithin([entry.finished], SETTLE_MS);
   }
 
@@ -156,12 +160,23 @@ export class DispatcherImpl implements Dispatcher {
     return true;
   }
 
-  /** The person's Stop of a running turn; its end is no idle moment for the quiet pickup. */
-  private personStop(entry: RunEntry, reason: string): void {
+  /** The person's Stop of a running turn, and at once of its task's work: the turn may never come to its end – it waits for
+   *  memory, throws, or the app dies. `taken`: its task was ended or given away, which is no Stop. */
+  private personStop(entry: RunEntry, reason: string, taken = false): void {
+    this.cut(entry, reason, taken);
+    if (!taken) endStoppedWork(this.deps.services(), entry);
+  }
+
+  /** Cuts a turn as the person's Stop; its end is no idle moment for the quiet pickup. `taken` never covers a Stop, whichever
+   *  came first (TurnControl.taken). */
+  private cut(entry: RunEntry, reason: string, taken = false): void {
     if (this.runs.get(entry.agentId) === entry) this.stopped.add(entry.agentId);
+    if (!taken) delete entry.control.taken; else if (entry.control.stopKind !== 'human') entry.control.taken = true;
     abortTurn(entry, reason, 'human');
-    if (!entry.split && entry.control.stopKind === 'human') saveClaim(this.deps.services(), entry);
-    stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts)
+    stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts); before the claim: a start of Autark begins those of an ended turn
+    if (entry.split || entry.control.stopKind !== 'human') return;
+    if (!taken && entry.taskId) entry.owed = true;
+    saveClaim(this.deps.services(), entry);
   }
 
   // ------------------------------------------------------------------ lines for a running turn (dispatch-incoming.ts)

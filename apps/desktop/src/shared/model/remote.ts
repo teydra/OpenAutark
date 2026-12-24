@@ -127,6 +127,8 @@ export interface RemoteState {
   enter?: string;
   /** This company was made for one of the person's other device that is being added here right now: its first run waits for that. */
   adding?: true;
+  /** This device was removed from its company (when; the company's name): its agents have stopped, its data stays until the person deletes it. */
+  removed?: { at: number; company?: string };
 }
 
 /** A code with its QR, as the Devices page shows it. */

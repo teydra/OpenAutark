@@ -105,11 +105,11 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (!live() || refused || !text.trim()) return;
       if (key === SHARED_VOICE) sightSaid(hub, entry, text, heard.unasked === true);
       turns('person-mic')?.said(text);
-      if (heard.unasked) return; // spoken filler ("one moment…"): said aloud, kept nowhere – the one place that decides what is stored
       const agentId = heard.by ?? speaking(); // an engine that stores its own row names its author, the label is that agent
       const name = agentId ? hub.nameOf(entry, agentId) : 'Voice';
       // without an agent in the call the words are the call's line only: a chat row needs an agent as its author
       if (agentId) store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
+      if (heard.unasked) return; // a spoken filler ("one moment…"): it stands in the call's transcript like all it says (2.1.211), and is no line for the agents
       hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, ...(agentId ? { agentId } : {}), text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
       hub.parts?.answered(entry);
     },
