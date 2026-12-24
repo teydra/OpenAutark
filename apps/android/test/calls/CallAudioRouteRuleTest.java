@@ -419,7 +419,24 @@ public final class CallAudioRouteRuleTest {
         raced.seen(speaker, 3);
         check(raced.back(speaker, 10) == 3 && raced.back(speaker, 3) == -1 && raced.back(speaker, 10) == 3 && raced.owes(speaker), "set on the wrong output: the next look finds the call's level and sets it again");
         raced.theirs();
-        check(raced.back(speaker, 8) == -1 && raced.back(speaker, 8) == -1 && !raced.owes(speaker), "long after the call, or after somebody else's: moved by the person, theirs");
+        check(raced.back(speaker, 8) == -1 && raced.back(speaker, 8) == -1 && !raced.owes(speaker), "long after the call, or after a phone call: moved by the person, theirs");
+
+        // 10.1.8: the voice played as media, and the hang-up's look reads another output's media level.
+        CallAudioRouteRule.Levels played = new CallAudioRouteRule.Levels("");
+        played.arrived(music, 3);
+        played.moved(music, 3, 10);
+        check(played.back(music, 6) == 3 && played.back(music, 10) == 3, "another output's media level read at the hang-up: the loudspeaker is still owed its own");
+        played.arrived(music, 6);
+        played.moved(music, 6, 11);
+        check(played.back(music, 11) == 3, "moved by the person in the call: that was the voice's volume, the level before the call comes back");
+        played.arrived(speaker, 4);
+        played.moved(speaker, 4, 14);
+        played.theirs(3);
+        check(played.back(music, 6) == -1 && played.back(speaker, 3) == 4, "the voice shows itself as a call's: the media volume is the person's again, the call volume stays the call's");
+        CallAudioRouteRule.Levels late = new CallAudioRouteRule.Levels("3@2=3:10");
+        late.arrived(music, 6);
+        late.moved(music, 6, 11);
+        check(late.back(music, 11) == 6, "moved by the person between two calls: their newer level comes back");
         check(CallAudioRouteRule.builtIn(1) && CallAudioRouteRule.builtIn(2) && !CallAudioRouteRule.builtIn(7) && !CallAudioRouteRule.builtIn(3), "the phone's own outputs are there after the call too, a headset may be gone");
     }
 }

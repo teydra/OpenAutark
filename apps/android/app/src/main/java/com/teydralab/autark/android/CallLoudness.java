@@ -9,8 +9,8 @@
 // call's after all, the media volume goes back at once.
 // Both are borrowed: Android keeps one level per output, and each gets its own back (Levels) – a headset at the call's end, the phone's own
 // outputs a moment later, when the web view has closed the sound (last), and one that is not in use when it is the current one again in a
-// next call or after the app's process was killed (PREFS). What the person moved since stays. A level set is read back and looked at once
-// more, never assumed.
+// next call. An app killed before that pays with its next page (PREFS), the loudspeaker too (stranded). What the person moved since the
+// call stays; in the call both volumes are the call's. A level set is read back and looked at once more, never assumed.
 // Never: routes (CallAudioRoute), raises the media volume for a voice that was seen as a call's, or touches a volume while a phone call
 // or its ring has the sound: that is the person's own call, on their own level.
 package com.teydralab.autark.android;
@@ -159,6 +159,7 @@ final class CallLoudness {
         long wait = voice.in(usages(audio), was == 0, now);
         if (wait > 0) again(wait, now);
         if (wait < 0 && voice.asCall()) {
+            levels.theirs(AudioManager.STREAM_MUSIC); // from here on the person's again, also in this call
             pay(audio, false);
             follow = new CallAudioRouteRule.MediaFollow();
         }
@@ -167,7 +168,11 @@ final class CallLoudness {
         if (next < 0) return;
         int from = next == was && was > 0 ? write(audio, AudioManager.STREAM_MUSIC, was, was - 1, false) : was; // the same level again is no news to Android
         int got = write(audio, AudioManager.STREAM_MUSIC, from, next, CallAudioRouteRule.MediaFollow.guarded(output));
-        if (got != was) levels.moved(CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output), was, got);
+        if (got != was) {
+            String key = CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output);
+            levels.arrived(key, was);
+            levels.moved(key, was, got);
+        }
         follow.took(got);
     }
 
@@ -255,7 +260,7 @@ final class CallLoudness {
         return left;
     }
 
-    /** True when no call has the sound. After somebody else's, or long enough after ours, what the levels are now is the person's. */
+    /** True when no call has the sound. After a phone call or its ring, or long enough after our own call, what the levels are now is the person's. */
     private static boolean over(AudioManager audio) {
         int mode = audio.getMode();
         if (!CallAudioRouteRule.free(mode) || SystemClock.uptimeMillis() >= ours) levels.theirs();
@@ -285,6 +290,12 @@ final class CallLoudness {
         if (levels.toString().isEmpty()) return;
         for (long ms : PAY_MS) MAIN.postDelayed(PAY, ms);
     }
+
+    /**
+     * After `owed`: the loudspeaker is owed its level by a call whose app was killed before `last`. Outside a call the sound of one is at
+     * the ear, so PAY never meets the loudspeaker: `last` has to ask for it. Not before Android 13, as there.
+     */
+    static synchronized boolean stranded() { return Build.VERSION.SDK_INT >= 33 && app == null && levels != null && levels.owes(LOUDSPEAKER); }
 
     private static synchronized void payLater() {
         AudioManager audio = app != null ? null : CallAudioRoute.audio(owing);

@@ -64,6 +64,8 @@ final class CallAudioRoute {
     private static final long LEAVE_MAX_MS = 30_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable leaving;
+    /** Set while the loudspeaker is asked for only so that it gets its volume back (speaker): the next call does not begin there for it. */
+    private static boolean lent;
 
     /**
      * The one AudioManager for a call's sound, the app's own and never an activity's or a service's: every context has another one, and
@@ -234,6 +236,7 @@ final class CallAudioRoute {
                 else { plan = new CallAudioRouteRule.Plan(); wanted = null; }
                 String start = plan.begin(types(withoutWatch(devices(audio))), now);
                 if (start != null && !chosen) go(audio, start, true);
+                else if (lent && !chosen) leave(audio); // a headset is there: Android's own choice again
             }
             CallLoudness.moved();
         } catch (RuntimeException ignored) { /* the audio service went */ }
@@ -307,6 +310,7 @@ final class CallAudioRoute {
     /** This app asks for no route any more. */
     @SuppressWarnings("deprecation")
     private static void leave(AudioManager audio) {
+        lent = false;
         if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
         else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
     }
@@ -316,7 +320,9 @@ final class CallAudioRoute {
         if (Build.VERSION.SDK_INT < 31) return false;
         List<AudioDeviceInfo> devices = devices(audio);
         int at = CallAudioRouteRule.deviceFor(CallAudioRouteRule.SPEAKER, types(devices));
-        return at >= 0 && audio.setCommunicationDevice(devices.get(at));
+        if (at < 0 || !audio.setCommunicationDevice(devices.get(at))) return false;
+        lent = true;
+        return true;
     }
 
     private static void leaveIn(long ms, Context app, AudioManager audio) {
@@ -333,14 +339,15 @@ final class CallAudioRoute {
      */
     private static synchronized void leaveAgain(long ms, Context app, AudioManager audio) {
         if (started || changed) { CallLoudness.owed(app); return; }
+        boolean over = true;
         try {
-            boolean over = audio.getMode() == AudioManager.MODE_NORMAL;
+            over = audio.getMode() == AudioManager.MODE_NORMAL;
             long left = CallLoudness.last();
             if (left > 0) { MAIN.postDelayed(leaving, left); return; }
             if (over) leave(audio);
-            if (over) CallLoudness.owed(app);
-            if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);
-        } catch (RuntimeException ignored) { /* the audio service went */ }
+        } catch (RuntimeException ignored) { /* the audio service went: what is owed is asked for all the same */ }
+        if (over) CallLoudness.owed(app);
+        if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);
     }
 
     /** A page's watch: devices that come and go, and on Android 12+ (`switched`) the call's device, whoever changed it. */
@@ -363,7 +370,8 @@ final class CallAudioRoute {
 
     /**
      * `changed` runs on `handler` whenever an output device comes or goes and when the call moved to another; the returned callback goes to
-     * {@link #unwatch}. A new page is also when the volumes a killed app left behind go back (CallLoudness.owed).
+     * {@link #unwatch}. A new page is also when the volumes a killed app left behind go back (CallLoudness.owed, and as after a call when
+     * the loudspeaker is among them).
      */
     static AudioDeviceCallback watch(Context context, Handler handler, Runnable changed) {
         AudioManager audio = audio(context);
@@ -378,6 +386,7 @@ final class CallAudioRoute {
             watch.switched = switched;
         }
         CallLoudness.owed(context);
+        synchronized (CallAudioRoute.class) { if (CallLoudness.stranded()) leaveIn(LEAVE_MS, watch.app, audio); }
         return watch;
     }
 

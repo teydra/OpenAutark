@@ -312,7 +312,7 @@ public final class CallAudioRouteRule {
         }
 
         /**
-         * A running call arrived on `key`, at `now`. From here until `theirs` every level there is the call's, whatever was read in between:
+         * A running call arrived on `key`, at `now`, or is about to set it. From here until `theirs` every level there is the call's, whatever was read in between:
          * while Android switches the sound it can answer with the next output's level (10.1.7: the earpiece's 3, read as the loudspeaker's,
          * passed for the person's own move, and the loudspeaker kept the call's 10).
          */
@@ -324,8 +324,11 @@ public final class CallAudioRouteRule {
             right.remove(key);
         }
 
-        /** The call and its end are over, or somebody else's call has the sound: a level that is not the one left here is the person's. */
+        /** The call and its end are over, or a phone call has the sound: a level that is not the one left here is the person's. */
         void theirs() { mine.clear(); }
+
+        /** The same for `stream` alone: the call's voice does not use it after all. */
+        void theirs(int stream) { mine.removeIf(key -> key.startsWith(stream + "@")); }
 
         /**
          * The level `key` (now `now`) gets back, or -1: nothing borrowed, it has it, or the person moved it since. Only the second look in a

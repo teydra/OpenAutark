@@ -226,7 +226,7 @@ public final class CallRingPlanTest {
         check(route.contains("CallLoudness.stop()") && route.indexOf("CallLoudness.stop()") < route.indexOf("MODE_NORMAL);") && loudness.contains("levels.back("), "the call's end gives the phone its own volumes back, before its normal mode");
         String again = route.substring(route.indexOf("synchronized void leaveAgain("));
         check(route.contains("leaveIn(LEAVE_MS, context.getApplicationContext(), audio);") && again.contains("if (started || changed) { CallLoudness.owed(app); return; }") && again.contains("if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);")
-                && again.contains("if (over) leave(audio);") && again.contains("if (over) leave(audio);\n            if (over) CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
+                && again.contains("if (over) leave(audio);") && again.indexOf("if (over) leave(audio);") < again.indexOf("if (over) CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
         check(number(loudness, "PAY_MS = { ") > number(route, "LEAVE_MS = "), "the volumes go back after the route was let go, not before: older Androids would read the loudspeaker's level as the earpiece's (2.1.195)");
         check(loudness.contains("private static long unsettled("), "a look asks whether its output stayed (10.1.7)");
         String looks = loudness.substring(loudness.indexOf("static synchronized void look("), loudness.indexOf("private static long unsettled("));
@@ -263,6 +263,16 @@ public final class CallRingPlanTest {
                 && loudness.contains("if (SystemClock.uptimeMillis() >= ours) levels.theirs();\n        AudioManager audio") && loudness.contains("levels.arrived(key, now);")
                 && loudness.contains("long left = over ? give(audio, asked) : 0;") && loudness.contains("        busy = false;\n        looks = LOOKS;"),
                 "a level counts as given back only when a later look finds it there; until some seconds after the call every level is the call's (10.1.7)");
+        check(again.replaceAll(" */\\*[^\n]*?\\*/", "").contains("if (over) leave(audio);\n        } catch (RuntimeException ignored) { }\n        if (over) CallLoudness.owed(app);\n        if (!over || ms == LEAVE_MS) leaveIn(") && again.contains("        boolean over = true;\n        try {"),
+                "Android's sound service goes away in the last look: what is owed is asked for all the same (10.1.8)");
+        String medias = loudness.substring(loudness.indexOf("private static void media("), loudness.indexOf("private static int write(")).replaceAll(" *//[^\n]*", "").replaceAll("\\s+", " ");
+        check(medias.contains("if (got != was) { String key = CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output); levels.arrived(key, was); levels.moved(key, was, got); }")
+                && medias.contains("levels.theirs(AudioManager.STREAM_MUSIC); pay(audio, false);"), "the media volume a call sets is the call's until some seconds after it, and the person's at once when the voice does not use it (10.1.8)");
+        String watches = route.substring(route.indexOf("static AudioDeviceCallback watch(")).replaceAll("\\s+", " ");
+        check(watches.contains("CallLoudness.owed(context); synchronized (CallAudioRoute.class) { if (CallLoudness.stranded()) leaveIn(LEAVE_MS, watch.app, audio); } return watch;")
+                && loudness.contains("return Build.VERSION.SDK_INT >= 33 && app == null && levels != null && levels.owes(LOUDSPEAKER);"), "an app killed right after a hang-up gives the loudspeaker its volume back with its next page (10.1.8)");
+        check(route.contains("else if (lent && !chosen) leave(audio);") && route.contains("        lent = true;\n        return true;") && route.contains("        lent = false;\n        if (Build"),
+                "the loudspeaker asked for after a call is not where a next call with a headset begins (10.1.8)");
         check(number(loudness, "OURS_MS = ") > number(loudness, "PAY_MS = { 1_500, "), "the call's levels stay the call's until the last look after it (10.1.7)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
