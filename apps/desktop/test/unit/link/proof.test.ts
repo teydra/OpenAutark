@@ -13,7 +13,7 @@ import { committedVectors, exchange, fixedFresh, proofVectors, PROOF_INPUTS, PRO
 import { fromHex } from './helpers.ts';
 import { b64url, fromB64url, hex, utf8 } from '../../../src/shared/bytes.ts';
 import { generator, generatorString, lvCat, sessionKey } from '../../../src/shared/link/cpace.ts';
-import { sha512, x25519, x25519FromSeed, type Fresh } from '../../../src/shared/link/crypto.ts';
+import { notAllZero, sha512, x25519, x25519FromSeed, type Fresh } from '../../../src/shared/link/crypto.ts';
 import { elligator2 } from '../../../src/shared/link/elligator.ts';
 import { DigitRequest, hearAsk, newDigits, NoMatch, type ProofAnswer, type ProofAsk } from '../../../src/shared/link/digit-proof.ts';
 
@@ -70,6 +70,15 @@ test('the draft\'s low-order points (B.1.10): the ones with an all-zero result e
     } else assert.equal(hex(await x25519(privateKey, fromHex(point.u))), point.result, point.name);
   }
   assert.deepEqual([refused, draft.lowOrder.points.length], [7, 12]);
+});
+
+test('an all-zero X25519 result is refused by our own check too, any other comes back as it is', () => {
+  assert.throws(() => notAllZero(new Uint8Array(32)), /weak key/);
+  for (const at of [0, 31]) {
+    const result = new Uint8Array(32);
+    result[at] = 1;
+    assert.equal(notAllZero(result), result);
+  }
 });
 
 test('lengths of 128 and more take two bytes, so two different lists never give the same text', () => {
@@ -272,6 +281,11 @@ test('everything counts once: an answer, typed digits, an end; and a closed requ
   const shut = (await hear(typed, late.ask))!;
   shut.close();
   await assert.rejects(shut.answer('47'), over);
+  const cancelled = (await hear(typed, late.ask))!;
+  const answering = cancelled.answer('47');
+  await Promise.resolve();
+  cancelled.close();
+  await assert.rejects(answering, over, 'closed on the old device while the answer is calculated');
 });
 
 test('messages of any other shape: no request, or no match, and nothing about why', async () => {
@@ -292,6 +306,7 @@ test('messages of any other shape: no request, or no match, and nothing about wh
     await assert.rejects((await hear(typed, ask))!.answer(digits), /two digits/);
   }
   assert.throws(() => new DigitRequest({ digits: '47', root: 'x', key: typed.newKey }), /bad key/);
+  await assert.rejects(new DigitRequest({ digits: '47', root: typed.root, key: typed.newKey }).to('x'), /bad key/);
   assert.throws(() => new DigitRequest({ digits: '47', root: typed.root, key: typed.newKey, scanned: new Uint8Array(15) }), /bad scanned value/);
   await assert.rejects(hearAsk(ask, { root: typed.root, key: typed.oldKey, scanned: new Uint8Array(0) }), /bad scanned value/);
 });

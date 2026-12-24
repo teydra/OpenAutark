@@ -199,6 +199,7 @@ export async function hearAsk(ask: unknown, self: { root: string; key: string; s
       const yOld = await start(digits, scanned, pair, request, scalar);
       let done: Awaited<ReturnType<typeof conclude>> | undefined;
       try { done = await conclude(scalar, yNew, request, yNew, yOld); } catch { throw new NoMatch(); }
+      if (closed) throw new Error('this request is over');
       return {
         answer: { y: b64url(yOld), proof: b64url(done.oldProof) },
         async finish(end) {

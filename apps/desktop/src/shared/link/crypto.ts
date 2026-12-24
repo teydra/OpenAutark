@@ -79,13 +79,17 @@ export async function newX25519(): Promise<Ephemeral> {
   return { privateKey: pair.privateKey, pub: new Uint8Array(await subtle().exportKey('raw', pair.publicKey)) };
 }
 
+/** An X25519 result as it is; throws when it is all zero, for whatever WebCrypto lets a low-order key through. */
+export function notAllZero(result: Bytes): Bytes {
+  if (result.every((b) => b === 0)) throw new Error('weak key');
+  return result;
+}
+
 /** The shared secret with a peer's raw X25519 key; throws for a malformed or low-order key (all-zero result). */
 export async function x25519(mine: Key, peer: Uint8Array): Promise<Bytes> {
   if (peer.length !== 32) throw new Error('bad key');
   const k = await subtle().importKey('raw', own(peer), { name: 'X25519' }, false, []);
-  const out = new Uint8Array(await subtle().deriveBits({ name: 'X25519', public: k }, mine, 256));
-  if (out.every((b) => b === 0)) throw new Error('weak key');
-  return out;
+  return notAllZero(new Uint8Array(await subtle().deriveBits({ name: 'X25519', public: k }, mine, 256)));
 }
 
 const X25519_PKCS8 = Uint8Array.of(0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20);
