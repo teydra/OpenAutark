@@ -17,6 +17,7 @@ import android.media.AudioManager;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.SystemClock;
+import com.teydralab.autark.android.KeepAlive;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -85,12 +86,13 @@ final class AudioNote {
         }
     }
 
-    /** The plain microphone; when a part starts while the phone is in a call, Mic's source. 1.1.49, 23.12.2026:
-     *  beside a running call a Samsung gave MIC exact zeros for all but the nearest voice, while Mic heard the call. */
+    /** The plain microphone; when a part starts while a call runs, Mic's source. 1.1.49, 23.12.2026: beside a running call
+     *  a Samsung gave MIC exact zeros for all but the nearest voice, while Mic heard the call. The app knows its own call;
+     *  the mode says any other (24.12.2026: Android took the mode back after 6 s without the agent's voice, the call went on). */
     private int source() {
         AudioManager audio = context.getSystemService(AudioManager.class);
         int mode = audio == null ? AudioManager.MODE_NORMAL : audio.getMode(); // a ring alone is no call: declined, the part would keep the speech source
-        boolean call = mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL;
+        boolean call = KeepAlive.callLive() || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL;
         return call ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC;
     }
 
