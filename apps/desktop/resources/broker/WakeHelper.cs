@@ -35,8 +35,8 @@
 //     read, and auto can only keep it from starting: a PC that asks by itself starts a company that rests, never one a person closed.
 //  2. Only real wakes count: a sender that is no pin, a body that does not open, a bad or foreign signature, a stale or repeated
 //     wake is dropped WITHOUT any answer (the old helper answered 'forbidden'/'stale'). Work for pinned senders is throttled
-//     (a burst of 6, then one per 5 s), and after one accepted wake nothing else is taken for 30 s. A real wake with auto that finds the
-//     company closed is answered 'closed', so that PC does not ask on; it holds nothing up: a person's Start right after it counts.
+//     (a burst of 6, then one per 5 s), and after a person's wake nothing else is taken for 30 s. A wake with auto never holds up a
+//     person's Start: a closed company answers 'closed', and even a start for a resting one can still be declined by Quit.
 //  3. Windows only. Mac and Linux have no broker and keep the Node helper (launchd / systemd --user); the broker falls back to
 //     the Node helper when this program is missing or does not start.
 // Memory: no JSON/crypto package, no ClientWebSocket, no regex, no LINQ; one thread reads the socket, a timer for the next
@@ -990,7 +990,7 @@ namespace AutarkWake
             if (body == null || !WakeRules.Check(body, from, file.Pins, file.Fp, box.PubText, t, seen)) { Dropped++; return null; }
             restOnly = WakeRules.ByItself(body);
             wake = !restOnly || rests();
-            if (wake) lastWake = t;
+            if (wake && !restOnly) lastWake = t;
             log(wake ? "woken by a linked PC: starting the app" : "a linked PC asked by itself, and this company was closed: it stays closed");
             object reference;
             frame.TryGetValue("ref", out reference);
@@ -1585,8 +1585,6 @@ namespace AutarkWake
         static List<string> appArgs = new List<string>();
         static volatile bool ended;
         static readonly ManualResetEvent endSignal = new ManualResetEvent(false);
-        static readonly object startGate = new object();
-        static bool starting, startingRest;
         static WsClient client;
         static string markFile = "";
         static long startedAt, since;
@@ -1597,7 +1595,8 @@ namespace AutarkWake
         static System.Threading.Timer lookTimer;
         static Need armed;
         static string armedWhat = "", planned = "";
-        static bool needed;
+        static bool starting;
+        static long retryFilesAt;
         static readonly object awakeGate = new object(); // taken last: nothing below it takes another
         static bool awake, refused;
 
@@ -1688,14 +1687,21 @@ namespace AutarkWake
             catch (Exception) { }
         }
 
-        /// Start the registered app in the background. At most one conditional start and one unconditional start, never while running.
-        static void StartApp(bool restOnly)
+        /// True only for an unconditional start: the caller can then end this helper. The timer and the relay share one retry limit.
+        static bool StartApp(bool restOnly)
         {
-            lock (startGate)
+            lock (lookGate)
             {
-                // A file start may still be declined: a person's wake arriving with it must get through.
-                if (starting || (restOnly && startingRest) || Running() || Gone()) return;
-                if (restOnly) startingRest = true; else starting = true;
+                if (ended || starting) return false;
+                if (Running() || Gone()) { End(); return false; }
+                if (restOnly)
+                {
+                    long now = NowMs();
+                    if (now < retryFilesAt) return false;
+                    retryFilesAt = now + Life.DueTickMs;
+                    lookTimer.Change(ChangedMs, Timeout.Infinite); // Quit can decline this start: re-arm for the next task or retry
+                }
+                else starting = true;
             }
             try
             {
@@ -1713,6 +1719,7 @@ namespace AutarkWake
                 Process.Start(info).Dispose();
             }
             catch (Exception e) { Log("app launch failed: " + e.GetType().Name); }
+            return !restOnly;
         }
 
         static void End()
@@ -1797,12 +1804,13 @@ namespace AutarkWake
             return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(at).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
         }
 
-        /// Is the company needed (Life.NeedOf)? Now: start it and end. Later: the one timer looks again then. Not at all: only a change does.
+        /// Is the company needed (Life.NeedOf)? Only an unconditional start ends the wait without a running mark.
         static void Look()
         {
+            bool restOnly;
             lock (lookGate)
             {
-                if (ended || needed) return;
+                if (ended || starting) return;
                 if (Running() || Gone()) { End(); return; }
                 StayAwake();
                 long now = NowMs();
@@ -1810,9 +1818,16 @@ namespace AutarkWake
                 if (armed == null || now < armed.At || armed.Why == "files") // recheck rest even at the file slot: Quit cancels it
                 {
                     Dictionary<string, object> work = Map(Read("work-state.json"));
+                    // Hold back only the file slot in this snapshot: earlier scheduled work must still win.
+                    if (now < retryFilesAt && MiniJson.Num(work, "filesAt") < retryFilesAt) work["filesAt"] = (double)retryFilesAt;
                     double? nextDue = MiniJson.Num(Map(Read("next-due.json")), "at");
                     armed = Life.NeedOf(work, nextDue, RunState(), now, since);
-                    if (armed == null) return;
+                    if (armed == null)
+                    {
+                        // A missed change or failed read after a conditional start need not be followed by another change.
+                        if (retryFilesAt > 0) lookTimer.Change(Life.DueTickMs, Timeout.Infinite);
+                        return;
+                    }
                     armedWhat = armed.Why == "open" ? "open work" : armed.Why == "files" ? "files" : "scheduled work of " + Iso((work != null ? MiniJson.Num(work, "next") : nextDue).Value);
                 }
                 if (now < armed.At)
@@ -1823,10 +1838,10 @@ namespace AutarkWake
                     lookTimer.Change(Life.DueDelay(armed.At, now), Timeout.Infinite);
                     return;
                 }
-                needed = true;
+                restOnly = armed.Why == "files";
+                Log(armedWhat + ": starting the app");
             }
-            Log(armedWhat + ": starting the app");
-            StartApp(armed.Why == "files");
+            if (!StartApp(restOnly)) return;
             Thread.Sleep(1000);
             End();
         }
@@ -1936,9 +1951,8 @@ namespace AutarkWake
                             noted = true;
                         }
                         if (reply != null) ws.SendText(reply);
-                        if (woke)
+                        if (woke && StartApp(restOnly))
                         {
-                            StartApp(restOnly);
                             Thread.Sleep(500); // the answer is on its way
                             ws.Close(1000);
                             End();
