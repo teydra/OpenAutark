@@ -1,10 +1,11 @@
 import { page } from '../layout.mjs';
+import { legalPlain } from '../legal-plain.mjs';
 // Restores the existing feedback notice as a build-discovered page; no sending or collection.
 // 18.11.2026: section #meeting-server – what the meeting server (services/remote-relay) and the direct connections
 // between a person's devices process; the app's Settings › Devices › Connection links here.
 export const legalOperator = "Meral Anna Hees, Ludwig-Richter-Straße 4a/Top3, 5026 Salzburg, Austria";
-export default function privacy(rel) {
- return page({slug: 'privacy', rel, title: 'Privacy', description: "How Autark connects your devices, handles the calendars you connect and voluntary app feedback, counts downloads and use anonymously, and what this website collects.", body: () => `
+// What the page is made of: /privacy/ in the site's frame, /legal/privacy/ without it (src/legal-plain.mjs).
+const doc = {title: 'Privacy', description: "How Autark connects your devices, handles the calendars you connect and voluntary app feedback, counts downloads and use anonymously, and what this website collects.", body: () => `
 
 <section class="phero"><div class="wrap">
   <nav class="phero__crumbs" aria-label="Breadcrumb"><a href="/">Autark</a><span>/</span><span>Privacy</span></nav>
@@ -102,5 +103,8 @@ export default function privacy(rel) {
     </div>
   </div>
 </section>
-`});
+`};
+export default function privacy(rel) {
+ return page({slug: 'privacy', rel, ...doc});
 }
+export const extra = () => legalPlain('privacy', doc);
