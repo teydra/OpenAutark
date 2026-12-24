@@ -43,7 +43,7 @@ interface Start { id: string; quiet: boolean; account: string; ready: () => void
 
 /** This PC with `rows` as its machines. */
 export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })], more: { plan?: (job: string) => Plan } = {}) {
-  const kv = new KvRepo(memoryDb()); const clock = new SideBySide();
+  const db = memoryDb(); const kv = new KvRepo(db); const clock = new SideBySide();
   const there = new Map<string, FakeMachine>(); const every: Array<[string, FakeMachine]> = [];
   const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const freed: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
   const files = new FakeFiles();
@@ -87,7 +87,7 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
       changed: (id) => { parts.further?.look(); if (!machines.get(id)) parts.jobs?.drop(id); parts.jobs?.poke(id); parts.jobs?.spread(); },
     });
     const jobs = new CloudJobs({
-      kv, channel, machines, files, clean: (text) => text, clock, log: quiet,
+      kv, channel, machines, files, clean: (text) => text, whole: (act) => { db.tx(act); }, clock, log: quiet,
       wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, unheld: (job) => { freed.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
     });
     const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => on.plan, stopSignal: () => stopper.signal, log: { info: (_message, fields) => { letGo.push(fields); } } });

@@ -36,7 +36,7 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
   const files = new CloudFiles({ data: path.join(paths.data, 'cloud'), workspace: paths.workspace });
   const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '', account: () => 'acc_one', off: () => off.now, changed: () => {}, clock, log: quiet });
   const redact = (value: string) => value.replaceAll(STORED, 'secret://stored');
-  const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), clock, log: quiet });
+  const jobs = new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (value) => cleanOutput(value, redact), whole: (act) => { act(); }, clock, log: quiet });
   const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => planRow(), stopSignal: () => undefined, log: { info: () => {} } });
   const ctx = {
     agent: { id: 'ag_one', name: 'Mira' }, taskId: 'task_one', signal: new AbortController().signal,
