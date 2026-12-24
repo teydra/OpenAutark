@@ -235,7 +235,7 @@ public final class WakeWordTest {
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
+        check(hotword.contains("new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS), ear instanceof VoiceGate)") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
         check(hotword.contains("anyVoice(context, locked) ? new VoiceStart()") && hotword.contains("return !locked && always(context);") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),

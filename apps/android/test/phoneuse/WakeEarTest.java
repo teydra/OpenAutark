@@ -114,6 +114,7 @@ public final class WakeEarTest {
         stoppedMeanwhile();
         goesAway();
         fallsSilent();
+        softly();
         System.out.println("WakeEarTest: " + assertions + " assertions passed");
     }
 
@@ -328,6 +329,40 @@ public final class WakeEarTest {
         to[0].heard(quiet, LiveMic.BLOCK);
         for (int i = 0; i <= blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
         check(order[2] == 1 && order[1] == 2 && order[0] == 2, "from the words on it is the take's");
+    }
+
+    /** Soft words (Lift): the take has the same samples, louder, its words end at the same place; the Spotter heard them as they were.
+     *  Loud ones, and a listener that starts at any voice, hand the microphone's own sound on. */
+    private static void softly() {
+        for (int amplitude : new int[] { 60, 6_000 }) for (boolean lifts : new boolean[] { true, false }) {
+            MicSource.Sink[] to = { null };
+            MicSource mic = new MicSource() {
+                @Override public boolean start(Sink sink, Runnable lost) { to[0] = sink; return true; }
+                @Override public void stop() { }
+            };
+            int[] blocks = { 0 }, loudest = { 0, 0 };
+            WakeEar ear = new WakeEar(mic, (block, count) -> {
+                for (int i = 0; i < count; i++) loudest[0] = Math.max(loudest[0], Math.abs(block[i]));
+                return ++blocks[0] == 40;
+            }, 30 * LiveMic.BLOCK, lifts);
+            ear.start(() -> { }, () -> { });
+            short[] sound = new short[LiveMic.BLOCK];
+            for (int i = 0; i < sound.length; i++) sound[i] = (short) Math.round(amplitude * Math.sin(2 * Math.PI * 500 * i / SpokenAudio.RATE));
+            for (int i = 0; i < 43; i++) to[0].heard(sound, sound.length); // three blocks while the panel opens
+            MicSource source = ear.take();
+            Heard take = new Heard();
+            source.start((block, count) -> {
+                for (int i = 0; i < count; i++) loudest[1] = Math.max(loudest[1], Math.abs(block[i]));
+                take.heard(block, count);
+            }, () -> { });
+            to[0].heard(sound, sound.length);
+            source.stop();
+            boolean soft = amplitude == 60 && lifts;
+            check(loudest[0] <= amplitude, "the words' net hears the sound as it is: " + loudest[0]);
+            check(take.samples() == 34 * LiveMic.BLOCK && source.words() == 30 * LiveMic.BLOCK, "as many samples, the words at their place: " + take.samples() + ", " + source.words());
+            check(soft ? loudest[1] > 10 * amplitude : loudest[1] <= amplitude, amplitude + (lifts ? "" : " at any voice") + ": handed on as " + loudest[1]);
+            check(ear.tally().contains("lifted by") == soft, "the log says so: " + ear.tally());
+        }
     }
 
     private static void goesAway() throws Exception {
