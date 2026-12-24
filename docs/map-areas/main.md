@@ -81,6 +81,8 @@
 - `main/session-end.ts` - on system shutdown/logoff writes quit mark {by:'system'} and says goodbye to linked PCs | worth a look: session-end.ts:37 marks quit before the process dies; a false 'shutdown' event would mark a real quit
 - `main/launcher-companies.ts` - lets one company's launcher recover other companies' Windows tasks at sign-in | worth a look: fan-out of starts across companies; overlaps launcher-tasks.ts
 - `main/broker-elevated.ts` - elevated Autark.exe start that runs install.ps1 once and ends with its exit code | worth a look: process ends via app.exit at index.ts:42; never opens a window
+- `main/company-rest.ts` - looks once a minute whether a company that stands still may end itself to rest, and logs what keeps it awake; CAN QUIT | worth a look: company-rest.ts rests only when the wake helper can bring the company back
+- `main/linux-service.ts` - Linux: runs what must outlive the app (wake helper, successor) as a systemd service of its own; says whether the app's screen may be gone after it
 - `main/app-relaunch.ts` - starts Autark again after quit via a /bin/sh script on Linux; app.relaunch elsewhere; RELAUNCHES APP | worth a look: app-relaunch.ts RELAUNCH_SCRIPT also reused by updates/deb-self-update.ts:163; two relaunch mechanisms
 - `main/window-recovery.ts` - decides reload or stop after the renderer crashes (MAX_RELOADS in a window) | worth a look: window-recovery.ts:33 clean-exit/killed ignored (window stays gone until Open); stuck state shows box with 'Close window' (window.ts:272)
 - `main/workspace-commands.ts` - validates every IPC command the app window sends to the person's browser

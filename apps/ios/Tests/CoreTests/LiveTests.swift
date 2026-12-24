@@ -76,6 +76,19 @@ final class LiveTests: XCTestCase {
         XCTAssertFalse(LiveState(job: "", by: "", line: "", state: .asking, at: 0).controls)
     }
 
+    func testOnlyWorkingGetsOld() {
+        let working = LiveState(job: "run_1", by: "Juri", line: "Opening Settings", state: .working, at: 5)
+        XCTAssertEqual(working.seen(stale: false), working)
+        let silent = working.seen(stale: true)
+        XCTAssertEqual(silent, LiveState(job: "run_1", by: "Juri", line: "", state: .silent, at: 5))
+        XCTAssertEqual(silent.headline, "Juri was using this phone")
+        XCTAssertFalse(silent.controls, "its buttons would reach no run")
+        for phase in [LiveState.Phase.asking, .paused, .ended] {
+            let other = LiveState(job: "run_1", by: "Juri", line: "?", ask: phase == .asking, buttons: ["Yes"], state: phase, at: 5)
+            XCTAssertEqual(other.seen(stale: true), other)
+        }
+    }
+
     // MARK: Android's rules
 
     func testSayChoicesAreAndroids() {

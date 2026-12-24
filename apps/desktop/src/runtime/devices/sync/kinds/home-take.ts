@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { lstat, mkdir, rename, rm, utimes } from 'node:fs/promises';
 import path from 'node:path';
-import { Guard, ROOTS, bumpVv, copyName, decide, dominates, inside, joinVv, look, pull, putInPlace, tempBeside, type Seen, type Vv } from '../../files/index.ts';
+import { Guard, ROOTS, bumpVv, copyName, decide, dominates, inside, joinVv, look, putInPlace, tempBeside, type Seen, type Vv } from '../../files/index.ts';
 import type { Folder } from './home-folder.ts';
 
 const HOME = ROOTS.home;
@@ -42,10 +42,8 @@ export interface Take {
   added(rel: string): void;
   /** The name of device `n` in a copy's name. */
   label(n: number): string;
-  /** The devices that may hold a file, the sender first. */
-  holders(): string[];
-  /** One piece of `rel` from `peer`. */
-  get(peer: string, rel: string, offset: number): Promise<unknown>;
+  /** Pulls `theirs` from the devices that may hold it, the sender first, and puts it in place; `base`: the older version here. Throws Waits when it waits for its way (sync/lane.ts bring). */
+  bring(rel: string, theirs: FileState, base: string | undefined, job: { temp(): string; place(temp: string): Promise<void> }): Promise<boolean>;
   alive(): boolean;
   /** A fresh folder's first version vector of a file found there (firstVv). */
   first(rel: string, sha: string): Vv;
@@ -115,9 +113,7 @@ async function place(t: Take, rel: string, theirs: FileState, mine: FileState, b
     return;
   }
   await mkdir(path.dirname(file), { recursive: true });
-  await pull({
-    sha: theirs.sha, size: theirs.size || undefined,
-    holders: t.holders().map((peer) => ({ name: peer, get: (offset) => t.get(peer, rel, offset) })),
+  await t.bring(rel, theirs, mine.sha ? file : undefined, {
     temp: () => tempBeside(file, HOME.part),
     place: async (temp) => {
       await unchanged();

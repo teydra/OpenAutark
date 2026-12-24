@@ -22,20 +22,18 @@
 // hears main's replay before any port connects) – and a phone's or browser's connection that joins its topic gets it at
 // once, so it knows after every (re)connect whether an update waits; the window has main's own, a CLI's `wf events`
 // hears only news.
+// 24.12.2026: what clients hear of the running work, whole (`agent.activity`) or as changes (agents.follow), is made in running-work.ts.
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
-import { topicOf } from '../../shared/api/events.ts';
-import type { EventName, OpenWork } from '../../shared/api/events.ts';
+import { topicOf, type EventName } from '../../shared/api/events.ts';
 import { isRequest } from '../../shared/api/protocol.ts';
 import type { ClientScope, RpcEvent, RpcRequest, RpcResponse, Topic } from '../../shared/api/protocol.ts';
-import { WorkforceError, toErrorData } from '../../shared/errors.ts';
-import type { WorkforceErrorData } from '../../shared/errors.ts';
+import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
 import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
-import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
 import { callLogOf } from '../calls/wiring.ts';
@@ -47,8 +45,7 @@ import { parseFrame } from './connection.ts';
 import type { RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
-import { openWorkOf } from './handlers/org.ts';
-import { OpenWorkLook, stillOpen } from './open-work.ts';
+import { OPEN_MOVES, RunningWork, type WorkClient } from './running-work.ts';
 import { mayReceive } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
 import { personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
@@ -75,14 +72,7 @@ function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
 /** Events whose payload is the whole current state of something no method reads: the last one goes to every new subscriber. */
 const KEPT: ReadonlySet<EventName> = new Set(['update.state']);
 
-/** Events after which who has work open may have changed, and how long the one look at it waits (turn-end bookkeeping follows the run's end). */
-const OPEN_MOVES: ReadonlySet<EventName> = new Set(['agent.activity', 'agent.upserted', 'task.upserted']);
-const OPEN_LOOK_MS = 300;
-const openKey = (open: readonly OpenWork[]): string => JSON.stringify(open);
-/** The running runs now (services without a dispatcher – the repair runtime, tests – have none). */
-const runsNow = (services: RuntimeServices): AgentActivity[] => { try { return allActivity(services.bus, services.dispatcher.activity()); } catch { return []; } };
-
-interface Client {
+interface Client extends WorkClient {
   connection: RpcConnection;
   scope: ClientScope;
   topics: Set<Topic>;
@@ -103,11 +93,14 @@ export class RpcServer {
   private readonly kept = new Map<EventName, unknown>();
   private readonly offKept: Array<() => void> = [];
   private offBus: (() => void) | undefined;
-  /** The `open` list last sent (openKey) and the timer of the next look at it. */
-  private lastOpen = '';
-  private openTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
-  private readonly openWork = new OpenWorkLook(() => openWorkOf(this.deps.services()));
+  private readonly work = new RunningWork<Client>({
+    clients: this.clients,
+    services: () => this.deps.services(),
+    send: (client, frame) => this.send(client, frame),
+    whole: (client, work, shared) => this.deliver(client, 'org', 'agent.activity', work, shared),
+    failed: (error) => this.log()?.warn('rpc open-work refresh failed', { error: error instanceof Error ? error.message : String(error) }),
+  });
 
   constructor(deps: RpcServerDeps) {
     this.deps = deps;
@@ -122,6 +115,9 @@ export class RpcServer {
   get size(): number {
     return this.clients.size;
   }
+
+  /** Someone uses this company over a connection: anyone but main's own link and the window's (main itself says whether a window shows; compose/rest-readiness.ts). */
+  get used(): boolean { return [...this.clients].some(({ scope }) => !(scope.kind === 'owner' && (scope.main || scope.desktop))); }
 
   /** Methods the table serves (diagnostics, tests). */
   methods(): string[] {
@@ -210,6 +206,7 @@ export class RpcServer {
         replied = true;
         this.send(client, { id: request.id, result: result ?? null });
       };
+      ctx.follow = (ask) => this.work.follow(client, ask);
       const result = await this.dispatch(request.method, request.params, ctx);
       reply = { id: request.id, result: result ?? null };
     } catch (error) {
@@ -219,7 +216,9 @@ export class RpcServer {
     }
     if (replied || client.closed) return;
     this.send(client, reply);
-    if (before) { this.sendKept(client, before); this.sendOpen(client, before); }
+    if (!before) return;
+    this.sendKept(client, before);
+    if (!before.has('org') && client.topics.has('org')) this.work.joined(client);
   }
 
   /** The kept state of every topic a phone's or browser's client just joined (it had none of them in `before`). */
@@ -288,60 +287,18 @@ export class RpcServer {
     } else {
       topic = topicOf(event, data);
     }
-    // Windows and phones hear the running runs with their steps and chats, this PC's and the person's other PCs' (chat/live.ts).
-    if (event === 'agent.activity') {
-      const last = this.openWork.look(); // first: it reads the dispatcher's list into chat/live.ts, the event's own list has the last word
-      const active = allActivity(this.deps.services().bus, (data as { active: AgentActivity[] }).active);
-      const open = stillOpen(last, active);
-      this.lastOpen = openKey(open);
-      data = { active, open };
-    }
+    // Windows and phones hear the running runs with their steps and chats, this PC's and the person's other PCs' (running-work.ts).
+    if (event === 'agent.activity') data = this.work.changed((data as { active: AgentActivity[] }).active);
     const shared: { frame?: RpcEvent } = {};
     for (const client of this.clients) {
       if (!client.closed && client.topics.has(topic)) this.deliver(client, topic, event, data, shared);
     }
-    if (OPEN_MOVES.has(event)) this.soonOpen();
-  }
-
-  /** Who has work open changes with a turn's end (after the run leaves the list), a Pause or Resume and a task: look again shortly, once. */
-  private soonOpen(): void {
-    if (this.openTimer) return;
-    this.openTimer = setTimeout(() => {
-      this.openTimer = undefined;
-      try { this.refreshOpen(); } catch (error) { this.log()?.warn('rpc open-work refresh failed', { error: error instanceof Error ? error.message : String(error) }); }
-    }, Math.max(OPEN_LOOK_MS, this.openWork.wait()));
-    this.openTimer.unref?.();
-  }
-
-  /** Sends the running runs with a changed `open` list to the owner's windows and phones; nothing when it is the one they have. */
-  private refreshOpen(): void {
-    if (!this.clients.size) return;
-    if (this.openWork.wait() > 0) { this.soonOpen(); return; } // the list rests: look when it may be fresh
-    const last = this.openWork.look();
-    const active = runsNow(this.deps.services());
-    const open = stillOpen(last, active);
-    const key = openKey(open);
-    if (key === this.lastOpen) return;
-    this.lastOpen = key;
-    const data = { active, open };
-    const shared: { frame?: RpcEvent } = {};
-    for (const client of this.clients) {
-      if (!client.closed && client.scope.kind !== 'person' && client.topics.has('org')) this.deliver(client, 'org', 'agent.activity', data, shared);
-    }
-  }
-
-  /** A client that just joined 'org' hears who has work open at once (nothing when nobody has: the window drops what it held at each reconnect). */
-  private sendOpen(client: Client, before: ReadonlySet<Topic>): void {
-    if (client.scope.kind === 'person' || before.has('org') || !client.topics.has('org')) return;
-    const last = this.openWork.look();
-    const active = runsNow(this.deps.services());
-    const open = stillOpen(last, active);
-    if (!open.length) return;
-    this.deliver(client, 'org', 'agent.activity', { active, open });
+    if (OPEN_MOVES.has(event)) this.work.soon();
   }
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
+    if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
     if (event === 'calls.signal') {
       const visible = callSignalFor(this.deps.services(), client.scope, data);
