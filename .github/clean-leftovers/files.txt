@@ -1,0 +1,16 @@
+test/unit/agents/removed-logs.test.ts
+test/unit/agents/session-sweep.test.ts
+test/unit/compose/quiet-cleanup.test.ts
+test/unit/compose/claude-bodies-start.test.ts
+test/unit/system/old-tmp.test.ts
+test/unit/system/own-leftovers.test.ts
+test/unit/repair/upgrade.test.ts
+test/unit/db/release-upgrade.test.ts
+test/unit/db/folder-files-again.test.ts
+test/unit/db/baseline.test.ts
+test/unit/main/company-remove.test.ts
+test/unit/main/update-download.test.ts
+test/unit/engines/claude-bodies.test.ts
+test/unit/engines/codex-recording.test.ts
+test/unit/privacy/native-history.test.ts
+test/unit/system/update-note.test.ts
