@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { COST_TESTS, SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
 import type { Strength } from '../contracts.ts';
-import { normalizeEffort, normalizeEfforts } from './efforts.ts';
+import { effortRank, normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
 export interface PriorEntry {
@@ -59,6 +59,8 @@ export interface PriorsData {
   models: PriorEntry[];
   /** 20.12.2026: the model table's row per model base (scripts/model-priors/table.mts, written into the feed by generate.mts); only the feed carries it. */
   scores?: Record<string, ModelScores>;
+  /** 24.12.2026: what each model is good for per model base, written by a rule from others' measurements (scripts/model-priors/about.mts); only the feed carries it. */
+  notes?: Record<string, string>;
 }
 
 /** Task categories the router knows (mode files use exactly these strings). */
@@ -76,18 +78,6 @@ function price(value: unknown): number | undefined {
 
 /** Shipped priors per resources folder, read once (PR9: pricing reads them on every turn). */
 const shipped = new Map<string, Priors>();
-
-/** A strength at or below this means "never" (routing/model-facts.ts): it holds for the next version too. */
-const NEVER = -0.95;
-/** What a small or a dear model is by its make, not by its skill: such a weakness stays with the next version. */
-const BY_PRICE: ReadonlySet<string> = new Set(['cheap-chat', 'decision', 'embeddings']);
-
-/**
- * The strengths a new version starts with: its predecessor's, but a weakness in a skill counts half, as nobody has tried
- * whether it is still there (24.12.2026: GPT-6.3 Astra was kept off video for what GPT-6.2 Astra could not do).
- */
-const inheritedStrengths = (strengths: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(strengths)
-  .map(([category, value]) => [category, value < 0 && value > NEVER && !BY_PRICE.has(category) ? value / 2 : value]));
 
 /** Family key without context-length words ("claude-fable-1m" → "claude-fable"): a 1M variant follows the same predecessor. */
 function familyKey(model: string): { key: string; version: number[] } {
@@ -134,8 +124,8 @@ export class Priors {
 
   /**
    * The entry of the newest curated version of the model's family when the model is newer than all of them, without the
-   * predecessor's name and prices (and the relative cost derived from them), its weaknesses at half, its note marked as the
-   * predecessor's; undefined otherwise.
+   * predecessor's name and prices (and the relative cost derived from them), its note marked as the predecessor's;
+   * undefined otherwise.
    */
   forNewer(model: string): PriorEntry | undefined {
     if (!this.newest) {
@@ -152,7 +142,7 @@ export class Priors {
     const before = this.newest.get(key);
     if (!before || !version.length || compareVersions(version, before.version) <= 0) return undefined;
     const priced = before.entry.priceInputPerM !== undefined || before.entry.priceOutputPerM !== undefined;
-    const inherited: PriorEntry = { ...before.entry, strengths: inheritedStrengths(before.entry.strengths) };
+    const inherited: PriorEntry = { ...before.entry, strengths: { ...before.entry.strengths } };
     delete inherited.name;
     delete inherited.priceInputPerM;
     delete inherited.priceOutputPerM;
@@ -170,6 +160,11 @@ export class Priors {
   /** The model table's row of a model (its id as the engine lists it, e.g. "gpt-6.2-sol" or "anthropic/claude-opus-5-5", by its base); undefined when the table has none. */
   scoresOf(model: string): ModelScores | undefined {
     return this.data.scores?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
+  }
+
+  /** What the feed says a model is good for (its id as for scoresOf); undefined when it has no text for it. */
+  noteOf(model: string): string | undefined {
+    return this.data.notes?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
   }
 
   /** How strong a model is (routing/stand-in.ts). A version the model table has no row for yet counts as its newest predecessor there: a new release is benchmarked weeks later. */
@@ -239,11 +234,17 @@ export class Priors {
       const clean = /^[a-z0-9]{1,80}$/.test(base) ? scoresRow(row) : undefined;
       if (clean) scores[base] = clean;
     }
+    const notes: Record<string, string> = Object.create(null);
+    for (const [base, value] of Object.entries(raw.notes && typeof raw.notes === 'object' ? raw.notes : {})) {
+      const clean = /^[a-z0-9]{1,80}$/.test(base) ? noteText(value) : undefined;
+      if (clean) notes[base] = clean;
+    }
     return new Priors({
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       categories: raw.categories && typeof raw.categories === 'object' ? raw.categories as Record<string, string> : {},
       models,
       ...(Object.keys(scores).length ? { scores } : {}),
+      ...(Object.keys(notes).length ? { notes } : {}),
     });
   }
 
@@ -266,13 +267,31 @@ export class Priors {
   }
 }
 
+/**
+ * What a model tested only below its top effort counts for more in the order, never in a figure shown (24.12.2026, Stanislaus:
+ * Fable 5.2, tested at max, stood above the newer Opus 5.6, tested only at high). High to max brought the 11 models of the
+ * table with an overall at both a median of 3.5 points and a mean of 4.4; xhigh to max only 1.5 (8 models), so a model
+ * tested at xhigh gets nothing.
+ */
+const HIGH_TO_MAX = 4;
+/** The overall the prompt's table is ordered by, and the models' texts go by (scripts/model-priors/about.mts): the best one measured at an effort the route takes, from its rated one up; undefined without one. */
+export function orderScore(scores: Pick<ModelScores, 'overall' | 'effort' | 'efforts'> | undefined, efforts: readonly Effort[]): number | undefined {
+  if (scores?.overall === undefined) return undefined;
+  const { effort, overall } = scores;
+  if (!effort) return overall;
+  const higher = efforts.filter((other) => effortRank(other) > effortRank(effort));
+  const measured = (scores.efforts ?? []).filter((entry) => higher.includes(entry.effort)).map((entry) => entry.overall);
+  if (measured.length) return Math.max(overall, ...measured);
+  return overall + (higher.includes('max') && effortRank(effort) <= effortRank('high') ? HIGH_TO_MAX : 0);
+}
+
 /** A score on the model table's 0–100 scale: at most 100, below 0 allowed (under the end of the scale), rounded to a tenth. */
 function scoreValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= -100 && value <= 100 ? Math.round(value * 10) / 10 : undefined;
 }
 
-/** Longest effort note taken from the feed: it stands in one cell of the table the AI reads. */
-const NOTE_MAX = 300;
+/** Longest note taken from the feed: it stands in one cell of the table the AI reads. */
+export const NOTE_MAX = 300;
 
 /** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters – a longer one ends after its
  *  last whole part that fits (steps apart by " · ", the tests of a step or the boards of a firsts cell by "; "), else

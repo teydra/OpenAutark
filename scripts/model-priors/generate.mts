@@ -1,12 +1,13 @@
 // Builds the global model rating that openautark.com serves as /model-priors.json (14.11., Unterbewusstsein v1 point 4;
 // the app loads it every two hours, apps/desktop/src/runtime/models/priors-feed.ts): our judgement from
-// apps/desktop/resources/model-priors.json – tier, strengths, smarts, notes, efforts, caps, prices, unchanged – and beside it
+// apps/desktop/resources/model-priors.json – tier, strengths, smarts, efforts, caps, prices, unchanged – and beside it
 // the table scores (20.12.2026): model base → the model table of table.mts (overall score of all sources on one 0–100
 // scale, each open source's score on it, each test's own cost per task and per solved task, people's votes) – from
 // --table <table.json>, by default the last good model-table.json beside this file; models.list and the prompt's model
 // table show it. No figure of Artificial Analysis stands in it on its own: its index counts only inside the table's averages,
 // and its list prices, per-effort figures and cost per task are not carried (21.12.2026, Stanislaus: the public feed
-// publishes the blended value only, never an AA column; until then it held aaIndex and AA's prices).
+// publishes the blended value only, never an AA column; until then it held aaIndex and AA's prices). `notes`: model base →
+// what the model is good for, the texts about.mts wrote by rule into the table (24.12.2026); nobody writes one by hand.
 // Run every three hours by .github/workflows/model-priors.yml (08.12.2026): it builds the file, puts it into the R2 bucket
 // openautark-feeds as model-priors.json, and the site's worker serves that object at https://openautark.com/model-priors.json
 // (apps/website/worker/worker.mjs). By hand: node scripts/model-priors/generate.mts --out <file> [--table <table.json>]
@@ -20,9 +21,7 @@ import { parseArgs } from 'node:util';
 import { COST_TESTS, SCORE_SOURCES, type Effort, type ModelScores } from '../../apps/desktop/src/shared/model/providers.ts';
 import { normalizeEffort } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { feedCopy } from '../../apps/desktop/src/runtime/models/priors-feed.ts';
-import { noteText, Priors } from '../../apps/desktop/src/runtime/models/priors.ts';
-import { SOURCE_IDS, SOURCES } from './sources.mts';
-import { newestRows, type Row } from './table.mts';
+import { baseOf, noteText } from '../../apps/desktop/src/runtime/models/priors.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SHIPPED = path.resolve(here, '../../apps/desktop/resources/model-priors.json');
@@ -38,7 +37,7 @@ export interface Judgment { version: string; categories: Record<string, string>;
  */
 export type FeedScores = ModelScores & { costs: Array<{ effort?: Effort; dollars: number }> };
 /** The file the site serves. */
-export interface Feed { $source: string; version: string; review: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; scores?: Record<string, FeedScores> }
+export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; scores?: Record<string, FeedScores>; notes?: Record<string, string> }
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -101,49 +100,32 @@ export function scoresTable(json: unknown): Record<string, FeedScores> {
   return Object.fromEntries(Object.entries(table).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** Of the best this many model lines each has our own words. */
-const JUDGED = 10;
-
-/**
- * What our judgement lacks beside the table (24.12.2026, Stanislaus: a wrong or missing word about a model has to come up by
- * itself for every model to come): a new version of a model we know, or a model among the best, that has no entry of its own,
- * and an estimate in a note for a test that has measured the model since. The feed carries it as `review`, so whoever keeps
- * the judgement can watch it there; the apps do not read it.
- */
-export function openReviews(judgment: Judgment, table: unknown): string[] {
-  const rows = record(table).rows;
-  const named = (Array.isArray(rows) ? rows : []).filter((row): row is Row => typeof record(row).name === 'string' && num(record(row).overall) !== undefined && Array.isArray(record(row).sources));
-  const priors = Priors.parse(judgment);
-  const idOf = (row: Row) => row.name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/-+$/, '');
-  const best = newestRows(named).sort((a, b) => b.overall - a.overall);
-  const missing = best.flatMap((row, index) => {
-    if (priors.forModel(idOf(row))) return [];
-    if (priors.forNewer(idOf(row))) return [`${row.name}: new version, still shown with the words of the one before`];
-    return index < JUDGED ? [`${row.name}: no words of ours yet`] : [];
-  });
-  const measured = named.flatMap((row) => {
-    const note = priors.forModel(idOf(row))?.note ?? '';
-    return SOURCE_IDS.filter((id) => note.includes(`estimate for ${SOURCES[id].name}`) && row.sources.includes(id)).map((id) => `${row.name}: ${SOURCES[id].name} has measured it, our note still estimates`);
-  });
-  return [...missing, ...measured];
+/** The table's texts on its models (about.mts) per model base, each fit for one cell. */
+export function notesTable(json: unknown): Record<string, string> {
+  return Object.fromEntries(Object.entries(record(record(json).notes)).flatMap(([base, value]) => {
+    const text = /^[a-z0-9]{1,80}$/.test(base) ? noteText(value) : undefined;
+    return text ? [[base, text]] : [];
+  }).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /** Our judgement + the model table → the file and its report lines. */
 export function buildFeed(input: { judgment: Judgment; table?: unknown }): { feed: Feed; report: string[] } {
   const scores = input.table === undefined ? {} : scoresTable(input.table);
-  const about = record(input.table), review = openReviews(input.judgment, input.table);
+  const about = record(input.table), notes = notesTable(input.table);
   const tableSource = typeof about.$source === 'string' ? ` Model table (scores: all sources on one 0–100 scale, scripts/model-priors/table.mts, built ${String(about.built ?? 'on an unknown day')}): ${about.$source}` : '';
   const judged = `our judgement (apps/desktop/resources/model-priors.json, version ${input.judgment.version})`;
   return {
     feed: {
       $source: `Autark's model rating: ${judged}.${tableSource}`,
       version: input.judgment.version, // the judgement's, so an app update with a newer judgement wins over a fresh table (review 14.11.)
-      review: review.join('; ') || 'nothing', // always there: a watch on it finds its place
       categories: input.judgment.categories,
-      models: input.judgment.models.map((raw) => ({ ...raw })),
+      // an entry of ours has a note only where it says what a thing is; the others carry the table's text, for apps from before
+      // 24.12.2026, which read no `notes` – always the field, as such an app keeps its own old one where a copy has none
+      models: input.judgment.models.map((raw) => ({ ...raw, note: raw.note ?? notes[baseOf(String(raw.match).replace(/\*$/, ''))] ?? '' })),
       ...(Object.keys(scores).length ? { scores } : {}),
+      ...(Object.keys(notes).length ? { notes } : {}),
     },
-    report: input.table === undefined ? ['No model table: the file carries our judgement alone.'] : [`Model table: ${Object.keys(scores).length} model bases`, ...review.map((line) => `To review: ${line}`)],
+    report: input.table === undefined ? ['No model table: the file carries our judgement alone.'] : [`Model table: ${Object.keys(scores).length} model bases, ${Object.keys(notes).length} texts`],
   };
 }
 

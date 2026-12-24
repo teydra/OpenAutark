@@ -190,12 +190,10 @@ export function priceFor(input: { local: boolean; prior?: PriorEntry; model: str
 }
 
 const UNTRIED = 'New, not tried by us yet.', LISTING_SAYS = 'OpenRouter says:';
-/** Is this note our own practice, not a listing's words or a predecessor's? */
-export const ownNote = (note: string): boolean => !note.startsWith(UNTRIED) && !note.startsWith(LISTING_SAYS);
 
 /**
- * What a model suits, for the agents' table: our own practice line; for a version newer than every one we rated, what the
- * public list says of it (price-feed.ts `about`), then our line on its predecessor; for a model we never rated, the list's
+ * What a model suits where the feed has no text for it (Priors.noteOf): the entry's own note; for a version newer than every one we rated, what the
+ * public list says of it (price-feed.ts `about`), then the note on its predecessor; for a model we never rated, the list's
  * sentence alone (23.12.2026, 13.1.5: every model has a description from the day it appears, without anyone writing one).
  * `hosted`: it runs at a provider, where a note on a model of this PC ("free, offline") would be false.
  */
@@ -205,14 +203,14 @@ export function noteFor(prior: PriorEntry | undefined, about: string | undefined
   return prior?.newer && (said || prior.note) ? [UNTRIED, said, prior.note].filter(Boolean).join(' ') : said;
 }
 
-/** smarts, the model table's scores, release day, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
+/** smarts, the model table's scores, release day, note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
 function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'scores' | 'released' | 'note' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
   const scores = input.priors.scoresOf(input.model);
   const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed });
   const listed = local || media ? undefined : input.feed?.get(feedKey(input.model));
-  const note = noteFor(input.prior, listed?.about, !local);
+  const note = (local || media ? undefined : input.priors.noteOf(input.model)) ?? noteFor(input.prior, listed?.about, !local);
   return {
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
     ...(input.prior?.smarts !== undefined ? { smarts: input.prior.smarts } : {}),

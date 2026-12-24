@@ -46,8 +46,9 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { EFFORT_ORDER, effortRank } from '../../apps/desktop/src/runtime/models/efforts.ts';
-import { ARENA_BOARDS, fetchText, FIRSTS, keyOf, matchModels, RECORDS, SOURCE_IDS, SOURCES } from './sources.mts';
-import type { Answer, Answers, ArenaBoard, Env, Figure, First, Matched, SourceId } from './sources.mts';
+import { aboutTexts } from './about.mts';
+import { ARENA_BOARDS, fetchText, FIRSTS, keyOf, later, latestFirst, lineOf, LISTED, LISTED_CREDIT, matchModels, RECORDS, SOURCE_IDS, SOURCES } from './sources.mts';
+import type { Answer, Answers, ArenaBoard, Env, Figure, First, Listed, Matched, SourceId } from './sources.mts';
 
 /** Fewer shared models than this fix no line. */
 export const MIN_PAIRS = 8;
@@ -167,10 +168,10 @@ export interface Step { test: SourceId; key: string; name: string; from: Effort;
  * Every step up one test measured and its value (points per doubling of the test's own cost) against the usual one there.
  * Of an effort a test states twice for one model the best counts, as for its scores (matchModels): never a step high → high.
  * A test with a figure per effort has wide bounds on each single step, so a model that gets much dearer and hardly better
- * over several of them would pass as usual (24.12.2026): where no single step of a model is clear, the widest climb to its
- * top effort that is clear counts as a step too. The usual one stays the median of the single steps.
+ * over several of them would pass as usual (24.12.2026): the widest climb to its top effort that is clear, and holds no
+ * single step that is clear by itself, counts as a step too. The usual one stays the median of the single steps.
  */
-export function effortSteps(models: readonly Matched[], test: SourceId, slope: number): { usual?: number; steps: Step[]; report: string[] } {
+export function effortSteps(models: readonly Matched[], test: SourceId, slope: number): { usual?: number; steps: Step[]; climbs?: Step[]; report: string[] } {
   const report: string[] = [];
   const half = (figure: Figure) => ((figure.high ?? figure.score) - (figure.low ?? figure.score)) / 2;
   const climbs: Step[] = [];
@@ -201,13 +202,14 @@ export function effortSteps(models: readonly Matched[], test: SourceId, slope: n
     step.verdict = verdict(step, usual);
     step.flips = steps.some((left) => verdict(step, median(steps.filter((other) => other !== left).map((other) => other.value))) !== step.verdict);
   }
-  const told = new Set(steps.filter(clear).map((step) => step.key));
+  const told = new Set<string>();
+  const singles = steps.filter(clear);
   for (const climb of climbs) { // widest first: a model's climbs start at its lowest effort
-    if (!clear(climb) || told.has(climb.key)) continue;
+    if (!clear(climb) || told.has(climb.key) || singles.some((step) => step.key === climb.key && effortRank(step.to) > effortRank(climb.from))) continue;
     told.add(climb.key);
     steps.push(climb);
   }
-  return { usual, steps, report };
+  return { usual, steps, climbs, report };
 }
 
 const clear = (step: Step) => step.verdict !== 'usual' && !step.flips;
@@ -219,9 +221,11 @@ export const notedSteps = (steps: readonly Step[]) => steps.filter(clear);
  * that measured the same step are named with what they find, so two tests that disagree both show; a step only one test
  * measured says so. Steps in a row that one test alone measured, all with one verdict, read as one ("medium → max" for
  * medium → high → xhigh → max): a test with a figure per effort would otherwise fill the cell step by step.
+ * `climbs`: every climb to a top effort, so a noted one names the tests that found the same climb usual.
  */
-export function effortNotes(steps: readonly Step[], key: string): string[] {
-  const own = steps.filter((step) => step.key === key);
+export function effortNotes(steps: readonly Step[], key: string, climbs: readonly Step[] = []): string[] {
+  const noted = steps.filter((step) => step.key === key);
+  const own = [...noted, ...climbs.filter((climb) => climb.key === key && !noted.includes(climb) && noted.some((step) => clear(step) && step.test !== climb.test && step.from === climb.from && step.to === climb.to))];
   const same = (step: Step) => own.filter((other) => other.from === step.from && other.to === step.to);
   const firsts = own.filter((step, index) => clear(step) && own.findIndex((other) => clear(other) && other.from === step.from && other.to === step.to) === index)
     .sort((a, b) => effortRank(a.from) - effortRank(b.from) || effortRank(a.to) - effortRank(b.to));
@@ -258,9 +262,8 @@ export function effortNotes(steps: readonly Step[], key: string): string[] {
  */
 function notesBefore(row: Row, rows: readonly Row[], measured: ReadonlySet<string>): string | undefined {
   if (measured.has(row.key)) return undefined;
-  const own = { row, ...lineOf(row.name) };
-  const [before] = rows.filter((other) => other !== row).map((other) => ({ row: other, ...lineOf(other.name) }))
-    .filter((other) => other.line === own.line && later(own, other)).sort((a, b) => (later(a, b) ? -1 : later(b, a) ? 1 : 0));
+  const own = lineOf(row.name, row.released);
+  const [before] = rows.map((other) => ({ row: other, ...lineOf(other.name, other.released) })).filter((other) => later(own, other)).sort(latestFirst);
   if (!before?.row.note || !measured.has(before.row.key)) return undefined;
   return before.row.note.split(' · ').map((note) => `${before.row.name} before it: ${note}`).join(' · ');
 }
@@ -274,7 +277,8 @@ const categoryName = (category: string) => category.replace(/^industry_/, '').re
  * text with style control: french". A board's own category "overall" counts as the board; the others are its categories.
  * `keyFor`: matchModels' key of a name, so "Hy4 (High)" meets the row "Tencent Hy4". Undefined where it leads none.
  */
-export function firstsText(firsts: readonly First[], key: string, keyFor: (name: string) => string = keyOf): string | undefined {
+export function firstsText(places: readonly First[], key: string, keyFor: (name: string) => string = keyOf): string | undefined {
+  const firsts = places.filter(({ rank }) => !rank);
   const parts = (Object.keys(ARENA_BOARDS) as ArenaBoard[]).flatMap((board) => {
     const all = [...new Set(firsts.filter((first) => first.board === board && first.category !== 'overall').map((first) => first.category))];
     const own = firsts.filter((first) => first.board === board && keyFor(first.name) === key);
@@ -382,6 +386,8 @@ export interface Table {
   aaAlone: { rows: string[]; intelligence: string[] };
   usual: Partial<Record<SourceId, number>>;
   steps: Step[];
+  /** What each model is good for, by its base key (about.mts). */
+  notes: Record<string, string>;
   report: string[];
 }
 
@@ -390,7 +396,7 @@ const round = (value: number) => Math.round(Math.min(100, value) * 10) / 10;
 const signed = (value: number) => `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(1)}`;
 
 /** The table from the answers at hand; throws when a source cannot be put on the scale. */
-export function buildTable(answers: Answers, arenaFirsts: readonly First[] = []): Table {
+export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [], publicList: readonly Listed[] = []): Table {
   if (!answers.aa) throw new Error('no figures of Artificial Analysis: there is no scale to put the others on');
   const { models, report, keyFor } = matchModels(answers);
   const samples = samplesOf(models);
@@ -400,13 +406,14 @@ export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [])
     if (why) throw new Error(why);
   }
   const usual: Table['usual'] = {};
-  const steps: Step[] = [];
+  const steps: Step[] = [], climbs: Step[] = [];
   for (const test of COST_TESTS) {
     const line = lines[test];
     if (!line) continue;
     const measured = effortSteps(models, test, line.slope);
     usual[test] = measured.usual;
     steps.push(...measured.steps);
+    climbs.push(...measured.climbs ?? []);
     report.push(...measured.report);
   }
   const newest = Date.parse(answers.epoch?.date ?? '');
@@ -462,7 +469,7 @@ export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [])
       return figure?.solved ? [{ test, ...(figure.effort ? { effort: figure.effort } : {}), dollars: figure.solved }] : [];
     });
     const votes = nearest('votes');
-    const notes = effortNotes(steps, model.key);
+    const notes = effortNotes(steps, model.key, climbs);
     const released = Object.values(model.figures).flatMap((figures) => (figures ?? []).flatMap((figure) => figure.released ?? [])).sort().at(-1);
     const firsts = firstsText(arenaFirsts, model.key, keyFor);
     return [{
@@ -483,7 +490,7 @@ export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [])
       scaled: Object.fromEntries(values.filter(open).map(([id, value]) => [id, round(value)])),
     }];
   }).sort(byOverall);
-  const stepped = new Set(steps.map((step) => step.key));
+  const stepped = new Set(models.filter(({ figures }) => COST_TESTS.some((test) => new Set(figures[test]?.flatMap(({ effort, cost }) => (effort && cost ? [effort] : []))).size > 1)).map(({ key }) => key));
   const inherited = rows.map((row) => notesBefore(row, rows, stepped)); // all read before one is written: never a note handed on twice
   for (const [index, note] of inherited.entries()) if (note) rows[index].note = note;
   if (left.low.length) report.push(`at or below 0 on AA's scale, left out: ${left.low.join(', ')}`);
@@ -494,32 +501,15 @@ export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [])
     const names = left.unrated.filter((model) => model.figures[id]).map((model) => model.name);
     if (names.length) report.push(`${SOURCES[id].name}: ${names.length} models no test of the overall score knows, left out: ${names.join(', ')}`);
   }
-  return { rows, lines, misses: missesOf(samples), aaAlone, usual, steps, report };
+  return { rows, lines, misses: missesOf(samples), aaAlone, usual, steps, notes: aboutTexts({ rows, listed: publicList, firsts: arenaFirsts, keyFor }), report };
 }
 
 const byOverall = (a: Row, b: Row) => b.overall - a.overall || a.name.localeCompare(b.name);
 
-const NUMBER = /\d+/g;
-/** "GPT-6.3 Astra" and "GPT-6 Astra" are two versions of one line; the date of a snapshot is no version. */
-function lineOf(name: string): { line: string; version: number[] } {
-  const plain = name.toLowerCase().replace(/[- ](?:20\d{6}|\d{4})$/, '');
-  return { line: plain.replace(NUMBER, ' ').split(/[^a-z]+/).filter((word) => word && word !== 'v').sort().join(' '), version: (plain.match(NUMBER) ?? []).map(Number) };
-}
-function newer(a: readonly number[], b: readonly number[]): boolean {
-  const at = a.findIndex((part, index) => part !== b[index]);
-  return at >= 0 && a[at] > (b[at] ?? -1);
-}
-
-/** Of two versions of one line, the later release day decides where both have one ("Grok 4.7" after "Grok 4.20"), else the numbers. */
-function later(a: { version: number[]; row: Row }, b: { version: number[]; row: Row }): boolean {
-  if (!newer(a.version, b.version) && !newer(b.version, a.version)) return false;
-  return a.row.released && b.row.released && a.row.released !== b.row.released ? a.row.released > b.row.released : newer(a.version, b.version);
-}
-
 /** The rows no newer version of the same line stands beside. */
 export function newestRows(rows: readonly Row[]): Row[] {
-  const named = rows.map((row) => ({ row, ...lineOf(row.name) }));
-  return named.filter((own) => !named.some((other) => other.line === own.line && later(other, own))).map(({ row }) => row);
+  const named = rows.map((row) => ({ row, ...lineOf(row.name, row.released) }));
+  return named.filter((own) => !named.some((other) => later(other, own))).map(({ row }) => row);
 }
 
 /** The rows to choose from today: two tests or more, a cost measured in Arena, and no newer version of the same line among them. */
@@ -608,7 +598,7 @@ const ARENA_FIRSTS = 'Arena rank 1 on: the Arena boards (agent sessions, text, w
 /** The credit of Arena's first places: the boards they come from (a stale board was left out, so it is not named) and their releases. */
 export const firstsCredit = (date: string, firsts: readonly First[]) => {
   const boards = (Object.keys(ARENA_BOARDS) as ArenaBoard[]).filter((board) => firsts.some((first) => first.board === board));
-  return `Arena (lmarena-ai), first places (field rank) on its boards ${boards.map((board) => ARENA_BOARDS[board]).join(', ')} (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), ${date}, licence: CC BY 4.0`;
+  return `Arena (lmarena-ai), the first places (field rank) on its boards ${boards.map((board) => ARENA_BOARDS[board]).join(', ')} (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), ${date}, licence: CC BY 4.0`;
 };
 /** The release of Arena's first places, "oldest to newest" where its boards differ; undefined without them. */
 function firstsDate(firsts: readonly First[]): string | undefined {
@@ -686,9 +676,10 @@ export function reportText(table: Table, used: Record<SourceId, Used>): string {
     `The same ${misses.compared} hidden values of the open sources, predicted with AA among the others: ${points(misses.withAa)} points off; without it: ${points(misses.withoutAa)}. AA's own values, predicted from the open sources: ${points(misses.bySource.aa?.miss)}.`,
     '', `No value rests on AA alone (21.12.2026): left out are ${aaAlone.rows.length} models AA alone rates${aaAlone.rows.length ? ` (${aaAlone.rows.join(', ')})` : ''} and the intelligence of ${aaAlone.intelligence.length} models where AA is the only general test${aaAlone.intelligence.length ? ` (${aaAlone.intelligence.join(', ')})` : ''}. AA's own figures stay in this run: the lines are drawn on its scale, and without it there is no table.`,
     '', '## Cost columns', '', `One column per test and scheme, never converted into another test's dollars or filled from one (21.12.2026). In the short table a column needs a figure in a quarter of its rows${dropped.length ? `; left out there: ${dropped.map(({ column, count }) => `${column.head} (${count})`).join(', ')}` : ''}. Rows with a figure in the whole table: ${COST_COLUMNS.map((column) => `${column.head} ${table.rows.filter((row) => column.figures(row).length).length}`).join(', ')}.`,
-    '', '## Effort steps', '', `Usual points per doubling of the cost (median): ${COST_TESTS.map((test) => `${SOURCES[test].name} ${points(table.usual[test])}`).join(', ')}. Each test's steps take its own cost per task and the bounds of its own figures; AA via OpenRouter names neither effort nor cost, so it has none. A note needs the bounds clear of the median, with any one step left out too; the other tests that measured the same step stand beside it with what they found. Where no single step of a model is clear, its widest clear climb to the top effort stands here too.`, '',
+    '', '## Effort steps', '', `Usual points per doubling of the cost (median): ${COST_TESTS.map((test) => `${SOURCES[test].name} ${points(table.usual[test])}`).join(', ')}. Each test's steps take its own cost per task and the bounds of its own figures; AA via OpenRouter names neither effort nor cost, so it has none. A note needs the bounds clear of the median, with any one step left out too; the other tests that measured the same step stand beside it with what they found. The widest climb to a top effort that is clear, and holds no clear single step, stands here too.`, '',
     '| Test | Step | points | cost | points per doubling (95% bounds) | verdict |', '|---|---|---|---|---|---|',
     ...table.steps.map((step) => `| ${SOURCES[step.test].name} | ${cell(step.name)} ${step.from} → ${step.to} | ${step.points.toFixed(1)} | ${step.ratio.toFixed(2)}× | ${step.value.toFixed(1)} (${step.low.toFixed(1)} to ${step.high.toFixed(1)}) | ${step.verdict}${step.flips ? ', flips when one step is left out: no note' : ''} |`),
+    '', '## Texts', '', "What about.mts writes of each model, by its base key; a model without a row in the table is a newer version of one.", '', ...Object.entries(table.notes).map(([key, note]) => `- ${table.rows.find((row) => row.key === key)?.name ?? key}: ${cell(note)}`),
     '', '## Names', '', ...RATING.filter((id) => id !== 'aa').map((id) => `- Only in ${SOURCES[id].name}: ${alone(id).join(', ') || 'none'}`), ...table.report.map((line) => `- ${line}`), '',
   ].join('\n');
 }
@@ -713,8 +704,21 @@ export function lastFirsts(file: string): First[] {
   } catch {
     return [];
   }
-  const sound = (first: Partial<First> | null) => typeof first?.board === 'string' && Object.hasOwn(ARENA_BOARDS, first.board) && typeof first.category === 'string' && typeof first.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(first.date));
+  const sound = (first: Partial<First> | null) => typeof first?.board === 'string' && Object.hasOwn(ARENA_BOARDS, first.board) && typeof first.category === 'string' && typeof first.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(first.date))
+    && (first.rank === undefined || (Number.isInteger(first.rank) && first.rank > 1));
   return Array.isArray(firsts) && firsts.every(sound) ? (firsts as First[]) : [];
+}
+
+/** The cut of OpenRouter's public list an earlier run kept, as LISTED reads it; undefined where the file holds none. */
+export function lastListed(file: string): string | undefined {
+  try {
+    const { listed: kept } = JSON.parse(readFileSync(file, 'utf8')) as { listed?: unknown };
+    const text = JSON.stringify(kept);
+    LISTED.read(text);
+    return text;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A digest of AA's figures: the table keeps it instead of them, so check.mts --aa can tell the answer it was built from. */
@@ -770,17 +774,31 @@ export async function main(args: readonly string[], env: Env, print: (line: stri
     firsts = existsSync(lastFile) ? lastFirsts(lastFile) : [];
     print(`Arena firsts left out of this run (${error instanceof Error ? error.message : String(error)})${firsts.length ? `: the last good ones of ${firstsDate(firsts)} stay` : ''}`);
   }
+  // OpenRouter's public list (Design Arena's places, list prices, release days) only feeds the texts: the same way
+  let publicList: string | undefined;
+  try {
+    const file = recorded && path.join(recorded, LISTED.file);
+    if (!file || existsSync(file)) {
+      const text = file ? readFileSync(file, 'utf8') : await LISTED.text();
+      if (save) writeFileSync(path.join(save, LISTED.file), text);
+      LISTED.read(text);
+      publicList = text;
+    }
+  } catch (error) {
+    publicList = existsSync(lastFile) ? lastListed(lastFile) : undefined;
+    print(`OpenRouter's public list left out of this run (${error instanceof Error ? error.message : String(error)})${publicList ? ': the last good one stays' : ''}`);
+  }
   const used = chooseAnswers(fresh, last);
   for (const id of SOURCE_IDS) if (used[id].why) print(`${SOURCES[id].name} left out of this run (${used[id].why})${used[id].lastGood ? `: the last good answer of ${used[id].answer?.date} stays` : ''}`);
   const answers = answersOf(used);
   if (!RATING.some((id) => id !== 'aa' && answers[id])) throw new Error('no open source has a usable answer: no table');
-  const table = buildTable(answers, firsts);
+  const table = buildTable(answers, firsts, publicList ? LISTED.read(publicList) : []);
   const day = firstsDate(firsts);
-  const credits = [...listed(used).map((id) => credited(id, used)), ...(day ? [firstsCredit(day, firsts)] : [])];
-  // beside the answers: Arena's first places for the next run, and of AA's figures only their digest (check.mts --aa)
-  const kept = { ...(firsts.length ? { firsts } : {}), ...(answers.aa ? { aaDigest: aaDigest(answers.aa) } : {}) };
+  const credits = [...listed(used).map((id) => credited(id, used)), ...(day ? [firstsCredit(day, firsts)] : []), ...(publicList ? [LISTED_CREDIT] : [])];
+  // beside the answers: Arena's first places and OpenRouter's public list for the next run, and of AA's figures only their digest (check.mts --aa)
+  const kept = { ...(firsts.length ? { firsts } : {}), ...(publicList ? { listed: JSON.parse(publicList) as unknown } : {}), ...(answers.aa ? { aaDigest: aaDigest(answers.aa) } : {}) };
   const files = {
-    'table.json': `${JSON.stringify({ $source: `${credits.join('; ')}. ${BLENDED}`, built: now, usualStep: table.usual, rows: table.rows, sources: withoutAa(answers), ...kept })}\n`,
+    'table.json': `${JSON.stringify({ $source: `${credits.join('; ')}. ${BLENDED}`, built: now, usualStep: table.usual, rows: table.rows, notes: table.notes, sources: withoutAa(answers), ...kept })}\n`,
     'table.md': shortText(table.rows, used, firsts),
     'table-all.md': tableText(table.rows, used, undefined, firsts),
     'lines.md': guideText(table, used, firsts),

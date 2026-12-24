@@ -8,6 +8,8 @@
 //   Arena's scores are relative to the models in the same release, so scores of two releases are never mixed.
 //   DeepSWE comes as one CSV in Epoch's zip of all its benchmarks, SWE-rebench as the data inside its page, LLMBenchmark's
 //   cost per solved task as a table of its page.
+//   Beside the scores, the models' texts (about.mts, 24.12.2026) read two lists: FIRSTS, Arena's first places per board and
+//   category, and LISTED, OpenRouter's public list with prices, release days, inputs and Design Arena's places.
 // Owns: fetching and checking the answers, reading their figures, the identity of a name (base, version, effort). An answer
 // that is empty, cut or shaped differently throws: the caller keeps its last good figures.
 // Never: guesses a match, computes a score, or writes a file.
@@ -349,9 +351,11 @@ export const ARENA_BOARDS = {
   text_style_control: 'text with style control', webdev: 'webdev', vision_style_control: 'vision with style control',
 } as const;
 export type ArenaBoard = keyof typeof ARENA_BOARDS;
-/** One first place on one of Arena's boards: rank 1 (Arena's field `rank`; models it cannot tell apart share it) in one category. */
-export interface First { board: ArenaBoard; category: string; name: string; date: string }
-const firstsUrl = (board: ArenaBoard) => `${HUGGING}/filter?dataset=lmarena-ai%2Fleaderboard-dataset&config=${board}&split=latest&where=${encodeURIComponent('"rank"=1')}`;
+/** The places of a category that are read: the first five. */
+const TOP_PLACES = 5;
+/** One of the first places in one category of one of Arena's boards (its field `rank`; models it cannot tell apart share one); no `rank`: the first. */
+export interface First { board: ArenaBoard; category: string; name: string; date: string; rank?: number }
+const firstsUrl = (board: ArenaBoard) => `${HUGGING}/filter?dataset=lmarena-ai%2Fleaderboard-dataset&config=${board}&split=latest&where=${encodeURIComponent(`"rank"<=${TOP_PLACES}`)}`;
 
 /** A board whose release is more than this many days older than the newest board's ranks models Arena added since not at all. */
 const FIRSTS_STALE_DAYS = 7;
@@ -359,7 +363,7 @@ const FIRSTS_STALE_DAYS = 7;
 const NOT_CATEGORIES = new Set(['exclude_ties']);
 
 /**
- * The first places of every board in ARENA_BOARDS (`{ board: pages }`) as of the release of its overall ranking; a category
+ * The first TOP_PLACES places of every board in ARENA_BOARDS (`{ board: pages }`) as of the release of its overall ranking; a category
  * Arena last ranked in an earlier release is left out, and so is a board released more than FIRSTS_STALE_DAYS before the
  * newest (20.12.2026: vision of 25.11. still had Claude Fable 5 first, beside boards of 18.12.). A board without a first place
  * overall throws.
@@ -378,9 +382,10 @@ export function readFirsts(text: string): First[] {
     const firsts = rows.flatMap((row): First[] => {
       const name = plainName(row.model_name), category = typeof row.category === 'string' && /^[a-z0-9_-]{1,80}$/.test(row.category) && !NOT_CATEGORIES.has(row.category) ? row.category : undefined;
       const date = typeof row.leaderboard_publish_date === 'string' ? row.leaderboard_publish_date.slice(0, 10) : undefined;
-      return name && category && isDay(date) && row.rank === 1 ? [{ board, category, name, date: date! }] : [];
+      const rank = num(row.rank) ?? 0;
+      return name && category && isDay(date) && rank >= 1 && rank <= TOP_PLACES ? [{ board, category, name, date: date!, ...(rank > 1 ? { rank } : {}) }] : [];
     });
-    const release = firsts.find((first) => first.category === 'overall')?.date;
+    const release = firsts.find((first) => first.category === 'overall' && !first.rank)?.date;
     if (!release) throw new Error(`Arena firsts: ${board} has no first place overall`);
     // 20.12.2026: webdev's image_to_webdev stood at the release of 30.11., before the newest models: only the board's own release counts
     return { release, firsts: firsts.filter((first) => first.date === release) };
@@ -398,6 +403,74 @@ export const FIRSTS = {
   },
   read: readFirsts,
 };
+
+/** One model of OpenRouter's public list: its list price in US dollars per 1M tokens and where people's blind votes rank it in Design Arena. */
+export interface Listed {
+  name: string;
+  /** The day OpenRouter listed it. */
+  released?: string;
+  input: number;
+  output: number;
+  /** It takes the effort max. */
+  max?: true;
+  /** What its API takes beside text, of INPUTS. */
+  inputs: string[];
+  /** `of`: how many models the category ranks. */
+  places: Array<{ category: string; rank: number; of: number }>;
+}
+
+/** The inputs a text names; a video reaches no model whole in Autark (media.view gives frames and words), so it is left out. */
+const INPUTS: Record<string, string> = { image: 'pictures', file: 'files', audio: 'sound' };
+
+/** OpenRouter's public list, cut to what readListed reads: `{ models: [{ id, name, created, input, output, efforts, inputs, places }] }`. */
+async function listedText(get: Get = getFile): Promise<string> {
+  const { data } = record(JSON.parse(String(await get(AA_VIA.models, MAX_BYTES))));
+  if (!Array.isArray(data)) throw new Error('OpenRouter: no list of models');
+  // "...:batch" and "~...-latest" are the same models once more
+  const models = data.map(record).filter(({ id }) => typeof id === 'string' && !id.includes(':') && !id.startsWith('~')).map((item) => {
+    const price = record(item.pricing), places = record(item.benchmarks).design_arena;
+    return {
+      id: item.id, name: item.name, created: item.created, input: price.prompt, output: price.completion, efforts: record(item.reasoning).supported_efforts, inputs: record(item.architecture).input_modalities,
+      places: (Array.isArray(places) ? places : []).map(record).map(({ category, rank }) => ({ category, rank })),
+    };
+  });
+  return JSON.stringify({ models });
+}
+
+/** listedText's models with a usable name and price, each name once (the first); a name drops OpenRouter's "Maker: ". */
+export function readListed(text: string): Listed[] {
+  const { models } = record(JSON.parse(text));
+  if (!Array.isArray(models)) throw new Error('OpenRouter: no list of models');
+  const perM = (value: unknown) => {
+    const usd = typeof value === 'string' && value ? Number(value) * 1e6 : Number.NaN;
+    return usd > 0 && usd <= 10_000 ? Number(usd.toPrecision(6)) : undefined;
+  };
+  const seen = new Map<string, Listed>();
+  for (const item of models.map(record)) {
+    const name = plainName(typeof item.name === 'string' ? item.name.replace(/^[^:]{1,40}:\s+/, '') : undefined), input = perM(item.input), output = perM(item.output);
+    if (!name || input === undefined || output === undefined || seen.has(name)) continue;
+    const created = num(item.created), day = created !== undefined && created > 0 && created < 1e11 ? new Date(created * 1000).toISOString().slice(0, 10) : undefined;
+    const places = (Array.isArray(item.places) ? item.places : []).map(record).flatMap(({ category, rank }) => (
+      typeof category === 'string' && /^[a-z0-9-]{1,30}$/.test(category) && Number.isInteger(rank) && (rank as number) > 0 ? [{ category, rank: rank as number, of: 0 }] : []));
+    seen.set(name, { name, ...(day ? { released: day } : {}), input, output, ...(Array.isArray(item.efforts) && item.efforts.includes('max') ? { max: true as const } : {}),
+      inputs: Object.entries(INPUTS).flatMap(([id, words]) => (Array.isArray(item.inputs) && item.inputs.includes(id) ? [words] : [])), places });
+  }
+  const listed = [...seen.values()];
+  if (listed.length < MIN_ROWS) throw new Error(`OpenRouter: only ${listed.length} usable models`);
+  const counts = new Map<string, { models: number; last: number }>();
+  for (const { category, rank } of listed.flatMap(({ places }) => places)) {
+    const count = counts.get(category) ?? { models: 0, last: 0 };
+    counts.set(category, { models: count.models + 1, last: Math.max(count.last, rank) });
+  }
+  // a board also ranks models OpenRouter does not list, so its last place can stand further down than its models here
+  for (const place of listed.flatMap(({ places }) => places)) place.of = Math.max(counts.get(place.category)!.models, counts.get(place.category)!.last);
+  return listed;
+}
+
+/** The line Design Arena's figures are cited by; the public list states no licence, OpenRouter's Data API gives the same figures under CC BY 4.0. */
+export const LISTED_CREDIT = "Design Arena (https://www.designarena.ai), places by people's blind votes, with list prices and release days via OpenRouter (https://openrouter.ai/rankings), its public model list";
+/** OpenRouter's public list as one text (table.mts --recorded, --save: openrouter-models.json), how it is fetched and read. */
+export const LISTED = { file: 'openrouter-models.json', text: listedText, read: readListed };
 
 /** The environment a fetch may read: OPENROUTER_API_KEY (AA_VIA). */
 export type Env = Record<string, string | undefined>;
@@ -442,6 +515,29 @@ export function keyOf(name: string): string {
   const base = baseOf(name), version = versionOf(name);
   return version ? `${base} ${version}` : base;
 }
+
+const NUMBER = /\d+/g;
+/** The size of an open model ("397B-A17B", "120b", "8x7B") tells two models apart, not two versions. */
+const SIZE = /\b(?:\d+x)?a?\d+(?:\.\d+)?[bm]\b/g;
+/** A name as the line it belongs to and its version there. */
+export interface Version { line: string; version: number[]; released?: string }
+/** "GPT-6.3 Astra" and "GPT-6 Astra" are two versions of one line; the date of a snapshot is no version. */
+export function lineOf(name: string, released?: string): Version {
+  const plain = name.toLowerCase().replace(/[- ](?:20\d{6}|\d{4})$/, ''), rest = plain.replace(SIZE, ' ');
+  const parts = rest.replace(NUMBER, ' ').split(/[^a-z]+/).filter((word) => word && word !== 'v');
+  return { line: [...parts, ...plain.match(SIZE) ?? []].sort().join(' '), version: (rest.match(NUMBER) ?? []).map(Number), ...(released ? { released } : {}) };
+}
+function newer(a: readonly number[], b: readonly number[]): boolean {
+  const at = a.findIndex((part, index) => part !== b[index]);
+  return at >= 0 && a[at] > (b[at] ?? -1);
+}
+/** Is `a` a later version of `b`'s line? The later release day decides where both have one ("Grok 4.7" after "Grok 4.20"), else the numbers. */
+export function later(a: Version, b: Version): boolean {
+  if (a.line !== b.line || (!newer(a.version, b.version) && !newer(b.version, a.version))) return false;
+  return a.released && b.released && a.released !== b.released ? a.released > b.released : newer(a.version, b.version);
+}
+/** Sorts versions of one line, the latest first. */
+export const latestFirst = (a: Version, b: Version) => (later(a, b) ? -1 : later(b, a) ? 1 : 0);
 
 /** One model as the sources name it: every figure stands under exactly the model, version and effort its source states. */
 export interface Matched {

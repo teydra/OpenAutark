@@ -9,13 +9,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { baseOf, effortOf, Priors } from '../../../src/runtime/models/priors.ts';
 import { feedCopy } from '../../../src/runtime/models/priors-feed.ts';
-import { buildFeed, main, openReviews, readJudgment, scoresTable, SHIPPED, TABLE } from '../../../../../scripts/model-priors/generate.mts';
+import { buildFeed, main, readJudgment, scoresTable, SHIPPED, TABLE } from '../../../../../scripts/model-priors/generate.mts';
 import { tempDir } from '../store/helpers.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/generate.mts');
 const judgment = readJudgment(SHIPPED);
 const shipped = Priors.load(SHIPPED);
-const JUDGEMENT_FIELDS = ['match', 'name', 'tier', 'smarts', 'strengths', 'note', 'caps', 'efforts', 'defaultEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCachedInputPerM', 'priceCacheWritePerM', 'relCost'] as const;
+const JUDGEMENT_FIELDS = ['match', 'name', 'tier', 'smarts', 'strengths', 'caps', 'efforts', 'defaultEffort', 'priceInputPerM', 'priceOutputPerM', 'priceCachedInputPerM', 'priceCacheWritePerM', 'relCost'] as const;
 /** Any key of Artificial Analysis' own at any depth of the file. */
 const aaKeys = (value: unknown, at = ''): string[] => (!value || typeof value !== 'object' ? [] : Object.entries(value).flatMap(([key, inner]) => [...(/^aa/i.test(key) ? [`${at}${key}`] : []), ...aaKeys(inner, `${at}${key}.`)]));
 
@@ -30,6 +30,7 @@ const TABLE_JSON = {
     { key: 'deepseekv41flash 1017', overall: 40, taskCosts: [], solved: [] },
     { key: 'nothing', overall: 0, taskCosts: [], solved: [] },
   ],
+  notes: { claudeopus55: 'for leading; multimodal (pictures, files)', 'deepseekv41flash 1017': 'a dated snapshot', gpt62sol: ' \n' },
 };
 
 test('model names and our ids meet on one base; effort labels are read', () => {
@@ -44,7 +45,7 @@ test('model names and our ids meet on one base; effort labels are read', () => {
   assert.equal(effortOf('GPT-6 Luna'), undefined);
 });
 
-test('the built file: our judgement unchanged, prices and relCost ours, no AA field anywhere', () => {
+test('the built file: our judgement unchanged, prices and relCost ours, the texts from the table, no AA field anywhere', () => {
   const { feed, report } = buildFeed({ judgment, table: TABLE_JSON });
   assert.equal(feed.version, judgment.version, "the judgement's version: an app update with a newer judgement wins (review 14.11.)");
   assert.ok(feed.$source.startsWith(`Autark's model rating: our judgement (apps/desktop/resources/model-priors.json, version ${judgment.version}).`));
@@ -53,9 +54,11 @@ test('the built file: our judgement unchanged, prices and relCost ours, no AA fi
   for (const [index, entry] of feed.models.entries()) {
     for (const field of JUDGEMENT_FIELDS) assert.deepEqual(entry[field], judgment.models[index][field], `${String(entry.match)} ${field}`);
   }
-  assert.deepEqual(feed.models, judgment.models, 'no field is added to our judgement');
+  const texts = { claudeopus55: 'for leading; multimodal (pictures, files)' };
+  assert.deepEqual(feed.notes, texts, 'a dated snapshot and an empty text have none');
+  assert.deepEqual(feed.models, judgment.models.map((entry) => ({ ...entry, note: entry.note ?? (String(entry.match).startsWith('claude-opus-5-5') ? texts.claudeopus55 : '') })), "the only field added to our judgement is the table's text, where we say nothing ourselves");
   assert.deepEqual(aaKeys(feed), [], 'no aaIndex, no aaDetails, no AA score');
-  assert.deepEqual(report, ['Model table: 2 model bases']);
+  assert.deepEqual(report, ['Model table: 2 model bases, 1 texts']);
   const copy = feedCopy(feed);
   assert.ok(copy, 'the app takes it');
   assert.equal(copy.forModel('gpt-6.1-sol')!.relCost, shipped.forModel('gpt-6.1-sol')!.relCost);
@@ -63,25 +66,9 @@ test('the built file: our judgement unchanged, prices and relCost ours, no AA fi
   assert.equal(copy.scoresOf('claude-opus-5-5')?.overall, 56.7, 'the app finds the scores by the engine id');
 });
 
-test('what our judgement lacks beside the table is named in the feed: a new version, a new model among the best, an estimate a test has replaced', () => {
-  const ours = { version: '2026-12-24', categories: {}, models: [
-    { match: 'nova-6.2*', name: 'Nova 6.2', strengths: {}, note: 'Our estimate for SWE-rebench at high: ~$2' },
-    { match: 'grok-4.7*', name: 'Grok 4.7', strengths: {} },
-  ] };
-  const named = (name: string, overall: number, sources: string[], released?: string) => ({ key: name.toLowerCase().replace(/[^a-z0-9]/g, ''), name, overall, sources, taskCosts: [], solved: [], ...(released ? { released } : {}) });
-  const rows = [named('Nova 6.2', 60, ['epoch', 'swerebench']), named('Grok 4.7', 50, ['epoch'], '2026-09-21'), named('Grok 4.20', 20, ['epoch'], '2026-02-17')];
-  assert.deepEqual(openReviews(ours, { rows }), ['Nova 6.2: SWE-rebench has measured it, our note still estimates'], 'Grok 4.20 is the older one, whatever its number says');
-  const fillers = Array.from({ length: 10 }, (_, index) => named(`Filler${'abcdefghij'[index]}`, 40, ['epoch']));
-  const { feed, report } = buildFeed({ judgment: ours, table: { rows: [named('Nova 6.3', 5, ['epoch']), named('Newcomer', 69, ['epoch']), ...fillers, named('Last', 1, ['epoch'])] } });
-  assert.match(feed.review, /^Newcomer: no words of ours yet; .*; Nova 6\.3: new version, still shown with the words of the one before$/);
-  assert.doesNotMatch(feed.review, /Last/, 'a weak model we never judged asks for nothing');
-  assert.ok(report.includes('To review: Newcomer: no words of ours yet'));
-  assert.equal(buildFeed({ judgment: ours }).feed.review, 'nothing');
-});
-
 test('without a model table the file is our judgement alone', () => {
   const { feed, report } = buildFeed({ judgment });
-  assert.deepEqual(feed.models, judgment.models);
+  assert.deepEqual(feed.models, judgment.models.map((entry) => ({ ...entry, note: entry.note ?? '' })), 'a note always, as an app keeps its own old one where a copy has none');
   assert.equal(feed.scores, undefined);
   assert.deepEqual(report, ['No model table: the file carries our judgement alone.']);
   assert.ok(!feed.$source.includes('Artificial Analysis'), 'credits name only the sources used');

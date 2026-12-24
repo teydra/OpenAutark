@@ -23,7 +23,7 @@ import { COST_TESTS, SCORE_SOURCES, isAcpPlan, type Account, type Effort, type M
 import { accountCharge } from '../../shared/model/charge.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { EFFORT_ORDER, effortRank } from '../models/efforts.ts';
-import { CATEGORIES } from '../models/priors.ts';
+import { CATEGORIES, orderScore } from '../models/priors.ts';
 import { hearsInTurn, inputsLegend, inputsTag } from '../models/hears.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
@@ -118,7 +118,7 @@ const perTest = (items: Dollars, tests: readonly ScoreSource[], efforts: readonl
  */
 export const CREDITS = 'Sources, rescaled and averaged by us: Epoch AI (https://epoch.ai/eci), CC BY; Arena (lmarena-ai, https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), '
   + 'SWE-rebench (https://swe-rebench.com), LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0; DeepSWE (https://deepswe.datacurve.ai, via https://epoch.ai/benchmarks); '
-  + 'Artificial Analysis (https://artificialanalysis.ai, via https://openrouter.ai/rankings), only inside the averages.';
+  + 'Artificial Analysis (https://artificialanalysis.ai, via https://openrouter.ai/rankings), only inside the averages. Notes: also Design Arena (https://www.designarena.ai, via OpenRouter).';
 
 /** A model in the table that Arena ranks first on no board: one sign apart from "–", not measured. */
 const FIRST_ON_NONE = 'none';
@@ -142,7 +142,7 @@ function byEffort(scores: ModelScores, value: number | undefined, at: (entry: No
 /** The effort note's steps between efforts the model takes ("low → max: …", steps apart by " · "). */
 function effortNote(note: string | undefined, efforts: readonly Effort[]): string | undefined {
   const steps = (note ?? '').split(' · ').filter((step) => {
-    const [, from, to] = /^(\w+) → (\w+):/.exec(step) ?? [];
+    const [, from, to] = /(?:^|: )(\w+) → (\w+):/.exec(step) ?? [];
     return step && (!efforts.length || !from || ([from, to] as Effort[]).every((level) => efforts.includes(level)));
   });
   return steps.join(' · ') || undefined;
@@ -221,24 +221,6 @@ function boardsOf(firsts: string | undefined): string {
   const boards = [...new Set((firsts ?? '').split('; ').map((part) => (/^[^(]*:/.test(part) ? `${part.slice(0, part.indexOf(':')).trim()} (in part)` : part.replace(/\s*\(.*$/, '').trim())).filter(Boolean))];
   if (!boards.length) return FIRST_ON_NONE;
   return `${boards.slice(0, FIRSTS_SHOWN).join('; ')}${boards.length > FIRSTS_SHOWN ? ` +${boards.length - FIRSTS_SHOWN}` : ''}`;
-}
-
-/**
- * What a model tested only below its top effort counts for more in the order, never in a figure shown (24.12.2026, Stanislaus:
- * Fable 5.2, tested at max, stood above the newer Opus 5.6, tested only at high). High to max brought the 11 models of the
- * table with an overall at both a median of 3.5 points and a mean of 4.4; xhigh to max only 1.5 (8 models), so a model
- * tested at xhigh gets nothing.
- */
-const HIGH_TO_MAX = 4;
-/** The overall the table is ordered by: the best one measured at an effort the route takes, from its rated one up; undefined without one. */
-function orderScore(scores: ModelScores | undefined, efforts: readonly Effort[]): number | undefined {
-  if (scores?.overall === undefined) return undefined;
-  const { effort, overall } = scores;
-  if (!effort) return overall;
-  const higher = efforts.filter((other) => effortRank(other) > effortRank(effort));
-  const measured = (scores.efforts ?? []).filter((entry) => higher.includes(entry.effort)).map((entry) => entry.overall);
-  if (measured.length) return Math.max(overall, ...measured);
-  return overall + (higher.includes('max') && effortRank(effort) <= effortRank('high') ? HIGH_TO_MAX : 0);
 }
 
 /** "4 / 20" */
