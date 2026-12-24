@@ -22,7 +22,7 @@ jobs:
     name: Settings pages and apps that open (Simulator, unsigned)
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 75 # both simulators took 44 minutes on 24.12.2026; a run cut off keeps neither its log of tests nor its pictures
     defaults:
       run:
         working-directory: apps/ios
