@@ -18,8 +18,8 @@
 //     reports of it (RecordWatch). No trail and no layer over the app: one window over the whole screen marks every touch
 //     "obscured", and an app that guards itself drops it.
 // All are accessibility windows: they show over the lock screen, where a pattern can only be drawn, and keep the screen on, so
-// the recording does not end when it would time out; FLAG_SECURE keeps them out of screen captures (while a recording is open
-// the AI gets no screenshot or screen read at all, UseService). "Try again" goes back to the first look; at the end the pill
+// the recording does not end when it would time out. The person can take screenshots; while a recording is open
+// the AI gets no screenshot or screen read at all (UseService). "Try again" goes back to the first look; at the end the pill
 // goes at once and the last line ("Saved.") stays a moment. Never: shows the agent anything, reads a touch, moves by a drag,
 // or keeps anything after close.
 package com.teydralab.autark.android.phoneuse;
@@ -72,7 +72,7 @@ final class RecordOverlay {
     /** Words stop growing with the phone's font size here: at 1.3× and more the old bar became a field over the app. */
     private static final float MAX_FONT = 1.3f;
     private static final int SHARED = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-            | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_SECURE;
+            | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
     /** The controls: touches beside the pill go to the phone below (NOT_TOUCH_MODAL). */
     static final int BAR_FLAGS = SHARED | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
     /** The frame's strips: no touch ever lands on them. */

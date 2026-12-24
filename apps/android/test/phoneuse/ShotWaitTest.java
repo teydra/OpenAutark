@@ -391,7 +391,7 @@ public final class ShotWaitTest {
         check(service.contains("BubbleTyping.connect(this);") && service.indexOf("BubbleTyping.connect(this);") < service.indexOf("current = this;")
                 && typing.contains("session = session.launch();") && typing.indexOf("session = session.launch();") < typing.indexOf("context.startActivity(intent)")
                 && typing.contains("if (!protectEditor())")
-                && typing.contains("WindowManager.LayoutParams.FLAG_SECURE")
+                && !typing.contains("FLAG_SECURE") && !source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleCamera.java").contains("FLAG_SECURE")
                 && typing.indexOf("if (!protectEditor())") < typing.indexOf("owner.attach(this)")
                 && typing.contains("session = session.ended();"), "both editor hosts share launch and teardown protection");
         check(typing.contains("getNoBackupFilesDir()") && typing.contains("Settings.Global.BOOT_COUNT")

@@ -786,6 +786,7 @@ public final class UseService extends AccessibilityService {
     private Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard, boolean asSeen,
                            boolean windowFirst, TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
         if (Build.VERSION.SDK_INT < 30) throw session.denied(Build.VERSION.SDK_INT); // Both callers need the platform screenshot API, including attachments.
+        Object approval = ApprovalPage.captureTicket();
         BubbleCapture.Route route = session.route(Build.VERSION.SDK_INT, asSeen);
         if (route == BubbleCapture.Route.DENY) throw session.denied(Build.VERSION.SDK_INT);
         synchronized (shooting) {
@@ -857,6 +858,7 @@ public final class UseService extends AccessibilityService {
                 if (!done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS)
                         || SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);
                 if (refused.get() != null) throw refused.get();
+                if (approval != ApprovalPage.captureTicket()) throw ShotFail.of(ShotFail.Why.CHANGED);
                 if (shot.get() == null || (page != null && !page.matches(capturePage(session)))) throw ShotFail.of(ShotFail.Why.CHANGED, "after");
                 if (!request.ready() || session != BubbleTyping.session() || current != this || shown != bubble || button != todo)
                     throw ShotFail.of(ShotFail.Why.CHANGED);

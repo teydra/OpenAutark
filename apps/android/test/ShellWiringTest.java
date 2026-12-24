@@ -38,6 +38,7 @@ public final class ShellWiringTest {
         try (Stream<Path> files = Files.walk(Paths.get(System.getProperty("autark.android"), "app/src"))) {
             for (Path file : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".java"))::iterator) {
                 String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+                check(!text.replaceAll("//[^\\n]*", "").contains("FLAG_SECURE") && !text.contains(".setSecure(true)"), "Android may take the person's screenshot: " + file.getFileName());
                 check(!text.contains("android.R.drawable"), "no system icon on a notification: " + file.getFileName());
                 for (Matcher found = number.matcher(text); found.find();) {
                     String other = numbers.put(found.group(1), String.valueOf(file.getFileName()));
@@ -312,7 +313,14 @@ public final class ShellWiringTest {
         check(lock.indexOf("if (!two.begin(SystemClock.elapsedRealtime(), UseService.acted())) { refused(ShellWords.AGENT); return; }") > 0 && lock.indexOf("two.begin(") < lock.indexOf("two.ask(") && lock.indexOf("two.begin(") < lock.indexOf("new BiometricPrompt.Builder"), "its own tap does not begin one");
         check(lock.contains("String asked = device;") && lock.indexOf("if (!asked.equals(device)) return;") > lock.indexOf("onAuthenticationSucceeded(") && lock.indexOf("if (!asked.equals(device)) return;") < lock.lastIndexOf("two.first("), "the lock given for one company does not count for the next one the page opens");
         check(between(setup, "private void watch() {", "TextView stands").contains("if (ShellWords.READER.equals(refusal) && !reader()) refusal = null;"), "the line about a screen reader goes when it is off");
-        check(setup.contains("addFlags(WindowManager.LayoutParams.FLAG_SECURE)") && setup.contains("view.setFilterTouchesWhenObscured(true);") && setup.contains("setHideOverlayWindows(true)"), "no picture of the page, and no window over it");
+        check(!setup.contains("FLAG_SECURE") && setup.contains("view.setFilterTouchesWhenObscured(true);") && setup.contains("setHideOverlayWindows(true)"), "allow screenshots, not obscured touches or overlays");
+        String approval = source("phoneuse/ApprovalPage.java");
+        check(setup.contains("extends ApprovalPage") && source("phoneuse/FilesDisclosure.java").contains("extends ApprovalPage")
+                && shell("../code/CodeSetup.java").contains("extends ApprovalPage") && approval.contains("!= Display.DEFAULT_DISPLAY) finish();"),
+                "approval pages belong on the phone");
+        check(approval.contains("clear = null;") && approval.contains("if (--visible == 0) clear = new Object();")
+                && use.contains("Object approval = ApprovalPage.captureTicket();") && use.contains("if (approval != ApprovalPage.captureTicket()) throw"),
+                "no Autark capture across an approval page");
         check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
     }
 
