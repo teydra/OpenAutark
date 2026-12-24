@@ -62,7 +62,7 @@ final class TakeSound {
         long quiet = total - voiceTo;
         boolean runs = !amid && voiceTo > 0 && quiet < SpokenAudio.samples(VoiceEar.GAP_MS);
         if (runs && total - voiceFrom < SpokenAudio.samples(VoiceEar.ONSET_MS)) {
-            int before = (int) (voiceFrom - (total - length));
+            int before = (int) Math.min(length, voiceFrom - (total - length)); // the ear is a block ahead of heard()
             if (before > 0) piece(SpokenAudio.quietCut(buffer, before, VoiceEar.GAP_MS)); // so long before it there was none
             return true;
         }

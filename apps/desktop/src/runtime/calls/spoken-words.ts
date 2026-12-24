@@ -89,14 +89,19 @@ export const ringsMe = (said: readonly string[]): boolean => said.some((word, n)
 /** A piece that ends with who says something, and to whom: "She said to me.", "Gestern habe ich dem Handy gesagt." – not "Clara said yes." */
 const SAYS = /(^| )(said|says|told|tells|shouted|yelled|asked|gesagt|gemeint|sagte?|meinte?|fragte|dij[oe]|dice|(a|ai|ont) dit|detto|powiedzia[lł]\p{L}*|mowi\p{L}*|soyledi\p{L}*|dedi\p{L}*|zei|zegt|gezegd|disse|falou)( (to|zu|al?|au|alla|do|tegen|ao|para|the|my|our)( \p{L}+){1,2}| (me|us|him|her|them|mir|uns|ihm|ihr|er|sie))?$/u;
 /** … said to the phone itself, or a way of speaking: "I told you, call Thomas.", "Wie gesagt, ruf Thomas an.", "I said, call Thomas!" */
-const SAYS_NOW = /\b(you|dir|euch|te|ti|t|ci|sana|as|like|wie|schon|doch|already|kurz|besser|anders|ehrlich) |^(i( just)? said|ich sagte|(ich )?habe?( ich)? gesagt)$/u;
-/** A piece that says who said it, and what comes next is told: "She said to me." */
-export const saysSo = (words: string): boolean => SAYS.test(words) && !SAYS_NOW.test(words);
+const SAYS_NOW = /\b(you|dir|euch|te|ti|t|ci|sana|as|like|wie|schon|doch|already|kurz|besser|anders|ehrlich|nothing|nobody|no one|nichts|niemand|nada|nadie|rien|niente|nessuno) |\b(ja|nein) (gesagt|gemeint)$|^(i( just)? said|ich sagte|(ich )?habe?( ich)? gesagt)$/u;
+/** A piece that says who said it, and what comes next is told: "She said to me." – not a question, nor "Nobody told me." */
+export function saysSo(piece: string): boolean {
+  const words = plain(piece).join(' ');
+  return SAYS.test(words) && !SAYS_NOW.test(words) && !/\?\s*$/.test(piece);
+}
 /** Somebody who rang, in the past: "Gestern habe ich Thomas angerufen". In English only with more of the tale, because a recognizer writes "I called Thomas" for an order too. */
 export const RANG = /\b(yesterday|earlier|ago|last|already|this morning)\b.* (called|phoned|rang)\b|\b(called|phoned|rang) .*\b(yesterday|earlier|ago|last|already|this morning|told|said|asked)\b|\b(hab|habe|hat|haben|hatten?) .*angerufen\b|\brief (ich|er|sie|wir|es)\b/u;
-/** Another time than now, right beside the name: "Call Thomas at nine.", "Ruf Thomas morgen an." – not "Call Thomas about the tiles for tomorrow." … */
+/** Another time than now, right beside the name: "Call Thomas at nine.", "Ruf Thomas morgen an." – not "Call Thomas about the tiles for tomorrow.", nor "as soon as you can" … */
 const HOUR = '(\\d+|half|halb|noon|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins?|zwei|drei|vier|funf|sechs|sieben|acht|neun|zehn|elf|zwolf)';
-const LATER = new RegExp(`^(tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|(at|um|gegen|around|by) ${HOUR}|in (an?|einer?|${HOUR}) \\w+|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald|after|nach) \\w+)\\b`);
+const SPAN = '(sec(ond)?s?|sekunden?|min(ute)?[sn]?|moments?|momenten?|momentchen|augenblick\\w*|hours?|(viertel|dreiviertel)?stunden?|days?|tag(en?)?|weeks?|wochen?|months?|monat(en?)?|while|weile|bit)';
+const NOT_NOW = '(?!(you (can|could|are ready)|du (kannst|konntest)|((it|its|is|s|es|das|dir|wie|irgendwie) )*(possible|convenient|moglich\\w*|geht|ginge|passt))\\b)';
+const LATER = new RegExp(`^(tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|nachher|this (evening|afternoon)|(at|um|gegen|around|by) ${HOUR}|in (?!this|diese)(\\w+ ){1,3}${SPAN}|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald) ${NOT_NOW}\\w+|after (?!(all|that)( and\\b|$))\\w+|nach (?!moglichkeit)\\w+)\\b`);
 /** … and what may stand between the two. */
 const AGAIN = /^(back|again|please|bitte|mal|doch|dann|then|zuruck|wieder|nochmal|kurz|eben)$/;
 /** The words behind a name, or ahead of it, begin with another time than now. */

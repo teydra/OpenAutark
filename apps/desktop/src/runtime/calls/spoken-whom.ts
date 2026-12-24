@@ -48,7 +48,7 @@ const DROPS = /^(forget|vergiss|cancel|leave|drop|skip|scratch|stopp?|lass)$/;
 /** "Now with Clara.": nobody a message goes to. */
 const WITH = /^(with|mit)$/;
 /** A "no" that means yes: "klar, kein Problem", "why not?" */
-const NO_MATTER = /\b((no|kein) problem\w*|no (worries|doubt|rush|hurry|hay (problema|prisa))|keine (frage|sorge|eile|hektik)|eilt (ja )?nicht|pas de presse|pas de (probleme|souci)|nie ma (problemu|sprawy)|(why|warum|wieso|pourquoi|perche|por ?que|dlaczego) (not|nicht|pas|non?|nie|nao)|(you|i) know)\b/g;
+const NO_MATTER = /\b((no|kein) (problem\w*|thema|stress|ding|sweat|biggie)|not a problem|nicht schlimm|don t (worry( about (it|that))?|ask( me)?( again)?)$|(no one|nobody|niemand\w*|keine[nr]?) (else|ander\w*)|sonst (niemand\w*|keine[nr]?)|no pasa nada|non fa niente|pas grave|no (worries|doubt|rush|hurry|hay (problema|prisa))|keine (frage|sorge|eile|hektik)|eilt (ja )?nicht|pas de presse|pas de (probleme|souci)|nie ma (problemu|sprawy)|(why|warum|wieso|pourquoi|perche|por ?que|dlaczego)( denn| auch)? (not|nicht|pas|non?|nie|nao)|(you|i) know)\b/g;
 /** Gives it up or asks for somebody else, and no "no" is said: "Okay, lass es.", "Wrong person." */
 const GIVES_UP = /\b(forget|vergiss|never mind|hold on|lass (es|das|mal|gut|stecken)|leave it|laisse tomber|olvidalo|dejalo|wrong|falsch\w*|(someone|somebody|jemand) (else|ander\w*)|neither|nobody|no one|none|niemand\w*|keine[nrs]?|weder)\b/;
 /** Words of FILLER that may be said to somebody: "Thomas, kannst du?", "Thomas, okay." */
@@ -161,7 +161,8 @@ function nearlyNamed(part: readonly string[], target: CallTarget, all: readonly 
  * him that the offer is ready." was read as a call twice in four looks and as a message to him twice (24.12.2026). An order beside it that is
  * given counts: "Yesterday I called Thomas. Call him again." `from`: the piece the order stands in, -1 when none is told.
  */
-function toldAt(target: CallTarget, all: readonly CallTarget[], parts: readonly (readonly string[])[]): number {
+function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly string[]): number {
+  const parts = cut.map(plain);
   const starts = (part: readonly string[], at: number) => at >= 0 && part.slice(0, at).every((word) => FILLER.has(word) || AH.test(word));
   /** They are the one who is rung there, or it begins with a verb of calling and no name was heard: "Zadzwoń do Thomasa", "Call him". */
   const rings = (part: readonly string[]) => {
@@ -172,7 +173,7 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], parts: readonly 
   for (const [n, part] of parts.entries()) {
     const ring = rings(part);
     if (!ring && !(starts(part, tellsAt(part)) && heardNames(part, [target]).length)) continue;
-    if (!saysSo(parts[n - 1]?.join(' ') ?? '') && !(ring && RANG.test(part.join(' ')))) return -1;
+    if (!saysSo(cut[n - 1] ?? '') && !(ring && RANG.test(part.join(' ')))) return -1;
     if (from < 0) from = n;
   }
   return from;
@@ -184,9 +185,9 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], parts: readonly 
  * Nor is it a call for now when the order is told (toldAt), when they are to ring him, or later: "Call Thomas at nine."
  */
 export function uncalled(target: CallTarget, all: readonly CallTarget[], text: string): boolean {
-  const said = plain(text), [hit] = heardNames(said, [target]), parts = pieces(text).map(plain);
+  const said = plain(text), [hit] = heardNames(said, [target]), cut = pieces(text), parts = cut.map(plain);
   const orders = parts.flatMap((part) => heardNames(part, [target]).filter((one) => rung(part, one.from, one.count)).map((one) => ({ part, ...one }))); // also "Uf Thomas an."
-  if (toldAt(target, all, parts) >= 0 || (!orders.length && parts.some(ringsMe) && parts.every((part) => ringsMe(part) || !part.some(calling)))) return true;
+  if (toldAt(target, all, cut) >= 0 || (!orders.length && parts.some(ringsMe) && parts.every((part) => ringsMe(part) || !part.some(calling)))) return true;
   if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
   return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
 }
@@ -329,11 +330,11 @@ function toldInstead(target: CallTarget, all: readonly CallTarget[], text: strin
  * Undefined: the words write to them ("Thomas, the tiles come on Monday").
  */
 export function unwritten(target: CallTarget, all: readonly CallTarget[], text: string): { whom?: 'call' | 'tell'; among: CallTarget[]; from: number } | undefined {
-  const parts = pieces(text).map(plain);
+  const cut = pieces(text), parts = cut.map(plain);
   const instead = toldInstead(target, all, text);
   if (instead) return { whom: 'tell', among: [...instead, target], from: 0 };
   if (parts.some((part) => tellsAt(part) >= 0)) {
-    const from = toldAt(target, all, parts);
+    const from = toldAt(target, all, cut);
     return from < 0 ? undefined : { whom: parts[from].some(calling) ? 'call' : 'tell', among: [target], from };
   }
   /** Where the name stands in a piece; `bent`: with an ending ("do Thomasa"). */

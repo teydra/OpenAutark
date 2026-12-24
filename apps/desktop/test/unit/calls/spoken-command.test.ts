@@ -390,13 +390,14 @@ test('an answer that is no yes to them reaches nobody, however sure the model is
   const one = ['c-thomas'], two = ['c-thomas', 'c-hanna'], sure = { sure: 0.95 };
   const other = ['Mein lieber Hanna.', 'Nein, lieber Hanna.', 'Nah, Hanna.', 'Non, Hanna.', 'Nie, Hanna.', 'Hayır, Hanna.', 'No, mejor Hanna.', 'Okay, lieber Hanna.', 'Nicht Thomas, Hanna.', 'Hannah was.', 'Nein, hannawarte.'];
   const refusal = ['Kein Thomas.', 'Nicht Thomas.', 'Thomas nicht.', 'Thomas, non.', 'Ruf Thomas nicht an.', "Don't call Thomas.", 'Mein.', 'Nie.', 'Hayır.', 'Not now.', 'Lieber nicht.', 'Ne, lass.', 'Why? No.', 'Ihn? Nein.', 'Ja, aber nicht jetzt.',
-    "Ok, don't call him.", "Don't call him.", 'Ja, ruf ihn nicht an.', 'Yes, but not yet.', 'Ja, aber nicht heute.', 'Forget it.', 'Vergiss es.', 'Okay, lass es.', 'Wrong person.', 'Falsch.', 'Someone else.', 'Neither.', 'Keinen von beiden.', 'Nobody.'];
+    "Ok, don't call him.", "Ok, don't ask him.", "Ok, don't worry about calling him.", "Don't call him.", 'Ja, ruf ihn nicht an.', 'Yes, but not yet.', 'Ja, aber nicht heute.', 'Forget it.', 'Vergiss es.', 'Okay, lass es.', 'Wrong person.', 'Falsch.', 'Someone else.', 'Neither.', 'Keinen von beiden.', 'Nobody.'];
   for (const [list, among] of [[other, [hanna, thomas]], [refusal, [thomas]]] as const) for (const words of list) for (const asked of [one, two]) {
     assert.deepEqual(await read({ words, asked: { action: 'call', among: asked } }, says('call', 'Thomas', sure)), { kind: 'ask', action: 'call', among }, `${words} (${asked.length})`);
     assert.deepEqual(await read({ words, final: true, asked: { action: 'tell', among: asked, text } }, says('tell', 'Thomas', sure)), { kind: 'ask', action: 'tell', among, text }, `${words}: a message (${asked.length})`);
   }
   for (const words of ['Na klar.', 'Ja, ruf ihn an.', 'Ruf ihn an, ne?', 'Why not.', 'Warum nicht Thomas?', 'Thomas, nicht Hanna.', 'Nicht Hanna.', 'Yes, no rush.', 'Ja, wegen Hanna.', 'Evet.', 'Mach das.',
-    'Klar, kein Problem.', 'No problem, call him.', 'Oui, pas de problème.', 'Sí, no hay problema.', 'Tak, nie ma problemu.', 'Ja, keine Eile.', 'Yes, no doubt.']) {
+    'Klar, kein Problem.', 'No problem, call him.', 'Oui, pas de problème.', 'Sí, no hay problema.', 'Tak, nie ma problemu.', 'Ja, keine Eile.', 'Yes, no doubt.',
+    'Ja, kein Thema.', 'Ja, kein Stress.', 'Klar, kein Ding.', "Yes, don't worry.", 'Yeah, no biggie.', 'Yes, not a problem.', 'Ja, ist nicht schlimm.', 'Yes, no one else.', 'Ja, sonst niemand.', 'Yes, and nobody else.', "Yes, don't ask again.", 'Ja, warum denn nicht.', 'Sí, no pasa nada.', 'Oui, pas grave.']) {
     assert.deepEqual(await read({ words, asked: { action: 'call', among: one } }, says('call', 'Thomas', sure)), { kind: 'call', ...thomas }, words);
   }
   for (const words of ['Nein, nicht Hanna.', 'Not the second one.', 'No, the one with the taxes.', 'Thomas, not the other one.']) {
@@ -607,6 +608,7 @@ test('an order somebody tells about rings nobody and writes to nobody; one that 
   for (const words of [
     'I told you, call Thomas.', 'I said, call Thomas!', 'Wie gesagt, ruf Thomas an.', 'Ich habe es dir doch gesagt. Ruf Thomas an.', 'Yesterday I called Thomas. Call him again.', 'Thomas hat mich angerufen. Ruf ihn bitte zurück.', 'Gestern habe ich Thomas angerufen. Ruf Thomas nochmal an.',
     'Hanna said yes. Call Thomas.', 'Hanna hat gesagt, das Angebot ist fertig. Ruf Thomas an.',
+    'Hanna hat Ja gesagt. Ruf Thomas an.', 'Nobody told me. Call Thomas.', 'Er hat nichts gesagt. Ruf Thomas an.', 'Hat Hanna was gesagt? Ruf Thomas an.', 'What have they told us? Call Thomas.',
   ]) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'call', words);
 });
 
@@ -616,8 +618,10 @@ test('they are to ring him, or he wants to ring them later: nobody is rung now',
     assert.deepEqual(await read({ words, places: true }, says('call', 'Thomas')), asks, words);
     assert.deepEqual(await read({ words, places: true, final: true }, says('tell', 'Thomas')), { kind: 'note', text: words, to: { kind: 'chat', id: 'c-thomas', name: 'Thomas' } }, words);
   }
-  for (const words of ['Call Thomas at nine.', 'Ruf Thomas um neun an.', 'Ruf Thomas morgen an.', 'Call Thomas back tomorrow.', 'Ruf morgen Thomas an.', 'Call Thomas on Monday.', 'Call Thomas after lunch.']) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'ask', words);
-  for (const words of ['Ruf mir bitte Thomas an.', 'Can you call Thomas for me?', 'Kannst du Thomas für mich anrufen?', 'Call Thomas about the tiles for tomorrow.', 'Ruf Thomas an, morgen kommen die Fliesen.', 'Good morning, call Thomas.', 'Call Thomas at the office.', 'Ruf Thomas bitte an.']) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'call', words);
+  for (const words of ['Call Thomas at nine.', 'Ruf Thomas um neun an.', 'Ruf Thomas morgen an.', 'Call Thomas back tomorrow.', 'Ruf morgen Thomas an.', 'Call Thomas on Monday.', 'Call Thomas after lunch.', 'Call Thomas in an hour.', 'Ruf Thomas in einer halben Stunde an.', 'Ruf Thomas in zwanzig Minuten an.', 'Ruf Thomas nachher an.', 'Call Thomas this evening.', 'Call Thomas as soon as he is back.', 'Call Thomas when that is done.', 'Call Thomas as soon as it is ready.', 'Ruf Thomas nach dem Essen an.']) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'ask', words);
+  for (const words of ['Ruf mir bitte Thomas an.', 'Can you call Thomas for me?', 'Kannst du Thomas für mich anrufen?', 'Call Thomas about the tiles for tomorrow.', 'Ruf Thomas an, morgen kommen die Fliesen.', 'Good morning, call Thomas.', 'Call Thomas at the office.', 'Ruf Thomas bitte an.', 'Call Thomas as soon as possible.', 'Call Thomas as soon as you can.', 'Call Thomas when you can.', 'Call Thomas when possible.', 'Call Thomas after all.', 'Call Thomas after that, please.', 'Call Thomas in a hurry, please.',
+    'Call Thomas in a video call.', 'Call Thomas in a new window.', 'Ruf Thomas sobald wie möglich an.', 'Ruf Thomas sobald du kannst an.', 'Ruf Thomas wenn möglich gleich an.', 'Ruf Thomas wenn es geht an.', 'Ruf Thomas nach Möglichkeit sofort an.', 'Ruf Thomas so schnell wie möglich an.',
+    'Call Thomas asap.', 'Ruf Thomas an, wenn du kannst.', 'Call Thomas, when you are ready.', 'Ruf Thomas in der Werkstatt an.', 'Ruf Thomas in diesem Moment an.']) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'call', words);
 });
 
 test('of many with the name behind the "no", the one who shares the first name is asked about', async () => {
