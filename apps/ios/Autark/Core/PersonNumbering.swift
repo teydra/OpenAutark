@@ -50,7 +50,7 @@ struct PersonNumbering {
         let now = try look()
         guard let person = try speaker.proof(), let root = now.root, let me = now.me, let list = now.list else { done(nil); return }
         let kept = notes.read()
-        if kept.number == root || list.standing.first != me { have(root, person, done); return }
+        if kept.number == root || list.open.key != me { have(root, person, done); return }
         let count = kept.taken.map { abs(clock() - $0.at) < PersonNumbering.day ? $0.count : 0 } ?? 0
         if count >= PersonNumbering.most { done(PersonNumbering.longest); return }
         ask(.take, person) { answer in
