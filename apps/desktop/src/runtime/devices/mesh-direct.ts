@@ -11,13 +11,16 @@
 // - A tunnel never takes the place of a straight link that answers. It is held beside it: the other PC may know that the
 //   straight one is gone (its keepalive cut it), and then the ping here finds out too.
 // - When a straight link ends while a tunnel is still held, the tunnel is the link again, without an offline between.
-//   One that lives under HELD_MS counts as flapping, and every flap makes the next pause longer.
+//   What was sent last over the dead one may be lost, so every link that takes over is said on the bus ('link.up', mesh.ts
+//   attach): who catches up when a link comes up does it again. One that lives under HELD_MS counts as flapping, and every
+//   flap makes the next pause longer.
 // - An older version on the other side knows none of this: it cuts the tunnel as it takes the straight link, and lets a
 //   tunnel replace a straight one. Both end with one link here, because what is held steps in or closes with it. So a try
 //   waits for a quiet moment of the tunnel (QUIET_MS), when there is little to cut.
 // Owns: which of two links to one PC is used (`meet`: the tie-break too), the tries and their timers, the links held beside
-// the one in use, their end, the log lines 'peer direct try' (kinds of ways and reasons) and 'peer link moved' – never an
-// address. Never: dials a PC without a link (mesh.ts connect, mesh-retry.ts), or stores anything.
+// the one in use, their end, the log lines 'peer direct try' (kinds of ways and reasons; info when it linked or a reason is
+// new since the last straight link, else debug) and 'peer link moved' – never an address. Never: dials a PC without a link
+// (mesh.ts connect, mesh-retry.ts), or stores anything.
 
 import type { Logger } from '../contracts.ts';
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
@@ -70,8 +73,8 @@ export interface DirectHost {
   attach(deviceId: string, peer: RpcPeer, dialer: string, via?: Via): RpcPeer;
 }
 
-/** The tries to one PC. `due`: when the pending one starts; `straightAt`: since when the link in use is a straight one. */
-interface Slot { step: number; flaps: number; running: boolean; triedAt: number; straightAt?: number; handle?: unknown; due: number }
+/** The tries to one PC. `due`: when the pending one starts; `straightAt`: since when the link in use is a straight one; `said`: the reasons already logged as info since the last one. */
+interface Slot { step: number; flaps: number; running: boolean; triedAt: number; straightAt?: number; handle?: unknown; due: number; said: Set<string> }
 /** A link held beside the one in use: a tunnel that was replaced, or a straight one that has not proven itself yet. */
 interface Spare extends DirectLink { handles: unknown[] }
 
@@ -116,6 +119,7 @@ export class MeshDirect {
       return;
     }
     slot.straightAt = now;
+    slot.said.clear();
     if (!from || from.peer.channel.closed) return;
     this.moved(deviceId, from, link);
     void this.check(deviceId, this.hold(deviceId, from));
@@ -156,7 +160,7 @@ export class MeshDirect {
   // ---------------------------------------------------------------- the tries
 
   private slot(deviceId: string): Slot {
-    const slot = this.slots.get(deviceId) ?? { step: 0, flaps: 0, running: false, triedAt: -Infinity, due: 0 };
+    const slot = this.slots.get(deviceId) ?? { step: 0, flaps: 0, running: false, triedAt: -Infinity, due: 0, said: new Set() };
     this.slots.set(deviceId, slot);
     return slot;
   }
@@ -194,7 +198,11 @@ export class MeshDirect {
       }
     } catch { /* a try that fails changes nothing; its reasons are in the line below */ }
     slot.running = false;
-    if (ways) host.log[ways.dialed() ? 'info' : 'debug']('peer direct try', { deviceId, result: linked ? 'linked' : 'not linked', ...(linked ? { way: ways.way() } : {}), tried: ways.tried(linked), ms: host.now() - startedAt });
+    if (ways) {
+      const tried = ways.tried(linked), fresh = linked || !ways.dialed() ? [] : tried.split(', ').filter((reason) => !slot.said.has(reason));
+      for (const reason of fresh) slot.said.add(reason);
+      host.log[linked || fresh.length ? 'info' : 'debug']('peer direct try', { deviceId, result: linked ? 'linked' : 'not linked', ...(linked ? { way: ways.way() } : {}), tried, ms: host.now() - startedAt });
+    }
     if (this.slots.get(deviceId) === slot && onTunnel(host.link(deviceId))) this.arm(deviceId, slot);
   }
 

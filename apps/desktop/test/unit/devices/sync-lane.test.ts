@@ -325,6 +325,36 @@ test('a waiting file meets a newer version, a removal and an edit here like any 
   await told(b, 0);
 });
 
+test('a waiting file that is put in place while a newer version is on its way does not replace it, and is done', async () => {
+  const rig = await pair('none', {}, false);
+  const { a, b, reach, sum } = rig;
+  const [large, small] = [randomBytes(200 * KB).toString('hex'), 'the newer one'];
+  await writeFile(path.join(a.data, 'theme.css'), large);
+  let [lastAsked, smallAsked] = [false, false];
+  const [lastGoes, smallGoes] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  rig.gate = async ({ what, at, bytes }) => {
+    if (what !== 'theme.css') return;
+    if (at === 0 && bytes < KB) { smallAsked = true; await smallGoes.promise; }
+    else if (at + bytes >= large.length) { lastAsked = true; await lastGoes.promise; }
+  };
+  reach('tunnel');
+  await until(() => lastAsked, 'the last piece of the large one asked for');
+  await writeFile(path.join(a.data, 'theme.css'), small);
+  a.h.bus.emit('theme.updated', { css: small });
+  await until(() => smallAsked, 'the newer version asked for');
+  lastGoes.resolve();
+  await calm(); // the large one is whole and waits for its turn behind the newer version
+  smallGoes.resolve();
+  await until(async () => !(await share(b, 'waiting')).length, 'nothing waits');
+  await calm();
+  const css = (pc: HomePc) => readFile(path.join(pc.data, 'theme.css'), 'utf8');
+  assert.deepEqual([await css(a), await css(b)], [small, small]);
+  const line = (pc: HomePc) => { const { l, by, gone } = pc.sync.core.feed.get('file', 'data:theme.css')!; return { l, by, gone: Boolean(gone) }; };
+  assert.deepEqual(line(b), line(a), 'the version of A, no change of B');
+  assert.ok(sum('theme.css') < large.length + KB, 'the large one was sent once');
+  assert.deepEqual(failures(b), []);
+  await told(b, 0);
+});
 test('a larger data file and a browser\'s sign-ins wait too; the sign-ins never lie on the disk while they come', async () => {
   const rig = await pair('none', {}, false);
   const { a, b, reach, sum } = rig;

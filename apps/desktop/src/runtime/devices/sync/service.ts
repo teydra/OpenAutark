@@ -108,6 +108,8 @@ export function startSync(input: SyncInput): Sync {
 
   const online = new Set<string>();
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping at link-up (link-quality.ts)
+  // What was announced last over the link before may be lost with it, and a pull may still wait there: over a new one this device catches up, though nobody was offline.
+  const offLink = s.bus.on('link.up', ({ deviceId }) => { online.delete(deviceId); core?.relinked(deviceId); });
   const off = s.bus.on('device.upserted', (device) => {
     if (device.self) return;
     if (device.kind !== 'pc') { // a phone or browser asks on its own; this device only tells it
@@ -124,7 +126,7 @@ export function startSync(input: SyncInput): Sync {
     core?.online(device.id);
     measure(device.id);
   });
-  return { core, stop: () => { off(); online.clear(); unwatch?.(); sync?.stop(); bindLiveSync(s, undefined); } };
+  return { core, stop: () => { offLink(); off(); online.clear(); unwatch?.(); sync?.stop(); bindLiveSync(s, undefined); } };
 }
 
 /** On a CEO user's device: each human member the lists brought without a people row here becomes a person (people/service.ts adopt). */

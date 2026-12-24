@@ -98,6 +98,7 @@ export class AccountOffers {
     mesh.register('account.phone', (params, from) => this.phoneThrough(params, from), ['ceo']);
     mesh.register('account.companies', async () => ({ companies: [] }), ['ceo']); // a PC before 23.12.2026 takes every company named here by itself
     mesh.register('account.grant', (params, from) => this.grant(params, from), ['ceo']);
+    this.offs.push(bus.on('link.up', ({ deviceId }) => { this.linked.delete(deviceId); })); // the answer over the link before may be lost: ask again
     this.offs.push(bus.on('device.upserted', (device: Device) => { // the kept list is as new as the last time that PC was here
       if (!device || device.self || device.kind !== 'pc') return;
       if (device.status !== 'online') { this.linked.delete(device.id); return; }

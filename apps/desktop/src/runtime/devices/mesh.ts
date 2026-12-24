@@ -363,6 +363,7 @@ export class DeviceMesh implements DeviceService {
     this.links.set(deviceId, link);
     this.unreachable.delete(deviceId);
     this.retries.cancel(deviceId);
+    if (!outdated) this.deps.bus.emit('link.up', { deviceId }); // before 'online': who caught up at the link before does it again
     this.markSeen(deviceId, outdated ? 'offline' : 'online'); // an update-only link is seen, never online (floor.ts)
     if (outdated) this.deps.log.info('peer below the version floor: update-only link', { deviceId, version: peer.channel.peerVersion.app ?? record.caps.version ?? 'unknown' });
     peer.channel.onClose((code, why) => {

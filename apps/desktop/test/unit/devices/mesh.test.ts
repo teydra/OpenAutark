@@ -413,6 +413,7 @@ test('a redial the other PC gave up behind its welcome (this one stalled) keeps 
   await settle();
   high.givesUp = true; // its handshake time ran out before this PC, stalled, read the welcome
   low.timers.fire();
+  await until(() => low.timers.count() > 0, 'the next try'); // the dial may still be checking the welcome
   await settle();
   assert.equal(low.mesh.online(idOf(high)), false, 'a link over a closed socket would never be heard to close');
   assert.equal(low.timers.count(), 1, 'the next try is armed');

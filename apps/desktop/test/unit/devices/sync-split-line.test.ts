@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groupWakes, isStaleMessageGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { agent } from '../chat/harness.ts';
+import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
@@ -160,4 +161,59 @@ test('wakes go on sync.wakes: a PC that does not take that call does not get the
   assert.equal(b.h.wakes.pending(JONAS), 0);
   assert.equal(a.h.wakes.pending(JONAS), 2, 'both arrived on the second PC');
   assert.ok(a.h.chats.messages(chat.id).some((line) => line.body === 'while A is gone'), 'with their line');
+});
+
+type Call = (peer: string, method: string, params: unknown) => Promise<unknown>;
+
+/** The first call of `method` from `pc` hangs on a link that died without a word; `cut` ends it, all others go. */
+function hangs(pc: Pc, method: string): { readonly hung: boolean; cut(): void } {
+  const devices = pc.h.services.devices as unknown as { call: Call };
+  const call = devices.call;
+  let end: (() => void) | undefined;
+  devices.call = (peer, name, params) => (name === method && !end
+    ? new Promise((_, reject) => { end = () => reject(new Error('The link dropped while the call ran.')); })
+    : call(peer, name, params));
+  return { get hung() { return end !== undefined; }, cut: () => end!() };
+}
+
+test('a wake whose call hangs on a dead link goes once more when its PC was reached over another one meanwhile', async () => {
+  const { a, b, chat } = await apart();
+  const arrived = wakesOn(a, chat.id);
+  const link = hangs(b, WAKES_METHOD);
+  b.h.wakes.wake({ agentId: JONAS, reason: 'manual', note: 'the weekly report' });
+  for (let i = 0; i < 3; i++) await settle();
+  assert.ok(link.hung);
+  b.sync.resume('dev_a'); // the catch-up over the new link ended; nothing else comes from A after it
+  await settle();
+  assert.deepEqual(arrived, []);
+  link.cut();
+  for (let i = 0; i < 5; i++) await settle();
+  assert.deepEqual(arrived, [['while A is gone']], 'once, with its line');
+  assert.equal(b.h.wakes.pending(JONAS), 0);
+});
+
+for (const ended of [true, false]) {
+  test(`wakes whose rows were asked for over a dead link are taken once the next run has them (${ended ? 'it ended before' : 'it still runs'})`, async () => {
+    const { a } = await apart();
+    const link = hangs(a, PULL_METHOD);
+    const taking = a.sync.wakes.receive({ wakes: [{ agentId: JONAS, reason: 'manual', note: 'the weekly report' }] }, 'dev_b').then(() => 'taken', () => 'refused');
+    for (let i = 0; i < 100 && !link.hung; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.ok(link.hung);
+    a.sync.core.relinked('dev_b');
+    const next = a.sync.core.pull('dev_b');
+    if (ended) assert.equal(await next, true);
+    link.cut();
+    assert.equal(await taking, 'taken');
+    assert.equal(a.h.wakes.list(JONAS).filter((wake) => wake.reason === 'manual').length, 1);
+  });
+}
+
+test('a run left behind with none after it did not catch up', async () => {
+  const { a } = await apart();
+  const link = hangs(a, PULL_METHOD);
+  const left = a.sync.core.pull('dev_b');
+  for (let i = 0; i < 100 && !link.hung; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  a.sync.core.relinked('dev_b');
+  link.cut();
+  assert.equal(await left, false);
 });
