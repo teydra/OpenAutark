@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { UpgradeError } from '../../../src/runtime/db/upgrade.ts';
+import { BackupNotOpened } from '../../../src/runtime/portability/new-company.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { guardedBoot } from '../../../src/runtime/repair/boot.ts';
 import { BootJournal, MAX_ATTEMPTS, STABLE_MS } from '../../../src/runtime/repair/journal.ts';
@@ -70,6 +71,16 @@ test('failed(): an upgrade problem pins at once with the schemas; other errors o
   const problem = other.failed(error, '2.0.0');
   assert.deepEqual({ code: problem?.code, dataSchema: problem?.dataSchema, appSchema: problem?.appSchema, detail: problem?.detail }, { code: 'schema_newer', dataSchema: 99, appSchema: error.appSchema, detail: 'newer data' });
   assert.equal(other.begin('2.0.0').problem?.code, 'schema_newer');
+});
+
+test('a backup that did not open as a new company: the start notice comes at once, and the next app start tries again', async (t) => {
+  const journal = journalIn(t);
+  const start = async () => { throw new BackupNotOpened(new WorkforceError('bad_request', 'The database in this backup is damaged.')); };
+  const boot = await guardedBoot({ journal, version: '3.0.0', start, repair: (problem) => `repair:${problem.code}`, later: () => undefined });
+  assert.equal(boot.kind === 'repair' && boot.repair, 'repair:backup_not_opened');
+  assert.equal(boot.kind === 'repair' && boot.problem.detail, 'The database in this backup is damaged.');
+  journal.clearRepair(); // what the repair runtime does when it opens (repair/service.ts)
+  assert.deepEqual(journal.begin('3.0.0'), { attempt: 1 });
 });
 
 test('guardedBoot: runtime → up + one stable timer; upgrade error → repair in this process; other error → rethrown, repair at the next start', async (t) => {

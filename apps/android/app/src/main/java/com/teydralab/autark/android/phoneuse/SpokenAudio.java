@@ -77,8 +77,11 @@ final class SpokenAudio {
     static long soundMs(long bytes) { return bytes / 2 * 1000L / RATE; }
 
     /** Where a piece of pcm[0, length) ends: the middle of the quietest 50 ms window in its last QUIET_SEARCH_MS. */
-    static int quietCut(short[] pcm, int length) {
-        int start = Math.max(0, length - samples(QUIET_SEARCH_MS));
+    static int quietCut(short[] pcm, int length) { return quietCut(pcm, length, QUIET_SEARCH_MS); }
+
+    /** The same in its last `searchMs`. */
+    static int quietCut(short[] pcm, int length, int searchMs) {
+        int start = Math.max(0, length - samples(searchMs));
         if (length - start < WINDOW) return length;
         long best = Long.MAX_VALUE;
         int at = length;

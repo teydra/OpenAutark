@@ -72,10 +72,10 @@ export interface Methods {
   'system.update': { params: { device?: string }; result: import('../model/devices.ts').UpdateAnswer }; // 19.11.2026: this PC's Update button, or (device) a linked own PC's – what its updater said (E4). Owner scope.
   /** Added by R4 contracts: consistent copy of the database + blobs into `dir` (default chosen by the runtime). Owner scope. */
   'system.backup': { params: { dir?: string } | void; result: { path: string; bytes: number } };
-  /** Added by R4 contracts: stages a backup; it replaces the data on the next start (applyPendingRestore). Owner scope. */
-  'system.restore': { params: { path: string }; result: { ok: true; restartRequired: true } };
-  'system.restoreStatus': { params: void; result: RestoreStatus }; // MM7: staged/last restore, canRestart. Owner scope.
-  'system.restartRuntime': { params: void; result: { ok: true } }; // MM7: the host restarts the runtime (applies a staged restore); 'unavailable' headless. Owner scope.
+  /** Opens a backup as a new company beside this one, which stays as it is (portability/new-company.ts); its id. Owner scope. */
+  'system.restore': { params: { path: string }; result: { ok: true; id: string } };
+  'system.restoreStatus': { params: void; result: RestoreStatus }; // MM7: the backup it was opened from, canRestart. Owner scope.
+  'system.restartRuntime': { params: void; result: { ok: true } }; // MM7: the host restarts the runtime; 'unavailable' headless. Owner scope.
 
   // ----------------------------------------------------------------- org
   'spaces.list': { params: void; result: Space[] };

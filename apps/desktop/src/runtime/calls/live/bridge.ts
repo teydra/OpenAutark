@@ -26,6 +26,7 @@ import { saveRepairNotes } from '../../agents/turn-finish.ts';
 import { isDirect } from '../../chat/direct.ts';
 import { waitIn } from '../../tasks/transitions.ts';
 import { clockSeconds, profileZone } from '../../context/time.ts';
+import { whileHere } from '../../devices/removed-here.ts';
 import { quiet } from '../call-row.ts';
 import { asksAgain, sameRequest } from '../voice/last-turn.ts';
 import { liveCallEnd } from '../call-end.ts';
@@ -261,6 +262,7 @@ export class Bridge {
     const had = entry.closing && handOver ? this.given.get(`${entry.state.callId} ${agentId}`)?.requests : undefined;
     const view = { ...this.view(entry, agentId), chatTitle: this.title(entry), ...(entry.closing ? { over: true as const } : {}), ...(had ? { had } : {}) };
     const callChat = entry.state.conversationId;
+    const here = whileHere(s.db);
     const run = quiet(() => s.dispatcher.activity(), []).find((item) => item.agentId === agentId && !item.split);
     if (run) {
       // A hand-over (or the person addressing it) makes this chat its next one; a plain delta does not.
@@ -272,6 +274,7 @@ export class Bridge {
       }
       if (!handOver && !wake) return; // the cursor stays: the lines come with the next section or wake
     } else if (!handOver && !wake) return;
+    if (here.aborted) return; // removed while the turn was asked: no agent is woken for that company here
     const back = this.take(entry, agentId, delta, true);
     // The person's words in the call answer a task of the agent that waits on them here (as a typed line would,
     // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.

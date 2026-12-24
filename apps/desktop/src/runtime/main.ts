@@ -46,6 +46,7 @@ import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMyId, type MyIdStart } from './person/start.ts'; // 23.12.2026: the person's own My ID
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
 import { startRouteAnswers } from './agents/route-ask.ts';
+import { afterFirstStart } from './agents/work-stop.ts';
 import { startContextAnswers } from './context/context-ask.ts';
 import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
@@ -108,8 +109,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       if (shell && shell.gitBash !== 'ok') log.info('bash on this PC', { kind: shell.kind, gitBash: shell.gitBash, distro: shell.distro });
     });
   }
-  // A restore staged by system.restore replaces the data now – before createCore opens the
-  // database; a v2 backup's skills go back into the workspace (MM8).
+  // A new company made from a backup gets its data now – before createCore opens the database; the
+  // backup's skills go into its workspace (MM8).
   await restoreAtStart(paths, log, options.host);
   using startupLease = startupOwnership(paths.data);
   clearBrowserTmp(paths.temp); // what a crash left of a browser login import
@@ -203,9 +204,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   writeRuntimeInfo(paths.data, port, options.launchToken);
 
   // ---- start the event-driven parts
-  core.scheduler.start();
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
-  watches.start();
+  const offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); // a company opened from a backup waits for its Start
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
   core.accountMonitor.start(firstPulled(s, sync.core));
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
@@ -270,6 +270,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offGitHub?.();
       s.github?.cancel();
       offPicture?.();
+      offHeld();
       watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });
