@@ -62,6 +62,7 @@ function device(over: Partial<TalkDeps> = {}, now = false) {
     realtime: async () => { throw new Error('no realtime model'); },
     realtimeOn: () => false,
     voice: async (_conversationId, callId) => { done.push(`voice ${callId ?? ''}`.trim()); return true; },
+    microphone: async () => ({ close: () => undefined }),
     miss: () => undefined,
     error: () => undefined,
     move: async () => true,
@@ -288,6 +289,21 @@ test('7.1.9: the answer to a join got lost with the connection and the person hu
   await joining;
   await flush();
   assert.deepEqual(d.done, [`start ${CHAT}`, 'end call_run']);
+});
+
+test('7.1.16: hung up while a Join still opens its microphone: it is closed again, and the PC is asked for nothing', async () => {
+  let opens: (microphone: { close(): void }) => void = () => undefined;
+  const d = device({ microphone: () => new Promise((resolve) => { opens = resolve; }) });
+  const joining = joinCall(CHAT, 'call_run', d.deps);
+  await flush();
+  assert.deepEqual(d.done, [], 'nothing is asked before it is open');
+  stopRealtime(CHAT);
+  opens({ close: () => { d.done.push('closed'); } });
+  await flush();
+  for (const asked of d.starts) asked.answer('call_run'); // none; a start asked all the same fails below instead of waiting for ever
+  await joining;
+  await flush();
+  assert.deepEqual(d.done, ['closed']);
 });
 
 test('7.1.9: a join the PC answered, hung up before this device knows its voice: the call is left', async () => {
