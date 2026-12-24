@@ -130,9 +130,8 @@ export class ClaudeStatus {
     this.graceMs = deps.graceMs ?? CLAUDE_EXIT_GRACE_MS;
   }
 
-  /** The env of a Claude process; without an account (`--help`) none is named. */
-  envFor(account?: Account): NodeJS.ProcessEnv {
-    return childEnv(this.env, { ...NO_CLI_CRON, CLAUDE_CONFIG_DIR: account?.home });
+  envFor(account: Account): NodeJS.ProcessEnv {
+    return childEnv(this.env, { ...NO_CLI_CRON, CLAUDE_CONFIG_DIR: account.home });
   }
 
   /**
