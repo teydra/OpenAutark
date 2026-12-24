@@ -4,13 +4,16 @@
 // made under "+" › Connect says so (madeToJoin) and, until it asked, carries the code the person typed there
 // (handedCode) – the other side still accepts by hand.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, watchFile, unwatchFile } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
+import { companyOwnership } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
+import { validRemoteId } from '../../shared/model/remote.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
 import { joinUsers } from './home-owners.ts';
+import { checkProfile as check, profileCard as profile, withLocalUser } from './local-users.ts';
 import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, type App, type Bound } from './person.ts';
 import { writeAtomic } from './text-doc.ts';
 
@@ -20,14 +23,6 @@ export function profileLogins(app: App): string | undefined {
   if (!root) return undefined;
   const { storeId } = startPerson(app);
   return storeId === LEGACY ? root : path.join(root, '.profiles', storeId);
-}
-
-const FILE_ID = /^[0-9a-f]{64}$/;
-
-function profile(id: string, name: string, photo?: string | null, photoOf?: unknown): LocalProfile {
-  const stem = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '.').replace(/^\.|\.$/g, '').slice(0, 24) || 'me';
-  const of = photo && typeof photoOf === 'string' && FILE_ID.test(photoOf) ? photoOf : undefined;
-  return { id, name, username: stem, ...(photo ? { photo } : {}), ...(of ? { photoOf: of } : {}) };
 }
 
 export function localProfile(app: App): LocalProfile | undefined {
@@ -49,11 +44,6 @@ export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[
       return account ? { ...entry, profile: account } : entry;
     } catch { return entry; } // an unreadable sibling must not hide this company
   });
-}
-
-function check(name: string, photo?: string | null): void {
-  if (!name.trim() || name.length > 120 || /[\u0000-\u001f]/.test(name)) throw new WorkforceError('bad_request', 'Enter your name.');
-  if (photo && (photo.length > 48000 || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(photo))) throw new WorkforceError('bad_request', 'Choose a smaller photo.');
 }
 
 function save(dir: string, id: string, name: string, photo?: string | null, photoOf?: string): LocalProfile {
@@ -133,13 +123,18 @@ export function joinProfile(app: App, entries: CompanyEntry[], profileId: string
   return localProfile(app)!;
 }
 
-/** Reserve a new folder and choose the plan home before the new runtime starts. */
-export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
+function destination(app: App, input: ProfileCompanyInput) {
   const dir = app.companies?.dir;
   const company = input.company?.trim();
   if (!dir || (input.start === 'join' ? input.company !== undefined : input.code !== undefined || !company || company.length > 200 || /[\u0000-\u001f]/.test(company))) {
     throw new WorkforceError('bad_request', 'Only a new company needs a name.');
   }
+  return { dir, company };
+}
+
+/** Reserve a new folder and choose the plan home before the new runtime starts. */
+export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
+  const { dir, company } = destination(app, input);
   const picked = input.profileId ? chosen(app, entries, input.profileId) : undefined;
   const account = picked?.shown ?? save(dir, randomUUID(), input.name ?? '', input.photo);
   const person: Bound = picked?.person ?? { id: account.id, storeId: account.id };
@@ -151,6 +146,61 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   // Chosen: no start judges it by its name.
   bind(folder, { id: person.id, storeId: person.storeId, company, start: input.start, code: input.code });
   return id;
+}
+
+/** A new company in a selected user's local home. No creation by name, implicit owner or Connect here.
+ * Prepare the complete binding outside the list. Only its final rename makes the new company visible. */
+export function createForLocalUser(app: App, input: { profileId: string; company: string }): string {
+  if (!input || typeof input.profileId !== 'string' || !input.profileId || typeof input.company !== 'string'
+    || Object.keys(input).some((key) => key !== 'profileId' && key !== 'company')) {
+    throw new WorkforceError('bad_request', 'Choose a profile and name the new company.');
+  }
+  const { profileId, company: name } = input;
+  const { company } = destination(app, { company: name });
+  return reserveLocalCompany(app, profileId, { company });
+}
+
+/** The same temporary handoff as ordinary Connect. The chosen profile owns the local folder,
+ * not membership: the new window must still ask and be accepted. */
+export function joinForLocalUser(app: App, input: { profileId: string; start: 'join'; code: string }): string {
+  if (!input || typeof input.profileId !== 'string' || !input.profileId || input.start !== 'join'
+    || typeof input.code !== 'string' || !validRemoteId(input.code)
+    || Object.keys(input).some((key) => key !== 'profileId' && key !== 'start' && key !== 'code')) {
+    throw new WorkforceError('bad_request', 'Choose a profile and enter a code.');
+  }
+  return reserveLocalCompany(app, input.profileId, { start: 'join', code: input.code });
+}
+
+function reserveLocalCompany(app: App, profileId: string, start: Pick<Bound, 'company' | 'start' | 'code'>): string {
+  let handoffFailed = false;
+  const created = withLocalUser(app, profileId, (person) => {
+    const { dir } = app.companies!;
+    const id = nextCompanyId(readdirSync(dir));
+    const folder = path.join(dir, id);
+    using lease = companyOwnership(folder, 'exclusive');
+    const stage = mkdtempSync(path.join(dir, '.new-'));
+    try {
+      bind(stage, { ...person, company: start.company, start: start.start });
+      mkdirSync(folder, { mode: 0o700 });
+      try {
+        renameSync(bindingFile(stage), bindingFile(folder));
+      } catch (error) {
+        try { rmdirSync(folder); } catch { /* only an empty reservation is ours to release */ }
+        throw error;
+      }
+      // Never leave a handoff in an abandoned stage. Once published, even a failed handoff must
+      // preserve the binding and its store: reload the home and open that Connect window manually.
+      if (start.code) {
+        try { bind(folder, { ...person, start: start.start, code: start.code }); }
+        catch { handoffFailed = true; }
+      }
+      return id;
+    } finally {
+      try { rmSync(stage, { force: true, recursive: true }); } catch { /* not a listed company */ }
+    }
+  });
+  if (handoffFailed) throw new WorkforceError('unavailable', 'Open the new company to continue.');
+  return created;
 }
 
 /** Was this company made under "+" › Connect? A restart comes without `--start=join`. */

@@ -18,7 +18,7 @@ import { parseText } from '../settings/schema.ts';
 import { companyFolder, listCompanies } from './companies.ts';
 import { addRun, hadOwners, hasOwners, keepSeen, readOwners, seenIn, withOwners, type Seen } from './home-owners.ts';
 import { ROOT_SETTINGS } from './layout.ts';
-import { writeAtomic } from './text-doc.ts';
+import { statFile, writeAtomic } from './text-doc.ts';
 
 export type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** The person, and the plan store, from before there were profiles. */
@@ -71,6 +71,25 @@ function written(app: App): Bound | undefined {
   if (![id, shown ?? id, storeId ?? id].every(valid)) throw new WorkforceError('conflict', 'Unreadable local profile.');
   if (id === LEGACY && !shown && !storeId && company === undefined && app.companies) return undefined; // 0.3.61–0.3.66 wrote this whoever the person was
   return { id: shown ?? id, storeId: storeId ?? id, company, ...(start ? { start } : {}), ...(code ? { code } : {}), written: storeId ? 'whole' : 'older' };
+}
+
+/** Only an existing binding, including a committed first look at this exact old folder (before it first started).
+ * A picker cannot start migration, infer ownership by name, or use an unrecorded fallback person. */
+export function verifiedBindings(app: App) {
+  let seen: Seen | undefined;
+  return (dataDir: string): Pick<Bound, 'id' | 'storeId'> | undefined => {
+    if (!app.companies || !statFile(dataDir)?.isDirectory()) return;
+    const file = statFile(bindingFile(dataDir));
+    if (file && !file.isFile()) return;
+    const saved = written({ ...app, dataDir });
+    if (saved) return { id: saved.id, storeId: saved.storeId };
+    if (!used(dataDir)) return;
+    seen ??= readOwners(app.companies.dir, seenIn)?.got ?? new Map();
+    const kept = seen.get(path.basename(dataDir));
+    if (kept?.stamp && kept.stamp === stampOf(dataDir) && valid(kept.id) && valid(kept.storeId)) {
+      return { id: kept.id, storeId: kept.storeId };
+    }
+  };
 }
 
 /** The first look at this PC's old companies. The old store's first person keeps 'legacy'. Another name gets an id derived
