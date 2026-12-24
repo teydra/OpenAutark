@@ -487,6 +487,7 @@ test('a "no" the recognizer made another word of: the other name behind the call
     'er aut aruf Thomas an. Mein lieber Hanna.', 'Ruf Thomas an. Kein lieber Hanna.', 'Ruf Thomas an mein lieber Hanna', 'Ruf Thomas an. Ein Hanna.', 'Ruf Thomas an. Lieber Hanna.', 'Ruf Thomas an. Hanna.',
     'Call Thomas. Now, Hanna.', 'Call Thomas. Know, rather Hanna.', 'Call Thomas. Or rather Hanna.', 'Appelle Thomas. Non, Hanna.',
     'Ruf Thomas an. Ach was, Hanna.', 'Call Thomas. Not Thomas, Hanna.', 'Ruf Thomas an. Ne, nicht Thomas, Hanna.',
+    'Ruf Thomas an. Ne, Hanna warte.', 'Ruf Thomas an. Ne Hanna warte.', 'Ruf Thomas an. Ne, Hanna mal warte.',
   ]) for (const sure of [0.6, 0.95]) {
     const found = await read({ words, places: true }, says('call', 'Thomas', { sure }));
     assert.deepEqual(whom(found), asks, `${sure}: ${words}`);

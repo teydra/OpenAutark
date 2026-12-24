@@ -68,7 +68,8 @@ function takesBack(parts: readonly (readonly string[])[], n: number, all: readon
   const at = part.findIndex((word) => !AH.test(word) && !FILLER.has(word));
   if (part[at] === 'ne') { // "Ne, Clara." – not "Ne, der wartet schon."
     const [own = []] = [part.slice(at + 1), ...parts.slice(n + 1)].map((words) => words.filter((word) => !small(word) && (NE_OFF.test(word) || !AH.test(word)))).filter((words) => words.length);
-    if (NE_OFF.test(own[0] ?? '') || heardNames(own, all).some((hit) => hit.count === own.length)) return true;
+    const bare = own.filter((word) => !AH.test(word)); // "Ne, Clara warte." names her too, with no comma
+    if (NE_OFF.test(own[0] ?? '') || heardNames(bare, all).some((hit) => hit.count === bare.length)) return true;
   }
   if (nope(part[at])) {
     if (part[at] !== 'no') return !/^(sagen|gesagt)$/.test(part[at + 1] ?? ''); // "no" is also a word before a noun or a verb, "nein" only beside "sagen"
