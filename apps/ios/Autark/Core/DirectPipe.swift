@@ -34,6 +34,15 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
         return pipe
     }
 
+    /// Over a socket that stands already, or one opened with its own limits (My ID: the person's own devices on this network).
+    static func over(_ open: (WebSocketListener) throws -> WebSocketLink) throws -> DirectPipe {
+        let pipe = DirectPipe()
+        let link = try open(pipe)
+        pipe.lock.lock(); pipe.socket = link; let gone = pipe.closedFlag; pipe.lock.unlock()
+        if gone { throw AutarkError("The other device closed the connection.") }
+        return pipe
+    }
+
     /// `http(s)://host:port` → `ws(s)://host:port/peer/phone`; nil for anything else (a user name, a path-less relay: address, a bad port).
     public static func url(_ address: String?) -> String? {
         guard let address = address, address.count <= 200 else { return nil }
@@ -113,6 +122,10 @@ public final class DirectPipe: LinkPipe, WebSocketListener {
 
     public func close() {
         if let link = current() { link.close() } else { closed("closed") }
+    }
+
+    public func close(code: Int) {
+        if let link = current() { link.close(code: code) } else { closed("closed") }
     }
 
     public func probe() {

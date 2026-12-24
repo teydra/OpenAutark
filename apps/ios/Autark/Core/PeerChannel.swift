@@ -5,16 +5,23 @@
 // relay/PeerChannel.java. identity-sync P8: the hello names link protocol 3 – this app speaks the one frame set (PageLink) – and
 // the welcome's `p` is kept (peerProtocol: a device below 3 speaks no frames and is told to update, PhoneConnection); P5: the hello
 // carries this phone's signed list row (`rows: [row]`) once it has one (Membership), so a device that has not heard of it takes it.
+// My ID: PeerSides.swift runs the same handshake from either side without waiting (`step`), signed by a key this file never sees (PeerSelf).
 // Never: accepts a device key other than the pinned one, or a text frame after the handshake.
 import Foundation
 
 public protocol PeerListener: AnyObject {
     func message(_ message: JSONObject)
     func closed()
+    /// A frame that opened and holds no JSON object.
+    func odd()
+}
+
+public extension PeerListener {
+    func odd() {}
 }
 
 public final class PeerChannel: PipeListener {
-    private enum Handshake { case text(String), closed }
+    enum Handshake { case text(String), closed }
 
     private static let maxFrame = 8 * 1024 * 1024
 
@@ -32,8 +39,10 @@ public final class PeerChannel: PipeListener {
     private var closedFlag = false
     private var listener: PeerListener?
     private var peerProtocolValue = 1
+    /// Hears the handshake as it comes, instead of connect() waiting for it (PeerSides).
+    private var step: ((Handshake) -> Void)?
 
-    private init(tunnel: LinkPipe) { self.tunnel = tunnel }
+    init(tunnel: LinkPipe, step: ((Handshake) -> Void)? = nil) { self.tunnel = tunnel; self.step = step }
 
     /// Runs the handshake as the dialing side over `tunnel`; the device must prove the key `pcPublicKey`. `row`: this phone's signed
     /// list row for the hello (nil: no `rows` field at all – a phone paired before has none until it re-enrolled).
@@ -59,16 +68,25 @@ public final class PeerChannel: PipeListener {
         let result: PeerHandshake.Result
         do { result = try PeerHandshake.finish(seed: seed, ephSecret: eph.secret, ephPub: eph.pub, nonce: nonce, welcome: welcome, pcPublicKey: pcPublicKey) }
         catch { tunnel.close(); throw error }
-        let p = Json.num(welcome, "p", 1)
-        channel.lock.lock()
-        channel.sendKey = result.sendKey
-        channel.receiveKey = result.receiveKey
-        channel.peerProtocolValue = p > 0 && p < 1_000 ? p : 1
-        channel.ready = true
-        channel.lock.unlock()
+        channel.opens(send: result.sendKey, receive: result.receiveKey, peer: welcome)
         tunnel.sendText(Json.write(result.auth))
         return channel
     }
+
+    /// The handshake is done: from here on both sides send sealed frames. `peer`: the other side's hello or welcome.
+    func opens(send: Bytes, receive: Bytes, peer: JSONObject) {
+        let p = Json.num(peer, "p", 1)
+        lock.lock()
+        sendKey = send
+        receiveKey = receive
+        peerProtocolValue = p > 0 && p < 1_000 ? p : 1
+        ready = true
+        step = nil
+        lock.unlock()
+    }
+
+    /// Who hears it from now on.
+    func listen(_ listener: PeerListener) { lock.lock(); if !closedFlag { self.listener = listener }; lock.unlock() }
 
     public var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closedFlag }
 
@@ -108,10 +126,11 @@ public final class PeerChannel: PipeListener {
     public func message(_ data: Bytes, text: Bool) {
         lock.lock()
         let isReady = ready
+        let step = self.step
         lock.unlock()
         if !isReady {
             if !text || data.count > 4096 { tunnel.close(); return }
-            handshake.offer(.text(Crypto.string(data)))
+            if let step = step { step(.text(Crypto.string(data))) } else { handshake.offer(.text(Crypto.string(data))) }
             return
         }
         if text || data.count < 24 || data.count > PeerChannel.maxFrame { close(); return }
@@ -127,7 +146,7 @@ public final class PeerChannel: PipeListener {
         receiveCounter = Int64(truncatingIfNeeded: counter)
         let target = listener
         lock.unlock()
-        guard let message = try? Json.object(Crypto.string(plain)) else { return }
+        guard let message = try? Json.object(Crypto.string(plain)) else { target?.odd(); return }
         target?.message(message)
     }
 
@@ -137,8 +156,10 @@ public final class PeerChannel: PipeListener {
         closedFlag = true
         let target = listener
         listener = nil // breaks the reference cycle with whoever listens
+        let step = self.step
+        self.step = nil
         lock.unlock()
-        handshake.offer(.closed)
+        if let step = step { step(.closed) } else { handshake.offer(.closed) }
         target?.closed()
     }
 }
@@ -162,26 +183,40 @@ enum PeerHandshake {
         return hello
     }
 
-    private static func key32(_ value: String?) -> Bytes? {
+    static func key32(_ value: String?) -> Bytes? {
         guard let value = value, let raw = Crypto.fromB64url(value), raw.count == 32 else { return nil }
         return raw
     }
 
+    static func transcript(pubC: Bytes, ephC: Bytes, nonce: Bytes, pubS: Bytes, ephS: Bytes) -> Bytes {
+        Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), pubC, ephC, nonce, pubS, ephS))
+    }
+
+    /// The two keys: the first is the dialing side's to send with.
+    static func keys(secret: Bytes, peer: Bytes, hash: Bytes) throws -> (toServer: Bytes, toClient: Bytes) {
+        let shared: Bytes
+        do { shared = try Crypto.x25519(secret: secret, peerPublic: peer) } catch { throw AutarkError("The device's key is not valid.") }
+        let okm = Crypto.hkdf(ikm: shared, salt: hash, info: "wf-peer-v1 keys", length: 64)
+        return (Bytes(okm[0..<32]), Bytes(okm[32..<64]))
+    }
+
     /// Verifies the PC's welcome (its key must be `pcPublicKey`) and derives the keys and the auth message.
     static func finish(seed: Bytes, ephSecret: Bytes, ephPub: Bytes, nonce: Bytes, welcome: JSONObject, pcPublicKey: Bytes) throws -> Result {
-        let pub = Crypto.ed25519Public(seed: seed)
+        try finish(as: PeerSelf(deviceId: "", pub: Crypto.ed25519Public(seed: seed)) { Crypto.sign(seed: seed, message: $0) },
+                   ephSecret: ephSecret, ephPub: ephPub, nonce: nonce, welcome: welcome, pcPublicKey: pcPublicKey)
+    }
+
+    static func finish(as me: PeerSelf, ephSecret: Bytes, ephPub: Bytes, nonce: Bytes, welcome: JSONObject, pcPublicKey: Bytes) throws -> Result {
         guard welcome["t"] as? String == "welcome", let pubS = key32(Json.str(welcome, "pub")), let ephS = key32(Json.str(welcome, "eph")),
               let sig = Json.str(welcome, "sig"), pubS == pcPublicKey else {
             throw AutarkError("This is not the paired device.")
         }
-        let hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), pub, ephPub, nonce, pubS, ephS))
+        let hash = transcript(pubC: me.pub, ephC: ephPub, nonce: nonce, pubS: pubS, ephS: ephS)
         guard Crypto.verify(publicKey: pubS, message: Crypto.concat(Crypto.utf8("server"), hash), signature: Crypto.fromB64url(sig)) else {
             throw AutarkError("The device's signature is not valid.")
         }
-        let shared: Bytes
-        do { shared = try Crypto.x25519(secret: ephSecret, peerPublic: ephS) } catch { throw AutarkError("The device's key is not valid.") }
-        let okm = Crypto.hkdf(ikm: shared, salt: hash, info: "wf-peer-v1 keys", length: 64)
-        let auth: JSONObject = ["t": "auth", "sig": Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.concat(Crypto.utf8("client"), hash)))]
-        return Result(auth: auth, sendKey: Bytes(okm[0..<32]), receiveKey: Bytes(okm[32..<64]), hash: hash)
+        let made = try keys(secret: ephSecret, peer: ephS, hash: hash)
+        let auth: JSONObject = ["t": "auth", "sig": Crypto.b64url(try me.sign(Crypto.concat(Crypto.utf8("client"), hash)))]
+        return Result(auth: auth, sendKey: made.toServer, receiveKey: made.toClient, hash: hash)
     }
 }

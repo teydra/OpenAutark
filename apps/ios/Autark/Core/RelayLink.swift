@@ -7,7 +7,9 @@
 // connection that does not answer a ping within 2 s, checkAlive() probes one that was silent for a while (URLSession answers the
 // server's pings itself, so the app never sees them); the server's text beat is echoed. The server's daily tunnel budget seen used
 // up (a signalling tunnel, a refusal or a tunnel closed with 'quota') goes to the events as `limit` (Konrad #1425).
-// Never: trusts a box key its device's key did not sign, accepts tunnels, or makes this phone findable.
+// My ID: the person's own connection is a RelayLink of its own (RelayPerson.swift): it registers with what its owner says, with no key here,
+// and takes tunnels from the devices of the person. Nothing of it stands on a company's connection.
+// Never: trusts a box key its device's key did not sign, accepts tunnels for a company, or makes this phone findable.
 import Foundation
 #if canImport(os)
 import os
@@ -64,16 +66,18 @@ public final class RelayLink: WebSocketListener {
         public let cert: Proofs.Cert?
     }
 
-    private let seed: Bytes
-    private let publicKey: Bytes
+    private let seed: Bytes // empty on the person's own connection
+    let publicKey: Bytes
     /// The pinned PCs and (P5, protocol 2) the other devices of the company online now, with their box keys.
-    private let presence: Presence
+    let presence: Presence
     /// P5: this phone's certificate and numbers for a protocol-2 hello (nil: protocol 1 only).
     private let company: Membership?
     private weak var events: RelayEvents?
     private let connector: WebSocketConnector
-    private let box = Crypto.x25519Pair()
-    private let boxPub: String
+    /// My ID: what the person's own connection has besides (nil: a company's, or none yet).
+    let own: RelayOwn?
+    let box = Crypto.x25519Pair()
+    let boxPub: String
     private let lock = NSLock()
     private var pending = [Int: Future<JSONObject>]()
     private var tunnels = [Int: Tunnel]()
@@ -91,23 +95,42 @@ public final class RelayLink: WebSocketListener {
         self.presence = Presence(pins: pins, company: company?.companyPub)
         self.connector = connector
         self.events = events
+        self.own = nil
         self.boxPub = Crypto.b64url(box.pub)
+    }
+
+    /// The person's own connection (My ID): `person` says the registration and signs, `publicKey` is the person's key of this phone.
+    init(person: RelayPerson, publicKey: Bytes, connector: WebSocketConnector) {
+        seed = []
+        self.publicKey = publicKey
+        company = nil
+        presence = Presence(pins: [], company: nil)
+        self.connector = connector
+        events = person
+        own = RelayOwn(person)
+        boxPub = Crypto.b64url(box.pub)
     }
 
     /// Connects and registers; returns once the server said ready.
     public func connect(url: String) throws {
-        lock.lock(); startedAt = Clock.nowMs(); lock.unlock()
-        RelayTrace.step("connect", 0)
-        let link: WebSocketLink
-        do { link = try connector.connect(url: url, listener: self) } catch { RelayTrace.step("socket failed", sinceStart()); throw error }
-        RelayTrace.step("socket open", sinceStart())
-        lock.lock(); socket = link; lock.unlock()
-        link.start()
+        try begin(url: url)
         do { _ = try ready.get(timeout: 15) } catch {
             RelayTrace.step("register timeout or closed", sinceStart())
             close()
             throw AutarkError("The meeting server did not register this phone.")
         }
+    }
+
+    /// Connects; the registration goes on by itself (what connect() waits for).
+    func begin(url: String) throws {
+        lock.lock(); startedAt = Clock.nowMs(); lock.unlock()
+        RelayTrace.step("connect", 0)
+        let link: WebSocketLink
+        do { link = try connector.connect(url: url, listener: self) } catch { RelayTrace.step("socket failed", sinceStart()); throw error }
+        RelayTrace.step("socket open", sinceStart())
+        lock.lock(); socket = link; let gone = downFlag; lock.unlock()
+        if gone { link.close(); throw AutarkError("The meeting server did not register this phone.") }
+        link.start()
     }
 
     private var startedAt: Int64 = 0
@@ -208,20 +231,50 @@ public final class RelayLink: WebSocketListener {
 
     /// A tunnel to the pinned PC (or device of the company) `fp`; the opener's ephemeral key is signed with this phone's device key.
     public func open(_ fp: String) throws -> Tunnel {
+        let asked = try opening(fp)
+        let reply = try ask(asked.frame(Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.utf8(asked.text)))), timeoutMs: 10_000)
+        return try opened(reply, asked)
+    }
+
+    /// A tunnel asked for: the keys for it and what the opener signs.
+    struct Opening {
+        let fp: String
+        let e: String
+        let text: String
+        let sendKey: Bytes
+        let receiveKey: Bytes
+        func frame(_ es: String) -> JSONObject { ["t": "open", "to": fp, "e": e, "es": es] }
+    }
+
+    func opening(_ fp: String) throws -> Opening {
         guard let box = presence.box(fp), let boxRaw = Crypto.fromB64url(box) else { throw AutarkError("This device is not online at the meeting server.") }
         let eph = Crypto.x25519Pair()
         let okm = Crypto.hkdf(ikm: try Crypto.x25519(secret: eph.secret, peerPublic: boxRaw), salt: Crypto.concat(eph.pub, boxRaw), info: RelayLink.tunnelInfo, length: 64)
         let e = Crypto.b64url(eph.pub)
-        let es = Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.utf8("wf-relay-v1|tunnel|\(e)|\(box)")))
-        let reply = try ask(["t": "open", "to": fp, "e": e, "es": es] as JSONObject, timeoutMs: 10_000)
+        return Opening(fp: fp, e: e, text: RelayLink.tunnelText(e, box), sendKey: Bytes(okm[0..<32]), receiveKey: Bytes(okm[32..<64]))
+    }
+
+    static func tunnelText(_ e: String, _ box: String) -> String { "wf-relay-v1|tunnel|\(e)|\(box)" }
+
+    func opened(_ reply: JSONObject, _ asked: Opening) throws -> Tunnel {
         let tid = Json.num(reply, "tid", -1)
         if tid < 0 || reply["t"] as? String != "opened" { throw AutarkError("The meeting server did not open a tunnel.") }
         if reply["held"] as? String == "quota" { events?.limit(at: Clock.nowMs()) } // a signalling tunnel: enough to agree on a way, no more
         else if reply["held"] == nil { events?.limit(at: 0) }
-        let tunnel = Tunnel(tid: tid, peer: fp, link: LinkAdapter(owner: self), sendKey: Bytes(okm[0..<32]), receiveKey: Bytes(okm[32..<64]))
+        return tunnel(tid, asked.fp, sendKey: asked.sendKey, receiveKey: asked.receiveKey)
+    }
+
+    func tunnel(_ tid: Int, _ fp: String, sendKey: Bytes, receiveKey: Bytes) -> Tunnel {
+        let tunnel = Tunnel(tid: tid, peer: fp, link: LinkAdapter(owner: self), sendKey: sendKey, receiveKey: receiveKey)
         lock.lock(); tunnels[tid] = tunnel; lock.unlock()
         return tunnel
     }
+
+    /// The tunnels that stand now.
+    var openTunnels: [Tunnel] { lock.lock(); defer { lock.unlock() }; return Array(tunnels.values) }
+
+    /// A number for a question to the server.
+    func newRef() -> Int { lock.lock(); defer { lock.unlock() }; nextRef += 1; return nextRef - 1 }
 
     private final class LinkAdapter: TunnelLink {
         weak var owner: RelayLink?
@@ -272,7 +325,7 @@ public final class RelayLink: WebSocketListener {
         return "The meeting server could not complete this (\(code)). Try again in a moment."
     }
 
-    private func sendJson(_ frame: JSONObject) {
+    func sendJson(_ frame: JSONObject) {
         guard let ws = current() else { return }
         do { try ws.sendText(Json.write(frame)) } catch { ws.kill() }
     }
@@ -281,6 +334,7 @@ public final class RelayLink: WebSocketListener {
 
     public func text(_ text: String) {
         guard let frame = try? Json.object(text), let type = Json.str(frame, "t") else { return }
+        if own?.hears(type, frame, on: self) == true { return }
         switch type {
         case "challenge":
             guard let n = Json.str(frame, "n"), n.count <= 64 else { RelayTrace.step("challenge refused", sinceStart()); close(); return }
@@ -291,6 +345,7 @@ public final class RelayLink: WebSocketListener {
             for entry in frame["online"] as? [Any] ?? [] { if let map = entry as? JSONObject { seen(map) } }
             RelayTrace.step("ready", sinceStart())
             ready.complete(true)
+            own?.person?.ready(on: self)
         case "presence":
             if frame["online"] as? Bool == true { seen(frame) }
             else if presence.gone(Json.str(frame, "fp")) { events?.presence(online: false) }
@@ -353,6 +408,7 @@ public final class RelayLink: WebSocketListener {
         ready.fail(AutarkError(reason))
         for future in waiting { future.fail(AutarkError(reason)) }
         for tunnel in open { tunnel.ended() }
+        own?.ended()
         events?.down(reason: reason)
     }
 

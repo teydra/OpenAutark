@@ -16,6 +16,8 @@ public protocol LinkPipe: AnyObject {
     func sendText(_ text: String)
     func sendBinary(_ data: Bytes)
     func close()
+    /// The same with the reason the other side may read (a tunnel has no room for it).
+    func close(code: Int)
     /// True for a socket straight to the PC, false for a tunnel through the meeting server.
     var direct: Bool { get }
     /// Pings now and ends the pipe when nothing answers within RelayLink.probeMs (a tunnel's server link is probed itself).
@@ -25,6 +27,7 @@ public protocol LinkPipe: AnyObject {
 }
 
 public extension LinkPipe {
+    func close(code: Int) { close() }
     func probe() {}
     func checkAlive() {}
 }
@@ -44,6 +47,8 @@ public protocol WebSocketLink: AnyObject {
     /// A ping frame; its pong counts as a frame.
     func ping() throws
     func close()
+    /// The same with the code the other side reads.
+    func close(code: Int)
     /// Ends a stuck connection at once, the listener hears `closed` once.
     func kill()
     var isClosed: Bool { get }
@@ -51,6 +56,10 @@ public protocol WebSocketLink: AnyObject {
     var lastFrameAt: TimeInterval { get }
     /// Frames read so far.
     var frames: Int { get }
+}
+
+public extension WebSocketLink {
+    func close(code: Int) { close() }
 }
 
 /// What a connect may take: how long the TCP connect and the upgrade get, and the biggest message the socket accepts.

@@ -103,6 +103,8 @@ final class URLSessionSocket: NSObject, WebSocketLink, URLSessionWebSocketDelega
 
     func close() { finish(reason: "closed", code: .normalClosure) }
 
+    func close(code: Int) { finish(reason: "closed", code: URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .normalClosure) }
+
     func kill() { finish(reason: "killed", code: .goingAway) }
 
     private func finish(reason: String, code: URLSessionWebSocketTask.CloseCode) {
