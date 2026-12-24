@@ -1,8 +1,8 @@
 // Owns: the steps a person actually sees when installing, per platform. One source for /access/,
 // /download/ and the /download/<platform>/ pages.
 // Never: links to other pages or layout; names come from config.mjs, so they follow a rename.
-// Written from what macOS, Windows (signed, new certificate) and Android show for downloads; there is no Mac and no
-// Android phone here to re-check the wording on (README.md, "Beim Release").
+// Written from what macOS, Windows (signed, new certificate) and Android show for downloads; there is no Mac here to
+// re-check the wording on (README.md, "Beim Release"). Android's words stand in androidDialogs.
 import { maker, release, site, stores, IPHONE_COMPANY_ID } from '../config.mjs';
 
 const { files, app, macDownload } = release;
@@ -14,6 +14,42 @@ const linuxInstallLine = 'wget -qO- https://raw.githubusercontent.com/teydra/Ope
 // A word the person has to find on their own screen: the English label, then the German one. translate="no" keeps a
 // browser's page translation from inventing other words for it.
 const ui = (en, de) => `<strong class="ui-label" translate="no">${en}${de ? ` / <span lang="de">${de}</span>` : ''}</strong>`;
+
+/** Every word a person has to find in a dialog on an Android phone: [English, German]. Chrome shows `keep` and `downloads`,
+ *  Android `settings`, `allow`, `install`, `update` and `open`, Google's check `scan`, Samsung `samsungBlocked`. The German
+ *  Android words are from its source (24.12.2026). Change a word here and every step on the site follows. */
+export const androidDialogs = {
+  keep: ['Download anyway', 'Trotzdem herunterladen'],
+  downloads: ['Downloads', 'Downloads'],
+  settings: ['Settings', 'Einstellungen'],
+  allow: ['Allow from this source', 'Dieser Quelle vertrauen'],
+  scan: ['Scan app', 'App scannen'],
+  install: ['Install', 'Installieren'],
+  update: ['Update', 'Aktualisieren'],
+  open: ['Open', 'Öffnen'],
+  samsungBlocked: ['', 'Unbekannte App gesperrt'], // read on a German Samsung; its English words nobody here has seen yet
+};
+const tap = (word) => {
+  const [en, de] = androidDialogs[word];
+  return en ? ui(en, de === en ? '' : de) : `<strong class="ui-label" translate="no" lang="de">${de}</strong>`;
+};
+
+// The direct download, in the order the dialogs come. `button` is what the page's own button says.
+const androidFile = (button, file) => `
+      <li><strong>Tap “${button}”.</strong> If Chrome asks whether to keep <code>${file}</code>, check the name and tap ${tap('keep')}.</li>
+      <li><strong>Open the file.</strong> When the download finishes, tap ${tap('open')}.<br><span class="step-aside">Message gone? In Chrome tap ⋮, then ${tap('downloads')}, then <code>${file}</code>.</span></li>
+      <li><strong>Allow it, only the first time.</strong> If Android asks whether your browser may install apps, tap ${tap('settings')}, switch on ${tap('allow')} and go back.</li>`;
+const androidConnect = `
+      <li><strong>Connect your phone.</strong> Open ${app.name}, tap <em>Enter ID</em>, type your <em>My ID</em> from <em>Settings › Devices</em> on your computer and tap <em>Connect</em>. If the 4 digits match, tap <em>Accept</em> on the computer.<br><span class="step-aside">Joining someone else’s company? Enter its <em>Company ID</em> instead, choose or create your account and ask them to accept.</span></li>`;
+const androidSamsung = (play) => `<p>Samsung’s <em>Auto Blocker</em> can prevent a direct install. You can check under <em>Settings › Security and privacy › Auto Blocker</em> (<em>Einstellungen › Sicherheit und Datenschutz › Automatische Sperre</em>). Leave protection on.${play ? ' Use the Google Play button above instead.' : ' You can keep using Autark on your computer.'}</p>`;
+
+/** The whole Android version, further down on /download/android/: a normal install, plus the one switch it is for. */
+export const androidFullSteps = (button) => `
+    <ol>
+      <li><strong>Tap “${button}”.</strong> If Chrome asks whether to keep <code>${files.androidFull}</code>, check the name and tap ${tap('keep')}.</li>
+      <li><strong>Open the file.</strong> Tap ${tap('install')}. If you installed Lite from this website, tap ${tap('update')} instead. Keep protection on. If Android blocks the app, stop.</li>
+      <li><strong>Switch it on when you want it.</strong> ${app.name} asks before an agent can use the screen, and opens the right Android setting for you. If Android blocks screen access, leave it off.</li>
+    </ol>`;
 
 /** What the iPhone app cannot do yet at joining; empty once IPHONE_COMPANY_ID (config.mjs) is true. Plain text: the FAQ escapes it. */
 export const iphoneCodeNote = IPHONE_COMPANY_ID ? '' : 'On an iPhone, use your My ID for now: joining a company with its Company ID does not work there yet.';
@@ -62,17 +98,27 @@ export const installSteps = {
       <p><code>${linuxInstallLine}</code></p>
       <p><button class="btn btn--sm btn--ghost" type="button" data-copy="${linuxInstallLine}">Copy</button></p>
     </details>`,
-  android: () => `
+  // `button`: the words on the page's download button. `play`: the app is in Google Play, whose way comes first then.
+  android: (button, play = false) => {
+    const file = `${androidFile(button, files.android)}
+      <li><strong>Install.</strong> Tap ${tap('install')}. If asked, tap ${tap('scan')} and wait for the result. Keep Google Play Protect on. If it blocks the app, stop.</li>`;
+    return play ? `
     <ol>
-      <li><strong>Download</strong> <code>${files.android}</code> on the phone. Chrome warns that the file might be harmful, as it does for every APK from outside the Play Store: tap <em>Download anyway</em>. Android may recommend a scan: tap <em>Scan app</em>, wait about a minute, then tap <em>Install</em>.</li>
-      <li><strong>Open it.</strong> The first time, Android asks to allow installs from your browser: choose <em>Settings</em>, turn on <em>Allow from this source</em>, go back and choose <em>Install</em>. Missed the <em>Open</em> button? Open the file from <em>Chrome › Downloads</em>.</li>
-      <li><strong>Connect it to your company.</strong> Open ${site.name} on the phone, choose <em>Enter a code</em> and type your <em>My ID</em> (on any of your devices: Settings → Devices), or scan the QR code shown there. Both screens show the same 4 digits. Choose <em>Accept</em> on that device.</li>
-      <li><strong>Done.</strong> The phone now belongs to your company, not to one device: the same chats, tasks and notifications as on every device of the company. Read on one device, read everywhere.</li>
+      <li><strong>Install the app.</strong> In Google Play tap ${tap('install')}, then ${tap('open')}</li>${androidConnect}
     </ol>
-    <p><strong>Samsung phone or tablet blocks the install (German: <em>Unbekannte App gesperrt</em>)?</strong> That is Samsung's <em>Auto Blocker</em>, which blocks every app that does not come from the Play Store or Galaxy Store. Two steps: (1) open <em>Settings › Security and privacy › Auto Blocker</em> (<em>Einstellungen › Sicherheit und Datenschutz › Automatische Sperre</em>) and switch it off; (2) install ${site.name} as above, then switch Auto Blocker on again if you like. The app keeps working afterwards. You need no Google Play account for this.</p>
-    <p><strong>Updates come inside the app:</strong> a line at the top says when a new version exists. <em>Update</em> downloads it with its progress, checks it against the published SHA-256 and hands it to Android; the first time Android asks you to allow installs from ${site.name}, then you confirm the update. A later update may also install by itself, without a dialog, while the app is idle (Android 12 or newer; Android can still ask).</p>
-    <p><strong>Phone control</strong> is not part of this download. Developers can install the full version with adb (<code>/get/android-full</code>). Existing full installations keep updating from inside the app.</p>
-    <p><strong>The app you download here is the Lite version:</strong> chats, tasks, notifications, voice, calls, the microphone and the camera, without the accessibility service that phone control needs. It has the same package as the full version, so installing it over a full installation removes phone control.</p>`,
+    <details class="more-ways">
+      <summary>The steps for the direct download, without Google Play</summary>
+      <ol>${file}
+      </ol>
+      ${androidSamsung(play)}
+    </details>` : `
+    <ol>${file}${androidConnect}
+    </ol>
+    <details class="more-ways">
+      <summary>A Samsung phone blocks the app? (German: ${tap('samsungBlocked')})</summary>
+      ${androidSamsung(play)}
+    </details>`;
+  },
   iphone: () => `
     <ol>
       <li><strong>Install the app</strong> from the <a href="${stores.apple}" rel="noopener">App Store</a> on the iPhone and open it.</li>

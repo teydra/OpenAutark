@@ -45,6 +45,7 @@ import { searchRefusal } from '../../files/shell-searches.ts';
 import { refusalOf } from '../../files/delete-zones.ts';
 import { undoTask, writeKeeping } from '../../files/undo.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
+import { gitLookup } from '../../git/itself.ts'; // 6.1.34: git itself, not its wrapper
 import os from 'node:os';
 import { isInside } from '../../system/paths.ts';
 
@@ -194,13 +195,13 @@ export function windowsScript(command: string): string {
  * -EncodedCommand: its errors would come back as CLIXML), UTF-8 output and no progress records first; and
  * $OutputEncoding UTF-8 too, so text piped into a program ('Grüße' | python -, '<json>' | wf call … -) keeps its
  * letters (5.1's default there is ASCII: "Gr??e"). B-080 wave 3: PowerShell 7 (pwsh.exe, engines/wf-shim.ts pwshDir of
- * `env`) where it is found, the same shell as the engines'; Windows PowerShell 5.1 otherwise; the command as windowsScript.
+ * `env`) where it is found, as the engines have it; Windows PowerShell 5.1 otherwise; then gitLookup, the command as windowsScript.
  */
 export function windowsShell(command: string, env: NodeJS.ProcessEnv = process.env): { file: string; args: string[] } {
   const pwsh = pwshDir(env);
   return {
     file: pwsh ? path.win32.join(pwsh, 'pwsh.exe') : path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `${WINDOWS_PREAMBLE}\n${windowsScript(command)}`],
+    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `${WINDOWS_PREAMBLE}\n${gitLookup(env)}${windowsScript(command)}`],
   };
 }
 

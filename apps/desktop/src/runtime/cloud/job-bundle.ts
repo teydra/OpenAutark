@@ -9,7 +9,7 @@
 // The folder stays the same for every start: Claude Code asks once per folder whether it may trust and upload it.
 // Owns: what goes into that repository and its one commit. Never: starts a session, or puts anything else into it.
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitRunner } from '../git/exec.ts';
 import { CloudError } from './channel.ts';
@@ -45,7 +45,14 @@ Autark reads that line from the tool result, so nothing has to be repeated, summ
 /** Writes the repository to `out` (whatever an earlier machine left there goes) and commits it. */
 export async function makeJobBundle(git: GitRunner, input: { out: string; runner: string; key: string }): Promise<void> {
   if (!git.resolve()) throw new CloudError('other', 'Git is missing on this PC.', { why: 'no_git' });
-  await rm(input.out, { recursive: true, force: true });
+  // CloudMachines queues the uploads, but the previous terminal can still have this folder as its cwd
+  // after publishing the result (on failure it even waits for Enter). Windows then refuses to remove it.
+  // Keep the folder, not its contents: even .git must go so the last machine's key is not in the history.
+  await mkdir(input.out, { recursive: true });
+  if (!(await lstat(input.out)).isDirectory()) throw new Error('The cloud repository must not be a link.');
+  for (const name of await readdir(input.out)) {
+    await rm(path.join(input.out, name), { recursive: true, force: true, maxRetries: 3 });
+  }
   const files: Record<string, string> = {
     '.gitattributes': '* -text\n', // the checkout there is byte for byte this one
     'CLAUDE.md': ABOUT,

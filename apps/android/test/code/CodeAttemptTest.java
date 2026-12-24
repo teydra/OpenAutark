@@ -60,10 +60,18 @@ public final class CodeAttemptTest {
         check(drawn.contains("status.setText(said);"), "the page says what the last try came to");
         check(between(page, "protected void onPause() {", "private void render() {").contains("if (!isChangingConfigurations()) said = \"\";")
             && page.contains("state.putCharSequence(SAID, said);") && page.contains("said = saved.getCharSequence(SAID, \"\");"), "also after the phone was turned");
+        String door = read(code.resolve("AgentCode.java")), request = between(door, "public static void request(", "private static void free()");
+        int taken = request.indexOf("current = run = new CodeRun("), looked = request.indexOf("else if (!CodeSwitch.on(app, device)) run.stop(\"off\", CodeSwitch.OFF);");
+        check(taken > 0 && taken < looked && looked < request.indexOf(".start();"), "a switch that moved while the code came in is seen before it starts");
+        check(between(door, "static void recheck(Context context) {", "public static void stopped()")
+            .contains("CodeRun run = running(null);\n        if (run != null && !CodeSwitch.on(context, run.device)) end(run.device);"), "a moved switch ends what is not allowed any more, whoever it runs for");
         int on = 0;
         try (Stream<Path> files = Files.walk(code)) {
-            for (Path file : (Iterable<Path>) files.filter(each -> each.toString().endsWith(".java"))::iterator)
-                on += read(file).split("CodeSwitch\\.set\\((?![^;]*, false\\))", -1).length - 1;
+            for (Path file : (Iterable<Path>) files.filter(each -> each.toString().endsWith(".java"))::iterator) {
+                String text = read(file);
+                on += text.split("CodeSwitch\\.set\\((?![^;]*, false\\))", -1).length - 1;
+                check(file.endsWith("CodeSwitch.java") || !text.contains("CodeSwitch.FILE") && !text.contains("\"agent_code\""), "only CodeSwitch opens the file with the yes: " + file.getFileName());
+            }
         }
         check(on == 1, "and nothing else turns it on");
     }
