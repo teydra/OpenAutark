@@ -258,7 +258,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         });
         web.addJavascriptInterface(new Object() {
             @android.webkit.JavascriptInterface public void voice(boolean on, boolean connected) {
-                runOnUiThread(() -> { if (!isDestroyed()) voiceLive(on, on ? "call" : null, connected); });
+                runOnUiThread(() -> { if (!isDestroyed()) voiceLive(on, on ? "call" : null, connected, false); });
             }
             @android.webkit.JavascriptInterface public String opened() { return port.testOpened(); }
             @android.webkit.JavascriptInterface public void log(String line) { com.teydralab.autark.android.phoneuse.TestLink.log("page: " + line); }
