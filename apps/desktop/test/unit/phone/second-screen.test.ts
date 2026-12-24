@@ -421,13 +421,14 @@ test('an entry of the phone\'s list opens on the second screen, and the helper\'
 
 test('a settings page on the second screen that comes up and closes itself is not called open', async () => {
   // The first answer is the look before the start.
-  const open = (shortcut: PhoneEntry, ...shown: string[]) => {
+  const open = (shortcut: PhoneEntry, ...shown: Array<string | undefined>) => {
     let look = 0;
     const h = rig({ start: { package: 'com.android.settings' }, answer: (op) => op === 'state' ? { package: shown[Math.min(look++, shown.length - 1)] } : undefined });
     return h.phone.open(undefined, { shortcut }, CLARA).then((answer) => ({ answer, looks: look }));
   };
   const [maps, page] = ['com.maps', 'com.android.settings'];
   await assert.rejects(open(BLUETOOTH, maps, page, page, page, maps), refused('unavailable', /com\.android\.settings opened no window/));
+  await assert.rejects(open(BLUETOOTH, maps, page, undefined), refused('unavailable', /com\.android\.settings opened no window/), 'a small window is all that is left: the helper names no app');
   assert.deepEqual(await open(BLUETOOTH, maps, page), { answer: { opened: page, screen: 'second' }, looks: 6 });
   assert.deepEqual(await open(BLUETOOTH, ...Array<string>(20).fill(maps), page), { answer: { opened: page, screen: 'second' }, looks: 25 }, 'one that comes up at the last look gets its time too');
   assert.deepEqual(await open({ kind: 'app', package: page, activity: 'a.B' }, maps, page), { answer: { opened: page, screen: 'second' }, looks: 2 }, 'an app does not close itself');
