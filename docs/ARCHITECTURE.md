@@ -2500,7 +2500,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   handshake as the tunnel, only the key of an accepted phone row whose row gives it a scope (02.12.2026: a phone of a
   revoked person too is refused in the handshake, never closed after it – `PhoneLinks.may`) – checked again after the
   handshake, 4003 otherwise –,
-  then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
+  then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Over that tunnel it asks a device without
+  an address (another phone that holds Autark) for a port: `direct.open {nets}` with its own Wi-Fi, cable and hotspot networks →
+  `{addresses, forMs}`; it dials only addresses inside those networks and keeps none (`relay/Door.java`). Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
   `RelayState.phones`; one "phone traffic" log line per day, which alone also has each phone's time direct and via the
   tunnel (`directMs`/`relayMs`) and the day's `directShare` in percent; a phone whose tunnel bytes today pass a quarter of the
