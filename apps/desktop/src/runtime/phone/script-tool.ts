@@ -6,11 +6,9 @@
 import { defineTool } from '../tools/builtin/util.ts';
 import { failure, text, type ToolDef } from '../tools/types.ts';
 import { PHONE_LINKED } from './linked.ts';
+import { SCRIPT_SINCE } from './old-app.ts';
 import { NO_APP_PHONE, SCRIPT_MAX_BYTES, SCRIPT_SECONDS, SCRIPT_SECONDS_MAX, scriptOnPc, scriptText, type ScriptPhone } from './script.ts';
 import { phone, phoneStep } from './step.ts';
-
-/** The first version that has the tool: an older PC that holds the phone gets no call. */
-export const SCRIPT_SINCE = '0.3.76-beta.8';
 
 const bytes = (code: string) => Buffer.byteLength(code, 'utf8');
 

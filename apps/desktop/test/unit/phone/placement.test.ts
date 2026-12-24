@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
+import { SCRIPT_SINCE } from '../../../src/runtime/phone/old-app.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -126,7 +127,7 @@ test('phone.script refuses a PC\'s number in its own words: a PC\'s terminal, or
     [{ device: 2 }, /2 Tower is a PC, and phone\.script runs only inside the Autark app on an Android phone\. A PC runs such code in its terminal: shell\.exec with device 2\. Nothing ran\./],
     [{ device: 1 }, /shell\.exec with device 1\./],
     [{ device: 8 }, /8 Pixel Linux is the Linux PC inside the phone 4 Pixel; I pass device 4 instead/],
-    [{ device: 5 }, /Attic runs Autark 0\.3\.69, and this needs 0\.3\.76-beta\.8 there/],
+    [{ device: 5 }, new RegExp(`Attic runs Autark 0\\.3\\.69, and this needs ${SCRIPT_SINCE.replaceAll('.', '\\.')} there`)],
   ] as Array<[Args, RegExp]>) {
     const seen = await call('phone.script', { ...args, code: 'return 1;' });
     assert.equal(seen.out.isError, true, JSON.stringify(args));
