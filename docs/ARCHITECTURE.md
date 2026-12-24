@@ -1649,7 +1649,8 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
-  A new version has a description from the day it appears, any other model once a test has rated it, and nobody writes one (24.12.2026): the feed below carries a text per
+  A new version has a description from the day it appears, any other model once a test has rated it, and nobody writes one (24.12.2026); one
+  that `baseOf` cannot tell from another (a dated snapshot, a "Max" at the end) has none, and no text names it. The feed below carries a text per
   model (`notes`, `Priors.noteOf`), made by the rules of `scripts/model-priors/about.mts` from the model table's scores, people's
   blind votes (Design Arena, Arena), what its API takes and the list prices – what it is for, its inputs, how its price compares,
   strong and weak areas, an estimated cost. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed

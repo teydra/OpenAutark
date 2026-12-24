@@ -11,14 +11,16 @@ import { NOTE_MAX, noteText, Priors } from '../../../src/runtime/models/priors.t
 import { parseFeed } from '../../../src/runtime/models/price-feed.ts';
 import { aboutTexts } from '../../../../../scripts/model-priors/about.mts';
 import { buildFeed, readJudgment, SHIPPED } from '../../../../../scripts/model-priors/generate.mts';
-import { LISTED, readListed, type First, type Listed } from '../../../../../scripts/model-priors/sources.mts';
+import { keyOf, lineOf, LISTED, readListed, type First, type Listed } from '../../../../../scripts/model-priors/sources.mts';
 import type { Row } from '../../../../../scripts/model-priors/table.mts';
 
 const FIXTURE = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/table-fixture/openrouter-models.json');
 const keyFor = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-const listedModel = (name: string, input: number, more: Partial<Listed> = {}): Listed => ({ name, released: '2026-11-01', input, output: input * 5, max: true, inputs: [], places: [], ...more });
+const listedModel = (name: string, input: number, more: Partial<Listed> = {}): Listed => ({ name, released: '2026-11-01', price: { input, output: input * 5 }, max: true, inputs: [], places: [], ...more });
 const rated = (name: string, overall: number, more: Partial<Row> = {}): Row => ({ key: keyFor(name), name, overall, sources: ['epoch', 'arena'], taskCosts: [], solved: [], ...more }) as Row;
 const texts = (rows: Row[], listed: Listed[], firsts: First[] = []) => aboutTexts({ rows, listed, firsts, keyFor });
+/** The same with the table's real keys: a snapshot's date stands behind the base ("novaflash 1214"). */
+const keyedTexts = (rows: Array<[string, number]>, listed: Listed[]) => aboutTexts({ rows: rows.map(([name, overall]) => rated(name, overall, { key: keyOf(name) })), listed, firsts: [], keyFor: keyOf });
 /** Boards of forty models each, on which a model takes these places. */
 const on = (places: Record<string, number>) => Object.entries(places).map(([category, rank]) => ({ category, rank, of: 40 }));
 
@@ -58,6 +60,11 @@ test('the price never speaks against what a task cost in the same table', () => 
   assert.doesNotMatch(written.deep5, /Best 5/, 'half the list price, but its tasks cost more');
   assert.match(written.most5, /; low list price, but a task at high cost 2\.5× as much as with Deep 5 \(Arena\)$/);
   assert.match(texts([row('Deep 5', at(58, 3)), row('Best 5', at(60, 2)), row('Most 5', at(50, 1))], list).most5, /; very cheap for how good it is$/, 'both prices agree');
+  const efforts = texts([row('Deep 5', at(58, 2)), row('Best 5', at(60, 3)), row('Most 5', at(50, 5, 'max'))], list);
+  assert.match(efforts.most5, /; low list price, but a task at max cost 2\.5× as much as with Deep 5 at high \(Arena\)$/, 'two efforts: both are named');
+  const unpriced = texts([row('Deep 5', at(58, 2)), row('Best 5', at(60, 3)), row('Most 5', at(50, 5))], [listedModel('Deep 5', 10, { price: undefined }), ...list.slice(1)]);
+  assert.match(unpriced.most5, /; low list price, but a task at high cost 2\.5× as much as with Deep 5 \(Arena\)$/, 'a measured cost counts without a list price too');
+  assert.match(unpriced.deep5, /; list price not known$/);
   const close = texts([row('Deep 5', at(58, 3, 'max')), row('Best 5', at(57, 2))], list);
   assert.match(close.deep5, /; Best 5 is about as good overall at 50% of its list price$/, 'the 4 points for a model not tested at max are an estimate, no measurement');
 });
@@ -67,7 +74,7 @@ test('a new version has its text from the day the public list names it, and take
     listedModel('Nova 6.3', 8, { released: '2026-12-20', inputs: ['pictures'], places: on({ gamedev: 1 }) }),
     listedModel('Nova 6.2', 8), listedModel('Nova 6.1', 4, { released: '2026-10-01' }), listedModel('Vela 5', 8), listedModel('Unheard 1', 8),
   ]);
-  assert.equal(written.nova63, 'new, no test of the table has rated it yet; multimodal (pictures); Nova 6.2 before it: for leading, hard decisions, final judgement; strong at (blind votes): 1st in games');
+  assert.equal(written.nova63, 'no test of the table has rated it yet; multimodal (pictures); Nova 6.2 before it: for leading, hard decisions, final judgement; strong at (blind votes): 1st in games');
   assert.equal(written.nova62, 'for leading, hard decisions, final judgement; newer: Nova 6.3, not tested yet; text only');
   assert.equal(written.nova61, 'older version: take Nova 6.2, newer and better, at a higher list price');
   assert.equal(written.unheard1, undefined, 'nothing is known of it: the list\'s own sentence serves (catalog-merge.ts)');
@@ -78,6 +85,23 @@ test('a new version has its text from the day the public list names it, and take
   assert.equal(once.nova63, 'for leading, hard decisions, final judgement (rated by one test only); text only');
   const twice = texts([rated('Nova 6.3', 60), rated('Nova 6.2', 55)], list);
   assert.equal(twice.nova62, 'older version: take Nova 6.3, newer and better, at the same list price');
+  const both = texts([rated('Nova 6.3', 60, { sources: ['epoch'] }), rated('Nova 6.2', 55, { sources: ['epoch'] })], list);
+  assert.equal(both.nova62, 'older version: take Nova 6.3, newer and better (rated by one test only), at the same list price', 'as many tests as the old one has, and the text says how few');
+  assert.deepEqual(lineOf('Nova 6.2 2026-12-20'), lineOf('Nova 6.2'), 'the full date of a snapshot is no version');
+});
+
+test('no text sends an agent to a dated snapshot: the app would show it as the model without the date', () => {
+  const list = [listedModel('Flow 4 Flash', 2, { released: '2026-10-01' }), listedModel('Flow 4.1 Flash', 2), listedModel('Flow 4.1 Flash 1214', 1, { released: '2026-12-14' }), listedModel('Vela 5', 10), listedModel('Nova 6.3', 20)];
+  const written = keyedTexts([['Flow 4 Flash', 30], ['Flow 4.1 Flash', 40], ['Flow 4.1 Flash 1214', 60], ['Vela 5', 55], ['Nova 6.3', 62]], list);
+  assert.deepEqual(Object.keys(written).sort(), ['flow41flash', 'flow4flash', 'nova63', 'vela5'], 'and it gets none itself');
+  assert.doesNotMatch(JSON.stringify(written), /1214/, 'better and cheaper than the others, and still named nowhere');
+  assert.match(written.flow4flash, /^older version: take Flow 4\.1 Flash, newer and better/);
+});
+
+test('a model the list names with a date behind it is found by its id', () => {
+  const list = [listedModel('Flow 4 Pro 0423', 2, { id: 'flow-4-pro', inputs: ['pictures'] }), listedModel('Nova 6.3', 20)];
+  const written = keyedTexts([['Flow 4 Pro', 50], ['Nova 6.3', 62]], list);
+  assert.match(written.flow4pro, /; multimodal \(pictures\); very cheap for how good it is$/);
 });
 
 test('one new line in the public list changes no other model\'s text, least of all under another maker\'s name', () => {
@@ -106,8 +130,9 @@ test('a cost SWE-rebench has not measured is estimated from Arena\'s: by the ver
 test('no text is cut in the middle: a long one names fewer areas, then whole parts go, the last ones first', () => {
   const long = (length: number) => texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, { inputs: ['pictures', 'files', 'sound'],
     places: on(Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => [letter.repeat(length), 1]))) })]);
-  const written = { fewer: long(40).nova63, none: long(120).nova63 };
+  const written = { fewer: long(40).nova63, one: long(120).nova63, none: long(200).nova63 };
   assert.equal(written.fewer, `for leading, hard decisions, final judgement; multimodal (pictures, files, sound); strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)}, ${'d'.repeat(40)} and 2 more`);
+  assert.equal(written.one, `for leading, hard decisions, final judgement; multimodal (pictures, files, sound); strong at (blind votes): 1st in ${'a'.repeat(120)} and 5 more`);
   assert.equal(written.none, 'for leading, hard decisions, final judgement; multimodal (pictures, files, sound)');
   for (const text of Object.values(written)) assert.equal(noteText(text), text, 'the app takes it as it is');
   assert.ok(NOTE_MAX === 300, 'the workflow checks the same length');
@@ -132,8 +157,14 @@ test("OpenRouter's list: other routes and repeats of a model are left out, its i
   assert.deepEqual(list.find(({ name }) => name === 'Muse Wonder')?.inputs, ['pictures', 'files', 'sound'], 'no video: Autark hands none to a model');
   assert.equal(list.find(({ name }) => name === 'GPT-6.3 Astra')?.maker, 'openai');
   const models = JSON.parse(readFileSync(FIXTURE, 'utf8')).models as Array<Record<string, unknown>>;
-  const lookalike = { ...models.find(({ name }) => String(name).endsWith('GPT-6.3 Astra')), name: 'OpenAI: GPT-6.3 \u0410stra' }; // its first letter is Cyrillic
+  const astra = models.find(({ name }) => String(name).endsWith('GPT-6.3 Astra'))!;
+  const lookalike = { ...astra, name: 'OpenAI: GPT-6.3 \u0410stra' }; // its first letter is Cyrillic
   assert.equal(readListed(JSON.stringify({ models: [...models, lookalike] })).length, 22, 'a name in letters that only look alike is no name');
+  const copy = { ...astra, id: 'copycat/gpt-6.3-astra', name: 'Copycat: GPT-6.3 Astra', created: Number(astra.created) + 86_400, input: '0.000001' };
+  const named = readListed(JSON.stringify({ models: [copy, ...models] })).filter(({ name }) => name === 'GPT-6.3 Astra');
+  assert.deepEqual(named, list.filter(({ name }) => name === 'GPT-6.3 Astra'), 'of two makers\' models with one name the one listed first counts, wherever it stands');
+  const free = readListed(JSON.stringify({ models: [...models, { ...astra, id: 'openai/gpt-free', name: 'OpenAI: GPT Free', input: '0', output: '0' }] })).find(({ name }) => name === 'GPT Free');
+  assert.deepEqual([free?.price, free?.inputs, free?.places.length], [undefined, ['pictures', 'files', 'sound'], list.find(({ name }) => name === 'GPT-6.3 Astra')?.places.length], 'no price, and still known for what it takes and its places');
 });
 
 test('the feed carries the texts, for the apps from before them on every entry of ours; an app shows them before any other note', () => {

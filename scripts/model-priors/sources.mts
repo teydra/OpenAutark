@@ -407,12 +407,13 @@ export const FIRSTS = {
 /** One model of OpenRouter's public list: its list price in US dollars per 1M tokens and where people's blind votes rank it in Design Arena. */
 export interface Listed {
   name: string;
-  /** Who makes it, as the list's id says ("anthropic/…"). */
+  /** Its id without the maker ("claude-opus-5.6"), and who makes it, as the id says ("anthropic/…"). */
+  id?: string;
   maker?: string;
   /** The day OpenRouter listed it. */
   released?: string;
-  input: number;
-  output: number;
+  /** Missing where the list states none, or none above zero. */
+  price?: { input: number; output: number };
   /** It takes the effort max. */
   max?: true;
   /** What its API takes beside text, of INPUTS. */
@@ -439,7 +440,7 @@ async function listedText(get: Get = getFile): Promise<string> {
   return JSON.stringify({ models });
 }
 
-/** listedText's models with a usable name and price, each name once (the first); a name drops OpenRouter's "Maker: ". */
+/** listedText's models with a usable name, each name once: of two makers' the one listed first; a name drops OpenRouter's "Maker: ". */
 export function readListed(text: string): Listed[] {
   const { models } = record(JSON.parse(text));
   if (!Array.isArray(models)) throw new Error('OpenRouter: no list of models');
@@ -450,12 +451,13 @@ export function readListed(text: string): Listed[] {
   const seen = new Map<string, Listed>();
   for (const item of models.map(record)) {
     const name = plainName(typeof item.name === 'string' ? item.name.replace(/^[^:]{1,40}:\s+/, '') : undefined), input = perM(item.input), output = perM(item.output);
-    if (!name || input === undefined || output === undefined || seen.has(name)) continue;
     const created = num(item.created), day = created !== undefined && created > 0 && created < 1e11 ? new Date(created * 1000).toISOString().slice(0, 10) : undefined;
+    const other = name ? seen.get(name) : undefined;
+    if (!name || (other && !(day && other.released && day < other.released))) continue;
     const places = (Array.isArray(item.places) ? item.places : []).map(record).flatMap(({ category, rank }) => (
       typeof category === 'string' && /^[a-z0-9-]{1,30}$/.test(category) && Number.isInteger(rank) && (rank as number) > 0 ? [{ category, rank: rank as number, of: 0 }] : []));
-    const maker = typeof item.id === 'string' ? /^([a-z0-9-]{1,40})\//.exec(item.id)?.[1] : undefined;
-    seen.set(name, { name, ...(maker ? { maker } : {}), ...(day ? { released: day } : {}), input, output, ...(Array.isArray(item.efforts) && item.efforts.includes('max') ? { max: true as const } : {}),
+    const [, maker, id] = (typeof item.id === 'string' && /^([a-z0-9-]{1,40})\/([a-z0-9.-]{1,80})$/.exec(item.id)) || [];
+    seen.set(name, { name, ...(maker ? { maker, id } : {}), ...(day ? { released: day } : {}), ...(input !== undefined && output !== undefined ? { price: { input, output } } : {}), ...(Array.isArray(item.efforts) && item.efforts.includes('max') ? { max: true as const } : {}),
       inputs: Object.entries(INPUTS).flatMap(([id, words]) => (Array.isArray(item.inputs) && item.inputs.includes(id) ? [words] : [])), places });
   }
   const listed = [...seen.values()];
@@ -526,7 +528,7 @@ const SIZE = /\b(?:\d+x)?a?\d+(?:\.\d+)?[bm]\b/g;
 export interface Version { line: string; version: number[]; released?: string; maker?: string }
 /** "GPT-6.3 Astra" and "GPT-6 Astra" are two versions of one line; the date of a snapshot is no version. */
 export function lineOf(name: string, released?: string, maker?: string): Version {
-  const plain = name.toLowerCase().replace(/[- ](?:20\d{6}|\d{4})$/, ''), rest = plain.replace(SIZE, ' ');
+  const plain = name.toLowerCase().replace(/[- ](?:20\d\d-\d\d-\d\d|20\d{6}|\d{4})$/, ''), rest = plain.replace(SIZE, ' ');
   const parts = rest.replace(NUMBER, ' ').split(/[^a-z]+/).filter((word) => word && word !== 'v');
   return { line: [...parts, ...plain.match(SIZE) ?? []].sort().join(' '), version: (rest.match(NUMBER) ?? []).map(Number), ...(released ? { released } : {}), ...(maker ? { maker } : {}) };
 }
