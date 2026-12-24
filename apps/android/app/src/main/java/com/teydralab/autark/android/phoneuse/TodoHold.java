@@ -11,7 +11,7 @@ final class TodoHold {
     static String blocked(boolean sending, Outbox outbox, String company) {
         if (sending) return "Still sending. Tap to write instead.";
         for (Outbox.Entry entry : outbox.entries())
-            if (entry.place.equals(company) && "task".equals(entry.kind)) return "A task is waiting. Tap to write instead.";
+            if (entry.place.equals(company) && "task".equals(entry.kind) && !entry.waits()) return "A task is waiting. Tap to write instead.";
         return null;
     }
 

@@ -33,7 +33,7 @@ function rig(options?: { mode: 'trust' | 'secure'; switches?: Args }) {
     devices: async () => [{ serial: 'S1', state: 'device' }],
     state: async (serial?: string) => ({ serial: serial ?? 'S1', interactive: true, locked: false, biometric: false, front }),
     appFor: async () => ({ pkg: front.pkg, label: front.title }),
-    uiTree: async (serial?: string) => ({ serial: serial ?? 'S1', nodes: [{ pkg: front.pkg, text: 'Chats' }], text: 'TextView "Chats" @10,10', count: 1, truncated: false }),
+    uiTree: async (serial?: string) => ({ serial: serial ?? 'S1', nodes: [{ parent: -1, pkg: front.pkg, text: 'Chats' }], text: 'TextView "Chats" @10,10', count: 1, truncated: false }),
     tap: async (serial: unknown, x: number, y: number, step: { bubble?: boolean }) => { keep('tap', { serial, x, y, bubble: step.bubble }); },
     swipe: async (serial: unknown, from: unknown, to: unknown, durationMs: unknown, _step: unknown, via: unknown) => { keep('swipe', { serial, from, to, durationMs, via }); },
     type: async (serial: unknown, value: string) => { keep('type', { serial, value }); return undefined; },

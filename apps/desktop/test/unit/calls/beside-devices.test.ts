@@ -1,0 +1,144 @@
+// 7.1.14: Call or Accept on a device while another device already talks in that call. Pages with the real start (call-start.ts,
+// startLive, VoiceSessions) on the real RPC table and call log. A person's two devices never listen side by side: Call where
+// the call is not known brings it here, Call on the device whose sound the person took elsewhere says so and leaves the call as
+// it is. Beside another person's device a page reads nothing out until it heard a line itself, also when it came by the call's id.
+// Played: the microphone (a talking VoiceSessions), the reading voice, what was heard, and time.
+// Owns: these assertions only. Never: audio or a provider.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { callRecord } from '../../../src/shared/model/call.ts';
+import { VoiceSessions, type ConversationRpc } from '../../../src/shared/voice/conversation.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
+import { register as voiceRpc } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
+import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import { joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
+import { startLive } from '../../../src/ui/chat/call/realtime-call.ts';
+import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
+import { agent } from '../chat/harness.ts';
+import { OWNER, PHONE, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
+
+/** Which voice the page tries first: a live one, a realtime one, or none of both (the voice conversation at once). */
+type Way = 'live' | 'realtime' | 'none';
+
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+
+function stage(t: { after: (fn: () => void) => void }) {
+  const table = s1Table();
+  calls(table);
+  voiceRpc(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  f.org.add(agent('ag_alex', 'Alex'));
+  createCalls(f.services as RuntimeServices);
+  t.after(() => stopCalls(f.services));
+  const chat = f.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID });
+  const row = () => f.chats.messages(chat.id, { limit: 50 }).find((message) => callRecord(message))!;
+  const record = () => callRecord(row())!;
+
+  const page = async (scope: typeof OWNER, way: Way = 'none') => {
+    const client = new TestClient(f.server, scope);
+    const heard: string[] = [], read: string[] = [], told: string[] = [];
+    const call = async (method: string, params?: unknown): Promise<unknown> => {
+      if (method === 'agents.activity') return [];
+      if (method === 'voice.transcribe') return { text: heard.shift() ?? '' };
+      try { return await client.call(method, params); } catch (error) { throw new RpcError(error as never); }
+    };
+    const on = (event: string, fn: (data: never) => void) => client.raw.onFrame((frame) => { const one = frame as { event?: string; data?: unknown }; if (one.event === event) fn(one.data as never); });
+    await call('events.subscribe', { topics: ['chats', `chat:${chat.id}`] });
+    let ids = 0;
+    const talk = new VoiceSessions({
+      rpc: { call, on, subscribe: async () => () => undefined } as unknown as ConversationRpc,
+      publish: () => undefined, speak: (micId, text) => { read.push(text); setImmediate(() => talk.spokenDone(micId)); }, silence: () => undefined,
+      newId: () => `v${++ids}`, after: () => () => undefined,
+    });
+    const deps = {
+      call, prepare: () => null, discard: () => undefined, move: async () => false, pause: async () => undefined, miss: () => undefined,
+      engine: async () => (way === 'live' ? { engine: 'codex-live' } : null), realtimeOn: () => way === 'realtime',
+      live: ((id, onEnd, output, callId, there) => startLive(id, onEnd, output, callId, { call } as unknown as MediaLegDeps, there)) as TalkDeps['live'],
+      realtime: ((id: string, _onEnd: unknown, _output: unknown, callId?: string) => call('calls.realtimeOpen', { conversationId: id, ...(callId ? { callId } : {}) })) as unknown as TalkDeps['realtime'],
+      voice: (async (id, callId) => { try { await talk.start(id, callId); return true; } catch (error) { told.push((error as Error).message); return false; } }) as TalkDeps['voice'],
+      error: (error: unknown) => { told.push((error as Error).message); },
+    } as unknown as TalkDeps;
+    t.after(() => { talk.stopAll(); client.detach(); });
+    return {
+      read, told,
+      talks: () => talk.active,
+      /** Call, without the id of a call. */
+      tap: async () => { await startCall(chat.id, undefined, deps); await settle(); },
+      /** Accept of a ring that another device answered in the same moment. */
+      accept: async (callId: string) => { await startCall(chat.id, callId, deps); await settle(); },
+      join: async (callId: string) => { await joinCall(chat.id, callId, deps); await settle(); },
+      say: async (text: string) => { heard.push(text); await talk.utterance(talk.view()!.id, 'file_1'); await settle(); },
+    };
+  };
+  return {
+    page, record,
+    /** Who has the sound, and who else is in. */
+    legs: () => [record().participant, ...(record().joined ?? []).map((leg) => `${leg.participant}${leg.quiet ? ' quiet' : ''}`)],
+    /** The device that holds the call is another person's. */
+    someoneElse: () => writeCallRow(f.services as RuntimeServices, row().id, (one) => ({ ...one, personId: 'user:9', person: 'Sam' })),
+    answer: async (body: string) => {
+      f.chats.send({ conversationId: chat.id, body, authorId: 'ag_alex', authorKind: 'agent', meta: { call: { id: record().id, participant: 'agent:ag_alex', name: 'Alex', spoken: true } } });
+      await settle();
+    },
+  };
+}
+
+test('Call in a window that does not know the call on the person\'s phone: the call comes here, and only the window listens', async (t) => {
+  const s = stage(t);
+  const phone = await s.page(PHONE), window = await s.page(OWNER);
+  await phone.tap();
+  assert.deepEqual([phone.talks(), s.legs()], [true, ['device:dev_phone']]);
+  await window.tap();
+  assert.deepEqual([window.talks(), phone.talks()], [true, false], 'one microphone');
+  assert.deepEqual(s.legs(), ['device:pc', 'device:dev_phone quiet']);
+});
+
+for (const way of ['live', 'realtime', 'none'] as const) {
+  test(`Call in the window after the person took its call to the phone (first voice: ${way}): the phone alone listens, the window says where the call is and stays in, quiet`, async (t) => {
+    const s = stage(t);
+    const window = await s.page(OWNER), phone = await s.page(PHONE);
+    await window.tap();
+    const again = await s.page(OWNER, way);
+    await phone.join(s.record().id);
+    assert.deepEqual([window.talks(), phone.talks(), s.legs()], [false, true, ['device:dev_phone', 'device:pc quiet']]);
+    await again.tap();
+    assert.equal(again.talks(), false, 'no second microphone beside the phone\'s');
+    assert.equal(phone.talks(), true);
+    assert.deepEqual(s.legs(), ['device:dev_phone', 'device:pc quiet'], 'what the window shows in the call stays');
+    assert.equal(again.told.length, 1, 'said once');
+    assert.match(again.told[0]!, /other device.*Join/);
+  });
+}
+
+test('its Join then brings the call to the window', async (t) => {
+  const s = stage(t);
+  const window = await s.page(OWNER), phone = await s.page(PHONE);
+  await window.tap();
+  await phone.join(s.record().id);
+  await window.tap();
+  await window.join(s.record().id);
+  assert.deepEqual([window.talks(), phone.talks(), s.legs()], [true, false, ['device:pc', 'device:dev_phone quiet']]);
+});
+
+for (const way of ['realtime', 'none'] as const) {
+  test(`a call taken by its id that another person's device holds by then (first voice: ${way}): what that device reads out is not read here too, the answer to a line heard here is`, async (t) => {
+    const s = stage(t);
+    const window = await s.page(OWNER), phone = await s.page(PHONE, way);
+    await window.tap();
+    s.someoneElse();
+    await phone.accept(s.record().id);
+    assert.deepEqual([window.talks(), phone.talks(), s.legs()], [true, true, ['device:pc', 'device:dev_phone']]);
+    await s.answer('The plan is ready.');
+    assert.deepEqual(window.read, ['The plan is ready.']);
+    assert.deepEqual(phone.read, [], 'the other device reads it');
+    await phone.say('And what does it cost?');
+    await s.answer('It costs nothing.');
+    assert.deepEqual(phone.read, ['It costs nothing.']);
+  });
+}

@@ -233,7 +233,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
  * or – ops 'home' and 'browser' – of an agent's home project file or browser state, for another of its homes (homes.ts).
  */
 export async function servePiece(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
-  if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files come only from the CEO\'s own PCs.');
+  if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files go only to the PCs of the company\'s CEOs.');
   const p = (params ?? {}) as { op?: unknown; rel?: unknown; id?: unknown; offset?: unknown };
   if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p as Record<string, unknown>, from);
   if (typeof p.offset !== 'number' || !(p.op === 'get' && typeof p.rel === 'string') && !(p.op === 'blob' && typeof p.id === 'string')) {

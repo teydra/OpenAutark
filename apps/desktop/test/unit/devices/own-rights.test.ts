@@ -12,7 +12,7 @@ import { TestClient } from '../rpc/s1-helpers.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from './fakes.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
-import { phoneScope } from '../../../src/runtime/devices/phones/index.ts';
+import { phoneGone, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
 import { ownDevice } from '../../../src/runtime/devices/phones/whose.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
@@ -25,6 +25,7 @@ import { register as companies } from '../../../src/runtime/rpc/handlers/compani
 import { register as devices } from '../../../src/runtime/rpc/handlers/devices.ts';
 import { myPcs } from '../../../src/runtime/rpc/handlers/phone-use.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
@@ -137,13 +138,30 @@ test('a removed device, a person whose access ended and another member\'s phone 
   assert.deepEqual([members.scope(1), members.scope(2)], [undefined, undefined]);
 });
 
+test('a phone counts as let go only when the company did it, not when this PC merely does not serve it (2.1.199)', () => {
+  const gone = (pc: ReturnType<typeof pcOf>, n: number) => phoneGone({ db: pc.db, numbers: () => pc.numbers }, `dev_phone${n}`);
+  const members = pcOf(3, [LENA, OTHER, MEMBER]);
+  assert.deepEqual([1, 2, 3].map((n) => gone(members, n)), [false, false, false], 'a member\'s PC gives the others no link, yet they are in the company');
+  const lena = pcOf(1, [LENA, OTHER, MEMBER]);
+  lena.db.run(`UPDATE people SET status = 'revoked' WHERE id = ?`, [MAX]);
+  assert.deepEqual([gone(lena, 1), gone(lena, 2)], [false, true], 'its user\'s access ended');
+  assert.equal(phoneGone({ db: lena.db, numbers: () => lena.numbers }, 'dev_unknown'), false, 'no row: it cannot be told');
+  const db = memoryDb();
+  device(db, 'dev_phone1');
+  const alone = () => phoneGone({ db, numbers: () => undefined }, 'dev_phone1');
+  assert.equal(alone(), false);
+  new DevicesRepo(db).patch('dev_phone1', { status: 'revoked', revokedAt: 5 });
+  assert.equal(alone(), true, 'its own entry was removed');
+});
+
 /** The RPC of Lena's PC with Max (a CEO) and Ben (a member), each with a phone linked by its row. */
 async function desk() {
   const r = peopleRig({ modules: [companies, devices, security] });
   const max = (await r.join('Max Vogel')).person;
   const ben = (await r.join('Ben Vogt')).person;
   await r.owner.call<Person>('people.save', { id: max.id, role: 'ceo' });
-  device(r.db, 'dev_pc', 'pc', { self: true, caps: { wakeKey: 'wake-key' } });
+  device(r.db, 'dev_pc', 'pc', { self: true, caps: { wakeKey: 'wake-key', macs: ['aa:bb:cc:dd:ee:ff'], adbPhones: ['SERIAL1'] } });
+  new DevicesRepo(r.db).patch('dev_pc', { addresses: ['http://192.168.1.7:47812'] });
   const numbers = new FakeNumbers(r.db, 'Lena');
   numbers.addUser(max.id, 'Max Vogel', 'ceo');
   numbers.addUser(ben.id, 'Ben Vogt');
@@ -176,18 +194,45 @@ test('another CEO\'s phone: the company\'s chats, and nothing that is the PC use
   await lena.call('messages.list', { conversationId: direct.id });
 });
 
-test('devices.list: a CEO\'s phone gets this company\'s devices without the wake key; a member\'s does not', async (t) => {
+test('devices.list: another user\'s phone, a CEO\'s or a member\'s, gets this company\'s devices without the wake key and where they are in their network', async (t) => {
   const { r, phone } = await desk();
   t.after(() => r.cleanup());
-  const listed = await phone(2).call<Device[]>('devices.list');
-  assert.deepEqual(listed.map((entry) => entry.id).sort(), ['dev_pc', 'dev_phone1', 'dev_phone2', 'dev_phone3']);
-  assert.ok(!JSON.stringify(listed).includes('wake-key'));
-  for (const secure of [undefined, false]) {
-    const plain = new TestClient(r.server, { ...phoneScope({ db: r.db, numbers: () => r.services.numbers as never }, 'dev_phone2')!, secure } as never);
-    assert.equal((await plain.request('devices.list')).error?.code, 'forbidden', 'only over a secure transport');
+  for (const n of [2, 3]) {
+    const listed = await phone(n).call<Device[]>('devices.list');
+    assert.deepEqual(listed.map((entry) => entry.id).sort(), ['dev_pc', 'dev_phone1', 'dev_phone2', 'dev_phone3'], `user ${n}`);
+    assert.doesNotMatch(JSON.stringify(listed), /wake-key|aa:bb|SERIAL1|192\.168/, `user ${n}`);
+    for (const secure of [undefined, false]) {
+      const plain = new TestClient(r.server, { ...phoneScope({ db: r.db, numbers: () => r.services.numbers as never }, `dev_phone${n}`)!, secure } as never);
+      for (const method of ['devices.list', 'devices.revoke']) assert.equal((await plain.request(method, { id: 'dev_phone1' })).error?.code, 'forbidden', `${method}: only over a secure transport`);
+    }
   }
-  assert.equal((await phone(3).request('devices.list')).error?.code, 'forbidden');
-  assert.ok(JSON.stringify(await phone(1).call('devices.list')).includes('wake-key'), 'her own phone as before');
+  const hers = JSON.stringify(await phone(1).call('devices.list'));
+  for (const one of ['wake-key', 'aa:bb', 'SERIAL1', '192.168']) assert.ok(hers.includes(one), `her own phone as before: ${one}`);
+});
+
+test('devices.revoke: a member\'s phone removes any device of the company, a CEO\'s too, and none of another company', async (t) => {
+  const { r, phone } = await desk();
+  t.after(() => r.cleanup());
+  const removed: string[] = [];
+  Object.assign(r.extras, { company: { keyOf: (deviceId: string) => `key of ${deviceId}`, remove: (key: string) => { removed.push(key); } } });
+  const ben = phone(3);
+  await ben.call('devices.revoke', { id: 'dev_phone2' });
+  await ben.call('devices.revoke', { id: 'dev_phone1' });
+  assert.deepEqual(removed, ['key of dev_phone2', 'key of dev_phone1'], 'the other CEO\'s phone and the one of the PC\'s own user');
+  for (const elsewhere of ['dev_elsewhere', 'dev_nobody']) assert.equal((await ben.request('devices.revoke', { id: elsewhere })).error?.code, 'not_found', elsewhere);
+  for (const method of ['devices.rename', 'devices.commOnly', 'devices.give', 'devices.setSecurity']) assert.equal((await ben.request(method, { id: 'dev_phone2' })).error?.code, 'forbidden', method);
+  assert.equal(removed.length, 2);
+});
+
+test('devices.revoke of the PC that answers: every person\'s phone and the PC\'s own window have it removed by another PC, or hear why not', async (t) => {
+  const { r, phone } = await desk();
+  t.after(() => r.cleanup());
+  let asked = 0;
+  Object.assign(r.extras, { company: { keyOf: () => 'key', remove: () => assert.fail('it signs no removal of its own'), removeSelf: async () => { asked++; } } });
+  for (const from of [phone(1), phone(2), phone(3), r.owner]) await from.call('devices.revoke', { id: 'dev_pc' });
+  assert.equal(asked, 4);
+  Object.assign(r.extras.company, { removeSelf: async () => { throw new WorkforceError('conflict', 'Another PC has to be online.'); } });
+  assert.equal((await phone(3).request('devices.revoke', { id: 'dev_pc' })).error?.message, 'Another PC has to be online.');
 });
 
 test('an open connection ends as soon as its device is not this PC\'s user\'s any more; the others stay', async (t) => {

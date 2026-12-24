@@ -36,7 +36,7 @@ public final class WakeLookTest {
             boolean news = !state.equals(seen);
             if (news && look.rare()) late++;
             seen = state;
-            awake = pace.awake(now, reached) && on && !lit;
+            awake = pace.holds(now, reached, busy) && on && !lit;
             alarm = pace.rings(now, on && !lit);
             long next = look.next(now, on, lit || busy || news, pace.due(now));
             check(on ? next > 0 && next <= WakeLook.SAFE_MS : next == WakeLook.NONE, "switched on there is always a next look, off there is none: " + next);
@@ -97,6 +97,7 @@ public final class WakeLookTest {
         switchedOff();
         sleepsDeep();
         awayForLong();
+        saidWithoutPc();
         due();
         silent();
         always();
@@ -228,6 +229,27 @@ public final class WakeLookTest {
         phone.on = false;
         phone.event();
         check(phone.alarm == WakePace.NONE, "switched off meanwhile: it wakes for nothing");
+    }
+
+    /** Review of 24.12.2026: a sentence said to the dark phone whose PC is away for long. When its take ends no event comes, and only a phone that
+     *  is still awake looks again and opens the listener. */
+    private static void saidWithoutPc() {
+        Phone p = new Phone();
+        p.event();
+        p.there = p.reached = false;
+        p.event();
+        p.runs(2 * WakePace.AWAY_MS);
+        check(!p.awake, "nothing goes on: only the open microphone keeps it on");
+        p.busy = true;
+        p.event();
+        check(p.awake, "the take runs: the processor is held, whatever its microphone does");
+        p.runs(60_000);
+        check(p.awake, "from look to look");
+        p.busy = false; // its microphone closed
+        int before = p.looks;
+        p.runs(WakeLook.CHECK_MS);
+        check(p.looks > before, "the next look comes: it listens again");
+        check(!p.awake, "and lets go of the processor");
     }
 
     private static void sleepsDeep() {

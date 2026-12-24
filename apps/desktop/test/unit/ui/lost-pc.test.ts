@@ -227,6 +227,32 @@ test('7.1.9: a hang-up said again after the person joined again means the stay t
   assert.notEqual(said[2], said[0], 'the second stay');
 });
 
+test('7.1.13: a leave nobody hung up for says so, also when it is said again; a PC that does not know a word is asked without that word only', async () => {
+  const leave = async (unknown: string[], linked = true) => {
+    const said: string[][] = [];
+    const page = staying((async (method: string, params: object) => {
+      if (method === 'calls.start') return { callId: 'call_drop' };
+      if (rpc.status.peek() !== 'open') throw new Error(LOST_TEXT);
+      said.push(Object.keys(params).sort());
+      const word = unknown.find((one) => one in params);
+      if (word) throw new RpcError({ code: 'bad_request', message: `Invalid parameter "params.${word}": unknown property.`, details: { param: `params.${word}` } });
+      return { ok: true };
+    }) as unknown as typeof rpc.call);
+    rpc.status.value = 'open';
+    await page('calls.start', { conversationId: 'ch_1' });
+    if (!linked) rpc.status.value = 'closed';
+    const left = leaveCall(page, 'call_drop', true);
+    if (linked) await left; else { await assert.rejects(left); rpc.status.value = 'open'; await flush(); }
+    return said;
+  };
+  const whole = ['callId', 'dropped', 'stay'];
+  assert.deepEqual(await leave([]), [whole]);
+  assert.deepEqual(await leave([], false), [whole], 'the connection lost it: said again as it was');
+  assert.deepEqual(await leave(['dropped']), [whole, ['callId', 'stay']]);
+  assert.deepEqual(await leave(['stay']), [whole, ['callId', 'dropped']]);
+  assert.deepEqual(await leave(['stay', 'dropped']), [whole, ['callId', 'dropped'], ['callId']], 'an older PC: a plain leave, as before');
+});
+
 /** The phone app's answer to a page's call while it has no channel to a PC (relay/PageLink.java UNLINKED). */
 const unlinked = () => new RpcError({ code: 'unavailable', message: 'Autark is not reachable right now.' });
 

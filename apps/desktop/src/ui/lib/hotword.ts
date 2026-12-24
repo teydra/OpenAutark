@@ -3,6 +3,8 @@
 // shows its row here, in the app only. {t:'hotword', on?, always?} → {t:'hotword', on, available, title, text, always?, alwaysTitle?,
 // alwaysText?, locked?, lockedTitle?, lockedText?} – always (gap b1 G2): the second switch, any voice starts listening and the app
 // decides whether it was meant for it. locked (owner 22.12.2026: "im Lockscreen oder Bildschirm aus"): the third, turned on along with the first.
+// Since 23.12.2026 the bubble on the phone is the only place for these switches: an app that has them there answers nothing here, and
+// the row does not show. An older app still answers and has no other switch, so its row stays as long as such apps are in use.
 // Owns: the switch's signal. Never: listens, records or decides the words – the app does.
 
 import { signal } from '@preact/signals';

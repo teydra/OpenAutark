@@ -11,7 +11,7 @@
 // one is done by the PC that holds it; its row and login arrive like any plan of the company, and this waits for the row.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
-import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type PlanPcs, type ProviderId } from '../../shared/model/providers.ts';
+import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type NotMyPc, type ProviderId } from '../../shared/model/providers.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import path from 'node:path';
@@ -70,9 +70,12 @@ export interface OtherPcs {
   open(): void;
   refresh(): Promise<void>;
   list(): DeviceOffer[];
-  /** "Use" at the PC that holds it; the id its row will have here. */
-  use(offer: Pick<DeviceOffer, 'device' | 'key'>): Promise<string>;
-  words(): PlanPcs | undefined;
+  /** "Use" at the PC that holds it, for its user alone or for everyone in the company; the id its row will have here. */
+  use(offer: Pick<DeviceOffer, 'device' | 'key'>, everyone: boolean): Promise<string>;
+  /** The PCs in their devices that the person said are not theirs. */
+  notMine(): NotMyPc[];
+  /** Tells them which plans the person removed, those that have not heard it. */
+  tellRemoved(): Promise<void>;
 }
 
 const ARRIVE_MS = 20_000;
@@ -103,8 +106,8 @@ export class Adoption {
 
   /** The report as readers get it: dismissed entries marked and the plan logins on offer now (computed per read: a click changes them). */
   private view(report: DetectionReport): DetectionReport {
-    const planPcs = this.deps.demo ? undefined : this.deps.otherPcs?.()?.words();
-    return { ...this.deps.dismissed.mark(report), found: this.offers(report).map(({ offer }) => offer), ...(planPcs ? { planPcs } : {}) };
+    const notMine = this.deps.demo ? [] : this.deps.otherPcs?.()?.notMine() ?? [];
+    return { ...this.deps.dismissed.mark(report), found: this.offers(report).map(({ offer }) => offer), ...(notMine.length ? { notMine } : {}) };
   }
 
   /**
@@ -241,11 +244,11 @@ export class Adoption {
    * "Use": the offered login becomes an account here – a default-home one switched on and checked (a Codex login on a copy in a
    * home of its own), another company's one on its home, switched on and checked – one login, one home, every company.
    * A declined offer works too (the person changed their mind). Idempotent: a second click returns the account.
-   * Another PC's (`device:…`) is made there.
+   * Another PC's (`device:…`) is made there, `everyone` with it: its row may come later than this waits.
    */
-  async useFound(key: string): Promise<Account> {
+  async useFound(key: string, everyone = false): Promise<Account> {
     const item = await this.find(key);
-    if (item?.from) return this.takeFrom(item, item.from);
+    if (item?.from) return this.takeFrom(item, item.from, everyone);
     if (!item) {
       const brought = this.deps.repo.get(this.brought.get(key) ?? '');
       if (brought) return brought;
@@ -270,8 +273,8 @@ export class Adoption {
   }
 
   /** A login another PC holds: that PC makes the account, whose row comes here with the company's sync. */
-  private async takeFrom(item: Candidate, from: DeviceOffer): Promise<Account> {
-    const id = await this.deps.otherPcs!()!.use(from);
+  private async takeFrom(item: Candidate, from: DeviceOffer, everyone: boolean): Promise<Account> {
+    const id = await this.deps.otherPcs!()!.use(from, everyone);
     for (const alias of item.keys) this.deps.dismissed.delete(alias);
     if (from.email) this.deps.dismissed.deleteLogin(from.provider, from.email, item.who);
     for (let left = Math.ceil((this.deps.arriveMs ?? ARRIVE_MS) / LOOK_MS); ; left--) {

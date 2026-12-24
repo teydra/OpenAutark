@@ -111,6 +111,18 @@ export function otherReads(chat: TalkingChat): boolean {
   return chat.sentSeq === null || chat.heard > chat.sentSeq;
 }
 
+/**
+ * What calls.start answered, as the chat keeps it. 7.1.14: with `own` nothing starts here, and this device stays in the call
+ * without a sound; beside another device (`joined`) that one reads the replies until a line is said here – also in a call taken by its id.
+ */
+export function entered(chat: TalkingChat, call: ResultOf<'calls.start'> | undefined): void {
+  if (call?.own) throw new Error(ON_OTHER_DEVICE);
+  chat.callId = call?.callId ?? chat.callId;
+  chat.holder = call?.holder;
+  chat.joined = call?.joined === true;
+  if (chat.joined && chat.sentSeq === 0) chat.sentSeq = null;
+}
+
 /** The newest words said in the call by others, by row (the echo check). */
 export function remember(chat: TalkingChat, id: string, body: string): void {
   const lately = chat.lately ??= new Map();
@@ -122,8 +134,10 @@ export function remember(chat: TalkingChat, id: string, body: string): void {
 export const MAX_VOICE_SESSIONS = 3;
 export const SESSIONS_FULL = `At most ${MAX_VOICE_SESSIONS} voice conversations run at once. End one to start another.`;
 export const REPEAT_HINT = 'I did not catch that. Please say it again.';
+/** Why Call opens no microphone here: the person's other device has the call's sound (calls.start `own`). */
+export const ON_OTHER_DEVICE = 'This call runs on your other device. Press Join to talk here.';
 /** Why a call ended that this device did not end: its connection dropped, and with it the call at the PC. */
-export const CALL_LOST = 'The connection dropped and the call ended. Tap Talk to call again.';
+export const CALL_LOST = 'The connection dropped and the call ended. Tap Call to call again.';
 /** No words of this chat are waiting or on their way to the PC. */
 export const noLineOut = (chat: TalkingChat): boolean => !chat.out && !chat.pending;
 /**

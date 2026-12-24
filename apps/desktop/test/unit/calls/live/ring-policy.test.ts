@@ -7,9 +7,11 @@ import { liveForDevice, ringForDevice } from '../../../../src/runtime/rpc/ring-d
 import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
 import { ringTargets, type RingTarget } from '../../../../src/runtime/calls/live/presence.ts';
 import { useCallHub } from '../../../../src/runtime/calls/live/hub-of.ts';
-import { ringColleague } from '../../../../src/runtime/calls/live/ring-person.ts';
+import { ringColleague, ringPerson } from '../../../../src/runtime/calls/live/ring-person.ts';
 import { planRing, type RingAsk, type RingWorld } from '../../../../src/runtime/calls/live/ring-policy.ts';
-import { createCalls, stopCalls } from '../../../../src/runtime/calls/wiring.ts';
+import { endCallsHere } from '../../../../src/runtime/calls/end-here.ts';
+import { createCalls, ringsOf, stopCalls } from '../../../../src/runtime/calls/wiring.ts';
+import { NO_CALLS_HERE, REMOVED_REASON, clearRemovedHere, setRemovedHere } from '../../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo } from '../../../../src/runtime/devices/repo.ts';
 import type { PushFetch } from '../../../../src/runtime/pwa/push.ts';
 import { decryptPayload } from '../../../../src/runtime/pwa/webpush-crypto.ts';
@@ -249,6 +251,84 @@ test('inviting a colleague ignores obsolete night and device settings', async (t
   const count = sent.length;
   assert.deepEqual(await ring('ag_ava', { byPerson: true }), { person: 'per_ben', devices: ['dev_col'] });
   assert.equal(sent.length, count + 1);
+  // 5.1.22: the PC is removed from the company while the push key is read – nobody is called into a call that is over here
+  Object.assign(services, { host: { ...services.host, decrypt: async (cipher: Uint8Array) => { removedNow(services); return Buffer.from(cipher).toString(); } } });
+  assert.deepEqual(await ring('ag_ava'), { why: NO_CALLS_HERE });
+  assert.equal(sent.length, count + 1);
+  // the same at the last wait: the key is read once more right before the push goes out
+  clearRemovedHere(services.db);
+  let read = 0;
+  Object.assign(services, { host: { ...services.host, decrypt: async (cipher: Uint8Array) => { if (++read === 2) removedNow(services); return Buffer.from(cipher).toString(); } } });
+  assert.deepEqual(await ring('ag_ava'), { why: NO_CALLS_HERE });
+  assert.deepEqual([read, sent.length], [2, count + 1]);
+  clearRemovedHere(services.db);
+  assert.notDeepEqual(await ring('ag_ava'), { why: NO_CALLS_HERE }, 'in the company again: it rings');
+  assert.equal(sent.length, count + 2);
+});
+
+/** The company took this PC out: its mark stands, and its calls ended with it (company/removed.ts). */
+function removedNow(services: RuntimeServices): void {
+  new DevicesRepo(services.db).upsert({ id: 'dev_pc', name: 'Office PC', kind: 'pc', role: 'home', fingerprint: 'fp_pc', publicKey: 'key-pc', addresses: [], caps: {}, status: 'online', self: true });
+  setRemovedHere(services.db, { key: 'key-pc', at: 1, by: 'key-other' }, 1);
+  endCallsHere(services, REMOVED_REASON);
+}
+
+test('5.1.22: a ring still being planned when the PC is removed reaches no phone', async (t) => {
+  const h = ringSetup();
+  t.after(h.stop);
+  const rings = ringsOf(h.services)!;
+  const ask = { conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo', devices: 'all' as const, alert: 'sound' as const };
+  const host = h.services.host;
+  // while the PC looks which devices the person uses
+  Object.assign(h.services, { host: { ...host, idleSeconds: async () => { removedNow(h.services); return 10; } } });
+  assert.deepEqual(await ringPerson(h.services, rings, ask), { callId: '', state: 'refused', ringing: [], skipped: [], note: NO_CALLS_HERE });
+  assert.equal(h.chats.messages(h.chat.id, { limit: 20 }).length, 0, 'no call in the chat');
+  // by any other way in
+  await assert.rejects(rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo' }), new RegExp(NO_CALLS_HERE));
+  assert.equal(h.chats.messages(h.chat.id, { limit: 20 }).length, 0);
+  // while the phones' push key is read: the ring began, ended with the removal, and is not pushed after it
+  clearRemovedHere(h.services.db);
+  let read = 0;
+  Object.assign(h.services, { host: { ...host, decrypt: async (cipher: Uint8Array) => { if (read++ === 0) removedNow(h.services); return Buffer.from(cipher).toString(); } } });
+  const rung = await rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual([rung.online.phones, h.pushes.filter((one) => one.payload.ring)], [0, []]);
+  assert.ok(h.row(rung.callId).endedAt !== undefined);
+  assert.ok(read > 0);
+});
+
+test('5.1.22: a removal at any wait before the push leaves the phones silent, also when the PC is back at once; the push that clears a ring still goes', async (t) => {
+  for (const [when, back] of [[1, false], [1, true], [2, false], [2, true]] as const) {
+    const h = ringSetup();
+    t.after(h.stop);
+    let read = 0;
+    Object.assign(h.services, { host: { ...h.services.host, decrypt: async (cipher: Uint8Array) => {
+      if (++read === when) { removedNow(h.services); if (back) clearRemovedHere(h.services.db); }
+      return Buffer.from(cipher).toString();
+    } } });
+    await ringsOf(h.services)!.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(read >= when, `wait ${when} came`);
+    assert.deepEqual(h.pushes.filter((one) => one.payload.ring), [], `removed at wait ${when}, back: ${back}`);
+    assert.ok(h.pushes.length > 0, 'what clears the ring was sent');
+  }
+});
+
+test('5.1.22: a queued ring whose turn comes as the PC is removed wakes nobody', async (t) => {
+  const h = ringSetup();
+  t.after(h.stop);
+  h.org.add(agent('ag_ben', 'Ben'));
+  const rings = ringsOf(h.services)!;
+  const bens = h.chats.create({ agentIds: ['ag_ben'], createdBy: HUMAN_ID });
+  const first = await rings.ring({ conversationId: bens.id, agentId: 'ag_ben', why: 'Deploy' });
+  const queued = await ringPerson(h.services, rings, { conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo', devices: 'all', alert: 'sound' });
+  assert.equal(queued.state, 'queued');
+  let asked = 0;
+  Object.assign(h.services, { host: { ...h.services.host, idleSeconds: async () => { asked++; removedNow(h.services); return 10; } } });
+  rings.decline(first.callId, { key: 'phone', name: 'Phone' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(asked, 1, 'its turn came');
+  assert.deepEqual(h.wakeRows().filter((row) => row.agent_id === 'ag_ava'), []);
 });
 
 test('P3-6: Autark\'s own mouse and keyboard never make the person "at this PC" – another company\'s runtime\'s neither', async () => {

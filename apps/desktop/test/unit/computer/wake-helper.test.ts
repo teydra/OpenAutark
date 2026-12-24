@@ -5,8 +5,14 @@
 // 2. The source rules: one start of one program, the registered one; no shell, no regex, no ClientWebSocket.
 // 3. End to end, on Windows, with a stand-in meeting server (ws on 127.0.0.1) and a stand-in app: wakes made with THIS repository's
 //    TypeScript (signWake, toBox, sealJson) reach the C# helper; the stand-in app starts for a real wake only, with the registered
-//    arguments only; unsigned, wrongly signed, stale, repeated and foreign-session wakes start nothing and get no answer; a removed
-//    company (wake file gone, removal mark, data folder moved away) ends the helper with 0 and its folder is never made again.
+//    arguments and --background only; unsigned, wrongly signed, stale, repeated and foreign-session wakes start nothing and get no
+//    answer; a removed company (wake file gone, removal mark, data folder moved away) ends the helper with 0 and its folder is never
+//    made again.
+// 4. When the company is needed (12.1.3): the C# rule answers like shared/model/company-need.ts for thousands of inputs, and both real
+//    helpers – this one and the Node one (runtime/devices/sleeper-main.ts, on every system) – start the stand-in app for open work and
+//    due times, once and in the background, and leave it closed when the rule says so.
+// 5. When the meeting server's name cannot be looked up (12.1.8): both real helpers go to its last address, only for the same host and
+//    only with TLS, and the certificate check stays on the host name (a stand-in server with a certificate made here).
 // Owns: these assertions and their throwaway data folders. Never: touches the person's Autark, its data folders or the broker service.
 
 import { test, after, type TestContext } from 'node:test';
@@ -15,14 +21,16 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
-import type { AddressInfo } from 'node:net';
+import { generateKeyPairSync, randomBytes, sign as signature } from 'node:crypto';
+import https from 'node:https';
+import net, { type AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { signWake, wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { remoteIdOf } from '../../../src/runtime/remote/id.ts';
 import { PAIR_INFO, boxSigned, helloText, openJson, sealJson, toBox, type CounterCipher } from '../../../src/shared/link/index.ts';
+import { needOf } from '../../../src/shared/model/company-need.ts';
 
 const framework = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319');
 const csc = path.join(framework, 'csc.exe');
@@ -71,12 +79,44 @@ test('the helper\'s logic (C#, WakeHelper.cs): vectors, wake file, wake check, t
   assert.match(run.stdout, /ALL PASS/);
 });
 
+/** Every mix of the values the two files can hold, damaged ones too, with the TypeScript rule's answer: one JSON line each (WakeHelperTests.cs Twins). */
+function needCases(): string[] {
+  const now = 1_800_000_000_000;
+  const min = 60_000;
+  const since = now - 2 * min;
+  const times = [now - 700 * min, now - 300 * min, now - min - 1, now, now + 1, now + 30_000, now + 6 * min, now + 60 * min];
+  const works: unknown[] = [undefined, {}, [], { open: 'yes', next: 'soon' }, { open: true }, { at: 'x', open: false, next: now - 300 * min }, ...[true, false].flatMap((open) => [null, ...times].flatMap((next) => [1, now - min].map((at) => ({ v: 1, at, open, next }))))];
+  const marks = [undefined, null, 'x', now - 600 * min, since - 1, since, now - min, now, now + 60 * min, now + 1440 * min - 1, now + 1440 * min];
+  const fails = [undefined, null, 'x', -1, 0, 1, 2, 2.5, 3, 5, 6, 40];
+  const kinds = [{ state: 'running', pid: 7 }, { state: 'quit', by: 'person' }, { state: 'quit', by: 'system' }, { state: 'quit', by: 'update' }, { state: 'quit', by: 'launcher' }, { state: 'quit' }, {}];
+  const runs: unknown[] = [undefined, null, 'x', ...kinds.flatMap((kind) => marks.flatMap((at) => fails.map((row) => ({ ...kind, at, fails: row }))))];
+  const lines: string[] = [];
+  for (const run of runs) for (const work of works) for (const nextDue of work === undefined ? [null, now - 30_000, now + 9 * min] : [now + 9 * min]) {
+    const object = (value: unknown) => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as never : undefined); // both helpers: no object, no file
+    const need = needOf({ work: object(work), nextDue, run: object(run), now, since });
+    lines.push(JSON.stringify([work === undefined ? null : JSON.stringify(work), nextDue, run === undefined ? null : JSON.stringify(run), now, since, need ? `${need.why} ${need.at}` : 'closed']));
+  }
+  return lines;
+}
+
+test('when a closed company is needed: the C# rule (Life.NeedOf) answers every input like shared/model/company-need.ts', { skip: !windows }, (t) => {
+  const lines = needCases();
+  for (const why of ['closed', 'open ', 'due ']) assert.ok(lines.some((line) => line.includes(`,"${why}`)), `the inputs reach "${why.trim()}"`);
+  const file = path.join(work, 'need-cases.jsonl');
+  writeFileSync(file, lines.join('\n'));
+  const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join('test', 'unit', 'computer', 'wake-helper-cs', 'run.ps1'), '-Twins', file], { encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 0, `${run.error?.message ?? ''}${run.stdout}${run.stderr}`);
+  assert.match(run.stdout, new RegExp(`^TWINS ${lines.length} cases, 0 differ`, 'm'));
+  t.diagnostic(`${lines.length} inputs, both twins the same`);
+});
+
 // ------------------------------------------------------------------------------------------------ end to end (Windows)
 
-const work = windows ? mkdtempSync(path.join(tmpdir(), 'wf-wake-helper-')) : '';
+const work = mkdtempSync(path.join(tmpdir(), 'wf-wake-helper-'));
 const helperExe = path.join(work, 'AutarkWakeHelper.exe');
 const stubExe = path.join(work, 'stub-app.exe');
 const stubMjs = path.join(work, 'stub-app.mjs');
+const sleeperMain = path.resolve('src', 'runtime', 'devices', 'sleeper-main.ts');
 const hostScript = path.resolve('test', 'unit', 'computer', 'wake-helper-cs', 'host.ps1');
 const running = new Set<ChildProcess>();
 const relays = new Set<FakeRelay>();
@@ -89,7 +129,11 @@ let built: string | undefined;
 let hosted = false;
 
 function build(): string | undefined {
-  if (built !== undefined || !windows) return built;
+  if (built !== undefined) return built;
+  writeFileSync(stubMjs, `import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.STUB_OUT, 'START ' + process.argv.slice(2).join('|') + ' NODE=' + (process.env.ELECTRON_RUN_AS_NODE ?? '') + '\\n');
+if (process.env.STUB_HOLD_MS) setTimeout(() => {}, Number(process.env.STUB_HOLD_MS));\n`);
+  if (!windows) return (built = ''); // only the Node helper runs there
   const stubSource = path.join(work, 'Stub.cs');
   const stubLine = `"START " + string.Join("|", a) + " NODE=" + (Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE") ?? "") + "\\n"`;
   writeFileSync(stubSource, `using System; using System.IO; using System.Threading;
@@ -97,9 +141,6 @@ class Stub { static void Main(string[] a) {
   File.AppendAllText(Environment.GetEnvironmentVariable("STUB_OUT"), ${stubLine});
   string hold = Environment.GetEnvironmentVariable("STUB_HOLD_MS"); if (hold != null) Thread.Sleep(int.Parse(hold));
 } }\n`);
-  writeFileSync(stubMjs, `import { appendFileSync } from 'node:fs';
-appendFileSync(process.env.STUB_OUT, 'START ' + process.argv.slice(2).join('|') + ' NODE=' + (process.env.ELECTRON_RUN_AS_NODE ?? '') + '\\n');
-if (process.env.STUB_HOLD_MS) setTimeout(() => {}, Number(process.env.STUB_HOLD_MS));\n`);
   const references = ['System.dll', 'System.Core.dll', 'System.Numerics.dll'].map((name) => `/reference:${path.join(framework, name)}`);
   const one = spawnSync(csc, ['/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/warn:4', `/out:${helperExe}`, ...references, path.join('resources', 'broker', 'WakeHelper.cs')], { encoding: 'utf8' });
   const two = spawnSync(csc, ['/nologo', '/target:exe', `/out:${stubExe}`, stubSource], { encoding: 'utf8' });
@@ -115,11 +156,11 @@ const appPrefix = () => (hosted ? [stubMjs] : []);
 after(() => {
   for (const child of running) child.kill();
   for (const relay of relays) relay.close();
-  if (work) try { rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a stub still ends */ }
+  try { rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a stub still ends */ }
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function waitFor(what: string, condition: () => boolean, ms = 8_000): Promise<number> {
+async function waitFor(what: string, condition: () => boolean, ms = 20_000): Promise<number> { // a busy PC starts the exe late (23.12.2026: 12 s with 50 MB free)
   const started = Date.now();
   while (!condition()) {
     if (Date.now() - started > ms) assert.fail(`timeout waiting for ${what}`);
@@ -148,6 +189,8 @@ function newKey(): Key {
   return { privateKey: pair.privateKey, pub: b64url(raw), fp: fingerprintOf(raw) };
 }
 
+interface Certificate { cert: Buffer; key: Buffer; file: string }
+
 /** A stand-in meeting server: challenge, signed hello, ready, and the helper's sealed 'pair' traffic. */
 class FakeRelay {
   readonly server: WebSocketServer;
@@ -161,13 +204,19 @@ class FakeRelay {
   readonly finds: Array<Record<string, unknown>> = [];
   private nextRef = 1;
   readonly listening: Promise<void>;
+  /** With `tls`: the connections that reached it, also those that ended at the certificate check. */
+  reached = 0;
+  private readonly tls?: https.Server;
 
-  /** `pingMs`: protocol pings like the real server's (30 s there); `answerFind`: answer a 'find' with an empty 'found', as relay.ts does for the asker's own ID. */
-  private readonly options: { pingMs?: number; answerFind?: boolean };
+  /** `pingMs`: protocol pings like the real server's (30 s there); `answerFind`: answer a 'find' with an empty 'found', as relay.ts does for the asker's own ID; `tls`: its certificate, for a wss:// address. */
+  private readonly options: { pingMs?: number; answerFind?: boolean; tls?: Certificate };
 
-  constructor(options: { pingMs?: number; answerFind?: boolean } = {}) {
+  constructor(options: { pingMs?: number; answerFind?: boolean; tls?: Certificate } = {}) {
     this.options = options;
-    this.server = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 70 * 1024 });
+    if (options.tls) {
+      this.tls = https.createServer({ cert: options.tls.cert, key: options.tls.key }).on('connection', () => { this.reached++; }).listen(0, '127.0.0.1');
+      this.server = new WebSocketServer({ server: this.tls, maxPayload: 70 * 1024 });
+    } else this.server = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 70 * 1024 });
     this.listening = new Promise((resolve) => this.server.once('listening', () => resolve()));
     relays.add(this);
     this.server.on('connection', (ws: WebSocket) => {
@@ -195,8 +244,9 @@ class FakeRelay {
     });
   }
 
-  get url(): string { return `ws://127.0.0.1:${(this.server.address() as AddressInfo).port}/autark`; }
-  close(): void { for (const client of this.server.clients) client.terminate(); this.server.close(); }
+  get port(): number { return (this.server.address() as AddressInfo).port; }
+  get url(): string { return `ws://127.0.0.1:${this.port}/autark`; }
+  close(): void { for (const client of this.server.clients) client.terminate(); this.server.close(); this.tls?.close(); this.tls?.closeAllConnections(); }
 
   /** What a waking device sends: a sealed wake through the server's 'pair' forwarding, as `from`. Returns the frame and the cipher that opens the answer. */
   async pair(from: string, body: (box: string, wakeFp: string) => unknown, box = this.hello!.box): Promise<{ frame: Record<string, unknown>; cipher: CounterCipher; ref: number }> {
@@ -208,9 +258,12 @@ class FakeRelay {
   deliver(frame: unknown): void { this.socket!.send(JSON.stringify(frame)); }
 }
 
-interface Session { dir: string; data: string; relay: FakeRelay; phone: Key; stranger: Key; helper?: ChildProcess; out: string; exited: () => boolean; exitCode: () => number | null | undefined; stubLog: () => string[] }
+interface Session { twin: Twin; dir: string; data: string; relay: FakeRelay; phone: Key; stranger: Key; helper?: ChildProcess; out: string; exited: () => boolean; exitCode: () => number | null | undefined; stubLog: () => string[] }
 
-async function session(t: TestContext, options: { relay?: FakeRelay; dir?: string } = {}): Promise<Session> {
+/** Which helper runs: this program, or the Node one it stands in for (Mac, Linux, and Windows without the exe). */
+type Twin = 'native' | 'node';
+
+async function session(t: TestContext, options: { relay?: FakeRelay; dir?: string; twin?: Twin; address?: string } = {}): Promise<Session> {
   assert.equal(build(), '', `build: ${built}`);
   const dir = options.dir ?? mkdtempSync(path.join(work, 's-'));
   const data = path.join(dir, 'data');
@@ -219,18 +272,20 @@ async function session(t: TestContext, options: { relay?: FakeRelay; dir?: strin
   await relay.listening;
   const phone = newKey();
   const pair = generateEd25519();
-  writeFileSync(path.join(data, 'wake.json'), JSON.stringify({ v: 1, relay: relay.url, key: { pub: b64url(rawPublic(pair.publicKey)), pkcs8: exportPrivate(pair.privateKey) }, pins: [{ fp: phone.fp, pub: phone.pub }] }));
+  writeFileSync(path.join(data, 'wake.json'), JSON.stringify({ v: 1, relay: options.address ?? relay.url, key: { pub: b64url(rawPublic(pair.publicKey)), pkcs8: exportPrivate(pair.privateKey) }, pins: [{ fp: phone.fp, pub: phone.pub }] }));
   const out = path.join(dir, 'stub.log');
-  const s: Session = { dir, data, relay, phone, stranger: newKey(), out, exited: () => false, exitCode: () => undefined, stubLog: () => (existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter(Boolean) : []) };
+  const s: Session = { twin: options.twin ?? 'native', dir, data, relay, phone, stranger: newKey(), out, exited: () => false, exitCode: () => undefined, stubLog: () => (existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter(Boolean) : []) };
   t.diagnostic(`session ${path.basename(dir)}`);
   return s;
 }
 
-/** The helper's process: the real exe, or (hosted) PowerShell running the same code. `app` defaults to the stand-in app. */
+/** The helper's process: the real exe, or (hosted) PowerShell running the same code; for the Node twin sleeper-main.ts. `app` defaults to the stand-in app. */
 function spawnHelper(s: Session, extra: string[], app: string | undefined, env: NodeJS.ProcessEnv): ChildProcess {
   const appPath = app ?? appExe();
   const args = [path.join(s.data, 'wake.json'), '--app', appPath, '--', ...(app === undefined ? appPrefix() : []), ...extra];
   const options = { env: { ...process.env, STUB_OUT: s.out, ELECTRON_RUN_AS_NODE: '1', ...env }, stdio: 'ignore' as const, windowsHide: true };
+  // the Node helper starts its own executable, here Node: the stand-in app is always the script
+  if (s.twin === 'node') return spawn(process.execPath, [sleeperMain, path.join(s.data, 'wake.json'), '--', stubMjs, ...extra], options);
   return hosted
     ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', hostScript, ...args], options)
     : spawn(helperExe, args, options);
@@ -259,7 +314,7 @@ test('the log check treats a Base64 wake key as literal text', () => {
 });
 
 
-test('a real wake starts the registered app – with the registered arguments only – and is answered; the helper then ends and removes its mark', { skip: !windows }, async (t) => {
+test('a real wake starts the registered app – with the registered arguments, in the background – and is answered; the helper then ends and removes its mark', { skip: !windows }, async (t) => {
   const s = await session(t);
   startHelper(s);
   await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
@@ -276,7 +331,7 @@ test('a real wake starts the registered app – with the registered arguments on
   s.relay.deliver(frame);
   const ms = await waitFor('the stand-in app', () => s.stubLog().length > 0);
   t.diagnostic(`wake -> app started after ${Date.now() - sentAt} ms (polled ${ms} ms)`);
-  assert.deepEqual(s.stubLog(), ['START --company=company-9 NODE=']);
+  assert.deepEqual(s.stubLog(), ['START --company=company-9|--background NODE=']);
   await waitFor('the answer', () => s.relay.replies.length > 0);
   assert.equal(s.relay.replies[0]!.ref, ref);
   assert.equal(s.relay.replies[0]!.error, undefined);
@@ -335,7 +390,7 @@ test('unsigned, wrongly signed, foreign, stale, undecryptable and other-session 
   await waitFor('the stand-in app', () => s.stubLog().length > 0);
   await waitFor('the answer', () => s.relay.replies.length > 0);
   assert.deepEqual(await openJson(real.cipher, (s.relay.replies[0] as Record<string, unknown>).c), { ok: true });
-  assert.deepEqual(s.stubLog(), ['START --company=company-9 NODE=']);
+  assert.deepEqual(s.stubLog(), ['START --company=company-9|--background NODE=']);
 });
 
 test('a repeated wake does nothing: the same sealed frame in a new session, and the same signed wake sealed again', { skip: !windows }, async (t) => {
@@ -369,10 +424,12 @@ test('while the app runs (run-state.json names a live process with the app\'s im
   running.add(holder);
   await waitFor('the stand-in app', () => s.stubLog().length === 1);
   writeFileSync(path.join(s.data, 'run-state.json'), JSON.stringify({ state: 'running', at: Date.now(), pid: holder.pid }));
+  writeFileSync(path.join(s.data, 'work-state.json'), JSON.stringify({ v: 1, at: Date.now(), open: true, next: null })); // its own work: no second app
   startHelper(s);
   await waitFor('the helper to end', () => s.exited(), 5_000);
   assert.equal(s.exitCode(), 0);
   assert.equal(s.relay.connections, 0, 'no connection while the app runs');
+  assert.equal(s.stubLog().length, 1, 'only the app that ran already');
   assert.equal(existsSync(path.join(s.data, 'sleeper.json')), false);
   holder.kill();
 });
@@ -408,17 +465,234 @@ test('the app starting while the helper waits ends the helper (run-state.json), 
   assert.equal(noApp.relay.connections, 0);
 });
 
-test('scheduled work: a due time that fell between a forced close and the helper\'s start starts the app with --background, then the helper ends', { skip: !windows }, async (t) => {
-  const s = await session(t);
-  if (hosted) { t.skip('hosted (Smart App Control): the stand-in app is Node, which would take --background as its own option; the real exe runs it in CI'); return; }
-  const dead = spawnSync(appExe(), appPrefix(), { env: { ...process.env, STUB_OUT: path.join(s.dir, 'dead.log') } }); // a pid that is gone
-  writeFileSync(path.join(s.data, 'run-state.json'), JSON.stringify({ state: 'running', at: Date.now() - 90_000, pid: dead.pid ?? 4_000_000 }));
-  writeFileSync(path.join(s.data, 'next-due.json'), JSON.stringify({ at: Date.now() - 30_000 }));
-  startHelper(s);
-  await waitFor('the stand-in app', () => s.stubLog().length > 0);
-  assert.deepEqual(s.stubLog(), ['START --background|--company=company-9 NODE=']);
-  await waitFor('the helper to end', () => s.exited(), 6_000);
+// ------------------------------------------------------------------------------------------------ when the company is needed (12.1.3)
+// The same cases for both real helpers. Both take the PC's real start (or sign-in) as `since`, so "before the restart" is a time years ago.
+const LONG_AGO = 1_600_000_000_000;
+const STARTED = ['START --company=company-9|--background NODE='];
+const put = (s: Session, name: string, value: unknown) => writeFileSync(path.join(s.data, name), JSON.stringify(value));
+const workState = (open: boolean, next: number | null = null) => ({ v: 1, at: LONG_AGO, open, next });
+const logOf = (s: Session) => { try { return readFileSync(path.join(s.data, 'logs', 'sleeper.log'), 'utf8'); } catch { return ''; } };
+const deadPid = () => spawnSync(process.execPath, ['-e', '0']).pid;
+/** The app started once, in the background, and the helper ended with 0. */
+async function startedOnce(s: Session): Promise<void> {
+  await waitFor('the stand-in app', () => s.stubLog().length > 0, 20_000);
+  await waitFor('the helper to end', () => s.exited(), 8_000);
+  await sleep(300);
   assert.equal(s.exitCode(), 0);
+  assert.deepEqual(s.stubLog(), STARTED, 'once, with the registered arguments, in the background');
+  assert.equal(existsSync(path.join(s.data, 'sleeper.json')), false, 'its mark is gone');
+}
+
+for (const twin of ['native', 'node'] as const) {
+  const skip = twin === 'native' && !windows;
+
+  test(`needed (${twin} helper): open work starts the app at once after a restart, before any connection`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    put(s, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+    put(s, 'work-state.json', workState(true));
+    startHelper(s);
+    await startedOnce(s);
+    assert.equal(s.relay.connections, 0);
+    assert.match(logOf(s), /Z open work: starting the app\r?\n/);
+  });
+
+  test(`needed (${twin} helper): a due time from hours ago, missed while the PC was off, starts the app at once`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    const due = Date.now() - 3 * 3_600_000;
+    put(s, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+    put(s, 'work-state.json', workState(false, due));
+    startHelper(s);
+    await startedOnce(s);
+    assert.ok(logOf(s).includes(`scheduled work of ${new Date(due).toISOString()}: starting the app`), logOf(s));
+  });
+
+  test(`needed (${twin} helper): next-due.json of an older version, due between a forced close and the helper's start, starts the app`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    put(s, 'run-state.json', { state: 'running', at: Date.now() - 90_000, pid: deadPid() });
+    put(s, 'next-due.json', { at: Date.now() - 30_000 });
+    startHelper(s);
+    await startedOnce(s);
+  });
+
+  test(`needed (${twin} helper): it waits for a due time, says so once, and starts the app then`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    const due = Date.now() + 9_000;
+    const iso = new Date(due).toISOString();
+    put(s, 'work-state.json', workState(false, due)); // and no run state: the time must not be dropped in the moment it comes
+    startHelper(s);
+    await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+    assert.deepEqual(s.stubLog(), [], 'not before its time');
+    await startedOnce(s);
+    assert.ok(Date.now() >= due);
+    assert.equal(logOf(s).split(`scheduled work of ${iso} starts the app at ${iso}`).length - 1, 1, logOf(s));
+  });
+
+  test(`needed (${twin} helper): work-state.json written while it waits starts the app`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    put(s, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+    put(s, 'work-state.json', workState(false));
+    startHelper(s);
+    await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+    await sleep(500);
+    assert.deepEqual(s.stubLog(), [], 'nothing to do: closed');
+    put(s, 'work-state.json', workState(true));
+    await startedOnce(s);
+  });
+
+  test(`not needed (${twin} helper): after the person's quit open work waits, and a wake from another device still starts the app, in the background`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    put(s, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() - 1_000 });
+    put(s, 'work-state.json', workState(true));
+    startHelper(s);
+    await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+    await sleep(1_500);
+    assert.deepEqual(s.stubLog(), [], 'closing has to close');
+    assert.equal(s.exited(), false, 'it waits on');
+    s.relay.deliver((await s.relay.pair(s.phone.fp, wakeBody(s.phone))).frame);
+    await startedOnce(s);
+  });
+
+  test(`not needed (${twin} helper): a third unexpected end in a row holds the start and says until when`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    const last = Date.now() - 1_000;
+    put(s, 'run-state.json', { state: 'running', at: last, pid: deadPid(), fails: 2 });
+    put(s, 'work-state.json', workState(true));
+    startHelper(s);
+    await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
+    await sleep(500);
+    assert.deepEqual(s.stubLog(), []);
+    assert.equal(s.exited(), false);
+    assert.ok(logOf(s).includes(`open work starts the app at ${new Date(last + 30 * 60_000).toISOString()}`), logOf(s));
+    s.helper!.kill();
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ the meeting server's last address (12.1.8)
+// A PC whose name lookup fails (a VPN's name server that does not answer): the names here end in .invalid, which no name server knows.
+// The rest of the rule (a lookup that hangs, what is written when): test/unit/devices/relay-address.test.ts and WakeHelperTests.cs.
+const HOST = 'autark-relay.invalid';
+const LAST_ADDRESS = 'the name lookup of the meeting server gave nothing: connecting to its last address';
+const NO_PROXY_ENV = { HTTPS_PROXY: '', https_proxy: '', ALL_PROXY: '', all_proxy: '' };
+const lastAddress = (host = HOST, at = Date.now()) => ({ v: 1, host, addresses: ['127.0.0.1'], at });
+const tried = (s: Session) => existsSync(path.join(s.data, 'sleeper.json')) && (s.twin === 'node' || /connection ended/.test(logOf(s)));
+
+/** A certificate for `HOST` that nobody trusts by itself, made here (ECDSA P-256, X.509 in DER): no openssl needed. */
+let certificate: Certificate | undefined;
+function hostCertificate(): Certificate {
+  if (certificate) return certificate;
+  const der = (tag: number, ...parts: Uint8Array[]) => {
+    const body = Buffer.concat(parts);
+    return Buffer.concat([Buffer.from(body.length < 128 ? [tag, body.length] : [tag, 0x82, body.length >> 8, body.length & 255]), body]);
+  };
+  const hex = (text: string) => Buffer.from(text, 'hex');
+  const ecdsaSha256 = der(0x30, hex('06082a8648ce3d040302'));
+  const name = der(0x30, der(0x31, der(0x30, hex('0603550403'), der(0x0c, Buffer.from(HOST)))));
+  const time = (at: number) => der(0x17, Buffer.from(`${new Date(at).toISOString().replace(/\D/g, '').slice(2, 14)}Z`));
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const altName = der(0x30, hex('0603551d11'), der(0x04, der(0x30, der(0x82, Buffer.from(HOST)))));
+  const itsOwnAuthority = der(0x30, hex('0603551d13'), hex('0101ff'), der(0x04, der(0x30, hex('0101ff'))));
+  const body = der(0x30, hex('a003020102'), hex('020101'), ecdsaSha256, name, der(0x30, time(Date.now() - 86_400_000), time(Date.now() + 86_400_000)), name,
+    publicKey.export({ type: 'spki', format: 'der' }), der(0xa3, der(0x30, altName, itsOwnAuthority)));
+  const signed = der(0x30, body, ecdsaSha256, der(0x03, hex('00'), signature('sha256', body, privateKey)));
+  const cert = Buffer.from(`-----BEGIN CERTIFICATE-----\n${signed.toString('base64').replace(/.{64}/g, '$&\n')}\n-----END CERTIFICATE-----\n`);
+  const file = path.join(work, 'relay-cert.pem');
+  writeFileSync(file, cert);
+  return (certificate = { cert, key: Buffer.from(privateKey.export({ type: 'pkcs8', format: 'pem' })), file });
+}
+
+for (const twin of ['native', 'node'] as const) {
+  const skip = twin === 'native' && !windows;
+
+  test(`no name lookup (${twin} helper): it connects to the server's last address, and asks there for the server by its name`, { skip }, async (t) => {
+    const heard: Buffer[] = [];
+    const server = net.createServer((socket) => { socket.on('error', () => undefined); socket.once('data', (data) => { heard.push(data); socket.destroy(); }); });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const s = await session(t, { twin, address: `wss://${HOST}:${(server.address() as AddressInfo).port}/autark` });
+    const kept = JSON.stringify(lastAddress(HOST, LONG_AGO));
+    writeFileSync(path.join(s.data, 'relay-address.json'), kept);
+    startHelper(s, undefined, undefined, NO_PROXY_ENV);
+    await waitFor('a connection at the last address', () => heard.length > 0, 20_000);
+    assert.equal(heard[0]![0], 0x16, 'TLS from the first byte');
+    assert.ok(heard[0]!.includes(HOST), 'the TLS name is the host name, not the address');
+    assert.equal(logOf(s).split(LAST_ADDRESS).length - 1, 1, logOf(s));
+    await waitFor('a second attempt', () => heard.length > 1, 20_000);
+    assert.equal(logOf(s).split(LAST_ADDRESS).length - 1, 1, 'said once');
+    assert.equal(readFileSync(path.join(s.data, 'relay-address.json'), 'utf8'), kept, 'nothing is written before the server took the connection');
+    s.helper!.kill();
+  });
+
+  test(`no name lookup (${twin} helper): another host's file, a broken one, none, or a server without TLS is no address`, { skip }, async (t) => {
+    const cases: Array<[string, string, string | undefined]> = [
+      ['another host', 'wss', JSON.stringify(lastAddress('other.invalid'))], ['broken', 'wss', JSON.stringify(lastAddress()).slice(0, 60)],
+      ['none', 'wss', undefined], ['no TLS', 'ws', JSON.stringify(lastAddress())],
+    ];
+    for (const [what, scheme, text] of cases) {
+      const relay = new FakeRelay();
+      let reached = 0;
+      await relay.listening;
+      (relay.server as unknown as { _server: net.Server })._server.on('connection', () => { reached++; });
+      const s = await session(t, { twin, relay, address: `${scheme}://${HOST}:${relay.port}/autark` });
+      if (text !== undefined) writeFileSync(path.join(s.data, 'relay-address.json'), text);
+      startHelper(s, undefined, undefined, NO_PROXY_ENV);
+      await waitFor(`the first attempt (${what})`, () => tried(s), 20_000);
+      await sleep(twin === 'node' ? 2_500 : 500);
+      assert.equal(reached, 0, what);
+      assert.equal(s.exited(), false, `${what}: it goes on trying`);
+      assert.ok(!logOf(s).includes(LAST_ADDRESS), logOf(s));
+      s.helper!.kill();
+    }
+  });
+
+  test(`no name lookup (${twin} helper): a server at the last address whose certificate is not trusted is refused`, { skip }, async (t) => {
+    const tls = hostCertificate();
+    const relay = new FakeRelay({ tls });
+    await relay.listening;
+    const s = await session(t, { twin, relay, address: `wss://${HOST}:${relay.port}/autark` });
+    put(s, 'relay-address.json', lastAddress());
+    startHelper(s, undefined, undefined, NO_PROXY_ENV);
+    await waitFor('two attempts', () => relay.reached >= 2, 20_000);
+    await sleep(300);
+    assert.equal(relay.connections, 0, 'no session with it');
+    if (twin === 'native') assert.match(logOf(s), /connection ended: IOException: winhttp send 12175/, 'a secure failure, not a missing server');
+    s.helper!.kill();
+  });
+}
+
+test('no name lookup (node helper): the right certificate opens a session at the last address, its time is written again, and a wake starts the app; a certificate for another name is refused', async (t) => {
+  const tls = hostCertificate();
+  const trusted = { ...NO_PROXY_ENV, NODE_EXTRA_CA_CERTS: tls.file };
+  const relay = new FakeRelay({ tls });
+  await relay.listening;
+  const s = await session(t, { twin: 'node', relay, address: `wss://${HOST}:${relay.port}/autark` });
+  put(s, 'relay-address.json', lastAddress(HOST, LONG_AGO));
+  startHelper(s, undefined, undefined, trusted);
+  await waitFor('the helper at the meeting server', () => relay.hello?.signedOk === true, 20_000);
+  const kept = () => JSON.parse(readFileSync(path.join(s.data, 'relay-address.json'), 'utf8')) as { v: number; host: string; addresses: string[]; at: number };
+  await waitFor('the address written again', () => kept().at !== LONG_AGO);
+  assert.deepEqual({ ...kept(), at: 0 }, { v: 1, host: HOST, addresses: ['127.0.0.1'], at: 0 });
+  relay.deliver((await relay.pair(s.phone.fp, wakeBody(s.phone))).frame);
+  await startedOnce(s);
+  // the same server, asked for by another name that has the same address
+  const before = relay.reached;
+  const other = await session(t, { twin: 'node', relay, address: `wss://other.invalid:${relay.port}/autark` });
+  put(other, 'relay-address.json', lastAddress('other.invalid'));
+  startHelper(other, undefined, undefined, trusted);
+  await waitFor('two attempts', () => relay.reached >= before + 2, 20_000);
+  await sleep(300);
+  assert.equal(relay.connections, 1, 'only the first session');
+  other.helper!.kill();
+});
+
+test('while the app runs its own open work starts no second app: the Node helper ends at once too', async (t) => {
+  const s = await session(t, { twin: 'node' });
+  put(s, 'run-state.json', { state: 'running', at: Date.now(), pid: process.pid });
+  put(s, 'work-state.json', workState(true));
+  startHelper(s);
+  await waitFor('the helper to end', () => s.exited(), 15_000);
+  assert.equal(s.exitCode(), 0);
+  assert.equal(s.relay.connections, 0);
+  assert.deepEqual(s.stubLog(), []);
 });
 
 test('the connection: it answers pings, reconnects after a drop with a new box key, ends when the server hands its key over (4009), and refuses a frame over 70 KB', { skip: !windows }, async (t) => {
@@ -465,7 +739,7 @@ test('idle: a server that only pings (like the real one) does not make the helpe
   const real = await s.relay.pair(s.phone.fp, wakeBody(s.phone));
   s.relay.deliver(real.frame);
   await waitFor('the stand-in app', () => s.stubLog().length > 0);
-  assert.deepEqual(s.stubLog(), ['START --company=company-9 NODE=']);
+  assert.deepEqual(s.stubLog(), ['START --company=company-9|--background NODE=']);
   await waitFor('the answer', () => s.relay.replies.length > 0);
   assert.deepEqual(await openJson(real.cipher, s.relay.replies[0]!.c), { ok: true });
   await waitFor('the helper to end', () => s.exited(), 5_000);
@@ -575,6 +849,13 @@ test('through the real meeting server: a real wake starts the app (smuggled para
   startHelper(s);
   const first = await findHelper(entry);
   t.diagnostic(`the helper waits at the real meeting server (${hosted ? 'hosted' : 'exe'})`);
+  if (realRelay!.startsWith('wss:')) { // 12.1.8: the address it reached is kept for a day without a name lookup
+    const kept = JSON.parse(readFileSync(path.join(s.data, 'relay-address.json'), 'utf8')) as { v: number; host: string; addresses: string[]; at: number };
+    assert.deepEqual([kept.v, kept.host], [1, new URL(realRelay!).hostname]);
+    assert.ok(kept.addresses.length > 0 && kept.addresses.every((address) => net.isIP(address) > 0), kept.addresses.join(' '));
+    assert.ok(Math.abs(Date.now() - kept.at) < 120_000);
+    t.diagnostic(`kept ${kept.addresses.length} address(es) of it`);
+  }
   // not real wakes: no signature / another key's signature / two minutes old
   const now = Date.now();
   const stranger = newKey();
@@ -586,14 +867,14 @@ test('through the real meeting server: a real wake starts the app (smuggled para
   for (const body of fakes) assert.equal(await refused(client.request(fp, first.box, body, { timeoutMs: 3_000 })), true, 'no answer');
   assert.deepEqual(s.stubLog(), [], 'nothing started');
   assert.equal(s.exited(), false, 'the helper goes on waiting');
-  // a real wake with smuggled parameters: the registered app starts, with the registered arguments only
+  // a real wake with smuggled parameters: the registered app starts, with the registered arguments and --background only
   const real = { ...signWake(sign, fp, first.box, Date.now(), b64url(randomBytes(18))), exe: 'C:\\Windows\\System32\\cmd.exe', args: ['/c', 'calc'], cmd: 'calc.exe', company: 'company-1' };
   const sentAt = Date.now();
   const reply = await client.request(fp, first.box, real, { timeoutMs: 20_000 });
   assert.deepEqual(reply, { ok: true });
   await waitFor('the stand-in app', () => s.stubLog().length > 0);
   t.diagnostic(`real wake: answered and app started ${Date.now() - sentAt} ms after sending`);
-  assert.deepEqual(s.stubLog(), ['START --company=company-9 NODE=']);
+  assert.deepEqual(s.stubLog(), ['START --company=company-9|--background NODE=']);
   await waitFor('the helper to end', () => s.exited(), 10_000);
   assert.equal(s.exitCode(), 0);
   // replay: the same signed wake against the next session of the helper (new box key) does nothing; a fresh one still works

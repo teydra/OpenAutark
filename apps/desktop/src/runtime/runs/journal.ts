@@ -96,6 +96,13 @@ export function cutByShutdown(db: Db, runId: string): boolean {
   return Array.isArray(ids) && ids.includes(runId);
 }
 
+/** The agents whose listed runs did not finish: the next start takes these up again (reconcile). */
+export function cutAgents(db: Db): string[] {
+  const ids = new KvRepo(db).get<unknown>(KV_NS, SHUTDOWN_KEY);
+  if (!Array.isArray(ids) || !ids.length) return [];
+  return db.all<{ id: string }>(`SELECT DISTINCT agent_id AS id FROM runs WHERE status != 'done' AND id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]).map((row) => row.id);
+}
+
 export class Journal implements RunJournal {
   private readonly deps: JournalDeps;
   private readonly runs: RunRepo;

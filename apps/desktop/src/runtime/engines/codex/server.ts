@@ -13,6 +13,7 @@
 // exits by itself (killed only READING_GRACE_MS later, an info line) – unless work took it over meanwhile. Only work
 // (rpc('work'): turns, forks, a reset, a dictation, a warm-up) arms the idle shutdown. Before, the monitor's read every
 // 10 min started the server and the 10-min idle stop ended it 3 s before the next read: 603 of 615 cold starts in 4 days.
+// Each process records its model requests for the context view (recording.ts); the recording goes with it.
 // Owns: the process lease, the initialize handshake (and the Codex version its userAgent names), routing notifications and
 // server requests to the thread that owns them, the account-level limits push, the end of a reading's own process and the
 // idle shutdown after 10 min without turns. Never: reads CODEX_HOME files (only the login file's stamp) – the official CLI
@@ -23,6 +24,7 @@ import type { Executable, ExecutableFinder } from '../../accounts/executables.ts
 import { RpcClient, RpcError } from './rpc.ts';
 import type { RpcNote } from '../line-rpc.ts';
 import { SERVER_CONFIG, WORKSPACE_FEATURES } from './isolation.ts';
+import { CodexRecording } from './recording.ts';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { loginFiles } from '../../accounts/cli-homes.ts';
@@ -56,6 +58,7 @@ export function childEnv(base: NodeJS.ProcessEnv, extra: Record<string, string |
 
 export interface CodexServerOptions {
   key: string; // account id (lease owner)
+  tempDir?: string; // the company's own temp folder, for the recording of a process (recording.ts); undefined: none
   home?: string; // CODEX_HOME (the account's own; undefined: the env's CODEX_HOME – tests only)
   /** Where the program is: asked at every start (11.12.2026: a program removed while the app runs is "not installed", not an old path that fails). */
   finder: Pick<ExecutableFinder, 'find'>;
@@ -102,6 +105,7 @@ export class CodexServer {
   private startedFrom: string | undefined; // the command of the running process (only to see whether another one is to run)
   private launchedWithoutPwsh = false; // started on Windows before PowerShell 7 was there
   private lease: Lease | undefined;
+  private recording?: CodexRecording; // of the newest process
   private client: RpcClient | undefined;
   private starting: Promise<RpcClient> | undefined;
   private readonly threads = new Map<string, ThreadHandler>();
@@ -217,7 +221,9 @@ export class CodexServer {
     this.client = undefined;
     this.lease = undefined;
     this.threads.clear();
+    const recording = this.recording;
     await lease?.release();
+    await recording?.remove(); // before the app itself ends
   }
 
   /** The process of a reading alone ends: its input closes, Codex exits by itself; the next call starts afresh meanwhile. */
@@ -261,13 +267,16 @@ export class CodexServer {
     ];
     // An npm-installed Codex runs as node.exe with codex.js – no Codex rg beside that, so only a codex.exe is named.
     const codexExe = /(^|[\\/])codex\.exe$/i.test(executable.command) ? executable.command : undefined;
-    const env = withTools(childEnv(this.options.env ?? process.env, { CODEX_HOME: home }), process.platform, codexExe);
+    const recording = this.recording = CodexRecording.open(this.options.tempDir, this.key); // also for a reading's process: work may take it over
+    const env = withTools(childEnv(this.options.env ?? process.env, { CODEX_HOME: home, CODEX_ROLLOUT_TRACE_ROOT: recording?.dir }), process.platform, codexExe);
     this.launchedWithoutPwsh = process.platform === 'win32' && !pwshDir(env);
     const lease = supervisor.spawn({
       command: executable.command, args, owner: `codex:${this.key}`, kind: 'heavy', cwd: this.options.cwd, env, stdio: ['pipe', 'pipe', 'ignore'],
     });
     this.lease = lease;
+    if (recording) void lease.exited.then(() => recording.remove());
     const client = new RpcClient(lease.child);
+    recording?.attach(client);
     const usage = { readers: 0, quiet: use === 'reading' };
     this.usage.set(client, usage);
     client.handler = (method, params) => this.route(method, params);

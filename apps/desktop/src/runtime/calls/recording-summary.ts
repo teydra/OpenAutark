@@ -34,7 +34,7 @@ export async function summarise(options: SummaryOptions, rec: Summed, said: Said
   const { s } = options;
   const pending = () => { const message = rec.posted ? s.chats.message(rec.posted) : undefined; return message?.body.includes(PENDING) ? message : undefined; };
   if (!pending()) return;
-  try { rec.summary ??= await summary(options.open, said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`), rec.start.wish); } catch (error) {
+  try { rec.summary ??= await summary(options, said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`), rec.start.wish); } catch (error) {
     s.log.warn('call recording not summarised', { recording: rec.start.id, error: String(error) });
   }
   if (options.stopped()) return; // written at the next start
@@ -43,7 +43,7 @@ export async function summarise(options: SummaryOptions, rec: Summed, said: Said
 }
 
 /** The summary of `lines`; a long meeting is read in parts, and the summary is written from the notes of all of them. */
-async function summary(open: ChatOpener, lines: string[], wish?: string): Promise<string> {
+async function summary({ open, stopped }: Pick<SummaryOptions, 'open' | 'stopped'>, lines: string[], wish?: string): Promise<string> {
   const parts: string[] = [];
   for (const line of lines) {
     if (parts.length && parts[parts.length - 1].length + line.length < SUMMARY_PART) parts[parts.length - 1] += `\n${line}`;
@@ -53,6 +53,7 @@ async function summary(open: ChatOpener, lines: string[], wish?: string): Promis
   if (parts.length > 1) {
     for (let index = 0; index < parts.length; index++) {
       parts[index] = await ask(open, [`Part ${index + 1} of ${parts.length} of the transcript, each line "[time] name: words". I note what the summary of the whole meeting will need from it, with names and numbers, in at most 300 words.`, wanted, '<transcript>', parts[index], '</transcript>']);
+      if (stopped()) throw new Error('stopped between two parts'); // no further model is asked
     }
   }
   return ask(open, [parts.length > 1 ? 'My notes of all parts of the meeting, in order. I write the summary of the whole meeting from them.' : 'The transcript of the meeting, each line "[time] name: words". I write its summary.',

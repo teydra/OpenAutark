@@ -41,6 +41,10 @@ export class Cable {
   close() { this.cut(true); this.server.close(); }
 }
 
+/** How long the page may take for one answer: as long as adb. A page that is not on the screen draws no frame, and a touch is only answered
+ *  with one: the home screen lay over the app, and the proof stood still for an hour (24.12.2026, screen). */
+const ANSWERS = 120_000;
+
 /** Autark's page in the app's WebView. */
 export class Page {
   static async open(until) {
@@ -50,7 +54,10 @@ export class Page {
     const page = new Page();
     page.waiting = new Map(); page.next = 1; page.errors = [];
     page.socket = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => { page.socket.onopen = resolve; page.socket.onerror = () => reject(new Error('the page’s DevTools did not open')); });
+    await new Promise((resolve, reject) => {
+      const no = () => { page.socket.close(); reject(new Error('the page’s DevTools did not open')); }, late = setTimeout(no, ANSWERS);
+      page.socket.onopen = () => { clearTimeout(late); resolve(); }; page.socket.onerror = () => { clearTimeout(late); no(); };
+    });
     page.socket.onmessage = ({ data }) => {
       const message = JSON.parse(data), waits = page.waiting.get(message.id);
       if (message.method === 'Runtime.exceptionThrown') page.errors.push(clip(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text, 300));
@@ -63,7 +70,12 @@ export class Page {
   ask(method, params = {}) {
     if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('the page is gone'));
     const id = this.next++;
-    return new Promise((resolve, reject) => { this.waiting.set(id, { resolve, reject }); this.socket.send(JSON.stringify({ id, method, params })); });
+    return new Promise((resolve, reject) => {
+      const late = setTimeout(() => { this.waiting.delete(id); reject(new Error(`the page gave no answer to ${method} within ${ANSWERS / 1000} s; is the app in front?`)); }, ANSWERS);
+      const ends = (by) => (value) => { clearTimeout(late); by(value); };
+      this.waiting.set(id, { resolve: ends(resolve), reject: ends(reject) });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
   }
   async eval(expression) {
     const { result, exceptionDetails } = await this.ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });

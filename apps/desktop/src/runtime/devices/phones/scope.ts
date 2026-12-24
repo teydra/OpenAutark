@@ -6,9 +6,11 @@
 // - a user whose access ended, any other user's phone on a member's device, and one that is nobody's here (whose.ts) – no
 //   scope: the phone gets no link here and goes on to its company's next PC; it keeps the company (rendezvous/phone.ts).
 // Without a number yet the row's own person says it (`allow.personId`, pairing by the older ways), as pwa/service.ts did.
-// Owns: that one answer. Never: writes, or decides what a scope may see (rpc/scopes.ts).
+// phoneGone says which of these it is: true only for the first, a phone the company itself let go, so its screen may say so.
+// Owns: these two answers. Never: writes, or decides what a scope may see (rpc/scopes.ts).
 
 import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { deviceRow } from '../../numbers/store.ts';
 import { PeopleRepo } from '../../people/repo.ts';
 import { relayPhone } from '../rendezvous/phone.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -25,4 +27,18 @@ export function phoneScope(deps: ScopeDeps, deviceId: string): ClientScope | und
   const person = new PeopleRepo(deps.db).get(personId);
   if (!person || person.owner || person.status === 'revoked') return undefined;
   return { kind: 'person', personId: person.id, deviceId, secure: true, role: person.role === 'ceo' ? 'ceo' : 'member' };
+}
+
+/** Whether the company let this phone go: its entry was removed, or its user's access ended. Not so for a phone this device
+ *  only does not serve, and not when it cannot be told: a phone that hears it says so on its screen. */
+export function phoneGone(deps: ScopeDeps, deviceId: string): boolean {
+  const row = deviceRow(deps.db, 'id', deviceId);
+  if (!row) return false;
+  const numbers = deps.numbers();
+  const entry = numbers && (row.key ? numbers.deviceByKey(row.key) : numbers.deviceByRef(deviceId));
+  if ((entry ?? row).removedAt !== undefined) return true;
+  const user = entry && numbers?.user(entry.user);
+  if (user?.status === 'removed') return true;
+  const personId = user ? user.ref : row.personId;
+  return Boolean(personId) && new PeopleRepo(deps.db).get(personId!)?.status === 'revoked';
 }

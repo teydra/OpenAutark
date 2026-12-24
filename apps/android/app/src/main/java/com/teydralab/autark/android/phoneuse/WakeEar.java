@@ -12,6 +12,9 @@ final class WakeEar implements WakeWord {
     interface Spotter {
         boolean heard(short[] block, int count);
 
+        /** How sure it was at most in that block (0 to 1); 0 also where it cannot say. */
+        default float sure() { return 0; }
+
         /** What it did since the start, a few words for the phone's log (any thread); empty: nothing to say. */
         default String tally() { return ""; }
     }
@@ -34,6 +37,8 @@ final class WakeEar implements WakeWord {
     private int at, kept;
     /** How much was kept when the words were heard: `back`, or less when it had only just begun to listen. */
     private int hit;
+    /** So much was said while the Spotter still made sure of the words: the phone answers them that much later. */
+    private int late;
     private Phase phase = Phase.OVER;
     private int zeros;
     private boolean sounded;
@@ -90,11 +95,13 @@ final class WakeEar implements WakeWord {
         }
         if (turns) turned.run(); // this thread is awake for the sound anyway: nobody else need wake up to ask
         synchronized (this) { if (phase != Phase.LISTENING) return; }
+        long asked = System.nanoTime();
         if (!spotter.heard(block, count)) return;
         synchronized (this) {
             if (phase != Phase.LISTENING) return;
             phase = Phase.HEARD;
             hit = kept;
+            late = SpokenAudio.samples((int) ((System.nanoTime() - asked) / 1_000_000));
         }
         mic.quick(); // what is said now is a take's
         heard.run();
@@ -152,9 +159,11 @@ final class WakeEar implements WakeWord {
     @Override public synchronized MicSource take() {
         if (phase != Phase.HEARD || gone) return null;
         phase = Phase.TAKEN;
-        int words = hit;
+        int words = hit, after = late;
         return new MicSource() {
             @Override public int words() { return words; }
+
+            @Override public int late() { return after; }
 
             @Override public boolean start(MicSource.Sink to, Runnable end) {
                 synchronized (WakeEar.this) {

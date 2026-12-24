@@ -17,9 +17,14 @@ const READER = '/data/local/tmp/read.jar';
 const SETUP = 'ShellSetup'; // the app's page "Full access"
 
 /** A line in adb's user shell; finding nothing is an answer. */
-const mine = async (line, ms = 60_000) => String(await run(['shell', `${line}; true`], ms, { asShell: true })).replaceAll('\r', '').trim();
+export const mine = async (line, ms = 60_000) => String(await run(['shell', `${line}; true`], ms, { asShell: true })).replaceAll('\r', '').trim();
 const key = (name) => mine(`input keyevent ${name}`);
 const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
+/** From one height of the screen to another, as shares of it. */
+const swipes = async (from, to, ms) => {
+  const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+  await mine(`input swipe ${width >> 1} ${Math.round(height * from)} ${width >> 1} ${Math.round(height * to)} ${ms}`);
+};
 const of = (node, name) => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? '';
 const says = (node, what) => what.test(of(node, 'text')) || what.test(of(node, 'content-desc'));
 const middle = (node) => { const [left, top, right, bottom] = of(node, 'bounds').match(/\d+/g).map(Number); return `${(left + right) >> 1} ${(top + bottom) >> 1}`; };
@@ -38,9 +43,31 @@ export class Person {
     }
   }
   async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
+  /** A row the app asked Android's settings to open at. Now and then they open somewhere below it, or at the top of their list: a person scrolls to it then, a little up first, then down. */
+  async tapsRow(what) {
+    const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+    const row = async () => (await this.nodes()).find((node) => says(node, what));
+    let there = await until(row, (node) => typeof node === 'string', `${what} on the screen`, 5000, 700).catch(() => undefined), swipes = 0;
+    for (; !there && swipes < 40; swipes += 1) { // slowly, so that the list stands where the finger left it
+      const [from, to] = swipes < 8 ? [0.35, 0.75] : [0.75, 0.35];
+      await mine(`input swipe ${width >> 1} ${Math.round(height * from)} ${width >> 1} ${Math.round(height * to)} 900`); await sleep(700);
+      there = await row();
+    }
+    if (swipes && there) this.fact(`Android's settings did not open at the row; ${what} came after ${swipes} swipes`);
+    await this.taps(what, 3000);
+  }
   /** The app in front of the person, by Android's own word. */
   async front() { return /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(await mine('dumpsys activity activities'))?.[1] ?? 'none'; }
+  /** The display that app is on, by Android's own list; undefined: on none. */
+  async on(app) {
+    const parts = (await mine('dumpsys activity activities')).split(/^\s*Display #(\d+) /m);
+    const there = parts.findIndex((text, at) => at % 2 === 0 && at > 0 && new RegExp(`Hist +#\\d+: ActivityRecord\\{[^\\n]* ${app.replaceAll('.', '\\.')}/`).test(text));
+    return there < 0 ? undefined : Number(parts[there - 1]);
+  }
   comes(name, ms) { return until(() => this.front(), (front) => front.includes?.(name), `${name} in front`, ms, 700); }
+  /** Home pressed, and the home screen there. The key's line returns before Android has gone home: an app opened meanwhile was in front for
+   *  20 ms, then the home screen lay over it (24.12.2026). */
+  async home() { await key('HOME'); await this.comes('launcher/', 60_000); }
   async keyboard() { const text = await mine('dumpsys input_method'); return (/mInputShown=(\w+)/.exec(text) ?? /mIsInputViewShown=(\w+)/.exec(text))?.[1] === 'true'; }
 
   // ---- once -------------------------------------------------------------------------------------------------------------
@@ -61,7 +88,7 @@ export class Person {
       const button = nodes.find((node) => of(node, 'clickable') === 'true' && of(node, 'enabled') === 'true' && says(node, /^(I agree|Agree|More|Next|Start|Continue|OK|Yes, continue|Got it)$/i));
       if (nodes.some((node) => of(node, 'password') === 'true')) { await this.typesPin(); await sleep(2000); } else if (button) { await mine(`input tap ${middle(button)}`); await sleep(1500); } else { await finger(); await sleep(500); }
     }
-    await key('HOME');
+    await this.home();
   }
   async typesPin() { await mine(`input text ${PIN}`); await sleep(400); await key('ENTER'); }
 
@@ -96,8 +123,8 @@ export class Person {
     await this.comes(SETUP, 15_000);
     await this.taps(/^Turn on$/); await sleep(2500); await finger();
     await this.sees(/^Turn off$/, 15_000);
-    await this.taps(/^Open Wireless debugging$/); await sleep(2500);
-    await this.taps(/^Wireless debugging$/); await sleep(2000);
+    await this.taps(/^Open Wireless debugging$/); await this.comes('com.android.settings/', 30_000); await sleep(2500);
+    await this.tapsRow(/^Wireless debugging$/); await sleep(2000);
     const wireless = async () => await mine('settings get global adb_wifi_enabled') === '1';
     if (!await wireless()) { await this.taps(/^(Use wireless debugging|Off)$/); await sleep(2000); }
     for (let asks = 0; asks < 3 && !await wireless(); asks += 1) { // Android asks about this Wi-Fi
@@ -113,7 +140,7 @@ export class Person {
     need(!await wireless(), 'Wireless debugging stayed on after the set-up');
     const helper = (await mine('ps -A -o USER,NAME')).split('\n').map((line) => line.trim().split(/\s+/)).find(([, name]) => name === 'autark_helper');
     need(helper?.[0] === 'shell', `the helper of Full access runs as ${helper?.[0] ?? 'nobody: it does not run'}`);
-    await key('HOME');
+    await this.home();
     return Math.round((Date.now() - began) / 1000);
   }
 
@@ -129,7 +156,13 @@ export class Person {
     return lines.slice(from + 1).filter((line) => line.startsWith(`${app} `)).map((line) => line.slice(app.length + 1));
   }
   /** At home, and the agent's app not running. */
-  async goesHome() { await key('HOME'); await mine(`am force-stop ${AGENTS}`); await sleep(1500); }
+  async goesHome() { await this.home(); await mine(`am force-stop ${AGENTS}`); await sleep(1500); }
+  closes(app) { return mine(`am force-stop ${app}`); }
+  /** Autark's app opened from the home screen. */
+  async opens(app) {
+    await mine(`am start -W --display 0 -f 0x10200000 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${app}/com.teydralab.autark.android.MainActivity`);
+    await this.comes(`${app}/`, 30_000); await sleep(1500);
+  }
   /** Their own app in front, a word begun in its field, the keyboard open. */
   async beginsToWrite(word) {
     await mine(`am force-stop ${THEIRS}`); await this.listens();
@@ -161,8 +194,8 @@ export class Person {
     for (let go = 0; await this.locked(); go += 1) {
       need(go < 6, 'the PIN does not open the phone');
       if (!await this.lit()) { await key('WAKEUP'); await sleep(1200); }
-      const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
-      await mine(go % 2 ? `input swipe ${width >> 1} ${Math.round(height * 0.8)} ${width >> 1} ${Math.round(height * 0.25)} 300` : 'wm dismiss-keyguard'); await sleep(1500);
+      if (go % 2) await swipes(0.8, 0.25, 300); else await mine('wm dismiss-keyguard');
+      await sleep(1500);
       await this.typesPin();
       await until(() => this.locked(), (locked) => locked === false, 'the lock to open', 4000, 500).catch(() => undefined);
     }

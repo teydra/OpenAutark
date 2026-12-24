@@ -16,6 +16,7 @@ import { waitForPhone } from '../../../src/runtime/phone/wait.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import { recordingBus } from '../devices/fakes.ts';
+import { utf8 } from './fakes.ts';
 
 const S23 = 'dev_s23000000001';
 const S9 = 'dev_s9000000001';
@@ -301,7 +302,7 @@ test('unmanaged capture pins the sole selected transport and never reselects aft
     log: new MemoryLogger(), env: {}, home: '/test', platform: 'linux', exists: (file) => file === '/usr/bin/adb',
     exec: async (_command, args) => {
       calls.push(args);
-      const stdout = args[0] === 'devices' ? Buffer.from(`List of devices attached\n${listing}\n`)
+      const stdout = args[0] === 'devices' ? utf8(`List of devices attached\n${listing}\n`)
         : encodePng({ width: 1, height: 1, channels: 3, pixels: new Uint8Array(3) });
       return { code: 0, stdout, stderr: '' };
     },

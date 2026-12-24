@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { sleeperAtLaunch, sleeperAtQuit, sleeperScript, startSleeper, wakeHelperExe, WAKE_FILE } from '../../../src/main/sleeper.ts';
+import { helperServiceArgs, isServiceCgroup, sleeperAtLaunch, sleeperAtQuit, sleeperScript, startSleeper, wakeHelperExe, WAKE_FILE } from '../../../src/main/sleeper.ts';
 
 test('the helper after a quit: only the person\'s, only when the runtime wrote its file', () => {
   assert.equal(sleeperAtQuit('person', { sleeper: true }), true);
@@ -18,11 +18,15 @@ test('the helper after a quit: only the person\'s, only when the runtime wrote i
   assert.equal(sleeperAtQuit('update', { sleeper: true }), false, 'an update starts the app again itself');
 });
 
-test('the helper at a launcher start: one that stays quit because the person had quit, with the file there', () => {
+test('the helper at a launcher start: one that leaves the app closed, with the file there', () => {
   assert.equal(sleeperAtLaunch({ start: false, reason: 'quit' }, 'task', true), true);
   assert.equal(sleeperAtLaunch({ start: false, reason: 'quit' }, 'task', false), false);
   assert.equal(sleeperAtLaunch({ start: true, reason: 'signin' }, 'task', true), false, 'the app itself starts');
-  assert.equal(sleeperAtLaunch({ start: false, reason: 'capped' }, 'task', true), false);
+  assert.equal(sleeperAtLaunch({ start: true, reason: 'needed' }, 'task', true), false);
+  assert.equal(sleeperAtLaunch({ start: false, reason: 'unneeded' }, 'task', true), true, '12.1.3: nothing needs it now');
+  assert.equal(sleeperAtLaunch({ start: false, reason: 'unneeded' }, 'unit', true), true);
+  assert.equal(sleeperAtLaunch({ start: false, reason: 'capped' }, 'task', true), true, '12.1.3: another device can still start it');
+  assert.equal(sleeperAtLaunch({ start: false, reason: 'updating' }, 'task', true), false, 'it would hold the files the installer replaces');
   assert.equal(sleeperAtLaunch({ start: false, reason: 'quit' }, 'person', true), false);
 });
 
@@ -44,6 +48,24 @@ test('the helper: the app\'s own executable as Node, its unpacked script, the wa
   assert.equal(calls[0].options.detached, true);
   assert.equal(startSleeper({ exe: 'Autark.exe', script, dataDir, args: [], spawn, exists: () => false }), false, 'no wake file: nobody could wake it');
   assert.equal(startSleeper({ exe: 'Autark.exe', script: undefined, dataDir, args: [], spawn, exists: () => true }), false);
+});
+
+test('12.1.3 Linux: an app that is a systemd service gives its helper one of its own; else, or when that fails, the plain start', () => {
+  assert.equal(isServiceCgroup('0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n'), true);
+  assert.equal(isServiceCgroup('0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n'), false, 'a desktop scope');
+  assert.equal(isServiceCgroup('0::/user.slice/user-1000.slice/user@1000.service\n'), false, 'the person\'s own service manager');
+  assert.equal(isServiceCgroup('0::/user.slice/user-1000.slice/session-2.scope\n'), false, 'a terminal');
+  const args = helperServiceArgs('/opt/autark', ['/opt/sleeper.mjs', '/data/wake.json', '--'], { DISPLAY: ':0', SOME_TOKEN: 'x' });
+  assert.deepEqual(args.slice(-5), ['--', '/opt/autark', '/opt/sleeper.mjs', '/data/wake.json', '--']);
+  assert.ok(args.includes('--property=KillMode=process') && args.includes('--setenv=ELECTRON_RUN_AS_NODE=1') && args.includes('--setenv=DISPLAY=:0'));
+  assert.ok(!args.join(' ').includes('SOME_TOKEN'), 'only what the app needs: other users can read a command line');
+  const spawned: string[] = [], served: string[] = [];
+  const spawn = ((exe: string) => { spawned.push(exe); return Object.assign(new EventEmitter(), { unref: () => undefined }); }) as unknown as NonNullable<Parameters<typeof startSleeper>[0]['spawn']>;
+  const start = (works: boolean) => startSleeper({ exe: '/opt/autark', script: '/opt/sleeper.mjs', dataDir: '/data', args: [], spawn, exists: () => true, service: (exe) => { served.push(exe); return works; } });
+  assert.equal(start(true), true);
+  assert.deepEqual([served.length, spawned.length], [1, 0]);
+  assert.equal(start(false), true);
+  assert.deepEqual([served.length, spawned.length], [2, 1]);
 });
 
 test('the slim native helper (0.3.22): Windows only, unpacked beside the broker, started without ELECTRON_RUN_AS_NODE with the app path and the app\'s arguments; the Node helper takes over when it does not start', () => {
