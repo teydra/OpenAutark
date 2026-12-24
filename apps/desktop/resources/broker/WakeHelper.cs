@@ -22,6 +22,8 @@
 // a power request on mains power, an unknown power line counting as mains; the screen may turn off. It looks whenever it looks at something
 // else (a change of those files, each probe, each reconnect), so a change of the power line shows within about a minute, and lets go when
 // the run state says anything else and when it ends.
+// 12.1.21 (24.12.2026): a wake file without a meeting server or without pins is a company nobody could wake (WakeFile.Wakeable). Its helper
+// opens no connection: it keeps the time for what is open or due (Program.Watch) and looks at everything else once a minute.
 // Command line: AutarkWakeHelper.exe <data>\wake.json --app <path to Autark.exe> -- <the app's own start arguments>
 // Exit code (the broker's Waker.cs reads it): 0 for every end that is meant – the app already runs (every logon with autostart), a wake
 // was taken and the app started, another helper took over (4009), the single-instance mutex is held, nothing to wait for (no wake file,
@@ -721,6 +723,9 @@ namespace AutarkWake
         public byte[] Pub;
         public string Fp;
         public List<WakePin> Pins = new List<WakePin>();
+
+        /// Somebody could wake this PC: a meeting server (Relay is null while none is set) and a device of mine (wake-sign.ts wakeable).
+        public bool Wakeable { get { return Relay != null && Pins.Count > 0; } }
     }
 
     public static class WakeRules
@@ -778,8 +783,8 @@ namespace AutarkWake
             return true;
         }
 
-        /// The helper's file as far as it is valid (null: no wake helper for this PC). Same rules as wake-sign.ts parseWakeFile; on top the
-        /// private key must be Ed25519 and belong to the public key it names.
+        /// The helper's file as far as it is valid (null: no wake helper for this PC); without a meeting server or pins it still counts
+        /// (WakeFile.Wakeable). Same rules as wake-sign.ts parseWakeFile; on top the private key must be Ed25519 and belong to the public key it names.
         public static WakeFile Parse(string text)
         {
             if (text == null || text.Length > MaxFileBytes) return null;
@@ -788,7 +793,7 @@ namespace AutarkWake
             if (map == null) return null;
             double? version = MiniJson.Num(map, "v");
             string relay = MiniJson.Str(map, "relay");
-            if (version != 1 || !IsRelayUrl(relay)) return null;
+            if (version != 1 || (map.ContainsKey("relay") && !IsRelayUrl(relay))) return null;
             object keyObject;
             Dictionary<string, object> key = map.TryGetValue("key", out keyObject) ? keyObject as Dictionary<string, object> : null;
             if (key == null) return null;
@@ -824,7 +829,7 @@ namespace AutarkWake
                 file.Pins.Add(entry);
                 if (file.Pins.Count >= MaxPins) break;
             }
-            return file.Pins.Count > 0 ? file : null;
+            return file;
         }
 
         public static bool SameBytes(byte[] a, byte[] b)
@@ -1763,7 +1768,7 @@ namespace AutarkWake
             catch (Exception) { /* no watch: the helper waits on; a wake while the app runs changes nothing (single instance, in the background) */ }
             Log("started (pid " + Process.GetCurrentProcess().Id + ")");
             Look();
-            Connections(wake);
+            if (wake.Wakeable) Connections(wake); else Watch();
             Unmark();
             return 0;
         }
@@ -1873,6 +1878,15 @@ namespace AutarkWake
             List<string> list = RelayAddress.Update(Map(Read(RelayAddress.FileName)), host, remote, found, now);
             try { if (list != null) Write(RelayAddress.FileName, RelayAddress.Json(host, list, now)); }
             catch (Exception) { /* not kept: the next connection tries again */ }
+        }
+
+        /// Nobody could wake this PC: no connection, only a look once a probe interval at what a watch may miss – the company is gone, the app
+        /// runs, something is needed, the power line changed. Work that is due has its own timer (Look).
+        static void Watch()
+        {
+            int probeMs = TimingSwitch("AUTARK_WAKE_PROBE_MS", 60000);
+            Procs.Trim();
+            while (!endSignal.WaitOne(probeMs)) Look();
         }
 
         static void Connections(WakeFile wake)

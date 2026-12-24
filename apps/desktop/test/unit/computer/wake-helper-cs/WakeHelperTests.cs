@@ -351,11 +351,24 @@ namespace AutarkWakeTests
                 string[] bad =
                 {
                     good.Replace("\"v\":1", "\"v\":2"), good.Replace("wss://meeting.example/autark", "https://meeting.example"), good.Replace("wss://meeting.example/autark", "wss://a b"),
-                    good.Replace("wss://meeting.example/autark", "wss://"), good.Replace("\"pkcs8\":\"", "\"pkcs8\":\"AA"), FileText(Random32()), "{}", "[]", "nope",
-                    good.Replace(phone.Fp, new string('0', 64)), good.Replace("\"pins\":[", "\"pins\":{\"x\":["), good + new string(' ', 70000),
+                    good.Replace("wss://meeting.example/autark", "wss://"), good.Replace("\"pkcs8\":\"", "\"pkcs8\":\"AA"), good.Replace("\"wss://meeting.example/autark\"", "null"), "{}", "[]", "nope",
+                    good.Replace("\"pins\":[", "\"pins\":{\"x\":["), good + new string(' ', 70000),
                 };
                 foreach (string text in bad) if (WakeRules.Parse(text) != null) return "accepted: " + text.Substring(0, Math.Min(60, text.Length));
                 return null;
+            });
+
+            Case("wake file: without a meeting server or without a valid pin it counts, but nobody could wake this PC", () =>
+            {
+                Waker phone = new Waker();
+                string good = FileText(Random32(), phone);
+                WakeFile noServer = WakeRules.Parse(good.Replace("\"relay\":\"wss://meeting.example/autark\",", ""));
+                WakeFile noPin = WakeRules.Parse(FileText(Random32()));
+                WakeFile foreign = WakeRules.Parse(good.Replace(phone.Fp, new string('0', 64)));
+                return Ok(WakeRules.Parse(good).Wakeable, "a full file")
+                    ?? Ok(noServer != null && noServer.Relay == null && noServer.Pins.Count == 1 && !noServer.Wakeable, "no meeting server")
+                    ?? Ok(noPin != null && noPin.Pins.Count == 0 && !noPin.Wakeable, "no pin")
+                    ?? Ok(foreign != null && foreign.Pins.Count == 0 && !foreign.Wakeable, "a pin whose fingerprint is another key's");
             });
 
             // ---- the wake check -------------------------------------------------------------------------------------------------

@@ -16,6 +16,9 @@
 // (relay-address.json, relay-address.ts); only for a wss:// one, and not with a proxy from the environment.
 // 12.1.3 (24.12.2026): a wake another PC sent by itself starts the app only while run-state.json says that the company rests, read at
 // that wake (sleeper-life.ts resting). Unlike the native helper (WakeHelper.cs) it holds no power request: this PC may fall asleep.
+// 12.1.21 (24.12.2026): a company nobody could wake (no linked device or no meeting server, wake-sign.ts wakeable) has a helper too, for
+// what is open or due. It connects to nothing, and with nothing planned it ends: only a run of the app plans something, and that run's end
+// starts the next helper. Until then such a company takes no memory. (The native helper is small and stays: the broker would start it again.)
 // Owns: the helper process – its file, its mark, its app start (the Node switch removed, so the app starts as the app) and its end.
 // Never: loads the runtime, the database or a window, or starts the app for anything but a wake, open work or work that came due.
 
@@ -31,7 +34,7 @@ import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, WORK_STATE_FILE, type Next
 import { RELAY_ADDRESS_FILE, RelayAddresses } from './relay-address.ts';
 import { Sleeper } from './sleeper.ts';
 import { appRunning, companyGone, dueDelay, launchOnce, otherHelper, resting } from './sleeper-life.ts';
-import { parseWakeFile } from './wake-sign.ts';
+import { parseWakeFile, wakeable } from './wake-sign.ts';
 import { proxied } from '../http/env-proxy.ts';
 
 const [file = '', ...rest] = process.argv.slice(2);
@@ -95,7 +98,7 @@ const sleeper = new Sleeper({
     if (kept) ws.on('upgrade', (response) => { remote = response.socket.remoteAddress; });
     return ws;
   },
-  ready: () => addresses.worked(wake!.relay, remote),
+  ready: () => addresses.worked(wake!.relay!, remote), // only a file with a meeting server connects
   startApp: () => startApp(backgroundArgs),
   exit: () => { log('ending'); unmark(); process.exit(0); },
   gone,
@@ -106,6 +109,7 @@ const sleeper = new Sleeper({
 // When the company is needed (needOf): one look, one timer
 const session = sessionStart(startedAt - os.uptime() * 1_000, process.platform === 'win32' ? windowsSignedInAt : () => undefined); // when this PC started or the person signed in
 const CHANGED_MS = 200; // one change of a file comes as several events
+const IDLE_MS = 20_000; // nothing planned and nobody to wait for: a state written late still counts; under the broker's 60 s, so that it does not start one after the other
 let armed: { at: number; what: string } | undefined;
 let planned = '';
 let needed = false;
@@ -124,7 +128,10 @@ function look(): void {
     const need = needOf({ work, nextDue, run, now, since: session(run?.at) });
     armed = need && { at: need.at, what: need.why === 'open' ? 'open work' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
   }
-  if (!armed) return;
+  if (!armed) {
+    if (!wakeable(wake!)) { clearTimeout(timer); timer = setTimeout(() => sleeper.end(), IDLE_MS); } // a change of a file looks again instead
+    return;
+  }
   if (now < armed.at) {
     const plan = `${armed.what} starts the app at ${iso(armed.at)}`;
     if (plan !== planned) log(plan);

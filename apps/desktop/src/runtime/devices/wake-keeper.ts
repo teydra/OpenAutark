@@ -1,7 +1,8 @@
 // 0.3.19 (23.11.2026, owner: Wake did nothing after Autark was ended in Task Manager): <data>/wake.json is kept current
 // while the app runs – written at start and whenever my linked devices or the meeting server change – instead of only at
 // the person's quit (devices.bye), so a helper the broker service starts after a hard end (Task Manager, a crash) still
-// finds it. "Wake while closed" off (devices.wakeHelper false) removes the file: no helper then waits for anyone.
+// finds it. "Wake while closed" off (devices.wakeHelper false) removes the file: no helper then waits for anyone, and nothing that
+// is open or due starts the app. 12.1.21 (24.12.2026): a company without a linked device has the file too, so it starts by itself as well.
 // Changes are bundled (one write 2 s after the last; device.upserted comes often) and only a changed content is written.
 // Owns: when the file is written. Never: starts a helper (main and the broker do) or writes the key anywhere else.
 
@@ -20,7 +21,7 @@ export const WAKE_KEEP_DELAY_MS = 2_000;
 /** "Wake while closed" (absent = on). */
 export const wakeHelperOn = (settings: Pick<Settings, 'devices'>): boolean => settings.devices?.wakeHelper !== false;
 
-/** The helper's file as it should be now: undefined when the waker is off, no meeting server is set, nobody could wake this PC, or it was removed from the company. */
+/** The helper's file as it should be now: undefined when the waker is off or this PC was removed from the company. */
 export function currentWakeFile(s: Pick<RuntimeServices, 'settings' | 'db' | 'clock'>): WakeFile | undefined {
   const settings = s.settings.get();
   if (!wakeHelperOn(settings) || removedHere(s.db)) return undefined;
