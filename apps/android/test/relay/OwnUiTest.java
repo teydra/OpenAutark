@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -107,6 +108,17 @@ public final class OwnUiTest {
             check("const text = '<head>'".equals(get(entrance.port(), "GET /main.js HTTP/1.1", true).body), "no other file is touched");
         } finally {
             entrance.close();
+        }
+        // the connection the app opens for a pairing: its page gets the mark of that pairing's own key
+        byte[] pc = Crypto.ed25519Public(other);
+        PhoneConnection connection = new PhoneConnection(new PhoneConnection.Paired("ws://127.0.0.1:1/relay", Crypto.b64url(one), "dev_phone",
+                Collections.singletonList(new PhoneConnection.Pc(Crypto.fingerprint(pc), Crypto.b64url(pc), "PC A", "dev_a", Collections.emptyList()))), (text, connected) -> {});
+        try {
+            String origin = connection.start(0, "g4te", new UiFiles(assets::get));
+            String served = get(Integer.parseInt(origin.substring(origin.lastIndexOf(':') + 1)), "GET / HTTP/1.1", true).body;
+            check(served.contains("<meta name=\"autark-pairing\" content=\"" + PhoneConnection.mark(Crypto.ed25519Public(one)) + "\">"), "the connection's page names the connection's own pairing: " + served);
+        } finally {
+            connection.stop();
         }
         byte[] html = assets.get("index.html");
         check(UiFiles.marked(html, null) == html && UiFiles.marked(html, "\"><script>") == html && UiFiles.marked(html, "") == html, "no mark, or one of another form: the document as it is");

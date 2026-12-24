@@ -64,6 +64,11 @@ final class FakeUiNet: UiNet {
     }
 }
 
+/// A connection that never leaves the test.
+private struct NoRelay: WebSocketConnector {
+    func connect(url: String, listener: WebSocketListener) throws -> WebSocketLink { throw AutarkError("no network in this test") }
+}
+
 func tempDir(_ name: String) -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("autark-ui-\(name)-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -222,6 +227,19 @@ final class EntranceTests: XCTestCase {
         for odd in [nil, "", "\"><script>", mark + "\n"] as [String?] {
             XCTAssertEqual(UiFiles.marked(html, odd), html, "no mark, or one of another form: the document as it is")
         }
+    }
+
+    /// The connection the app opens for a pairing: its page gets the mark of that pairing's own key.
+    func testTheConnectionsPageNamesTheConnectionsOwnPairing() throws {
+        let seed = Bytes(repeating: 7, count: 32), pub = Crypto.ed25519Public(seed: Bytes(repeating: 8, count: 32))
+        let pc = Pc(fingerprint: Crypto.fingerprint(pub), publicKey: Crypto.b64url(pub), name: "PC A", deviceId: "dev_a")
+        let paired = Paired(relay: ConnectionAddress.defaultRelay, seed: Crypto.b64url(seed), deviceId: "dev_phone", pcs: [pc])
+        let connection = PhoneConnection(paired: paired, connector: NoRelay(), status: { _, _ in })
+        defer { connection.stop() }
+        let origin = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi(["index.html": Crypto.utf8("<head></head>")])))
+        let port = try XCTUnwrap(Int(origin.split(separator: ":").last ?? ""))
+        let page = EntranceTests.fetch(port, "GET / HTTP/1.1\r\nCookie: autark_gate=gate-secret\r\n\r\n")
+        XCTAssertTrue(page.hasSuffix("<head><meta name=\"autark-pairing\" content=\"\(PhoneConnection.mark(Crypto.ed25519Public(seed: seed)))\"></head>"), page)
     }
 
     func testWithoutOrWithAWrongGateCookieNothingPasses() throws {
