@@ -234,8 +234,8 @@ public final class CallNotice extends BroadcastReceiver {
 
     /** The Accept: the app opens on `route` (the call's chat answering this ring) and tells CallSession the ring was accepted. */
     static Intent acceptIntent(Context app, String route, String callId) {
-        return new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route)
-                .putExtra(CallSession.EXTRA_ACCEPT, callId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return OwnIntent.mark(app, new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route)
+                .putExtra(CallSession.EXTRA_ACCEPT, callId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     static Intent acceptIntent(Context app, Incoming in) {

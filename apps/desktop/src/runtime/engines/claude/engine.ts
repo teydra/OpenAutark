@@ -46,8 +46,8 @@
 // 0.3.19 (managed-session.ts): a session resumes natively only while ManagedSessions trusts it – an own turn marks it pending at
 // its start and seals its transcript at its end (so does a fork's first turn); else it is renewed (details.rebase).
 // Never: reads CLAUDE_CONFIG_DIR files or tokens but the transcript of a session the app created (its size and tail hash, for the
-// mark), writes or deletes there; never passes API keys in the env (they would
-// silently override the user's subscription login); keeps session state a restart would lose;
+// mark), writes there, or deletes there anything but a session of ours nothing resumes (stale.ts) and what the person purges
+// (purge.ts); passes API keys in the env (they would silently override the user's subscription login); keeps session state a restart would lose;
 // never lets project-level config in the workspace (.claude/settings*.json, .mcp.json, project
 // skills/agents/commands) add permissions, hooks, plugins or MCP servers to a turn.
 
@@ -55,7 +55,7 @@ import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../manag
 import { homedir } from 'node:os';
 import * as path from 'node:path';
 import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
-import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput } from '../types.ts';
+import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, StaleSession } from '../types.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
@@ -69,6 +69,7 @@ import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
+import { deleteStale } from './stale.ts';
 import { AGENT_ENV, CORE_TOOLS, CliFlags, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
 import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
@@ -356,6 +357,14 @@ export class ClaudeEngine implements Engine {
 
   /** 0.3.19 (managed-session.ts): whether `ref` may resume natively. */
   managedResume(account: Account, ref: string): Promise<boolean> { return this.trust.trusted(account, ref); }
+
+  /** Deletes a session nothing resumes any more (agents/session-sweep.ts, stale.ts); without `stale`, or in a home that is not the app's own, never. */
+  async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
+    if (!stale || !account.home || account.detected) return 'kept';
+    const outcome = await deleteStale(this.files, account.home, ref, stale, () => this.forks.reads(ref));
+    if (outcome !== 'kept') { this.trust.forget(account, ref); this.folders.delete(ref); }
+    return outcome;
+  }
 
   /** The transcript a session resumes from, in the account's home (the managed-shell mark, managed-session.ts). */
   private transcriptOf(account: Account, ref: string): Promise<string | undefined> {
