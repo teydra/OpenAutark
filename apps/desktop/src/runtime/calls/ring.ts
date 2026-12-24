@@ -26,7 +26,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
 import { ownerSubs, pushTo, type HeldSub } from '../pwa/held.ts';
 import type { PushFetch } from '../pwa/push.ts';
-import { NO_CALLS_HERE, removedHere } from '../devices/removed-here.ts';
+import { NO_CALLS_HERE, removedHere, whileHere } from '../devices/removed-here.ts';
 import { isSeat, links } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
@@ -130,8 +130,9 @@ export class Rings {
     if (chosen) this.alerts.set(id, chosen);
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
     keepOpenRow(this.s, row.id, true); // a stop while it rings: the next start ends it (missed)
+    const here = whileHere(s.db);
     const subs = await ownerSubs(s).catch(() => [] as HeldSub[]);
-    const all = removedHere(s.db) ? [] : subs; // removed meanwhile: endHere ended the ring, no phone is pushed after it
+    const all = here.aborted ? [] : subs; // removed meanwhile: endHere ended the ring, no phone is pushed after it
     const phones = chosen ? all.filter((sub) => (sub.deviceId ? chosen.some((one) => one.device === sub.deviceId) : Boolean(request.everyPhone))) : all;
     const loudness = (sub: HeldSub): RingAlert | undefined => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? request.alert ?? 'sound';
     const { url } = pushTarget({ kind: 'important', conversationId: request.conversationId });
@@ -139,7 +140,7 @@ export class Rings {
     for (const alert of ['sound', 'display'] as const) {
       const group = phones.filter((sub) => loudness(sub) === alert);
       const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : request.vibrate === false ? { vibrate: false } : {}) };
-      void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
+      void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch, signal: here }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     }
     const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer, link }) => link.kind === 'ceo' && s.devices.online(peer.id)).length, 0);
     return { callId: id, rowId: row.id, until, online: { pcs, phones: phones.length } };

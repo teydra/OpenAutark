@@ -11,6 +11,7 @@ import { callDevices, callHolder, callState } from '../../../shared/model/call.t
 import type { MediaRelayAnswer, MediaRelayLogin } from '../../../shared/model/media-relay.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { watchNetwork } from '../../devices/net-change.ts';
+import { removedHere } from '../../devices/removed-here.ts';
 import { links } from '../../devices/sync/home.ts';
 import { Pinhole } from '../../http/pinhole.ts';
 import { PortMap, unreachableIp } from '../../http/portmap.ts';
@@ -38,6 +39,7 @@ const wired = new WeakMap<object, Parts>();
 const testAddress = (): string | undefined => (process.env.WORKFORCE_TEST_DATA ? process.env.WORKFORCE_TEST_RELAY || undefined : undefined);
 const mayRelay = (s: RuntimeServices): boolean => {
   if (process.env.WORKFORCE_TEST_DATA && !testAddress()) return false;
+  if (removedHere(s.db)) return false; // it carries no meeting of a company it is not in
   const { peer, meetingRelay } = s.settings.get().devices;
   return peer === 'lan' && meetingRelay !== false && relayProgram() !== undefined;
 };

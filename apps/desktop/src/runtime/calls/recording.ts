@@ -168,7 +168,7 @@ export class Recordings {
     return found;
   }
 
-  /** The runtime stops: everything stays on the disk for the next start. */
+  /** The runtime stops, or this device was removed from the company: everything stays on the disk for the next start. */
   close(): void {
     this.stopped = true;
     for (const rec of this.all.values()) this.options.timers.clear(rec.idle);

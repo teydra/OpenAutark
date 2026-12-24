@@ -255,6 +255,15 @@ test('inviting a colleague ignores obsolete night and device settings', async (t
   Object.assign(services, { host: { ...services.host, decrypt: async (cipher: Uint8Array) => { removedNow(services); return Buffer.from(cipher).toString(); } } });
   assert.deepEqual(await ring('ag_ava'), { why: NO_CALLS_HERE });
   assert.equal(sent.length, count + 1);
+  // the same at the last wait: the key is read once more right before the push goes out
+  clearRemovedHere(services.db);
+  let read = 0;
+  Object.assign(services, { host: { ...services.host, decrypt: async (cipher: Uint8Array) => { if (++read === 2) removedNow(services); return Buffer.from(cipher).toString(); } } });
+  assert.deepEqual(await ring('ag_ava'), { why: NO_CALLS_HERE });
+  assert.deepEqual([read, sent.length], [2, count + 1]);
+  clearRemovedHere(services.db);
+  assert.notDeepEqual(await ring('ag_ava'), { why: NO_CALLS_HERE }, 'in the company again: it rings');
+  assert.equal(sent.length, count + 2);
 });
 
 /** The company took this PC out: its mark stands, and its calls ended with it (company/removed.ts). */
@@ -286,6 +295,23 @@ test('5.1.22: a ring still being planned when the PC is removed reaches no phone
   assert.deepEqual([rung.online.phones, h.pushes.filter((one) => one.payload.ring)], [0, []]);
   assert.ok(h.row(rung.callId).endedAt !== undefined);
   assert.ok(read > 0);
+});
+
+test('5.1.22: a removal at any wait before the push leaves the phones silent, also when the PC is back at once; the push that clears a ring still goes', async (t) => {
+  for (const [when, back] of [[1, false], [1, true], [2, false], [2, true]] as const) {
+    const h = ringSetup();
+    t.after(h.stop);
+    let read = 0;
+    Object.assign(h.services, { host: { ...h.services.host, decrypt: async (cipher: Uint8Array) => {
+      if (++read === when) { removedNow(h.services); if (back) clearRemovedHere(h.services.db); }
+      return Buffer.from(cipher).toString();
+    } } });
+    await ringsOf(h.services)!.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(read >= when, `wait ${when} came`);
+    assert.deepEqual(h.pushes.filter((one) => one.payload.ring), [], `removed at wait ${when}, back: ${back}`);
+    assert.ok(h.pushes.length > 0, 'what clears the ring was sent');
+  }
 });
 
 test('5.1.22: a queued ring whose turn comes as the PC is removed wakes nobody', async (t) => {

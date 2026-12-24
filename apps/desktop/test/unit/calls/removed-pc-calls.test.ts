@@ -6,10 +6,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import WebSocket from 'ws';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { CALL_ENDED, callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
-import { LAST_TURN, type LiveVoiceEngine, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import { LAST_TURN, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import { meetingLink, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
 import { streamPath, voicePath } from '../../../src/shared/model/phone-answer.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -19,12 +21,12 @@ import { LocalIngress } from '../../../src/runtime/calls/phone/local-ingress.ts'
 import { expectedSignature } from '../../../src/runtime/calls/phone/twilio-signature.ts';
 import { UNAVAILABLE } from '../../../src/runtime/calls/phone/twiml.ts';
 import { endCallsHere } from '../../../src/runtime/calls/end-here.ts';
-import { callLogOf, createCalls, realtimeOf, ringsOf, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { callLogOf, createCalls, finishRecordings, realtimeOf, recordingsOf, ringsOf, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { outsideSeatsOf } from '../../../src/runtime/calls/outside/wiring.ts';
 import { engineCandidates, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import type { VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { voiceCallsOf } from '../../../src/runtime/calls/voice/wiring.ts';
-import { REMOVED_REASON, clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
+import { NO_CALLS_HERE, REMOVED_REASON, clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { register as voiceRpc } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
@@ -60,11 +62,13 @@ function setup(t: { after: (fn: () => void) => void }) {
   createCalls(s);
   t.after(() => stopCalls(s));
   const heard: string[] = []; // what happens to the voice, in order
+  const sinks: LiveVoiceEvents[] = []; // where each voice that opened reports to
   let opening: Promise<void> = Promise.resolve();
   let spoken: Promise<boolean> = Promise.resolve(true); // its last words are in
   const voices = voiceCallsOf(s)!;
-  (voices as unknown as { deps: VoiceCallsDeps }).deps.engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => {
+  (voices as unknown as { deps: VoiceCallsDeps }).deps.engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (_config, events) => {
     await opening;
+    sinks.push(events);
     const session = { transport: 'webrtc', interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, drain: async () => { heard.push('last words'); return spoken; }, close() { heard.push('closed'); } } as unknown as LiveVoiceSession;
     return { session, answer: OFFER };
   } });
@@ -90,7 +94,7 @@ function setup(t: { after: (fn: () => void) => void }) {
     known();
     setRemovedHere(f.db, { key: 'key-self', at: 1, by: 'key-other' }, 1);
   };
-  return { f, s, asked, elsewhere, known, remove, owner, chat, records, voices, heard, controls, start, log: callLogOf(s)!, slow: () => { let go!: () => void; opening = new Promise((resolve) => { go = resolve; }); return go; }, speaking: () => { let done!: () => void; spoken = new Promise((resolve) => { done = () => resolve(true); }); return done; } };
+  return { f, s, asked, elsewhere, known, remove, owner, chat, records, voices, heard, sinks, controls, start, log: callLogOf(s)!, slow: () => { let go!: (refused?: Error) => void; opening = new Promise((resolve, reject) => { go = (refused) => { if (refused) reject(refused); else resolve(); }; }); return go; }, speaking: () => { let done!: () => void; spoken = new Promise((resolve) => { done = () => resolve(true); }); return done; } };
 }
 
 test('5.1.22: a removed PC ends its call: the voice closes at once with the reason, without last words or a last turn', async (t) => {
@@ -132,6 +136,20 @@ test('5.1.22: a seat still at the door of an outside meeting goes', async (t) =>
   await settle();
   assert.deepEqual([asked.at(-1)?.do, seats.state('ag_alex')], ['close', undefined], 'its window closes');
   assert.match((await joined).text, /this device was removed from the company/i);
+});
+
+test('5.1.22: a seat that waits for the one before it to leave opens no meeting after the removal', async (t) => {
+  const { s, asked, chat, remove } = setup(t);
+  const seats = outsideSeatsOf(s)!;
+  const ask = { agentId: 'ag_alex', name: 'Alex (AI)', meeting: meetingLink('https://meet.google.com/abc-defg-hij')!, chat: () => chat.id, later: () => undefined };
+  const first = seats.join(ask);
+  for (let i = 0; i < 200 && seats.state('ag_alex')?.phase !== 'waiting'; i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  const left = seats.leave('ag_alex');
+  const next = seats.join(ask);
+  remove();
+  await assert.rejects(next, new RegExp(NO_CALLS_HERE));
+  await Promise.all([first, left]);
+  assert.equal(asked.filter((one) => one.do === 'open').length, 1);
 });
 
 test('5.1.22: a call that rings on the removed PC stops ringing', async (t) => {
@@ -186,6 +204,69 @@ test('5.1.22: a removal while another device takes the call over ends both voice
   go();
   await phone;
   assert.deepEqual([voices.withVoice(), heard], [[], ['closed', 'closed']], 'the phone\'s voice came too late and closed too');
+});
+
+test('a take-over the provider refuses leaves the call to the voice that ran: it still talks and still reports', async (t) => {
+  const { voices, heard, sinks, log, pulled, callId, go, phone } = await takingOver(t);
+  go(new Error('The provider refused.'));
+  await phone;
+  assert.deepEqual([heard, log.here(), voices.sessionOf(callId) !== undefined], [[], [callId], true]);
+  sinks[0].heard('Still here', 'person-mic');
+  const news = await pulled;
+  assert.deepEqual([news.events.length > 0, news.closed], [true, undefined]);
+});
+
+/** The real engines from now on, up to the provider's door: the login's key is on its way until `go`. `out`: what then goes to a provider. */
+function keyLookup({ s, voices }: Pick<ReturnType<typeof setup>, 's' | 'voices'>) {
+  const out: string[] = [];
+  let reads = 0;
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => { go = resolve; });
+  const gone = (url: unknown) => { out.push(String(url)); throw new Error('no network'); };
+  Object.assign((voices as unknown as { deps: VoiceCallsDeps }).deps, { engine: undefined, fetch: async (url: unknown) => gone(url), connect: gone });
+  Object.assign(s.accounts, { apiKey: async () => { reads++; await held; return 'sk-test'; } });
+  return { out, go, reads: () => reads };
+}
+
+test('5.1.22: a voice whose login is still being read when the PC is removed reaches no provider, and nothing says it failed – also when the PC is back at once', async (t) => {
+  for (const back of [false, true]) {
+    const at = setup(t);
+    const callId = await at.start();
+    const { out, go, reads } = keyLookup(at);
+    const offer = at.owner.call('calls.voiceOffer', { callId, sdp: OFFER });
+    await settle();
+    assert.equal(reads(), 1);
+    at.remove();
+    endCallsHere(at.s, REMOVED_REASON);
+    if (back) clearRemovedHere(at.f.db);
+    const lines = at.f.chats.messages(at.chat.id, { limit: 50 }).length;
+    go();
+    await assert.rejects(offer);
+    await settle();
+    assert.deepEqual([out, at.records()[0].voiceFailures, at.f.chats.messages(at.chat.id, { limit: 50 }).length - lines], [[], undefined, 0], `back: ${back}`);
+  }
+});
+
+test('5.1.22: a voice that is being renewed, and one a device opens for itself, reach no provider after the removal either', async (t) => {
+  const mute = setup(t);
+  const callId = await mute.start();
+  await mute.owner.call('calls.voiceOffer', { callId, sdp: OFFER });
+  const own = setup(t);
+  Object.assign(own.s, { catalog: { list: () => [{ provider: 'openai', model: 'gpt-realtime-mini', accounts: [] }] } });
+  for (const [at, open] of [
+    [mute, () => mute.owner.call('calls.voiceOffer', { callId, sdp: OFFER, renew: true })],
+    [own, () => realtimeOf(own.s).open(own.chat.id, { key: 'pc', name: 'Office PC', personId: 'user:1' })],
+  ] as const) {
+    const { out, go, reads } = keyLookup(at);
+    const opened = open();
+    await settle();
+    assert.equal(reads(), 1);
+    at.remove();
+    endCallsHere(at.s, REMOVED_REASON);
+    go();
+    await assert.rejects(opened as Promise<unknown>);
+    assert.deepEqual(out, []);
+  }
 });
 
 test('a call hung up while another device takes it over: the voice that ran ends with it instead of coming back', async (t) => {
@@ -291,6 +372,49 @@ test('5.1.22: a phone call let in just before the removal gets no voice', { time
   await line.closed;
   const after = await port();
   assert.deepEqual([asked, after.busy, after.stats.lastCall], [[], false, undefined]);
+});
+
+test('5.1.22: a phone call whose login is still being read when the PC is removed reaches no provider', { timeout: 20_000 }, async (t) => {
+  const at = setup(t);
+  const { asked, dial, stream, until } = await phoneLine(t, at.s);
+  const { go, reads } = keyLookup(at);
+  const line = await stream(1, await dial(1));
+  line.begin();
+  await until(() => reads() === 1);
+  at.remove();
+  endCallsHere(at.s, REMOVED_REASON);
+  go();
+  await line.closed;
+  await settle();
+  assert.deepEqual(asked, []);
+});
+
+test('5.1.22: a recording stops with the removal; its sound stays on this PC, unheard and unposted, until the PC is in the company again', async (t) => {
+  const { f, s, chat, log, remove } = setup(t);
+  const heard: string[] = [];
+  Object.assign(s, { stt: { hearFile: async (fileId: string) => { heard.push(fileId); return { text: 'See you' }; } } });
+  const pc = { key: 'pc', name: 'office', signs: true as const };
+  const recorder = recordingsOf(s)!;
+  const { id } = await recorder.start(chat.id, log.start(chat.id, pc), pc);
+  const sound = Uint8Array.of(26, 69, 223, 163);
+  await recorder.audio(id, 'pc', sound);
+  await recorder.speech(id, 'pc', { turn: 1, name: 'Anna', at: 0, data: new Uint8Array(3200).fill(7), done: false });
+  const folder = path.join(s.paths.data, 'recordings');
+  const kept = () => readdirSync(path.join(folder, id)).filter((name) => name !== 'log.jsonl').map((name) => [name, readFileSync(path.join(folder, id, name)).length]).sort();
+  const files = kept();
+  assert.equal(files.length, 2, 'the sound of all and Anna\'s turn');
+  const posted = () => f.chats.messages(chat.id, { limit: 50 }).filter((message) => message.meta.recording);
+  remove();
+  endCallsHere(s, REMOVED_REASON);
+  await recorder.settled();
+  await settle();
+  assert.equal(await finishRecordings(s), 0, 'nor at a start while it is removed');
+  await recordingsOf(s)!.settled();
+  assert.deepEqual([heard, posted().length, kept()], [[], 0, files]);
+  clearRemovedHere(f.db);
+  assert.equal(await finishRecordings(s), 1);
+  await recordingsOf(s)!.settled();
+  assert.deepEqual([heard.length, posted().length, existsSync(path.join(folder, id))], [1, 1, false], 'then it comes into its chat');
 });
 
 test('5.1.22: a phone port that is still opening when the calls stop closes again', async (t) => {

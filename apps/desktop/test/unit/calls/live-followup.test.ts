@@ -189,6 +189,27 @@ test("P2-5: the call's running lines go into a turn elsewhere without making the
   }
 });
 
+test('5.1.22: a hand-over whose turn is still being asked when the PC is removed wakes nobody afterwards', async () => {
+  for (const removal of [false, true]) {
+    const s = liveSetup();
+    new DevicesRepo(s.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp_self', publicKey: 'key-self', addresses: [], caps: {}, status: 'online', self: true });
+    s.startCall();
+    const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+    const work = await s.turn(s.work);
+    let go: ((taken: boolean) => void) | undefined;
+    Object.assign(s.services.dispatcher, { relay: () => new Promise<boolean>((resolve) => { go = resolve; }) });
+    sink.delegated('Do it now', 'next');
+    await s.flush();
+    assert.ok(go, 'the running turn is asked');
+    if (removal) setRemovedHere(s.db, { key: 'key-self', at: 1, by: 'key-other' }, 1);
+    go(false);
+    await s.flush();
+    work.finish();
+    await s.flush();
+    assert.equal(s.executor.calls.length, removal ? 1 : 2, `removal: ${removal}`);
+  }
+});
+
 test('P2-7: another person of a Team-Call is heard under their own name, and their "Stop" stops nothing', async () => {
   const s = liveSetup();
   const entry = s.startCall();

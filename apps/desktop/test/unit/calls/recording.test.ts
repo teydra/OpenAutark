@@ -391,6 +391,28 @@ test('a stop of the app between message and summary posts no second message; the
   assert.match(h.posted()[0]!.body, /Written later\.$/);
 }));
 
+test('5.1.22: a recorder that stops while a long meeting is summed up asks for no further part; the next start writes the summary', () => within(async (h) => {
+  h.state.hear = () => 'word '.repeat(3500);
+  const { id } = await recorded(h);
+  for (const turn of [2, 3]) await h.recordings.speech(id, 'pc', part(turn, 'Ben', turn * 10_000));
+  let go = (): void => undefined;
+  const summary = h.state.summary;
+  h.state.summary = () => new Promise<string>((resolve) => { go = () => resolve('Notes of a part.'); });
+  await h.recordings.stop(id, 'pc');
+  while (!h.asked.length) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.match(h.asked[0]!.input, /Part 1 of 2/);
+  h.recordings.close();
+  h.state.summary = summary;
+  go();
+  await h.recordings.settled();
+  assert.equal(h.asked.length, 1);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.asked.length, 4, 'both parts and the whole');
+  assert.match(h.posted()[0]!.body, /Anna sends the offer by Friday\.$/);
+}));
+
 test('a step that fails once is tried again a minute later, in the same run: one message, its summary, and nothing left', () => within(async (h) => {
   const send = h.chats.send.bind(h.chats), putPath = h.s.files.putPath.bind(h.s.files), edit = h.chats.edit.bind(h.chats);
   const breaks: Record<string, (id: string) => void> = { // before the message, at the message, and after it

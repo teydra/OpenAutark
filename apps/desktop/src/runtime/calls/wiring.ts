@@ -10,6 +10,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { createChatOpener, type ChatOpener } from '../decision/engine-runner.ts';
 import type { PushFetch } from '../pwa/push.ts';
+import { removedHere } from '../devices/removed-here.ts';
 import { diskFree } from '../voice/local/download.ts';
 import { CallLog } from './call-log.ts';
 import { bindCallsEnd } from './end-here.ts';
@@ -50,8 +51,12 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   realtimes.set(services, realtime);
   rings.set(services, ring);
   let opener: ChatOpener | undefined;
-  bindCallsEnd(services, (why) => endHere(services, why));
-  recordings.set(services, new Recordings({ services: () => services, log, timers: options.timers ?? realTimers, free: diskFree, open: (request) => (opener ??= createChatOpener(services))(request) }));
+  const record = (): void => {
+    recordings.get(services)?.close();
+    recordings.set(services, new Recordings({ services: () => services, log, timers: options.timers ?? realTimers, free: diskFree, open: (request) => (opener ??= createChatOpener(services))(request) }));
+  };
+  record();
+  bindCallsEnd(services, (why) => endHere(services, why, record));
   const parts: CallParts = { log, realtime, rings: ring };
   wireLive(services, parts);
   wireGate(services, parts);
@@ -73,8 +78,8 @@ export const ringsOf = (services: object): Rings | undefined => rings.get(servic
 /** The recordings of this runtime's calls (calls.recordStart and its kin), or undefined (tests, headless setups). */
 export const recordingsOf = (services: object): Recordings | undefined => recordings.get(services);
 
-/** Start-up: a recording a crash or stop cut off comes into its chat with what was kept. Returns how many. */
-export const finishRecordings = async (services: object): Promise<number> => (await recordings.get(services)?.finishLeftOver()) ?? 0;
+/** Start-up: a recording a crash, a stop or a removal cut off comes into its chat with what was kept. Returns how many; while this device is removed from the company none, and they stay on its disk. */
+export const finishRecordings = async (services: Pick<RuntimeServices, 'db'>): Promise<number> => (removedHere(services.db) ? 0 : await recordings.get(services)?.finishLeftOver()) ?? 0;
 
 /** Start-up reconciliation: the calls this PC left open end now, so their end travels to the other PCs. Returns how many. */
 export function endCallsLeftOpen(services: object): number {
@@ -87,10 +92,12 @@ export function endCallsLeftOpen(services: object): number {
  * silent last turn: that would hand work to an agent that does not run here any more. A call hung up just before is no longer in
  * the log, but its voice still waits for its last words: it ends too. A device's realtime session that another one is about to
  * replace is no longer the call's voice, but runs until that one stands: the sessions end by their own list. Each end is a step
- * of its own: one that fails keeps no other call open.
+ * of its own: one that fails keeps no other call open. The recordings stop before the calls (`record` puts a fresh recorder in
+ * place, for a rejoin): their sound stays on this device as at a shutdown, and nothing of it is heard, posted or summed up.
  */
-function endHere(services: RuntimeServices, why: string): void {
+function endHere(services: RuntimeServices, why: string, record: () => void): void {
   const end = (what: string, run: () => void) => { try { run(); } catch (error) { services.log.warn('call did not end', { what, error: String(error) }); } };
+  end('recordings', record);
   end('phone', () => endPhoneCall(services, why));
   const log = logs.get(services);
   const voices = voiceCallsOf(services);

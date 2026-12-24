@@ -8,7 +8,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
-import { removedHere } from '../devices/removed-here.ts';
+import { removedHere, whileHere } from '../devices/removed-here.ts';
 import { callRowId, quiet, writeCallRow } from './call-row.ts';
 import { alreadyLine } from './live/delta-render.ts';
 import { flat, isSilence, untagged } from './voice-text.ts';
@@ -47,11 +47,12 @@ const claims = new WeakMap<object, Set<string>>();
 /** The verdict `say` gives, and what follows from it. */
 async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: string) => Promise<{ text: string }>): Promise<void> {
   const { conversationId, callId, agents } = end;
+  const here = whileHere(s.db);
   const verdict = await say(voiceEndAsk(agents)).catch((error: unknown) => {
     s.log.info('call voice gave no end verdict', { conversationId, error: String(error) });
     return undefined;
   });
-  if (removedHere(s.db)) return; // removed while it was asked: nobody works here any more
+  if (here.aborted) return; // removed while it was asked: nobody works here any more
   // The form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
   // nobody): the agents who took part in the call look for themselves.
   const read = verdict ? actsOn(verdict.text, agents) : undefined;

@@ -14,7 +14,7 @@ import { E164, HTTPS_ORIGIN, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type P
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { REMOVED_REASON, removedHere } from '../devices/removed-here.ts';
+import { REMOVED_REASON, removedHere, whileHere } from '../devices/removed-here.ts';
 import { RuntimeLeg } from './audio-port/rtc-leg.ts';
 import { admit, type Admission } from './phone/admit.ts';
 import { LocalIngress } from './phone/local-ingress.ts';
@@ -114,7 +114,7 @@ function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwi
     openVoice: async ({ instructions, offer, events, cut }) => {
       const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: phone.connect }, { callId: session.key, conversationId: '', cut });
       const config: LiveVoiceConfig = { engine: candidate.offer.id, model: candidate.model, voice: agent.voice?.name, speed: agent.voice?.speed, instructions, context: '', history: [], tools: false, language: phoneLanguage(s, set) === 'de' ? 'German' : 'English' };
-      const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE });
+      const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE }, whileHere(s.db));
       if (!opened.answer) { opened.session.close(); throw new Error('The voice gave no answer SDP.'); }
       return { session: opened.session, answer: opened.answer };
     },
