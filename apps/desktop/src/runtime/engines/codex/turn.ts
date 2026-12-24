@@ -202,7 +202,7 @@ export async function runCodexTurn(args: {
     emit({ type: 'compacted', ...(compacting?.before !== undefined ? { before: compacting.before } : contextTokens !== undefined ? { before: contextTokens } : {}), ...(compacting ? { ms: Math.max(0, args.now() - compacting.at) } : {}) });
     compacting = undefined;
   };
-  let turnId: string | undefined;
+  let turnId: string | undefined, starting: Promise<string | undefined> | undefined; // starting: the id to come, once turn/start is sent
   let ended = false; // this Codex cannot run tools: the turn was stopped
   let quiet: ReturnType<typeof setTimeout> | undefined; // a helper turn's cut, until the model's first sign
   let silent = false; // the cut ended the turn
@@ -361,7 +361,7 @@ export async function runCodexTurn(args: {
   const endTurn = server.beginTurn();
   const inCodex = followTurn(server, rpc, threadId);
   const onAbort = () => {
-    if (turnId) inCodex.stop(turnId);
+    if (starting) inCodex.stop(starting); // at once, also before the id is there: an unload in this same moment sees the stopped turn
     setTimeout(() => finish('interrupted', undefined), 10_000).unref?.(); // if Codex never confirms, do not hang the executor
   };
   input.signal.addEventListener('abort', onAbort, { once: true });
@@ -376,12 +376,12 @@ export async function runCodexTurn(args: {
     if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session }; // stopped while the server or the thread opened (e.g. "Stop all work" during a cold start): no model call after the Stop
     input.beforeDispatch?.();
     input.onRequest?.('engine', { baseInstructions: input.system.stable, ...(input.earlier?.length ? { earlier: input.earlier } : {}), ...(args.developer ? { developer: args.developer } : {}), method: 'turn/start', params });
-    const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0); // waits for Codex without a timer; the turn signal still interrupts a late start
+    starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0).then((answer) => str(answer?.turn?.id)); // waits for Codex without a timer; the turn signal still interrupts a late start
     try {
-      turnId = str((await orStopped(starting, input.signal))?.turn?.id);
+      turnId = await orStopped(starting, input.signal);
     } catch (error) {
       if (!input.signal.aborted) return { text: '', stop: 'error', error: startError(error) };
-      inCodex.stop(starting.then((late) => str(late?.turn?.id)));
+      inCodex.stop(starting); // stopped before the request went out: onAbort had nothing to end yet
       return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session };
     }
     if (!turnId) return { text: '', stop: 'error', error: ERR.failed() };

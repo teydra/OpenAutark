@@ -7,7 +7,7 @@
 // now runs in another folder, is reported as ended (details.rebase / details.folder) so the executor renews the session.
 // fork() copies a parent thread into a split's new thread (fork.ts). An agent turn's open
 // has no timer – it waits until the turn's signal; a connection that closes meanwhile is our own process (details.local).
-// The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (dropThread).
+// The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (background.ts).
 // warm()/prewarm() keep a helper call from paying the server start; realtime() lends the server to a dictation.
 // Owns: the server pool per account (one setup at a time), thread open/resume/fork, steer and model change, model list, account
 // check and limits (reads.ts), the reset redemption, which threads resume natively (0.3.19 ManagedSessions: an own
@@ -25,7 +25,8 @@ import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { CodexServer, pickAgain } from './server.ts';
 import { RPC_TIMEOUT, RpcError, threadGone, threadHeld, type RpcClient } from './rpc.ts';
-import { stoppedTurn, threadFree } from './interrupt.ts';
+import { threadFree } from './interrupt.ts';
+import { cleanThreads, dropThread } from './background.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
@@ -368,14 +369,11 @@ export class CodexEngine implements Engine {
   /**
    * Live test C4: the person's "Stop all work" (agents/work-stop.ts) – every background command a loaded thread left running
    * ends (`thread/backgroundTerminals/clean` per thread, also those of finished turns: an emergency brake keeps nothing
-   * running). Only running servers; never starts or restarts one. Resolves to the threads Codex cleaned; refusals are ignored.
+   * running). Only running servers; never starts or restarts one. Resolves to the threads Codex cleaned (background.ts).
    */
   async stopBackground(): Promise<number> {
-    const cleaned = await Promise.all([...this.loaded].flatMap(([accountId, threads]) => {
-      const rpc = this.servers.get(accountId)?.current;
-      return rpc ? [...threads.keys()].map((ref) => rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(() => true, () => false)) : [];
-    }));
-    return cleaned.filter(Boolean).length;
+    const cleaned = await Promise.all([...this.servers].map(([accountId, { current }]) => current ? cleanThreads(current, this.loaded.get(accountId)?.keys() ?? []) : 0));
+    return cleaned.reduce((sum, n) => sum + n, 0);
   }
 
   /** LEAN: this account's app-server is up – a helper thread starts in well under a second instead of after a process start. */
@@ -409,19 +407,6 @@ export class CodexEngine implements Engine {
     this.servers.clear();
     this.loaded.clear();
   }
-}
-
-// Codex keeps a command the model sent to the background (exec_command with a yield) running past its turn, an interrupt and an
-// unsubscribe – until the app-server ends (live tests L3, C4). So a thread nobody resumes (a released split, a helper thread) first
-// cleans its background terminals (`thread/backgroundTerminals/clean`, experimental API), then leaves; refusals are ignored.
-// Owns: dropping a thread with its background commands. Never: ends a command of a thread that is still in use.
-const RPC_MS = 5_000;
-
-/** A thread nobody resumes leaves the server: its stopped turn ends first (an unsubscribed one would tell no end), then its commands. */
-export async function dropThread(rpc: RpcClient, threadId: string): Promise<void> {
-  await stoppedTurn(rpc, threadId);
-  await rpc.request('thread/backgroundTerminals/clean', { threadId }, RPC_MS).catch(() => undefined);
-  await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined);
 }
 
 // B-044 Codex banked resets on the app server (split from engine.ts): one call of
