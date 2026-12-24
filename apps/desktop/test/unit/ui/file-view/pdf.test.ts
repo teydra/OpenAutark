@@ -119,7 +119,8 @@ const noCanvas = await import('@napi-rs/canvas').then(() => false as const, () =
 async function stripe(pdf: PDFDocumentProxy, number: number) {
   const page = await pdf.getPage(number);
   const viewport = page.getViewport({ scale: 0.25 });
-  const { canvas, context } = pdf.canvasFactory.create(Math.floor(viewport.width), Math.floor(viewport.height));
+  const factory = pdf.canvasFactory as { create(width: number, height: number): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } }; // pdf.js types it as object
+  const { canvas, context } = factory.create(Math.floor(viewport.width), Math.floor(viewport.height));
   await drawingDone(page, page.render({ canvas, viewport }));
   return [20, 100].map((y) => context.getImageData(70, y, 1, 1).data[0]);
 }
