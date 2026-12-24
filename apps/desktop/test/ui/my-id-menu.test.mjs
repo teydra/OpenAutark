@@ -218,6 +218,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
         if (!shots) return;
         await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
         await page.mouse.move(2, viewport.height - 2);
+        await page.evaluate(() => Promise.all([...document.querySelectorAll('.popover .icon')].map((one) => { // a mask is drawn once its file is there
+          const image = new Image();
+          image.src = /url\("?([^")]+)/.exec(one.style.getPropertyValue('--icon'))?.[1] ?? '';
+          return image.decode().catch(() => undefined);
+        })));
         await page.waitForTimeout(250);
         await page.screenshot({ path: path.join(shots, `${file}.png`) });
         await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
@@ -249,7 +254,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await fits('the rows');
     const boxes = async () => Promise.all([small, button('Your account')].map((one) => one.boundingBox()));
     const [code, gear] = await boxes();
-    assert.ok(code.width >= 38 && code.width <= 44 && Math.abs(code.width - code.height) < 1, `a small square code (${code.width}×${code.height})`);
+    const drawn = await small.locator('img').boundingBox();
+    assert.ok(drawn.width === 40 && drawn.height === 40 && code.width <= 48, `a small square code (${drawn.width}×${drawn.height} in ${code.width})`);
     assert.ok(code.x + code.width <= gear.x + .5, 'the gear stands after it');
     await shoot(`${at}-rows`);
     await shoot(`${at}-rows-dark`, 'dark');
@@ -314,6 +320,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       { id: 'n1', at: AT - 2 * 3_600_000, what: 'added', device: 'Office PC', by: 'Test Phone', agent: 'Sarah' },
       { id: 'n2', at: AT - 2 * DAY, what: 'removed', device: 'Old Laptop', by: 'Alex’s PC' },
       { id: 'n3', at: AT - 20 * DAY, what: 'left', device: 'Tablet' },
+      { id: 'n4', at: AT - 25 * DAY, what: 'left', device: 'Kitchen PC' },
     ];
     const { page, errors, button, item, open, see, text, fits, shoot } = await start({ phone, mine: inOne({ news }) });
     await open();
@@ -322,7 +329,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await button('Your account').click();
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     const said = await text();
-    for (const line of [/Alex’s PC\s+This device/, /Office PC\s+Connected now/, /Test Phone\s+Last seen/, /Tablet\s+Left on/, /Old Laptop was removed on this device/, /Home PC does not know yet/]) assert.match(said, line);
+    for (const line of [/Alex’s PC\s+This device/, /Office PC\s+Connected now/, /Test Phone\s+Last seen/, /Tablet\s+Left on/, /Old Laptop was removed on this device/, /Home PC does not know yet/, /Kitchen PC left on/]) assert.match(said, line);
+    assert.doesNotMatch(said, /Tablet left on/, 'its row says it already');
+    assert.equal(said.includes(grouped(MINE)), phone, 'under a name that is a field stands no number');
     assert.equal(await button('Remove Alex’s PC').count(), 0, 'this device is not removed here');
     assert.equal(await page.getByRole('button', { name: /^Remove / }).count(), 4);
     await fits('the account view');
@@ -330,6 +339,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-devices-dark`, 'dark');
     await page.getByRole('button', { name: 'Add a device', exact: true }).click();
     await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    assert.equal(await focused(page), 'Close the QR code', 'the focus is on what closes it');
     await button('Back').click();
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     await button('Back').click();
@@ -483,11 +493,14 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'the field has the focus');
     assert.equal(await field.inputValue(), '', 'and the sentence stands there before anything is typed');
     assert.equal(await button('Scan').count(), phone ? 1 : 0, 'only a phone scans');
+    assert.equal(await button('Connect').count(), phone ? 0 : 1, 'one button beside the field');
     await shoot(`${at}-type`);
     await shoot(`${at}-type-dark`, 'dark');
     const wrong = OTHER.slice(0, 8) + (Number(OTHER[8]) + 1) % 10;
     await field.fill(wrong);
     await see('A digit is off – check the number');
+    assert.equal(await button('Scan').count(), 0, 'whoever types, connects');
+    assert.equal(await button('Connect').isDisabled(), true);
     await page.keyboard.press('Enter');
     assert.deepEqual(await calls('connect'), [], 'a typo goes nowhere');
     await field.fill('');
@@ -497,6 +510,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
     assert.deepEqual((await calls('connect')).map(({ params }) => params), [{ number: OTHER }]);
     await see('Type them on your other device yourself. Don’t give them to other people.');
+    assert.equal(await focused(page), 'Your two numbers: 4 8', 'the digits are read out, and nothing is lit up');
     assert.doesNotMatch(await text(), /Nothing arrives/);
     await fits('the digits');
     await shoot(`${at}-digits`);
@@ -753,7 +767,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await answer('scan', { result: null });
     await button('Scan').click();
     await page.waitForFunction(() => window.myIdCalls.filter(({ method }) => method === 'myId.scan').length === 1, undefined, { timeout: 5000 });
-    await see('Type My ID'); // the camera was closed: as before
+    await page.getByRole('textbox', { name: 'Type My ID' }).waitFor({ timeout: 5000 }); // the camera was closed: as before
     await page.waitForFunction(() => ![...document.querySelectorAll('.popover button')].find((one) => one.textContent.includes('Scan')).disabled, undefined, { timeout: 5000 });
     await button('Scan').click();
     await page.getByRole('img', { name: 'Your two numbers: 3 5' }).waitFor({ timeout: 5000 });
@@ -782,6 +796,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     // The PC's zoom: half the room for the same words. The phone's own text size: every letter twice as high.
     const twice = (page) => page.evaluate(() => {
       const all = [...document.querySelectorAll('.popover, .popover *')].filter((el) => !el.closest('svg'));
+      const own = (window.ownSizes ??= new WeakMap()); // twice its own size, not twice the last view's
+      for (const el of all) { if (!own.has(el)) own.set(el, el.style.fontSize); el.style.fontSize = own.get(el); }
       const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
       all.forEach((el, index) => { el.style.fontSize = `${sizes[index] * 2}px`; });
     });
@@ -818,3 +834,4 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 });
 
 function viewportOf(page) { return page.viewportSize(); }
+function focused(page) { return page.evaluate(() => document.activeElement?.getAttribute('aria-label')); }

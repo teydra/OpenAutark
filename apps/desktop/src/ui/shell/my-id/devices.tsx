@@ -12,7 +12,7 @@ import type { IconName } from '../../lib/icons.tsx';
 import { Button, Spinner } from '../../lib/ui.tsx';
 import { errorText } from '../../lib/rpc-error.ts';
 import { Row, useSubmit } from '../../settings/controls.tsx';
-import { BackRow, ShowButton } from './bar.tsx';
+import { BackRow, ShowButton, whole } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
 import { askMyId } from './door.ts';
 import { andLoad } from './state.ts';
@@ -29,8 +29,10 @@ export function freshNews(state: MyId, now = Date.now()): string | undefined {
   return newest && now - newest.at < 86_400_000 ? newsLine(newest, dayMonth, ownName(state)) : undefined;
 }
 
+/** What happened, without what a row above says already ("Left on 3 Dec"). */
 function News(props: { state: MyId }) {
-  const news = newestFirst(props.state).slice(0, NEWS_SHOWN);
+  const says = (name: string) => props.state.devices.some((device) => device.left && device.name === name);
+  const news = newestFirst(props.state).filter((line) => line.what !== 'left' || !says(line.device)).slice(0, NEWS_SHOWN);
   const removal = news.findIndex((line) => line.what === 'removed');
   const behind = behindLine(props.state.devices, removal >= 0);
   if (!news.length && !behind) return null;
@@ -103,7 +105,7 @@ export function RemoveView(props: { device: MyDevice; onBack: () => void; onRemo
     <>
       <BackRow onBack={props.onBack} />
       <div class="my-id-body">
-        <p class="my-id-question">Remove {name}?</p>
+        <p data-first tabIndex={-1} class="my-id-question">Remove {name}?</p>
         {changed && <p role="alert">{LIST_CHANGED}</p>}
         {!falls && !failed && <Spinner size={16} />}
         {falls && falls.length > 0 && (
@@ -112,7 +114,7 @@ export function RemoveView(props: { device: MyDevice; onBack: () => void; onRemo
             {falls.map((fall) => <Fall key={fall.key} fall={fall} removed={name} ticked={mine.has(fall.key)} disabled={form.busy} onTick={(ticked) => tick(fall.key, ticked)} />)}
           </div>
         )}
-        <p class="my-id-small">It keeps the companies it has. Remove it in Settings › Devices too.</p>
+        <p class="my-id-small">{whole('It keeps the companies it has. Remove it in Settings › Devices too.')}</p>
         {(failed || form.error) && <p class="my-id-error" role="alert">{failed || form.error}</p>}
         {failed ? <Button onClick={() => void load()}>Try again</Button>
           : <Button variant="danger" busy={form.busy} disabled={!falls} onClick={remove}>{removeLabel(1 + (falls ? falls.length - mine.size : 0))}</Button>}

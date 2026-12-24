@@ -195,7 +195,7 @@ function UserBar(props: { face: ComponentChildren; name: string; account: boolea
   return (
     <div class="profile-head-row">
       {props.account
-        ? <div class="profile-own"><OwnPicture face={props.face} /><span class="profile-own-text"><OwnName name={props.name} />{props.line}</span></div>
+        ? <div class="profile-own"><OwnPicture face={props.face} /><span class="profile-own-text"><OwnName name={props.name} line={props.line} /></span></div>
         : <button type="button" class="profile-own" onClick={props.onProfile}>{props.face}<span class="profile-own-text"><span class="profile-name">{props.name}</span>{props.line}</span></button>}
       {props.qr}
       <span ref={props.gear} class="profile-gear"><IconButton icon="gear-six" label="Your account" pressed={props.account} onClick={props.onGear} /></span>

@@ -3,10 +3,11 @@
 // Owns: this view. Never: the code itself – the runtime or the phone app makes it, and it runs out once the menu is closed.
 
 import { useEffect, useState } from 'preact/hooks';
+import { shortcutHint } from '../../lib/hotkeys.ts';
 import { Icon } from '../../lib/icons.tsx';
 import { toastError } from '../../lib/toasts.ts';
 import { groupDigits } from '../../settings/connect-text.ts';
-import { BackRow } from './bar.tsx';
+import { BackRow, whole } from './bar.tsx';
 import { myIdQr } from './state.ts';
 
 const COPIED_MS = 1600;
@@ -21,11 +22,12 @@ export function QrView(props: { number: string; onBack: () => void; onSettings: 
   }, [copied]);
   const copy = () => { navigator.clipboard.writeText(digits).then(() => setCopied(true), (cause: unknown) => toastError(cause, 'Could not copy')); };
   const code = myIdQr.value;
+  const keys = shortcutHint('mod+,');
   return (
     <>
       <BackRow onBack={props.onBack} />
       <div class="my-id-body">
-        <p class="my-id-lead">On the new device, scan this or type My ID.</p>
+        <p class="my-id-lead">{whole('On the new device, scan this or type My ID.')}</p>
         <div class="my-id-code">{code && code.number === props.number && <img src={code.qrDataUrl} alt="QR code of My ID" />}</div>
         <div class="my-id-copy">
           <span>My ID</span><span class="my-id-number">{digits}</span>
@@ -34,7 +36,7 @@ export function QrView(props: { number: string; onBack: () => void; onSettings: 
         </div>
       </div>
       <div class="menu-section my-id-steps">
-        <button type="button" class="menu-item" onClick={props.onSettings}><span class="menu-label">Settings</span></button>
+        <button type="button" class="menu-item" onClick={props.onSettings}><span class="menu-label">Settings</span>{keys && <span class="menu-hint">{keys}</span>}</button>
       </div>
     </>
   );

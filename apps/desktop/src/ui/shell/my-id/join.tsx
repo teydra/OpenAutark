@@ -12,7 +12,7 @@ import { Button, Spinner } from '../../lib/ui.tsx';
 import { codeDigits, groupDigits, typedCode } from '../../settings/connect-text.ts';
 import { useSubmit } from '../../settings/controls.tsx';
 import { TwoDigits } from './ask.tsx';
-import { BackRow, Choices } from './bar.tsx';
+import { BackRow, Choices, whole } from './bar.tsx';
 import { plainDigits } from './digits.ts';
 import { onPhone } from './door.ts';
 import { connectTo, digitsSince, newNumbers, scanTo, usePassed } from './state.ts';
@@ -38,18 +38,16 @@ function NumberForm(props: { state: MyId; said?: string }) {
   const connect = () => { const { number } = code; if (number) void form.submit(() => connectTo(number, instead)); };
   return (
     <form class="my-id-form" onSubmit={(event) => { event.preventDefault(); connect(); }}>
-      {props.said && <p role="alert">{props.said}</p>}
-      {warning && <p>{warning}</p>}
-      <label class="my-id-field">
-        <span>Type My ID</span>
-        <input data-first class="input" autoComplete="off" inputMode="numeric" placeholder="482 913 076" value={typed} disabled={form.busy}
+      {props.said && <p role="alert">{whole(props.said)}</p>}
+      {warning && <p>{whole(warning)}</p>}
+      <div class="my-id-field">
+        <input data-first class="input" autoComplete="off" inputMode="numeric" aria-label="Type My ID" placeholder="Type My ID" value={typed} disabled={form.busy}
           onInput={(event) => { const field = event.currentTarget; const shown = typedCode(plainDigits(field.value)); field.value = shown; setTyped(shown); form.clear(); }} />
-      </label>
-      <p class="my-id-error" role="alert">{code.problem ?? form.error}</p>
-      <div class="my-id-buttons">
-        {onPhone() && <Button icon="camera" disabled={form.busy} onClick={() => void form.submit(() => scanTo(instead))}>Scan</Button>}
-        <Button type="submit" variant="primary" busy={form.busy} disabled={!code.number}>Connect</Button>
+        {onPhone() && !typed
+          ? <Button key="scan" disabled={form.busy} onClick={() => void form.submit(() => scanTo(instead))}>Scan</Button>
+          : <Button key="connect" type="submit" variant="primary" busy={form.busy} disabled={!code.number}>Connect</Button>}
       </div>
+      <p class="my-id-error" role="alert">{code.problem ?? form.error}</p>
     </form>
   );
 }
@@ -61,7 +59,7 @@ function Digits(props: { digits: string }) {
     <>
       <TwoDigits value={props.digits} label="Your two numbers" />
       <p class="my-id-lead">{TYPE_THEM}</p>
-      <p class="my-id-small" role="status">{late ? NOTHING_ARRIVES : ''}</p>
+      <p class="my-id-small" role="status">{late ? whole(NOTHING_ARRIVES) : ''}</p>
     </>
   );
 }
@@ -73,9 +71,9 @@ function Stopped(props: { joining: MyIdJoining; instead: boolean }) {
   const { line, button } = stopOf(stop!, onPhone(), again && waits ? time(again) : undefined);
   return (
     <div class="my-id-stopped">
-      <p role="alert">{line}</p>
+      <p data-first tabIndex={-1} role="alert">{whole(line)}</p>
       <div class="my-id-buttons">
-        {onPhone() && <Button icon="camera" disabled={form.busy} onClick={() => void form.submit(() => scanTo(props.instead))}>Scan</Button>}
+        {onPhone() && <Button disabled={form.busy} onClick={() => void form.submit(() => scanTo(props.instead))}>Scan</Button>}
         <Button variant="primary" busy={form.busy} disabled={waits} onClick={() => void form.submit(newNumbers)}>{button}</Button>
       </div>
       {form.error && <p class="my-id-error" role="alert">{form.error}</p>}
@@ -93,9 +91,9 @@ export function ConnectView(props: { state: MyId; onBack: () => void }) {
       <div class="my-id-body">
         {types ? <NumberForm key={joining?.stop ?? ''} state={props.state} said={stop?.line} />
           : stop ? <Stopped joining={joining!} instead={givesUp(props.state)} />
-            : joining!.proved ? <p class="my-id-wait" role="status"><Spinner size={16} label="" />Connected. Your devices are on their way.</p>
+            : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Connected. Your devices are on their way.</p>
               : joining!.digits ? <Digits digits={joining!.digits} />
-                : <p class="my-id-wait" role="status"><Spinner size={16} label="" />Looking for your other device</p>}
+                : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Looking for your other device</p>}
       </div>
     </>
   );
@@ -109,7 +107,7 @@ export function ChoiceView(props: { state: MyId; again?: boolean; onBack: () => 
     <>
       <BackRow onBack={props.onBack} />
       <div class="my-id-body">
-        <p>{line}</p>
+        <p data-first tabIndex={-1}>{whole(line)}</p>
         <Choices state={state} onFirst={props.onFirst} onConnect={props.onConnect} />
       </div>
     </>

@@ -116,16 +116,18 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     if (top === 'connect' && was?.joining && !joining && state.is === 'in' && (was.joining.proved || was.is !== 'in' || was.number !== state.number)) setViews(['account']);
   }, [state]);
 
-  // The focus follows the view: into its field, else to where it was lost from.
+  // The focus follows the view: into its field or to its sentence, else to where it was lost from. Never onto Back, which
+  // would stand there lit up as if it were meant.
+  const step = joining && `${joining.stop ?? ''}:${joining.digits ?? ''}:${joining.proved ?? ''}`;
   useEffect(() => {
     if (!props.open || !state) return;
     const first = body.current?.querySelector<HTMLElement>('[data-first]');
     if (first) { first.focus({ preventScroll: true }); return; }
     const at = document.activeElement;
     if (at?.closest('.popover')) return;
-    const next = body.current?.querySelector<HTMLElement>('button:not(:disabled)') ?? (!at || at === document.body ? props.gear.current?.querySelector('button') : undefined);
-    next?.focus({ preventScroll: true });
-  }, [top, props.open, joining?.digits, joining?.stop]);
+    if (at && at !== document.body) return;
+    (top === 'qr' ? qr.current : props.gear.current?.querySelector('button'))?.focus({ preventScroll: true });
+  }, [top, props.open, step]);
 
   const speaker: Speaker | undefined = state?.elsewhere && {
     name: props.nameOf(state.elsewhere.company),
@@ -139,7 +141,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     switch (top) {
       case 'qr': return number && <>{asking && !isNew(state) && <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} />}<QrView number={number} onBack={back} onSettings={() => { props.close(); props.settings(); }} /></>;
       case 'ask': return <AskView asking={asking} asked={asking ?? asked} onLeave={back} onQr={() => to(['qr'])} onAdded={(device) => { setAdded(device); to(['added']); }} />;
-      case 'added': return <><BackRow onBack={back} /><p class="my-id-added" role="status"><Icon name="check-circle" size={20} /><span>{added} was added.</span></p></>;
+      case 'added': return <><BackRow onBack={back} /><p data-first tabIndex={-1} class="my-id-added" role="status"><Icon name="check-circle" size={20} /><span>{added} was added.</span></p></>;
       case 'connect': return <ConnectView state={state} onBack={back} />;
       case 'other':
       case 'again': return <ChoiceView state={state} again={top === 'again'} onBack={back} onFirst={() => to([])} onConnect={() => add('connect')} />;

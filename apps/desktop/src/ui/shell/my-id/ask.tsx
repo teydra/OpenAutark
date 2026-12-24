@@ -8,7 +8,7 @@ import type { MyIdAsking } from '../../../shared/model/my-id.ts';
 import { Icon } from '../../lib/icons.tsx';
 import { Button } from '../../lib/ui.tsx';
 import { useSubmit } from '../../settings/controls.tsx';
-import { ShowButton } from './bar.tsx';
+import { ShowButton, whole } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
 import { plainDigits } from './digits.ts';
 import { askMyId } from './door.ts';
@@ -21,7 +21,7 @@ export type Asked = Pick<MyIdAsking, 'count' | 'kind'>;
 /** Two large digits, one field: typed, pasted or read out by a screen reader as one. */
 export function TwoDigits(props: { value: string; label: string; busy?: boolean; onType?: (digits: string) => void }) {
   const boxes = [0, 1].map((place) => <span key={place} class={`my-id-digit${props.onType && !props.busy && props.value.length === place ? ' next' : ''}`} aria-hidden="true">{props.value[place] ?? ''}</span>);
-  if (!props.onType) return <div class="my-id-digits" role="img" aria-label={`${props.label}: ${[...props.value].join(' ')}`}>{boxes}</div>;
+  if (!props.onType) return <div data-first tabIndex={-1} class="my-id-digits" role="img" aria-label={`${props.label}: ${[...props.value].join(' ')}`}>{boxes}</div>;
   return (
     <label class="my-id-digits" aria-busy={props.busy || undefined}>
       <input data-first inputMode="numeric" autoComplete="off" enterKeyHint="done" aria-label={props.label} value={props.value} readOnly={props.busy}
@@ -56,13 +56,13 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
   const problem = said || enter.error || decline.error;
   return (
     <div class="my-id-ask">
-      {full ? <p class="my-id-lead">{tooMany(asked.kind)}</p> : <>
+      {full ? <p class="my-id-lead">{whole(tooMany(asked.kind))}</p> : <>
         <p class="my-id-lead">{enterLine(asked)}</p>
         <TwoDigits value={typed} label="The two numbers" busy={enter.busy} onType={type} />
       </>}
-      <p class="my-id-error" role="alert">{problem}</p>
+      <p class="my-id-error" role="alert">{whole(problem)}</p>
       {full && asked.kind !== 'pc' && <Button onClick={props.onQr}>Open the QR code</Button>}
-      <p class="my-id-small">{NOT_YOURS}</p>
+      <p class="my-id-small">{whole(NOT_YOURS)}</p>
       <Button busy={decline.busy} disabled={enter.busy} onClick={() => void decline.submit(async () => { await andLoad(askMyId('myId.decline')); props.onLeave(); })}>Decline</Button>
     </div>
   );

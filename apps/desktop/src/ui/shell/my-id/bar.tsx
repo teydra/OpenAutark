@@ -1,9 +1,9 @@
 // My ID in the bar of the profile menu (ProfileMenu.tsx): the number under the name, the small QR code before the gear, and,
 // where this device has no My ID to show, what is the case with its question or button. The name and the number may shorten,
 // the QR code and the gear never do.
-// Owns: these parts and the pieces the My ID views share (Back, Show, the two choices). Never: which view stands (menu.tsx).
+// Owns: these parts and the pieces the My ID views share (Back, Show, the two choices, a sentence). Never: which view stands (menu.tsx).
 
-import type { RefObject } from 'preact';
+import type { ComponentChildren, RefObject } from 'preact';
 import type { MyId } from '../../../shared/model/my-id.ts';
 import { Icon } from '../../lib/icons.tsx';
 import { Button } from '../../lib/ui.tsx';
@@ -13,6 +13,10 @@ import { asksFirst, FIRST_QUESTION, givesUp, noticeLine, numberLine } from './wo
 
 /** The window that speaks for this device's key, when it is another one: only there the buttons that sign work. */
 export interface Speaker { name?: string; show: () => void }
+
+const TOGETHER = /(My ID(?: \d{3} \d{3} \d{3})?|New numbers|Settings › Devices|Not yours\?|Tap Decline\.|\d+ minutes)/;
+/** A sentence whose names and numbers never part at the end of a line. */
+export const whole = (line: string): ComponentChildren => line.split(TOGETHER).map((piece, index) => (index % 2 ? <span key={index} class="my-id-whole">{piece}</span> : piece));
 
 export function BackRow(props: { onBack: () => void }) {
   return <button type="button" class="menu-item" onClick={props.onBack}><Icon name="arrow-left" size={18} /><span class="menu-label">Back</span></button>;
@@ -25,7 +29,7 @@ export function ShowButton(props: { speaker: Speaker; row?: boolean }) {
 
 export function NumberLine(props: { state: MyId | null }) {
   const line = numberLine(props.state);
-  return line ? <span class="profile-company">{line}</span> : null;
+  return line ? <span class={`profile-company${props.state?.number ? '' : ' my-id-soon'}`}>{line}</span> : null;
 }
 
 /** The small code: a press shows it large, another one closes it. It keeps its place while the code loads. */
@@ -35,7 +39,7 @@ export function QrButton(props: { state: MyId | null; button: RefObject<HTMLButt
   const label = props.pressed ? 'Close the QR code' : 'Show the QR code of My ID';
   return (
     <button ref={props.button} type="button" class="my-id-qr" aria-label={label} title={label} aria-expanded={props.pressed} onClick={props.onPress}>
-      {code && code.number === props.state.number && <img src={code.qrDataUrl} alt="" width={36} height={36} />}
+      {code && code.number === props.state.number && <img src={code.qrDataUrl} alt="" width={40} height={40} />}
     </button>
   );
 }
@@ -65,7 +69,7 @@ export function Notice(props: { state: MyId | null; speaker?: Speaker; onFirst: 
   const asks = !joins && asksFirst(state);
   return (
     <div class="my-id-notice" role="group" aria-label="My ID">
-      {line && <p>{line}</p>}
+      {line && <p>{whole(line)}</p>}
       {speaker && <>{asks && <p class="my-id-question">{FIRST_QUESTION}</p>}{(joins || asks || state.is === 'sealed') && <ShowButton speaker={speaker} />}</>}
       {!speaker && asks && <Choices state={state} onFirst={props.onFirst} onConnect={props.onConnect} />}
       {!speaker && state.is === 'sealed' && (

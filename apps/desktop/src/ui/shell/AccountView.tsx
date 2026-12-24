@@ -53,9 +53,9 @@ export function OwnPicture(props: { face: ComponentChildren }) {
   );
 }
 
-/** The own name in the bar: a field for whoever may change it, else the name. */
-export function OwnName(props: { name: string }) {
-  if (!canEditOwnerSettings()) return <span class="profile-name">{props.name}</span>;
+/** The own name in the bar: a field for whoever may change it, else the name with the number of My ID (`line`) under it. */
+export function OwnName(props: { name: string; line?: ComponentChildren }) {
+  if (!canEditOwnerSettings()) return <><span class="profile-name">{props.name}</span>{props.line}</>;
   return <TextField label="Your name" wide value={settings.value?.profile.name ?? ''} maxLength={80} onCommit={renameOwn} />;
 }
 
