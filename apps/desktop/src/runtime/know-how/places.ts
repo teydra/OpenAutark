@@ -1,7 +1,6 @@
-// 2.1.113 (22.12.2026): the two lists of the outside search – places whose pages come first and places left out. Both stand
-// in one page of the skill "skills" (resources/skills/skills/places.md), which an agent reads as well: it says who really
-// knows a field. As a skill's page it comes with the signed texts feed (texts/feed-skills.ts), so a list changes without an
-// app update, and a company that keeps its own copy of the skill has its own lists.
+// 2.1.113: the two lists of the outside search – places whose pages come first and places left out. Both stand in one page of
+// the skill "skills" (resources/skills/skills/places.md), which an agent reads as well. It comes with the signed texts feed
+// (texts/feed-skills.ts), so a list changes without an app update, and a company with its own copy of the skill has its own lists.
 // Format: every `domain` or `domain/path` in backticks; under a heading that begins "Left out" it is left out, else it comes first.
 // Owns: reading that page into lists and whether an address lies in one. Never: decides what an agent may open.
 
@@ -37,12 +36,10 @@ export function placesOf(services: Pick<RuntimeServices, 'skills' | 'paths'>, ag
 
 /** Whether an address lies in a list: on the domain or below it and, where the entry names a path, under that path. */
 export function placed(list: readonly string[], address: string): boolean {
-  let url: URL;
-  try { url = new URL(address); } catch { return false; }
-  const at = url.pathname.toLowerCase();
+  if (!URL.canParse(address)) return false;
+  const { hostname, pathname } = new URL(address);
   return list.some((entry) => {
-    const [domain, ...rest] = entry.split('/');
-    const under = rest.length ? `/${rest.join('/')}` : '';
-    return siteListed([domain], siteOf(url.hostname)) && (!under || at === under || at.startsWith(`${under}/`));
+    const [domain] = entry.split('/', 1);
+    return siteListed([domain], siteOf(hostname)) && `${pathname.toLowerCase()}/`.startsWith(`${entry.slice(domain.length)}/`);
   });
 }

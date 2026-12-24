@@ -137,6 +137,7 @@ for (const entry of ['restore']) {
 
     // No replacement call or intent file participates in this exclusion.
     assert.deepEqual(await once(start('probe'), 'exit'), [0, null]);
+    await import('../../../src/runtime/main.ts'); // takes long on a busy PC, and the holder lives 30 s
     const holder = start('exclusive');
     const released = once(holder, 'exit');
     try {

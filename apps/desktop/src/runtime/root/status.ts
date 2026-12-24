@@ -305,7 +305,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.apps = quiet(() => s.apps?.list().map((app) => ({ name: cleanLabel(app.name), status: app.status, ...(app.error ? { error: excerpt(app.error, 80) } : {}) })));
   facts.cloud = quiet(() => { // 2.1.107
     const zone = profileZone(s);
-    return s.cloud?.machines.views(s.cloud.jobs.open()).map((machine) => ({ name: cleanLabel(machine.name), state: machine.state, text: excerpt(machineText(machine, (at) => clockText(at, zone)), 160) }));
+    return s.cloud?.jobs.line.views(s.cloud.jobs.open()).map((machine) => ({ name: cleanLabel(machine.name), state: machine.state, text: excerpt(machineText(machine, (at) => clockText(at, zone)), 160) }));
   });
   facts.voice = quiet(() => s.stt.state());
   facts.settings = quiet(() => {

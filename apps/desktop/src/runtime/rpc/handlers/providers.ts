@@ -35,7 +35,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
+import { inTrustMode, isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
 import { asCaller, callingAgent, offersFor, offersOnly, registerPlanPcs } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
@@ -165,7 +165,7 @@ function personOnly(ctx: HandlerContext, what: string): void {
 
 /** While paid use is off, only the person marks a key as holding credits: the mark lets work run on it. A key that has the mark keeps it. */
 function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolean): void {
-  if (isPersonScope(ctx.scope) || paidAllowed(ctx.services.settings)) return;
+  if (isPersonClick(ctx.scope) || paidAllowed(ctx.services.settings)) return;
   if (!swapped && ctx.services.accounts.list().some((account) => account.id === accountId && account.credits)) return;
   const name = personName(ctx.services, HUMAN_ID) ?? 'the person';
   throw new WorkforceError('forbidden', `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
@@ -206,7 +206,7 @@ export function register(table: HandlerTable): void {
     const detected = optBool(o, 'detected');
     if (detected) { personOnly(ctx, 'Adding a found sign-in again'); offersOnly(ctx); }
     const apiKey = optText(o, 'apiKey', { max: 4096 });
-    const ownKey = isPersonScope(ctx.scope) && Boolean(apiKey || envVar);
+    const ownKey = isPersonClick(ctx.scope) && Boolean(apiKey || envVar);
     return ctx.services.accounts.add({
       provider: oneOf(o, 'provider', PROVIDERS),
       label: optText(o, 'label', { max: 80 }),
@@ -253,7 +253,7 @@ export function register(table: HandlerTable): void {
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; }
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     const saved = ctx.services.accounts.update(id(o), patch);
-    if (!isPersonScope(ctx.scope) || (apiKey === undefined && enabled === undefined)) return saved;
+    if (!isPersonClick(ctx.scope) || (apiKey === undefined && enabled === undefined)) return saved;
     return ctx.services.accounts.keyByPerson?.(saved.id, saved.enabled) ?? saved;
   });
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out

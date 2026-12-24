@@ -1,18 +1,21 @@
-// Waking a PC from Settings › Devices, and what a phone shows while no PC answers.
-// - Wake: through the PC this page is connected to (devices.wake – that PC sends it, runtime/devices/wake.ts); when no PC
+// The way a start (START, device-start.ts) takes to a PC whose Autark is closed, and what a phone knows while no PC answers.
+// - A wake: through the PC this page is connected to (devices.wake – that PC sends it, runtime/devices/wake.ts); when no PC
 //   answers, or that PC has no meeting server, through the phone's own meeting-server link: the Android app or the native iPhone
 //   app ({t:'wake'} over its port, answered {t:'woken'} – relay/Wake.java, apps/ios Core/Wake.swift; an app that can says so with
 //   `wake: true` in its 'status'). It signs with the phone's own key; the PC's wake
 //   helper takes it because the PC pinned my phones (wake.ts wakeFileFor).
 // - The kept list: the last live device list (with each PC's wake key) in this device's IndexedDB (DEVICES_KEY), shown
-//   while the PC does not answer – as "unreachable": no PC is this page's own or online then, so each can be woken.
+//   while the PC does not answer – as "unreachable": no PC is this page's own or online then, so each can be started. The page
+//   writes it while it is open; a phone app that wakes PCs itself also without it (watchKept), so its connection line has the key.
 // Owns: the order of the devices of one person (whose they are: device-people.ts), which PC can be woken and the way a wake takes, the kept list and its unreachable view.
 // Never: holds a private key or a token (the list carries public keys only), or wakes anything but the PC asked for.
 
-import { signal } from '@preact/signals';
+import { effect, signal, untracked } from '@preact/signals';
 import type { Device } from '../../shared/model/devices.ts';
+import { deviceList } from '../lib/devices.ts';
 import { RpcError } from '../lib/rpc-error.ts';
 import { rpc } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
 import { idbGet, idbSet } from '../pwa/idb.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
@@ -39,7 +42,7 @@ let heard = false;
 /** This page's own way to wake a PC without any PC's help, or undefined (a browser, an older phone app). */
 export function ownWay(): OwnWay | undefined {
   if (inNativeApp()) {
-    if (!heard) { heard = true; onNative('status', (msg) => { androidWakes.value = msg.wake === true; }); }
+    if (!heard) { heard = true; untracked(() => onNative('status', (msg) => { androidWakes.value = msg.wake === true; })); } // the first ask may come from a computed
     if (androidWakes.value && hasNativePort()) return 'android';
   }
   return undefined;
@@ -73,19 +76,19 @@ export interface WakeDeps {
   android(device: Device, key: string): Promise<void>;
 }
 
-const liveDeps = (): WakeDeps => ({
+export const liveDeps = (): WakeDeps => ({
   open: () => rpc.status.peek() === 'open',
   call: (id) => rpc.call('devices.wake', { id }),
   own: ownWay(),
   android: (device, key) => askAndroid(device, key),
 });
 
-/** True when a Wake pressed here has a way to go: an open connection to a PC, or the phone's own link. */
+/** True when a Start pressed here has a way to go: an open connection to a PC, or the phone's own link. */
 export const wakesFromHere = (open: boolean, own: OwnWay | undefined): boolean => open || own !== undefined;
 
 /**
  * Wakes `device`: through the connected PC first; when it cannot ('unavailable' – no meeting server there, or the
- * connection went) or no PC answers, through the phone's own link. Returns the way it went; rejects with a sentence.
+ * connection went), got no answer in time or no PC answers, through the phone's own link. Returns the way it went; rejects with a sentence.
  */
 export async function wakePc(device: Device, deps: WakeDeps = liveDeps()): Promise<'pc' | OwnWay> {
   const key = device.caps.wakeKey;
@@ -95,10 +98,10 @@ export async function wakePc(device: Device, deps: WakeDeps = liveDeps()): Promi
       await deps.call(device.id);
       return 'pc';
     } catch (error) {
-      if (!own || !(error instanceof RpcError && error.code === 'unavailable')) throw error;
+      if (!own || !(error instanceof RpcError && (error.code === 'unavailable' || error.code === 'timeout'))) throw error;
     }
   }
-  if (!own || !key) throw new Error(`${device.name} can be woken from here only while one of your PCs is reachable.`);
+  if (!own || !key) throw new Error(`${device.name} can be started from here only while one of your PCs is reachable.`);
   await deps.android(device, key);
   return own;
 }
@@ -124,6 +127,22 @@ export const keepDevices = (list: readonly Device[], now: number = Date.now()): 
 
 /** The kept list, if there is one. */
 export const keptDevices = (): Promise<Device[] | undefined> => idbGet<unknown>(DEVICES_KEY).then(readDevicesCopy, () => undefined);
+
+/** What a start needs to know of a list: when none of it changed, the kept one is good. */
+const kept = (list: readonly Device[]): string => JSON.stringify(list.map((device) =>
+  [device.id, device.name, device.kind, device.self, device.caps.wakeKey, device.personId, device.joinedAs, device.status === 'revoked']));
+
+/** Keeps the list for a phone app that wakes PCs itself, whenever a live one changed in what a start needs. Returns its stop. */
+export function watchKept(keep: (list: readonly Device[]) => unknown = keepDevices): () => void {
+  let last = '';
+  return effect(() => {
+    if (!ownWay() || rpc.status.value !== 'open' || !deviceList.loaded.value || !can('devices.list')) return;
+    const list = deviceList.items.value;
+    if (kept(list) === last) return;
+    last = kept(list);
+    void keep(list);
+  });
+}
 
 /** The list while no PC answers this page: no PC is its own or online from here. */
 export function unreachableView(list: readonly Device[]): Device[] {

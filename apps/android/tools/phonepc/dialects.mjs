@@ -14,12 +14,18 @@ function stream(res, events) {
 }
 
 const chat = {
-  read(body) {
-    const last = body.messages.findLastIndex((message) => message.role === 'user');
+  // The runtime puts lines of its own as the user after a tool's answer (the pictures it brought, a line that came meanwhile): the turn is
+  // still about the line before them. After a finished answer a new line is the newest, whatever it names.
+  read(body, names) {
+    const isUser = (message) => message.role === 'user', newestOne = body.messages.findLastIndex(isUser);
+    let last = newestOne;
+    while (last > 0 && !names(words(body.messages[last].content)) && ['tool', 'user'].includes(body.messages[last - 1].role)) last = body.messages.slice(0, last).findLastIndex(isUser);
+    if (last < 0 || !names(words(body.messages[last].content))) last = newestOne;
     return {
       tools: (body.tools ?? []).map((tool) => ({ name: tool.function?.name ?? '' })),
       text: words(body.messages[last]?.content ?? ''),
       results: body.messages.slice(last + 1).filter((message) => message.role === 'tool').map((message) => words(message.content)),
+      pictures: body.messages.slice(last + 1).flatMap((message) => (Array.isArray(message.content) ? message.content : [])).map((part) => part.image_url?.url).filter(Boolean),
     };
   },
   write(res, body, { call, text }, id) {

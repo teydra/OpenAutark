@@ -89,7 +89,8 @@ function toastNotices(): Notice[] {
     const actions = [...(own ? [{ label: own.label, run: () => { own.run(); dismissToast(toast.id); } }] : []),
       ...(open ? [{ label: 'Open', run: () => { open(); dismissToast(toast.id); } }] : [])];
     return {
-      id: `toast-${toast.id}`, tone: toast.tone === 'error' ? 'error' : 'info', text, detail: text, priority: NOTICE_PRIORITY.toast,
+      id: `toast-${toast.id}`, tone: toast.tone === 'error' ? 'error' : 'info', text, detail: text,
+      ...(toast.callEnded ? { whole: true, priority: NOTICE_PRIORITY.call } : { priority: NOTICE_PRIORITY.toast }),
       ...(actions.length ? { actions } : {}),
       onDismiss: () => dismissToast(toast.id),
     };
@@ -139,7 +140,7 @@ export function StatusLine() {
   return (
     <div class="status-host" role="status" aria-live="polite">
       {list.map((notice) => (
-        <div key={notice.id} class={`status-note tone-${notice.tone}`} data-notice={notice.id}>
+        <div key={notice.id} class={`status-note tone-${notice.tone}${notice.whole ? ' whole' : ''}`} data-notice={notice.id}>
           <span class="status-text" title={notice.detail ?? notice.text}>{notice.text}</span>
           {notice.actions?.map((action) => <Action key={action.label} action={action} />)}
           {notice.onDismiss && <IconButton icon="x" label="Dismiss" size="small" iconSize={12} class="status-dismiss" onClick={notice.onDismiss} />}

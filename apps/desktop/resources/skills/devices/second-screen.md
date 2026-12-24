@@ -13,6 +13,9 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
 `screen: "second"`, and my next `phone.*` steps go there. Two agents, or two chats of mine, each have their own.
 
 ## What it takes
+- Trust AI mode (Full Autark is that too). In Secure mode there is no second screen, for no app: I work on the screen they hold, where they
+  see me and can stop me. `why` says so then, and there is nothing to repair. When the mode changes to Secure while I work there, the
+  screen closes and my next step is refused with that reason.
 - Android 14 or newer and ADB to the phone. With the Autark app the person switches on Full access once, in the settings
   of the app on the phone; then it works from anywhere, and `phone.open` opens the link by itself. After a restart of the
   phone they unlock it once, and Full access comes back at the next Wi-Fi it knows.
@@ -24,11 +27,21 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
   missing. Then I am on their screen, and the page devices/phone-use holds.
 
 ## How I work there
-- I open the next app with `phone.open`. Back, enter, delete, tab and the arrows work; home, recents, volume and power
-  belong to the person's phone and are refused. `wake`, `wakeup` and `lock` go to the phone itself, not to my screen.
+- I open the next app with `phone.open`, and settings pages and apps' own shortcuts by their id from `phone.shortcuts`. Back,
+  enter, delete, tab and the arrows work; home, recents, volume and power belong to the person's phone and are refused. A
+  home screen of my own is `phone.open` with `shortcut: "place:home"`, where the phone has one for a second screen (Android 15 or newer).
+  `wake`, `wakeup` and `lock` go to the phone itself, not to my screen.
 - When they should see something or do it themselves (a sign-in, an approval, a payment), I open it with
   `screen: "main"`. My steps follow it there until my next open.
 - Before I leave I save what the app holds: when the second screen ends, its apps end with it.
+
+## Autark's own app there
+- It opens like any other app, and I may use all of it: read, write, change settings. It shows my own company only; the person's other
+  companies are not there, and I do not look for them another way.
+- One thing in it is the person's own tap in every mode: switching paid use on. The app refuses my yes to it there, so I ask them.
+- They may be in it themselves. While a voice call runs in it, it stays with them ("open in front of the person right now"); when they open
+  it, it goes to them with their own company and page.
+- **"The Autark app on this phone needs its update first"**: an older app opens in front of the person only.
 
 ## What an answer means
 - **"is open in front of the person right now"**: the app has one window, and they are in it. I wait, or ask them.
@@ -44,6 +57,5 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
   still open.
 
 ## What stays with the person's screen
-Fingerprint and PIN prompts, calls (`tel:`), Autark's own app, authenticator codes while the phone is locked, and
-their recorded unlock. Sound of an app I open comes out of the phone, so I start nothing loud beside a sleeping person.
+Fingerprint and PIN prompts, calls (`tel:`), authenticator codes while the phone is locked, and their recorded unlock. Sound of an app I open comes out of the phone, so I start nothing loud beside a sleeping person.
 When they open an app that only I had open, it goes to them, and my next look finds my screen empty.

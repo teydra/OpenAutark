@@ -190,7 +190,7 @@ files, `files/store.ts`; the layout, the HTTP Range rule and the content types a
 keeps them in the PC's shared `<Autark Companies>/logins/<provider>/<folder>`, §6), `browser-profiles/<agentId>/`, `logs/`,
 `tmp/`, `backups/`, `exports/`, `engine-cwd/` (empty folder CLI engines start in), `engine-prompts/`,
 `models/speech/` (local speech models), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
-`run-state.json`, `next-due.json`, `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
+`run-state.json`, `work-state.json`, `next-due.json`, `relay-address.json` (the meeting server's last working addresses), `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
 and artifacts is `<home>/Workforce` (`downloads/`, `inbox/`, shared skills in `skills/<name>/SKILL.md`); another
 company's is `<data>/workspace`.
 
@@ -316,6 +316,8 @@ watcher's ring and morning-pass timers §4.3).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
+* **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
+  open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since
   21.11.2026 other due groups that are plain chat groups woken only by agents' lines (no line or answer of a person, no
@@ -1023,9 +1025,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
   the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
   text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
-  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
-  go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
-  hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
+  the provider request as sent for the HTTP engines, Claude Code (its own request bodies, `engines/claude/bodies.ts`; they go
+  with the turn) and Codex (each app-server process records its threads in the company's temp folder,
+  `engines/codex/recording.ts`; a thread's folder goes when the thread leaves the process, all of it with the process) – what a
+  crash left of either goes at the next start –, the app's own record for ACP agents, which don't hand theirs out, and where
+  nothing was recorded – the row says so and what is missing, and its parts have plain names, no provider's.
   `context/context-file.ts` appends what the app hands the engine, with the answer, to `agents/<id>/context.md` (system
   prompt only when changed; past 4 MB whole blocks leave; the skill `system-prompt` hands that file over). Beside it `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
   its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier
@@ -2182,7 +2186,15 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   VM awake (idle, it sleeps after five minutes and a running job is lost); at the end the named files come back in pieces,
   each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
   that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
-  or on Check again. *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
+  or on Check again. While it works the pauses between two looks grow from 15 to 60 s; while a job waits that it could take next
+  they stay at 15 s (`line.ts` `lookIn`), and a job that comes in shortens the pause that runs (`naps.ts`). *Several* (6.1.12): queued jobs belong to no machine; the first usable one that is free takes the oldest
+  (`line.ts`), and one with `after` goes to the machine of the job it builds on, whose disk has the files. An agent starts a
+  further machine with `machine: "new"` in `cloud.run` or `cloud.job` (`further.ts`), on the plan of the machine the person set
+  up, unless one is free or enough are starting; there is no fixed number and no question. Starts run one after another, because
+  they share one folder, in a window that stays minimised until somebody has to look (`accounts/terminal-login.ts`, `quiet`; Windows only). None starts after
+  Stop all, without the person's machine, or while the plan is signed out or used up. A further one goes after 30 minutes without
+  a job: Autark forgets its record, the paused session stays in the Claude account. The figures an agent reads are `CLOUD_FACTS`
+  (`shared/model/cloud-machine.ts`). *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
   kept folders; the job's agent is woken once at its end, or the part of it that started the job reads it (`splits/commands.ts`), and until then the job counts as its task's coming wake
   (`tasks/ownership.ts`), except one that a finished part left running. Limits: 25 MB in, 5 MB out, no live screen.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
@@ -2822,7 +2834,15 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`ui/blocks/ui/live-words.ts`: the recorder's own stream – `microphone.ts` option `stream` – feeds a second Dictation
   whose pieces of 1.5–3.5 s go to `voice.transcribe` `live`, about 1–4 s behind). The `record` widget shows the same
   line, and its teleprompter follows the speaker when it carries a script (`prompter.ts` `followScript`, `prompterPace`;
-  the heard word coloured through the CSS Custom Highlight API, so nothing moves).
+  the heard word coloured through the CSS Custom Highlight API, so nothing moves). A take, audio or video, that starts
+  while a call's voice runs in this window hears that call too: it opens its microphone without the echo canceller, on Android
+  without any processing (`microphone.ts` `recordingPlain`; an iPhone's page has one microphone, which stays as the call has it).
+  Without a call it opens with the processing (`take-microphone.ts` `takePlain`); a preview still open when a call begins or
+  ends opens again (`recorder.ts` `followCall`), a running take keeps its stream.
+  An audio take that starts in the Android app while a call's voice runs there (`shell-state.ts` `callVoiceHere`) records from
+  the app's own microphone, as dictation does (`take-microphone.ts` `openTakeMicrophone`; the live words hear the same blocks
+  through `hearTake`); its stream stays open beside it and is the fallback. The app's microphone has one taker at a time: a
+  newer one ends the older one's take, which keeps what it has (`phone-audio.ts`).
 * **One voice mode** (`shared/voice/conversation.ts` `VoiceSessions`, page side `ui/chat/composer/voice.ts`,
   `pwa-conversation.ts`): utterance → `voice.transcribe` → `messages.send` (marked spoken) → the reply is read aloud →
   listen. Up to three chats at once over one microphone: the chat started or focused last listens; replies are read
@@ -3616,7 +3636,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Tools | `runtime/tools/*` (registry, placement incl. `placeCompany`, core sets), `runtime/tools/builtin/*` |
 | Connectors | `runtime/apps/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
-| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
+| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, the two digits a person's new device proves (`digit-proof.ts` over `cpace.ts` and `elligator.ts`), on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java` and `ProofVectorsTest.java`, Swift `DesktopVectors.swift` and `ProofVectors.swift`) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
@@ -3643,7 +3663,7 @@ All commands run in `code/apps/desktop`.
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
 | Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
-| End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e` – 39 files; three real-provider tests skip themselves |
+| End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e`; the real-provider tests (`runtime-real*`) skip themselves. Every night GitHub runs the files on main one by one (`e2e-nightly.yml`, `scripts/e2e-night.mjs`), in Linux with Chrome; a new file joins by lying in `test/e2e` |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |
 | Electron to the newest stable | `npm run electron:latest` (`scripts/electron-latest.mjs`: exact pin + lock + binary; lists the breaking changes of a crossed major); `-- --check` exits 1 when behind – the release kit's first check step `electron-current`, so every release ships the newest stable Electron and its Chromium |

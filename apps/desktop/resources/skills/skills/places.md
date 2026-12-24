@@ -25,7 +25,7 @@ source I forget most easily, and it knows why things are turned down.
 - Two pages that never read each other and agree weigh more than one that sounds sure.
 
 Forums hold what no guide says: the thing somebody tried first and why it did not work. Stack Exchange sites open for me with
-their votes. Reddit lets no program read it, so its threads show only their address, and one that sounds like my very
+their votes. Reddit lets no program read it, so of its threads I see the search page's few words, and one that sounds like my very
 case is worth opening in my browser.
 
 ## First: places by field

@@ -30,7 +30,7 @@ export function maintenanceTools(driver: MaintenancePhone, list?: (ctx: ToolCont
   return [
     defineTool<Args<'status'>>({
       ...adb, name: 'phone.status', needs: { gate: 'phone', job: 'look' },
-      description: 'Shows the phones I can use from here and their state. They are the person\'s phone with the Autark app, phones over ADB, and phones nearby that offer pairing. With device one phone comes in detail: connection, display, battery, Android version and model; over ADB also power state and free storage with what takes the most space; over the Autark app charging, screen lock, network, free storage and the app version.',
+      description: 'Shows the phones I can use from here and their state. They are the person\'s phone with the Autark app, phones over ADB, and phones nearby that offer pairing. Each says whether its adb link is up or being repaired; one through the Autark app opens by itself when a tool needs it. With device one phone comes in detail: connection, display, battery, Android version and model; over ADB also power state and free storage with what takes the most space; over the Autark app charging, screen lock, network, free storage and the app version.',
       inputSchema: schema({
         device: { description: 'The phone, by its number in my device list or the ADB serial phone.status shows; needed only when several are linked. Without it: the list.' },
         waitS: { type: 'integer', minimum: 0, maximum: 60, description: 'Over ADB: seconds to wait for the phone to come online; default 0.' },

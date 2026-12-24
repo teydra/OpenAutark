@@ -77,6 +77,17 @@ test('unforced refreshes run at most every 10 minutes; concurrent refreshes coal
   assert.equal(codex.calls.length, 3, 'force bypasses the throttle');
 });
 
+test('an account whose list changed is read again, alone (24.12.2026, engines/claude/tries.ts)', async () => {
+  const h = await standardSetup();
+  h.catalog.start();
+  await h.catalog.flush();
+  const [claude, codex] = [h.engine('claude').calls.length, h.engine('codex').calls.length];
+  h.catalog.relistAccount('acc_claude');
+  await h.catalog.flush();
+  assert.deepEqual([h.engine('claude').calls.length, h.engine('codex').calls.length], [claude + 1, codex]);
+  h.catalog.stop();
+});
+
 test('account events: a new account is listed alone, limits churn is ignored, removal drops its models', async () => {
   const h = await standardSetup();
   h.catalog.start();

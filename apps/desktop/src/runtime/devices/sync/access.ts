@@ -10,7 +10,8 @@
 // tasks (employee.ts takenFrom) – and a user or device entry only when it is new (a device: company/rules.ts mayPlace, asked
 // for a CEO's device too) or the sender changes its own name or its switch "Agents may work on this device" (removals, and
 // what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
-// a CEO's word after its first, kept against its own later rows on a CEO's device).
+// a CEO's word after its first, kept against its own later rows on a CEO's device). That a device is now a CEO's who has
+// one already is that CEO's own word: only a device of theirs says it, that it goes to them or away from them (company/rules.ts mayMove).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
@@ -23,14 +24,14 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { parseStamp } from '../../../shared/stamp.ts';
 import { pairedLater, samePairing } from '../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
-import { heldAs, liveDevice, mayPlace, saysRemoved } from '../../company/rules.ts';
+import { addTheirOwn, heldAs, liveDevice, mayMove, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
-import { ASSIGNED, isRights, missesDevice } from './kinds/assigned.ts';
+import { ASSIGNED, deviceOf, isRights, missesDevice } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
 import { stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
@@ -194,11 +195,14 @@ export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; perso
 /** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
 export type HeldBy = () => string | undefined;
 
-/** Checks and shapes one arriving unit (see the header); `moves`: a person's task status changes to run here. */
-export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined): Taken | undefined {
+/**
+ * Checks and shapes one arriving unit (see the header); `moves`: a person's task status changes to run here. `own`: who added
+ * their own devices before this answer came (company/rules.ts addTheirOwn) – one gift can bring a role and several devices.
+ */
+export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined, own: ReadonlySet<string> = s.numbers ? addTheirOwn(s.numbers) : new Set()): Taken | undefined {
   const moves: StatusMove[] = [];
-  if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy, own) ? { wire, moves, scoped: false } : undefined;
+  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) && !notTheirs(s, wire, from, own) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };
@@ -255,7 +259,7 @@ const heldBack = (s: RuntimeServices, id: string): boolean => {
  * new user only as a member, roles come from a CEO user), one held here that only changed its number, a phone of theirs paired again, or the sender's own
  * name and agents switch.
  */
-function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy): boolean {
+function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy, own: ReadonlySet<string>): boolean {
   const numbers = s.numbers;
   if (!numbers) return ceo(from.user);
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -269,7 +273,7 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
     const owner = numbers.user(wire.s.user as number);
     if (!owner) throw new Error('the person of that device is not here yet'); // no refusal: their line can come after it (apply.ts)
     const row = numbers.deviceByRef(text(wire.s.ref));
-    if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user))))) return false;
+    if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user)) && !mayMove(numbers, from.user.ref, row, owner.ref, own)))) return false;
     // a phone in use here changes its person by a CEO's word, or once its earlier pairing ended: asked for again until then
     if (!ceo(from.user) && liveDevice(numbers, key)) throw new Error('that phone is another person\'s here');
   }
@@ -302,6 +306,19 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
 function ofAbsent(s: RuntimeServices, wire: Wire, from: Peer): boolean {
   const person = s.numbers?.userOf(String(wire.s?.user ?? ''));
   return person !== undefined && missesDevice(s.numbers!, wire.id) && !mayPlace(s.numbers!, from.user.n, person);
+}
+
+/**
+ * Whether an assigned line is about the device of a CEO whose own devices alone say so, or moves one to such a CEO. How a
+ * device came to them counts like whose it is: a device goes back by it (keep-one.ts), so the line stays whole as it is here.
+ * What another CEO who removed the device notes of it is taken. Who says it is the device it comes from: `by` in the line
+ * is only what that one wrote.
+ */
+function notTheirs(s: RuntimeServices, wire: Wire, from: Peer, own: ReadonlySet<string>): boolean {
+  const device = s.numbers && deviceOf(s.numbers, wire.id);
+  const owner = device && s.numbers!.user(device.user)?.ref;
+  if (owner && owner !== from.user.ref && own.has(owner) && (device.removedAt === undefined || typeof wire.s?.from === 'string')) return true;
+  return device !== undefined && mayMove(s.numbers!, from.user.ref, device, String(wire.s?.user ?? ''), own) !== undefined;
 }
 
 /** Whether `state` is the entry `held` under another number: nothing else in it differs (when a CEO set a security never comes from a member). */

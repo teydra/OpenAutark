@@ -12,6 +12,7 @@ import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { REMOVED_REASON, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { record } from '../devices/sync-net.ts';
 import { CHAT, part, splitAndEnd } from '../splits/fixture.ts';
@@ -197,10 +198,11 @@ test('a job that stood still for a sign-in and is stopped: the word that its end
 test('Autark ends in the moment that job is stopped: the word goes with a stop that was kept, and stays while the job goes on', async (t) => {
   for (const kept of [true, false]) {
     const { a, id } = await standsStill(t);
-    const set = KvRepo.prototype.set;
+    const set = KvRepo.prototype.set; let ended = false; // from the job's own row on nothing is written any more
     const crash = t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
-      if (row[0] !== 'cloud.jobs' || kept) set.apply(this, row);
-      if (row[0] === 'cloud.jobs') throw new Error('Autark ended here');
+      if (!ended && (row[0] !== 'cloud.jobs' || kept)) set.apply(this, row);
+      ended ||= row[0] === 'cloud.jobs';
+      if (ended) throw new Error('Autark ended here');
     });
     assert.throws(() => a.jobs().stopAll('the person had stopped all agent work'), /Autark ended here/);
     crash.mock.restore();
@@ -211,6 +213,31 @@ test('Autark ends in the moment that job is stopped: the word goes with a stop t
   }
 });
 
+test('a job that cannot be stopped at the start keeps nothing else from starting: it is watched again and its end is told', async (t) => {
+  const { a, stop } = stage(t);
+  const { id } = await a.start();
+  const warned = t.mock.method(a.w.services.log, 'warn', () => {});
+  const set = KvRepo.prototype.set;
+  let fails = true;
+  t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+    if (fails && row[0] === 'cloud.jobs') throw new Error('disk full');
+    set.apply(this, row);
+  });
+  stop.stop(); // the latch is kept, the job's own stop is not
+  const settled = t.mock.fn(() => { fails = false; }); // the last step of the start
+  a.restart('jobs first', () => {
+    const next = new WorkStop({ services: () => a.w.services });
+    bindWorkStop(a.w.services, next);
+    next.restore();
+    assert.equal(next.stopped, true);
+    t.mock.method(SplitServiceImpl.prototype, 'settleCommands', settled);
+  });
+  assert.ok(settled.mock.callCount() > 0);
+  assert.ok(warned.mock.calls.some((call) => String((call.arguments as unknown[])[0]) === 'cloud jobs not stopped at the start'));
+  await a.end();
+  assert.notEqual(a.jobs().get(id)!.state, 'running');
+  assert.equal(jobWakes(a).filter((note) => note.includes(id)).length, 1);
+});
 test('its end takes the place of that word, also for a turn that took it and is cut', async (t) => {
   for (const taken of [false, true]) {
     const { a } = await standsStill(t);

@@ -4,7 +4,7 @@
 // number ("1.1.2 #57", message-ref.ts), until I take it out (compact done) or mark a newer line of theirs as replacing it (compact replaced); once the
 // person edits it, it is open again. No handover, hide, engine compaction or restart touches it: a new session starts with the
 // lines as user turns from the chat store (fresh-start.ts), a resumed one gets as a block those it was not given (its mark:
-// agents/volatile-delta.ts; after the engine compacted itself, all of them). Compaction loses how-to-work and must-not lines most (arxiv
+// agents/volatile-delta.ts; after the engine compacted itself, all of them – the turn it happened in too, agents/live-again.ts). Compaction loses how-to-work and must-not lines most (arxiv
 // 2610.31778). Read from every chat of mine, however old or busy (a standing order must not fall out of a window of my
 // newest chats); bounded only by the newest OPEN lines and ORDERS_CHARS.
 // Owns: which lines, their rendering and kv 'orders' (per agent: the ids taken out, which replaced which). Never: a copy of a line.
@@ -50,15 +50,17 @@ export function replacedLines(s: RuntimeServices, agentId: string): Map<string, 
   }));
 }
 
-/** The person's lines I have read in the chats I am in, not taken out or replaced, newest first. */
-function openLines(s: RuntimeServices, agentId: string, out: string[]): Message[] {
+/** The person's lines I have read in the chats I am in, not taken out or replaced, newest first. `reached`: how far a running turn
+ *  has a chat (chat id → seq), before its read cursor moves there at the turn's end. */
+function openLines(s: RuntimeServices, agentId: string, out: string[], reached?: ReadonlyMap<string, number>): Message[] {
   return s.db.all<Row>(
-    `SELECT x.* FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq <= m.read_seq
+    `SELECT x.* FROM members m JOIN messages x ON x.conversation_id = m.conversation_id
+         AND x.seq <= max(m.read_seq, ifnull((SELECT value FROM json_each(?) WHERE key = m.conversation_id), 0))
      WHERE m.member_id = ? AND m.left_at IS NULL AND x.author_kind = 'human' AND x.kind IN ('text', 'answer') AND x.state <> 'streaming'
        AND json_extract(x.meta, '$.recording') IS NULL
        AND x.id || ifnull('@' || x.edited_at, '') NOT IN (SELECT value FROM json_each(?))
      ORDER BY x.created_at DESC, x.conversation_id, x.seq DESC LIMIT ?`,
-    [agentId, JSON.stringify(out), OPEN_LINES],
+    [JSON.stringify(Object.fromEntries(reached ?? [])), agentId, JSON.stringify(out), OPEN_LINES],
   ).map(toMessage);
 }
 
@@ -75,9 +77,9 @@ export interface OpenOrders {
 
 /**
  * Without those in `given` (ids) or `held` (revisions a session holds). Word for word while they fit ORDERS_CHARS, the newest
- * served first; the dictation marks are explained once by the reader (MARKS_LEGEND).
+ * served first; the dictation marks are explained once by the reader (MARKS_LEGEND). `reached`: openLines.
  */
-export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlySet<string> = new Set(), held?: ReadonlySet<string>): OpenOrders {
+export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlySet<string> = new Set(), held?: ReadonlySet<string>, reached?: ReadonlyMap<string, number>): OpenOrders {
   const { done, replaced } = settled(s, agentId);
   const replaces = new Map<string, string[]>();
   for (const [old, by] of replacedLines(s, agentId)) replaces.set(by, [...(replaces.get(by) ?? []), old]);
@@ -86,7 +88,7 @@ export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlyS
   const refs: OpenOrders['refs'] = [];
   const all: string[] = [];
   let used = 0;
-  for (const m of openLines(s, agentId, [...done, ...Object.keys(replaced)])) { // newest first: what fits comes whole
+  for (const m of openLines(s, agentId, [...done, ...Object.keys(replaced)], reached)) { // newest first: what fits comes whole
     all.push(revision(m));
     if (given.has(m.id) || held?.has(revision(m))) continue;
     let text = itemText(s, agentId, { id: m.id, at: m.createdAt, message: m }, true).replace(`\n${MARKS_LEGEND}`, '');

@@ -20,6 +20,20 @@ export const EDGE = SIDE + MARGIN;
 export const WITHHELD = '[command output withheld]';
 export const STOP_CUT = 512; // longer than an API key or token; a longer stored value cut at the very end could still show its start
 type Redactor = (text: string) => string;
+/** How many characters at a raw text's end may be the start of a stored value whose rest is still to come (secrets/unfinished.ts). */
+type Starts = (raw: string) => number;
+/** Where the end of a silent command's masked output begins that may be half a value (6.1.14). Silence alone does not prove a value
+ *  whole: a program that writes to a pipe in blocks (4 KB in C, 8 KB in Python) stops in the middle of a word and keeps the rest to
+ *  itself. So a private key without its last line stays out, and so does the last word, unless it ends as a question or a
+ *  prompt does, holds no letter or digit, or is a mark. The word is looked for backwards by hand: \S+$ takes n² on a long run. */
+function unsure(safe: string): number {
+  const key = safe.lastIndexOf('-----BEGIN ');
+  if (key >= 0 && /^-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/.test(safe.slice(key, key + 100)) && !safe.includes('-----END ', key)) return key;
+  let at = safe.length;
+  while (at > 0 && !/\s/.test(safe[at - 1])) at--;
+  const word = safe.slice(at);
+  return /[?:)\]>›]$/.test(word) || !/[\p{L}\p{N}\ufffd]/u.test(word) || /secret:\/\/[\w-]+$/.test(word) ? safe.length : at;
+}
 const high = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xd800 && c <= 0xdbff; };
 const low = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xdc00 && c <= 0xdfff; };
 /** The first n characters of text, one less where the cut would leave the high half of a surrogate pair. */
@@ -64,17 +78,44 @@ export class ShellOutput {
   }
   /** 16.12.2026: a command its time limit stopped – masked as a whole, then its last STOP_CUT characters dropped, where a value
    *  it was printing may stand cut in two and unrecognised (a call with an env secret keeps WITHHELD: command.ts).
-   *  20.12.2026: 'running' – the same cut for a held command's output so far. */
-  stopped(redact: Redactor, state: 'stopped' | 'running' = 'stopped'): string | null {
+   *  20.12.2026: 'running' – the same cut for a held command's output so far. `half`: so many raw characters at the end are known to
+   *  be the start of a value; masked they may be longer, as a mark can be longer than what it replaces. */
+  stopped(redact: Redactor, state: 'stopped' | 'running' = 'stopped', half = 0): string | null {
     const safe = this.safe(true, redact);
-    const cut = Math.min(STOP_CUT, safe?.length ?? 0);
+    const cut = Math.min(Math.max(STOP_CUT, half * 8), safe?.length ?? 0);
     const note = state === 'running' ? `… [still running: its last ${cut} characters not shown yet]` : `… [stopped here: its last ${cut} characters left out]`;
-    return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n${note}`;
+    return safe === null || !safe ? safe : `${first(safe, safe.length - cut)}\n${note}`;
+  }
+  /** What a command wrote that has fallen silent (6.1.14): nothing is just arriving any more, so its end shows too, where a question it
+   *  asks stands – all but what may be half a value (unsure). `line`: only its last line, which the log does not have yet. */
+  atRest(redact: Redactor, line = false): string | null {
+    const safe = this.safe(true, redact);
+    if (!safe) return safe;
+    const end = unsure(safe);
+    const shown = safe.slice(line ? safe.lastIndexOf('\n', end - 1) + 1 : 0, end);
+    return end === safe.length ? shown : `${shown}\n… [its last ${safe.length - end} characters not shown: they may be part of a secret]`;
+  }
+  /** What `starts` says of this pipe's end. Only the number leaves: the raw text goes to the check and nowhere else. */
+  half(starts: Starts): number {
+    return starts(this.end());
+  }
+  private end(): string { return this.head === undefined ? this.parts.join('') : this.tail.join('').slice(-EDGE); }
+  /** What a log that begins now does not get yet (logCut). It is worked out over all that came, not piece by piece as that came: beside
+   *  a label or the first lines of a value that stand in an earlier piece, `before` would no longer know the rest of it. */
+  waits(redact: Redactor, starts: Starts): string {
+    const all = this.end();
+    return all.slice(logCut(all, redact, starts));
+  }
+  /** What a command that has not ended by itself wrote, pipe by pipe: cut (stopped), and of a `silent` one with its end (atRest),
+   *  unless one of its pipes ends in the start of a stored value: the rest of that value may stand in the other one. */
+  static sofar(streams: ShellOutput[], redact: Redactor, starts: Starts, state: 'stopped' | 'running', silent: boolean): (string | null)[] {
+    const half = Math.max(...streams.map((stream) => stream.half(starts)));
+    return streams.map((stream) => (half > 0 || !silent ? stream.stopped(redact, state, half) : stream.atRest(redact)));
   }
   /** What a log that begins late opens with (2.1.189): all but its last `open` characters, a line not whole yet, masked as a
    *  whole; of a pipe that outgrew WHOLE what `stopped` shows. */
-  before(open: number, redact: Redactor): string {
-    if (this.head !== undefined) return `${this.stopped(redact, 'running') ?? WITHHELD}\n`;
+  before(open: number, redact: Redactor, starts: Starts): string {
+    if (this.head !== undefined) return `${this.stopped(redact, 'running', this.half(starts)) ?? WITHHELD}\n`;
     const whole = this.parts.join('');
     try { return redact(whole.slice(0, whole.length - open)); } catch { return '[output withheld]\n'; }
   }
@@ -89,4 +130,32 @@ export class ShellOutput {
     const safe = this.safe(completed, redact);
     return safe === null ? WITHHELD : ShellOutput.cap(safe);
   }
+}
+
+/** A log gets whole lines; an open one longer than this as it comes. No start of a value is this long either (MARGIN). */
+const LOG_LINE = 64 * 1024;
+/** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). Each part of a log is
+ *  masked alone, so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in
+ *  a very long line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds,
+ *  and goes back from there, in growing steps, until the two parts say what the whole says. */
+export function logCut(all: string, redact: Redactor, starts: Starts): number {
+  const line = all.lastIndexOf('\n') + 1;
+  const long = all.length - line > LOG_LINE;
+  let end = long ? all.length : line;
+  if (!long && end && end < all.length) { // the open line may be the value of a label that stands alone in the line before it
+    const label = all.lastIndexOf('\n', end - 2) + 1;
+    try { if (redact(all.slice(label)) !== redact(all.slice(label, end)) + redact(all.slice(end))) end = label; } catch { return 0; }
+  }
+  const half = (end && starts(all.slice(0, end))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
+  if (!half || half > LOG_LINE) return end; // longer: a short number and then nothing but lines of dashes, say
+  try {
+    const whole = redact(all.slice(0, end));
+    for (let at = end - half, step = 1; at > 0; step *= 8) {
+      if (end - at > LOG_LINE) return end; // one mark without end, "Bearer " and then no break: no cut in it is ever equal
+      const cut = long ? at - Number(low(all, at)) : all.lastIndexOf('\n', at - 1) + 1;
+      if (!cut || redact(all.slice(0, cut)) + redact(all.slice(cut, end)) === whole) return cut;
+      at = cut - step;
+    }
+  } catch { /* nothing can be masked now: it waits, and the log says at the command's end that it was withheld */ }
+  return 0;
 }
