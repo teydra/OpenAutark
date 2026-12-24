@@ -137,13 +137,17 @@ function alike(picked: Pick<SpokenPlace, 'id'>, all: readonly CallTarget[], said
 /**
  * What stands around the order for `target`: the last sentence, or the one that names it when talk went on behind it. That talk is the
  * person's or a television's, nobody can tell: it is kept with a dictation before the order, and alone it is not worth a draft.
+ * "Thomas has not answered since Monday. Call him.": the sentence with the name is dictation, and it stays.
  */
-function orderIn(text: string, target: CallTarget): { before: string; after: string } {
+function orderIn(text: string, target: CallTarget, amid = false): { before: string; after: string } {
   const sentences = text.match(/[^.!?…\n]+[.!?…\s]*/gu) ?? [text];
   const names = (sentence: string) => heardNames(plain(sentence), [target]).filter((hit) => hit.full).map((hit) => hit.from);
   let at = sentences.findLastIndex((one) => { const from = names(one); return from.length > 0 && verb(plain(one), from) !== undefined; });
-  if (at < 0) at = sentences.findLastIndex((one) => names(one).length > 0);
-  return at < 0 ? { before: lastSentence(text).before, after: '' } : { before: sentences.slice(0, at).join('').trim(), after: sentences.slice(at + 1).join('').trim() };
+  const naming = sentences.findLastIndex((one) => names(one).length > 0);
+  if (at < 0 && naming === sentences.length - 1) at = naming;
+  const around = (to: number, from: number) => ({ before: sentences.slice(0, to).join('').trim(), after: sentences.slice(from).join('').trim() });
+  if (at >= 0) return around(at, at + 1);
+  return amid && naming >= 0 ? around(naming + 1, naming + 1) : { before: lastSentence(text).before, after: '' }; // which one says "him" nobody can tell there: all of it stays
 }
 
 /** What the words ask for (see the header). `model` reads them; without one only what is sure as it stands counts. */
@@ -213,8 +217,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
   /** The call the model is sure of – unless nobody can hear which of two was meant. */
   const callOf = (target: CallTarget, want: SpokenReading['want'], text: string): SpokenCommand => {
-    const { before, after } = orderIn(text, target);
-    const kept = short || !before && after ? (plain(before).length >= KEEP_WORDS ? `${before} ${after}`.trim() : '') : before ? `${before} ${after}`.trim() : text;
+    const { before, after } = orderIn(text, target, input.amid);
+    const kept = short || after ? (plain(before).length >= KEEP_WORDS ? `${before} ${after}`.trim() : '') : before ? `${before} ${after}`.trim() : text;
     const others = alike(target, all, plain(text));
     if (others.length && kept && !input.places) return rest; // an older phone would not give the dictation back with its answer
     return others.length ? ask(kindOf(target, want), [target, ...others], kept) : act(kindOf(target, want), target, kept);
@@ -255,7 +259,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const called = new Set(hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count)));
   const alone = said.every((word) => FILLER.has(word) || called.has(word) || word === heard?.heard);
   const wants = short && !(heard?.heard && !alone) ? heard : undefined; // "it is cold, Thomas is ill": a bent verb with more around it is a word
-  if (wants && alone) {
+  const behind = said.slice(Math.max(0, ...hits.map((hit) => hit.from + hit.count))); // "Call Thomas and then I would like" is no order yet
+  if (wants && alone && !(input.amid && behind.some((word) => word !== 'an'))) {
     if (hits.length) return hits.length === 1 && hits[0].full ? act(wants.kind, hits[0].target) : ask(wants.kind, hits.map((hit) => hit.target));
     if (wants.kind === 'join') { // "join the meeting": the one that runs
       if (now.length === 1) return act('join', now[0]);

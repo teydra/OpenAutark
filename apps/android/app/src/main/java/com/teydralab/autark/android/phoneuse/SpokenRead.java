@@ -2,8 +2,8 @@
 // a parameter it does not know, at once, and is asked again without. What it could not be asked is never taken for a yes: from
 // before `locked` it cannot say what is risky, so the words wait (`hold`); from before `doubt` its answer has no `meant`, so a
 // doubt stays one; from before `after` it cannot say whether the words are for Autark, so they are not; from before `places`
-// it still calls and stops; from before `amid` it reads talk that goes on like any words, and from before `called` words with a
-// bent name at their start as they stand. A link that is only away is no such refusal: that is no answer (SpokenTurn).
+// it still calls and stops; from before `amid` it takes words cut off in running talk for finished ones, so no call or meeting comes
+// of them before the pause; from before `called` it reads words with a bent name at their start as they stand. A link that is only away is no such refusal: that is no answer (SpokenTurn).
 // Pure, so a host test runs it. Never: opens a link, or reads the words itself.
 package com.teydralab.autark.android.phoneuse;
 
@@ -12,6 +12,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class SpokenRead {
+    private static final java.util.List<String> RINGS = java.util.Arrays.asList("call", "join");
+
     private SpokenRead() {}
 
     /** The PC's answer; null: none (the link is away, or it took too long). */
@@ -25,7 +27,11 @@ final class SpokenRead {
     static Object said(Pc pc, Map<String, Object> params) throws Unknown, InterruptedException {
         try { return pc.ask(params); }
         catch (Unknown older) {
-            if (params.remove("called") != null | params.remove("amid") != null) return said(pc, params); // the newest ones: they go first, and together cost one more question at most
+            boolean called = params.remove("called") != null, amid = params.remove("amid") != null;
+            if (called || amid) { // the newest ones: they go first, and together cost one more question at most
+                Object read = said(pc, params);
+                return amid && read instanceof Map && RINGS.contains(((Map<?, ?>) read).get("kind")) ? Json.map("kind", "more") : read;
+            }
             boolean locked = params.remove("locked") != null, doubt = params.remove("doubt") != null;
             if (locked || doubt) {
                 Object read = said(pc, params);

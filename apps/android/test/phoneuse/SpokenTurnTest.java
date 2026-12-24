@@ -485,10 +485,27 @@ public final class SpokenTurnTest {
         f = readIn(new Fake(false, false), thomas()).quiet(600);
         check(f.told().equals("look | look") && f.answer(thomas()).quiet(600).told().startsWith("say Calling Thomas."), "a pause ends it as ever");
         f = readIn(new Fake(false, false), thomas()).speak(2_200);
-        check(f.amid && f.quiet(1_000).answer(thomas()).told().equals("look | look") && f.quiet(200).told().startsWith("say Calling Thomas."), "also one that falls into the second reading");
-        f = readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more"));
-        check(f.told().equals("look | look") && f.quiet(400).told().equals("look") && !f.amid && f.quiet(1_000).answer(thomas()).told().startsWith("say Calling Thomas."), "cut-off words that were no order are read whole once it is quiet");
-        check(readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more")).quiet(400).quiet(1_000).answer(said("more")).quiet(5_000).told().equals("look | look | look"), "and once is enough");
+        check(f.amid && f.quiet(1_000).told().equals("look | look | look") && !f.amid && f.answer(thomas()).quiet(200).told().startsWith("say Calling Thomas."), "who stops right behind the second reading is read whole, without waiting for it");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200);
+        int second = f.turn.looks();
+        f.quiet(400).answer(second, thomas()).quiet(1_400);
+        check(f.told().equals("look | look | look") && f.answer(said("note", "text", "Call Thomas back tomorrow")).quiet(5_000).told().startsWith("send Call Thomas back tomorrow"), "the words up to the cut call nobody: the last one was not read yet");
+        check(readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more")).quiet(5_400).told().equals("look | look | look"), "and once is enough");
+
+        // a reading at a breath is a first one again: what follows the breath may take the order back
+        f = readIn(new Fake(false, false), thomas()).speak(1_600).quiet(600);
+        check(f.told().equals("look | look") && !f.amid && f.speak(400).answer(thomas()).told().isEmpty(), "the second reading falls on a breath, and he speaks on: nobody is called yet");
+        check(f.speak(2_400).told().isEmpty() && f.speak(400).told().equals("look") && f.amid && f.speak(400).answer(thomas()).told().startsWith("say Calling Thomas."), "3 s of talk later it still stands");
+        f = new Fake(false, false).speak(8_000).quiet(600).speak(1_000).answer(thomas()).speak(1_400).quiet(800).answer(thomas()).speak(400);
+        check(!f.told().contains("call"), "also when its answer came within the breath: " + f.told());
+
+        // a television that names people: another order at each reading
+        f = new Fake(false, false);
+        int looks = 0;
+        for (int i = 0; i < 60; i++) if (f.speak(1_000).told().contains("look")) f.speak(400).answer(looks++ % 2 == 0 ? thomas() : clara());
+        check(looks <= 9 && f.told().isEmpty(), "it is not read every 3 s for that, and nobody is called: " + looks);
+        f.quiet(1_400).answer(said("more")).speak(200).told();
+        check(f.speak(10_200).told().equals("look") && f.speak(400).answer(thomas()).speak(3_200).told().equals("look"), "after a pause an order is read again as ever");
 
         // in doubt, after a question back, and at the second listen the rules there hold
         check(readIn(new Fake(false, false), thomas()).doubted().speak(10_000).told().equals("look"), "in doubt nothing is read again");
@@ -506,6 +523,9 @@ public final class SpokenTurnTest {
         f.turn.lock(false, f.now, f.spokeAt);
         check(f.answer(before, thomas()).speak(1_000).told().equals("look | look | look"), "locked meanwhile: the old answer counts for nothing");
         check(f.answer(thomas()).told().isEmpty() && f.speak(2_200).told().equals("look") && f.speak(400).answer(thomas()).told().startsWith("say Unlock the phone"), "and the order still needs both readings");
+        f = readIn(new Fake(false, false), thomas()).speak(1_000);
+        f.turn.lock(false, f.now, f.spokeAt);
+        check(f.told().equals("look") && f.speak(3_000).told().isEmpty() && f.speak(8_000).told().equals("look") && f.speak(400).answer(thomas()).told().isEmpty(), "one from before the lock is no first reading of it");
     }
 
     /** No pause at all (a loud television): the words are read in the middle of it, and what they ask for still needs both readings. */
@@ -532,14 +552,20 @@ public final class SpokenTurnTest {
         int cut = f.turn.looks() - 1;
         check(f.told().equals("look | look") && f.answer(cut, send).told().isEmpty() && f.answer(send).told().equals("send The report | over"), "nor by its late answer; said at the end it sends as ever");
         f = new Fake(false, false).speak(10_600).answer(send).quiet(1_400);
-        check(f.told().equals("look | send The report | over"), "he stopped right there: it was the end");
+        check(f.told().equals("look | look") && f.answer(send).told().equals("send The report | over"), "he stopped right there: read whole, it was the end");
+        f = new Fake(false, false).speak(10_600);
+        int older = f.turn.looks();
+        f.quiet(1_200).speak(1_000).answer(thomas()).speak(3_000);
+        check(f.told().equals("look | look | look") && f.answer(older, send).told().isEmpty(), "nor by the late answer to a cut before the newest one");
+        f = new Fake(false, false).speak(10_600).quiet(1_400);
+        check(f.told().equals("look | look") && !f.amid, "the pause does not wait for the answer to the cut-off words");
 
         // once the phone has spoken, that cut is over: whoever is asked has the whole time to answer
         Object two = said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")));
         f = new Fake(false, false).speak(10_600).quiet(1_400).answer(two);
-        check(f.told().equals("look | say Anna Meyer or Anna Maier?") && f.spoken().quiet(7_800).told().isEmpty() && f.quiet(400).told().equals("look last call[a, b]"), "a question back out of cut-off words waits as long for its answer as any");
+        check(f.told().equals("look | look | say Anna Meyer or Anna Maier?") && f.spoken().quiet(7_800).told().isEmpty() && f.quiet(400).told().equals("look last call[a, b]"), "a question back out of cut-off words waits as long for its answer as any");
         f = new Fake(false, false).speak(10_600).quiet(1_400).answer(said("call"));
-        check(f.told().equals("look | say I did not understand that.") && f.spoken().quiet(7_800).told().isEmpty(), "\"I did not understand that.\" too");
+        check(f.told().equals("look | look | say I did not understand that.") && f.spoken().quiet(7_800).told().isEmpty(), "\"I did not understand that.\" too");
         check(new Fake(false, false).quiet(1_000).told().isEmpty(), "and before the first look nothing was cut off: only \"Hey Autark\" is looked at after FIRST_MS");
         // elsewhere the words are few and have rules of their own
         check(new Fake(false, false).doubted().speak(30_000).told().isEmpty(), "in doubt it waits for the pause");
@@ -758,6 +784,9 @@ public final class SpokenTurnTest {
             int before = asked.size();
             read = (Map<?, ?>) SpokenRead.said(pc, question("amid", "places"));
             check(read.get("text").equals("Build it") && read.get("hold") == null && (!known.contains("places") || asked.size() - before == (known.contains("amid") ? 1 : 2)), "running talk is read by an older PC too: " + known + read);
+            SpokenRead.Pc rings = (params) -> { pc.ask(params); return thomas(); };
+            check(((Map<?, ?>) SpokenRead.said(rings, question("amid", "places"))).get("kind").equals(known.contains("amid") ? "call" : "more"), "a PC that takes cut-off words for finished ones calls nobody on them: " + known);
+            check(((Map<?, ?>) SpokenRead.said(rings, question("called", "places"))).get("kind").equals("call"), "a finished order counts with every PC: " + known);
             int newest = asked.size();
             read = (Map<?, ?>) SpokenRead.said(pc, question("called", "amid", "locked", "places"));
             check(read.get("text").equals("Build it") && Boolean.TRUE.equals(read.get("hold")) == !known.contains("locked"), "a bent name is read by an older PC too, and held where it cannot say what is risky: " + known + read);
