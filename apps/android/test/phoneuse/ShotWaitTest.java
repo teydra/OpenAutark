@@ -413,6 +413,7 @@ public final class ShotWaitTest {
         check(capture2.split("!apps\\.matches\\(apps\\(session\\)\\)", -1).length == 3 && alone.contains("new Rect(app.left, app.top, app.right, app.bottom)")
                 && alone.contains("if (!app.shaped("), "the same windows before and after, each picture at its window's place");
         check(alone.contains("answer.await(ShotWait.remaining(from, deadline, ShotWait.SILENT_MS))") && alone.split("\\bask\\(app, answer\\);", -1).length == 3
+                && alone.contains("answer.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000))")
                 && alone.contains("|| SystemClock.elapsedRealtime() + AGAIN_MS >= deadline) throw no;"),
                 "24.12.2026: a window Android stays silent about is asked again in time, and none is asked for once a Send's time is over");
         check(capture2.contains("if (route == BubbleCapture.Route.DENY) throw session.denied(")
