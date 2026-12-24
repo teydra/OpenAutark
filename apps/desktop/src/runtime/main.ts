@@ -273,6 +273,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
   core.dispatcher.start();
+  core.scheduler.arm(); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
   log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
