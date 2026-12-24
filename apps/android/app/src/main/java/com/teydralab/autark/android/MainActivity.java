@@ -246,6 +246,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             @android.webkit.JavascriptInterface public void voice(boolean on, boolean connected) {
                 runOnUiThread(() -> { if (!isDestroyed()) voiceLive(on, on ? "call" : null, connected); });
             }
+            @android.webkit.JavascriptInterface public String opened() { return port.testOpened(); }
             @android.webkit.JavascriptInterface public void log(String line) { com.teydralab.autark.android.phoneuse.TestLink.log("page: " + line); }
         }, "T");
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -253,7 +254,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         pageUp = true;
         String route = pendingRoute; // a call that started the app itself: the page takes it once it is up
         pendingRoute = null;
-        if (route != null) keys.postDelayed(() -> web.evaluateJavascript("location.hash='" + route + "'", null), 2000);
+        if (route != null) keys.postDelayed(() -> toPage(route, SystemClock.elapsedRealtime()), 2000);
         com.teydralab.autark.android.phoneuse.TestLink.begin(this, () -> { MainActivity here = current; if (here != null) here.finishAndRemoveTask(); });
     }
 

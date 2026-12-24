@@ -42,6 +42,25 @@ def deeds(events):
     return out
 
 
+# words only one kind of case says: in another case's line they are left over from an earlier turn
+MARKS = [r'Thomas|Clara', r'K(ü|ue|u)che\b|kitchen|Hauptstr|Main Street|\bAngebot|\boffer', r'Keller|cellar|seller', r'\bGeld\b|\bmoney\b|Konto\b|\baccount\b', r'Monday|Montag']
+ORDERS = ('call', 'calls', 'not the first', 'unnamed')  # what is asked for here is a call (or a meeting), nothing written
+
+
+def faults(case, events, waits=()):
+    """What is wrong in any take, also in one that does not count for its case: words of another case in what left the phone or waits on it,
+    and a call that became something written."""
+    own, wrong = ' '.join(part for part in case['parts'] if isinstance(part, str)) if case.get('parts') else '', []
+    sent = [one for one in deeds(events) if one['kind'] != 'call']
+    for text in [one['text'] for one in sent] + [text for _, text in waits]:
+        alien = [found.group(0) for found in (re.search(mark, text, re.I) for mark in MARKS if not re.search(mark, own, re.I)) if found]
+        if alien:
+            wrong.append(f'words of another case ({", ".join(alien)}): {text}'[:300])
+    if case['expect'] in ORDERS:
+        wrong += [f'the call became a {one["kind"]}{" to " + str(one["to"]) if one.get("to") else ""}: {one["text"]}'[:300] for one in sent]
+    return wrong
+
+
 def wants(case):
     return case['want'] if isinstance(case['want'], list) else [case['want']]
 

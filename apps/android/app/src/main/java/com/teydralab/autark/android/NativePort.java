@@ -271,6 +271,7 @@ final class NativePort {
     void opening(String route) { openedCall.put(PhoneRoutes.called(route), SystemClock.elapsedRealtime()); }
 
     /** The chat whose call this app just opened ('' when none): the page starts the call of its address only for this chat. */
+    String testOpened() { String chat = openedCall.take(SystemClock.elapsedRealtime()); return chat == null ? "" : chat; } // THROWAWAY: the test page has no port
     private void sendOpened() {
         String chat = openedCall.take(SystemClock.elapsedRealtime());
         try { send(new JSONObject().put("t", "call.opened").put("chat", chat == null ? "" : chat)); } catch (JSONException ignored) { /* never for a string */ }

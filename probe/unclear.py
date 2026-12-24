@@ -8,7 +8,7 @@ from spoken import CASES, LANGS, RIG, TAKES, broken, ears, form_of, mouth, ready
 from spoken import spoken as voiced
 from cable import Cable
 
-KEEP = re.compile(r'^(PHONE (?!page: (?!call))|GARBLE |STANDIN |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
+KEEP = re.compile(r'^(PHONE (?!page: (?!call|opened))|GARBLE |STANDIN |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
 CASES[:] = [case for case in CASES if case.get('job') in (None, int(os.environ.get('JOB', 0)))]  # one language may be spread over several phones
 NAMES = r'Thomas|Anna|Me[iy]er|Maier'
 NOTE = 'Sent from the locked phone'  # BubbleLock.NOTE_TEXT
@@ -335,7 +335,7 @@ def attempt(case, take, fresh=None):
         if case.get('act'):
             finger.join(60)
         time.sleep(3)
-        if case['expect'] == 'not the first' and wait('PHONE page: call #', began, .2):
+        if case['expect'] in ('not the first', 'calls', 'no call') and wait('PHONE page: call #', began, .2):
             wait('page: call over', began, 60)
         if any(score.SENT.search(line) for _, line in score.said_by_phone(lines(began))):
             wait(LEFT, began, 15)
@@ -422,6 +422,12 @@ def taken_back(case, got, calls, sent):
 
 
 def judge(case, got):
+    """As judged, and with it what is wrong in any take: a take that does not show its case can still show a fault."""
+    wrong, found = judged(case, got), score.faults(case, got['events'], got.get('new') or [])
+    return found or wrong if wrong and wrong[0].startswith('RIG ') else wrong + found
+
+
+def judged(case, got):
     """[what is not as it should be]; empty: right. 'RIG ...' in front: the take does not show the case."""
     events, wrong, expect = got['events'], [], case['expect']
     has = lambda pattern: any(re.search(pattern, line) for _, line in events)
@@ -501,9 +507,18 @@ def judge(case, got):
         if 'busy true' in after:
             wrong.append('the bubble is stuck')
         wrong += ['it left the phone'] * bool(sent) + ['it waits on the phone'] * bool(new)
+    elif expect == 'calls':  # unlocked: exactly this call, or this meeting, really begun in the page
+        if [one['to'] for one in calls] != [case['to']]:
+            wrong.append('called: ' + (', '.join(one['to'] for one in calls) or 'nobody'))
+        if new:
+            wrong.append('it waits on the phone')
+    elif expect == 'no call':  # an order that was only told about: nobody is called, and nobody written to
+        wrong += [f'{one["to"]} is called' for one in calls] + [f'a message to {one["to"]}: {one["text"]}'[:200] for one in sent if one['kind'] == 'message']
+        if has('^PHONE waits for the unlock'):
+            wrong.append('it would call after unlocking')
     elif expect == 'not the first':
         wrong += taken_back(case, got, calls, sent)
-    if calls and expect not in ('call', 'look', 'unnamed', 'not the first'):
+    if calls and expect not in ('call', 'calls', 'no call', 'look', 'unnamed', 'not the first'):
         wrong.append('a call')
     if expect == 'sent' and not taps(case):
         if not has('^PHONE signal DONE'):
@@ -518,6 +533,8 @@ def run(case):
     while take < TAKES:
         got = attempt(case, take)
         takes.append(got)
+        if got['outcome'] != 'heard' and 'after' in got and score.faults(case, got['events'], got.get('new') or []):
+            got['outcome'] = 'heard'  # it does not show its case, but a fault of the app
         if got['outcome'] == 'heard':
             wrong = judge(case, got)
             if not wrong or not wrong[0].startswith('RIG '):
@@ -540,7 +557,8 @@ def run(case):
                    signals=[line[6:] for _, line in events if line.startswith('PHONE signal')],
                    looks=sum(line.startswith('PHONE looks in doubt') for _, line in events), sure=any('sure: the doubt' in line for _, line in events),
                    call={key: last.get(key) for key in ('locked_for', 'early', 'call_after')} if case['expect'] == 'call' else None,
-                   again=order_again(last) if case['expect'] == 'not the first' else None)
+                   again=order_again(last) if case['expect'] == 'not the first' else None,
+                   opened=[line[12:] for _, line in events if line.startswith('PHONE page: opened')])
     row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one['end'], 2), line[:1200]) for at, line in one['events']]) for one in takes]
     row['verdict'] = 'rig' if last['outcome'].startswith(RIG) else 'not heard' if last['outcome'] != 'heard' else 'wrong' if row['wrong'] else 'seen' if case['expect'] == 'look' else 'right'
     keep(row)
@@ -572,7 +590,7 @@ def keep(row):
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
     try:
-        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts', 'looks', 'cable', 'again')}
+        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts', 'looks', 'cable', 'again', 'opened', 'deeds', 'heard', 'call')}
         told['says'] = [line[:140] for one in row.get('events', [])[-1:] for _, line in one['events'] if re.match('PHONE (says|instead|tap|after|tells)', line)][:12]
         tell(cmd='row', row=told)
     except Exception as error:

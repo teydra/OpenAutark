@@ -39,6 +39,6 @@ async function call(route) {
   T.log('call over');
   busy = false;
 }
-addEventListener('hashchange', () => { const route = location.hash; if (/call=1/.test(route)) { history.replaceState(null, '', '#/'); call(route); } });
+addEventListener('hashchange', () => { const route = location.hash; if (/call=1/.test(route)) { history.replaceState(null, '', '#/'); const chat = /^#\/chat\/([^?]+)/.exec(route)?.[1], own = T.opened(); T.log('opened ' + (own || 'by nobody') + ' for ' + chat); if (own === chat) call(route); } });
 T.log('page up ' + navigator.userAgent.replace(/.*(Chrome\/[\d.]+).*/, '$1'));
 </script>
