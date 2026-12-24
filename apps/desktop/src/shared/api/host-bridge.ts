@@ -44,6 +44,8 @@ export interface HostOps {
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */
   notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string }; result: { clicked: boolean } };
+  /** 24.12.2026: takes back what still stands of the notifications with this tag, because their matter is over. */
+  'notify.close': { args: { tag: string }; result: { ok: true } };
   openExternal: { args: { url: string }; result: { ok: true } };
   openPath: { args: { path: string; reveal?: boolean }; result: { ok: true } };
   screenshot: {
@@ -183,6 +185,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'meeting', // 19.12.2026
   'picture', // 22.12.2026
   'mac.rights', // 22.12.2026
+  'notify.close', // 24.12.2026
 ];
 
 export interface AppInfo {

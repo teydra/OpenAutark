@@ -9,6 +9,7 @@ import type { RelayAddressFile } from './relay-dial.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 import type { Cert } from '../../../shared/company/index.ts';
 import type { PersonLink } from '../../../shared/person/index.ts';
+import type { Talk } from './talk.ts';
 
 export interface RelayPeer { fp: string; pub: string }
 /** A device found by a code: its key, box key (signed by it), and – protocol 2 – its certificate and the user `as` whose Personal ID it is. */
@@ -20,6 +21,9 @@ export interface RelayPerson { root: string; devices: Array<{ fp: string; pub: s
 export interface RelayCompany { cert?: Cert; users: number[]; removed: string[] }
 export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
 
+/** My ID: a request of a new device, still sealed to this device's box. `scanned`: it says it read the code; nothing about it is proved. */
+export interface Knock { talk: Talk; scanned: boolean; e: string; c: string }
+
 export interface RelayEvents {
   changed(): void;
   /** Just before this device registers on a new connection: the owner calls setPeers with what holds now. Absent: what was set last. */
@@ -28,6 +32,10 @@ export interface RelayEvents {
   incoming(tunnel: Tunnel): void;
   /** A sealed pairing message from the key `from` (opened; the reply is sealed back); `source`: the relay's tag of its network source. */
   pair(from: string, body: unknown, source: string | undefined): Promise<unknown>;
+  /** My ID: a new device asks to join. Absent: every such request is refused. */
+  ask?(knock: Knock): void;
+  /** My ID: the server refused a request because this device holds as many as it may; said once until it holds none. */
+  full?(): void;
 }
 
 export interface RelayClientDeps {

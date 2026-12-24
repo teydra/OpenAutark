@@ -17,6 +17,7 @@ import { timersOf, type TimerHooks } from './timers.ts';
 import { isId } from '../shared/ids.ts';
 import { isStamp } from '../shared/stamp.ts';
 import { MAC_RIGHTS, type MacRight } from '../shared/model/mac-rights.ts';
+import { MY_ID_TAG } from '../shared/model/my-id.ts';
 import { ownBytes, type DisplayInfo, type Shot } from './capture.ts';
 import { keyframeRequest, type KeyframeRequest } from './media-keyframes.ts';
 import { audioRequest, type AudioRequest } from './media-audio.ts'; // B-058 T2
@@ -119,9 +120,6 @@ function text(value: unknown, name: string, max: number): string {
   return value.slice(0, max);
 }
 
-/** The tag of the one notice that a new device asks to join My ID; it carries no id and no name. */
-const MY_ID_TAG = 'my-id';
-
 /** Where a notification click leads: explicit ids, else the tag (task id or chat id, or the request in the profile menu). */
 export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown }): NavigateRequest | null {
   const request: NavigateRequest = {};
@@ -157,6 +155,7 @@ export class HostServices {
       case 'encrypt': return this.encrypt(args as Args<'encrypt'>);
       case 'decrypt': return this.decrypt(args as Args<'decrypt'>);
       case 'notify': return this.notify(args as Args<'notify'>);
+      case 'notify.close': this.takeBack(text(args.tag, 'tag', 120)); return { ok: true } satisfies Result<'notify.close'>;
       case 'openExternal': return this.openExternal(args as Args<'openExternal'>);
       case 'openPath': return this.openPath(args as Args<'openPath'>);
       case 'screenshot': return this.screenshot(args as Args<'screenshot'>);
@@ -319,14 +318,16 @@ export class HostServices {
 
   /** Bounded list of live notifications; a new one with the same tag replaces the old toast. */
   private keep(notification: NotificationLike, tag: string | undefined): void {
-    if (tag) {
-      for (const entry of this.notifications.filter(item => item.tag === tag)) {
-        try { entry.notification.close(); } catch { /* gone */ }
-      }
-      this.notifications = this.notifications.filter(item => item.tag !== tag);
-    }
+    if (tag) this.takeBack(tag);
     this.notifications.push({ tag, notification });
     if (this.notifications.length > KEEP_NOTIFICATIONS) this.notifications = this.notifications.slice(-KEEP_NOTIFICATIONS);
+  }
+
+  private takeBack(tag: string): void {
+    for (const entry of this.notifications.filter(item => item.tag === tag)) {
+      try { entry.notification.close(); } catch { /* gone */ }
+    }
+    this.notifications = this.notifications.filter(item => item.tag !== tag);
   }
 
   private async openExternal(args: Args<'openExternal'>): Promise<Result<'openExternal'>> {

@@ -1,8 +1,8 @@
 // One thing after the other (My ID, 24.12.2026). What the person's devices say is worked off one message at a time, with a pause
 // after each that is at least as long as the work was, so half of the time belongs to the rest of Autark however much comes in.
 // The devices take turns: one that sends a hundred messages waits behind its own, and the others behind one of them.
-// The first thing is done at once, before add() returns. Nothing is dropped here: how much may wait is for the accounts
-// (patience.ts), which count a message when it comes in.
+// The first thing is done at once, before add() returns. Nothing is dropped here: how much may wait is for the line (line.ts),
+// which ends when too much of it does, and for the accounts (patience.ts), which count a message when it comes in.
 // Owns: the order and the pause. Never: what is done.
 
 import type { Timers } from '../devices/mesh.ts';

@@ -27,12 +27,25 @@ type Starts = (raw: string) => number;
  *  itself. So a private key without its last line stays out, and so does the last word, unless it ends as a question or a
  *  prompt does, holds no letter or digit, or is a mark. The word is looked for backwards by hand: \S+$ takes n² on a long run. */
 function unsure(safe: string): number {
-  const key = safe.lastIndexOf('-----BEGIN ');
-  if (key >= 0 && /^-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/.test(safe.slice(key, key + 100)) && !safe.includes('-----END ', key)) return key;
+  const key = openKey(safe);
+  if (key) return safe.length - key;
   let at = safe.length;
   while (at > 0 && !/\s/.test(safe[at - 1])) at--;
   const word = safe.slice(at);
   return /[?:)\]>›]$/.test(word) || !/[\p{L}\p{N}\ufffd]/u.test(word) || /secret:\/\/[\w-]+$/.test(word) ? safe.length : at;
+}
+/** How many characters at the end belong to a private key whose last line is still to come, 0 if none do. The masker knows such a key by
+ *  its shape, stored or not, but only whole (token-patterns.ts). One of 16,384 bits has 13 KB, a PGP block with several keys more: what
+ *  goes on longer is one while nothing but the lines of a key follow; a text that only names a first line is let go. */
+const KEY_MOST = 16 * 1024;
+const NO_KEY = /[^\w+/=\s]|\w[ \t]+\w/;
+export function openKey(text: string): number {
+  const key = text.lastIndexOf('-----BEGIN ');
+  if (key < 0) return 0;
+  const from = text.slice(key);
+  // Its headers stand in its first 1,024 characters, and its last line may be half there.
+  if (from.length > KEY_MOST && NO_KEY.test(from.slice(1024).replace(/\n[ \t]*-[A-Z -]*$/, ''))) return 0;
+  return /^-----BEGIN [A-Z ]{0,60}(?:$|PRIVATE KEY(?: BLOCK)?(?:-{0,4}$|-----))/.test(from) && !/-----END [A-Z ]{0,60}PRIVATE KEY(?: BLOCK)?-----/.test(from) ? text.length - key : 0;
 }
 const high = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xd800 && c <= 0xdbff; };
 const low = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xdc00 && c <= 0xdfff; };
@@ -65,12 +78,13 @@ export class ShellOutput {
     this.tailLength += text.length;
     if (this.tailLength > 2 * EDGE) { this.tail = [this.tail.join('').slice(-EDGE)]; this.tailLength = EDGE; }
   }
-  safe(completed: boolean, redact: Redactor): string | null {
+  /** `open`: so many raw characters at the end stay out. */
+  safe(completed: boolean, redact: Redactor, open = 0): string | null {
     if (!completed) return null;
     try {
-      if (this.head === undefined) return redact(this.parts.join(''));
+      const all = this.end(), tail = redact(all.slice(0, all.length - open));
+      if (this.head === undefined) return tail;
       const head = redact(this.head);
-      const tail = redact(this.tail.join('').slice(-EDGE));
       const start = first(head, Math.min(SIDE, Math.max(0, head.length - MARGIN)));
       const end = from(tail, Math.max(MARGIN, tail.length - SIDE));
       return `${start}\n… [output too long: ${this.total} characters, the middle left out] …\n${end}`;
@@ -82,7 +96,7 @@ export class ShellOutput {
    *  be the start of a value; masked they may be longer, as a mark can be longer than what it replaces. */
   stopped(redact: Redactor, state: 'stopped' | 'running' = 'stopped', half = 0): string | null {
     const safe = this.safe(true, redact);
-    const cut = Math.min(Math.max(STOP_CUT, half * 8), safe?.length ?? 0);
+    const cut = Math.min(Math.max(STOP_CUT, half * 8, openKey(safe ?? '')), safe?.length ?? 0);
     const note = state === 'running' ? `… [still running: its last ${cut} characters not shown yet]` : `… [stopped here: its last ${cut} characters left out]`;
     return safe === null || !safe ? safe : `${first(safe, safe.length - cut)}\n${note}`;
   }
@@ -112,12 +126,13 @@ export class ShellOutput {
     const half = Math.max(...streams.map((stream) => stream.half(starts)));
     return streams.map((stream) => (half > 0 || !silent ? stream.stopped(redact, state, half) : stream.atRest(redact)));
   }
-  /** What a log that begins late opens with (2.1.189): all but its last `open` characters, a line not whole yet, masked as a
-   *  whole; of a pipe that outgrew WHOLE what `stopped` shows. */
-  before(open: number, redact: Redactor, starts: Starts): string {
-    if (this.head !== undefined) return `${this.stopped(redact, 'running', this.half(starts)) ?? WITHHELD}\n`;
-    const whole = this.parts.join('');
-    try { return redact(whole.slice(0, whole.length - open)); } catch { return '[output withheld]\n'; }
+  /** What a log that begins late opens with (2.1.189): all but its last `open` characters, which come with its next part, masked as
+   *  a whole; of a pipe that outgrew WHOLE its start and its end. */
+  before(open: number, redact: Redactor): string { return this.safe(true, redact, open) ?? '[output withheld]\n'; }
+  /** The raw end of what `before` put into the log: what its next part is masked with (maskAfter). */
+  lead(open: number, mask: (text: string) => string): string {
+    const all = this.end();
+    try { return logEnd('', mask(all.slice(0, all.length - open))); } catch { return ''; }
   }
   /** A masked text within max (MAX_RESULT; a batch's command its share: command-batch.ts): its start and its end (where a
    *  failure shows) around the cut. Only ever a masked text. */
@@ -132,24 +147,44 @@ export class ShellOutput {
   }
 }
 
+/** A log is masked part by part, but a label says what a later part holds: "PIN:" now, its number in the next one (6.1.31).
+ *  So the end of a log, raw, is masked again with each part: its last whole line and what follows, as far as a label and the
+ *  reach of its value go (secret-places.ts). No more, to keep a log of many short lines cheap. */
+const CONTEXT = 256;
+export function logEnd(before: string, added: string): string {
+  const end = (added.length < CONTEXT ? before + added : added).slice(-CONTEXT);
+  return end.slice(end.lastIndexOf('\n', end.lastIndexOf('\n') - 1) + 1);
+}
+/** `text` masked as what follows `before`, which the log has already: only what is new comes out. Where `text` changes how
+ *  `before` reads, the log gets it again from there. */
+export function maskAfter(before: string, text: string, redact: Redactor): string {
+  const both = redact(before + text);
+  if (both.startsWith(before)) return from(both, before.length); // nothing to mask in it: no need to ask twice
+  const had = redact(before);
+  let at = 0;
+  while (at < had.length && had[at] === both[at]) at++;
+  return from(both, at);
+}
+
 /** A log gets whole lines; an open one longer than this as it comes. No start of a value is this long either (MARGIN). */
 const LOG_LINE = 64 * 1024;
-/** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). Each part of a log is
- *  masked alone, so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in
- *  a very long line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds,
- *  and goes back from there, in growing steps, until the two parts say what the whole says. */
+const BEGIN = '-----BEGIN ';
+/** How many characters at the end of a very long line may begin a private key (openKey knows it from its first word on), at least two:
+ *  the first two of a value say nothing to `starts`. */
+const begun = (text: string) => { for (let n = BEGIN.length - 1; n > 2; n--) if (text.endsWith(BEGIN.slice(0, n))) return n; return 2; };
+/** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). What is written stays,
+ *  so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in a very long
+ *  line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds, and goes
+ *  back from there, in growing steps, until the two parts say what the whole says. */
 export function logCut(all: string, redact: Redactor, starts: Starts): number {
   const line = all.lastIndexOf('\n') + 1;
   const long = all.length - line > LOG_LINE;
-  let end = long ? all.length : line;
-  if (!long && end && end < all.length) { // the open line may be the value of a label that stands alone in the line before it
-    const label = all.lastIndexOf('\n', end - 2) + 1;
-    try { if (redact(all.slice(label)) !== redact(all.slice(label, end)) + redact(all.slice(end))) end = label; } catch { return 0; }
-  }
-  const half = (end && starts(all.slice(0, end))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
+  const end = long ? all.length : line;
+  const came = all.slice(0, end);
+  const half = end && Math.max(starts(came), openKey(came), long ? begun(came) : 0);
   if (!half || half > LOG_LINE) return end; // longer: a short number and then nothing but lines of dashes, say
   try {
-    const whole = redact(all.slice(0, end));
+    const whole = redact(came);
     for (let at = end - half, step = 1; at > 0; step *= 8) {
       if (end - at > LOG_LINE) return end; // one mark without end, "Bearer " and then no break: no cut in it is ever equal
       const cut = long ? at - Number(low(all, at)) : all.lastIndexOf('\n', at - 1) + 1;
