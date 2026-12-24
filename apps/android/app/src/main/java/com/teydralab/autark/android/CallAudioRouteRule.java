@@ -6,7 +6,7 @@
 // gets for Android's modes and usages (CallSound). 23.12.2026 (2.1.193, 2.1.195): where a call's sound belongs from its start to its
 // end (Plan), also while Telecom has the route; and how loud the call is on each output: its lift (CallVolume), the media volume while
 // the web view plays the voice as media (MediaVoice, MediaFollow), and what of it the phone gets back (Levels). 24.12.2026 (10.1.6): the
-// call mode stays for the whole call (ModeKeeper).
+// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper).
 // Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's, AudioManager's, AudioAttributes' and
 // CallAudioState's numbers, written here).
 package com.teydralab.autark.android;
@@ -354,9 +354,49 @@ public final class CallAudioRouteRule {
             return true;
         }
 
+        /** The same for the route (RouteKeeper): counted and told with the mode's. */
+        boolean strayed(boolean route) {
+            if (route) mends++;
+            return route;
+        }
+
         boolean tells() { return mends <= TOLD; }
 
         int mends() { return mends; }
+    }
+
+    /**
+     * The route for as long as the call lasts. The web view asks for a route of its own each time it opens the page's microphone – a
+     * headset, else the loudspeaker – and takes back every request of this app when it closes the last one (Chromium's
+     * CommunicationDeviceSelector; recorded on Android 16 and 17, 24.12.2026: the voice went from the ear to the loudspeaker and stayed
+     * there, with the call mode in order). It asks only then, never because the route changed, so putting it back is no quarrel; should
+     * something ask each time, it is put back ASKS times between two looks and no more. Bluetooth takes a while to connect, and until
+     * then the phone names another device: it is asked for again only SCO_MS later, and one that refuses ASKS times in a row is left.
+     */
+    static final class RouteKeeper {
+        static final long SCO_MS = 5_000;
+        static final int ASKS = 3;
+        private int asks, refused;
+        private long asked;
+
+        /** The regular look begins. */
+        void look() { asks = 0; }
+
+        /** The call was sent to a route, `anew`: by the person or for a headset, not by this keeper. */
+        void sent(boolean anew, long now) {
+            asked = now;
+            if (anew) refused = 0;
+        }
+
+        /** True when the call is to go back to `wanted`. */
+        boolean strayed(String wanted, String current, Collection<String> available, long now) {
+            if (!lost(wanted, current, available)) { refused = 0; return false; }
+            boolean air = BLUETOOTH.equals(wanted);
+            if (asks >= ASKS || air && (now - asked < SCO_MS || refused >= ASKS)) return false;
+            asks++;
+            if (air) refused++;
+            return true;
+        }
     }
 
     /** True when the call left the route it was sent to although the phone still has it (null: nobody sent it anywhere). */

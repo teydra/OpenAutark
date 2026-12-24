@@ -232,8 +232,11 @@ public final class CallRingPlanTest {
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");
         String sound = source(base + "CallSound.java");
-        check(sound.contains("if (audio == null || !keeper.gone(audio.getMode())) return;") && sound.contains("MAIN.postDelayed(LOOK, CallAudioRouteRule.ModeKeeper.LOOK_MS);") && sound.contains("MAIN.postDelayed(SOON, CallAudioRouteRule.ModeKeeper.SOON_MS);")
+        check(sound.contains("String lost = keeper.gone(audio.getMode()) ? \"mode\" : keeper.strayed(CallAudioRoute.strayed(app)) ? \"route\" : null;\n        if (lost == null) return;") && sound.contains("MAIN.postDelayed(LOOK, CallAudioRouteRule.ModeKeeper.LOOK_MS);") && sound.contains("MAIN.postDelayed(SOON, CallAudioRouteRule.ModeKeeper.SOON_MS);")
                 && sound.contains("audio.registerAudioPlaybackCallback(PLAYERS, MAIN);") && sound.contains("audio.registerAudioRecordingCallback(RECORDINGS, MAIN);"), "a call mode that nobody has comes back right after each sound or recording that changes, and at every look, as often as it takes (10.1.6)");
+        check(route.contains("switched = device -> { CallSound.moved(); CallLoudness.moved(); changed.run(); };") && sound.contains("static void moved() { keep(); }")
+                && sound.contains("CallAudioRoute.look();\n        keep();") && route.contains("if (audio == null || !started || CallConnectionService.accepted() != null) return false;"),
+                "a route the web view changed goes back at once, also with the mode in order; Telecom's call and an ended one are left alone (10.1.6)");
         String ended = sound.substring(sound.indexOf("static void stop() {"), sound.indexOf("static void connected()"));
         check(ended.contains("MAIN.removeCallbacks(LOOK);") && ended.contains("MAIN.removeCallbacks(SOON);") && ended.contains("coming = false;")
                 && ended.contains("audio.unregisterAudioPlaybackCallback(PLAYERS);") && ended.contains("audio.unregisterAudioRecordingCallback(RECORDINGS);"), "after the hang-up nothing sets the call mode again (10.1.6)");

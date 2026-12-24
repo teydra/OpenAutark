@@ -7,9 +7,10 @@
 // `echo` and `view` – the phone has an echo canceller, the web view's version – decide whether the voice plays as a call's sound or as media.
 // It takes the sound back (mend: focus, then CallAudioRoute's mode and route) when the person returns to the app, when Android gives
 // the focus back, and when the page asks ({t:'call.sound', why}: its voice connected, or its playback stands still). By itself it only
-// restores a call mode that nobody has, right after each player or recording that starts or stops and at each look, for as long as the call
-// lasts (ModeKeeper; until 24.12.2026 three times, and a long call then ran on without it, 10.1.6); while another app has the sound it
-// waits. `mends` is how often that was in this call so far.
+// restores a call mode that nobody has and a route the web view changed, right after each player or recording that starts or stops, after
+// each change of the route and at each look, for as long as the call lasts (ModeKeeper, RouteKeeper; until 24.12.2026 the mode three times
+// and the route only with it, and a long call then ran on without them, 10.1.6); while another app has the sound it waits. `mends` is how
+// often that was in this call so far.
 // connected() is KeepAlive's word that the page's voice is up, of every kind (a voice the page connects itself, one over the PC, the
 // chat's own voice conversation); from then on what plays as media is the agent (CallLoudness).
 // Never: changes a volume (CallLoudness), or routes by itself (CallAudioRoute). Main thread only.
@@ -138,16 +139,22 @@ final class CallSound {
         keep();
     }
 
-    /** The call mode again, when nobody has it. */
+    /** The call's sound goes to another device now, whoever sent it there. */
+    static void moved() { keep(); }
+
+    /** The call mode again when nobody has it, and the route when the call left it. */
     private static void keep() {
         AudioManager audio = audio();
-        if (audio == null || !keeper.gone(audio.getMode())) return;
-        if (keeper.tells()) say("mode", false); // as it was found
+        if (audio == null) return;
+        String lost = keeper.gone(audio.getMode()) ? "mode" : keeper.strayed(CallAudioRoute.strayed(app)) ? "route" : null;
+        if (lost == null) return;
+        if (keeper.tells()) say(lost, false); // as it was found
         CallAudioRoute.mend(app);
     }
 
     private static void look() {
         if (audio() == null) return;
+        CallAudioRoute.look();
         keep();
         CallLoudness.look();
         say(last == null ? "start" : "look", false);
