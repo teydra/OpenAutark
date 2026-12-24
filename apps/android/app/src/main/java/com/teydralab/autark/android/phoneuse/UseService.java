@@ -790,7 +790,11 @@ public final class UseService extends AccessibilityService {
         if (route == BubbleCapture.Route.DENY) throw session.denied(Build.VERSION.SDK_INT);
         synchronized (shooting) {
             if (session != BubbleTyping.session() || current != this) throw ShotFail.of(ShotFail.Why.CHANGED);
+            Proof.shot("asked, ms left " + (deadline == Long.MAX_VALUE ? -1 : deadline - SystemClock.elapsedRealtime()) + ", keyboard " + waitForKeyboard);
+            long proofAt = SystemClock.elapsedRealtime();
+            getMainExecutor().execute(() -> Proof.shot("main thread free after " + (SystemClock.elapsedRealtime() - proofAt)));
             BubbleCapture.Screen apps = windowFirst ? apps(session) : null;
+            Proof.shot("windows " + (apps == null ? "none" : String.valueOf(apps.apps.size())) + " read after " + (SystemClock.elapsedRealtime() - proofAt));
             BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW && apps == null ? capturePage(session) : null;
             if (apps != null) route = BubbleCapture.Route.WINDOW;
             if (waitForKeyboard) {
@@ -820,6 +824,7 @@ public final class UseService extends AccessibilityService {
                     if (button == null) request.confirmed(); else button.prepareShot(hide);
                 });
                 if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(ShotFail.Why.CHANGED, "overlays not hidden: " + hide.missing());
+                Proof.shot("overlays agreed after " + (SystemClock.elapsedRealtime() - proofAt));
                 if (observation != null) observation.dispatch(screenshotField(page));
                 if (page != null && !page.matches(capturePage(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
                 if (apps != null && !apps.matches(apps(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
@@ -848,6 +853,7 @@ public final class UseService extends AccessibilityService {
                     takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), callback);
                 } else if (Build.VERSION.SDK_INT >= 34 && apps != null) {
                     Bitmap together = together(apps, deadline);
+                    Proof.shot("windows drawn after " + (SystemClock.elapsedRealtime() - proofAt));
                     if (!apps.matches(apps(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "after");
                     shot.set(together);
                     done.countDown();
@@ -958,6 +964,9 @@ public final class UseService extends AccessibilityService {
         long from = SystemClock.elapsedRealtime();
         ask(app, answer);
         if (answer.await(ShotWait.remaining(from, deadline, ShotWait.SILENT_MS)) || SystemClock.elapsedRealtime() >= deadline) return answer.get();
+        long proofAgain = SystemClock.elapsedRealtime();
+        Proof.shot("asked again after " + (proofAgain - from) + ", ms left " + (deadline == Long.MAX_VALUE ? -1 : deadline - proofAgain));
+        getMainExecutor().execute(() -> Proof.shot("main thread free at the second request after " + (SystemClock.elapsedRealtime() - proofAgain)));
         ask(app, answer);
         boolean came = answer.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000));
         android.util.Log.i("autark", "screenshot: asked twice, " + (came ? "over after " : "silent for ") + (SystemClock.elapsedRealtime() - from) + " ms");
@@ -967,8 +976,10 @@ public final class UseService extends AccessibilityService {
     @android.annotation.TargetApi(34)
     private void ask(BubbleCapture.App app, ShotWait.Answer<Bitmap> answer) {
         answer.asked();
+        long proofAt = SystemClock.elapsedRealtime();
         takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
             @Override public void onSuccess(ScreenshotResult result) {
+                Proof.shot("one window answered after " + (SystemClock.elapsedRealtime() - proofAt));
                 Bitmap one = null;
                 ShotFail none = ShotFail.of(ShotFail.Why.EMPTY, "no bitmap");
                 try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
@@ -979,7 +990,10 @@ public final class UseService extends AccessibilityService {
                 }
                 if (one != null) answer.came(one); else answer.refused(none);
             }
-            @Override public void onFailure(int code) { answer.refused(ShotFail.refused(code)); }
+            @Override public void onFailure(int code) {
+                Proof.shot("one window refused, code " + code + ", after " + (SystemClock.elapsedRealtime() - proofAt));
+                answer.refused(ShotFail.refused(code));
+            }
         });
     }
 
@@ -2002,4 +2016,9 @@ public final class UseService extends AccessibilityService {
         @Override public int childCount() { return info.getChildCount(); }
         @Override public ScreenTree.Node child(int index) { AccessibilityNodeInfo child = info.getChild(index); return child == null ? null : new Wrapped(child); }
     }
+
+    // THROWAWAY (Proof)
+    @Override protected void dump(java.io.FileDescriptor fd, java.io.PrintWriter out, String[] args) { Proof.dump(this, out, args); }
+
+    TodoButton proofTodo() { return todo; }
 }

@@ -1,0 +1,68 @@
+name: Page picture asked twice on Android 16 (throwaway)
+on:
+  push:
+    branches: ['ci/page-picture-094a-e41f7']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      API: '36'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 2, persist-credentials: false }
+      - id: apk
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          cd apps/android && { for i in 1 2 3; do bash gradlew --no-daemon -q :app:assembleSiteDebug > /tmp/build.txt 2>&1 && break; cat /tmp/build.txt; grep -qE 'compilation error|error: ' /tmp/build.txt && exit 1; sleep 45; done; }
+          cp $(find app/build/outputs/apk/site/debug -name '*.apk' | head -1) "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
+      - name: Host tests on the original sources (not the probe)
+        if: ${{ matrix.part == 1 }}
+        run: |
+          mkdir -p /tmp/clean
+          git archive HEAD^ | tar -C /tmp/clean -x
+          cd /tmp/clean/apps/android
+          sed -i 's/java\.exe/java/g;s/javac\.exe/javac/g;s/\$out;\$libs/$out:$libs/g;s/\$(\$bc.FullName);/$(\$bc.FullName):/g' test.ps1
+          sed -i 's/\$out:\$libs/$(\$out):\$libs/g' test.ps1
+          export JAVA_HOME="$JAVA_HOME_17_X64" USERPROFILE="$HOME" ANDROID_HOME="$ANDROID_HOME"
+          pwsh -NoProfile -File ./test.ps1 || {
+            cp=app/build/host-tests
+            java -Dautark.android="$PWD" -cp "$cp" com.teydralab.autark.android.phoneuse.SpokenTurnTest
+            exit 1
+          }
+      - name: Phone
+        id: phone
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        run: |
+          bash -n probe/run.sh && python3 -m py_compile probe/bubble.py || exit 1
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME" out
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdkmanager --list 2>/dev/null | grep -oE "system-images;android-$API;google_apis[a-z0-9_]*;x86_64" | sort -u | tee images.txt
+          image=''; for kind in google_apis google_apis_ps16k google_apis_playstore; do grep -q ";$kind;" images.txt && { image="system-images;android-$API;$kind;x86_64"; break; }; done
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          yes | sdkmanager --install "$image" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=no\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
+      - name: The bubble
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        timeout-minutes: 20
+        run: bash probe/run.sh "$API" out 2>&1 | tee out/run.log; exit ${PIPESTATUS[0]}
+      - if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 60 adb logcat -d -v time -s AndroidRuntime:E autark:W | tail -100 > out/issues.txt || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'closing-36-${{ matrix.part }}', path: out, retention-days: 5 }

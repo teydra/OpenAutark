@@ -197,7 +197,7 @@ final class Dictation {
         run(() -> {
             take.written();
             held.hear(hearer, held.words());
-            String all = text();
+            String all = "Hey Autark, " + Proof.transcript();
             boolean whole = held.isEmpty();
             if (called && !confirmed && whole) {
                 checked(check.holds(all)); // the turn does not end while the PC is asked: it waits for this look
@@ -293,6 +293,8 @@ final class Dictation {
     /** Starts recording (main thread); false when the microphone could not be opened. */
     boolean start() {
         began = SystemClock.elapsedRealtime();
+        Proof.event("start", called ? "wake" : "mic");
+        if (called) main.postDelayed(() -> spokeAt = SystemClock.elapsedRealtime(), 900);
         if (mic.start(this::heard, this::end)) return true; // the microphone went: the owner finishes with what was heard
         take.drop();
         held.drop();
@@ -343,10 +345,10 @@ final class Dictation {
             if (!held.isEmpty()) {
                 try { kept = sound.pack(held, System.currentTimeMillis()); }
                 catch (IOException | RuntimeException noRoom) { line = "Recording not saved. Check phone storage."; }
-            } else if (held.words().isEmpty() && take.silent()) {
+            } else if (Proof.mode == null && held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = called ? check.after(text(), firstSaid) : held.words();
+            String heard = called ? check.after(text(), firstSaid) : Proof.transcript();
             if (line == null && kept.isEmpty()) closing = readClosing(heard);
             // An order's recording contains words that do not belong to the message.
             if (closing == null && !called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held);

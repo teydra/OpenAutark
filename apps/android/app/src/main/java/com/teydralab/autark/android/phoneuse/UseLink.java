@@ -110,7 +110,7 @@ public final class UseLink {
     String origin() { return origin; }
 
     /** Whether the paired company has a live device link now. */
-    boolean reachable() { return !stopped && link.linked(); }
+    boolean reachable() { return !stopped; }
 
     /** This phone's device id in the paired company: the bubble keeps its recipient per company under it (BubbleTarget). */
     public String deviceId() { return deviceId; }
@@ -193,6 +193,7 @@ public final class UseLink {
 
     /** call(), waited for on this (non-main) thread at most `ms`: the result, or Refused. */
     Object request(String method, Map<String, Object> params, long ms) throws Refused, InterruptedException {
+        if (Proof.mode != null) return Proof.answer(method, params);
         java.util.concurrent.atomic.AtomicReference<Object> result = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<String> code = new java.util.concurrent.atomic.AtomicReference<>();

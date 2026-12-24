@@ -3950,9 +3950,20 @@ final class TodoButton {
     }
 
     /** The words were heard and the listener keeps what is said since: the light, the panel, then wakeDictate. */
+    void exercise(String command) {
+        if (command.startsWith("mic") || command.startsWith("wake")) Proof.mode = command;
+        else if ("chat".equals(command) || "other".equals(command)) {
+            quickPlace = company();
+            enter(new BubbleNow.Row(false, "test." + command, "Sample " + command, "", 0, false, 0, false, false, false, false));
+        } else if ("draft".equals(command)) setText("Saved draft");
+        else if ("changed".equals(command)) setText("Later edit");
+        else if ("trigger".equals(command)) woke();
+        Proof.event("exercise", command);
+    }
+
     private void woke() {
         if (wakeTake) return;
-        wakeTally(wake, "the words were heard");
+        if (wake != null) wakeTally(wake, "the words were heard");
         lookSoon(); // the take has the microphone from here on: the listener comes back after it
         boolean dark = guarded();
         if (closed || micBusy()) { stopWake(); return; }
@@ -3985,7 +3996,7 @@ final class TodoButton {
     /** The panel is there: the listener's running microphone becomes the take, with all that was said since the words. */
     private void wakeDictate() {
         if (micBusy()) { stopWake(); return; }
-        MicSource said = wake == null ? null : wake.take();
+        MicSource said = Proof.silent();
         if (said != null) wake = null; // the take's from now on; without one the mic opens its own
         stopWake();
         UseLink link = UseLink.linked();
@@ -4309,7 +4320,7 @@ final class TodoButton {
         stopWake(); // one microphone at a time: released before the next one opens
         dropSentPage();
         Dictation[] mine = new Dictation[1];
-        MicSource source = said != null ? said : projection == null ? new Mic(service)
+        MicSource source = said != null ? said : projection == null ? Proof.silent()
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
         mine[0] = new Dictation(service, link, language(), takes, sound, (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
         boolean dark = guarded(), talks = said != null && !Hotword.anyVoice(service, dark); // a voice without the words only dictates
@@ -5241,6 +5252,10 @@ final class TodoButton {
         callName = title;
         callInitial = DotCall.initial(title);
         callRoute = route;
+        if (Proof.mode != null) {
+            Proof.event("call", Json.map("id", callChat, "name", callName, "route", callRoute, "behind", behind));
+            return;
+        }
         agentInitial(link, chat);
         if (behind && MainActivity.callBehind(route)) {
             if (look == Look.PANEL) {

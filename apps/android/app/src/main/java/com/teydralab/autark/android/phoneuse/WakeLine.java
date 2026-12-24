@@ -47,7 +47,7 @@ final class WakeLine {
     private static final long OLD_MS = 10 * 60_000;
 
     /** Whether the phone may speak now. */
-    static boolean aloud(Context context) { return SpokenTurn.aloud(ringer(context), filter(context), volume(context)); }
+    static boolean aloud(Context context) { return false; }
 
     /** Whether a tone would be heard: on vibrate the notifications' stream is off. */
     static boolean rings(Context context) { return aloud(context) && ringer(context) == AudioManager.RINGER_MODE_NORMAL; }
