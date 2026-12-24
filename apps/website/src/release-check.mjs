@@ -29,7 +29,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
     throw new Error('Invalid website release entry: checksums');
   }
   for (const [a, b] of [...(macDownload.file === files.macZip ? [['mac', 'mac-zip']] : []), ['android', 'android-lite']]) {
-    if (plan[a].key !== plan[b].key || plan[a].bytes !== plan[b].bytes) throw new Error(`Aliases in the release map differ: ${a}, ${b}`);
+    if (plan[a].key !== plan[b].key || plan[a].bytes !== plan[b].bytes) throw new Error(`Release map aliases differ: ${a}, ${b}`);
   }
   // The DMG can be stored and listed in the checksums while /get/mac still serves the ZIP, but never only one of the two.
   const listed = rel.sums[files.macDmg];
