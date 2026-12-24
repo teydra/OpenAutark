@@ -63,7 +63,7 @@ final class CallLoudness {
     private static Context owing;
     /** PAY met somebody else's call: once that is over, a slow Bluetooth headset gets its second time then. */
     private static boolean busy;
-    private static CallAudioRouteRule.Settled settled;
+    private static CallAudioRouteRule.Settled settled = new CallAudioRouteRule.Settled();
 
     private static final BroadcastReceiver VOLUME = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { look(); }
@@ -189,23 +189,29 @@ final class CallLoudness {
         return usages;
     }
 
-    /** The call's voice went. Before Android gets its route and mode back, so the levels reach the output they belong to. */
-    static synchronized void stop() {
-        if (app == null) return;
+    /**
+     * The call's voice went. Before Android gets its route and mode back, so the levels reach the output they belong to. False: Android is
+     * switching the sound just now, so `last` comes before the route is let go. The web view has it switched as it closes the sound of a
+     * call that began on the loudspeaker, away and back within 0.7 s, and the loudspeaker kept the call's level (10.1.7).
+     */
+    static synchronized boolean stop() {
+        if (app == null) return true;
         Context context = app;
         app = null;
         MAIN.removeCallbacks(LOOK);
         try { context.unregisterReceiver(VOLUME); } catch (IllegalArgumentException gone) { /* never registered */ }
         AudioManager audio = CallAudioRoute.audio(context);
-        if (audio == null) return;
+        if (audio == null) return true;
         audio.unregisterAudioPlaybackCallback(PLAYBACK);
+        boolean stayed = true;
         long asked = SystemClock.uptimeMillis();
         try {
             if (CallAudioRouteRule.free(audio.getMode())) {
                 int output = CallAudioRoute.output(audio, true);
                 long answered = SystemClock.uptimeMillis();
                 int stream = CallAudioRouteRule.callStream(output), level = audio.getStreamVolume(stream);
-                if (unsettled(audio, output, asked, answered) == 0) { // else it stays owed: the web view may have switched it as it closed the sound
+                stayed = unsettled(audio, output, asked, answered) == 0;
+                if (stayed) {
                     levels.seen(CallAudioRouteRule.Levels.key(stream, output), level); // the last volume key
                     pay(audio);
                 }
@@ -213,6 +219,24 @@ final class CallLoudness {
         } catch (RuntimeException ignored) { /* the audio service went: it stays owed */ }
         save(context);
         owed(context);
+        settled = new CallAudioRouteRule.Settled(); // for `last`: what stayed until now may be on its way
+        return stayed || Build.VERSION.SDK_INT < 33;
+    }
+
+    /**
+     * After the call, before a route is let go: how long the output of the moment still has to stay until it counts; 0: it has back what it
+     * is owed. Not before Android 13, where a route the web view still holds is not seen: its level would pass for the phone's own (PAY_MS).
+     */
+    static synchronized long last() {
+        AudioManager audio = Build.VERSION.SDK_INT < 33 || app != null || owing == null ? null : CallAudioRoute.audio(owing);
+        if (audio == null || levels.toString().isEmpty()) return 0;
+        long asked = SystemClock.uptimeMillis();
+        int output = CallAudioRoute.output(audio, true);
+        long left = unsettled(audio, output, asked, SystemClock.uptimeMillis());
+        if (left > 0) return left;
+        pay(audio);
+        save(owing);
+        return 0;
     }
 
     /**
