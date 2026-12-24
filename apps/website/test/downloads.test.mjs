@@ -70,6 +70,8 @@ test('the check before a deploy names a release that is not public and a file th
   assert.ok(draft.length > 0 && draft.every((line) => /shows no public release \(HTTP 404\)/.test(line)));
 });
 
+const FOREVER = 'public, max-age=31536000, immutable';
+const github = ({ bytes, name }) => new Response(null, { headers: { 'content-length': String(bytes), 'content-disposition': `attachment; filename=${name}` } });
 // The site and GitHub as a visitor's HEAD sees them; `answer` replaces single addresses.
 const live = (answer = {}) => async (url, { method = 'GET' } = {}) => {
   if (answer[url]) return answer[url]();
@@ -79,9 +81,9 @@ const live = (answer = {}) => async (url, { method = 'GET' } = {}) => {
   if (path === `/${SUMS_PATH}`) return new Response(sumsText(sums));
   assert.equal(method, 'HEAD', `${url}: an installer is never read`);
   const file = files.find(([, entry]) => githubFile(entry) === url)?.[1];
-  if (file) return new Response(null, { headers: { 'content-length': String(file.bytes), 'content-disposition': `attachment; filename=${file.name}` } });
+  if (file) return github(file);
   const [, id, version] = /^\/get\/([a-z-]+)\/v(.+)$/.exec(path) || [];
-  if (id) return new Response(null, { headers: { 'content-length': String(pinned[id][version].bytes), 'cache-control': 'public, max-age=31536000, immutable' } });
+  if (id) return new Response(null, { headers: { 'content-length': String(pinned[id][version].bytes), 'cache-control': FOREVER } });
   return new Response(null, { status: path === '/model-priors.json' ? 200 : 404 });
 };
 
@@ -89,12 +91,19 @@ test('the check after a deploy names a link that still serves the file, leads el
   const check = (answer) => checkLive({ base: 'https://site.test', sums, fetch: live(answer) });
   assert.deepEqual(await check(), []);
   const [version] = Object.keys(pinned.windows);
+  const store = ({ status = 200, bytes = pinned.windows[version].bytes, cache = FOREVER }) => new Response(null, { status, headers: { 'content-length': String(bytes), 'cache-control': cache } });
   for (const [url, response, said] of [
     ['https://site.test/get/windows', () => new Response(null, { status: 200 }), /^\/get\/windows: HTTP 200/],
+    ['https://site.test/get/linux', () => new Response(null, { status: 301, headers: { location: githubFile(map.linux) } }), /^\/get\/linux: HTTP 301 to .*, not 302/],
     ['https://site.test/get/mac/', () => new Response(null, { status: 302, headers: { location: 'https://site.test/download/mac/' } }), /^\/get\/mac\/: HTTP 302 to https:\/\/site\.test\/download\/mac\//],
     [githubFile(map['mac-zip']), () => new Response(null, { status: 404 }), /^mac-zip: GitHub answers HTTP 404/],
+    [githubFile(map['mac-zip']), () => github({ ...map['mac-zip'], bytes: 5 }), /^mac-zip: GitHub answers HTTP 200, 5 bytes/],
+    [githubFile(map['mac-zip']), () => github({ ...map['mac-zip'], name: 'other.zip' }), /^mac-zip: .* file name other\.zip/],
     [`https://site.test/${SUMS_PATH}`, () => new Response('old'), /not the text of release-sums\.json/],
     [`https://site.test/get/windows/v${version}`, () => new Response(null, { status: 302, headers: { location: 'https://github.com/' } }), /^\/get\/windows\/v[\d.]+: HTTP 302/],
+    [`https://site.test/get/windows/v${version}`, () => store({ status: 206 }), /^\/get\/windows\/v[\d.]+: HTTP 206/],
+    [`https://site.test/get/windows/v${version}`, () => store({ bytes: 5 }), /^\/get\/windows\/v[\d.]+: HTTP 200, 5 bytes/],
+    [`https://site.test/get/windows/v${version}`, () => store({ cache: 'no-store' }), /^\/get\/windows\/v[\d.]+: HTTP 200/],
     ['https://site.test/model-priors.json', () => new Response(null, { status: 404 }), /^\/model-priors\.json: HTTP 404/],
   ]) {
     const wrong = await check({ [url]: response });

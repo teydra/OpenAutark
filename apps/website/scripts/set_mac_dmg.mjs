@@ -4,7 +4,7 @@
 // worker/release-map.mjs, the DMG line in src/data/release-sums.json, the DMG file name and the "mac" facts in
 // src/config.mjs. Windows, Linux, Android, the ZIP and every feed stay as they are. It uploads nothing: /get/mac
 // leads to this DMG in the public GitHub release v<version>, so it has to be there under its name (npm run check:downloads).
-// --out gets the new SHA256SUMS.txt and a list with both R2 keys, for a person with bucket rights.
+// --out gets the new SHA256SUMS.txt to read before the deploy; the build writes the same text for the site.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -51,6 +51,5 @@ writeFileSync(cfgFile, cfg);
 if (out) {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'SHA256SUMS.txt'), sumsText);
-  writeFileSync(join(out, 'UPLOAD-LIST.txt'), `${key}\t${bytes}\t${sha}\t(the DMG itself, never overwrite)\n${sumsKey}\t${Buffer.byteLength(sumsText)}\t(SHA256SUMS.txt in this folder)\n`);
 }
 console.log(JSON.stringify({ key, name, bytes, sha, sumsKey }, null, 2));

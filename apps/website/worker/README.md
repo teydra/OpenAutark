@@ -24,7 +24,9 @@ hosting, not used by Cloudflare.
 writes these lines into `dist/_redirects` from `worker/release-map.mjs`: the
 version at the start of a `key` is the release tag, `name` is the file.
 `/get/checksums` leads to `/download/SHA256SUMS.txt`, which the build writes from
-`src/data/release-sums.json`.
+`src/data/release-sums.json`. The one-line Linux install
+(`scripts/install-linux.sh`) takes `/get/linux-deb`, `/get/linux` and
+`/get/checksums` too.
 
 `npm run check:downloads` asks GitHub's public API whether every file of the map is
 in a public release with the reviewed size and SHA-256. `npm run deploy` runs it
@@ -37,6 +39,10 @@ send only `HEAD` to files.
 The GitHub repository/tag may be ahead of the website. Do not change the website
 version until the reviewed files are in the **public** GitHub release `vX.Y.Z`: a
 draft cannot be downloaded.
+
+Never replace, rename or delete a file of a published release that the website
+names: the button leads straight to it, so the change is live at once and the
+listed SHA-256 no longer matches. A new file needs a new version.
 
 1. Publish the GitHub release with every approved file, the Mac DMG included, under
    the file names of the map. Keep the prior release for rollback. Never use a
