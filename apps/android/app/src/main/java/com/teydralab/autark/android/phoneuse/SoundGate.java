@@ -71,6 +71,8 @@ final class SoundGate implements WakeEar.Spotter {
 
     @Override public float sure() { return sure; }
 
+    @Override public boolean stirs() { return open > 0; }
+
     private boolean standsOut(float[] numbers) {
         System.arraycopy(numbers, 0, sorted, 0, sorted.length);
         Arrays.sort(sorted);
