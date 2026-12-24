@@ -559,11 +559,13 @@ for (const twin of ['native', 'node'] as const) {
     startHelper(open);
     await startedOnce(open);
     const later = await session(t, { twin, unlinked: true });
-    const due = Date.now() + 9_000;
     put(later, 'run-state.json', { state: 'quit', by: 'person', at: LONG_AGO }); // a due time waits five minutes after the person's quit
-    put(later, 'work-state.json', workState(false, due));
+    put(later, 'work-state.json', workState(false));
     startHelper(later);
     await waitFor('its mark', () => existsSync(path.join(later.data, 'sleeper.json')), 20_000);
+    const due = Date.now() + 5_000; // written while it runs, so a slow start of the helper takes nothing of it
+    put(later, 'work-state.json', workState(false, due));
+    await sleep(1_000);
     assert.deepEqual(later.stubLog(), [], 'not before its time');
     await startedOnce(later);
     assert.ok(Date.now() >= due);
@@ -815,7 +817,7 @@ test('no name lookup (node helper): the right certificate opens a session at the
   other.helper!.kill();
 });
 
-test('no linked device, nothing planned: the native helper stays small and sees what comes, the app starting and the company going; the Node helper ends by itself', async (t) => {
+test('no linked device, nothing planned: the native helper stays small and sees what comes, the app starting and the company going; the Node helper ends by itself where no broker starts the next one', async (t) => {
   if (windows) {
     const probe = { AUTARK_WAKE_PROBE_MS: '500' };
     const stays = await session(t, { unlinked: true });
@@ -841,6 +843,14 @@ test('no linked device, nothing planned: the native helper stays small and sees 
   await waitFor('its mark', () => existsSync(path.join(ends.data, 'sleeper.json')), 20_000);
   await sleep(5_000);
   assert.equal(ends.exited(), false, 'a state written late still counts');
+  if (process.platform === 'win32') {
+    await sleep(20_000);
+    assert.equal(ends.exited(), false, 'Windows: it waits on, as the broker would start one after the other, each later than the last');
+    put(ends, 'run-state.json', { state: 'quit', by: 'system', at: LONG_AGO });
+    put(ends, 'work-state.json', workState(true));
+    await startedOnce(ends);
+    return;
+  }
   await waitFor('the Node helper to end', () => ends.exited(), 30_000);
   assert.equal(ends.exitCode(), 0);
   assert.equal(existsSync(path.join(ends.data, 'sleeper.json')), false, 'its mark is gone');

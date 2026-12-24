@@ -27,6 +27,7 @@ import { DevicesRepo } from '../devices/repo.ts';
 import { firesHere, homeElsewhere, links, ownRow } from '../devices/sync/home.ts';
 import { HAS_NS, type Has } from '../devices/sync/pull.ts';
 import { currentWakeFile } from '../devices/wake-keeper.ts';
+import { wakeable } from '../devices/wake-sign.ts';
 import { SERVICE_ACCOUNT_IDS } from '../feedback/receive.ts';
 import { readReceiver } from '../feedback/receiver.ts';
 import { GRANT_MS } from '../security/approvals.ts';
@@ -109,13 +110,18 @@ export const CHECKS: readonly Check[] = [
   // Who could not start it again
   // Another CEO's PC or phone is none of the wake file's either (wake-keeper.ts ownRow)
   ['people', ({ s }) => links(s.db).some(({ record, link }) => link.kind !== 'ceo' || !ownRow(s.db, record.id))
-    || new DevicesRepo(s.db).list({ kinds: ['phone'] }).some((phone) => (phone.personId || !ownRow(s.db, phone.id)) && !phone.revokedAt && phone.status !== 'revoked')],
+    || phones(s).some((phone) => phone.personId || !ownRow(s.db, phone.id))],
   ['old-pc', ({ s }) => links(s.db).some(({ record, link }) => link.kind === 'ceo' && record.caps?.restWakes !== true)],
   ['no-helper', ({ s }) => currentWakeFile(s) === undefined],
+  // 12.1.21: the file is there without a linked device too, for what is open or due. Where one is linked, its helper must also hear it: not without a meeting server
+  ['unreachable', ({ s }) => { const file = currentWakeFile(s); return file !== undefined && !wakeable(file) && (links(s.db).length > 0 || phones(s).length > 0); }],
   // Under way
   ['setup', ({ s }) => !isSetUp(s)],
   ['linking', (from) => { const state = from.remote.state(); return state.incoming.length > 0 || !!state.outgoing || !!state.enter || !!state.adding || from.peerHeld() || from.remote.invites().some(({ status }) => status === 'open'); }],
 ];
+
+/** The phones paired with this company. */
+const phones = (s: RuntimeServices) => new DevicesRepo(s.db).list({ kinds: ['phone'] }).filter((phone) => !phone.revokedAt && phone.status !== 'revoked');
 
 /**
  * An own PC has not taken every change from here. It would show an old chat until this company starts again, and it cannot

@@ -143,6 +143,7 @@ const CASES: Record<string, (c: Company) => unknown> = {
   people: (c) => c.tower({ personId: 'per_anna' } as Partial<DeviceRecord>),
   'old-pc': (c) => c.tower({ caps: {} }),
   'no-helper': (c) => c.s.settings.update({ devices: { wakeHelper: false } } as never),
+  unreachable: (c) => c.s.settings.update({ devices: { relay: '' } } as never),
   setup: (c) => { c.s.settings.update({ onboarding: { step: 'tour' } } as never); c.kv.delete('company.state', 'setUp'); },
   linking: (c) => { c.from.held = true; },
 };
@@ -295,6 +296,20 @@ test('a PC that was taken out of the company does not rest: it has no wake helpe
   assert.deepEqual(c.busy(), ['no-helper']);
   clearRemovedHere(c.f.db);
   assert.deepEqual(c.busy(), []);
+});
+
+test('without a meeting server a linked phone or PC could not start it again, so it does not rest; with no device linked it may', (t) => {
+  const c = stillCompany(t);
+  c.s.settings.update({ devices: { relay: '' } } as never);
+  assert.deepEqual(c.busy(), ['unreachable'], 'a phone');
+  c.f.db.run("UPDATE devices SET public_key = NULL WHERE id = 'dev_phone'");
+  assert.deepEqual(c.busy(), ['unreachable'], 'a phone the wake file cannot name');
+  c.f.db.run("DELETE FROM devices WHERE id = 'dev_phone'");
+  assert.deepEqual(c.busy(), [], 'nobody is linked: only what is open or due starts it, and that needs no server');
+  c.tower();
+  assert.deepEqual(c.busy(), ['unreachable'], 'a PC');
+  c.s.settings.update({ devices: { relay: 'wss://meet.example/autark' } } as never);
+  assert.deepEqual(c.busy(), [], 'with a server it can be reached');
 });
 
 test('programs: a kept engine server and a short look hold nothing, a turn and everything unnamed do', () => {

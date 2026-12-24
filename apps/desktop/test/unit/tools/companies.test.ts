@@ -17,7 +17,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -29,7 +29,7 @@ import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { callTarget, metaTools, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts';
-import { callCompany } from '../../../src/runtime/root/companies.ts';
+import { callCompany, callResting, companyRests } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
@@ -231,6 +231,48 @@ test('unknown, not running and refused companies are plain failures; nothing ran
   assert.ok(missing.isError);
   assert.match(textOf(missing), /^Side Shop: This company has no tool "only\.here"\./);
   assert.deepEqual(seen, []);
+});
+
+// 12.1.21: a company that stood still ended itself – for a call it is needed again
+test('a call starts a company that rests, in the background and once for two calls; one a person closed stays closed', BOUNDED, async () => {
+  seen.length = 0;
+  const runtime = path.join(second, 'runtime.json');
+  const state = (value: object) => writeFileSync(path.join(second, 'run-state.json'), JSON.stringify(value));
+  const up = readFileSync(runtime, 'utf8');
+  const opened: unknown[] = [];
+  const { host } = servicesA;
+  const jotIn = (id: string) => registryA.call('tools.call', { name: 'notes.jot', args: { text: id }, company: 'Side Shop' }, base(), id);
+  servicesA.host = { ...host, openCompany: async (input: unknown) => {
+    opened.push(input);
+    state({ state: 'running', at: 2, pid: process.pid });
+    setTimeout(() => writeFileSync(runtime, up), 1_500);
+    return { ok: true, id: 'company-2' };
+  } } as unknown as RuntimeServices['host'];
+  try {
+    rmSync(runtime);
+    for (const closed of [{ state: 'quit', at: 1, by: 'person' }, { state: 'quit', at: 1, by: 'update' }, { state: 'running', at: 1, pid: 1 }]) {
+      state(closed);
+      assert.equal(companyRests(second), false, JSON.stringify(closed));
+      assert.match(textOf(await jotIn('r1')), /^Side Shop: That company does not run right now, so nothing ran there\./);
+    }
+    assert.deepEqual([opened, seen], [[], []], 'nothing was started');
+    state({ state: 'quit', at: 1, by: 'rest' });
+    assert.equal(companyRests(second), true);
+    const stopped = new AbortController();
+    stopped.abort();
+    await assert.rejects(callResting(servicesA.host, { id: 'company-2', dir: second }, 'companies.list', undefined, { signal: stopped.signal }), /does not run/);
+    assert.deepEqual(opened, [], 'a stopped turn starts nothing');
+    const answers = [jotIn('r2')];
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    answers.push(jotIn('r3')); // it is starting by now
+    for (const [at, answer] of (await Promise.all(answers)).entries()) assert.equal(textOf(answer), `In Side Shop:\njotted r${at + 2} in Side Shop with [masked]`);
+    assert.deepEqual(opened, [{ id: 'company-2', background: true }], 'once, without a window');
+    assert.deepEqual(seen.map(({ args }) => args.text).sort(), ['r2', 'r3'], 'each ran once');
+  } finally {
+    servicesA.host = host;
+    writeFileSync(runtime, up);
+    rmSync(path.join(second, 'run-state.json'), { force: true });
+  }
 });
 
 test('companies.list names each company, this one, the role, whether it runs and its linked PCs; an employee company takes no calls', BOUNDED, async () => {

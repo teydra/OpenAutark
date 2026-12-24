@@ -308,7 +308,7 @@ declare module '../api/methods.ts' {
      */
     'companies.leave': { params: { id: string | null }; result: { ok: true } };
     /**
-     * 16.11.2026: exports a company (none = this one; another one exports itself while it runs) into a new folder inside
+     * 16.11.2026: exports a company (none = this one; another one exports itself while it runs or rests) into a new folder inside
      * `dir`: a backup (system.backup) plus secrets.csv with the secrets' values readable (secrets.export), so another
      * Autark opens it with companies.import. `dir` is absolute and outside the company's data folder.
      */

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { appRunning, companyGone, dueDelay, DUE_TICK_MS, launchOnce, otherHelper } from '../../../src/runtime/devices/sleeper-life.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
-import { keepWakeFile, wakeHelperOn, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
+import { keepWakeFile, wakeHelperOn, WAKE_KEEP_AGAIN_MS, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { parseWakeFile, WAKE_FILE, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
@@ -109,6 +109,25 @@ test('keepWakeFile: written at start, again after a device change (bundled, only
   stop();
   bus.emit('device.upserted', record as never);
   assert.equal(timers.length, 0, 'stopped: no more writes');
+});
+
+test('keepWakeFile: a file that could not be written is tried again a minute later, once it is there no more', (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const timers: Array<{ fn: () => void; ms: number }> = [];
+  let disk = false, writes = 0;
+  const stop = keepWakeFile({
+    s: f.services,
+    write: (_dir, file) => { writes++; return disk && Boolean(file); },
+    timers: { set: (fn, ms) => timers.push({ fn, ms }), clear: () => undefined },
+  });
+  t.after(stop);
+  assert.deepEqual([writes, timers.map(({ ms }) => ms)], [1, [WAKE_KEEP_AGAIN_MS]]);
+  timers.shift()!.fn();
+  assert.deepEqual([writes, timers.length], [2, 1], 'the disk is still full');
+  disk = true;
+  timers.shift()!.fn();
+  assert.deepEqual([writes, timers.length], [3, 0], 'written');
 });
 
 test('keepWakeFile with the real writer: the file on disk is the helper file', (t) => {

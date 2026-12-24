@@ -39,7 +39,7 @@ export interface SleeperDeps {
   exit(): void;
   /** Its company is gone (sleeper-life.ts companyGone): looked at before each connection and wait and at each server ping, then it ends. */
   gone?(): boolean;
-  /** Its company rests (sleeper-life.ts resting): asked anew at each wake a PC sent by itself; missing = it does not. */
+  /** Its company rests (shared/model/company-rest.ts resting): asked anew at each wake a PC sent by itself; missing = it does not. */
   rests?(): boolean;
   /** The meeting server took the connection of the last `socket` (sleeper-main.ts keeps its address). */
   ready?(): void;

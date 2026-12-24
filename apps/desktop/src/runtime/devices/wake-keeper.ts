@@ -3,7 +3,8 @@
 // the person's quit (devices.bye), so a helper the broker service starts after a hard end (Task Manager, a crash) still
 // finds it. "Wake while closed" off (devices.wakeHelper false) removes the file: no helper then waits for anyone, and nothing that
 // is open or due starts the app. 12.1.21 (24.12.2026): a company without a linked device has the file too, so it starts by itself as well.
-// Changes are bundled (one write 2 s after the last; device.upserted comes often) and only a changed content is written.
+// Changes are bundled (one write 2 s after the last; device.upserted comes often) and only a changed content is written;
+// one that could not be written is tried again: without the file nothing starts this company (12.1.21).
 // Owns: when the file is written. Never: starts a helper (main and the broker do) or writes the key anywhere else.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -17,6 +18,8 @@ import { wakeFileFor, wakeKey, writeWakeFile } from './wake.ts';
 import type { WakeFile } from './wake-sign.ts';
 
 export const WAKE_KEEP_DELAY_MS = 2_000;
+/** After a write that failed (a full disk, a file held by another program). */
+export const WAKE_KEEP_AGAIN_MS = 60_000;
 
 /** "Wake while closed" (absent = on). */
 export const wakeHelperOn = (settings: Pick<Settings, 'devices'>): boolean => settings.devices?.wakeHelper !== false;
@@ -48,7 +51,11 @@ export function keepWakeFile(deps: WakeKeeperDeps): () => void {
       const file = currentWakeFile(s);
       const text = file ? JSON.stringify(file) : '';
       if (text === last) return;
-      write(s.paths.data, file);
+      if (!write(s.paths.data, file) && file) {
+        s.log.warn('wake helper file not written, tried again soon');
+        pending = timers.set(flush, WAKE_KEEP_AGAIN_MS);
+        return;
+      }
       last = text;
     } catch (error) {
       s.log.warn('wake helper file not kept', { error: String(error) });
