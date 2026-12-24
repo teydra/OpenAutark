@@ -5,6 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Removal } from '../../../src/shared/company/index.ts';
+import type { Heard } from '../../../src/runtime/company/heard.ts';
 import { receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -203,8 +205,9 @@ for (const [clock, wrong] of [['right', 0], ['an hour behind', -HOUR], ['an hour
 for (const [notes, change] of [
   ['without any notes', (kv: KvRepo): void => { kv.delete('company', 'heard'); kv.delete('company', 'brought'); }],
   ['with notes about a removal it has replaced since', (kv: KvRepo): void => {
-    const heard = kv.get<Record<string, { of: number; since?: number; at: number; told?: unknown }>>('company', 'heard') ?? {};
-    kv.set('company', 'heard', Object.fromEntries(Object.entries(heard).map(([key, note]) => [key, { ...note, of: note.of - 1, at: YEAR_2100, since: 0 }])), 1);
+    const heard = kv.get<Record<string, Heard>>('company', 'heard') ?? {};
+    const [removal] = kv.get<Removal[]>('company', 'removals')!;
+    kv.set('company', 'heard', Object.fromEntries(Object.entries(heard).map(([key, note]) => [key, { ...note, of: note.of! - 1, at: YEAR_2100, first: { removal: { ...removal, at: 0 }, at: 0 } }])), 1);
   }],
 ] as const) {
   test(`the state of an app from before, ${notes}: its removals stand and are told on`, async () => {

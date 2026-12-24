@@ -41,7 +41,7 @@ export async function admitByRow(deps: { db: Db; numbers: Numbers; log: Logger; 
     }
     settleRows(deps.db, numbers, [{ key }], deps.log);
     const taken = Boolean(liveDevice(numbers, key));
-    if (taken && deps.clock) noteBrought(deps.db, numbers, key, sound.map((one) => one.by).filter((by) => liveDevice(numbers, by)), deps.clock.now());
+    if (taken && deps.clock) noteBrought(deps.db, numbers, key, sound.map((one) => one.by).filter((by) => liveDevice(numbers, by)), deps.clock.now(), true);
     if (taken) deps.log.info('device taken from its signed row', { deviceId: claimedId, by: numbers.deviceByKey(row.by)?.n });
     return taken;
   }
