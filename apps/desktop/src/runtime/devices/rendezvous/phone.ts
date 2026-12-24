@@ -21,7 +21,8 @@
 // refusal). The phone app forgets the company only on this frame from a PC it pins, or on the signed `left` in it (from any
 // PC of the company) – never on a close code.
 // {t:'removed'} (23.12.2026): a linked phone's rights here ended – removed, its person's access ended, or given to somebody this
-// PC does not serve. Its channels hear it before they close (phones/link.ts); the app lets the company's plan login go.
+// PC does not serve. Its channels hear it before they close (phones/link.ts); the app lets the company's plan login go. Only
+// with gone:true did the company let the phone go: then the app says so and offers adding it again (2.1.199).
 // The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and one
 // STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner

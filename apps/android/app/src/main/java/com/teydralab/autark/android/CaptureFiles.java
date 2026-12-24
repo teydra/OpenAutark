@@ -10,7 +10,9 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -49,8 +51,9 @@ public final class CaptureFiles extends ContentProvider {
 
     private static File dir(Context context) { return new File(context.getCacheDir(), "capture"); }
 
-    /** The file behind one of my addresses, or null for anything else. */
+    /** The file behind one of my addresses, or null for anything else. The app's other process runs an agent's code and gets none. */
     private static File file(Context context, Uri uri) {
+        if (Binder.getCallingUid() == Process.myUid() && Binder.getCallingPid() != Process.myPid()) return null;
         if (context == null || uri == null || !(context.getPackageName() + ".capture").equals(uri.getAuthority())) return null;
         String name = uri.getLastPathSegment();
         if (name == null || uri.getPathSegments().size() != 1 || !name.matches("capture-\\d+\\.(jpg|mp4)")) return null;

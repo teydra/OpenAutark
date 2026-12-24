@@ -14,6 +14,8 @@
 // focus, and what the person typed next landed in the agent's field (seen on the emulator, 22.12.2026).
 // The lock stays the person's: it follows their own screen group, also while this screen is awake (14 to 17, emulator).
 // `missing()` proves after the start that the display got each protection, and it is given back at once when one is missing.
+// Autark's own app runs here like any other (23.12.2026). It is one window for every company on the phone, so the display is
+// named after the company whose agent works on it (`sign`), and the app shows that one alone there (AgentScreen.java in the app).
 // Newer phones may refuse a plain display its own screen group. DeviceDisplay.java then opens it the other way Android has;
 // that one has to pass the same proof.
 //
@@ -37,6 +39,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
@@ -84,8 +87,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
-import java.util.HashSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -126,6 +127,8 @@ public final class PhoneDisplay {
     private int width;
     private int height;
     private int dpi;
+    /** Whose agent works here, in a form that says nothing else (second-screen.ts companySign); empty when the PC named none. */
+    private String sign = "";
     private JSONObject notice;
     private boolean noticeSeen;
     /** When the last request came or was answered, on the clock that also runs while the phone sleeps. */
@@ -212,14 +215,15 @@ public final class PhoneDisplay {
         if (op.equals("stop")) return new JSONObject().put("ok", true);
         if (display == null) throw new Refusal("closed", "The second screen is not open.");
         renewNotice();
+        if (!op.equals("open") && !op.equals("state")) onlyKnowing(top(tasks(), id));
         switch (op) {
             case "open": return open(request);
             case "shot": return shot(request);
             case "tree": return tree();
-            case "tap": keepOut(null); return tap((float) request.getDouble("x"), (float) request.getDouble("y"));
-            case "swipe": keepOut(null); return swipe(request.getJSONArray("points"), request.optInt("ms", 400));
-            case "type": keepOut(null); return type(request.getString("text"));
-            case "key": keepOut(null); return key(request.getInt("code"));
+            case "tap": return tap((float) request.getDouble("x"), (float) request.getDouble("y"));
+            case "swipe": return swipe(request.getJSONArray("points"), request.optInt("ms", 400));
+            case "type": return type(request.getString("text"));
+            case "key": return key(request.getInt("code"));
             case "state": return state();
             default: throw new Refusal("bad_request", "Unknown request " + op + ".");
         }
@@ -229,8 +233,8 @@ public final class PhoneDisplay {
 
     private JSONObject start(JSONObject request) throws Exception {
         if (display != null) throw new Refusal("conflict", "The second screen is already open.");
-        JSONArray closed = request.optJSONArray("keepOut");
-        for (int i = 0; closed != null && i < closed.length(); i++) keptOut.add(closed.getString(i));
+        sign = request.optString("sign");
+        String name = ("Autark " + sign).trim();
         size();
         // PUBLIC, because up to Android 16 the windows of a private virtual display cannot be read
         // (AccessibilityManagerService.isValidDisplay leaves them out). Not PRESENTATION: no app takes it for a TV to show
@@ -243,7 +247,7 @@ public final class PhoneDisplay {
         CompanionDeviceManager companions = Build.VERSION.SDK_INT >= GROUP_MAY_LACK ? service(Context.COMPANION_DEVICE_SERVICE) : null;
         if (companions != null) DeviceDisplay.sweep(companions);
         DisplayManager displays = DisplayManager.class.getConstructor(Context.class).newInstance(shell);
-        display = displays.createVirtualDisplay("Autark", width, height, dpi, picture(), flags);
+        display = displays.createVirtualDisplay(name, width, height, dpi, picture(), flags);
         if (display == null) throw new Refusal("unsupported", "Android made no second screen.");
         List<String> missing = proof(facts, "plain");
         if (companions != null && missing.equals(Arrays.asList(GROUP))) {
@@ -254,7 +258,7 @@ public final class PhoneDisplay {
             try {
                 Object devices = service("virtualdevice");
                 if (devices == null) throw new IllegalStateException("no virtual devices on this phone");
-                device = DeviceDisplay.open(companions, devices, service(Context.ROLE_SERVICE), "Autark", width, height, dpi, this::picture, flags & ~OWN_DISPLAY_GROUP, handler::post);
+                device = DeviceDisplay.open(companions, devices, service(Context.ROLE_SERVICE), name, width, height, dpi, this::picture, flags & ~OWN_DISPLAY_GROUP, handler::post);
                 display = device.display;
                 facts.put("role", device.role);
                 missing = proof(facts, "device");
@@ -418,18 +422,28 @@ public final class PhoneDisplay {
 
     // ------------------------------------------------------------------ apps
 
-    /** Autark's own app: the person confirms the AI's requests in it, and it can tell the AI's taps only when they come through
-     *  its own phone use. Input from the shell looks like a finger, so none of it may reach that app from here. */
-    private final Set<String> keptOut = new HashSet<>();
+    /** In the manifest of an Autark app that shows on this display the one company it is named after, and no other. */
+    private static final String KNOWS = "com.teydralab.autark.companyScreen";
 
-    /** Refuses `pkg`, or with null the app in front here, when it is kept out. */
-    private void keepOut(String pkg) throws Exception {
-        if (pkg == null) {
-            Task here = top(tasks(), id);
-            if (here == null) return;
-            pkg = here.pkg;
-        }
-        if (keptOut.contains(pkg)) throw new Refusal("forbidden", "Autark's own app is not used on the second screen.");
+    private static boolean own(String pkg) { return pkg.matches("com\\.teydralab\\.autark\\.android(\\..+)?"); }
+
+    private boolean knows(String pkg) {
+        try {
+            Bundle said = system.getPackageManager().getApplicationInfo(pkg, PackageManager.GET_META_DATA).metaData;
+            return !sign.isEmpty() && said != null && said.getInt(KNOWS) > 0;
+        } catch (PackageManager.NameNotFoundException gone) { return false; }
+    }
+
+    /** Another app may bring Autark's window here (a link, "Share"). One that would show any company is neither read nor touched. */
+    private void onlyKnowing(Task here) throws Refusal {
+        if (here != null && own(here.pkg) && !knows(here.pkg)) throw new Refusal("forbidden", "This Autark app is too old for the second screen: it does not know yet whose agent works there.");
+    }
+
+    /** The person speaks with Autark while they look at something else. The call lives in the app's one window and would end with
+     *  this display. The notice of its service says so (KeepAlive.voiceNotice: sortKey "live"; "Hey Autark" waiting for its word has none). */
+    private static boolean speaks(String pkg) throws Exception {
+        for (String line : command(Arrays.asList("/system/bin/dumpsys", "activity", "services", pkg)).split("\n")) if (line.contains("Notification(") && line.contains("sortKey=live")) return true;
+        return false;
     }
 
     private JSONObject open(JSONObject request) throws Exception {
@@ -448,7 +462,10 @@ public final class PhoneDisplay {
         ResolveInfo found = system.getPackageManager().resolveActivity(intent, 0);
         if (found == null || found.activityInfo == null) throw new Refusal("not_found", "No app on this phone opens that.");
         ActivityInfo target = found.activityInfo;
-        keepOut(target.packageName);
+        if (own(target.packageName)) {
+            if (!knows(target.packageName)) return new JSONObject().put("ok", true).put("update", target.packageName);
+            if (speaks(target.packageName)) return new JSONObject().put("ok", true).put("busy", target.packageName);
+        }
         // On a virtual device's display Android keeps such an app off in any case, puts its notice there, and the app in use
         // here ended with that (Android 17, 22.12.2026). So it is not even tried.
         if (device != null && refuses(target)) throw new Refusal("unavailable", NOT_HERE);
@@ -589,7 +606,7 @@ public final class PhoneDisplay {
         return false;
     }
 
-    private static final class Task { int id; int display; boolean visible; String pkg = ""; String activity = ""; }
+    private static final class Task { int id; int display; boolean visible; boolean small; String pkg = ""; String activity = ""; }
 
     /** The tasks in front-to-back order (the shell sees all of them). */
     @SuppressWarnings("deprecation")
@@ -601,6 +618,7 @@ public final class PhoneDisplay {
             task.id = info.taskId;
             task.display = (int) field(info, "displayId");
             task.visible = (boolean) field(info, "isVisible");
+            task.small = small(info);
             ComponentName top = info.topActivity != null ? info.topActivity : info.baseActivity;
             if (top != null) { task.pkg = top.getPackageName(); task.activity = top.getClassName(); }
             all.add(task);
@@ -608,8 +626,17 @@ public final class PhoneDisplay {
         return all;
     }
 
+    /** Picture in picture: a video goes on in a small window above what is opened next. An Android that does not say so counts none. */
+    private static boolean small(ActivityManager.RunningTaskInfo info) {
+        try {
+            return (int) info.getClass().getMethod("getWindowingMode").invoke(info) == 2; // WindowConfiguration.WINDOWING_MODE_PINNED
+        } catch (ReflectiveOperationException unknown) { return false; }
+    }
+
+    /** What fills this screen. A small window above it does not: with YouTube's there, the home screen below was reported as not
+     *  opened (Android 16, 24.12.2026). */
     private static Task top(List<Task> all, int display) {
-        for (Task task : all) if (task.display == display && task.visible) return task;
+        for (Task task : all) if (task.display == display && task.visible && !task.small) return task;
         return null;
     }
 

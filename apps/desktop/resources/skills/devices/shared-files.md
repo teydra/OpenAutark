@@ -3,10 +3,12 @@ description: "I open this when I copy photos, videos or other files between the 
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.77
 -->
 
 # Shared files on Android (website app only)
+
+This page copies. Finding, sorting, renaming or deleting on the phone itself: knowledge.open devices/phone-script.
 
 I use `phone.files` on the PC the phone is linked to (`device` names another PC;
 `serial` names one of several phones). This uses the Autark link, not ADB.

@@ -3,9 +3,11 @@
 // ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 1.5 s); without one the decisions' model is asked
 // with what is left of the time. The phone waits ten seconds for its PC (WakeTalk.READ_MS): no answer by then is no answer.
 // No answer is never an error here: the caller still has the exact names and keeps the words.
-// The time of a reminder is a second small question, sent at the same moment (spoken-reading.ts TIME_SYSTEM says why).
+// The time of a reminder, whether the person has said all of it, and whether a call was taken back are small questions of their own,
+// sent at the same moment (spoken-reading.ts TIME_SYSTEM says why). What a locked phone or a doubtful take needs besides stands in the reading itself.
 // The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
-// (nameModel; the question is spoken-name.ts). Only the one it was measured with: any other, or none, is no answer there.
+// (nameModel; the question is spoken-name.ts), and whether words after the phone's own line are for Autark (afterModel;
+// spoken-after.ts). Only the one they were measured with: any other, or none, is no answer there.
 // Owns: which places are shown, and those asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
 
 import { isPersonId } from '../../shared/model/people.ts';
@@ -16,8 +18,13 @@ import { createEngineRunner } from '../decision/engine-runner.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanCall } from '../engines/lean-codex.ts';
 import { relatedWork } from '../tasks/related.ts';
 import type { CallTarget } from './auto-target.ts';
+import { AFTER_SCHEMA, AFTER_SYSTEM, afterSure } from './spoken-after.ts';
 import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
-import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading } from './spoken-reading.ts';
+import { BACK_SCHEMA, BACK_SYSTEM, backInput, DONE_SCHEMA, DONE_SYSTEM, doneInput, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withBack, withDone, withLater, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading, type Want } from './spoken-reading.ts';
+import { pieces } from './spoken-words.ts';
+
+/** What is dictated: it may have a time, and it goes out once the person has said all of it. */
+const DICTATED: ReadonlySet<Want> = new Set(['tell', 'add', 'task', 'note']);
 
 export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
 
@@ -43,23 +50,29 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
   const helper = createEngineRunner(s);
   return async (ask) => {
     const by = ask.by ?? s.clock.now() + TOTAL_MS;
-    const input = readingInput(ask);
+    const input = readingInput(ask), system = readingSystem(ask), schema = readingSchema(ask);
     try {
       const soon = Math.min(LEAN_MS, by - s.clock.now());
       if (soon >= LEAST_MS && leanDecides(s, PURPOSE)) {
         const lean = (question: Pick<LeanCall, 'system' | 'input' | 'schema' | 'signal'>) => plan(s, { ...question, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
-        // The time is asked at the same moment, so a reminder waits no longer than a call does. An answer to a question back has none.
+        // All are asked at the same moment, so a reminder waits no longer than a call does. An answer to a question back has none, after a long quiet nobody asks whether more comes, and in one piece nothing is taken back.
         const unused = new AbortController();
-        const time = ask.question ? undefined : lean({ system: TIME_SYSTEM, input: timeInput(ask), schema: TIME_SCHEMA, signal: unused.signal }).catch(() => undefined);
+        const beside = (system: string, input: string, schema: Record<string, unknown>) => lean({ system, input, schema, signal: unused.signal }).catch(() => undefined);
+        const time = ask.question ? undefined : beside(TIME_SYSTEM, timeInput(ask), TIME_SCHEMA);
+        const done = ask.question || ask.final || ask.amid ? undefined : beside(DONE_SYSTEM, doneInput(ask), DONE_SCHEMA);
+        const back = ask.question || pieces(ask.words).length < 2 ? undefined : beside(BACK_SYSTEM, backInput(ask), BACK_SCHEMA);
         try {
-          const answer = await lean({ system: READING_SYSTEM, input, schema: READING_SCHEMA });
-          const reading = answer && readingOf(answer.text, ask);
-          if (reading) return reading.want === 'task' || reading.want === 'note' ? withTime(reading, (await time)?.text, ask) : reading;
+          const answer = await lean({ system, input, schema });
+          const read = answer && readingOf(answer.text, ask);
+          const meant = read && (read.want === 'call' || read.want === 'join' || DICTATED.has(read.want)) ? withBack(read, (await back)?.text, ask) : read;
+          const reading = meant?.back ? withLater(meant, (await time)?.text, ask) : meant;
+          if (reading && !DICTATED.has(reading.want)) return reading;
+          if (reading) return withDone(reading.want === 'task' || reading.want === 'note' ? withTime(reading, (await time)?.text, ask) : reading, (await done)?.text);
         } finally { unused.abort(); }
       }
       const left = by - s.clock.now();
       if (left < LEAST_MS || !s.decisions.available()) return undefined;
-      const answer = await helper({ purpose: 'decision', system: READING_SYSTEM, prompt: input, schema: READING_SCHEMA, effort: 'low', deadlineMs: left, signal: AbortSignal.timeout(left), allowPaid: false });
+      const answer = await helper({ purpose: 'decision', system, prompt: input, schema, effort: 'low', deadlineMs: left, signal: AbortSignal.timeout(left), allowPaid: false });
       return readingOf(answer.structured === undefined ? answer.text : JSON.stringify(answer.structured), ask);
     } catch (error) {
       s.log.warn('spoken words not read by a model', { error: error instanceof Error ? error.message : 'unknown' });
@@ -69,11 +82,16 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
 }
 
 /** How sure the model is that a take began with the name; undefined when it cannot answer now, or in time, or in the asked form. */
-export function nameModel(s: RuntimeServices): AskName {
+export const nameModel = (s: RuntimeServices): AskName => yesModel(s, NAME_SYSTEM, NAME_SCHEMA, nameSure);
+
+/** … that the words go on with the phone's line. */
+export const afterModel = (s: RuntimeServices): AskName => yesModel(s, AFTER_SYSTEM, AFTER_SCHEMA, afterSure);
+
+function yesModel(s: RuntimeServices, system: string, schema: Record<string, unknown>, sureOf: (answer: string) => number | undefined): AskName {
   return async (input) => {
     if (!leanDecides(s, PURPOSE)) return undefined;
-    const answer = await leanCodex(s, { system: NAME_SYSTEM, input, schema: NAME_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
-    return answer && nameSure(answer.text);
+    const answer = await leanCodex(s, { system, input, schema, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: NAME_MS, hedgeMs: HEDGE_MS });
+    return answer && sureOf(answer.text);
   };
 }
 

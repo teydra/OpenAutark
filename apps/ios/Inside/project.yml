@@ -1,0 +1,48 @@
+# The iPhone prototype (main.mm): an app of its own beside Autark's, for the simulator. Never signed, never in a release.
+# Generated into AutarkInside.xcodeproj by XcodeGen. Before that ../build/inside holds, from .github/workflows/iphone-inside.yml:
+#   NodeMobile.xcframework   Node.js for iOS, arm64 device and arm64 simulator
+#   runtime/                 the headless runtime (apps/desktop/scripts/runtime-tarball.mjs, unpacked)
+#   shell/                   the shell (build.mjs)
+name: AutarkInside
+options:
+  bundleIdPrefix: com.teydralab
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  AutarkInside:
+    type: application
+    platform: iOS
+    sources:
+      - path: main.mm
+      - path: ../build/inside/runtime
+        type: folder
+        buildPhase: resources
+      - path: ../build/inside/shell
+        type: folder
+        buildPhase: resources
+    dependencies:
+      # Named here: the compiler links what a file imports by itself only for Objective-C, not for Objective-C++ (main.mm).
+      - sdk: Foundation.framework
+      - sdk: UIKit.framework
+      - framework: ../build/inside/NodeMobile.xcframework
+        embed: true
+    info:
+      path: ../build/inside/Info.plist
+      properties:
+        CFBundleDisplayName: Autark Inside
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teydralab.autark.inside
+        TARGETED_DEVICE_FAMILY: "1"
+        CLANG_ENABLE_OBJC_ARC: YES
+        CLANG_CXX_LANGUAGE_STANDARD: c++20
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+schemes:
+  AutarkInside:
+    build:
+      targets:
+        AutarkInside: all
+    run:
+      config: Release

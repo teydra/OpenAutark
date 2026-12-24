@@ -151,6 +151,7 @@ export class WorkStop {
     this.load();
     if (!this.state.stopped) return this.current();
     const services = this.deps.services();
+    services.cloud?.jobs.retryStops(); // a cloud job whose stop could not be kept: after a restart only the latch below gave it again
     this.state = { stopped: false, at: services.clock.now() };
     this.save();
     this.stopper = new AbortController();
@@ -247,6 +248,11 @@ export function workStopSignal(services: object): AbortSignal | undefined {
 export function unfinishedStop(services: object): WorkStop | undefined {
   const stop = latches.get(services);
   return stop?.stopped && stop.current().stoppedRuns === undefined ? stop : undefined;
+}
+
+/** A linked PC's call here, held by that latch (devices/tools.ts); a runtime without one leaves it its own signal. */
+export function holdWork(services: object, signal: AbortSignal): { signal: AbortSignal; end(): void } {
+  return latches.get(services)?.hold(signal) ?? { signal, end: () => {} };
 }
 
 export function workStopOf(services: object): WorkStop {

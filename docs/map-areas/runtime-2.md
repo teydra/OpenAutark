@@ -20,6 +20,7 @@
 - `runtime/company` - Company key (Ed25519), device certificate, state two linked devices exchange on link-up
 - `runtime/repair` - Repair screen service, boot.json start guard, diagnostics export file
 - `runtime/portability` - Backup (VACUUM INTO snapshot), restore, data bound to this PC's OS key
+- `runtime/person` - This PC's person key and the signed list of the person's own devices (My ID): the sealed record, and the one process that speaks for it
 - `runtime/wakes` - Durable wake queue with retries, the runtime's one timer, next-due hint file for launcher | worth a look: clock.ts:11 claims ONE timer, yet 11 setInterval calls remain elsewhere in runtime
 - `runtime/work-presence` - In-memory ledger of who touched which file, so agents notice parallel edits
 - `runtime/router` - Task router: builds the company picture a cheap model reads to place new work

@@ -67,6 +67,8 @@ export interface AccountServiceDeps {
   finder: ExecutableFinder; supervisor: Supervisor; secrets: SecretPort;
   /** Users and devices by number: whose device a login was signed in on (signer.ts); absent (tests): this person's. */
   numbers?: Numbers;
+  /** One call into another company on this PC (removed-logins.ts; default root/companies.ts callCompany). */
+  callCompany?: typeof import('../root/companies.ts').callCompany;
   /** settings.json: its `providers` section is where API connections live (provider-file.ts); absent (tests): they stay in the table. */
   settings?: ProviderSettings;
   detectDeps?: Partial<DetectDeps>;

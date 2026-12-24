@@ -216,6 +216,7 @@ jobs:
               throw "Shared-file access leaked into $variant."
             }
             if ($manifest -match 'phonepc|SPECIAL_USE') { throw "The phone as a PC leaked into $variant." }
+            if ($manifest -match 'android\.code\.|_LOCATION|BLUETOOTH_|NEARBY_WIFI|_CALENDAR|_CONTACTS|ACTIVITY_RECOGNITION|_WIFI_STATE|READ_MEDIA_|ACCESS_MEDIA_LOCATION|permission\.NFC') { throw "Code from agents leaked into $variant." }
           }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -291,7 +292,7 @@ jobs:
               $reader = [IO.StreamReader]::new($notice.Open())
               try { $words = $reader.ReadToEnd() } finally { $reader.Dispose() }
             } finally { $zip.Dispose() }
-            foreach ($asset in 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json', 'assets/phonepc/autark-runtime.tgz', 'lib/arm64-v8a/libproot.so', 'lib/x86_64/libproot.so', 'lib/armeabi-v7a/libnone.so') {
+            foreach ($asset in 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json', 'assets/phonepc/autark-runtime.tgz', 'lib/arm64-v8a/libproot.so', 'lib/x86_64/libproot.so', 'lib/arm64-v8a/libcodegate.so', 'lib/x86_64/libcodegate.so', 'lib/armeabi-v7a/libnone.so') {
               if ($entries -cnotcontains $asset) { throw "$name lacks $asset." }
             }
             # GPL-3.0, section 6: the source beside the APK is the one its programs were built from.

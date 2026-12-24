@@ -119,6 +119,24 @@ test('STATUS.md says how the machine stands, and devices.list keeps it apart fro
   assert.match(out.cloudNote, /is no device/);
 });
 
+test('a plan the person switches off in Settings: STATUS.md, cloud.list and devices.list say it, and its machine gets no job until it is on again', async (t) => {
+  const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ since: now, activeAt: now }), now));
+  const plan = claude('acc_one'); f.accounts.push(plan);
+  const turn = (enabled: boolean) => { plan.enabled = enabled; f.services.bus.emit('account.upserted', plan as Account); };
+  const seen = async () => (await new TestClient(f.server, OWNER).call<CloudMachineView[]>('cloud.list')).map((one) => [one.state, one.off !== undefined]);
+  const free = () => f.services.cloud!.jobs.line.counts(f.services.cloud!.jobs.open()).free;
+  turn(true);
+  assert.deepEqual([await seen(), free()], [[['ready', false]], 1]);
+  turn(false);
+  assert.deepEqual([await seen(), free()], [[['ready', true]], 0]);
+  assert.deepEqual(statusLines(statusFacts(f.services)).filter((one) => one.part === 'Cloud machine').map((one) => one.reason), ['Cloud machine: This Claude plan is switched off in Settings › Models']);
+  const self = { id: 'dev_self', name: 'Tower', kind: 'pc', self: true, status: 'online', caps: {} };
+  const ctx = { agent: { id: 'ag_one' }, signal: new AbortController().signal, services: Object.assign(Object.create(f.services), { devices: { self: () => self, list: () => [self] } }) } as unknown as ToolContext;
+  assert.deepEqual(((await devicesList().run({}, ctx)).structured as { cloud: unknown }).cloud, [{ name: 'Cloud machine', state: 'ready', why: 'This Claude plan is switched off in Settings › Models' }]);
+  turn(true);
+  assert.deepEqual([await seen(), free()], [[['ready', false]], 1]);
+});
+
 test('an end nobody was told of wakes its agent once after a start, on its task', (t) => {
   const f = app(t, (kv, now) => {
     kv.set('cloud.machines', 'cm_one', machineRow({ since: now }), now);

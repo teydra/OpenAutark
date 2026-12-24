@@ -29,7 +29,7 @@ function rig(phones: Array<{ id: string; model?: string; ready: boolean }>) {
   const adb = {
     available: async () => true, devices: async () => [], screenshot: stub, state: stub, uiTree: stub, tap: stub, swipe: stub, type: stub, open: stub, key: stub, say: stub,
     pair: stub, connect: stub, disconnect: stub, discover: async () => [], attached: () => [], installed: () => true,
-    runMaintenance: async (serial: string | undefined, op: Maintenance) => { adbCalls.push(`${op.kind} ${serial}`); return { via: 'adb', serial }; },
+    runMaintenance: async (serial: string | undefined, op: Maintenance) => { adbCalls.push(`${op.kind} ${serial}`); return { via: 'adb', serial, ...(op.kind === 'status' ? { online: true } : {}) }; },
   };
   const merged = mergedPhones(adb as never, app);
   const answer = (index: number, result: unknown) => bus.emit('phoneUse.reply', { deviceId: requests[index].deviceId, id: requests[index].id, result });
@@ -47,7 +47,7 @@ test('phone.status on an app phone is asked over the link and answers in the ADB
   answer(0, { model: 'SM-S918B', androidVersion: '15', appVersion: '0.3.44', batteryPercent: 72, charging: true, display: 'off', interactive: false, locked: true, network: 'mobile', freeStorageMb: 51234 });
   assert.deepEqual(await status, {
     serial: S23, online: true, state: 'device', via: 'autark-app', phoneUse: 'on', display: 'off', interactive: false, locked: true, batteryPercent: 72, charging: true,
-    androidVersion: '15', model: 'SM-S918B', appVersion: '0.3.44', network: 'mobile', freeStorageMb: 51234,
+    androidVersion: '15', model: 'SM-S918B', appVersion: '0.3.44', network: 'mobile', freeStorageMb: 51234, adb: 'off',
   });
   assert.deepEqual(adbCalls, []);
 });
@@ -67,7 +67,7 @@ test('a status field the app cannot read or sends wrongly is left out, not faked
   const status = merged.maintenance!(S23, { kind: 'status' }, signal()) as Promise<Record<string, unknown>>;
   await tick();
   answer(0, { model: 'SM-S918B', display: 'weird', batteryPercent: 500, charging: 'yes', network: 'wifi7', freeStorageMb: -4 });
-  assert.deepEqual(await status, { serial: S23, online: true, state: 'device', via: 'autark-app', phoneUse: 'on', model: 'SM-S918B' });
+  assert.deepEqual(await status, { serial: S23, online: true, state: 'device', via: 'autark-app', phoneUse: 'on', model: 'SM-S918B', adb: 'off' });
 });
 
 test('let_through goes with the agent’s name, so its name stays on the bubble; a status goes without', async () => {
@@ -143,7 +143,7 @@ test('every maintenance tool without a link route says that it needs ADB, how th
 
 test('an explicit ADB serial still goes to ADB, with an app phone of another model attached', async () => {
   const { merged, requests, adbCalls } = rig(ONE);
-  assert.deepEqual(await merged.maintenance!(ADB_S9, { kind: 'status' }, signal()), { via: 'adb', serial: ADB_S9 });
+  assert.deepEqual(await merged.maintenance!(ADB_S9, { kind: 'status' }, signal()), { via: 'adb', serial: ADB_S9, online: true, adb: 'up' });
   assert.deepEqual(await merged.maintenance!(ADB_S9, { kind: 'install', apk: '/w/a.apk' }, signal()), { via: 'adb', serial: ADB_S9 });
   assert.deepEqual(adbCalls, [`status ${ADB_S9}`, `install ${ADB_S9}`]);
   assert.equal(requests.length, 0);

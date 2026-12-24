@@ -71,7 +71,11 @@ export function stopBackgroundOf(taskId: string, why: string, drop?: number): nu
 export function stopBackgroundIn(db: RuntimeServices['db'], why: string): number {
   return stopRuns((run) => run.db === db, why);
 }
-function stopRuns(which: (run: Pick<Running, 'taskId' | 'drop' | 'db'>) => boolean, why: string): number {
+/** This agent was removed from the company with this database (agents/removed.ts): its background and held commands end, waking nobody. */
+export function stopBackgroundOfAgent(db: RuntimeServices['db'], agentId: string, why: string): number {
+  return stopRuns((run) => run.db === db && run.agentId === agentId, why);
+}
+function stopRuns(which: (run: Pick<Running, 'agentId' | 'taskId' | 'drop' | 'db'>) => boolean, why: string): number {
   const runs = [...background.values()].filter(which);
   for (const run of runs) { run.stopped ??= why; run.controller.abort(); } // one that is ending already keeps its reason: after "Stop all" its agent hears of it
   return runs.length + stopHolds(which);
@@ -129,6 +133,9 @@ const BACKGROUND_NS = 'shell.background';
 type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
 /** The one wake each command has: its end, or a restart, takes the place of a word not read yet. */
 const wakeKey = (id: string): string => `command:${id}`;
+
+/** The agents a background command runs for; the next start wakes them when Autark ends before it (wakes/work-state.ts). */
+export const backgroundAgents = (db: RuntimeServices['db']): string[] => new KvRepo(db).list<BackgroundRow>(BACKGROUND_NS).flatMap(({ value }) => value?.agentId ?? []);
 
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
  *  once – its outcome is unknown, never rerun blindly – and its row goes. A word of it not read yet (that it was silent, or ran on)

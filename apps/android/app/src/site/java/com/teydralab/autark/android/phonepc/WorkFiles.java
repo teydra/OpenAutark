@@ -4,8 +4,10 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsContract.Root;
@@ -35,7 +37,11 @@ public final class WorkFiles extends DocumentsProvider {
     static void changed(Context context) { context.getContentResolver().notifyChange(DocumentsContract.buildRootsUri(authority(context)), null); }
 
     private static String authority(Context context) { return context.getPackageName() + ".work"; }
-    private WorkFolders work() { return new WorkFolders(new File(getContext().getNoBackupFilesDir(), "phonepc")); }
+    /** The app's other process runs an agent's code (code/CodeService): with the app's own rights, but none to these files. */
+    private WorkFolders work() {
+        if (Binder.getCallingUid() == Process.myUid() && Binder.getCallingPid() != Process.myPid()) throw new SecurityException("not from an agent's code");
+        return new WorkFolders(new File(getContext().getNoBackupFilesDir(), "phonepc"));
+    }
 
     @Override public boolean onCreate() { return true; }
 

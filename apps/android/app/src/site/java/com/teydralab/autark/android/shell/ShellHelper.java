@@ -3,8 +3,9 @@ package com.teydralab.autark.android.shell;
 // The process that has Android's debugging rights: started once through the phone's own adbd (ShellReturn), it runs as the
 // user `shell` from Autark's APK and stays when Wi-Fi and wireless debugging are off again.
 // Owns: handing its Binder to the app (ShellDoor) each time the app's process comes up, and what the app may ask of it: one
-// adb stream (AdbServer), a short command, trusting a further access point, renewing or removing the pairing, ending what an
-// agent left running (AgentProcesses), ending itself.
+// adb stream (AdbServer), a short command, trusting a further access point, renewing (ShellPorts) or removing the pairing, ending what an
+// agent left running (AgentProcesses), ending itself; and wireless debugging off again when it was on only to start this helper and the
+// app, which does that itself, ended in those seconds.
 // Never: a port or a socket others can reach, an answer to any other app (the caller's uid is checked on every call), or
 // starting Autark: a stopped app stays stopped. It ends itself, and before that what
 // agents left running, when Autark is removed or force-stopped, or full access is switched off.
@@ -40,7 +41,10 @@ import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 
 @SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "NewApi"}) // runs only from Android 12 on, as shell
@@ -48,24 +52,27 @@ public final class ShellHelper extends Binder {
     static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8, KEEP = 9;
     static final String HELPER = "helper", APP = "app";
     private static final String TAG = "AutarkHelper";
-    private static final long GONE_MS = 60_000;
+    private static final long GONE_MS = 60_000, OPENS_MS = 10_000, TAKES_MS = 10_000;
+    /** Over the 20 s the app waits for its helper before it switches off itself. */
+    private static final long LENT_MS = 30_000;
 
     private final int app;
     private final String name;
+    private boolean lent; // wireless debugging is on only for this start, and the app may not have switched it off again yet
 
-    private ShellHelper(int app, String name) { this.app = app; this.name = name; }
+    private ShellHelper(int app, String name, boolean lent) { this.app = app; this.name = name; this.lent = lent; }
 
-    /** The one command that starts it, for the app and for a helper that follows an update. */
-    static String start(String apk, int uid, String name) {
-        return "CLASSPATH='" + apk + "' setsid app_process / --nice-name=autark_helper " + ShellHelper.class.getName() + " " + uid + " " + name + " </dev/null >/dev/null 2>&1 &";
+    /** The one command that starts it, for the app and for a helper that follows an update. lent: wireless debugging is on only for this. */
+    static String start(String apk, int uid, String name, boolean lent) {
+        return "CLASSPATH='" + apk + "' setsid app_process / --nice-name=autark_helper " + ShellHelper.class.getName() + " " + uid + " " + name + (lent ? " lent" : "") + " </dev/null >/dev/null 2>&1 &";
     }
 
     public static void main(String[] args) throws Exception {
         Looper.prepareMainLooper();
         Object thread = Class.forName("android.app.ActivityThread").getMethod("systemMain").invoke(null);
         Context context = (Context) thread.getClass().getMethod("getSystemContext").invoke(thread);
-        ShellHelper helper = new ShellHelper(Integer.parseInt(args[0]), args[1]);
-        Thread stay = new Thread(() -> { helper.stay(context); System.exit(0); }, "stay");
+        ShellHelper helper = new ShellHelper(Integer.parseInt(args[0]), args[1], args.length > 2);
+        Thread stay = new Thread(() -> { helper.stay(context); helper.wirelessOff(); System.exit(0); }, "stay");
         stay.start();
         Looper.loop();
     }
@@ -77,6 +84,7 @@ public final class ShellHelper extends Binder {
         String own = System.getenv("CLASSPATH");
         long missing = 0, began = SystemClock.elapsedRealtime();
         for (;;) {
+            if (SystemClock.elapsedRealtime() - began > LENT_MS) wirelessOff();
             ApplicationInfo now = installed(context.getPackageManager());
             if (now == null) { // for a moment also while an update is put in
                 if (missing == 0) missing = SystemClock.elapsedRealtime();
@@ -85,21 +93,30 @@ public final class ShellHelper extends Binder {
                 missing = 0;
                 if ((now.flags & ApplicationInfo.FLAG_STOPPED) != 0) { end(null); return; } // the person's "Force stop"; Android switches phone use off with it
                 if (own != null && !own.equals(now.sourceDir)) { // Autark was updated: go on with its new code
-                    try { command(start(now.sourceDir, app, name)); return; } catch (IOException failed) { Log.w(TAG, "not started anew", failed); }
+                    try { command(start(now.sourceDir, app, name, false)); return; } catch (IOException failed) { Log.w(TAG, "not started anew", failed); }
                 }
                 if (running(context)) {
                     try {
                         IBinder there = deliver();
                         if (there == null) { end(null); return; } // switched off
+                        long handed = SystemClock.elapsedRealtime();
                         CountDownLatch gone = new CountDownLatch(1);
                         there.linkToDeath(gone::countDown, 0);
                         gone.await();
                         began = SystemClock.elapsedRealtime();
+                        if (began - handed > TAKES_MS) lent = false; // the app had the time to do it
                     } catch (Exception failed) { Log.w(TAG, "not delivered: " + cause(failed)); }
                 }
             }
             SystemClock.sleep(SystemClock.elapsedRealtime() - began < GONE_MS ? 2_000 : 5_000);
         }
+    }
+
+    /** The app does this itself, unless it was ended in those seconds, or stands in Android's crash window, where nothing reaches it. */
+    private void wirelessOff() {
+        if (!lent) return;
+        lent = false;
+        try { command("settings put global " + ShellReturn.WIRELESS + " 0"); } catch (IOException failed) { Log.w(TAG, "wireless debugging stays on", failed); }
     }
 
     private ApplicationInfo installed(PackageManager packages) {
@@ -164,7 +181,12 @@ public final class ShellHelper extends Binder {
                 }
                 case TRUST: trust(in.readString(), in.readString()); out.writeNoException(); return true;
                 case UNPAIR: adb("unpairDevice", in.readString()); out.writeNoException(); return true;
-                case PAIR: adb("enablePairingByQrCode", in.readString(), in.readString()); out.writeNoException(); return true;
+                case PAIR: {
+                    int port = pairing(in.readString(), in.readString());
+                    out.writeNoException();
+                    out.writeInt(port);
+                    return true;
+                }
                 case PAIRED: adb("disablePairing"); out.writeNoException(); return true;
                 case END: end(in.readString()); out.writeNoException(); return true;
                 case KEEP: keep(in.createStringArrayList()); out.writeNoException(); return true;
@@ -211,6 +233,21 @@ public final class ShellHelper extends Binder {
         try (InputStream from = running.getInputStream()) { for (int n; (n = from.read(some)) > 0; ) said.write(some, 0, n); }
         return new String(said.toByteArray(), StandardCharsets.UTF_8).trim();
     }
+
+    /** Opens Android's pairing without its window and returns the port, 0 when none came. It needs neither Wi-Fi nor wireless debugging. */
+    private static int pairing(String name, String code) throws Exception {
+        Set<Integer> before = listening();
+        adb("enablePairingByQrCode", name, code);
+        for (long end = SystemClock.elapsedRealtime() + OPENS_MS; SystemClock.elapsedRealtime() < end; SystemClock.sleep(50)) {
+            int port = ShellPorts.opened(before, listening());
+            if (port != 0) return port;
+        }
+        return 0;
+    }
+
+    private static Set<Integer> listening() throws IOException { return ShellPorts.ofSystem(read("/proc/net/tcp"), read("/proc/net/tcp6")); }
+
+    private static String read(String file) throws IOException { return new String(Files.readAllBytes(Paths.get(file)), StandardCharsets.UTF_8); }
 
     /** Android 17 also takes the network's name. Up to 16 this switches wireless debugging on, so the app switches it off again. */
     private static void trust(String bssid, String ssid) throws Exception {

@@ -13,7 +13,7 @@ import { connectSecure, type SecureChannel } from '../../../src/runtime/devices/
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
-import { PhoneLinks, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
+import { PhoneLinks, phoneGone, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as system } from '../../../src/runtime/rpc/handlers/system.ts';
@@ -40,7 +40,7 @@ function storedFile(size: number): { ref: FileRef; file: string; remove(): void 
   return { ref: { id, name: 'clip.mp4', mime: 'video/mp4', size, createdAt: 1 } as FileRef, file, remove: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) };
 }
 
-export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers; numbers?: () => Numbers | undefined } = {}) {
+export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers; numbers?: () => Numbers | undefined; out?: () => boolean } = {}) {
   const db = memoryDb();
   const { bus, events } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name: 'Desk' });
@@ -54,7 +54,8 @@ export async function pc(options: { beatMs?: number; fileSize?: number; timers?:
   files(table);
   table.add('test.who' as never, { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => ({ scope: ctx.scope }) as never);
   const rpc = new RpcServer({ services: () => services, extras: () => ({}) as RpcExtras, table, log: silentLog });
-  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope({ db, numbers: options.numbers ?? (() => undefined) }, deviceId), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
+  const whose = { db, numbers: options.numbers ?? (() => undefined) };
+  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), ...(options.out ? { out: options.out } : {}), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
   const repo = new DevicesRepo(db);
   const bridge = new PhoneBridge({ identity, log: silentLog, links, phone: (fp) => repo.byFingerprint(fp) });
   return { db, bus, events, identity, rpc, links, repo, bridge, stored, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); stored.remove(); } };

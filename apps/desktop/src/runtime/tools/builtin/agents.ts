@@ -259,7 +259,7 @@ function homesPatch(ctx: ToolContext, homes: number[], runsOn: string | undefine
     const pc = resolveDevice(ctx.services, value);
     if ('error' in pc) return pc.error;
     const id = pc.self ? self : pc.id;
-    if (!id || !(pc.self || isCeoPc(ctx.services.db, id))) return `${who} at home on the person's own PCs; ${pc.name} is not one of them.`;
+    if (!id || !(pc.self || isCeoPc(ctx.services.db, id))) return `${who} at home on the PCs of the company's CEOs; ${pc.name} is not one of them.`;
     ids.push(id);
   }
   return [...new Set(ids.filter(Boolean))];

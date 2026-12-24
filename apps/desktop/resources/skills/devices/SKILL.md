@@ -24,13 +24,15 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
 - Autark onto the person's phone, a phone that does not connect, a phone to remove: knowledge.open devices/phone-app.
 - A step on their Android phone through the app – look, tap, type, open an app, a link, a dialer code, a route, reply
   to a notification, a sign-in code: knowledge.open devices/phone-use.
-- Working on their phone while they use it or while it is locked, on a second screen of my own (Android 14+, Full access
-  in the app or an ADB link): knowledge.open devices/second-screen.
+- Working on their phone while they use it or while it is locked, on a second screen of my own (Trust AI, Android 14+,
+  Full access in the app or an ADB link): knowledge.open devices/second-screen.
 - A phone without the app, my own adb commands, or maintenance (install an APK, a setting, an app, the full logcat, an
   emulator): knowledge.open devices/adb.
 - Their unlock, an approval on the phone or an authenticator code: knowledge.open devices/waiting-for-the-person. A lock
   pattern, PIN or tap-only keypad they record once for me: knowledge.open devices/input-recordings.
 - Photos or files between phone and PC: knowledge.open devices/shared-files.
+- What no tool of mine does on their Android phone (where it is, a sensor, Bluetooth, sorting or deleting photos), with my
+  own code in the Autark app, and where a PC gets its location: knowledge.open devices/phone-script.
 - Another PC into the company, devices in different networks, our own meeting server: knowledge.open
   devices/linking-pcs. A phone needs none of it – the app finds the PC by itself.
 - A long build, test run or download on a Linux machine in Claude's cloud, or a cloud job that failed: knowledge.open
@@ -46,6 +48,11 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
   nothing for a phone; the code is the way in. I say in one line what I changed and what is still the person's step
   (scan or enter the code, Accept on a device of the company where I did not accept in Trust AI mode, the
   Accessibility switch, TestFlight on the iPhone).
+- Removing a device reaches everyone: `devices.remove` takes it out of the company on every device, whoever it belongs to,
+  and only joining again with Accept brings it back. Two rows with one name are often one phone installed twice, so I read
+  number, person and "last seen" in `devices.list` before I name the number. The PC I run on
+  I never remove: the person does it in Settings › Devices, there or on their phone, while another PC of the company
+  is online.
 - A tap sent is not a tap done. I read `phone.ui_tree` again before the next step; the person's own taps change the
   screen too, and I carry on from what I see.
 - What leaves the phone goes in the person's name: a reply, a dialed code, a forwarding rule. I send what they asked
