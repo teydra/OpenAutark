@@ -1,15 +1,2 @@
-# Proof of the cut, second half: the same measurement in pieces, then row against row (whole-proof1 and limits-proof1-1 come from the first half).
-1 listen choose both 60 2 wide=wide1 limits-proof1-1 1/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-1
-1 listen choose both 60 2 wide=wide1 limits-proof1-1 2/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-2
-1 listen choose both 60 2 wide=wide1 limits-proof1-1 3/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-3
-2 count others-supertonic-de,others-supertonic-en,try:others-supertonic-xx,de-sentence.thorsten,choose-music,choose-fleurs-de-dev,choose-fleurs-en-dev,choose-yodas-de-00000100,choose-yodas-en-00000100 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:table-proof1
-2 same whole-proof1 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:same-proof1
-# The final test's Kokoro voices once more, now with the words their lexicon lacked. Clips only, no net hears them
-side others kokoro en as:others-kokoro-en-2
-side others kokoro xx as:others-kokoro-xx-2
-side others kokoro en marvin as:others-kokoro-en-marvin-2
-# The calls of each way people say the words, and which clips of the training are nearly the same. Neither needs a new net.
-2 ways 600 as:ways1
-side alike voices-de-60 voices-en-75 turn-de-1-400-1500-9500 turn-en-0-400-1500-9500 voices-de-short voices-en-short turn-de-short foreign-300 pocket-0-40 joined-20 as:alike1
-# A try of the stage heard on the pieces of the proof. Its limits come from two hours a set: not a result.
-3 heard ways1 table-proof1 ground-choose-proof1 wide=wide1 as:heard-try
+# Choose only. One fresh whole and all three pieces on one machine; both counts and exact row equality must pass.
+1 paired others-supertonic-de,others-supertonic-en,try:others-supertonic-xx,de-sentence.thorsten,choose-music,choose-fleurs-de-dev,choose-fleurs-en-dev,choose-yodas-de-00000100,choose-yodas-en-00000100 as:paired-proof1

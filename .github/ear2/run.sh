@@ -240,6 +240,11 @@ reads) # reads <most of each set> <artifact of voices or turn>...: what the reco
 ground) ground "$2" "$W/out"; lap ground made; ls -la out out/said ;; # ground <choose|final>: what stands around the calls of that part, once for all pieces of a measurement
 cpu) # cpu <name>=<artifact of train>[,...] <artifact of ground>: seconds for an hour of sound, every net on this one machine
   ears; nets "$2"; fetch "$3" ground; machine; seconds ;;
+paired) # paired <units, commas between>: proof1 again, all four listens on one runner with one set of inputs
+  proof_units=$2
+  fetch cpu-proof1 cpu-proof1; [ -s cpu-proof1/cpu.txt ]
+  set -- listen choose both 60 2 wide=wide1 limits-proof1-1 1/1 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1
+  ;&
 limits|listen|measure)
   # limits <choose> <de|en|both> <most calls of a voice set> <hours of each archive> <name>=<artifact of train>[,...] <units>...        the least limits at which these nets react wrongly no more often than today's
   # listen <choose|final> <de|en|both> <most> <hours> <nets> <artifacts with their limits, + between> <k/n> <units>...                 what each net hears at them: every n-th call, every n-th long sound
@@ -262,9 +267,21 @@ limits|listen|measure)
   [ -d ground ] || { ground "$PART" "$W/ground"; lap ground made; }
   case $L in *de*) for f in ground/said/*-near.npy; do n=$(basename "$f" -near.npy); mkdir "said/$n"; cp ground/said/"$n"-near.* "said/$n/"; done ;; esac
   { go ear split.py talk "$PART" | grep -E -- "-($L)-"; case $L in en) ;; *) echo "$PART-music -" ;; esac; } > sounds
+  cuts=("$PIECE")
+  if [ -n "${proof_units:-}" ]; then
+    cuts=(1/1 1/3 2/3 3/3)
+    fetch "$LIMITS" "before/$LIMITS"
+    { cat out/machine.txt; java -version 2>&1; ear/bin/python -V; ear/bin/python -I -m pip freeze; sha256sum parakeet/* nets/*.bin before/*/*.tops before/*/limits.tsv; } | tee runtime.txt
+  fi
+  for PIECE in "${cuts[@]}"; do
+  lap "part $PIECE"
   awk -v k="${PIECE%/*}" -v n="${PIECE#*/}" 'NR % n == k % n' sounds > mine; cat mine
-  awk -v h="$H" -v to="$W/hours" '$2 != "-" { print $0, h, to "/" $1 ".raw" }' mine | xargs -r -P 3 -L 1 bash -c 'set -e; one "$@"' _
-  if grep -q ' -$' mine; then ln -s "$W/ground/music-$PART.pcm" "hours/$PART-music.raw"; fi; lap hours there
+  if [ -d proof-hours ]; then
+    while read -r s _; do ln -s "$W/proof-hours/$s.raw" "hours/$s.raw"; done < mine
+  else
+    awk -v h="$H" -v to="$W/hours" '$2 != "-" { print $0, h, to "/" $1 ".raw" }' mine | xargs -r -P 3 -L 1 bash -c 'set -e; one "$@"' _
+    if grep -q ' -$' mine; then ln -s "$W/ground/music-$PART.pcm" "hours/$PART-music.raw"; fi
+  fi; lap hours there
   find said -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | xargs -P 4 -I{} bash -c 'set -e; go ear measure.py calls "$W/said/{}" "$W/ground" '"$PART"' "$W/work" '"$MOST $PIECE"
   { for d in said/*/; do printf '%s\t%s\n' "$(basename "$d")" "$PIECE"; done; awk '{ print $1 "\t1/1" }' mine; } > out/units.tsv; lap calls made
   [ $WHAT != measure ] || seconds
@@ -274,7 +291,7 @@ limits|listen|measure)
     xargs -P 4 -L 1 bash -c 'set -e; ear scores "$W/nets/$0.bin" "$W/hours/$1.raw" 0.2 > "$W/work/scores/$0/set-$1.tsv"' < jobs
     go ear measure.py limits "$W/work" 0.85 0.70 | tee out/limits.txt; lap limits chosen
   else
-    for a in ${LIMITS//+/ }; do fetch "$a" "before/$a"; cp "before/$a"/*.tops nets/; done
+    for a in ${LIMITS//+/ }; do [ -n "${proof_units:-}" ] || fetch "$a" "before/$a"; cp "before/$a"/*.tops nets/; done
     cat before/*/limits.tsv | sort -u | while IFS=$'\t' read -r n name value; do [ ! -s "nets/$n.bin" ] || printf '%s\t%s\t%s\n' "$n" "$name" "$value"; done > work/limits.tsv # the nets of this test only
   fi
   cat work/limits.tsv; for n in "${plain[@]}" "${eights[@]}"; do for k in lit locked; do [ "$(awk -F'\t' -v n="$n" -v k=$k '$1 == n && $2 == k' work/limits.tsv | wc -l)" = 1 ] || { echo "not one limit $k for $n"; exit 1; }; done; done
@@ -290,7 +307,30 @@ limits|listen|measure)
     judge; cp -r work/about out/
     cat work/about/*.tsv | awk -F'\t' '$4 == "yes" && !was[$7]++ { print $7 "\t" $8 }' | ear words > out/clear.tsv
   fi
-  if [ $WHAT = measure ]; then python3 -I "$HOT/go.py" tally.py count "$W/out" "$(cut -f1 out/units.tsv | paste -sd,)" "$W/out"; fi ;;
+  if [ $WHAT = measure ]; then python3 -I "$HOT/go.py" tally.py count "$W/out" "$(cut -f1 out/units.tsv | paste -sd,)" "$W/out"; fi
+  if [ -n "${proof_units:-}" ]; then
+    # Keep only the input audio. Recreate calls, hits, transcripts and the check from scratch, even for the same clip.
+    if [ "$PIECE" = 1/1 ]; then mv hours proof-hours; mv out whole
+    else rm -r hours; mv out "part-${PIECE%/*}"; fi
+    rm -rf work todo; mkdir -p hours work/hits out; machine
+  fi
+  done
+  if [ -n "${proof_units:-}" ]; then
+    mv runtime.txt out/; mkdir out/whole
+    pieces=(part-1 part-2 part-3 cpu-proof1)
+    tally() { python3 -I "$HOT/go.py" tally.py "$@"; }
+    failed=0
+    tally same whole "${pieces[@]}" 2>&1 | tee out/same.txt || failed=1
+    tally count out/whole "$proof_units" whole cpu-proof1 || failed=1
+    tally count out "$proof_units" "${pieces[@]}" || failed=1
+    # Historical reference only: a different machine and a recognizer from before the pin.
+    if fetch whole-proof1 previous; then
+      tally same previous whole > out/previous-vs-whole.txt 2>&1 || echo "See previous-vs-whole.txt (diagnostic)"
+      tally same previous "${pieces[@]}" > out/previous-vs-pieces.txt 2>&1 || echo "See previous-vs-pieces.txt (diagnostic)"
+    fi
+    [ "$failed" = 0 ] || exit 1
+    set -- paired "$proof_units"
+  fi ;;
 count) # count <units, commas between> <artifacts of listen and cpu, + between>: the pieces of a measurement as one table
   for a in ${3//+/ }; do fetch "$a" "pieces/$a"; done; python3 -I "$HOT/go.py" tally.py count "$W/out" "$2" pieces/* ;;
 same) # same <artifact of measure> <artifacts of listen and cpu, + between>: is every row the same, in one piece and in many
