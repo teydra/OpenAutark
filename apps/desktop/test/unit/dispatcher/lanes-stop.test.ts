@@ -11,7 +11,9 @@ import { agent } from '../chat/harness.ts';
 import { flush, setup } from './fakes.ts';
 import { abortTurn, runEntry } from '../../../src/runtime/agents/dispatch-runs.ts';
 import { stopPendingSplits } from '../../../src/runtime/agents/split-stop.ts';
+import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { PARENT_STOPPED } from '../../../src/runtime/splits/service.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { RuntimeServices, SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { CHAT, PARENT, part, world } from '../splits/fixture.ts';
@@ -118,4 +120,57 @@ test("with the split service: the Stop ends the turn's pending groups at once; a
   assert.deepEqual(w.lanes.started, []);
   assert.equal(w.splits.list({ groupId: view.id })[0]!.status, 'stopped');
   assert.equal(w.wakes.list('ag_ava').length, 0, 'nobody is woken');
+});
+
+/** Tom at work in a chat, with a split service that keeps what is stopped as a row of the same database. */
+async function atWork() {
+  const h = setup();
+  h.org.add(agent('ag_tom', 'Tom'));
+  const { db } = h.services;
+  const kv = new KvRepo(db);
+  const note = (key: string) => { kv.set('test.stopped', key, true, 0); };
+  h.services.splits = { afterParentTurn: () => note('pending'), stop: () => { note('running'); return 1; } } as unknown as SplitService;
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
+  h.dispatcher.start();
+  h.chats.send({ conversationId: chat, body: 'build it', authorId: 'human' });
+  await flush();
+  const { runId } = h.executor.last().request;
+  const now = () => ({ turn: kv.get<{ stopped: boolean }>('turnClaims', runId)?.stopped === true, pending: kv.get('test.stopped', 'pending') === true, running: kv.get('test.stopped', 'running') === true });
+  return { h, db, chat, now };
+}
+
+test("Autark ends in the middle of a person's Stop: the turn is kept as stopped together with its parts, or none of it is", async (t) => {
+  for (const how of ['one turn', 'a chat'] as const) {
+    const { h, db, chat, now } = await atWork();
+    const states: Array<ReturnType<typeof now>> = [];
+    let depth = 0;
+    const run = db.run.bind(db);
+    const tx = db.tx.bind(db);
+    t.mock.method(db, 'run', (...given: Parameters<typeof run>) => { const out = run(...given); if (!depth) states.push(now()); return out; });
+    t.mock.method(db, 'tx', (fn: () => unknown) => { depth++; try { return tx(fn); } finally { depth--; if (!depth) states.push(now()); } });
+    const stopping = how === 'a chat' ? stopInChat(h.services, chat, undefined, 'human') : h.dispatcher.interrupt('ag_tom', chat);
+    assert.ok(states.length > 0, how);
+    const whole = { turn: true, pending: true, running: how === 'a chat' };
+    for (const state of states) if (state.turn || state.pending || state.running) assert.deepEqual(state, whole, how);
+    assert.deepEqual(now(), whole, how);
+    await stopping;
+    await h.dispatcher.stop();
+  }
+});
+
+test("a person's Stop that cannot be kept whole is kept piece by piece, and the turn ends", async (t) => {
+  const { h, db, chat, now } = await atWork();
+  const signal = h.executor.last().request.signal;
+  const tx = db.tx.bind(db);
+  let depth = 0;
+  let failed = 0;
+  t.mock.method(db, 'tx', (fn: () => unknown) => {
+    if (depth || failed) return tx(fn);
+    depth++;
+    try { return tx(() => { fn(); failed++; throw new Error('disk full'); }); } finally { depth--; }
+  });
+  const stopping = stopInChat(h.services, chat, undefined, 'human');
+  assert.deepEqual([failed, signal?.aborted, now()], [1, true, { turn: true, pending: true, running: true }]);
+  await stopping;
+  await h.dispatcher.stop();
 });

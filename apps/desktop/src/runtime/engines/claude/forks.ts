@@ -16,6 +16,7 @@
 // turn then cannot resume the new id, the session is reported ended and renewed (the split loses the parent's context).
 // Owns: the pending forks and where a parent resumes from. Never: writes into a home or touches the parent's transcript.
 
+import * as path from 'node:path';
 import type { EngineForkInput, EngineForkResult } from '../types.ts';
 import { sameFolder } from '../shared.ts';
 import { findTranscript, type FileOps } from './files.ts';
@@ -50,6 +51,11 @@ export class ClaudeForks {
   target(ref: string): ResumeAt {
     const parent = this.pending.get(ref);
     return parent ? { resume: parent, fork: ref } : { resume: ref };
+  }
+
+  /** Whether a fork that has not started yet reads session `ref` (the session sweep keeps it then). */
+  reads(ref: string): boolean {
+    return [...this.pending.values()].some((parent) => parent === ref || path.basename(parent) === `${ref}.jsonl`);
   }
 
   /** After a turn on `ref`: the fork is no longer pending once the CLI reported its id or answered (`answered`). */
