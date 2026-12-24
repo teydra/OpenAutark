@@ -18,7 +18,7 @@ function world(more: Partial<JobDeps> = {}) {
   const kv = new KvRepo(memoryDb()); const clock = new FakeClock(); const cloud = new FakeMachine(clock); const files = new FakeFiles(); const wakes: CloudJob[] = [];
   kv.set('cloud.machines', 'cm_one', machineRow(), T0);
   let jobs: CloudJobs;
-  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '/bundle', account: () => 'acc_one', changed: (id) => jobs.poke(id), clock, log: quiet });
+  const machines = new CloudMachines({ kv, channel: cloud, bundle: async () => '/bundle', account: () => 'acc_one', off: () => false, changed: (id) => jobs.poke(id), clock, log: quiet });
   const make = () => new CloudJobs({ kv, channel: cloud, machines, files, wake: (job) => { wakes.push(job); }, changed: () => {}, clean: (text) => text, clock, log: quiet, ...more });
   jobs = make();
   return { kv, clock, cloud, files, wakes, machines, jobs, again: () => { jobs = make(); return jobs; }, modes: () => cloud.sent.flatMap((one) => one.modes) };
@@ -228,7 +228,7 @@ test('a session that no longer exists fails the job and the machine at once', as
 
 test('no internet: a job that was never sent gives up after a few tries, one that runs there is waited for', async () => {
   const before = world();
-  for (let i = 0; i < 20; i += 1) before.cloud.faults.push(offline());
+  for (let i = 0; i < 20; i += 1) before.cloud.faults.push(offline({ unsent: true }));
   before.jobs.add(jobRow('cj_offline'));
   await before.jobs.idle();
   assert.deepEqual([before.jobs.get('cj_offline')!.why, before.cloud.sent.length, before.machines.get('cm_one')!.why], ['not_sent', 6, 'offline']);
