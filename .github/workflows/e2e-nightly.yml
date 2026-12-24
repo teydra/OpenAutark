@@ -2,7 +2,7 @@
 # the runtime's own page in the Chrome that is installed on the runner. Each file runs by itself (apps/desktop/scripts/e2e-night.mjs);
 # the run's summary names the red ones. No pull request waits for it: the files take about an hour together, and a pull request has
 # the unit and window tests.
-# Who hears of a red night: the Runtime Builder's to-do 6.1.4 watches the failed runs of this file and hands each red test to its area.
+# Who hears of a red night: the Runtime Builder's to-do 6.1.32 watches the failed runs of this file and hands each red test to its area.
 # Never: uses a secret, a model account or a person's data, or publishes anything.
 name: End-to-end tests
 
