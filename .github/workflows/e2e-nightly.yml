@@ -54,8 +54,13 @@ jobs:
       - run: npm ci --no-fund --no-audit
         working-directory: services/remote-relay
       - run: node scripts/build.mjs
+      # The agent browser is a real window (runtime/browser/launch.ts, never headless), and the runner has no screen:
+      # the browser files get a virtual one (xvfb comes with the image).
       - name: The files, one after another
         env:
           JOB: ${{ matrix.job }}
           FILES: ${{ inputs.files }}
-        run: node scripts/e2e-night.mjs "$JOB" $FILES
+        run: |
+          screen=()
+          if [ "$JOB" = browser ]; then screen=(xvfb-run -a -s '-screen 0 1600x1000x24'); fi
+          "${screen[@]}" node scripts/e2e-night.mjs "$JOB" $FILES
