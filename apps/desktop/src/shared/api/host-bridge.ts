@@ -64,9 +64,9 @@ export interface HostOps {
   setBadge: { args: { count: number }; result: { ok: true } };
   /** Brings Autark's window to the front (restored, focused) – after a guided export, when the browser covers it. */
   'window.show': { args: Record<string, never>; result: { ok: true } };
-  /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
+  /** MM7: main answers, then stops this runtime and starts it again at once. Answered by RuntimeHost. */
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
-  /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
+  /** MM7: before `ready` – the runtime puts a backup's data in, so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
   'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
