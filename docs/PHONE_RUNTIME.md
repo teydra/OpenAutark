@@ -132,8 +132,8 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
 
-**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) an agent on the
-phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
+**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) and the company in
+Trust AI, an agent on the phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
 How that screen and Full access work, and where they end, is in [PHONE_SECOND_SCREEN.md](PHONE_SECOND_SCREEN.md). The runtime inside the
 phone goes the same way as one on a PC, over the app's link to it, with three differences (`runtime/phone/adb-here.ts`):
 
@@ -147,7 +147,7 @@ phone goes the same way as one on a PC, over the app's link to it, with three di
 - **One phone.** The server looks for no others, on USB, in the network or as emulators.
 
 adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
-keeps going"), and they end with the runtime. Without Full access, or on Android 13 and older, it stays the person's screen.
+keeps going"), and they end with the runtime. Without Full access, in Secure mode, or on Android 13 and older, it stays the person's screen.
 
 **What the phone can open.** `phone.shortcuts` finds what one step opens on this very phone – its apps, its settings pages (also those
 about one app), its apps' own long-press shortcuts, the home screen, notifications and quick settings – and `phone.open` takes the id it
@@ -578,7 +578,10 @@ anywhere else in the Linux.
   agent opens brings adb. Then it reads, taps twice and types in a small test app (`probe/`) while the person writes in another, and once
   more while the phone is locked and dark. Both apps write down what they got: the agent's app all of it, on another display; the person's
   no touch and no change of focus, and what they write next goes on in their own field. Another app is refused at the folder of adb's
-  sockets, and the app listens on no port it did not have before;
+  sockets, and the app listens on no port it did not have before. Then the agent opens Autark's own app there, reads it, taps from page
+  to page and takes a picture (`own-app.mjs`; the picture is in the run's artifact). A yes to paid use given on that screen does not
+  count, and the same yes on the person's screen does; for a company that is not on this phone the app shows nothing; and the switch to
+  Secure mode, made by touch while the agent works, closes the second screen at once, so its next app opens in front of the person;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 

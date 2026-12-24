@@ -160,7 +160,7 @@ test('pricing: the cached part counts at the prior’s cached price, else at a t
   const shipped = Priors.load(path.join(RESOURCES, 'model-priors.json'));
   // Package C: the Claude prices of Claude Code's own table (routing-cost.md section 2.1) and Terra's curated cached price.
   assert.deepEqual(shipped.data.models.filter((entry) => entry.priceCachedInputPerM !== undefined).map((entry) => [entry.match, entry.priceInputPerM, entry.priceOutputPerM, entry.priceCachedInputPerM, entry.priceCacheWritePerM]), [
-    ['claude-opus-5-5*', 4, 20, 0.2, 8], ['claude-fable-5-2*', 8, 40, 0.2, 16], ['claude-fable-5-1*', 10, 50, 0.25, 20], ['claude-sonnet-5-5*', 2, 10, 0.1, 4], ['claude-haiku-5-5*', 0.1, 0.5, 0.01, 0.2], // FIXES-3 C2: the published list price, measured against Claude Code's own figure 18.11.2026
+    ['claude-opus-5-6*', 4, 20, 0.2, 8], ['claude-opus-5-5*', 4, 20, 0.2, 8], ['claude-fable-5-2*', 8, 40, 0.2, 16], ['claude-fable-5-1*', 10, 50, 0.25, 20], ['claude-sonnet-5-6*', 2, 10, 0.1, 4], ['claude-sonnet-5-5*', 2, 10, 0.1, 4], ['claude-haiku-5-5*', 0.1, 0.5, 0.01, 0.2], // FIXES-3 C2: the published list price, measured against Claude Code's own figure 18.11.2026
     ['gpt-6.1-terra*', 1, 5, 0.05, undefined],
     ['grok-4.7*', 2, 6, 0.5, undefined], ['grok-4.6*', 2, 6, 0.5, undefined], ['grok-4.5*', 2, 6, 0.3, undefined], ['grok-4.3*', 1.25, 2.5, 0.2, undefined], // #28: xAI's list prices (docs.x.ai, 07.12.2026)
   ]);

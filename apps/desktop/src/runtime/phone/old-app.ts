@@ -1,8 +1,11 @@
 // An Autark app on the phone that is older than a step or a key: its refusal in words that say what helps.
-// Owns: those sentences and which refusal they stand for. Never: hides any other error, or tries another way itself.
+// Owns: those sentences, which refusal they stand for, and the packages that app has. Never: hides any other error, or tries another way itself.
 
 import type { PhoneUseOp } from '../../shared/api/methods-phone.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+
+/** Autark's own app on the phone, its test build too. */
+export const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;
 
 export const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 export const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on this phone (it updates itself).';

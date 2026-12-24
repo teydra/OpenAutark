@@ -45,8 +45,8 @@ test('one section: the companies (the current one ticked), then Settings; B-078:
   assert.match(source, /<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*sections=\{\[\{ title: 'Add a company', items: addItems\(showForm\) \}\]\}/);
   assert.doesNotMatch(source.match(/<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*/)![0], /class=/, 'the app\'s standard menu look');
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
-  assert.match(source, /if \(!list\.length\) return \[\];/, 'no list (a test profile): no section');
-  assert.match(source, /sections=\{\[\.\.\.\(phone \? phoneSections\(phoneCompanies\.value, setPhoneActing\) : companySections\(companies\.value, setActing\)\), settingsSection\(\)\]\}/, 'only where the companies come from differs; Settings stays last');
+  assert.match(source, /const here = phone \? phoneItems\(phoneCompanies\.value, setPhoneActing\) : companyItems\(companies\.value, setActing\);/, 'only where the companies come from differs');
+  assert.match(source, /sections=\{\[\.\.\.\(here\.length \|\| elsewhere \? \[\{ items: here, below: elsewhere \}\] : \[\]\), settingsSection\(\)\]\}/, 'no list (a test profile) and nothing on another device: no section; Settings stays last');
   assert.match(source, /items: \[\{ label: 'Settings', hint: shortcutHint\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \}\]/);
   assert.doesNotMatch(source, /Forget this phone'/, 'B-084: Forget moved to Settings › Devices');
   assert.doesNotMatch(source, /forgetThisPhone/);

@@ -22,7 +22,15 @@ type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 export type KeyRead = string | undefined | null;
 
 /** The company key a folder holds: undefined without a database or a key in it, null while its database cannot be read. */
-export function storedKey(dir: string): KeyRead {
+export const storedKey = (dir: string): KeyRead => readKey(dir, false);
+
+/**
+ * The same as the question "is this company on this PC?": undefined too when the folder's device was removed from it
+ * (devices/removed-here.ts), so it can be added again. The folder still has its files: whether it is empty asks storedKey.
+ */
+export const heldKey = (dir: string): KeyRead => readKey(dir, true);
+
+function readKey(dir: string, held: boolean): KeyRead {
   const file = path.join(dir, DB_FILE);
   if (!existsSync(file)) return undefined;
   try {
@@ -30,6 +38,7 @@ export function storedKey(dir: string): KeyRead {
     using db = new DatabaseSync(file, { readOnly: true, timeout: 1000 });
     const row = db.prepare("SELECT value FROM kv WHERE ns = 'company' AND key = 'key'").get();
     const pub = row ? (JSON.parse(String(row.value)) as { pub?: unknown } | null)?.pub : undefined;
+    if (held && db.prepare("SELECT 1 FROM kv WHERE ns = 'company' AND key = 'removed-here'").get()) return undefined;
     return typeof pub === 'string' && pub ? pub : undefined;
   } catch { return null; }
 }
@@ -54,7 +63,7 @@ export function storedPerson(dir: string): string | undefined {
  * The companies on this PC (a removed one not) by folder, each with the key it holds; `current`: this company's own, read
  * by its runtime; `unreadable`: its database could not be read now, so what it holds is unknown.
  */
-export function keysHere(app: App, current: string | undefined, read: (dir: string) => KeyRead = storedKey): Array<{ folder: string; key?: string; unreadable?: true }> {
+export function keysHere(app: App, current: string | undefined, read: (dir: string) => KeyRead = heldKey): Array<{ folder: string; key?: string; unreadable?: true }> {
   return listCompanies(app).map((entry) => {
     const key = entry.current ? current : read(companyFolder(app, entry.id)!);
     return { folder: entry.folder, ...(key ? { key } : key === null ? { unreadable: true as const } : {}) };

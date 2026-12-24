@@ -35,7 +35,7 @@ import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { actTool } from './act-tool.ts';
-import { SHORTCUTS_SINCE, SHOW_SINCE } from './old-app.ts';
+import { OWN_APP, SHORTCUTS_SINCE, SHOW_SINCE } from './old-app.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
@@ -64,10 +64,8 @@ const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 /** A phone's number in the device list, also written as text; no ADB serial is that short. */
 const numbered = (value: number | string): number | undefined => (/^\d{1,4}$/.test(String(value).trim()) ? Number(value) : undefined);
 
-/** Autark's own app is no place a yes is kept for: its screen holds the person's asks and settings. */
-const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;
-
-/** Where a 'use' step acts, for the person's yes (security/needs.ts scope). */
+/** Where a 'use' step acts, for the person's yes (security/needs.ts scope). Autark's own app is no place a yes is kept for: its screen
+ *  holds the person's asks and settings. */
 function scopeOfApp(app: PhoneApp | undefined): JobScope | 'look' | undefined {
   if (!app || OWN_APP.test(app.pkg)) return undefined;
   return app.home ? 'look' : { id: app.pkg, name: app.label || app.pkg };
@@ -241,7 +239,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const open = defineTool<{ url?: string; package?: string; app?: string; shortcut?: string; screen?: 'main'; serial?: string }>({
     name: 'phone.open',
-    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. The app goes by the name under its icon or by its package. Where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
+    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. The app goes by the name under its icon or by its package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode it always opens in front of the person. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -273,7 +271,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
       const opened = await adb.open(args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
       const named = link !== undefined && link.text !== args.url;
-      const result = typeof opened === 'string' ? { opened } : opened;
+      const result: Exclude<typeof opened, string> = typeof opened === 'string' ? { opened } : { ...opened };
+      if (ctx.fromCompany !== undefined) Object.assign(result, { screen: 'main', why: 'Only this company\'s own agents have a second screen here.' });
       const note = result.already ? 'Already in front – not reopened.' : result.biometric
         ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : result.front ? `${ELSEWHERE} ${VERIFY}` : VERIFY;
       return json({ ...result, opened: named ? args.url : entry?.title ?? result.opened, ...(named ? { masked: MASKED } : {}), note });

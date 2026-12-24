@@ -55,13 +55,13 @@ final class OfferRows {
      *  another company's, or one of its PCs stands in another company's row, which Companies.add would then take over. */
     static String add(Companies companies, String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired) {
         if (paired.company == null || !paired.company.companyPub.equals(key)) return null;
-        String shown = companies.currentId();
+        String shown = companies.chosen();
         List<PhoneConnection.Paired> here = new ArrayList<>(companies.behind().values());
         if (companies.current() != null) here.add(companies.current());
         for (PhoneConnection.Paired kept : here) if ((kept.company == null || !kept.company.companyPub.equals(key)) && shares(kept, paired)) return null;
         for (PhoneConnection.Paired extra : extras) companies.add(extra, true);
         String id = companies.add(paired);
-        if (shown != null) companies.setCurrent(shown);
+        if (shown != null) companies.choose(shown);
         return id;
     }
 

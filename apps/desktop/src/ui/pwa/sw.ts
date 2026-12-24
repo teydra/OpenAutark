@@ -47,7 +47,7 @@ const CACHE = `workforce-shell-${BUILT ? __BUILD_ID__ : 'v1'}`;
 const EXTRA: readonly string[] = typeof __SHELL_EXTRA__ !== 'undefined' && Array.isArray(__SHELL_EXTRA__) ? __SHELL_EXTRA__ : [];
 /** What main.js needs to run – exactly the files the build id covers (none without a build id). */
 const BOOT = new Set(BUILT ? ['/main.js', ...EXTRA] : []);
-const SHELL = [...new Set(['/', '/index.html', '/main.js', '/main.css', '/manifest.webmanifest', '/icon.png', ...EXTRA])];
+const SHELL = [...new Set(['/', '/index.html', '/older-webview.js', '/main.js', '/main.css', '/manifest.webmanifest', '/icon.png', ...EXTRA])];
 /** Paths that must always go to the network (live data, auth, uploads). */
 const NEVER_CACHE = [/^\/rpc/, /^\/ws/, /^\/files\//, /^\/api\//, /^\/pair/, /^\/sandbox\//];
 

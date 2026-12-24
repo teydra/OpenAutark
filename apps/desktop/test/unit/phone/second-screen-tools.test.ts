@@ -82,3 +82,12 @@ test('a chat, and a part of an agent, has a screen of its own; a step for the pe
   assert.equal(personStep(ctx).screen, undefined);
   assert.equal(personStep(ctx).job, 'run_1');
 });
+
+test('an agent of another company on this PC has no second screen here, and the answer says so', async (t) => {
+  const h = rig(t, true);
+  const guest = { ...h.ctx, fromCompany: 'Company 2' } as ToolContext;
+  assert.equal(phoneStep(guest).screen, undefined);
+  const said = JSON.stringify(await h.tool('phone.open').run({ package: 'com.maps' }, guest));
+  assert.match(said, /\\?"screen\\?":\s?\\?"main\\?"/);
+  assert.match(said, /Only this company's own agents have a second screen here/);
+});

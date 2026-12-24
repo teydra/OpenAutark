@@ -9,11 +9,13 @@
 // - an agent's turn (agents/dispatcher.ts pump): none starts on this device while agents are off here, its wakes wait;
 // - an agent's place (org/service.ts): a device with agents off is refused as the device a move puts it on and as a new
 //   home, and no agent is made on one (it would run there).
+// 23.12.2026: a device that was removed from the company counts as one with agents off, for itself (removed-here.ts).
 // Owns: the check and its words. Never: sets the flag or moves an agent.
 
 import type { Db } from '../db/database.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { removedHere } from './removed-here.ts';
 import { DevicesRepo } from './repo.ts';
 
 interface Named { name: string; n?: number; self: boolean }
@@ -23,7 +25,7 @@ export function commOnlyDevice(db: Db, ref?: string): Named | undefined {
   try {
     const repo = new DevicesRepo(db);
     const record = ref ? repo.get(ref) : repo.self();
-    return record?.commOnly ? { name: record.name, ...(record.n !== undefined ? { n: record.n } : {}), self: record.self } : undefined;
+    return record && (record.commOnly || (record.self && removedHere(db))) ? { name: record.name, ...(record.n !== undefined ? { n: record.n } : {}), self: record.self } : undefined;
   } catch {
     return undefined;
   }
@@ -42,6 +44,7 @@ const named = (device: Named): string => `${device.name}${device.n !== undefined
 export function toolRefusal(db: Db, ref?: string): string | undefined {
   const device = commOnlyDevice(db, ref);
   if (!device) return undefined;
+  if (device.self && removedHere(db)) return `This device, ${named(device)}, was removed from the company, so agents may not work on it. Nothing ran here.`;
   return device.self
     ? `Agents may not work on this device, ${named(device)}: its switch "Agents may work on this device" is off (Settings). Nothing ran here.`
     : `${named(device)} has agents off: nothing runs there for an agent – another PC from devices.list takes the call.`;

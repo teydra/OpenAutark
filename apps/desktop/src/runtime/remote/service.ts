@@ -130,14 +130,14 @@ export class RemoteService {
     const numbers = this.deps.numbers();
     const mine = this.deps.company.self();
     const ceo = mine && numbers ? isCeo(numbers.user(mine.user)) : false;
-    const enter = this.deps.handed?.code();
+    const enter = this.deps.handed?.code(), removed = this.deps.removed?.();
     return {
       self: {
         deviceId: self.id, name: self.name, fingerprint: this.deps.identity.fingerprint, findable: this.findable(), ...this.deps.company.ids(),
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
       incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
-      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}),
+      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}), ...(removed ? { removed } : {}),
     };
   }
 
@@ -310,6 +310,7 @@ export class RemoteService {
   /**
    * A new company folder on the person's other PC, where they tapped this company, and this PC's sibling vouches for it
    * (profile-pc.ts grantForPc): this company's own admission, for its own person's PC only, and only as it stands (standing).
+   * Its mark is not kept here, as a phone's is: before its first link this entry could lose against a PC copied from the same disk (twins.ts).
    */
   async linkPc({ pc, person, mark }: PcApproval): Promise<PcGrant> {
     const { deps } = this;
@@ -413,7 +414,7 @@ export class RemoteService {
   /** My request was accepted, or I added the company from my other PC: the grant is applied here and the company's devices are dialed. `name`: my person's own, proposed. */
   private async joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void> {
     await applyGrant({
-      db: this.deps.db, log: this.deps.log, company: this.deps.company, numbers: () => this.deps.numbers(), selfId: this.deps.identity.deviceId,
+      db: this.deps.db, bus: this.deps.bus, log: this.deps.log, company: this.deps.company, numbers: () => this.deps.numbers(), selfId: this.deps.identity.deviceId,
       named: (company, person, zone) => { try { this.deps.joinedCompany?.(company, person, zone); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },
       dial: (deviceId) => this.deps.mesh.linked(deviceId, 'joiner'),
       alreadyHere: (company) => this.deps.alreadyHere?.(company), terms: (ref, record) => this.deps.terms?.take(ref, record),

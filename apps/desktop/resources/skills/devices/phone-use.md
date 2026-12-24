@@ -19,7 +19,7 @@ minApp: 0.3.77
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
   same link while Phone use is on.
 - Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
-  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). On Android 14
+  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). In Trust AI on Android 14
   or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
   so (knowledge.open devices/second-screen). The rest of this page is about the screen they hold.
 - A locked or dark phone I work on too. First I take what needs no screen: a notification's own actions
@@ -32,7 +32,8 @@ minApp: 0.3.77
   So when they are at the phone and want it, I press `show`: the cover goes and the phone stays open for them, until its
   display goes off. From then on I work in the open: whoever is beside the phone sees my steps. When nobody is there, I
   press `lock` once my work is done. Otherwise a phone I found locked never stays open behind me: it locks again when my
-  task ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover.
+  task ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover, also
+  in the middle of a step; that step then says so.
   Over ADB alone there is no cover, and a display I turn on is seen; `show` only turns it on there, so it gives nobody
   the phone: one I unlocked still locks when my task ends.
 - A phone whose display is broken or that the person wants left dark shows `screenDark: true` in `phone.status`; the
