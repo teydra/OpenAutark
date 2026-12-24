@@ -6,7 +6,7 @@
 // 18.11.2026: from 'system' only tabs.changed, as the tabs shared with them (rpc-pane.ts sharedPane; 21.11.2026 with their
 // own space 'person:<id>' as their global pane) – and for a CEO agentCore.changed (an agent id: its page reads SYSTEM.md again).
 // 24.12.2026: and their own settings view (perspective.ts personSettings: the company's name and logo, their name and
-// picture) as settings.updated the moment it changed (ownSettingsNews) – never the owner's settings, nor that those moved.
+// picture) as settings.updated the moment it changed (OwnSettings) – never the owner's settings, nor that those moved.
 // Also the rights key of a person's connection
 // (personRights): changed rights close it (rpc/server.ts).
 // F13: a CEO's device hears every company chat it reads (access.ts chatAccess) and their tasks (readsTask), and gets
@@ -104,6 +104,7 @@ export function personMayReceive(s: Services, scope: PersonScope, topic: Topic, 
   return false;
 }
 
+type Listener = { scope: ClientScope; topics: ReadonlySet<Topic> };
 /** What each open connection of a person last heard of their settings view. */
 const heard = new WeakMap<object, string>();
 
@@ -113,7 +114,7 @@ const heard = new WeakMap<object, string>();
  * member nothing, not even that something moved: also their time zone, which is in the view, is no news of its own. The
  * first look (as the connection opens) only remembers; one that does not listen to 'system' yet hears it as soon as it does.
  */
-export function ownSettingsNews(s: Services, client: { scope: ClientScope; topics: ReadonlySet<Topic> }): Replacement | undefined {
+function ownSettingsNews(s: Services, client: Listener): Replacement | undefined {
   const person = client.scope.kind === 'person' ? personOf(s, client.scope.personId) : undefined;
   if (!person || !s.settings) return undefined;
   const data = personSettings(s.settings.get(), person);
@@ -123,6 +124,26 @@ export function ownSettingsNews(s: Services, client: { scope: ClientScope; topic
   if (before === now || (before !== undefined && !client.topics.has('system'))) return undefined;
   heard.set(client, now);
   return before === undefined ? undefined : { event: 'settings.updated', data };
+}
+
+/** Tells the connections it is given of their own settings view when it changed (rpc/server.ts). */
+export class OwnSettings<C extends Listener> {
+  private readonly services: () => Services;
+  private readonly send: (client: C, news: Replacement) => void;
+
+  constructor(services: () => Services, send: (client: C, news: Replacement) => void) {
+    this.services = services;
+    this.send = send;
+  }
+
+  look(clients: Iterable<C>): void {
+    for (const client of clients) {
+      try {
+        const news = ownSettingsNews(this.services(), client);
+        if (news) this.send(client, news);
+      } catch { /* no people here */ }
+    }
+  }
 }
 
 /** A chat a person may no longer see (they left or were removed): its list row becomes 'conversation.removed'. */
