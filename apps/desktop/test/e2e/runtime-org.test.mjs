@@ -6,9 +6,10 @@
 //     approval to-do); the Secretary exists once,
 //     reports to the person (no manager, her own root) and works in the new Private space – her
 //     own system prompt says both.
-//  3. Delegation: the Manager gives a web developer a job (tasks.add for the developer); the
-//     developer finishes it with tasks.update (status done) in its 'task' turn; its giver hears how it
-//     ended (tasks/lifecycle.ts tellGiver) – tasks rebuild P2: the person whose chat line started it is
+//  3. Delegation: the Manager gives a web developer a job (tasks.save for the developer, with doneWhen:
+//     work for a colleague names its outcome); the developer finishes it with tasks.save's old name
+//     tasks.update (status done) in its 'task' turn; its giver hears how it ended (tasks/lifecycle.ts
+//     tellGiver) – tasks rebuild P2: the person whose chat line started it is
 //     its giver (a 'done' notice), the chat is only its origin (no 1:1 work room, no ledger.givenIn).
 //  4. Scale: 30 agents in 3 spaces under 3 managers (and the Manager above them) – org depth and
 //     counts, the chain of command in each prompt (lead first, then the reports, 16 agents by name
@@ -126,14 +127,14 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
   const brief = await client.call('chats.create', { title: 'Website', agentIds: [manager.id] });
   await client.call('events.subscribe', { topics: ['system', `chat:${brief.id}`, `runs:${dev.id}`, `runs:${manager.id}`] });
 
-  // tasks.update closes the turn's own task when it names none.
+  // tasks.update (an old name of tasks.save) closes the turn's own task when it names none.
   const complete = '[[tool:tasks.update {"status":"done","result":"Built"}]]';
   // The fake engine runs directives only from new input: the developer's turn reads the Manager's wake note ("<Manager> gave
   // me "<title, 120 characters>"") as new – no chat line holds the task (tasks rebuild P2) – so the finishing directive
   // stands whole in the title's characters 61–120, past the 60 its line labels quote (a cut-off directive there would swallow it).
   const head = 'Build the landing page: headline, three benefits, a sign-up.';
   assert.ok(head.length >= 60 && head.length + 1 + complete.length <= 120, `${head.length + 1 + complete.length} characters`);
-  const job = { for: dev.id, title: `${head} ${complete}`, notes: 'One page; brand colours; works on phones.' };
+  const job = { for: dev.id, title: `${head} ${complete}`, doneWhen: 'The page is live in the preview and works on phones.', notes: 'One page; brand colours; works on phones.' };
   // The task's room quotes the person's line as a status line of 300 characters (tasks/thread.ts keepLine): the
   // brief comes first, so no directive of the Manager's own call reaches the developer.
   const text = 'The landing page presents the product on one screen: a headline, three short benefits, the pricing table and a sign-up '
@@ -142,14 +143,14 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
   assert.ok(text.length > 300);
   const doneTask = later(waitForNew(client, 'task.upserted', (task) => task.title === job.title && task.status === 'done', 30_000));
   const notice = later(waitForNew(client, 'notify', (note) => note.kind === 'done' && note.title.startsWith('Done: Build the landing page'), 30_000));
-  const sent = await ask(client, brief.id, manager.id, `${text} [[tool:tasks.add ${hidden(job)}]]`, { pattern: /tasks\.add → / });
-  const delegated = toolResult(sent.message.body, 'tasks.add');
+  const sent = await ask(client, brief.id, manager.id, `${text} [[tool:tasks.save ${hidden(job)}]]`, { pattern: /tasks\.save → / });
+  const delegated = toolResult(sent.message.body, 'tasks.save');
   assert.deepEqual([delegated.ok, delegated.owner], [true, `${dev.name} (${dev.id})`], JSON.stringify(delegated));
 
   const done = await doneTask;
   assert.equal(done.id, delegated.taskId);
   // Tasks rebuild P2: a task never enters a chat – the brief chat is its origin, nobody is seated anywhere, and the person
-  // whose line started the Manager's tasks.add is its giver (no ledger.givenIn).
+  // whose line started the Manager's tasks.save is its giver (no ledger.givenIn).
   assert.deepEqual([done.conversationId, done.origin?.source, done.assignedBy], [undefined, `chat:${brief.id}`, 'human']);
   assert.deepEqual([done.assigneeId, done.createdBy, done.parentId], [dev.id, manager.id, undefined]);
   assert.equal(done.result?.summary, 'Built');
