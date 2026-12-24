@@ -276,7 +276,7 @@ public final class WakeRestTest {
             room.goes(2 * MORE, null, 0);
         }
         System.out.println("  a room at " + loud + ": " + told[0] + " looks were still, " + longer + " of them longer, " + told[1] + " found a sound");
-        check(told[1] == 0 && told[0] == looks && longer <= looks / 20, "a still room ends no nap");
+        check(told[1] == 0 && told[0] == looks && longer * 100 <= looks, "a still room ends no nap, and hardly a look in it goes on");
         short[] call = clip();
         int ends = 0, words = 0, open = 0, missed = 0, again = 0;
         for (int from = 0; from + LiveMic.BLOCK * 6 < call.length; from += LiveMic.BLOCK * 2) { // the look begins anywhere in the call
