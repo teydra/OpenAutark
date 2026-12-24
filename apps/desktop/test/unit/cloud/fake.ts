@@ -48,6 +48,8 @@ export class FakeMachine implements MachineChannel {
   plan: (job: string) => Plan = () => ({});
   /** Messages that never arrive. */
   deaf = 0;
+  /** Its disk is full: no cancel can be written there, and it says so. */
+  full = false;
   /** Thrown by the next calls, one each. */
   readonly faults: Error[] = [];
   /** How long the model keeps waiting before it ends its turn. */
@@ -110,6 +112,7 @@ export class FakeMachine implements MachineChannel {
       if (job.endAt <= this.turnTill) this.end(a.id, job);
       this.awake(this.turnTill);
     } else if (a.mode === 'cancel') {
+      if (this.full) { this.say(now, 'refused', { job: a.id, why: 'error', text: b64('ENOSPC: no space left on device') }); return now; }
       const job = this.jobs.get(a.id);
       if (job && !job.lost && job.endAt > now) { this.unsay(a.id); job.endAt = now; job.exit = 128; job.why = 'cancelled'; job.ms = now - job.t0; this.turnTill = now; }
       if (!job) this.jobs.set(a.id, { ms: 0, exit: 130, output: '', files: {}, t0: now, endAt: now, why: 'cancelled', lost: false, minutes: 0, results: [] }); // its place is taken (runner.mjs cancel)

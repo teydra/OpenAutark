@@ -44,13 +44,13 @@ export async function handOver(way: Way): Promise<Marker> {
   if (again) { const found = await whileOff(way, own, job.sentAt ?? 0); if (found) return found; }
   const files = await Promise.all(job.files.map(async ({ name }) => ({ name, bytes: await way.files.kept(job.id, name) })));
   // Until its machine is usable nothing is handed over, so that another one can still take it.
-  let machine = way.machine();
-  for (let ms: number | undefined = 0; ms !== undefined;) {
-    way.may();
+  let machine: CloudMachine; let ms: number | undefined;
+  do {
+    way.may(); // first: a machine that was removed meanwhile leaves the job to another one
     machine = way.machine();
     if (machine.state === 'failed' && !hasSession(machine)) throw new JobOver('not_sent', whyText(machine)); // no session to hand it to, and no other machine is left: whoever gave the job can act
     ms = calls.waits(machine, true); if (ms !== undefined) await calls.nap(machine.id, ms);
-  }
+  } while (ms !== undefined);
   const run = runMessage(job.id, job.script ?? '', { minutes: job.minutes, files: files.map(({ name, bytes }) => ({ name, sha256: sha256(bytes) })), results: job.results.map(({ name }) => name) });
   const messages = inMessages([...putMessages(job.id, files), run]);
   way.save({ state: 'sent', session: machine.session, ...(again ? {} : { unsent: true, sentAt: way.clock.now() }) }); // before the send: a crash in between looks first, and only in that session

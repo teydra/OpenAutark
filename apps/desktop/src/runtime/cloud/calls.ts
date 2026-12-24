@@ -71,7 +71,7 @@ export class Calls {
         if (found !== undefined) return found;
         if ((fault && !last) || this.deps.clock.now() - sent > ANSWER_MS) break; // judged after a look: a PC that slept meanwhile has just looked
       }
-      if (last) { if (fault) this.fault(machine, fault); throw fault?.unsent ? fault : new Silent(fault?.message); }
+      if (last) { guard?.(); if (fault) this.fault(machine, fault); throw fault?.unsent ? fault : new Silent(fault?.message); }
       if (fault?.unsent) { guard?.(); await this.nap(machine.id, againIn(failed, PACE.send)); }
     }
   }
@@ -91,8 +91,8 @@ export class Calls {
         return transcript;
       } catch (error) {
         if (!noWay(error)) throw error;
+        guard?.(); // also before it is given up: a stop or a switched-off plan during the last try is no failure
         if (tries >= TRIES && this.deps.clock.now() > this.deps.patience(machine.id)) { this.fault(machine, error); throw error; }
-        guard?.();
         await this.nap(machine.id, againIn(tries, PACE.send));
       }
     }

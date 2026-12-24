@@ -22,6 +22,7 @@ import { answerFor, ending } from './answers.ts';
 import { piecesOf, resultsOf, type Ask } from './bring-back.ts';
 import { ANSWER_MS, Calls, noWay } from './calls.ts';
 import { CloudError, type MachineChannel } from './channel.ts';
+import type { Transcript } from './claude/transcript.ts';
 import type { JobFiles } from './files.ts';
 import { handOver, type Way } from './hand-over.ts';
 import { Standstill } from './held.ts';
@@ -243,9 +244,9 @@ export class CloudJobs {
     try {
       halt();
       // After a restart the machine may have gone on without us: look before anything is sent again (one that was only sent: handOver).
-      if (job.state === 'running') state = answerFor(job.id, await this.calls.look(machine(), halt));
+      if (job.state === 'running') state = this.word(job, await this.calls.look(machine(), halt));
       // It has run there, so the script is gone from here: the machine is asked, nothing is handed over again.
-      state ??= await (job.state === 'running' ? this.calls.ask(machine(), () => [holdMessage(job.id, 5)], (t) => answerFor(job.id, t), { guard: halt }) : handOver(this.way(job)));
+      state ??= await (job.state === 'running' ? this.calls.ask(machine(), () => [holdMessage(job.id, 5)], (t) => this.word(job, t), { guard: halt }) : handOver(this.way(job)));
     } catch (error) { // whatever ended that, a job that is to stop is not left with its script there or on its way
       if (this.moved(job)) throw new Moved();
       if (error instanceof Closed || error instanceof Moved || !(error instanceof Halted || this.get(job.id)?.stopping)) throw error;
@@ -281,7 +282,7 @@ export class CloudJobs {
         }
         const pause = looks;
         await this.calls.nap(job.machine, () => this.line.lookIn(job.machine, pause, this.open()));
-        state = answerFor(job.id, await this.calls.look(machine(), halt)) ?? state;
+        state = this.word(job, await this.calls.look(machine(), halt)) ?? state;
       } catch (error) { if (!(error instanceof Halted)) throw error; } // the next round asks the machine to end it
     }
   }
@@ -301,10 +302,13 @@ export class CloudJobs {
     return this.calls.ask(machine, () => [cancelMessage(job.id)], (t) => ending(job.id, t));
   }
 
-  /** The cancel was not answered. A hook that waits lets none through, so what is known to run there is watched to its end like any
-   *  other job: let go now, the next one would be sent into that wait. */
+  /** The last word on a job. A cancel may be out as soon as it is to stop, also while its stop cannot be kept yet. */
+  private word(job: CloudJob, seen: Transcript): Marker | undefined { const now = this.get(job.id) ?? job; return answerFor(job.id, seen, now.stopping || this.owed.has(now)); }
+
+  /** The cancel was not answered, or refused. A hook that waits lets none through, so what is known to run there is watched to its end
+   *  like any other job: let go now, the next one would be sent into that wait. */
   private there(job: CloudJob): Marker {
-    const seen = this.calls.last(job.machine); const last = seen && answerFor(job.id, seen);
+    const seen = this.calls.last(job.machine); const last = seen && this.word(job, seen);
     if (!last && this.get(job.id)?.state !== 'running') throw new Silent();
     return last ?? { kind: 'running', at: this.deps.clock.now(), fields: {} };
   }
