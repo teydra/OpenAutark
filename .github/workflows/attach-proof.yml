@@ -1,0 +1,95 @@
+name: Attachments without a connection, proof (throwaway)
+on:
+  push:
+    branches: ['ci/attach-proof-1']
+permissions:
+  contents: read
+concurrency:
+  group: proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { of: change, only: '' }
+          - { of: before, only: '^(0|1a|2|3|5|6) ' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: The code before the change
+        if: matrix.of == 'before'
+        run: |
+          git fetch -q --depth=1 origin 97a9cf412d7aeb3a190b5043c7d3a37fff9799ed
+          git rm -rq apps services && git checkout FETCH_HEAD -- apps services && git log -1 --format=%h FETCH_HEAD
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image="system-images;android-36;google_apis;x86_64"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          yes | sdkmanager --install "$image" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          echo no | avdmanager create avd -n proof -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=no\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/proof.avd/config.ini
+          nohup emulator -avd proof -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 4096 -cores 3 > emulator.log 2>&1 &
+      - name: Probe apps, pictures, a file
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null
+          bash probe/build.sh
+      - name: This run's meeting server, and a page and windows the proof can look at
+        run: |
+          set -e
+          A=apps/android/app/src/main/java/com/teydralab/autark/android
+          sed -i 's#wss://telecoding-relay.onrender.com/autark#ws://127.0.0.1:18080#' $A/ConnectionAddress.java
+          sed -i 's#setWebContentsDebuggingEnabled(false)#setWebContentsDebuggingEnabled(true)#' $A/PhoneWeb.java
+          sed -i 's#addFlags(WindowManager.LayoutParams.FLAG_SECURE | #addFlags(#' $A/phoneuse/BubbleTyping.java
+          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#; s#25 \* 60_000#90 * 60_000#' apps/ios/Tools/e2e-pc.mjs
+          sed 's#autark.android.phonepc#autark.android.preview#' apps/android/tools/phonepc/emulator-page.mjs > apps/android/tools/phonepc/proof-page.mjs
+          grep -q 'runtimeToken' apps/ios/Tools/e2e-pc.mjs && grep -q '90 \* 60_000' apps/ios/Tools/e2e-pc.mjs && grep -q '127.0.0.1:18080' $A/ConnectionAddress.java
+          grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java && grep -q 'android.preview' apps/android/tools/phonepc/proof-page.mjs && ! grep -q 'addFlags(WindowManager.LayoutParams.FLAG_SECURE' $A/phoneuse/BubbleTyping.java
+      - name: The PC
+        run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
+      - name: The app's build
+        run: |
+          set -e
+          mkdir -p apps/android/app/build/generated/ui && cp -r apps/desktop/app/ui apps/android/app/build/generated/ui/ui
+          node apps/desktop/scripts/ui-list.mjs apps/android/app/build/generated/ui/ui | tail -1
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          cd apps/android
+          for n in 1 2 3; do sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug && break; [ $n = 3 ] && exit 1; sleep 45; done
+          ls -la app/build/outputs/apk/site/debug
+      - name: Proof
+        timeout-minutes: 55
+        env:
+          OF: ${{ matrix.of }}
+          ONLY: ${{ matrix.only }}
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 400 adb wait-for-device
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 15; adb root; sleep 3; timeout 60 adb wait-for-device; adb shell id -u; adb shell getprop ro.build.fingerprint; adb logcat -G 8M
+          for a in one two; do adb install -r -g probe/out/$a.apk | tail -1; done
+          adb install -r -g apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
+          node probe/proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
+      - if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"; mkdir -p out-proof
+          timeout 40 adb logcat -d 2>/dev/null | grep -iE 'AndroidRuntime|FATAL|autark  |PROBE|chromium.*CONSOLE' | sed -E 's/[0-9]{3} ?[0-9]{3} ?[0-9]{3}/…/g' | tail -300 > out-proof/log.txt || true
+          grep -E 'FATAL|AndroidRuntime' out-proof/log.txt | tail -40 || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: attach-${{ matrix.of }}
+          path: out-proof
+          retention-days: 5
