@@ -19,6 +19,8 @@ export const NEEDS_IPHONE_APP = 'Opening things on this iPhone needs a newer Aut
 export const IPHONE_HINT = ' · no phone use on an iPhone, but phone.shortcuts and phone.open bring up known apps, some settings pages and web addresses there while the person has Autark in front';
 /** After an open: iOS lets an app open something only while it is in front, and shows it no other app's screen. */
 export const AWAY = 'It is in front of the person now and Autark is behind it. I cannot see that screen, and the next phone.open works once they are back in Autark.';
+/** After a settings page: iOS says it opened as soon as Settings is up, also when Settings then stays on its first page or at the list of apps. */
+export const AWAY_PAGE = `${AWAY} Settings can stop a step above that page; they tap on from there.`;
 
 const ID = /^(app|settings):[\w.-]{1,200}$/;
 const line = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');

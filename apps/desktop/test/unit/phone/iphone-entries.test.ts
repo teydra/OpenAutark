@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
-import { AWAY, IPHONE_HINT, IPHONE_LIMITS, iphoneEntriesOf, isIphone, NEEDS_IPHONE_APP, NO_ADB_ON_IPHONE } from '../../../src/runtime/phone/iphone-entries.ts';
+import { AWAY, AWAY_PAGE, IPHONE_HINT, IPHONE_LIMITS, iphoneEntriesOf, isIphone, NEEDS_IPHONE_APP, NO_ADB_ON_IPHONE } from '../../../src/runtime/phone/iphone-entries.ts';
 import { phoneList } from '../../../src/runtime/phone/list.ts';
 import type { Shortcut } from '../../../src/runtime/phone/shortcuts.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
@@ -88,7 +88,7 @@ test('an iPhone tells its known apps and the settings pages Apple opens; the lim
 test('phone.open sends an iPhone the entry\'s id alone, asks it for nothing it does not know, and says that Autark is behind now', BOUNDED, async () => {
   const { call, asked } = rig();
   const page = (await call('phone.open', { shortcut: 'settings:passwords' })).told;
-  assert.deepEqual([page.opened, page.away, page.note], ['AutoFill & passwords', true, AWAY]);
+  assert.deepEqual([page.opened, page.away, page.note], ['AutoFill & passwords', true, AWAY_PAGE]);
   assert.deepEqual(asked.at(-1), { op: 'open', args: { shortcut: { id: 'settings:passwords' } } });
   assert.equal((await call('phone.open', { url: 'https://example.org/a?b=c' })).told.note, AWAY);
   assert.deepEqual(asked.at(-1), { op: 'open', args: { url: 'https://example.org/a?b=c' } });
