@@ -148,11 +148,13 @@ enum QuickCenter {
     }
 
     /// A task (the dictation, a screenshot without a chosen chat): kept in the inbox with `clientId` (made once for it), then the
-    /// inbox goes out if the PC answers in time. True when this post went now; false when it waits in the inbox.
+    /// inbox goes out if the PC answers in time. True when this post went now; false when it waits in the inbox. `onKept` runs as
+    /// soon as the inbox holds it, before the wait for the PC.
     @discardableResult
-    static func post(text: String, files: [OutFile], clientId: String = QuickSend.clientId()) async throws -> Bool {
+    static func post(text: String, files: [OutFile], clientId: String = QuickSend.clientId(), onKept: @Sendable () -> Void = {}) async throws -> Bool {
         let box = inbox
         let kept = try box.put(chat: nil, text: text, files: files, clientId: clientId)
+        onKept()
         let agreed = await MainActor.run { () -> Bool in
             if !AppModel.shared.aiConsent.agreed { AppModel.shared.askAiConsent() }
             return AppModel.shared.aiConsent.agreed

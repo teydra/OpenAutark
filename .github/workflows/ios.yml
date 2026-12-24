@@ -140,9 +140,19 @@ jobs:
             -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
             -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/AppLeaveTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
-            -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests \
+            -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests -only-testing:AutarkTests/DictationTests \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
+
+      - name: Verify that all eight recording cases ran
+        run: |
+          grep -E "Test Case .*DictationTests.* passed" "$RUNNER_TEMP/test.log" | sort -u
+          python3 - <<'PY'
+          import os, pathlib, re
+          names = re.findall(r'func (test\w+)\(', pathlib.Path('Tests/AppTests/DictationTests.swift').read_text())
+          results = [line for line in (pathlib.Path(os.environ['RUNNER_TEMP']) / 'test.log').read_text().splitlines() if 'DictationTests' in line and ' passed' in line]
+          assert len(names) == 8 and all(any(name in line for line in results) for name in names), names
+          PY
 
       - name: Count the tests
         if: always()
