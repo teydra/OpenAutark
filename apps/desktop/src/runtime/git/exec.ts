@@ -85,14 +85,21 @@ export class GitRunner {
     const fold = (text: string) => (win ? text.toLowerCase() : text);
     const workspace = fold(impl.resolve(real(this.deps.paths.workspace)));
     const isFile = this.deps.isFile ?? defaultIsFile;
+    const inside = (name: string) => {
+      const rel = impl.relative(workspace, fold(impl.resolve(real(name))));
+      return rel !== '..' && !rel.startsWith('..' + impl.sep) && !impl.isAbsolute(rel);
+    };
     this.resolved = undefined;
     for (const entry of (key ? env[key] ?? '' : '').split(win ? ';' : ':')) {
       const dir = entry.trim().replace(/^"(.*)"$/, '$1');
       if (!dir || !impl.isAbsolute(dir)) continue;
-      const relative = impl.relative(workspace, fold(impl.resolve(real(dir))));
-      if (relative === '' || (!relative.startsWith('..') && !impl.isAbsolute(relative))) continue;
+      if (inside(dir)) continue;
       const file = impl.join(dir, win ? 'git.exe' : 'git');
-      if (isFile(file)) { this.resolved = win ? gitItself(file, isFile) : file; break; }
+      if (!isFile(file) || inside(file)) continue;
+      const target = win ? gitItself(file, isFile) : file;
+      if (target !== file && inside(target)) continue; // the wrapper would start it too
+      this.resolved = target;
+      break;
     }
     return this.resolved;
   }

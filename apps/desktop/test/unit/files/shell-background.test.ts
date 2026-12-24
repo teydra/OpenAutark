@@ -101,7 +101,7 @@ test('background: Autark restarts while it runs – the next start wakes its tas
   await settle();
 });
 
-test('6.1.35: Autark restarts while one still waits for memory – its agent reads that it never started; one whose turn came reads as ever', async (t) => {
+test('6.1.35: Autark restarts while one still waits for memory – its agent checks for a result even if the last record still says waiting; one whose turn came reads as ever', async (t) => {
   const h = harness();
   h.org.add(agent('ag_anton', 'Anton'));
   const task = h.tasks.create({ title: 'Build', assigneeKind: 'agent', assigneeId: 'ag_anton', createdBy: 'ag_anton' });
@@ -122,6 +122,6 @@ test('6.1.35: Autark restarts while one still waits for memory – its agent rea
   assert.equal(woken.length, 1, 'one wake for the task, with a line for each command');
   assert.deepEqual(woken[0].note!.split('\n').filter(Boolean).sort(), [
     'Autark restarted while my background command "npm run build" ran; its outcome is unknown – I check its result before running it again.',
-    'Autark restarted while my background command "npm test" still waited for memory: it never started. If it is still needed, I give it again.',
+    'Before Autark restarted, the last record of my background command "npm test" was that it waited for memory. It may have started since – I check its result before running it again.',
   ]);
 });

@@ -8,7 +8,7 @@
 // - One a turn waits for starts HEAVY_MAX_MS after it was given at the latest, and one that runs longer than that (a server, a
 //   hanging test) holds nobody.
 // - One nobody waits for (`alone`: a background command) keeps its place as long as memory is low; the first of them starts
-//   HEAVY_MAX_MS after the one before it at the latest. 24.12.2026 (6.1.35): with a limit from when it was given, twenty that
+//   at least HEAVY_MAX_MS after the one before it under critical pressure. 24.12.2026 (6.1.35): with a limit from when it was given, twenty that
 //   waited would all have started within minutes, so scripts kept a line of their own – 22 shells that only stood there held 1.1 GB.
 // - A command of a turn a person waits on never waits; the others count it.
 // Owns: when a heavy command may start. Never: stops a running command, or decides which command is heavy.
@@ -121,7 +121,7 @@ export class HeavyQueue {
   }
 
   private overdue(waiter: Waiter, now: number): boolean {
-    if (waiter.alone()) return now - Math.max(waiter.at, this.aloneAt) >= HEAVY_MAX_MS; // its start is the next one's `aloneAt`
+    if (waiter.alone() && now - this.aloneAt < HEAVY_MAX_MS) return false; // the minute between overdue starts applies to both kinds
     if (now - waiter.at < HEAVY_MAX_MS || now - this.overdueAt < OVERDUE_STEP_MS) return false;
     this.overdueAt = now;
     return true;

@@ -139,7 +139,7 @@ const wakeKey = (id: string): string => `command:${id}`;
 export const backgroundAgents = (db: RuntimeServices['db']): string[] => new KvRepo(db).list<BackgroundRow>(BACKGROUND_NS).flatMap(({ value }) => value?.agentId ?? []);
 
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
- *  once – its outcome is unknown, never rerun blindly; one that still waited for memory never started – and its row goes. A word of it not read yet (that it was silent, or ran on)
+ *  once – its outcome is unknown, never rerun blindly (the last write may have failed) – and its row goes. A word of it not read yet (that it was silent, or ran on)
  *  goes too: it says that the command still runs. Under the person's "Stop all", which a crash cut off before it reached the
  *  command, its agent reads that it was stopped, as follow() tells it. Returns how many were told. */
 export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>): number {

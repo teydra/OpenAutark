@@ -322,7 +322,7 @@ test('a restart loses no end: the waiting part goes on, an ended part leaves its
   assert.equal(known.split('"build a"').length - 1, 1, 'told once');
 });
 
-test('6.1.35: a restart tells a part whose command still waited for memory that it never started; the one that ran is unknown', async (t) => {
+test('6.1.35: a part checks even a command last recorded waiting for memory after restart', async (t) => {
   const w = world();
   splitAndEnd(w, [part('A'), part('B')]);
   const [a, b] = w.lanes.started;
@@ -337,7 +337,7 @@ test('6.1.35: a restart tells a part whose command still waited for memory that 
   again.splits.reconcile();
   again.splits.pump();
   const inputs = again.lanes.turns.flatMap((turn) => turn.notes.map((note) => note.text)).join('\n');
-  assert.match(inputs, /Autark restarted while my background command "npm test" \(bg_\w+\) still waited for memory: it never started\. If it is still needed, I give it again\./);
+  assert.match(inputs, /Before Autark restarted, the last record of my background command "npm test" \(bg_\w+\) was that it waited for memory\. It may have started since – I check its result before running it again\./);
   assert.match(inputs, /Autark restarted while my background command "npm run build" \(bg_\w+\) ran; its outcome is unknown/);
 });
 

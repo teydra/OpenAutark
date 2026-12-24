@@ -8,7 +8,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { GitRunner } from '../../../src/runtime/git/exec.ts';
@@ -37,6 +37,19 @@ test('the runtime\'s own calls start git itself, without an inherited MSYSTEM', 
   await runner.run('C:\\repo', ['status']);
   assert.equal(calls[0].command, `${G}\\mingw64\\bin\\git.exe`);
   assert.equal(calls[0].env.MSYSTEM, undefined, 'git sets up PATH and HOME for its hooks only when it is not set');
+});
+
+test('a wrapper outside the workspace cannot bring in git from inside, even through a junction', { skip: process.platform !== 'win32' }, (t) => {
+  const root = folder(t);
+  const workspace = path.join(root, 'workspace');
+  const cmd = path.join(root, 'cmd');
+  mkdirSync(cmd);
+  mkdirSync(path.join(workspace, 'bin'), { recursive: true });
+  writeFileSync(path.join(cmd, 'git.exe'), '');
+  writeFileSync(path.join(workspace, 'bin', 'git.exe'), '');
+  symlinkSync(workspace, path.join(root, 'mingw64'), 'junction');
+  const runner = new GitRunner({ paths: { data: root, workspace, temp: root }, env: { Path: cmd } });
+  assert.equal(runner.resolve(), undefined);
 });
 
 test('gitLookup: a line for the first git on PATH when that is a wrapper, else nothing', () => {

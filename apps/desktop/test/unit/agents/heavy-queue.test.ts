@@ -1,7 +1,7 @@
 // Heavy commands start one after another while memory is low (agents/heavy-queue.ts, 2.1.131, Stanislaus: "die App muss sich
 // selbst begrenzen") – on the whole PC, so two companies share one ledger folder here:
 // - with memory to spare none waits; low: one at a time, whichever company; critical: none, but not for ever;
-// - a background command keeps its place however long memory is short, one of them every 10 min at the slowest (6.1.35);
+// - a background command keeps its place however long memory is short, at critical pressure at most one every 10 min (6.1.35);
 // - a command that runs very long holds nobody, one a person waits on goes ahead, nothing at work is stopped;
 // - shell.exec: the wait has its own answer, its time limit begins at the start, a stop or the end of the turn takes it back.
 // Owns: these assertions only. Never: starts a real shell.
@@ -120,6 +120,20 @@ test('critical memory: none starts, a person\'s does; after 10 min one a minute 
   assert.deepEqual(a.started, ['person', '1']);
   await pass(1000);
   assert.deepEqual(a.started, ['person', '1', '2']);
+});
+
+test('6.1.35: critical memory spaces overdue starts by a minute even across a change of kind', async (t) => {
+  for (const first of [true, false]) {
+    const { state, company, pass } = pc(t);
+    const a = company('a');
+    state.commit = 0.5 * GIB;
+    void a.run('1', { alone: () => first }); void a.run('2', { alone: () => !first });
+    await pass(HEAVY_MAX_MS);
+    await pass(59_999);
+    assert.deepEqual(a.started, ['1']);
+    await pass(1);
+    assert.deepEqual(a.started, ['1', '2']);
+  }
 });
 
 test('6.1.35: twenty background commands under critical memory start one by one, 10 min apart, in their order; memory back, all go', async (t) => {
