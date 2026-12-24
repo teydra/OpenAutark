@@ -1,0 +1,304 @@
+// What the person presses about the list of their devices (PersonActs), whether a phone speaks at all, and that nothing happens while it is off.
+import Foundation
+import XCTest
+@testable import AutarkCore
+
+final class PersonActsTests: XCTestCase {
+    private func acts(_ phone: TestPhone) -> PersonActs { PersonActs(speaker: phone.speaker, notes: PersonNotes(phone.place)) }
+    private func start(_ phone: TestPhone) throws -> PersonActs.Start? { PersonActs.start(try phone.look, PersonNotes(phone.place).read()) }
+    /// The code of the refusal; nil: there was none.
+    private func refused(_ step: () throws -> Void) -> String? {
+        do { try step() } catch { return (error as? LinkRefusal)?.code ?? "another error" }
+        return nil
+    }
+    private func leavesFirst(_ phone: TestPhone, sealed: Bool = false, instead: Bool = false, joining: Bool = false) throws -> Bool {
+        try PersonActs.leavesFirst(try phone.look, sealed: sealed, instead: instead, joining: joining)
+    }
+
+    // MARK: off
+
+    func testItIsOff() {
+        XCTAssertFalse(PersonSwitch.on, "it goes on when joining works on PC and phone")
+        var made = 0
+        XCTAssertNil(PersonSwitch.opens { made += 1 })
+        XCTAssertEqual(made, 0)
+        XCTAssertNotNil(PersonSwitch.opens(on: true) { made += 1 })
+        XCTAssertEqual(made, 1)
+    }
+
+    func testWhileItIsOffNoKeyAndNoFileIsMadeOrLookedAt() throws {
+        let place = PhonePlace()
+        (place.blind, place.shut) = (true, true) // whatever asked would fail
+        XCTAssertNil(try PersonSwitch.opens { try TestPhone(place).speaker.begin() })
+        XCTAssertEqual(place.writes, 0)
+        XCTAssertTrue(place.files.isEmpty && place.keys.isEmpty)
+    }
+
+    // MARK: whether it speaks
+
+    func testNoPhoneBeginsByItself() throws {
+        let a = try TestPhone()
+        for _ in 0..<3 {
+            XCTAssertNil(try start(a))
+            try a.restart()
+        }
+        XCTAssertEqual(a.place.writes, 0)
+        XCTAssertEqual(try a.look.is, .none)
+    }
+
+    func testAPhoneThatIsInSpeaksFromItsStartOn() throws {
+        let a = try TestPhone()
+        try PersonActs.begins(a.speaker, try a.look)
+        XCTAssertEqual(try start(a), .speaks)
+    }
+
+    func testOneThatWasRemovedSaysNothingAnyMore() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try a.meets(b)
+        XCTAssertNil(try acts(a).remove(try b.me, mine: [], asked: []))
+        try a.meets(b)
+        XCTAssertEqual(try b.look.is, .out)
+        XCTAssertNil(try start(b))
+    }
+
+    func testOneThatLeftSpeaksOnlyWhileItHasNotedThatOthersDoNotKnow() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        let leaving = try acts(b).leave()
+        XCTAssertEqual(try b.look.is, .left)
+        XCTAssertEqual(try start(b), .speaks)
+        PersonNotes(b.place).change { $0.knows[leaving.mark] = nil }
+        XCTAssertNil(try start(b))
+    }
+
+    func testOneWhoseWordWentOutAsksForItsListAgain() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        _ = try b.speaker.newKey()
+        XCTAssertNil(try start(b), "nobody was shown that key")
+        let list = try b.asks(a).get()
+        XCTAssertEqual(try start(b), .joins)
+        guard case .speaker(let speaker) = try b.store.speak(joins: true) else { return XCTFail("its key is here") }
+        XCTAssertEqual(try speaker.joined(list), .in)
+        XCTAssertEqual(try start(b), .speaks)
+    }
+
+    /// The other device may have let that key in already: with another one this phone would stand there twice and wait for good.
+    func testAWaitingKeyThatDoesNotOpenRightNowIsWaitedForAlsoAfterAnEarlierMyId() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.speaker.begin()
+        try b.speaker.leave()
+        _ = try b.speaker.newKey()
+        let list = try b.asks(a).get()
+        let (files, writes) = (b.place.files, b.place.writes)
+        b.place.shut = true
+        XCTAssertEqual(try start(b), .joins)
+        guard case .sealed = try b.store.speak(joins: true) else { return XCTFail("it is only shut") }
+        b.place.shut = false
+        XCTAssertEqual(b.place.files, files)
+        XCTAssertEqual(b.place.writes, writes)
+        guard case .speaker(let speaker) = try b.store.speak(joins: true) else { return XCTFail("it opens again") }
+        XCTAssertEqual(try speaker.joined(list), .in)
+        XCTAssertEqual(try b.root, try a.root)
+    }
+
+    func testAnEarlierKeyThatIsGoneDoesNotStandInTheWayOfAJoin() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.speaker.begin()
+        let old = try b.me
+        try b.speaker.leave()
+        _ = try b.speaker.newKey()
+        let list = try b.asks(a).get()
+        b.place.keys[old.text] = nil
+        guard case .speaker(let speaker) = try b.store.speak(joins: true) else { return XCTFail("only the new one counts") }
+        XCTAssertEqual(try speaker.joined(list), .in)
+    }
+
+    // MARK: beginning
+
+    func testASecondTapMakesNoSecondMyId() throws {
+        let a = try TestPhone()
+        XCTAssertFalse(try leavesFirst(a))
+        try PersonActs.begins(a.speaker, try a.look)
+        let root = try a.root
+        XCTAssertEqual(refused { _ = try leavesFirst(a) }, "conflict")
+        XCTAssertThrowsError(try PersonActs.begins(a.speaker, try a.look))
+        XCTAssertEqual(try a.root, root)
+        XCTAssertTrue(try leavesFirst(a, instead: true))
+    }
+
+    func testBeginningAnewAfterLeavingIsAnotherMyId() throws {
+        let a = try TestPhone()
+        try PersonActs.begins(a.speaker, try a.look)
+        let (root, me) = (try a.root, try a.me)
+        _ = try acts(a).leave()
+        XCTAssertFalse(try leavesFirst(a))
+        try PersonActs.begins(a.speaker, try a.look)
+        XCTAssertEqual(try a.look.is, .in)
+        XCTAssertNotEqual(try a.root, root)
+        XCTAssertNotEqual(try a.me, me)
+    }
+
+    func testNothingBeginsWhileItJoinsOrUnderANewerRecord() throws {
+        let a = try TestPhone()
+        XCTAssertEqual(refused { _ = try leavesFirst(a, joining: true) }, "conflict")
+        try a.speaker.begin()
+        a.place.files["my-id.json"] = Crypto.utf8("{\"v\":99}")
+        let files = a.place.files
+        for sealed in [false, true] { XCTAssertEqual(refused { _ = try leavesFirst(a, sealed: sealed, instead: true) }, "unavailable") }
+        XCTAssertThrowsError(try PersonActs.begins(a.speaker, try a.look))
+        XCTAssertEqual(a.place.files, files, "a press touches it no more than a start does")
+    }
+
+    func testOnlyThePressGoesOnWithoutAKeyThatDoesNotOpen() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        let old = try b.me
+        b.place.keys[old.text] = nil
+        XCTAssertFalse(try leavesFirst(b, sealed: true), "it cannot sign that it leaves")
+        try b.restart(anew: true)
+        try PersonActs.begins(b.speaker, try b.look)
+        XCTAssertEqual(try b.look.is, .in)
+        XCTAssertNotEqual(try b.root, try a.root)
+        XCTAssertTrue(try a.there.contains(old), "the others keep the old one, with Remove")
+    }
+
+    func testAfterALostRecordThePressBeginsAnew() throws {
+        for spoil in [nil, Crypto.utf8("no record")] as [Bytes?] {
+            let a = try TestPhone()
+            try a.speaker.begin()
+            a.place.files["my-id.json"] = spoil
+            XCTAssertNil(try start(a), "nothing begins by itself")
+            XCTAssertFalse(try leavesFirst(a))
+            try a.restart()
+            try PersonActs.begins(a.speaker, try a.look)
+            XCTAssertEqual(try a.look.is, .in)
+        }
+    }
+
+    // MARK: taking out and leaving
+
+    func testARemovalIsNotedWithNobodyThatKnowsOfIt() throws {
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try c.joins(a)
+        try a.meets(b)
+        XCTAssertNil(try acts(a).remove(try c.me, mine: [], asked: [], agent: "Helper"))
+        let mark = try found(try a.entries.last).mark
+        let kept = PersonNotes(a.place).read()
+        XCTAssertEqual(kept.knows[mark], [])
+        XCTAssertEqual(kept.agents[mark], "Helper")
+        XCTAssertFalse(try a.there.contains(try c.me))
+        XCTAssertFalse(try a.speaker.trusts(try c.me))
+        var view = PersonView(look: try a.look, kept: kept, card: PersonNotes.Card(name: "S24", kind: .phone))
+        view.opened = true
+        let row = try found((view.myId["devices"] as? [JSONObject])?.first { $0["key"] as? String == (try? b.me.text) })
+        XCTAssertEqual(row["behind"] as? Bool, true)
+    }
+
+    func testWhoWouldFallIsAskedAboutFirst() throws {
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try c.joins(b)
+        try a.meets(b)
+        let files = a.place.files
+        XCTAssertEqual(try acts(a).remove(try b.me, mine: [], asked: []), .changed)
+        XCTAssertEqual(a.place.files, files, "nothing was removed and nothing noted")
+        let view = PersonView(look: try a.look, kept: PersonNotes(a.place).read(), card: PersonNotes.Card(name: "S24", kind: .phone))
+        let asked = view.falls(try b.me).compactMap { PersonKey($0["key"]) }
+        XCTAssertEqual(asked, [try c.me])
+        XCTAssertNil(try acts(a).remove(try b.me, mine: [try c.me], asked: asked))
+        XCTAssertEqual(try a.there, [try a.me, try c.me])
+    }
+
+    func testWhatIsNotInTheListIsNotRemoved() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        XCTAssertEqual(refused { _ = try acts(a).remove(person("X").key, mine: [], asked: []) }, "not_found")
+        XCTAssertEqual(refused { _ = try acts(a).remove(try a.me, mine: [], asked: [try b.me]) }, "not_found", "this phone leaves, it does not remove itself")
+        XCTAssertNil(try acts(a).remove(try b.me, mine: [], asked: []))
+        XCTAssertEqual(refused { _ = try acts(a).remove(try b.me, mine: [], asked: []) }, "not_found")
+        XCTAssertTrue(PersonNotes(a.place).read().knows.count == 1)
+    }
+
+    /// One more would finish the list, a finished one goes to nobody, and the others would go on trusting the removed device.
+    func testTheLastRemovalThatWouldFinishTheMyIdIsNotSigned() throws {
+        let a = try TestPhone()
+        try a.stands(as: person("A"), listOf(said("R:A A+B") + strikes("A", PersonList.maxRemovals - 1)))
+        let files = a.place.files
+        XCTAssertEqual(try acts(a).remove(person("B").key, mine: [], asked: []), .full)
+        XCTAssertEqual(a.place.files, files)
+        XCTAssertEqual(try a.look.is, .in)
+    }
+
+    func testAPressAfterItWasRemovedChangesNothing() throws {
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try c.joins(a)
+        try a.meets(b)
+        _ = try acts(a).remove(try b.me, mine: [], asked: [])
+        try a.meets(b)
+        let files = b.place.files
+        XCTAssertEqual(refused { _ = try acts(b).remove(try c.me, mine: [], asked: []) }, "not_found")
+        XCTAssertEqual(refused { _ = try acts(b).leave() }, "another error")
+        XCTAssertEqual(b.place.files, files)
+        XCTAssertEqual(try a.there, [try a.me, try c.me])
+    }
+
+    func testLeavingIsOverWhenEveryDeviceOnALineKnows() throws {
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try c.joins(a)
+        try b.meets(a)
+        let acts = self.acts(b)
+        let leaving = try acts.leave()
+        let there = [try a.me, try c.me]
+        XCTAssertFalse(acts.known(leaving, there: there) { _ in true })
+        PersonNotes(b.place).change { $0.knows[leaving.mark] = [there[0]] }
+        XCTAssertFalse(acts.known(leaving, there: there) { _ in true })
+        XCTAssertTrue(acts.known(leaving, there: there) { $0 != there[1] }, "the other one's line has ended")
+        XCTAssertTrue(acts.known(leaving, there: []) { _ in true })
+    }
+
+    /// Ended between the signed step and the note beside it, or before either.
+    func testTheAppEndsAnywhereInARemovalAndInLeaving() throws {
+        func ends(_ step: (PersonActs, PersonKey) throws -> Void, _ after: (TestPhone, PersonKey, String) throws -> Void) throws {
+            for lives in 0..<60 {
+                let (a, b) = (try TestPhone(), try TestPhone())
+                try a.speaker.begin()
+                try b.joins(a)
+                let (me, other) = (try a.me, try b.me)
+                a.place.lives = lives
+                try? step(acts(a), other)
+                let through = !a.place.ended
+                a.place.lives = nil
+                try a.restart()
+                XCTAssertEqual(try a.me, me, "ended after \(lives)")
+                try after(a, other, "ended after \(lives)")
+                if through { return XCTAssertGreaterThan(lives, 2) }
+            }
+            XCTFail("it never came through")
+        }
+        try ends({ acts, other in _ = try acts.remove(other, mine: [], asked: []) }) { a, other, when in
+            XCTAssertEqual(try a.look.is, .in, when)
+            if try a.there.contains(other) { XCTAssertNil(try self.acts(a).remove(other, mine: [], asked: []), when) }
+            XCTAssertFalse(try a.speaker.trusts(other), when)
+        }
+        try ends({ acts, _ in _ = try acts.leave() }) { a, _, when in
+            XCTAssertTrue(try a.look.is == .in || a.look.is == .left, when)
+            if try a.look.is == .in { _ = try self.acts(a).leave() }
+            XCTAssertEqual(try a.look.is, .left, when)
+        }
+    }
+}

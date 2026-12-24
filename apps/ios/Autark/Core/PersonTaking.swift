@@ -267,7 +267,8 @@ extension PersonList {
         return .sign(out: ([target] + falls.map(\.key).filter { !stay.contains($0) }).sorted(), stay: stay.sorted())
     }
 
-    private func isNamedOut(_ key: PersonKey) -> Bool {
+    /// Whether a removal names it, not only one that it would fall with.
+    func isNamedOut(_ key: PersonKey) -> Bool {
         entries.contains { entry in
             guard case .remove(let removal) = entry else { return false }
             return removal.out.contains(key)

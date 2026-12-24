@@ -30,8 +30,9 @@ final class PersonStore {
     func look() throws -> PersonLook { PersonLook(try record.look()) }
 
     /// Speaks for this device. With `anew` a key that does not open does not stand in the way: it stays silent, and this device can begin anew
-    /// or join with a new key. That is the person's decision, so it is never the default.
-    func speak(anew: Bool = false) throws -> Spoken {
+    /// or join with a new key. That is the person's decision, so it is never the default. `joins`: this device is in no My ID and waits for a list
+    /// that has its new key in it (PersonActs.start); then only that key has to open, because another one may have let it in already.
+    func speak(anew: Bool = false, joins: Bool = false) throws -> Spoken {
         try record.alone {
             var now: PersonOwn?
             var next: PersonOwn?
@@ -40,8 +41,8 @@ final class PersonStore {
                 if let row = snapshot.now {
                     switch PersonOwn.opened(row.key, in: vault) {
                     case .own(let own): now = own
-                    case .sealed where !anew: return .sealed
-                    case .copied where !anew: return .copied
+                    case .sealed where !anew && !joins: return .sealed
+                    case .copied where !anew && !joins: return .copied
                     case .sealed, .copied: silent = true
                     }
                 }
@@ -49,7 +50,7 @@ final class PersonStore {
                     switch PersonOwn.opened(row.key, in: vault) {
                     case .own(let own): next = own
                     // Another device may have let this key in already, and it is all this one has: it is not given up for a moment's sake.
-                    case .sealed where !anew && snapshot.now == nil && row.root != nil: return .sealed
+                    case .sealed where !anew && (joins || snapshot.now == nil) && row.root != nil: return .sealed
                     case .sealed, .copied: break // as good as none: the next join makes a new one
                     }
                 }
