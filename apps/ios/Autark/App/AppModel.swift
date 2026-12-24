@@ -210,6 +210,7 @@ final class AppModel: ObservableObject {
             return
         }
         #endif
+        _ = LiveController.shared // what an earlier start left on the Lock Screen, and says "no news" by now, goes
         // CI run against a real headless PC (apps/ios/Tools/e2e-pc.mjs): -AutarkRelay is the meeting server of that run (the app's own
         // default otherwise), -AutarkConnect pairs with that code (a Company ID or My ID) at once (no typing in the Simulator),
         // -AutarkChat opens that chat as soon as the page is there. Nothing here is read in a normal launch.

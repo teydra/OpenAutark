@@ -194,7 +194,7 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 
 **Token (Kern, `LiveTokens`).** Die App meldet **`phone.liveToken`** mit `{kind:'start'|'activity', token, env, bundle, job?}`. `token:null` vergisst einen Token. Jeder Token geht einmal raus, bis der PC ihn annimmt, und nur neu, wenn er sich ändert.
 
-**App (`App/Quick/LiveController`, `Shared/LiveViews`, `Shared/LiveIntents`, `Widgets/AutarkWidgets`).** Pro PC-Lauf gibt es eine Aktivität. Ein neuer Lauf ersetzt die alte, `ended` schließt sie nach 8 s. Die Knöpfe sind `LiveActivityIntent`s (`LiveAnswerIntent`, `LiveControlIntent`); iOS führt sie im Prozess der App aus und startet die App dafür bei Bedarf im Hintergrund. Push-Token, Push-to-Start und die Übernahme per Push gestarteter Aktivitäten sind gebaut, aber nur mit `AutarkPushEnabled` an. Der Schalter ist aus, weil das bezahlte Konto und `aps-environment` fehlen. Das Startargument `-AutarkLiveDemo working|asking|buttons|paused|ended|two` zeigt ein Beispiel ohne PC; `two` startet zwei Läufe (die minimale Island-Ansicht erschien damit im Simulator nicht).
+**App (`App/Quick/LiveController`, `Shared/LiveViews`, `Shared/LiveIntents`, `Widgets/AutarkWidgets`).** Pro PC-Lauf gibt es eine Aktivität. Ein neuer Lauf ersetzt die alte, `ended` schließt sie nach 8 s. Die Knöpfe sind `LiveActivityIntent`s (`LiveAnswerIntent`, `LiveControlIntent`); iOS führt sie im Prozess der App aus und startet die App dafür bei Bedarf im Hintergrund. Push-Token, Push-to-Start und die Übernahme per Push gestarteter Aktivitäten sind gebaut, aber nur mit `AutarkPushEnabled` an. Der Schalter ist aus, weil das bezahlte Konto und `aps-environment` fehlen. Das Startargument `-AutarkLiveDemo working|asking|buttons|paused|silent|ended|two` zeigt ein Beispiel ohne PC; `two` startet zwei Läufe (die minimale Island-Ansicht erschien damit im Simulator nicht).
 
 **Schnellzugriffe.**
 - **App Intents** (unter „Autark“ in Kurzbefehle, Action-Taste, Zurücktippen, Spotlight, Siri; `AutarkShortcuts`):
@@ -248,7 +248,9 @@ Alles hier läuft in der App selbst, ohne Kabel und ohne Runner.
   Öffnen geht erst, wenn die Person zurück ist. Dort hält iOS die App nach etwa einer halben Minute an, und ohne Push könnte dann niemand die Live
   Activity beenden. Darum hält `BehindWatch` diese Zeit offen, solange dort „arbeitet“ steht: Kommt das `done` des PCs nicht rechtzeitig, endet
   sie kurz vorher, und ein nächster Schritt zeigt sie wieder, sobald Autark vorn ist. Pause und Frage bleiben stehen, damit die Person sie dort
-  beantworten kann.
+  beantworten kann. Kommt Autark dort gar nicht mehr zum Zug (die Person hat es geschlossen, oder iOS gab ihm keine Zeit), markiert iOS „arbeitet“
+  zwei Minuten nach dem letzten Schritt selbst als alt (`staleDate`): Dort steht dann „No news from the PC – open Autark“ ohne Knöpfe, und die Live
+  Activity geht, sobald Autark wieder vorn ist (`LiveState.seen`, `LiveController.dropSilent`).
 - **Schema:** hier fragt iOS die Person beim ersten Mal, ob Autark die App öffnen darf. Ihr Abbrechen und eine fehlende App sehen für Autark gleich
   aus, deshalb nennt die Antwort beides. Geht Autark nach hinten, ohne dass iOS das Öffnen bestätigt, steht `unsure` neben `away`.
 - **Rest:** Alles andere (jede App, jede Seite, Lesen und Tippen) ist Sache des Runners unten.

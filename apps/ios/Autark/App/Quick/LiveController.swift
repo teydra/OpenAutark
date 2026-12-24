@@ -7,7 +7,9 @@
 // question of that run arrives, and when the person's Pause / Stop went straight to the PC (mark): it is updated, never doubled.
 // Without push the PC cannot take an activity off the Lock Screen while iOS has Autark suspended. So while one says "working" and Autark is
 // behind something else, this holds iOS's background time and ends it when that runs out before the PC's `done` (Core/BehindWatch).
-// The launch argument -AutarkLiveDemo working|asking|buttons|paused shows a sample (simulator screenshots, a first device check).
+// Where Autark cannot do that either (the person closed it, or iOS gave it no turn), iOS marks the activity as old at its staleDate: it then
+// says that there is no news (LiveState.seen), and goes when Autark is in front again.
+// The launch argument -AutarkLiveDemo working|asking|buttons|paused|silent shows a sample (simulator screenshots, a first device check).
 // Never: starts an activity the person switched off (ActivityAuthorizationInfo), or keeps one past its run.
 import ActivityKit
 import Foundation
@@ -20,6 +22,8 @@ final class LiveController {
 
     /// How long an ended activity stays on the Lock Screen.
     static let endedSeconds: TimeInterval = 8
+    /// How long "working" stands without a new step. iOS seems to take no less: 45 s became 120 (Simulator, iOS 18 and 26, 24 Dec 2026).
+    static let silentSeconds: TimeInterval = 120
 
     let pushEnabled = (Bundle.main.object(forInfoDictionaryKey: "AutarkPushEnabled") as? Bool) == true
     /// The PC's side of the tokens (AppModel sets it with the app's calls on the link, UseLink).
@@ -46,9 +50,28 @@ final class LiveController {
     private init() {
         for (name, behind) in [(UIApplication.didEnterBackgroundNotification, true), (UIApplication.willEnterForegroundNotification, false), (UIApplication.didBecomeActiveNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.behindWatch.set(behind: behind) }
+                MainActor.assumeIsolated {
+                    self?.behindWatch.set(behind: behind)
+                    if !behind { self?.dropSilent(own: name == UIApplication.willEnterForegroundNotification) }
+                }
             }
         }
+        if UIApplication.shared.applicationState == .active { dropSilent(own: false) }
+    }
+
+    /// Autark is in front: an activity that says "no news" goes; the run's next step shows a new one. `own`: also the one of this start of the app –
+    /// not when Autark was never away (the person only looked at the notifications), for its run may still be on.
+    private func dropSilent(own: Bool) {
+        guard !pushEnabled else { return }
+        for old in Activity<AutarkAgentActivityAttributes>.activities where old.activityState == .stale && (own || old.id != activity?.id) && ending.insert(old.id).inserted {
+            if old.id == activity?.id { activity = nil; report(nil, working: false) }
+            Task { await old.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
+    /// Only "working" gets old, and only without push: with push the PC reaches the activity itself.
+    private func content(_ state: LiveState) -> ActivityContent<LiveState> {
+        ActivityContent(state: state, staleDate: !pushEnabled && state.state == .working ? Date().addingTimeInterval(LiveController.silentSeconds) : nil)
     }
 
     /// Shows `state`: updates the run's activity, starts one for a new run, ends it after `ended`.
@@ -57,7 +80,8 @@ final class LiveController {
         if let current = running(job: state.job) {
             endOthers(than: current.id)
             if activity?.id != current.id { activity = current; watchToken(current) } // started by push: adopted, not doubled
-            Task { await current.update(ActivityContent(state: state, staleDate: nil)) }
+            let fresh = content(state)
+            Task { await current.update(fresh) }
             report(current, working: state.state == .working)
             return
         }
@@ -67,7 +91,7 @@ final class LiveController {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { lastError = "Live Activities are off for Autark."; return }
         do {
             let next = try Activity.request(attributes: AutarkAgentActivityAttributes(device: UIDevice.current.name),
-                                            content: ActivityContent(state: state, staleDate: nil),
+                                            content: content(state),
                                             pushType: pushEnabled ? .token : nil)
             activity = next
             lastError = nil
@@ -115,7 +139,8 @@ final class LiveController {
             return
         }
         if next.ask { return } // a question keeps its buttons; Pause and Continue are not on it
-        Task { await current.update(ActivityContent(state: next, staleDate: nil)) }
+        let fresh = content(next)
+        Task { await current.update(fresh) }
         report(current, working: next.state == .working)
     }
 
@@ -169,15 +194,18 @@ final class LiveController {
         activity = nil
     }
 
+    /// It stands for a run: working, asking or paused, also one that iOS marked as old – the next step makes it a working one again.
+    private static func stands(_ one: Activity<AutarkAgentActivityAttributes>) -> Bool { one.activityState == .active || one.activityState == .stale }
+
     /// The running activity of the PC's run `job`: the app's own, or one the PC started by push (not adopted yet after a relaunch).
     private func running(job: String) -> Activity<AutarkAgentActivityAttributes>? {
-        if let current = activity, current.activityState == .active, current.content.state.job == job { return current }
-        return Activity<AutarkAgentActivityAttributes>.activities.first { $0.activityState == .active && !ending.contains($0.id) && $0.content.state.job == job }
+        if let current = activity, LiveController.stands(current), current.content.state.job == job { return current }
+        return Activity<AutarkAgentActivityAttributes>.activities.first { LiveController.stands($0) && !ending.contains($0.id) && $0.content.state.job == job }
     }
 
     #if DEBUG
     /// How many activities say that this phone is in use (QuickOpener.runDemo).
-    var running: Int { Activity<AutarkAgentActivityAttributes>.activities.filter { $0.activityState == .active }.count }
+    var running: Int { Activity<AutarkAgentActivityAttributes>.activities.filter { LiveController.stands($0) }.count }
     /// The state of each one the Lock Screen may still show: also one that has ended and was not taken off.
     var shown: [String] { Activity<AutarkAgentActivityAttributes>.activities.filter { $0.activityState != .dismissed }.map { "\($0.activityState)" } }
     #endif
@@ -212,7 +240,8 @@ final class LiveController {
     }
 
     /// -AutarkLiveDemo: ends every activity of Autark, then shows the sample `kind`; "two" starts a second run beside it, so the
-    /// Dynamic Island shows its minimal view (iOS shows one activity compact and the other minimal). A sample has no run, so it stays.
+    /// Dynamic Island shows its minimal view (iOS shows one activity compact and the other minimal). A sample has no run, so it stays
+    /// ("working" says "no news" after two minutes, as a real one).
     func startDemo(_ kind: String) {
         Task { @MainActor in
             await self.clear()
@@ -234,6 +263,7 @@ final class LiveController {
         case "asking": return LiveState(job: "run_demo", by: "Juri", line: "Darf ich die Mail an Konrad jetzt senden?", ask: true, buttons: [SayChoices.yes], state: .asking, at: now)
         case "buttons": return LiveState(job: "run_demo", by: "Juri", line: "Welchen Termin soll ich nehmen?", ask: true, buttons: ["Mo 9:00", "Di 14:30", "Später"], state: .asking, at: now)
         case "paused": return LiveState(job: "run_demo", by: "Juri", line: "Öffne Einstellungen › WLAN", state: .paused, at: now)
+        case "silent": return demo("working", now: now).seen(stale: true)
         case "ended": return LiveState(job: "run_demo", by: "Juri", line: "Fertig – WLAN ist eingerichtet.", state: .ended, at: now)
         default: return LiveState(job: "run_demo", by: "Juri", line: "Öffne Einstellungen › WLAN", state: .working, at: now)
         }
