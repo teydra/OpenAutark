@@ -144,7 +144,16 @@ test('7.1.18: one device starts twice while another talks: only its second start
   assert.deepEqual([h.wrote('Once'), (await h.news(id, PHONE)).closed], [1, undefined]);
 });
 
-test('7.1.18: the voice that runs is lost while another device connects: its page hears it at once, and the other voice still comes', async () => {
+test('7.1.18: a start that is refused does no harm to the same device\'s take-over that still connects', async () => {
+  const h = await talking();
+  const phone = await h.start(PHONE);
+  await assert.rejects(h.realtime.open(h.chat.id, PHONE), /already runs in this chat/); // a call of its own, beside the one that runs
+  const id = await phone.ready();
+  phone.line.events.heard('Still my call');
+  assert.deepEqual([h.wrote('Still my call'), (await h.news(id, PHONE)).closed, h.record().participant], [1, undefined, 'device:dev_phone']);
+});
+
+test('7.1.18: the voice that runs is lost while another device connects:its page hears it at once, and the other voice still comes', async () => {
   const h = await talking();
   const phone = await h.start(PHONE);
   h.a.line.events.closed('socket gone');

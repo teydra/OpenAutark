@@ -106,10 +106,10 @@ export class RealtimeCalls {
     const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes || holds));
     // A join is in the call whatever becomes of its voice: a refused one leaves it there, beside the voice that runs.
     if (kind === 'join') this.deps.log.attach(conversationId, take!, device, signal ? { signal } : {});
-    for (const one of stale) this.end(one, TAKEN_OVER); // its late close no longer finds it and ends nothing
     if (running && !replaces) {
       throw new WorkforceError('conflict', take && running.callId === take ? VOICE_ELSEWHERE : 'Realtime voice already runs in this chat.');
     }
+    for (const one of stale) this.end(one, TAKEN_OVER); // its late close no longer finds it and ends nothing
     if (signal?.aborted) throw new WorkforceError('unavailable', 'The device left.');
     const callId = take ?? this.deps.log.start(conversationId, device, signal, undefined, { handoff: true }); // calls.realtimeOpen is the call button's tap (call-start.ts): an explicit Join
     const session: Session = { id: newId('rts', this.s.clock.now()), conversationId, device, callId, holder: take ? undefined : this.deps.log.holder(callId), agentId, model: choice.model, queue: [], seq: 0, waiters: new Set(), off: [], told: new Set() };
@@ -233,7 +233,8 @@ export class RealtimeCalls {
    */
   private taken(session: Session, callId: string, signal: AbortSignal | undefined): Taken | undefined {
     const attached = this.deps.log.attach(session.conversationId, callId, session.device, { ...(signal ? { signal } : {}), handoff: true }); // the call button's tap: its own call comes here with its sound
-    if (attached.holder !== this.deps.log.who(session.device.key)) throw new WorkforceError('conflict', VOICE_ELSEWHERE, { details: { callId } }); // it moved on while this one connected
+    // Another person took the call while this one connected: it only joined beside them (attached.holder names the joined device itself).
+    if (this.deps.log.holder(callId) !== this.deps.log.who(session.device.key)) throw new WorkforceError('conflict', VOICE_ELSEWHERE, { details: { callId } });
     session.holder = attached.holder; // a later take ends this session
     for (const one of this.inChat(session.conversationId)) { if (one === session) break; this.end(one, TAKEN_OVER); }
     return attached.taken;
