@@ -440,6 +440,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   if (owner === by) return; // the person's own to-do
   // 3.4.26: a permission ask already names its agent ("Paula: Ich möchte …") – the app as its giver would only stand in front
   const ask = by === SYSTEM_ID && task.origin?.source === 'security';
-  const buttons = noticeButtons(task.widget); // a one-tap ask is answered from the notice itself
+  // a one-tap ask is answered from the notice itself; a permission ask only in the app: a notice's button works on a locked phone too
+  const buttons = ask ? undefined : noticeButtons(task.widget);
   tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
 }
