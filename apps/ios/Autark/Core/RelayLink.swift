@@ -218,7 +218,8 @@ public final class RelayLink: WebSocketListener {
         if tid < 0 || reply["t"] as? String != "opened" { throw AutarkError("The meeting server did not open a tunnel.") }
         if reply["held"] as? String == "quota" { events?.limit(at: Clock.nowMs()) } // a signalling tunnel: enough to agree on a way, no more
         else if reply["held"] == nil { events?.limit(at: 0) }
-        let tunnel = Tunnel(tid: tid, peer: fp, link: LinkAdapter(owner: self), sendKey: Bytes(okm[0..<32]), receiveKey: Bytes(okm[32..<64]))
+        let tunnel = Tunnel(tid: tid, peer: fp, link: LinkAdapter(owner: self), sendKey: Bytes(okm[0..<32]), receiveKey: Bytes(okm[32..<64]),
+                            small: reply["held"] != nil)
         lock.lock(); tunnels[tid] = tunnel; lock.unlock()
         return tunnel
     }

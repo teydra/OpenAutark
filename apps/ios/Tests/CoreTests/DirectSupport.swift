@@ -68,6 +68,7 @@ final class FakeDirect: WebSocketConnector {
     private struct Host { let pc: FakeRelay.Pc; let seed: Bytes? }
     private let lock = NSLock()
     private var hosts = [String: Host]()
+    private var mutes = Set<String>()
     private var attemptsStore = [String](), optionsStore = [WebSocketOptions](), peersStore = [FakePcPeer](), frameSidesStore = [FakePcFrames](), socketsStore = [PipeSocket]()
     var attempts: [String] { lock.lock(); defer { lock.unlock() }; return attemptsStore }
     var options: [WebSocketOptions] { lock.lock(); defer { lock.unlock() }; return optionsStore }
@@ -76,11 +77,16 @@ final class FakeDirect: WebSocketConnector {
     var sockets: [PipeSocket] { lock.lock(); defer { lock.unlock() }; return socketsStore }
     /// How long a refused connect takes before it fails (a silent address).
     var failDelay: TimeInterval = 0
+    /// How long a hosted address takes to open. Set before the connection starts, as failDelay.
+    var openDelay: TimeInterval = 0
 
     /// A PC listening on `address` ("192.168.1.20:47812"); `impostorSeed`: another device with another key answers there.
     func host(_ address: String, pc: FakeRelay.Pc, impostorSeed: Bytes? = nil) {
         lock.lock(); hosts[address] = Host(pc: pc, seed: impostorSeed); lock.unlock()
     }
+
+    /// A socket at `address` opens and never says a word.
+    func mute(_ address: String) { lock.lock(); mutes.insert(address); lock.unlock() }
 
     func unhost(_ address: String) { lock.lock(); hosts[address] = nil; lock.unlock() }
 
@@ -93,11 +99,17 @@ final class FakeDirect: WebSocketConnector {
         let suffix = "/peer/phone"
         guard url.hasPrefix("ws://"), url.hasSuffix(suffix) else { throw AutarkError("not a peer address") }
         let address = String(url.dropFirst(5).dropLast(suffix.count))
-        lock.lock(); let entry = hosts[address]; let delay = failDelay; lock.unlock()
+        lock.lock(); let entry = hosts[address]; let mute = mutes.contains(address); let delay = failDelay; lock.unlock()
+        if mute {
+            let socket = PipeSocket(pipe: MemoryPipe(), listener: listener)
+            lock.lock(); socketsStore.append(socket); lock.unlock()
+            return socket
+        }
         guard let host = entry else {
             if delay > 0 { Thread.sleep(forTimeInterval: delay) }
             throw AutarkError("The connection was refused.")
         }
+        if openDelay > 0 { Thread.sleep(forTimeInterval: openDelay) }
         let (phoneEnd, pcEnd) = MemoryPipe.pair()
         let peer = FakePcPeer(pipe: pcEnd, seed: host.seed ?? host.pc.seed, trustedPhone: nil)
         let served = FakePcFrames(peer: peer, name: host.pc.remote.name)
@@ -136,4 +148,39 @@ final class FakePipe: LinkPipe {
     func sendText(_ text: String) {}
     func sendBinary(_ data: Bytes) {}
     func close() { lock.lock(); closedFlag = true; lock.unlock() }
+}
+
+/// One phone (seed 0x11) paired with one PC (seed 0x22, "Studio PC") at the in-process meeting server, whose addresses the pairing
+/// carries; `direct` is where the PC listens itself.
+struct DirectRig {
+    let relay = FakeRelay()
+    let direct = FakeDirect()
+    let pc: FakeRelay.Pc
+    let paired: Paired
+
+    init(addresses: [String]) {
+        pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: nil)
+        let seed = Bytes(repeating: 0x11, count: 32)
+        pc.peers.insert(Crypto.fingerprint(Crypto.ed25519Public(seed: seed))) // the PC pinned the phone when the person accepted
+        paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phoneaccepted0001",
+                        pcs: [Pc(fingerprint: pc.fingerprint, publicKey: Crypto.b64url(pc.publicKey), name: "Studio PC", deviceId: "dev_fakepc0000000001", addresses: addresses)])
+        relay.addPc(pc)
+    }
+
+    /// A started connection and its status lines ("+" connected, "-" not); `make` builds it with its own steps.
+    func start(_ make: (Paired, WebSocketConnector, @escaping StatusHandler) -> PhoneConnection = { PhoneConnection(paired: $0, connector: $1, status: $2) }) throws -> (PhoneConnection, Locked<[String]>) {
+        let statuses = Locked([String]())
+        let connection = make(paired, CombinedConnector(relay: relay, direct: direct)) { text, connected in statuses.with { $0.append((connected ? "+" : "-") + text) } }
+        _ = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi([:])))
+        return (connection, statuses)
+    }
+
+    /// One app call over the page's channel; the answering PC's name, or why not.
+    static func ping(_ connection: PhoneConnection) -> String {
+        let answer = Future<String>()
+        connection.pageLink.appCall("ping", [:]) { result in
+            if case .success(let value) = result { _ = answer.complete((value as? JSONObject).flatMap { Json.str($0, "pc") } ?? "?") } else { _ = answer.complete("refused") }
+        }
+        return (try? answer.get(timeout: 5)) ?? "no answer"
+    }
 }

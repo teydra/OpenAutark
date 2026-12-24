@@ -1,5 +1,5 @@
 // Umzug 21.11.2026 (PCSEC, CONTRACT point 6): devices.send_file takes a folder (walked, its layout and empty folders
-// kept, pieces of 1 MiB) and an optional `at` on the receiving PC; without `at` it lands in the same folder there when
+// kept, pieces of at most 1 MiB) and an optional `at` on the receiving PC; without `at` it lands in the same folder there when
 // that folder exists, else in inbox/<sending PC>/; a taken name gets " (2)" (folders too); an `at` that is no folder
 // there goes to the inbox and says so; a folder stopped halfway leaves nothing; a PC with agents off refuses an agent's file;
 // a folder this PC's rules keep closed to the agent sends it to the inbox with the reason.
@@ -77,7 +77,7 @@ function folder(root: string): void {
 const tree = (root: string): string[] => readdirSync(root, { recursive: true, withFileTypes: true })
   .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)).split(path.sep).join('/') + (entry.isDirectory() ? '/' : '')).sort();
 
-test('a folder goes over whole: its layout, an empty folder, a big file in 1 MiB pieces; the count and bytes come back', async (t) => {
+test('a folder goes over whole: its layout, an empty folder, a big file in pieces; the count and bytes come back', async (t) => {
   const pc = pcs(t);
   folder(path.join(pc.here, 'Project'));
   const out = await pc.send({ path: path.join(pc.here, 'Project') });
@@ -88,7 +88,9 @@ test('a folder goes over whole: its layout, an empty folder, a big file in 1 MiB
   assert.equal(readFileSync(path.join(out.path!, 'sub', 'b.bin')).length, 2 * 1024 * 1024 + 5);
   assert.equal(out.files, 3);
   assert.equal(out.bytes, 3 + 6 + 2 * 1024 * 1024 + 5);
-  assert.equal(pc.calls.filter((call) => (call.rel as string | undefined) === 'sub/b.bin').length, 3, 'three pieces of at most 1 MiB');
+  const pieces = pc.calls.filter((call) => call.rel === 'sub/b.bin').map((call) => Buffer.from(call.dataBase64 as string, 'base64').length);
+  assert.equal(pieces.reduce((sum, length) => sum + length, 0), 2 * 1024 * 1024 + 5, 'every byte once');
+  assert.ok(Math.max(...pieces) <= 1024 * 1024, 'no piece is larger than 1 MiB');
   const again = await pc.send({ path: path.join(pc.here, 'Project') });
   assert.equal(again.path, path.join(pc.inbox, 'Project (2)'), 'a taken folder name gets " (2)"');
 });

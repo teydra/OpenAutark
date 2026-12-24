@@ -3,7 +3,7 @@
 // Never: links to other pages or layout; names come from config.mjs, so they follow a rename.
 // Written from what macOS, Windows (signed, new certificate) and Android show for downloads; there is no Mac and no
 // Android phone here to re-check the wording on (README.md, "Beim Release").
-import { maker, release, site } from '../config.mjs';
+import { maker, release, site, stores, IPHONE_COMPANY_ID } from '../config.mjs';
 
 const { files, app, macDownload } = release;
 const quarantine = `xattr -dr com.apple.quarantine "/Applications/${app.macBundle}"`;
@@ -14,6 +14,9 @@ const linuxInstallLine = 'wget -qO- https://raw.githubusercontent.com/teydra/Ope
 // A word the person has to find on their own screen: the English label, then the German one. translate="no" keeps a
 // browser's page translation from inventing other words for it.
 const ui = (en, de) => `<strong class="ui-label" translate="no">${en}${de ? ` / <span lang="de">${de}</span>` : ''}</strong>`;
+
+/** What the iPhone app cannot do yet at joining; empty once IPHONE_COMPANY_ID (config.mjs) is true. Plain text: the FAQ escapes it. */
+export const iphoneCodeNote = IPHONE_COMPANY_ID ? '' : 'On an iPhone, use your My ID for now: joining a company with its Company ID does not work there yet.';
 
 export const installSteps = {
   windows: () => `
@@ -72,8 +75,8 @@ export const installSteps = {
     <p><strong>The app you download here is the Lite version:</strong> chats, tasks, notifications, voice, calls, the microphone and the camera, without the accessibility service that phone control needs. It has the same package as the full version, so installing it over a full installation removes phone control.</p>`,
   iphone: () => `
     <ol>
-      <li><strong>Install the app from TestFlight</strong> on the iPhone. It is not in the App Store yet.</li>
-      <li><strong>Enter a code: your My ID.</strong> On any of your devices: Settings → Devices shows your My ID with its QR code. Scanning the QR code with the Camera shows the same code to copy.</li>
+      <li><strong>Install the app</strong> from the <a href="${stores.apple}" rel="noopener">App Store</a> on the iPhone and open it.</li>
+      <li><strong>Connect with your My ID.</strong> On any of your devices, Settings → Devices shows your My ID with its QR code. In the app, tap <em>Scan QR code</em>, or tap <em>Enter a code instead</em> and type it.${iphoneCodeNote && ` ${iphoneCodeNote}`}</li>
       <li><strong>Compare the 4 digits</strong> both screens show and <strong>accept on that device</strong>. From then on the iPhone is part of your company, in any network, end to end encrypted through the meeting server.</li>
       <li><strong>Turn notifications on</strong> when iOS asks.</li>
     </ol>
