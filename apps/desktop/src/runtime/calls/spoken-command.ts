@@ -38,7 +38,7 @@ import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, saysMore, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
@@ -175,12 +175,17 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const words = plain(ahead).filter((word) => !FILLER.has(word)).length;
     return words > 1 || (words && ENDS.test(ahead)) ? `${ahead} ${untaken(behind, behind.length, back)}`.trim() : '';
   };
-  /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back. */
-  const keptBy = (text: string, reading: SpokenReading, target?: CallTarget) => (reading.back || input.places ? keptOf(text, reading, target) : '');
+  /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back. All of them, when the order itself says more than to call (saysMore). */
+  const keptBy = (text: string, reading: SpokenReading, target?: CallTarget) => {
+    if (!reading.back && !input.places) return '';
+    const own = pieces(text), among = target ? [target] : [];
+    const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0);
+    return !reading.back && saysMore(plain(own.slice(Math.max(0, from)).join('')), among) ? text : keptOf(text, reading, target);
+  };
   /** The call the model is sure of – unless nobody can hear which of two was meant. */
   const callOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand => {
-    const kept = keptOf(text, reading, target), { want } = reading;
-    const others = alike(target, all, plain(text));
+    const others = alike(target, all, plain(text)), { want } = reading;
+    const kept = (others.length && input.places ? keptBy : keptOf)(text, reading, target);
     if (others.length && kept && !input.places) return rest; // an older phone would not give the dictation back with its answer
     return others.length ? ask(kindOf(target, want), [target, ...others], kept) : act(kindOf(target, want), target, kept);
   };
@@ -220,8 +225,10 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!target || !held || found.some((one) => !one.held)) return undefined;
     if (!held.whom || input.amid || !(short || input.final || held.among.length > 1)) return {};
     if (held.whom === 'tell') return input.places ? { asks: ask('tell', held.among, text) } : {};
-    const own = pieces(text);
-    const kept = keptOf(text, { ...reading, back: own.slice(held.from).map((piece, n) => ({ at: own.length - held.from - n, text: piece })) }, target);
+    const own = pieces(text), end = own.findIndex((piece, n) => n >= held.from && ENDS.test(piece));
+    // of an order that was corrected only its own sentence counts: the reason behind it goes with it
+    const order = own.slice(held.from, held.among.length > 1 && end >= 0 ? end + 1 : undefined).join('');
+    const kept = saysMore(plain(order), held.among) ? text : keptOf(text, { ...reading, back: own.slice(held.from).map((piece, n) => ({ at: own.length - held.from - n, text: piece })) }, target);
     return kept && !input.places ? {} : { asks: ask(kindOf(target, 'call'), held.among, kept) };
   };
   /** … and with the end word: it goes out, but to nobody by name. */
@@ -271,7 +278,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   if (own !== words) return without(own, reading);
   if (!reading) { // no model: what the lists know, and nothing guessed
     if (notes(words)) return { kind: 'note', text: words };
-    return wants && input.final ? ask(wants.kind, hits.map((hit) => hit.target)) : rest;
+    const among = hits.map((hit) => hit.target);
+    return wants && input.final ? ask(wants.kind, among, input.places && saysMore(whole, among) ? words : '') : rest;
   }
   const sure = reading.sure >= SURE;
   const held = heldOf(reading, words);

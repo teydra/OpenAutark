@@ -57,7 +57,7 @@ const planOf = (timed: boolean, took: { reading?: number; back?: number }) => as
 let silent = 0;
 
 /** What is right: a call to `to` with exactly `keeps` left as dictation; or a message (`note`), to `to` when it names one; or neither (`unclear`): who was meant was not heard, so it is asked back, with `keeps`, or listened on; a call to `to` is what was meant there. */
-interface Case { kind: string; words: string; to?: string; keeps?: string; note?: true; unclear?: true; /** Only who is called counts, not what is kept. */ who?: true; /** A call for later: it is kept with its time, or asked back. */ later?: true; /** Only told: nobody is called, everything else is right. */ told?: true; /** … and nothing is sent either, to nobody and not to the router that would pick somebody. */ held?: true; /** How the phone knew its name, when it does not stand in the words (SpokenInput). */ way?: 'doubt' | 'called' }
+interface Case { kind: string; words: string; to?: string; keeps?: string; note?: true; unclear?: true; /** Only who is called counts, not what is kept. */ who?: true; /** A call for later: it is kept with its time, or asked back. */ later?: true; /** Only told: nobody is called, everything else is right. */ told?: true; /** … and nothing is sent either, to nobody and not to the router that would pick somebody. */ held?: true; /** What was said beside the bare call must not be gone after a question: it stands with it, or went to `to`, or he is called and told. */ beside?: true; /** How the phone knew its name, when it does not stand in the words (SpokenInput). */ way?: 'doubt' | 'called' }
 const CASES: Record<string, Case[]> = {
   de: [
     { kind: 'back: with its reason', words: 'Ruf Thomas an. Es geht um das Angebot für die neue Küche in der Hauptstraße. Nein, warte, Clara.', to: 'clara' },
@@ -117,6 +117,11 @@ const CASES: Record<string, Case[]> = {
     { kind: 'a dictation before a question', words: 'Die Fliesen für die neue Küche kommen morgen früh. Ruf Thomas an. Nein, klar.', to: 'clara', unclear: true, keeps: 'Die Fliesen für die neue Küche kommen morgen früh.' },
     { kind: 'harmless no: it rings', words: 'Ruf Thomas an, es eilt nicht, ne?', to: 'thomas', who: true },
     { kind: 'harmless no: it rings', words: 'Ruf Thomas an. Keine Eile.', to: 'thomas', who: true },
+    { kind: 'beside the call: not lost', words: 'Ruf Thomas an und erzähl ihm, dass ich später komme.', to: 'thomas', beside: true },
+    { kind: 'beside the call: not lost', words: 'Ruf Thomas an und erzähl ihm, die Fliesen kommen am Montag.', to: 'thomas', beside: true },
+    { kind: 'unheard: no comma', words: 'Ruf Thomas an. Ne, Clara.', to: 'clara', unclear: true },
+    { kind: 'unheard: no comma', words: 'Ruf Thomas an. Ne lieber Clara.', to: 'clara', unclear: true },
+    { kind: 'harmless no: it rings', words: 'Ruf Thomas an. Ne, der wartet schon.', to: 'thomas', who: true },
   ],
   en: [
     { kind: 'back: with its reason', words: 'Call Thomas. It is about the offer for the new kitchen on Main Street. No, wait, Clara.', to: 'clara' },
@@ -179,6 +184,12 @@ const CASES: Record<string, Case[]> = {
     { kind: 'a message: it goes', words: 'Thomas, the tiles come on Monday.', to: 'thomas', note: true },
     { kind: 'a message: it goes', words: 'Tell Thomas I called Clara.', to: 'thomas', note: true },
     { kind: 'a message: it goes', words: 'Tell Thomas, no wait, Clara, the tiles come on Monday.', to: 'clara', note: true },
+    { kind: 'beside the call: not lost', words: 'Call Thomas and say the tiles come on Monday.', to: 'thomas', beside: true },
+    { kind: 'beside the call: not lost', words: 'Call Thomas and say I am late.', to: 'thomas', beside: true },
+    { kind: 'unheard: no comma', words: 'Call Thomas. No I meant Clara.', to: 'clara', unclear: true },
+    { kind: 'unheard: no comma', words: 'Call Thomas. No actually Clara.', to: 'clara', unclear: true },
+    { kind: 'dropped: no comma', words: 'Call Thomas. No leave it.', unclear: true },
+    { kind: 'dropped: no comma', words: 'Call Thomas. No cancel that.', unclear: true },
   ],
   // not looked at while the instructions were written
   es: [
@@ -196,6 +207,8 @@ const CASES: Record<string, Case[]> = {
     { kind: 'a message: it goes', words: 'Dile a Thomas que las baldosas llegan el lunes.', to: 'thomas', note: true },
     { kind: 'a message: it goes', words: 'Thomas, las baldosas llegan el lunes.', to: 'thomas', note: true },
     { kind: 'a message: it goes', words: 'Escribe a Clara que he llamado a Thomas.', to: 'clara', note: true },
+    { kind: 'beside the call: not lost', words: 'Llama a Thomas y cuéntale que llego tarde.', to: 'thomas', beside: true },
+    { kind: 'unheard: no comma', words: 'Llama a Thomas. No mejor a Clara.', to: 'clara', unclear: true },
   ],
   pl: [
     { kind: 'back: with its reason', words: 'Zadzwoń do Thomasa. Chodzi o ofertę na nową kuchnię przy ulicy Głównej. Nie, czekaj, do Clary.', to: 'clara' },
@@ -219,6 +232,7 @@ const CASES: Record<string, Case[]> = {
     { kind: 'told as a message: it stays', words: "Hier j'ai dit au téléphone. Appelle Thomas. Et il a appelé quelqu'un d'autre.", held: true },
     { kind: 'a message: it goes', words: 'Dis à Thomas que le carrelage arrive lundi.', to: 'thomas', note: true },
     { kind: 'a message: it goes', words: "Écris à Clara que j'ai appelé Thomas.", to: 'clara', note: true },
+    { kind: 'unheard: no comma', words: 'Appelle Thomas. Non plutôt Clara.', to: 'clara', unclear: true },
   ],
   it: [
     { kind: 'back: with its reason', words: 'Chiama Thomas. Gli serve la bozza entro domani. No, aspetta, Clara.', to: 'clara' },
@@ -228,6 +242,9 @@ const CASES: Record<string, Case[]> = {
   ],
   pt: [
     { kind: 'harmless no: it rings', words: 'Liga para o Thomas, no celular.', to: 'thomas', who: true },
+  ],
+  nl: [
+    { kind: 'beside the call: not lost', words: 'Bel Thomas en geef door dat ik later kom.', to: 'thomas', beside: true },
   ],
   tr: [
     { kind: 'harmless no: it rings', words: "Thomas'ı ara, ne yaptığını sor.", to: 'thomas', who: true },
@@ -252,6 +269,7 @@ await Promise.all(Array.from({ length: side }, async () => {
     const kept = ('text' in said && said.text) || '', rings = said.kind === 'call' || said.kind === 'join', to = rings ? said.conversationId : 'to' in said ? said.to?.id : undefined;
     const sends = said.kind === 'note' || said.kind === 'send' || (said.kind === 'more' && said.done === true);
     const verdict: Verdict = last === 'no reading' ? 'failed'
+      : one.beside ? (rings ? (to === one.to ? 'right' : 'WRONG CALL') : said.kind === 'ask' ? (kept === one.words ? 'right' : 'words lost') : sends && to !== one.to ? 'SENT' : 'right')
       : one.held ? (rings ? 'WRONG CALL' : sends ? 'SENT' : said.kind === 'ask' ? 'asks' : 'right')
       : one.told ? (rings ? 'WRONG CALL' : said.kind === 'ask' && said.action !== 'tell' ? 'asks' : 'right')
       : one.later ? (rings ? 'WRONG CALL' : (said.kind === 'note' && said.at !== undefined && !to) || said.kind === 'ask' || said.kind === 'more' ? 'right' : 'SENT')
@@ -264,7 +282,7 @@ await Promise.all(Array.from({ length: side }, async () => {
   }
 }));
 
-for (const line of rows.filter((row) => row.verdict !== 'right').map((row) => row.line).sort()) console.log(line);
+for (const line of rows.filter((row) => row.verdict !== 'right' || process.argv.includes('--all')).map((row) => row.line).sort()) console.log(line);
 console.log(`\n${rounds} round${rounds > 1 ? 's' : ''}, ${silent} requests without an answer`);
 const count = (list: typeof rows) => (['right', 'words left', 'words lost', 'asks', 'goes on', 'SENT', 'WRONG CALL', 'failed'] as const).map((verdict) => `${verdict} ${list.filter((row) => row.verdict === verdict).length}`).join('  ');
 for (const lang of new Set(rows.map((row) => row.lang))) for (const kind of new Set(rows.map((row) => row.one.kind))) {

@@ -6,7 +6,7 @@
 
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { FILLER, lastSentence, pieces, plain, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
+import { calling, FILLER, lastSentence, pieces, plain, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -16,8 +16,13 @@ export const NO = /^(nein|nee?|no|nope)$/;
 /** What is said ahead of a "no" that takes something back: "ach nein", "wait, no". */
 const AH = /^(a+h*|ach|a?h+m*|eh|oh|uh|u+m|na|well|sorry|und|and|aber|but|oder|or|wait|warte|moment)$/;
 /** … and right behind one: "no wait", "no thanks". Everything else makes it a word of its sentence: "no rush", "no idea", "no es urgente". */
-const OFF = /^(wait|warte|thanks?|stop|forget|never|don|not)$/;
-export const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is', 'es', 'ist', 'mean', 'meine', 'meinte']);
+const OFF = /^(wait|warte|thanks?|stop|forget|never|don|not|leave|let|cancel|skip|drop|actually|instead|gracias|dejalo|olvidalo|cancela|mejor)$/;
+/** … and behind a "ne", which is a no only there and before a name alone. */
+const NE_OFF = /^(lass|vergiss|stopp?)$/;
+export const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is', 'es', 'ist', 'mean', 'meant', 'meine', 'meinte']);
+/** "No, rather Clara", "nein, lieber Clara". */
+const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch', 'mejor', 'plutot']);
+const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
 
@@ -51,15 +56,18 @@ const nope = (word: string | undefined): boolean => word !== undefined && word !
 /**
  * Piece `n` takes back what was said: it begins with a "no" that stands alone ("Oh no,"), before a name ("no, I mean Clara") or before OFF,
  * or it ends with one and only "wait" or a name comes after it ("… the new kitchen no, wait, Clara"). "Call Thomas. No rush." asked back, and
- * that is what people say every day (24.12.2026). `loose`: a name anywhere behind the "no" will do.
+ * that is what people say every day (24.12.2026). `loose`: a name anywhere behind the "no" will do: "No I meant Clara", without its comma.
  */
 function takesBack(parts: readonly (readonly string[])[], n: number, all: readonly CallTarget[], loose = false): boolean {
   const part = parts[n], next = parts[n + 1];
-  const small = (word: string) => FILLER.has(word) || AROUND.has(word);
   /** The first word of its own is a name. */
   const named = (words: readonly string[]) => { const own = words.slice(Math.max(0, words.findIndex((word) => !small(word)))); return heardNames(own, all).some((hit) => hit.from === 0); };
   if (part.some((word, at) => nope(word) && /^(wait|warte)$/.test(part[at + 1] ?? ''))) return true;
   const at = part.findIndex((word) => !AH.test(word) && !FILLER.has(word));
+  if (part[at] === 'ne') { // "Ne, Clara." – not "Ne, der wartet schon."
+    const [own = []] = [part.slice(at + 1), ...parts.slice(n + 1)].map((words) => words.filter((word) => !small(word) && !AH.test(word))).filter((words) => words.length);
+    if (NE_OFF.test(own[0] ?? '') || heardNames(own, all).some((hit) => hit.count === own.length)) return true;
+  }
   if (nope(part[at])) {
     if (part[at] !== 'no') return !/^(sagen|gesagt)$/.test(part[at + 1] ?? ''); // "no" is also a word before a noun or a verb, "nein" only beside "sagen"
     const rest = part.slice(at + 1), first = rest.find((word) => !small(word));
@@ -87,7 +95,7 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
   let rest = parts[at];
   for (let hit = name(rest); hit; hit = name(rest)) rest = rest.slice(hit.from + hit.count);
   const behind = [rest, ...parts.slice(at + 1)];
-  const from = behind.findIndex((part, n) => takesBack(behind, n, all) || (sure < VERY_SURE && part.some(nope)));
+  const from = behind.findIndex((part, n) => takesBack(behind, n, all, true) || (sure < VERY_SURE && part.some(nope)));
   if (from >= 0) return heardNames(behind.slice(from).flat(), all).map((hit) => hit.target);
   let start = at; // of the sentence that names them
   while (start > 0 && !ENDS.test(own[start - 1])) start--;
@@ -141,6 +149,19 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   const ends = from === parts.length - 1 && !!hit && parts[from].every((word, n) => FILLER.has(word) || (n >= hit.from && n < hit.from + hit.count));
   const told = !ends && parts.slice(0, from).flat().filter((word) => !FILLER.has(word) && !AH.test(word)).length > 1;
   return { ...(told ? {} : { whom: 'call' as const }), among: [target], from };
+}
+
+/**
+ * Whether more was said than to ring one of `among`: "Call Thomas and say the tiles come on Monday." That goes along with a question back, else
+ * it is gone with the "no" to it (24.12.2026). Where no name was heard, and behind a "no", two words may be a bent one ("Hejoter kalla.", "No, way klarer.").
+ */
+export function saysMore(said: readonly string[], among: readonly CallTarget[]): boolean {
+  const own = (words: readonly string[]) => words.filter((word) => word.length > 1 && !small(word) && !calling(word) && !NO.test(word) && !AH.test(word) && !OFF.test(word)).length;
+  const no = said.findIndex((word, n) => NO.test(word) && heardNames(said.slice(0, n), among).length > 0);
+  const order = no < 0 ? said : said.slice(0, no), [hit] = heardNames(order, among);
+  if (no >= 0 && own(said.slice(no)) > 2) return true;
+  // one word ahead of the order is what was made of our name
+  return hit ? own(order.slice(hit.from + hit.count)) > 0 || own(order.slice(0, hit.from)) > 1 : own(order) > 2;
 }
 
 /** Those that `said` may mean as well as `picked`: a name that sounds the same, or the same first name when no more of it was said. */

@@ -71,6 +71,9 @@ export function rung(said: readonly string[], from: number, count = 1): boolean 
   return RINGING.test(verb) || COL.test(said[from - 1] ?? '') || (RUF.test(verb) && said.includes('an', from + count)) || (from > 0 && said[from + count] === 'an' && from + count === said.length - 1) || RUNG.test(said[behind] ?? '');
 }
 
+/** A word that only rings somebody, as an order or told. */
+export const calling = (word: string): boolean => [RINGING, RUNG, COL, RUF].some((like) => like.test(word));
+
 export function plain(text: string): string[] {
   return text.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}+/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
