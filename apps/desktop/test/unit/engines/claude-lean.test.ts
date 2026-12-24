@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_ENV, CORE_TOOLS, FIRST_HELP_MS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs, REMOVED_TOOL_TEXT } from '../../../src/runtime/engines/claude/lean.ts';
+import { AGENT_ENV, CliFlags, CORE_TOOLS, FIRST_HELP_MS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, promptArgs, REMOVED_TOOL_TEXT } from '../../../src/runtime/engines/claude/lean.ts';
 import { RUN_TOKENS } from '../../../src/runtime/agents/compact.ts';
 import { tick, turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
@@ -108,6 +108,35 @@ test('claude lean: a first look that fails costs the turns that waited their lim
   assert.equal(slow.cli.of('turn').length, 1, 'a CLI that does not answer holds no turn longer');
   t.mock.timers.reset();
   assert.equal((await running).stop, 'done');
+});
+
+test('claude lean: a helper turn that named the CLI version first takes no limit from the agent turn right after it', async () => {
+  const h = claudeSetup({ version: '2.1.329', help: COMPACTS, firstHelp: 'hangs' });
+  await h.engine.run(input({ tools: [] }).input);
+  assert.equal(h.cli.of('help').length, 1, 'the look after the helper turn runs and has not answered yet');
+  await h.engine.run(input({ runId: 'run_2', mcp: HUB }).input);
+  assert.equal(flag(h.cli.of('turn')[1].args, '--autocompact'), LIMIT);
+});
+
+test('claude lean: the wait for the first look has an end of its own, also when the help never settles; no later turn waits again, and a late answer still counts', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flags = new CliFlags();
+  let answer = (_text: string) => {};
+  let looks = 0;
+  const help = () => { looks++; return new Promise<string>((resolve) => { answer = resolve; }); };
+  let gone = 0;
+  const waiting = flags.first(help, new AbortController().signal).then(() => { gone++; });
+  t.mock.timers.tick(FIRST_HELP_MS - 1);
+  await tick();
+  assert.equal(gone, 0);
+  t.mock.timers.tick(1);
+  await waiting;
+  assert.equal(flags.args().includes('--autocompact'), false);
+  await flags.first(help, new AbortController().signal);
+  assert.equal(looks, 1);
+  answer(COMPACTS);
+  await tick();
+  assert.equal(flags.args().includes('--autocompact'), true);
 });
 
 test('claude lean: a Stop during the first look ends the turn at once, and the others still get the answer', async () => {

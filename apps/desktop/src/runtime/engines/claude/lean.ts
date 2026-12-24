@@ -116,8 +116,12 @@ export class CliFlags {
 
   /** Before an agent turn: resolves once args() knows whether the CLI takes AGENT_ARGS, or `stop` aborted. Only the first look is waited for. */
   async first(help: () => Promise<string>, stop: AbortSignal): Promise<void> {
-    if (this.version || stop.aborted) return;
-    this.look ??= help().then((text) => { this.listed = text.includes(AGENT_ARGS[0]!); }, () => undefined);
+    if (stop.aborted || (this.version && this.takes.has(this.version))) return; // a helper turn may have named the version while its look still runs
+    this.look ??= new Promise((resolve) => {
+      const cap = setTimeout(resolve, FIRST_HELP_MS); // its own: ending a CLI that hangs can take longer than its time
+      cap.unref?.();
+      void help().then((text) => { this.listed = text.includes(AGENT_ARGS[0]!); }, () => undefined).finally(() => { clearTimeout(cap); resolve(); });
+    });
     let done = () => {};
     const stopped = new Promise<void>((resolve) => { done = resolve; });
     stop.addEventListener('abort', done, { once: true });
