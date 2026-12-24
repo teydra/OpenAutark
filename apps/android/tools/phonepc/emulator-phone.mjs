@@ -85,16 +85,17 @@ export class EmulatorPhone {
     const holds = await this.page.type(text);
     if (holds !== text) throw new Error(`the field ${selector} holds ${clip(JSON.stringify(holds), 200)} after typing`);
   }
-  /** What Android itself has on the screen, the app's own windows among it; `middles`: where that stands. */
-  onScreen() { return shell('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml'); }
+  /** What Android itself has on the screen, the app's own windows among it; `middles`: where that stands. A screen that does not come to
+   *  rest gives no dump: then this is empty, never the screen before it. */
+  onScreen() { return shell('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml 2>/dev/null || true'); }
   middles(seen, what) { return [...seen.matchAll(new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'gi'))].map(([, ...edges]) => { const [left, top, right, bottom] = edges.map(Number); return { x: (left + right) / 2, y: (top + bottom) / 2 }; }); }
   press(at) { return shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`); }
   /** A button outside the page, by its text; one further down is scrolled to, as a finger would. */
   async pressText(text, ms = 40_000) {
     const [width, height] = /(\d+)x(\d+)/.exec(await shell('wm size')).slice(1).map(Number);
     await this.press(await this.until(async () => {
-      const [at] = this.middles(await this.onScreen(), `text="${text}"`);
-      if (!at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
+      const seen = await this.onScreen(), [at] = this.middles(seen, `text="${text}"`);
+      if (seen && !at) await shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.4)} 300`);
       return at;
     }, (at) => at?.x > 0, `"${text}" on the screen`, ms, 1000));
   }
@@ -484,7 +485,18 @@ export class EmulatorPhone {
         // right after a deep sleep Android let the word to open the shade fall (22.12.2026, Android 16): said again
         if (arrow) { await this.press(arrow); await sleep(1500); } else if (!title) await shade();
       };
-      await this.press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
+      // A press beside Stop is not the app's silence (24.12.2026, Android 16): Android counts the ones that hit. Only one it did not
+      // count is made again; after one it counted, the app has to be off.
+      const counted = async () => Number(await look(`logcat -d -b events | grep -c 'notification_action_clicked.*${APP}'`));
+      for (let tries = 1; ; tries++) {
+        const before = await counted();
+        await this.press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
+        const hit = await this.until(async () => await counted() > before || (await this.state()).state === 'off', Boolean, 'Android to count the press on Stop', 8000).catch(() => false);
+        if (hit) break;
+        await this.picture('stop-missed');
+        if (tries === 3) throw new Error('Android counted none of three presses on the notice’s Stop');
+        this.log(`   press ${tries} on the notice’s Stop hit something else: again`);
+      }
       await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);
       await shell('cmd statusbar collapse');
     };
