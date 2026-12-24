@@ -92,7 +92,9 @@ final class TestPhone {
 
     let place: PhonePlace
     var day = 0
-    var now: Int64 { TestPhone.begin + Int64(day) * TestPhone.day }
+    /// The clock of a test that lets time pass by itself.
+    var time: TestTime?
+    var now: Int64 { (time?.at ?? TestPhone.begin) + Int64(day) * TestPhone.day }
     private(set) var speaker: PersonSpeaker!
 
     init(_ place: PhonePlace = PhonePlace()) throws {

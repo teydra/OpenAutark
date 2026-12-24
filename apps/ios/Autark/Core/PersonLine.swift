@@ -80,6 +80,9 @@ final class PersonLine {
     private var told = ""
     private var again = 0
     private var noticed = false
+    /// This device has said its last word here: it is out, and the other side has to hear that it knows. Whoever closes right after a word can
+    /// lose it, so the other side closes this line (PersonLinks.end).
+    private(set) var last = false
 
     /// `turn` does a thing when it is this device's turn.
     init(_ wire: PersonWire, _ deps: Deps, _ purse: PersonPurse, turn: @escaping (@escaping () -> Void) -> Void) {
@@ -208,7 +211,10 @@ final class PersonLine {
         if noticed { return PersonCost() }
         noticed = true
         let heard = try deps.speaker.hear(from: peer, notice)
-        if heard.holds { say(["t": "heard", "v": 1]) }
+        if heard.holds {
+            say(["t": "heard", "v": 1])
+            last = true
+        }
         if heard.holds || heard.news > 0 { deps.changed() }
         return PersonCost(useless: heard.useless, how: heard.stopped ? .stopped : nil)
     }

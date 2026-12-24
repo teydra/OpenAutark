@@ -17,7 +17,7 @@ final class PersonTurns {
     private let timers: PersonTimers
     private let now: () -> Int64
     /// The first one is next.
-    private var waiting = [(key: PersonKey, work: [() -> Void])]()
+    private var waiting = [(key: PersonKey?, work: [() -> Void])]()
     private var resting: (() -> Void)?
     private var atWork = false
     private var stopped = false
@@ -27,7 +27,8 @@ final class PersonTurns {
         self.now = now
     }
 
-    func add(_ key: PersonKey, _ work: @escaping () -> Void) {
+    /// `key`: whose turn it is; nil: this device itself, beside the others.
+    func add(_ key: PersonKey?, _ work: @escaping () -> Void) {
         if stopped { return }
         if let at = waiting.firstIndex(where: { $0.key == key }) { waiting[at].work.append(work) } else { waiting.append((key: key, work: [work])) }
         if !atWork, resting == nil { next() }
