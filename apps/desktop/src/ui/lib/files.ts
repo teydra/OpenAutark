@@ -319,7 +319,7 @@ function trim(keep?: string): void {
 }
 
 /** The one load of a stored file's object URL (shared by fileUrl and fileUrlReady; forgotten when it fails – but not a refusal for its size). */
-function load(fileId: string, max = PREVIEW_MAX, read = readStored): Promise<string> {
+function load(fileId: string, max = PREVIEW_MAX, read: typeof readBlob = readStored): Promise<string> {
   if ((refused.get(fileId) ?? max) < max) { refused.delete(fileId); loads.delete(fileId); urls.delete(fileId); }
   let pending = loads.get(fileId);
   if (!pending) {
