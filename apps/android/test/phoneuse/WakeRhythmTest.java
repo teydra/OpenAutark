@@ -126,6 +126,7 @@ public final class WakeRhythmTest {
         poorSleep();
         broken();
         replaced();
+        lies();
         System.out.println("WakeRhythmTest: " + assertions + " assertions passed");
     }
 
@@ -247,5 +248,18 @@ public final class WakeRhythmTest {
         check(phone.held && phone.ear.open, "a new one begins awake");
         phone.rhythm.close();
         check(!phone.awake, "closed");
+    }
+
+    private static void lies() {
+        WakeLay lay = new WakeLay();
+        java.util.Random noise = new java.util.Random(3);
+        for (int i = 0; i < 8 * 3_600; i++) {
+            check(!lay.moved(0.1f + (float) noise.nextGaussian() * 0.04f, -0.2f + (float) noise.nextGaussian() * 0.04f, 9.78f + (float) noise.nextGaussian() * 0.04f), "a phone on a table lies still all night");
+        }
+        double turned = Math.toRadians(5);
+        check(lay.moved(0.1f, (float) (9.8 * Math.sin(turned)), (float) (9.8 * Math.cos(turned))), "turned by five degrees it moved");
+        check(!lay.moved(0.1f, (float) (9.8 * Math.sin(turned)), (float) (9.8 * Math.cos(turned))), "and lies still there");
+        lay.forget();
+        check(!lay.moved(9.8f, 0, 0), "after a pause the first value is only where it lies");
     }
 }

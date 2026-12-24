@@ -115,6 +115,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WakeHabit.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WakeNap.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WakeRhythm.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WakeLay.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WakeLook.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WakeWhen.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/MicWatch.java') +
