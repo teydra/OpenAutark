@@ -1,6 +1,6 @@
 // The jobs beside the program, without network.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -196,6 +196,10 @@ test('workflows: pinned actions, no Cloudflare key for our account, foreign code
   const run = read('gotcha-mirror.yml').split(/^ {2}run:$/m)[1];
   assert.match(run, /permissions: \{\}/);
   assert.doesNotMatch(run, /secrets\.|github\.token|CLOUDFLARE|API_KEY/);
+  // The repository's own check reads every script path from its root, so a job must run them from there.
+  const scripts = [...read('gotcha-mirror.yml').matchAll(/\bnode (\S+\.mjs)/g)].map((m) => m[1]);
+  assert.equal(scripts.length, 3);
+  for (const p of scripts) assert.ok(p.startsWith('services/gotcha/') && existsSync(new URL(p.slice('services/gotcha/'.length), root)), p);
 });
 
 test('daily check: the question fits, only the reviewer gets words, no verdict on a fragment', async (t) => {

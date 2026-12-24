@@ -48,8 +48,8 @@ jobs:
     timeout-minutes: 120
     permissions: {} # foreign code: no rights, no secret, no cache that another run would read
     steps:
-      # The repository is public, so it is fetched without any token.
-      - run: git clone -q --depth 1 "https://github.com/teydra/OpenAutark.git" repo
+      # The repository is public, so it is fetched without any token. Into the job's empty folder itself: the paths below stay the ones of the repository.
+      - run: git clone -q --depth 1 "https://github.com/teydra/OpenAutark.git" .
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
@@ -65,11 +65,11 @@ jobs:
           sudo apt-get install -yq postgresql-19
           pipx install uv
       - name: Do the traps still exist?
-        run: node repo/services/gotcha/jobs/mirror-run.mjs --home "$RUNNER_TEMP/mirror" --controls
+        run: node services/gotcha/jobs/mirror-run.mjs --home "$RUNNER_TEMP/mirror" --controls
         env:
           PG_BIN: /usr/lib/postgresql/19/bin
       - name: Run the answers
-        run: node repo/services/gotcha/jobs/mirror-run.mjs --home "$RUNNER_TEMP/mirror" --answers answers/answers.json --out "$RUNNER_TEMP/runs.json"
+        run: node services/gotcha/jobs/mirror-run.mjs --home "$RUNNER_TEMP/mirror" --answers answers/answers.json --out "$RUNNER_TEMP/runs.json"
         env:
           PG_BIN: /usr/lib/postgresql/19/bin
       # What comes out was touched by foreign code. It is data to read and check, never a program and never published by itself.
