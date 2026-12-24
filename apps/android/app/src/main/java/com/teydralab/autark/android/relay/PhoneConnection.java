@@ -185,7 +185,7 @@ public final class PhoneConnection {
     /** The PC that runs on this phone came, went or has another port (OnThisPhone): it is dialed now, also while the page rides a tunnel to it. */
     private final Runnable here = () -> { links.cameOnline(); directAgain.now(); nudge(); };
     /** 24.12.2026: a device without an address (another phone that holds Autark) is asked over the tunnel for a port, and that is dialed. */
-    private final Door door = new Door(pageLink::appCallOn, (fp, addresses) -> openChannel(fp, true, addresses), this::nudge);
+    private final Door door = new Door(pageLink::appCallOn, this::openAsked, this::nudge);
     private volatile boolean errand;
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
     private volatile PhoneFloor floor;
@@ -448,7 +448,7 @@ public final class PhoneConnection {
                 if (asking != null) asking.turn(System.currentTimeMillis());
                 upgrade(order, current);
                 long now = System.currentTimeMillis();
-                long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(now), door.waitMs(now)));
+                long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(now), door.waitMs()));
                 pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
@@ -696,9 +696,20 @@ public final class PhoneConnection {
     }
 
     /** A channel to `fp`: straight to one of its addresses when one answers, else (unless `directOnly`) through the tunnel. */
-    private void openChannel(String fp, boolean directOnly) throws IOException { openChannel(fp, directOnly, addressesOf(fp)); }
+    private void openChannel(String fp, boolean directOnly) throws IOException {
+        List<String> addresses = addressesOf(fp);
+        openChannel(fp, directOnly, DirectPipe.openers(addresses, fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets(addresses)),
+                directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, () -> PeerChannel.HANDSHAKE_MS);
+    }
 
-    private void openChannel(String fp, boolean directOnly, List<String> addresses) throws IOException {
+    /** A channel to the port that `fp` opened on this phone's question (Door), or none: socket and handshake have `withinMs` together. */
+    private void openAsked(String fp, List<String> addresses, long withinMs) throws IOException {
+        long end = Door.nowMs() + withinMs;
+        openChannel(fp, true, Door.openers(addresses, fp, withinMs), withinMs, () -> Math.max(1, Math.min(Door.handshakeMs, end - Door.nowMs())));
+    }
+
+    /** `windowMs`: how long the ways in `direct` get for a socket; `welcomeMs`: how long the device then gets for the handshake. */
+    private void openChannel(String fp, boolean directOnly, List<Route.Opener> direct, long windowMs, java.util.function.LongSupplier welcomeMs) throws IOException {
         byte[] pcPub = keyOf(fp);
         if (pcPub == null) throw new IOException("That PC is not one of yours.");
         RelayLink relay = link;
@@ -741,9 +752,8 @@ public final class PhoneConnection {
         Membership company = paired.company; // P5: its signed row goes in the hello, so a PC that has not heard of this phone takes it
         PeerChannel next;
         try {
-            next = Route.open(DirectPipe.openers(addresses, fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets(addresses)),
-                    directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, tunnel,
-                    (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
+            next = Route.open(direct, windowMs, tunnel,
+                    (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row, welcomeMs.getAsLong()));
             openedAt[0] = System.currentTimeMillis();
             holder[0] = next;
             answer.opened(next);

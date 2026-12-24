@@ -1,14 +1,18 @@
 // Owns: the way from the tunnel to another phone that holds Autark (24.12.2026, Door) on a host JVM, over real sockets: a pretend
 // meeting server (FakeMeeting), a pretend runtime behind it that answers `direct.open`, and its port (FakePeer). Asked once and
 // linked with the page told nothing; an empty answer, an older runtime, a silent one; the stop after three questions and what ends
-// it; what an answer may name; the small tunnel kept from the page until the answer is in; a device of the company the phone does not pin;
-// who is never asked; and a device with addresses, for which nothing changed.
+// it; what an answer may name and how long it counts; the small tunnel kept from the page until the answer is in, one time limit for
+// answer and dial; a port that takes the socket and says nothing; a network that comes after the tunnel; a device of the company the
+// phone does not pin; who is never asked; and a device with addresses, for which nothing changed.
 // Never: a real phone, Wi-Fi or hotspot (two emulators do that), or the runtime's side of the port.
 package com.teydralab.autark.android.relay;
 
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -27,20 +31,23 @@ public final class DoorTest {
 
     public static void main(String[] args) throws Exception {
         long[] steps = DirectAgain.steps;
-        long answer = Door.answerMs, calm = Door.calmMs;
+        long answer = Door.answerMs, calm = Door.calmMs, handshake = Door.handshakeMs;
         Supplier<List<int[]>> nets = Door.nets;
         DirectAgain.steps = new long[] { 150, 150, 150, 150 }; // the real ones are 30 s … 5 min
         try {
             whatMayBeDialed();
+            noWallClock();
             for (Case one : new Case[] { DoorTest::askedOnceAndLinked, DoorTest::linkEndsAndComesBack, DoorTest::emptyAnswerStops, DoorTest::olderRuntime, DoorTest::outsideIsNotDialed,
-                    DoorTest::silentRuntime, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks, DoorTest::smallTunnelSilent, DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
+                    DoorTest::answerPastItsTime, DoorTest::silentRuntime, DoorTest::silentPort, DoorTest::networkAfterTheTunnel, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks,
+                    DoorTest::smallTunnelSilent, DoorTest::smallTunnelOneLimit, DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
                 Door.answerMs = answer;
                 Door.calmMs = calm;
+                Door.handshakeMs = handshake;
                 Door.nets = WIFI;
                 Route.forget();
                 one.run();
             }
-        } finally { DirectAgain.steps = steps; Door.answerMs = answer; Door.calmMs = calm; Door.nets = nets; }
+        } finally { DirectAgain.steps = steps; Door.answerMs = answer; Door.calmMs = calm; Door.handshakeMs = handshake; Door.nets = nets; }
         System.out.println(assertions + " door assertions passed.");
     }
 
@@ -64,8 +71,15 @@ public final class DoorTest {
         own.addAll(net("10.0.7.9", 0));
         check(Door.names(own).equals(Arrays.asList("10.0.0.0/20", "192.168.1.0/24")), "the networks as the question names them: " + Door.names(own));
         check(Door.names(NONE.get()).isEmpty(), "no network, no name");
+        check(Door.forMs(Json.map("forMs", 600_000)) == 20_000 && Door.forMs(Json.map()) == 20_000 && Door.forMs(Json.map("forMs", 700)) == 700 && Door.forMs(Json.map("forMs", -1)) == 0, "an answered port counts as open for 20 s at most, whatever the answer says");
         for (String name : new String[] { "wlan0", "wlan1", "swlan0", "ap0", "softap0", "eth0", "ap_br_wlan2" }) check(Door.ownNet(name), name + " is a network of this phone's own");
         for (String name : new String[] { "rmnet0", "rmnet_data1", "ccmni0", "tun0", "lo", "dummy0", "p2p-wlan0-0", "v4-rmnet_data0", "wlan" }) check(!Door.ownNet(name), name + " is none");
+    }
+
+    /** A clock that is set back would keep the page from its small tunnel for as long: Door reads none that can be set. */
+    private static void noWallClock() throws Exception {
+        String door = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/relay/Door.java")), StandardCharsets.UTF_8);
+        check(door.contains("System.nanoTime()") && !door.contains("currentTimeMillis"), "Door measures its times on a clock nobody can set");
     }
 
     /** One question as the tunnel stands; its answer is dialed, the page moves without hearing of it, the tunnel closes; no address stays or is logged. */
@@ -83,6 +97,8 @@ public final class DoorTest {
             check(port.dialed.get() == 1 && t.meeting.tunnels.get() == 1, "one link and one tunnel: " + port.dialed + ", " + t.meeting.tunnels);
             check(!String.join("\n", t.said).contains(":" + port.port()), "the address is in no line of the log: " + t.said);
             check(!t.connection.paired().pcsJson().toString().contains(String.valueOf(port.port())), "nor with the pairing");
+            String won = DirectPipe.url("http://127.0.0.1:" + port.port(), t.pc.fp);
+            check("other".equals(Route.ordered(Arrays.asList(Route.keyed("other", () -> null), Route.keyed(won, () -> null))).get(0).key()), "nor among the addresses that last carried a channel");
         }
     }
 
@@ -165,6 +181,29 @@ public final class DoorTest {
         }
     }
 
+    /** The answer waited while the connection was busy, longer than its port is open: it is not dialed. */
+    private static void answerPastItsTime() throws Exception {
+        DirectAgain.steps = new long[] { 700, 60_000, 60_000, 60_000 };
+        AtomicInteger reads = new AtomicInteger();
+        boolean[] over = { false };
+        try (Try t = new Try(); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.answer = call -> null;
+            Door.nets = () -> {
+                if (reads.incrementAndGet() == 2) { // the connection's thread, about to ask again: the first answer comes now and is over before it goes on
+                    Map<String, Object> late = Json.map("id", t.asked.get(0).get("id"), "result", Json.map("addresses", Collections.singletonList("http://127.0.0.1:" + port.port()), "forMs", 300));
+                    t.pc.say.accept(late);
+                    sleep(1_500);
+                    over[0] = true;
+                }
+                return WIFI.get();
+            };
+            t.start();
+            check(until(() -> over[0] && t.questions() == 2), "the answer came while the connection was busy, and it asked again: " + t.asked);
+            Thread.sleep(700);
+            check(port.came.get() == 0 && t.tunnelled(), "a port that closed meanwhile is not dialed: " + port.came);
+        } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
+    }
+
     /** No answer at all: the page has the tunnel at once, the connection goes on, and a late answer still links. */
     private static void silentRuntime() throws Exception {
         DirectAgain.steps = new long[] { 60_000, 60_000, 60_000, 60_000 };
@@ -184,6 +223,42 @@ public final class DoorTest {
             late.put("id", t.asked.get(0).get("id"));
             t.pc.say.accept(late);
             check(until(t::direct), "a late answer still links");
+        } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
+    }
+
+    /** A port that takes the socket and never answers the handshake: the connection's thread is free again after a moment, the page stays where it is. */
+    private static void silentPort() throws Exception {
+        DirectAgain.steps = new long[] { 60_000, 60_000, 60_000, 60_000 };
+        Door.handshakeMs = 500;
+        FakeMeeting.Pc second = new FakeMeeting.Pc(Crypto.newSeed());
+        try (Try t = new Try(false, second); FakePeer port = new FakePeer(t.pc.seed)) {
+            port.welcomes = false;
+            t.answer = call -> opened(port.port());
+            t.start();
+            check(until(() -> port.dialed.get() == 1), "dialed");
+            long before = System.nanoTime();
+            t.meeting.online(second);
+            check(until(() -> second.channels.get() == 1), "another device gets its channel");
+            long took = (System.nanoTime() - before) / 1_000_000;
+            check(took < 3_500, "a silent port holds the connection for the short handshake wait only (" + took + " ms)");
+            check(t.tunnelled() && t.states.equals(Arrays.asList("false", "true")), "the page stays on its tunnel and hears nothing: " + t.states);
+        } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
+    }
+
+    /** The tunnel stood before this phone had a network of its own: the question of a new tunnel is asked as soon as there is one, not on the next step. */
+    private static void networkAfterTheTunnel() throws Exception {
+        DirectAgain.steps = new long[] { 60_000, 60_000, 60_000, 60_000 };
+        Door.nets = NONE;
+        FakeMeeting.Pc second = new FakeMeeting.Pc(Crypto.newSeed());
+        try (Try t = new Try(false, second); FakePeer port = new FakePeer(t.pc.seed)) {
+            t.answer = call -> opened(port.port());
+            t.start();
+            check(until(t::up), "up");
+            Thread.sleep(500);
+            check(t.questions() == 0, "nothing is asked without a network");
+            Door.nets = WIFI;
+            t.meeting.online(second); // the loop looks again
+            check(until(() -> t.questions() == 1) && until(t::direct), "with the Wi-Fi it is asked and linked: " + t.asked);
         } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
     }
 
@@ -243,6 +318,26 @@ public final class DoorTest {
             t.meeting.offline(t.pc);
             t.meeting.online(t.pc);
             check(until(() -> t.meeting.tunnels.get() == 2) && until(t::up), "a kept tunnel that ended is opened again, and the page comes up");
+        }
+    }
+
+    /** The small tunnel and a port that takes the socket and falls silent, before the upgrade or before the welcome: answer and dial have one time limit together. */
+    private static void smallTunnelOneLimit() throws Exception {
+        for (boolean upgrades : new boolean[] { false, true }) {
+            Door.answerMs = 2_000;
+            Door.handshakeMs = 15_000;
+            try (Try t = new Try(); FakePeer port = new FakePeer(t.pc.seed)) {
+                t.meeting.small = true;
+                port.upgrades = upgrades;
+                port.welcomes = false;
+                long[] asked = { 0 };
+                t.answer = call -> { if (asked[0] == 0) asked[0] = System.nanoTime(); sleep(500); return opened(port.port()); };
+                t.start();
+                check(until(t::up) && t.tunnelled(), "the page gets the small tunnel");
+                long took = (System.nanoTime() - asked[0]) / 1_000_000;
+                check(port.came.get() == 1, "the port was dialed meanwhile: " + port.came);
+                check(took < 4_500, "the page waits for answer and dial together no longer than for an answer (" + took + " ms, upgrade " + upgrades + ")");
+            }
         }
     }
 

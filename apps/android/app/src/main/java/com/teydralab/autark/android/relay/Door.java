@@ -27,8 +27,8 @@ final class Door {
     /** One of the app's own calls on this channel (PageLink.appCallOn). */
     interface Calls { void call(PeerChannel on, String method, Map<String, Object> params, PageLink.Answer answer); }
 
-    /** Dials the device at these addresses only; throws when no channel stands afterwards. */
-    interface Dial { void to(String fp, List<String> addresses) throws IOException; }
+    /** Dials the device at these addresses only; throws when no channel stands after `withinMs`, the handshake included. */
+    interface Dial { void to(String fp, List<String> addresses, long withinMs) throws IOException; }
 
     static final String METHOD = "direct.open";
     /** Questions without a link in the same networks, empty answers and silence included; then only other networks or a new tunnel ask again. */
@@ -39,6 +39,10 @@ final class Door {
     static final long OPEN_MS = 20_000;
     /** How long an answer is waited for (host tests shorten it): the other phone reads its networks first, which may take a second. */
     static volatile long answerMs = 5_000;
+    /** A dial to an asked port, handshake included: the connection's thread stands still for it. While the page waits (keep) it only gets what the answer left of answerMs. */
+    static final long DIAL_MS = 5_000;
+    /** How long that port may take to answer the handshake (host tests change it) – the iPhone waits as long. */
+    static volatile long handshakeMs = 3_000;
     /** A link that ended sooner than this is asked for on the steps, not at once: a Wi-Fi that drops each link must not move the page back and forth. */
     static volatile long calmMs = 60_000;
     /** Wi-Fi, a hotspot of this phone (also Android's bridge over two bands) and cable. The mobile radio (rmnet…) can show a private address too; a name not known here opens nothing. */
@@ -57,8 +61,9 @@ final class Door {
         int tries;
         /** The number of the last question: an answer to an earlier one is passed over. */
         int question;
-        /** Its answer is waited for until then; 0: it came, or nothing was asked. */
-        long until;
+        /** Its answer is still out. */
+        boolean waits;
+        long askedAt;
         List<String> open = Collections.emptyList();
         long openUntil;
     }
@@ -70,34 +75,45 @@ final class Door {
     private final Map<PeerChannel, Asked> asked = new WeakHashMap<>();
     /** The small tunnels the page does not have yet, by device. */
     private final Map<String, PeerChannel> kept = new LinkedHashMap<>();
-    private long linkedAt;
+    /** When a dial last linked; null: never. */
+    private Long linkedAt;
 
     /** `wake`: the loop looks again (an answer came). */
     Door(Calls calls, Dial dial, Runnable wake) { this.calls = calls; this.dial = dial; this.wake = wake; }
+
+    /** Every time in here: a clock that the person or the network sets back must not hold the page. */
+    static long nowMs() { return System.nanoTime() / 1_000_000; }
 
     private Asked of(PeerChannel on) {
         Asked state = asked.get(on);
         if (state == null) {
             asked.put(on, state = new Asked());
-            state.first = linkedAt == 0 || System.currentTimeMillis() - linkedAt >= calmMs;
+            state.first = linkedAt == null || nowMs() - linkedAt >= calmMs;
         }
         return state;
     }
 
+    /** What is left of the time for the last question. */
+    private static long left(Asked state) { return state.askedAt + answerMs - nowMs(); }
+
     /** One look at the tunnel `on` to `fp`: dials what was answered, or asks when it is time (a new tunnel, or `due`: a step of
      *  DirectAgain). True when a direct channel stands now. */
     boolean link(String fp, PeerChannel on, boolean due) {
-        List<String> open;
+        List<String> open = Collections.emptyList();
+        long within;
         boolean ask;
         synchronized (this) {
             Asked state = of(on);
-            open = System.currentTimeMillis() < state.openUntil ? state.open : Collections.<String>emptyList();
-            state.open = Collections.emptyList();
+            within = kept.get(fp) == on ? left(state) : DIAL_MS;
+            if (within > 0) { // else the page gets the small tunnel first, and the next look dials
+                if (nowMs() < state.openUntil) open = state.open;
+                state.open = Collections.emptyList();
+            }
             ask = !state.unknown && (due || state.first);
         }
         if (!open.isEmpty()) try {
-            dial.to(fp, open);
-            synchronized (this) { linkedAt = System.currentTimeMillis(); }
+            dial.to(fp, open, within);
+            synchronized (this) { linkedAt = nowMs(); }
             return true;
         } catch (IOException | RuntimeException error) { /* it stays on the tunnel */ }
         if (ask) ask(on);
@@ -111,15 +127,15 @@ final class Door {
         Asked state;
         int question;
         synchronized (this) {
-            long now = System.currentTimeMillis();
             state = of(on);
-            state.first = false;
             boolean moved = !names.equals(state.nets);
             if (moved) { state.nets = names; state.tries = 0; }
-            if (state.unknown || names.isEmpty() || state.tries >= TRIES || (!moved && now < state.until)) return false;
+            if (state.unknown || names.isEmpty() || state.tries >= TRIES || (!moved && state.waits && left(state) > 0)) return false;
+            state.first = false; // only now: a tunnel that stood before the Wi-Fi did is still asked as soon as there is one
             state.tries++;
             question = ++state.question;
-            state.until = now + answerMs;
+            state.waits = true;
+            state.askedAt = nowMs();
         }
         Asked about = state;
         calls.call(on, METHOD, Json.map("nets", names), new PageLink.Answer() {
@@ -132,16 +148,19 @@ final class Door {
     private void answered(Asked state, int question, List<String> open, long forMs, boolean unknown) {
         synchronized (this) {
             if (state.question != question) return; // asked again in other networks since
-            state.until = 0;
+            state.waits = false;
             state.unknown |= unknown;
             state.open = open;
-            state.openUntil = System.currentTimeMillis() + forMs;
+            state.openUntil = nowMs() + forMs;
         }
         wake.run();
     }
 
     /** True while the answer to the question on this tunnel is still waited for. */
-    synchronized boolean waiting(PeerChannel on) { return System.currentTimeMillis() < of(on).until; }
+    synchronized boolean waiting(PeerChannel on) {
+        Asked state = of(on);
+        return state.waits && left(state) > 0;
+    }
 
     // ------------------------------------------------------------------ the small tunnel
 
@@ -160,9 +179,9 @@ final class Door {
     synchronized void release(String fp) { kept.remove(fp); }
 
     /** How long until the page gets a kept tunnel although no answer came (Long.MAX_VALUE: none is kept) – the loop's pause is never longer. */
-    synchronized long waitMs(long now) {
+    synchronized long waitMs() {
         long next = Long.MAX_VALUE;
-        for (PeerChannel tunnel : kept.values()) next = Math.min(next, Math.max(0, of(tunnel).until - now));
+        for (PeerChannel tunnel : kept.values()) next = Math.min(next, waiting(tunnel) ? Math.max(0, left(of(tunnel))) : 0);
         return next;
     }
 
@@ -193,9 +212,20 @@ final class Door {
         return out;
     }
 
-    private static long forMs(Object result) {
+    /** How long the answered port counts as open from now. */
+    static long forMs(Object result) {
         Object said = result instanceof Map ? ((Map<?, ?>) result).get("forMs") : null;
         return said instanceof Number ? Math.max(0, Math.min(OPEN_MS, ((Number) said).longValue())) : OPEN_MS;
+    }
+
+    /** The ways to dial `fp` at the answered addresses. None has a key: by it Route remembers what won, and these are gone after their one dial. */
+    static List<Route.Opener> openers(List<String> addresses, String fp, long withinMs) {
+        List<Route.Opener> out = new ArrayList<>();
+        for (String address : addresses) {
+            String url = DirectPipe.url(address, fp);
+            out.add(() -> DirectPipe.open(url, (int) withinMs));
+        }
+        return out;
     }
 
     /** True for the name of a Wi-Fi, hotspot or cable interface. */
