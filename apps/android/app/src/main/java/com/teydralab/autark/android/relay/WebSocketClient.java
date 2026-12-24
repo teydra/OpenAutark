@@ -3,6 +3,7 @@
 // pongs too) and kill(), which ends a stuck connection at once; close() never waits for a stuck send, and a failed
 // connect leaves no socket open (B-084 review). F29: a caller may set the largest message and one bound for the connect
 // and the upgrade answer (DirectPipe: a PC's 8 MB channel frames, a short try per address); [IPv6] hosts dial unbracketed.
+// The listener has its socket (opened) before the first frame is read.
 // Never: skips certificate checks or reconnects by itself.
 package com.teydralab.autark.android.relay;
 
@@ -25,6 +26,8 @@ import javax.net.ssl.SSLSocketFactory;
 
 public final class WebSocketClient {
     public interface Listener {
+        /** The connection stands and nothing is read yet. The server's first frame may be here already, and its answer needs this socket. */
+        default void opened(WebSocketClient socket) {}
         void text(String text);
         void binary(byte[] data);
         void closed(String reason);
@@ -121,6 +124,7 @@ public final class WebSocketClient {
         WebSocketClient client = new WebSocketClient(socket, input, listener, maxMessage);
         Thread reader = new Thread(client::readLoop, "autark-relay-reader");
         reader.setDaemon(true);
+        listener.opened(client);
         reader.start();
         return client;
     }
