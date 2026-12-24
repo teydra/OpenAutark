@@ -7,8 +7,9 @@
 // - lists     the numbers of the entries given to an empty device, in every order the same: ever, in, finished
 // - refused   entries that no device takes, each with the reason
 // - spelling  what is a key, a signature, a join value, and what is not
-// - library   signatures on which libraries do not agree, each with the answer the app's own library has to give. Keys and
-//             signatures here pass `spelling`; an app whose library says anything else cannot use it for the list
+// - library   signatures on which libraries do not agree. Keys and signatures here pass `spelling`, and still only the ordinary one
+//             holds: the app refuses the others by itself, also with a library that says yes to all of them. `exact`: what a
+//             library says that compares both sides as they are (the PC's does)
 // - takes     what a device makes of a list from another one (`list`: the numbers it holds then; null: it takes nothing)
 // - joins     what a device makes of the first list it gets (`held`: its own from before, `told`: what others answered): the numbers
 //             it holds then, or "refused" (no list for it), or "removed" (it or the one that let it in is out)
@@ -33,6 +34,7 @@ import { besideThePoint, fromPointOne, mixedKey, withOrder } from './odd-signatu
 export const PERSON_VECTORS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'person-v1.json');
 
 const R = key('R');
+const ORDERS = [2, 4, 8] as const;
 const NAMES = ['R', 'R2', 'A', 'B', 'C', 'D', 'E', 'N', 'P', 'T', 'U', 'X'];
 const nameOf = (pub: string): string => NAMES.find((name) => key(name).pub === pub) ?? pub;
 const sorted = (pubs: Iterable<string>): string[] => [...pubs].map(nameOf).sort();
@@ -116,11 +118,14 @@ export async function personVectors(): Promise<Record<string, unknown>> {
   const text = idOf(leave(R, key('A')));
   const leaveOf = (pub: string): string => idOf({ ...leave(R, key('A')), by: pub });
   const library = [
-    { why: 'an ordinary one', key: A, text, sig, holds: true },
-    { why: 'the group order added to the second half', key: A, text, sig: withOrder(sig), holds: false },
-    { why: 'a small point added to the point it begins with: only a library that multiplies by 8 takes it', key: A, text, sig: besideThePoint(key('A'), text), holds: false },
-    { why: 'a key with a small point added, where that point falls out', ...mixedKey(key('A'), leaveOf, true), holds: true },
-    { why: 'the same key, where it does not: only a library that multiplies by 8 takes it', ...mixedKey(key('A'), leaveOf, false), holds: false },
+    { why: 'an ordinary one', key: A, text, sig, exact: true, holds: true },
+    { why: 'the group order added to the second half', key: A, text, sig: withOrder(sig), exact: false, holds: false },
+    { why: 'it begins with bytes that are no point of the curve', key: A, text, sig: startsWith(sig, `Ag${'A'.repeat(41)}`), exact: false, holds: false },
+    ...ORDERS.flatMap((order) => [
+      { why: `a point of order ${order} added to the point it begins with: only a library that multiplies by 8 takes it`, key: A, text, sig: besideThePoint(key('A'), text, order), exact: false, holds: false },
+      { why: `a key with a point of order ${order} added, where that point falls out: every library takes it`, ...mixedKey(key('A'), leaveOf, true, order), exact: true, holds: false },
+      { why: 'the same key, where it does not: only a library that multiplies by 8 takes it', ...mixedKey(key('A'), leaveOf, false, order), exact: false, holds: false },
+    ]),
   ];
 
   const start = said('R:A A+B A+C');

@@ -1,8 +1,9 @@
 // How a device shows that it was let in by a person's devices (My ID, 23.12.2026): R and the signatures from R down to its own
 // key. The meeting server checks it before the device may answer for the number (services/remote-relay/src/numbers.ts), and a
 // new device checks what the ones that answer show it. It proves that the device was in once, never that it still is: only
-// the list says that. The check here takes and refuses exactly what the server does: keys and signatures as in the list (keys.ts),
-// so that the answer never hangs on the library of the one who asks; only a join value may be shorter than the list takes.
+// the list says that. Keys and signatures are judged as in the list (keys.ts), so that the answer never hangs on the library of the one who asks;
+// only a join value may be shorter than the list takes, as on the server. The server takes all that this check takes. It does not
+// look for a small part in a point (main-group.ts): that costs milliseconds each, and it decides about a number, never who is in.
 // Owns: the proof, its check, the long form and the nine digits of R. Never: who is in, the server's commands.
 
 import { fromB64url, hex } from '../bytes.ts';

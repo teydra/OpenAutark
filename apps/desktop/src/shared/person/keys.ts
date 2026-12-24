@@ -4,10 +4,13 @@
 // points of small order: with such a "key" anybody can make a signature that fits. A signature that begins with such a point is
 // refused too: the owner of any key can make one, OpenSSL 3.5.7 takes it and 3.5.9 does not, and then two devices would keep
 // different lists.
-// Owns: which text is a key, which is a signature, and the shape of the check the caller brings along. Never: checks a
-// signature itself, holds a private key.
+// A library's yes is not enough either: on a key or a signature with a small part added they do not agree (main-group.ts). So
+// signedBy refuses those by itself, and what is left every correct library answers alike.
+// Owns: which text is a key, which is a signature, and what counts beside the answer of the library the caller brings along.
+// Never: holds a private key.
 
 import { fromB64url, hex, own } from '../bytes.ts';
+import { inMainGroup, numberIn, ORDER } from './main-group.ts';
 
 /** Ed25519 over the UTF-8 bytes of `text`; false for anything it cannot read. The caller has it (the runtime: node:crypto). */
 export type Verify = (key: Uint8Array, text: string, sig: Uint8Array) => boolean;
@@ -39,10 +42,26 @@ function isPlain(point: Uint8Array): boolean {
 
 /** Whether `value` is the one spelling of a key a device can have. */
 export const isKey = (value: unknown): value is string => typeof value === 'string' && KEY.test(value) && isPlain(fromB64url(value));
-/** Whether `value` is a signature every library judges alike: its first half is a point. */
+/** Whether `value` is the one spelling of a signature and does not begin with a point of small order. */
 export const isSig = (value: unknown): value is string => typeof value === 'string' && SIG.test(value) && isPlain(fromB64url(value).subarray(0, 32));
 
-/** Whether `key` signed exactly `text`. Both must have passed isKey and isSig. */
+/** Keys found in the main group, so that each is worked out once and not for every signature of it. */
+const ordinary = new Set<string>();
+const MOST_ORDINARY = 2_000;
+
+/**
+ * Whether `key` signed exactly `text`. Both must have passed isKey and isSig. The library is asked first because it is far
+ * faster: only a signature it takes costs the few milliseconds of the rest, and the runtime keeps what it has checked.
+ */
 export function signedBy(verify: Verify, key: string, text: string, sig: string): boolean {
-  try { return verify(fromB64url(key), text, fromB64url(sig)); } catch { return false; }
+  try {
+    const [pub, raw] = [fromB64url(key), fromB64url(sig)];
+    if (!verify(pub, text, raw)) return false;
+    if (numberIn(raw.subarray(32)) >= ORDER || !inMainGroup(raw.subarray(0, 32))) return false;
+    if (ordinary.has(key)) return true;
+    if (!inMainGroup(pub)) return false;
+    if (ordinary.size >= MOST_ORDINARY) ordinary.clear();
+    ordinary.add(key);
+    return true;
+  } catch { return false; }
 }
