@@ -71,8 +71,8 @@ export interface FileLinesOptions {
 /** Follows the lines the phone takes from its PCs. Start it before the page reads its units: a deletion is looked up in the
  *  lists as they were before it. Returns the stop. */
 export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) }: FileLinesOptions): () => void {
-  /** Pictures to fetch: file → its newest line's time. */
-  const wanted = new Map<string, number>();
+  /** Pictures to fetch: file → its newest line's time and the bytes to allow (a block without a size: the most). */
+  const wanted = new Map<string, { at: number; bytes: number }>();
   /** Fetched, or refused for good, since this start: not again. */
   const tried = new Set<string>();
   /** Kept a moment ago, not named yet. */
@@ -120,8 +120,11 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
 
   const want = (line: Message) => {
     if (now() - line.createdAt > AHEAD_MS) return;
-    for (const { id, picture } of filesOf(line)) {
-      if (picture && !holdsFile(id) && !tried.has(id)) wanted.set(id, Math.max(wanted.get(id) ?? 0, line.createdAt));
+    for (const { id, picture, ref } of filesOf(line)) {
+      if (!picture || holdsFile(id) || tried.has(id)) continue;
+      const before = wanted.get(id);
+      const bytes = ref && ref.size > 0 ? ref.size : before?.bytes ?? PREVIEW_MAX;
+      wanted.set(id, { at: Math.max(before?.at ?? 0, line.createdAt), bytes });
     }
   };
 
@@ -141,13 +144,21 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
       if (!(await filesReady())) wanted.clear(); // nothing would be kept
       else if (!counted) { counted = true; count = (await savedAhead()) ?? count; }
       while (more()) {
-        const [id] = [...wanted].reduce((newest, one) => (one[1] > newest[1] ? one : newest));
+        const max = Math.min(PREVIEW_MAX, AHEAD_BYTES - count.bytes);
+        let next: [string, { at: number; bytes: number }] | undefined;
+        for (const one of wanted) {
+          if (one[1].bytes > max || holdsFile(one[0]) || tried.has(one[0])) wanted.delete(one[0]);
+          else if (!next || one[1].at > next[1].at) next = one;
+        }
+        if (!next) break;
+        const [id, { bytes }] = next;
         wanted.delete(id);
-        if (holdsFile(id) || tried.has(id)) continue;
         count.files++;
+        count.bytes += bytes; // reserve before asking: a broken link can cost bytes too
         saveAhead(count);
         try {
-          count.bytes += (await readStored(id, PREVIEW_MAX)).size;
+          const loaded = await readStored(id, max);
+          count.bytes += loaded.size - bytes;
           saveAhead(count);
           tried.add(id);
         } catch (error) {

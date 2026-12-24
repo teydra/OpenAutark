@@ -176,7 +176,7 @@ test('at most so many bytes a day, over all connections; a removed device forget
   const on = phone(t);
   const big = PREVIEW_MAX - 1;
   const data = Buffer.alloc(big).toString('base64');
-  const fits = Math.ceil(AHEAD_BYTES / big);
+  const fits = Math.floor(AHEAD_BYTES / big);
   const rows = Array.from({ length: fits + 6 }, (_, i) => row(`m${i}`, 'c1', [picture(`p${i}`, big)], { created_at: NOW - i }));
   for (let i = 0; i < rows.length; i++) on.pc.instead.set(`p${i}`, async () => ({ data, size: big, mime: 'image/png' }));
   on.lines(...rows);
@@ -185,6 +185,12 @@ test('at most so many bytes a day, over all connections; a removed device forget
   on.connect();
   assert.equal(await asked(on, fits), fits);
   assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: fits, bytes: fits * big });
+  const left = AHEAD_BYTES - fits * big;
+  on.pc.instead.set('tiny', async () => ({ data: Buffer.alloc(left).toString('base64'), size: left, mime: 'image/png' }));
+  on.lines(row('last', 'c1', [picture('tiny', left)]));
+  assert.equal(await asked(on, fits + 1), fits + 1);
+  assert.equal(on.pc.asked.at(-1), 'tiny', 'a smaller picture fits the last few bytes');
+  assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: fits + 1, bytes: AHEAD_BYTES });
   await forgetFiles();
   assert.deepEqual([...idb.rows.keys()], []);
 });
