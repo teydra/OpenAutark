@@ -19,7 +19,7 @@ import { RealtimeCalls } from './realtime/session.ts';
 import { Recordings } from './recording.ts';
 import { Rings } from './ring.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
-import { stopOutside, wireOutside } from './outside/wiring.ts';
+import { outsideSeatsOf, stopOutside, wireOutside } from './outside/wiring.ts';
 import { stopMeetingRelay, wireMeetingRelay } from './relay/relay-wiring.ts';
 import { stopPictures, wirePictures } from './pictures.ts';
 import { endPhoneCall, stopPhone, wirePhone } from './phone-wiring.ts';
@@ -80,18 +80,23 @@ export function endCallsLeftOpen(services: object): number {
 }
 
 /**
- * This device was removed from its company (company/removed.ts): every call it is in ends, with `why` for its voice, and so does
- * the phone call it answers. The voice goes first, so it takes no silent last turn: that would hand work to an agent that does
- * not run here any more. Each end is a step of its own: one that fails keeps no other call open.
+ * This device was removed from its company (company/removed.ts): every call it is in ends, with `why` for its voice, and so do
+ * the phone call it answers, a seat at the door of an outside meeting and what rings here. The voice goes first, so it takes no
+ * silent last turn: that would hand work to an agent that does not run here any more. A call hung up just before is no longer in
+ * the log, but its voice still waits for its last words: it ends too. Each end is a step of its own: one that fails keeps no
+ * other call open.
  */
 export function endCallsHere(services: RuntimeServices, why: string): void {
   const end = (what: string, run: () => void) => { try { run(); } catch (error) { services.log.warn('call did not end', { what, error: String(error) }); } };
   end('phone', () => endPhoneCall(services, why));
   const log = logs.get(services);
-  for (const callId of log?.here() ?? []) {
-    end(`voice of ${callId}`, () => voiceCallsOf(services)?.end(callId, why));
-    end(callId, () => log!.end(callId));
+  const voices = voiceCallsOf(services);
+  for (const callId of new Set([...(log?.here() ?? []), ...(voices?.withVoice() ?? [])])) {
+    end(`voice of ${callId}`, () => voices?.end(callId, why));
+    end(callId, () => log?.end(callId));
   }
+  end('outside meetings', () => outsideSeatsOf(services)?.leaveAll(why));
+  end('rings', () => rings.get(services)?.endHere());
 }
 
 export function realtimeOf(services: object): RealtimeCalls {

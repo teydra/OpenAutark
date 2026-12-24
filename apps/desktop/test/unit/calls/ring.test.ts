@@ -18,6 +18,7 @@ import { Rings } from '../../../src/runtime/calls/ring.ts';
 import { CallLive } from '../../../src/runtime/calls/live/hub.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { callPurpose } from '../../../src/runtime/calls/live/voice-context.ts';
+import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { PushFetch } from '../../../src/runtime/pwa/push.ts';
 import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
@@ -274,6 +275,27 @@ test('the ring\'s end goes out as the same notify with its time up – for this 
   writeCallRow(h.services, sent.id, (record) => ({ ...record, participant: 'device:pc', name: 'Pixel', pc: 'dev_server', ring: { ...record.ring!, answeredAt: h.clock.now() } }));
   assert.deepEqual(ends().map((event) => [event.call?.id, event.toast]), [[callId, false], ['call_far', false]]);
   assert.equal(h.wakeRows().length, 1, 'the other PC\'s ring wakes nobody here');
+});
+
+test('5.1.22: on a removed PC nothing rings on: its own ring ends missed and wakes nobody, another PC\'s goes on there, a queued one never begins', async () => {
+  const h = setup();
+  const { callId } = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo' });
+  const far: CallRecord = { id: 'call_far', participant: 'agent:ag_ben', name: 'Ben', pc: 'dev_server', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ben', why: 'Deploy', until: h.clock.now() + RING_MS } };
+  h.chats.send({ conversationId: h.chat.id, body: 'Ben calls: Deploy', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ben calls: Deploy' }, call: far } });
+  assert.equal(h.rings.live().length, 2);
+  let begun = 0;
+  h.rings.queue(() => { begun++; });
+  new DevicesRepo(h.db).upsert(device('dev_book', 'Office PC', { self: true, publicKey: 'key-book' }));
+  setRemovedHere(h.db, { key: 'key-book', at: 1, by: 'key-server' }, 1);
+  h.clock.advance(3000);
+  h.rings.endHere();
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual([h.rings.live(), h.lives().at(-1), h.timers.pending], [[], [], []]);
+  assert.deepEqual(h.of('notify').filter((event) => event.call?.until === 0).map((event) => event.call?.id).sort(), [callId, 'call_far'].sort(), 'every phone here stops ringing');
+  assert.equal(callState(h.record(callId), h.clock.now()), 'missed');
+  assert.equal(h.record('call_far').endedAt, undefined);
+  assert.deepEqual([h.wakeRows().length, begun], [0, 0]);
+  h.rings.stop();
 });
 
 test('an employee\'s seat PC neither rings nor lists the owner\'s calls; at start the rows that did not end are read again without an alert', async () => {

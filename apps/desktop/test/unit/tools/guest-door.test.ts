@@ -178,6 +178,15 @@ test('5.1.22: while all is stopped a linked PC\'s call runs nothing and says so;
   assert.equal(textOf(await runRemoteTool(services, call({ command: 'quick' }), 'dev_note', signal())), 'done');
 });
 
+test('5.1.22: a call that was done before the stop and is sent again gets its whole result, without a word of a stop', async () => {
+  const { services, stop, began, call } = stopRig();
+  const once = call({ command: 'quick' });
+  assert.equal(textOf(await runRemoteTool(services, once, 'dev_note', signal())), 'done');
+  stop.stop();
+  assert.equal(textOf(await runRemoteTool(services, once, 'dev_note', signal())), 'done');
+  assert.deepEqual(began, ['quick'], 'it ran once');
+});
+
 test('5.1.22: a removal of this PC ends it with that reason, its own caller\'s Stop adds none, and another company\'s call is not in it', async () => {
   const { services, stop, call } = stopRig();
   const removed = runRemoteTool(services, call({ command: 'build' }), 'dev_note', signal());

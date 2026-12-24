@@ -124,7 +124,8 @@ export async function runRemoteTool(services: RuntimeServices, params: unknown, 
   } catch { /* unnamed */ }
   const release = services.host.guestsKeepAwake ? services.host.keepAwake(`a call from ${from}`) : undefined;
   const work = holdWork(services, signal);
-  const cut = () => (work.signal.aborted && !signal.aborted ? `On ${here}, ${stopWords(toErrorData(work.signal.reason).message)} while this ran, so it may have ended early.` : undefined);
+  const stopped = work.signal.aborted; // before this call: nothing of it can be cut, and a resend gets the result of the first one
+  const cut = () => (work.signal.aborted && !stopped && !signal.aborted ? `On ${here}, ${stopWords(toErrorData(work.signal.reason).message)} while this ran, so it may have ended early.` : undefined);
   try {
     const output = await callAsGuest(services, call, { kind: 'pc', id: fromDeviceId, name: from }, work.signal);
     const why = cut();

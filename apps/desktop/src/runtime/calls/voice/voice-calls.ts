@@ -105,6 +105,8 @@ export class VoiceCalls {
 
   /** The running session of a call's shared voice, or of `agentId`'s own mouth. */
   sessionOf(callId: string, agentId?: string): LiveVoiceSession | undefined { return this.voice(callId, agentId ?? SHARED_VOICE)?.session; }
+  /** The calls that hold a voice, also one that ended and whose voice still waits for its last words. */
+  withVoice(): string[] { return [...this.held.keys()]; }
 
   /**
    * A media leg's SDP offer for the running call `callId`, which `legKey` (a device key, or 'audio-port') holds: the engines
@@ -189,9 +191,7 @@ export class VoiceCalls {
   }
 
   /** A runtime leg's renewal (the Audio Port): the call's voice is mute – offer again with connect {renew}. Returns its removal. */
-  onRenew(callId: string, listener: () => void): () => void {
-    return addTo(this.renewers, callId, listener);
-  }
+  onRenew(callId: string, listener: () => void): () => void { return addTo(this.renewers, callId, listener); }
 
   /** The shared voice cut its audio (an answer out of turn) or plays again: its leg mutes it (OUTPUT_CUT); never sent to the provider. A mouth is never cut – one that must stop is closed. */
   cut(callId: string, on: boolean): void {
@@ -238,7 +238,7 @@ export class VoiceCalls {
   }
 
   stop(): void {
-    for (const callId of [...this.held.keys()]) this.end(callId);
+    for (const callId of this.withVoice()) this.end(callId);
     for (const off of this.offs.splice(0)) off();
   }
 

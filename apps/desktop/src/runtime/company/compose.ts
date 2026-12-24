@@ -63,7 +63,11 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     },
     removedHere: (removal) => removed.here(removal),
   });
-  const removed: Removed = new Removed({ s, company, mesh, endWork: (reason) => { endWork(s, reason); endCallsHere(s, reason); }, ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}) });
+  const endAll = (reason: string) => { // agents that fail to stop keep neither the calls nor the links open
+    try { endWork(s, reason); } catch (error) { s.log.warn('agent work did not end', { error: String(error) }); }
+    endCallsHere(s, reason);
+  };
+  const removed: Removed = new Removed({ s, company, mesh, endWork: endAll, ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}) });
   mesh.setCompany({
     rows: () => company.state.rows(),
     admit: async (rows, key, claimedId) => {
