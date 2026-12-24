@@ -2,7 +2,7 @@ package com.teydralab.autark.android.shell;
 
 /**
  * What ShellReturn decides from what it has seen: what a look does while the helper is away, how long an agent's next question waits,
- * and whose wireless debugging it is.
+ * and whose wireless debugging it is; and for ShellHelper, when a pairing may be ended.
  * Owns: these decisions. Never: the way itself (ShellReturn), a sentence for people, or Android (the host test reads it).
  */
 final class ShellRule {
@@ -30,6 +30,8 @@ final class ShellRule {
     static final long HELPED_MS = 40_000;
     /** How often the renewal may switch wireless debugging on, where the helper cannot see the port. */
     static final long ANNOUNCED_MS = 6 * 3_600_000L;
+    /** By then Android has a pairing up, which took it under a tenth of a second on the emulators. */
+    static final long PAIRING_UP_MS = 5_000;
 
     private ShellRule() { }
 
@@ -65,4 +67,8 @@ final class ShellRule {
 
     /** The renewal may look for the port over Wi-Fi: only where Android does not ask, and `since` the last time (-1: never) long enough. */
     static boolean announce(boolean known, long since) { return known && (since < 0 || since >= ANNOUNCED_MS); }
+
+    /** How long a pairing opened `open` ms ago still has to stay before it is ended. `shown`: its port showed, so it is up. Android misses an end that
+     *  comes sooner and then waits for that pairing (14.1.15, run 51675585471: Android 12, 13 and 14 restarted). */
+    static long settles(boolean shown, long open) { return shown ? 0 : Math.max(0, PAIRING_UP_MS - open); }
 }

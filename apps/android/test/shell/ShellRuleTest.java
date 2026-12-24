@@ -18,6 +18,12 @@ public final class ShellRuleTest {
         equal(true, ShellRule.announce(true, -1), "the first time at once");
         equal(false, ShellRule.announce(true, 3_600_000), "not every hour: wireless debugging goes on for it");
         equal(true, ShellRule.announce(true, ShellRule.ANNOUNCED_MS), "some hours later again, long before Android's week is over");
+        // Android misses the end of a pairing it has not brought up yet, and waits for it from then on
+        equal(5_000L, ShellRule.settles(false, 0), "just opened and no port seen: not ended yet");
+        equal(4_998L, ShellRule.settles(false, 2), "nor 2 ms later, as in the run that found it");
+        equal(0L, ShellRule.settles(false, 5_000), "by now it is up");
+        equal(0L, ShellRule.settles(false, 40_000), "and long after it at once");
+        equal(0L, ShellRule.settles(true, 60), "its port showed: ended at once");
         System.out.println("ShellRuleTest: " + checks + " checks passed");
     }
 

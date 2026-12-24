@@ -212,6 +212,9 @@ public final class ShellWiringTest {
         check(open.contains("ShellPairing.connects(this, device);") && !open.contains("ShellPairing.begin") && pairing.contains("static boolean switching() { return looking != null && doing == null; }"), "Android's page is opened without a new pairing, which would take Connect away; Autark waits for the switch and connects");
         String already = back.substring(back.indexOf("private static boolean already()"), back.indexOf("private static AdbClient reach("));
         check(back.contains("if (!already()) through(true);") && already.contains("if (on && !stays) wireless(false);") && !already.contains("wireless(true)") && already.contains("ShellState.wirelessBefore(context, null);"), "a look that was quicker than the person's way leaves only the end of it: wireless debugging does not come on once more");
+        // 14.1.15, run 51675585471: the person had connected it, it ended again, and the agent's question waited for a try from before that
+        String connects = back.substring(back.indexOf("static void connect(Context of)"), back.indexOf("private static boolean already()")), comes = back.substring(back.indexOf("static void here(Context of)"), back.indexOf("static void gone()"));
+        check(connects.indexOf("tried = 0;") > connects.indexOf("throw failed;") && !comes.contains("tried"), "after the person's own Connect the next question tries at once, after a helper that came by itself it waits its time");
         check(pairing.contains("if (!ShellDoor.here() && AdbPort.find("), "and the person is brought back all the same");
         check(pairing.contains("if (looking != Thread.currentThread()) return;") && setup.substring(setup.indexOf("private void connect() {"), setup.indexOf("private void approve() {")).contains("ShellPairing.stop();"), "the person's own Connect ends that wait, so it is not done twice");
         check(setup.contains("text(ShellWords.on(Build.VERSION.SDK_INT, ShellState.byHand(this)));"), "nothing promises a return by itself there (the words: ShellWordsTest)");
@@ -287,6 +290,11 @@ public final class ShellWiringTest {
         check(helps.contains("case LEND: held = in.readInt() != 0; if (!held) lent = false;") && stay.contains("if (held) { held = false; lent = true; }"), "and it also does it where the app ended while it renewed or told Android an access point");
         String opens = helps.substring(helps.indexOf("private int pairing("));
         check(stay.indexOf("if (pairs != 0) unpaired();") > stay.indexOf("gone.await()") && opens.indexOf("adb(\"enablePairingByQrCode\", name, code);") < opens.indexOf("SystemClock.sleep(PAIRS_MS); if (pairs == opened) unpaired();") && opens.indexOf("if (pairs == opened)") < opens.indexOf("if (before == null) return 0;") && helps.contains("case PAIRED: pairingEnds();"), "the helper ends a pairing it opened");
+        // 14.1.15, run 51675585471: where the ports cannot be read, one was opened and ended within 2 ms, and Android 12, 13 and 14 restarted
+        String ends = helps.substring(helps.indexOf("private void pairingEnds()"), helps.indexOf("private ApplicationInfo installed("));
+        check(ends.indexOf("SystemClock.sleep(ShellRule.settles(shown, SystemClock.elapsedRealtime() - opened));") > 0 && ends.indexOf("ShellRule.settles(") < ends.indexOf("adb(\"disablePairing\");") && helps.indexOf("\"disablePairing\"") == helps.lastIndexOf("\"disablePairing\""), "but never before Android has it up");
+        check(opens.indexOf("if (!search) return 0;") > 0 && opens.indexOf("if (!search) return 0;") < opens.indexOf("adb(\"enablePairingByQrCode\"") && opens.indexOf("shown = false;") > 0 && opens.indexOf("shown = false;") < opens.indexOf("adb(\"enablePairingByQrCode\"") && opens.contains("if (port != 0) { shown = true; return port; }"), "and none is opened that nobody would find");
+        check(helps.contains("pairing(in.readString(), in.readString(), in.readInt() != 0)") && door.contains("in.writeString(name); in.writeString(code); in.writeInt(search ? 1 : 0);") && pairs.contains(", code, search);"), "the app says whether it looks for the announced port");
         check(setup.contains("ShellWords.failed(broken, ShellReturn.leftOn(app))") && pairing.contains("ShellWords.failed(broken, ShellReturn.leftOn(context))"), "where only the person can, a failure tells them that it is still on");
         // 14.1.6: the tap on the notification connects, but only the person's
         String tapped = setup.substring(setup.indexOf("private void tapped(Intent intent) {"), setup.indexOf("private boolean current() {"));
@@ -294,6 +302,7 @@ public final class ShellWiringTest {
         // Android opens a notification tapped on a locked phone only after the unlock, however late: the agent's tap is still the agent's then
         String use = source("phoneuse/UseService.java");
         check(use.split("BubbleTyping\\.aiGesture\\(", -1).length - 1 == use.split("BubbleTyping\\.aiGesture\\([^;]*, locked\\(\\)\\);", -1).length - 1 && use.contains(", locked());") && source("phoneuse/Relock.java").contains("BubbleTyping.unlocked();"), "each of its touches says whether the phone was locked, and the unlock is noted (LockedTouchTest)");
+        check(source("phoneuse/Relock.java").contains("service.registerReceiver(screen, filter, Context.RECEIVER_EXPORTED);") && !source("phoneuse/Relock.java").contains("RECEIVER_NOT_EXPORTED"), "and Android 13 and newer tell it of the unlock, which System UI sends");
         check(shell("FullAccess.java").contains("ShellSetup.asked(context, device)") && setup.split("ASKED, true", -1).length == 2, "and only the notification carries it");
         // Android's bundle of an app's notifications opens the app, not the page: this one has a group with a summary, and both go together
         String full = shell("FullAccess.java"), gone = full.substring(full.indexOf("static void settled(Context context) {"));

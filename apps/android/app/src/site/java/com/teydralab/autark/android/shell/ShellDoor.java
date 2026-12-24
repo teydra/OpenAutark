@@ -85,9 +85,10 @@ public final class ShellDoor extends ContentProvider {
         ask(ShellHelper.TRUST, in -> { in.writeString(bssid); in.writeString(ssid); }, out -> "");
     }
 
-    /** Opens Android's pairing without its window, for the one who knows the code: its port, 0 when it did not open. */
-    static int pairing(String name, String code) throws IOException {
-        return ask(ShellHelper.PAIR, in -> { in.writeString(name); in.writeString(code); }, Parcel::readInt);
+    /** Opens Android's pairing without its window, for the one who knows the code: its port, 0 when none showed. `search`: the app then looks
+     *  for the announced one, so it opens also where the helper cannot read the ports. */
+    static int pairing(String name, String code, boolean search) throws IOException {
+        return ask(ShellHelper.PAIR, in -> { in.writeString(name); in.writeString(code); in.writeInt(search ? 1 : 0); }, Parcel::readInt);
     }
 
     static void pairingEnds() throws IOException { ask(ShellHelper.PAIRED, in -> { }, out -> ""); }

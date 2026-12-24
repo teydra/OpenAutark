@@ -150,6 +150,7 @@ final class ShellReturn {
                     if (now == ShellWhy.PAIR || now == ShellWhy.HAND) why = why.then(now);
                     throw failed;
                 }
+                tried = 0; // the person brought it back: should it end again, the next question tries at once. A helper that comes and goes by itself earns no such try
                 return null;
             }).get();
         }
@@ -382,7 +383,7 @@ final class ShellReturn {
         String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
         ShellState.pairs(context, true);
         try {
-            int port = ShellDoor.pairing("autark-" + Long.toHexString(random.nextLong()), code);
+            int port = ShellDoor.pairing("autark-" + Long.toHexString(random.nextLong()), code, search);
             if (port == 0 && search) port = AdbPort.find(context, AdbPort.PAIR, 10_000);
             if (port == 0) return false;
             AdbPairing.pair(port, code, AdbKey.of());

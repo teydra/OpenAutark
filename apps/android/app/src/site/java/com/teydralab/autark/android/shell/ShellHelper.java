@@ -65,6 +65,7 @@ public final class ShellHelper extends Binder {
     private volatile boolean held; // the app has it on for some seconds while this helper runs
     private volatile long off; // when this helper switched it off and the app has not heard of it, else 0
     private volatile long pairs; // when it opened the pairing that is still open, else 0
+    private volatile boolean shown; // and the port of that one showed
 
     private ShellHelper(int app, String name, boolean lent) { this.app = app; this.name = name; this.lent = lent; }
 
@@ -132,7 +133,12 @@ public final class ShellHelper extends Binder {
         try { pairingEnds(); Log.w(TAG, "the app did not close the pairing: closed here"); } catch (Exception failed) { Log.w(TAG, "the pairing stays open: " + cause(failed)); }
     }
 
-    private void pairingEnds() throws Exception { pairs = 0; adb("disablePairing"); }
+    private void pairingEnds() throws Exception {
+        long opened = pairs;
+        if (opened != 0) SystemClock.sleep(ShellRule.settles(shown, SystemClock.elapsedRealtime() - opened));
+        pairs = 0;
+        adb("disablePairing");
+    }
 
     private ApplicationInfo installed(PackageManager packages) {
         try {
@@ -200,7 +206,7 @@ public final class ShellHelper extends Binder {
                 case TRUST: trust(in.readString(), in.readString()); out.writeNoException(); return true;
                 case UNPAIR: adb("unpairDevice", in.readString()); out.writeNoException(); return true;
                 case PAIR: {
-                    int port = pairing(in.readString(), in.readString());
+                    int port = pairing(in.readString(), in.readString(), in.readInt() != 0);
                     out.writeNoException();
                     out.writeInt(port);
                     return true;
@@ -254,17 +260,21 @@ public final class ShellHelper extends Binder {
     }
 
     /** Opens Android's pairing without its window and returns the port, 0 when none showed. It needs neither Wi-Fi nor wireless debugging.
-     *  A phone that does not let `shell` read its ports still has the pairing open then: the app may find it as it is announced (ShellReturn). */
-    private int pairing(String name, String code) throws Exception {
+     *  On a phone that does not let `shell` read its ports it opens one only when the app will `search` for it as it is announced (ShellReturn). */
+    private int pairing(String name, String code, boolean search) throws Exception {
         Set<Integer> before = null;
-        try { before = listening(); } catch (IOException blocked) { Log.w(TAG, "the phone's open ports cannot be read", blocked); }
+        try { before = listening(); } catch (IOException blocked) {
+            Log.w(TAG, "the phone's open ports cannot be read", blocked);
+            if (!search) return 0;
+        }
+        shown = false;
         adb("enablePairingByQrCode", name, code);
         long opened = pairs = SystemClock.elapsedRealtime();
         new Thread(() -> { SystemClock.sleep(PAIRS_MS); if (pairs == opened) unpaired(); }, "pairs").start();
         if (before == null) return 0;
         for (long end = SystemClock.elapsedRealtime() + OPENS_MS; SystemClock.elapsedRealtime() < end; SystemClock.sleep(50)) {
             int port = ShellPorts.opened(before, listening());
-            if (port != 0) return port;
+            if (port != 0) { shown = true; return port; }
         }
         Log.w(TAG, "the pairing opened no port that shows, among " + before.size());
         return 0;
