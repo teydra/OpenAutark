@@ -3,8 +3,9 @@
 // takes what this one has new, so a wake never overtakes the line it is for – and none goes while the two disagree whose
 // they are. An agent whose device is not linked here gets them through every online CEO device (one that knows it passes
 // them on). No device online: they wait, and go once a device they are for was caught up with (core.onPulled) – no other
-// device takes the agent over meanwhile. One of them whose company rests is started for them (rest-wake.ts). A wake that arrives is stored for an agent that runs here, or for one at home on
-// a CEO device linked here (not the sender); anything else is dropped. A member's device sends no wakes (the company's
+// device takes the agent over meanwhile. One of them that is away is asked to start for them, which it does if its company rests
+// (rest-wake.ts): when they come due, when their hand-over failed because it left, and when it turns offline while they wait. A wake
+// that arrives is stored for an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is dropped. A member's device sends no wakes (the company's
 // device delivers their line itself, pull.ts).
 // Owns: the hand-over and the arriving wake. Never: decides a wake (the dispatcher) or runs an agent.
 
@@ -14,7 +15,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts';
 import { isLeaving } from '../../agents/move.ts';
-import { rests, wakeResting } from '../rest-wake.ts';
+import { mayRest, wakeResting } from '../rest-wake.ts';
 import type { DeviceSync } from './pull.ts';
 
 export const WAKES_METHOD = 'sync.wakes';
@@ -36,13 +37,17 @@ export class WakeHandOver {
   /** Listens to the due wakes; returns the off switch. */
   attach(): () => void {
     const due = this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
-    const gone = this.s.bus.on('device.upserted', (device) => { if (device.away?.rests && device.status === 'offline') this.startFor(device.id); });
+    const off = new Set<string>(); // an offline device is announced again for other reasons (its version, its goodbye): only turning offline counts
+    const gone = this.s.bus.on('device.upserted', ({ id, status }) => {
+      if (status !== 'offline') off.delete(id);
+      else if (!off.has(id)) { off.add(id); this.startFor(id); }
+    });
     return () => { due(); gone(); };
   }
 
-  /** A device went to rest while wakes for it were still here (they came due during its goodbye): it is started for them. */
+  /** A device left while wakes for it were still here (they came due during its goodbye): it is asked to start for them. */
   private startFor(device: string): void {
-    if (rests(this.s, device) && [...new Set([...this.s.wakes.dueAgents(), ...this.holding])].some((id) => !fromEmployer(this.s.db, id) && this.goesTo(id).includes(device))) wakeResting(this.s, device);
+    if (mayRest(this.s, device) && [...new Set([...this.s.wakes.dueAgents(), ...this.holding])].some((id) => !fromEmployer(this.s.db, id) && this.goesTo(id).includes(device))) wakeResting(this.s, device);
   }
 
   /** The CEO devices that may take an agent's wakes: its home, or every one linked here while its home is not. */
@@ -77,6 +82,7 @@ export class WakeHandOver {
       if (results.some(Boolean)) { this.s.wakes.done(wakes.map((wake) => wake.id)); return; }
       this.holding.add(agentId);
       this.s.wakes.release(wakes.map((wake) => wake.id), undefined, true); // unannounced: back when a device they go to is reached
+      for (const id of targets) if (mayRest(this.s, id)) wakeResting(this.s, id); // it left meanwhile, perhaps before they were held here again
     });
   }
 

@@ -124,7 +124,6 @@ const CASES: Record<string, (c: Company) => unknown> = {
   sync: (c) => { c.tower(); c.line('messages', 1_001); },
   people: (c) => c.tower({ personId: 'per_anna' } as Partial<DeviceRecord>),
   'old-pc': (c) => c.tower({ caps: {} }),
-  'away-pc': (c) => { c.tower(); c.online.clear(); },
   'no-helper': (c) => c.s.settings.update({ devices: { wakeHelper: false } } as never),
   setup: (c) => { c.s.settings.update({ onboarding: { step: 'tour' } } as never); c.kv.delete('company.state', 'setUp'); },
   linking: (c) => { c.from.held = true; },
@@ -175,6 +174,8 @@ test('an own PC that is linked, current and has everything does not keep it awak
   assert.deepEqual(c.busy(), []);
   c.line('readings', 1_001);
   assert.deepEqual(c.busy(), [], 'readings are written all the time');
+  c.online.clear();
+  assert.deepEqual(c.busy(), [], 'nor does it while it is off: it asks the helper here by itself when it has something (devices/rest-wake.ts)');
   c.line('messages', 1_002);
   assert.deepEqual(c.busy(), ['sync']);
 });

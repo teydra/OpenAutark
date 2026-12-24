@@ -21,7 +21,7 @@
 //   * quit by the person → it stays quit (closing has to close): only a Windows task start from 5 minutes after the
 //     quit on, or when the quit was before this boot (a sign-in), starts it; a macOS/Linux unit start never does;
 //   * it ended itself to rest (company-rest.ts): in the same session only when it is needed now (company-need.ts), whatever the
-//     mode; a rest from before this boot is a sign-in like any other.
+//     mode; a rest from before this boot is a sign-in like any other. A quit that comes while it ends to rest counts instead.
 // A Windows task start that goes on writes nothing and hands over (`handoff`): index.ts starts the app again detached
 // as an ordinary 'person' start, so the app never runs as the task's instance (re-registering the task cannot end it,
 // IgnoreNew never swallows a crash event). The boot journal (runtime/repair/journal.ts) is not touched.
@@ -217,13 +217,14 @@ export function clearFails(dataDir: string, pid: number, log?: (line: string) =>
 
 /**
  * The quit marks of one process: the first deliberate quit wins (an ending session's 'system' is
- * not turned into 'person' by the quit that follows it; an update's quit stays 'update').
+ * not turned into 'person' by the quit that follows it; an update's quit stays 'update'). Only a rest, which nobody
+ * asked for, gives way to the first quit after it (shutdown.ts).
  */
 export class RunStateMarks {
   private readonly dataDir: string;
   private readonly log?: (line: string) => void;
   private readonly now: () => number;
-  private first: QuitBy | undefined;
+  private mark: QuitBy | undefined;
 
   constructor(dataDir: string, log?: (line: string) => void, now: () => number = Date.now) {
     this.dataDir = dataDir;
@@ -231,14 +232,14 @@ export class RunStateMarks {
     this.now = now;
   }
 
-  /** The first quit mark of this process (none yet: undefined). */
+  /** The quit mark of this process (none yet: undefined). */
   get by(): QuitBy | undefined {
-    return this.first;
+    return this.mark;
   }
 
   quit(by: QuitBy, awake = false): void {
-    if (this.first) return;
-    this.first = by;
+    if (this.mark && (this.mark !== 'rest' || by === 'rest')) return;
+    this.mark = by;
     const previous = readRunState(this.dataDir);
     writeRunState(this.dataDir, { state: 'quit', by, at: this.now(), ...(awake ? { awake: true as const } : {}), ...(previous?.ends?.length ? { ends: previous.ends } : {}) }, this.log);
   }

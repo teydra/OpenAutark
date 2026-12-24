@@ -2,7 +2,10 @@
 // One stop for a running desktop. A request is either vetoed without side effects or
 // marked synchronously. The mark owns the drain; only its final app.quit goes through.
 // 23.12.2026: `rest` is the company's own end when it stood completely still (company-rest.ts); a quit or an install that is
-// already under way goes first.
+// already under way goes first. 24.12.2026: a quit that comes while a rest is ending takes that one drain over: from then on
+// the run state, the goodbye and what follows are the quit's. And a rest never ends without its comeback: the wake helper
+// starts and the due start is written whatever failed or took long before, the runtime's stop and the due start each with
+// a time limit of their own.
 import type { QuitBy } from '../shared/model/launch.ts';
 import { quitBy, type RunStateMarks } from './launcher.ts';
 import { sleeperAtQuit } from './sleeper.ts';
@@ -35,14 +38,26 @@ export function desktopStop(deps: DesktopStop) {
   const { marks, updates, log, now = Date.now } = deps;
   let nativeUpdate = false;
   let finished = false;
+  /** While a rest is ending and its runtime still runs: says the goodbye anew for the quit that took it over. */
+  let retell: (() => void) | undefined;
 
   async function step<T>(name: string, run: () => T | Promise<T>): Promise<T | undefined> {
     try { return await run(); }
     catch (error) { log.line(`shutdown step "${name}" failed: ${String(error)}`); }
   }
 
+  /** `work`, or a failure once it took `ms`. */
+  function within<T>(ms: number, work: Promise<T>): Promise<T> {
+    const timers = timersOf(deps);
+    return new Promise<T>((resolve, reject) => {
+      const timer = timers.set(() => reject(new Error(`not done after ${ms} ms`)), ms);
+      work.then(resolve, reject).finally(() => timers.clear(timer));
+    });
+  }
+
   function requestStop(source: 'person' | 'system' | 'update' | 'rest' = 'person', readyLine?: string, awake = false): void {
-    if (marks.by) return;
+    const takesOver = marks.by === 'rest' && source !== 'rest' && !finished;
+    if (marks.by && !takesOver) return;
     // A failed installer may already have queued a quit. A resumed app must stay live.
     const drained = updates.phase === 'drained';
     if (source === 'update' && !drained) {
@@ -55,36 +70,56 @@ export function desktopStop(deps: DesktopStop) {
     const deadline = now() + (drained ? 10_000 : 20_000);
     const left = (limit: number) => Math.max(1, Math.min(limit, deadline - now()));
     marks.quit(by, awake);
-    updates.commitQuit(source === 'update');
+    if (!takesOver) updates.commitQuit(source === 'update'); // the rest did it
     if (drained && readyLine) log.lineNow(readyLine); // the Windows helper needs this exact attempt
     if (by === 'system') log.lineNow(SESSION_END_LINE);
     log.line(`quitting: ${by}`);
+    if (takesOver) { retell?.(); return; } // the drain under way reads the mark at each step
 
     // Use the operations' own timeouts. Never race the whole sequence: a losing
-    // drain could otherwise still start the wake helper after app.quit.
+    // drain could otherwise still start the wake helper after app.quit. Only a rest's
+    // wait for the runtime has a limit here: a killed child that never exits has none.
     async function drain(): Promise<void> {
-      const goodbye = () => step('bye', () => deps.bye(by === 'system' ? 'session-end' : 'quit', left(8000), by === 'rest'));
-      // Windows may end the process before the first await. Send once, immediately.
-      const early = by === 'system' && !drained ? goodbye() : undefined;
+      const rested = by === 'rest';
+      const mark = () => marks.by ?? by; // `by`, or the quit that took the rest over
+      let told: Promise<{ sleeper?: boolean } | undefined> | undefined;
+      const goodbye = () => { told = step('bye', () => deps.bye(mark() === 'system' ? 'session-end' : 'quit', left(8000), mark() === 'rest')); };
+      /** The answer to the goodbye – to the last one, when a quit took the rest over meanwhile. */
+      const answered = async () => {
+        if (!told) goodbye();
+        for (;;) {
+          const heard = told;
+          const answer = await heard;
+          if (heard === told) { retell = undefined; return answer; } // the runtime stops now and could say no other
+        }
+      };
+      // Windows may end the process before the first await. Send at once, not after the drafts.
+      if (by === 'system' && !drained) goodbye();
+      if (rested) retell = () => { if (told || mark() === 'system') goodbye(); };
       // SIGTERM may kill the GPU first. Avoid Chromium's fatal GPU fallback during teardown.
       await step('GPU', () => deps.appendSwitch('disable-gpu-process-crash-limit'));
       for (const run of deps.cleanup) await step('cleanup', run);
       let safe = drained;
       if (!drained) {
         const saved = await step('drafts', () => deps.flushDrafts(left(3000)));
-        const bye = await (early ?? goodbye());
-        const stopped = await step('runtime', async () => { await deps.stopRuntime(left(8000)); return true; });
-        if (stopped && sleeperAtQuit(by, bye)) await step('wake helper', deps.startSleeper);
+        const bye = await answered();
+        const budget = left(8000);
+        const stopped = await step('runtime', async () => { await (rested ? within(budget + 5000, deps.stopRuntime(budget)) : deps.stopRuntime(budget)); return true; });
+        if ((stopped || mark() === 'rest') && sleeperAtQuit(mark(), bye)) await step('wake helper', deps.startSleeper);
         safe = !!saved && !!stopped;
       }
       // Only a confirmed drain can authorize a hard exit if native teardown hangs.
       if (safe) timersOf(deps).set(() => {
         log.lineNow('drained quit did not end the app; forcing exit');
         deps.exit();
-      }, left(10_000));
+      }, rested ? 10_000 : left(10_000));
       await step('power', deps.releasePower);
       await step('tray', deps.destroyTray);
-      if (now() < deadline) await step('launcher', () => deps.armDueStart(by, left(5000)));
+      // Again when a quit took the rest over meanwhile: a person's takes the time off the Windows task.
+      for (let armed: QuitBy | undefined; armed !== mark() && (rested || now() < deadline);) {
+        const as = armed = mark();
+        await step('launcher', () => deps.armDueStart(as, rested ? 5000 : left(5000)));
+      }
     }
 
     void drain().finally(() => {
@@ -96,7 +131,7 @@ export function desktopStop(deps: DesktopStop) {
 
   return {
     requestStop,
-    /** Ends the company to rest (`awake`: the wake helper goes on holding the PC awake); false: something else goes first. */
+    /** Ends the company to rest (`awake`: the native wake helper goes on holding the PC awake); false: something else goes first. */
     rest(awake: boolean): boolean {
       requestStop('rest', undefined, awake);
       return marks.by === 'rest';

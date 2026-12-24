@@ -4,6 +4,8 @@
 // must be in this list. One word per kind; a check that fails counts as busy ('unknown'), never as still.
 // Not in it, because the next start makes up for it: the runtime's own periodic jobs (usage, catalog, cleaning, the text
 // feed), reminders and cron times (they are the next due time, wakes/next-due.ts), the settings and skill folders.
+// 24.12.2026: the reminder of a task that fell silent is none of these. It has no time anywhere and only the pass of a
+// running company gives it, so it is open work ('work', tasks/ownership.ts quietAhead).
 // Owns: these facts and their words. Never: decides whether the company rests (shared/model/company-rest.ts with
 // main/company-rest.ts), ends or starts anything, writes anything.
 
@@ -104,8 +106,6 @@ export const CHECKS: readonly Check[] = [
   // Who could not start it again
   ['people', ({ s }) => links(s.db).some(({ link }) => link.kind !== 'ceo') || new DevicesRepo(s.db).list({ kinds: ['phone'] }).some((phone) => phone.personId && !phone.revokedAt && phone.status !== 'revoked')],
   ['old-pc', ({ s }) => links(s.db).some(({ record, link }) => link.kind === 'ceo' && record.caps?.restWakes !== true)],
-  // … or would not know that it rests: a PC that misses the goodbye takes it for one a person closed and never starts it (devices/rest-wake.ts)
-  ['away-pc', ({ s }) => links(s.db).some(({ record, link }) => link.kind === 'ceo' && !s.devices.online(record.id))],
   ['no-helper', ({ s }) => currentWakeFile(s) === undefined],
   // Under way
   ['setup', ({ s }) => !isSetUp(s)],

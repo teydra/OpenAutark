@@ -2,6 +2,9 @@
 // person's – release, drafts, goodbye, runtime, wake helper, tray, launcher task – with the run state saying that it rests
 // and the goodbye telling the linked PCs so. An update, an install or a quit under way goes first: then nothing happens
 // and the watch hears that it does not rest.
+// 24.12.2026 (review of 12.1.14): whatever fails or takes too long on the way, a rest ends with the wake helper started and
+// the due start written, or nothing would bring the company back. And a quit that arrives while a rest is ending takes that
+// one drain over: the run state, the goodbye and what follows are then the quit's.
 // Owns: these assertions only. Never: Electron, a helper process or a runtime (stop-harness.ts).
 
 import { test, type TestContext } from 'node:test';
@@ -10,6 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readRunState } from '../../../src/main/launcher.ts';
+import { SESSION_END_LINE } from '../../../src/main/shutdown.ts';
 import { stopHarness } from './stop-harness.ts';
 
 const tmp = (t: TestContext) => {
@@ -70,4 +74,104 @@ test('an install in progress, an update ready to go and a quit under way go firs
   assert.equal(quitting.stop.rest(false), false);
   await quitting.done;
   assert.equal(quitting.marks.by, 'person', 'the person closed it, and it stays closed');
+});
+
+test('a runtime that fails to stop, or never does, takes no resting company its comeback', async (t) => {
+  const failed = stopHarness(tmp(t), { stopRuntime: async () => { throw new Error('runtime'); } });
+  failed.stop.rest(false);
+  await failed.done;
+  assert.deepEqual(failed.calls.slice(-5), ['helper', 'power', 'tray', 'due:rest', 'finished']);
+  assert.ok(failed.lines.some((line) => line.includes('"runtime" failed')), failed.lines.join('\n'));
+
+  const entered = Promise.withResolvers<number>();
+  const hung = stopHarness(tmp(t), { stopRuntime: (ms) => { entered.resolve(ms); return new Promise(() => {}); } });
+  hung.stop.rest(false);
+  const budget = await entered.promise;
+  assert.equal(hung.timers.length, 1, 'the wait for the runtime has a limit of its own');
+  assert.ok(hung.timers[0]!.ms > budget, 'later than the runtime\'s own budget, so that is used first');
+  hung.timers[0]!.fn();
+  await hung.done;
+  assert.deepEqual(hung.calls.slice(-5), ['helper', 'power', 'tray', 'due:rest', 'finished']);
+  assert.equal(hung.timers.length, 1, 'no forced exit: this drain is not confirmed');
+});
+
+test('a slow rest still writes its due start, with a limit of its own', async (t) => {
+  const limits: number[] = [];
+  const h = stopHarness(tmp(t), {
+    stopRuntime: async () => { h.at(25_000); },
+    armDueStart: async (by, ms) => { h.calls.push('due:' + by); limits.push(ms); },
+  });
+  h.stop.rest(false);
+  await h.done;
+  assert.deepEqual(h.calls.slice(-5), ['helper', 'power', 'tray', 'due:rest', 'finished']);
+  assert.deepEqual(limits, [5000]);
+  assert.equal(h.timers.at(-1)!.ms, 10_000, 'the forced exit leaves the due start its time');
+});
+
+/** A rest that a quit from `source` interrupts during `step`; `byes`: what the linked PCs heard, in order. */
+async function interrupted(t: TestContext, step: 'drafts' | 'bye' | 'runtime' | 'due', source: 'person' | 'system', over: Parameters<typeof stopHarness>[1] = {}) {
+  const dir = tmp(t);
+  const byes: unknown[][] = [];
+  let open = true;
+  const quit = (at: typeof step) => { if (at === step && open) { open = false; if (source === 'person') h.stop.beforeQuit(h.event); else h.stop.requestStop(source); } };
+  const h = stopHarness(dir, {
+    flushDrafts: async () => { h.calls.push('drafts'); quit('drafts'); return true; },
+    bye: async (reason, _ms, rests) => { byes.push([reason, rests]); await null; quit('bye'); return { sleeper: reason === 'quit' }; }, // the quit comes while the answer is awaited
+    stopRuntime: async () => { h.calls.push('stop'); quit('runtime'); },
+    armDueStart: async (by) => { h.calls.push('due:' + by); quit('due'); },
+    ...over,
+  });
+  assert.equal(h.stop.rest(true), true);
+  await h.done;
+  for (const once of ['commit', 'drafts', 'stop', 'power', 'tray', 'finished']) assert.equal(h.calls.filter((call) => call === once).length, 1, `${step}: one ${once}`);
+  return { h, byes, run: readRunState(dir), count: (call: string) => h.calls.filter((one) => one === call).length };
+}
+
+test('a person who quits while the rest is ending has closed the company: one drain, and it is theirs', async (t) => {
+  const heard = { drafts: [['quit', false]], bye: [['quit', true], ['quit', false]], runtime: [['quit', true]], due: [['quit', true]] };
+  for (const step of ['drafts', 'bye', 'runtime', 'due'] as const) {
+    const { h, byes, run, count } = await interrupted(t, step, 'person');
+    assert.deepEqual([run?.state, run?.by, run?.awake], ['quit', 'person', undefined], step);
+    assert.equal(h.marks.by, 'person');
+    assert.deepEqual(byes, heard[step], `${step}: the linked PCs hear it as long as the runtime can say it`);
+    assert.equal(count('helper'), 1, `${step}: one wake helper`);
+    assert.equal(h.calls.findLast((call) => call.startsWith('due:')), 'due:person', `${step}: the time in the Windows task goes with the rest`);
+    assert.equal(count('due:rest'), step === 'due' ? 1 : 0);
+  }
+});
+
+test('a person who quits a rest without a linked PC gets no wake helper, as at any quit of theirs', async (t) => {
+  const { count } = await interrupted(t, 'drafts', 'person', { bye: async () => ({ sleeper: false }) });
+  assert.equal(count('helper'), 0);
+});
+
+test('Windows signs out while the rest is ending: its goodbye goes out at once, and nothing is started any more', async (t) => {
+  const late = await interrupted(t, 'bye', 'system');
+  assert.deepEqual(late.byes, [['quit', true], ['session-end', false]]);
+  assert.deepEqual([late.run?.by, late.count('helper')], ['system', 0]);
+  assert.ok(late.h.lines.includes(SESSION_END_LINE));
+
+  const saved = Promise.withResolvers<boolean>();
+  const byes: unknown[][] = [];
+  const early = stopHarness(tmp(t), { flushDrafts: () => saved.promise, bye: async (reason, _ms, rests) => { byes.push([reason, rests]); return {}; } });
+  early.stop.rest(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(byes, []);
+  early.stop.requestStop('system');
+  assert.deepEqual(byes, [['session-end', false]], 'Windows may end the process before the drafts are saved');
+  saved.resolve(true);
+  await early.done;
+  assert.equal(byes.length, 1, 'and it is said once');
+  assert.equal(early.calls.includes('helper'), false);
+});
+
+test("another company's installer closes this one while its rest is ending: the update's quit, no wake helper in its way", async (t) => {
+  let lock: number | undefined;
+  const dir = tmp(t);
+  const h = stopHarness(dir, { installLockTime: () => lock, flushDrafts: async () => { lock = 0; h.stop.beforeQuit(h.event); return true; } });
+  assert.equal(h.stop.rest(false), true);
+  await h.done;
+  assert.equal(readRunState(dir)?.by, 'update');
+  assert.equal(h.calls.includes('helper'), false);
+  assert.equal(h.calls.findLast((call) => call.startsWith('due:')), 'due:update');
 });

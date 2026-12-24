@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { helperServiceArgs, isServiceCgroup, sleeperAtLaunch, sleeperAtQuit, sleeperScript, startSleeper, wakeHelperExe, WAKE_FILE } from '../../../src/main/sleeper.ts';
+import { helperRuns, helperServiceArgs, isServiceCgroup, sleeperAtLaunch, sleeperAtQuit, sleeperScript, startSleeper, wakeHelperExe, WAKE_FILE } from '../../../src/main/sleeper.ts';
 
 test('the helper after a quit: only the person\'s, only when the runtime wrote its file', () => {
   assert.equal(sleeperAtQuit('person', { sleeper: true }), true);
@@ -67,6 +67,24 @@ test('12.1.3 Linux: an app that is a systemd service gives its helper one of its
   assert.deepEqual([served.length, spawned.length], [1, 0]);
   assert.equal(start(false), true);
   assert.deepEqual([served.length, spawned.length], [2, 1]);
+});
+
+test('whether the native helper runs here: it ends with 0 without arguments; refused, failed or absent is a no', async () => {
+  const calls: Array<{ exe: string; args: readonly string[] }> = [];
+  const answers = (event: string, value: unknown) => ((exe: string, args: readonly string[]) => {
+    calls.push({ exe, args });
+    const child = new EventEmitter();
+    setImmediate(() => child.emit(event, value));
+    return child;
+  }) as unknown as Parameters<typeof helperRuns>[1];
+  assert.equal(await helperRuns('helper.exe', answers('exit', 0)), true);
+  assert.deepEqual(calls, [{ exe: 'helper.exe', args: [] }], 'no wake file: it may not start to wait');
+  assert.equal(await helperRuns('helper.exe', answers('exit', 1)), false);
+  assert.equal(await helperRuns('helper.exe', answers('exit', null)), false, 'ended by its time limit');
+  assert.equal(await helperRuns('helper.exe', answers('error', new Error('spawn UNKNOWN'))), false);
+  assert.equal(await helperRuns('helper.exe', (() => { throw new Error('spawn EPERM'); }) as unknown as Parameters<typeof helperRuns>[1]), false);
+  assert.equal(await helperRuns(undefined, answers('exit', 0)), false);
+  assert.equal(calls.length, 4);
 });
 
 test('the slim native helper (0.3.22): Windows only, unpacked beside the broker, started without ELECTRON_RUN_AS_NODE with the app path and the app\'s arguments; the Node helper takes over when it does not start', () => {

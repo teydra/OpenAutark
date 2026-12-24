@@ -228,6 +228,25 @@ test('the mark of a rest: whether the wake helper keeps the PC awake for it stan
   assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'run-state.json'), 'utf8')), { state: 'quit', by: 'rest', at: NOW });
 });
 
+test('a rest is the only mark a later quit replaces: the company stays closed as that quit says', () => {
+  const dir = path.join(tmp, 'rest-taken');
+  for (const by of ['person', 'system', 'update'] as const) {
+    writeRunState(dir, { state: 'running', at: NOW - MIN, pid: 5, ends: [NOW - 2 * MIN] });
+    let at = NOW;
+    const marks = new RunStateMarks(dir, undefined, () => at);
+    marks.quit('rest', true);
+    at += MIN;
+    marks.quit('rest');
+    assert.deepEqual(readRunState(dir), { state: 'quit', by: 'rest', at: NOW, awake: true, ends: [NOW - 2 * MIN] }, 'one rest, one mark');
+    marks.quit(by);
+    assert.equal(marks.by, by);
+    assert.deepEqual(readRunState(dir), { state: 'quit', by, at: NOW + MIN, ends: [NOW - 2 * MIN] }, `${by}: nothing of the rest is left`);
+    at += MIN;
+    for (const later of ['person', 'rest', 'system'] as const) marks.quit(later, true);
+    assert.deepEqual([marks.by, readRunState(dir)?.at], [by, NOW + MIN], 'from there on the first quit wins, as ever');
+  }
+});
+
 test('25.4.26: a quit while another company\'s update installs is the update\'s, not the person\'s', () => {
   const now = 1_000_000_000;
   assert.equal(quitBy(false, undefined, now), 'person', 'no install running: the person quit');

@@ -27,7 +27,7 @@ import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
-import { helperWaits, sendWake, startResting, wakeKey, type Waker } from './wake.ts';
+import { helperWaits, sendWake, startResting, wakeKey, type Asked, type Waker } from './wake.ts';
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
@@ -151,7 +151,7 @@ export class DeviceMesh implements DeviceService {
   waiting(deviceId: string): Promise<boolean> { return helperWaits(this.waker, this.repo.get(deviceId)); } // is a linked own PC on, with only its app closed? wake() starts it (wake.ts)
   wake(deviceId: string): Promise<{ packet: boolean; helper: boolean }> { const record = this.repo.get(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
   lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.repo.get(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
-  startResting(deviceId: string): Promise<boolean> { const record = this.repo.get(deviceId); return startResting(record, this.online(deviceId), () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), this.deps.clock.now())); } // rest-wake.ts
+  startResting(deviceId: string): Promise<Asked> { const record = this.repo.get(deviceId); return startResting(record, this.online(deviceId), () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), this.deps.clock.now(), true)); } // rest-wake.ts: marked, only a resting company starts
 
   /** This PC's identity as the connect flow presents it. */
   selfInfo(): PeerInfo {

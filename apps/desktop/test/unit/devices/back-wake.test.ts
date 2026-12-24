@@ -3,8 +3,8 @@
 // "<PC> is reachable again." once it stayed online for STABLE_MS; a second online event wakes nobody. A flapping link
 // wakes nobody, a failed call starts the wait again, and wakes of one flap series wait twice as long each time. A call
 // without a chat or task, a refusal and a call whose link dropped after the send note nothing; neither does a forwarded
-// call whose error names a third PC (that PC's own dial failed there). A PC whose company rests is started for the call
-// (devices/rest-wake.ts). A real Registry and Bus, fake devices, mocked
+// call whose error names a third PC (that PC's own dial failed there). A PC whose app is closed is asked to start for the
+// call, which it does if its company rests (devices/rest-wake.ts). A real Registry and Bus, fake devices, mocked
 // timers and a recording wake queue.
 // Owns: these assertions only. Never: opens sockets.
 
@@ -93,11 +93,10 @@ test('an unreachable PC: the failure says I hear it when it is back, and its com
   } finally { t.off(); }
 });
 
-test('a call for a PC whose company rests starts it once; one a person closed is left closed', async () => {
-  for (const [rests, starts] of [[true, ['dev_nb']], [undefined, []]] as const) {
+test('a call for a PC whose app is closed asks its helper once; one without a helper is not asked', async () => {
+  for (const [caps, starts] of [[{ wakeKey: 'key' }, ['dev_nb']], [{}, []]] as const) {
     const asked: string[] = [];
-    const away = { reason: 'quit', at: 1, ...(rests ? { rests } : {}) } as Device['away'];
-    const t = rig(unreachable, { list: () => [DEVICES[0], { ...DEVICES[1], away }], startResting: async (id: string) => { asked.push(id); return true; } });
+    const t = rig(unreachable, { list: () => [DEVICES[0], { ...DEVICES[1], caps }], startResting: async (id: string) => { asked.push(id); return 'taken'; } });
     try {
       const out = await t.registry.call('screen.shell', { device: 2 }, t.base({ conversationId: 'conv_1' }), 'call_1');
       assert.equal(textOf(out), 'notebook is not reachable (last seen 3 min ago). I hear it here when it is back.');

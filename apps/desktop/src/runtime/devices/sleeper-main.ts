@@ -14,6 +14,8 @@
 // at each server ping), never starts the app then, and a log line makes logs/ only inside a data folder that exists.
 // 12.1.8 (23.12.2026): when the meeting server's name lookup fails or hangs, it connects to the server's last address that worked
 // (relay-address.json, relay-address.ts); only for a wss:// one, and not with a proxy from the environment.
+// 12.1.3 (24.12.2026): a wake another PC sent by itself starts the app only while run-state.json says that the company rests, read at
+// that wake (sleeper-life.ts resting). Unlike the native helper (WakeHelper.cs) it holds no power request: this PC may fall asleep.
 // Owns: the helper process – its file, its mark, its app start (the Node switch removed, so the app starts as the app) and its end.
 // Never: loads the runtime, the database or a window, or starts the app for anything but a wake, open work or work that came due.
 
@@ -28,7 +30,7 @@ import { needOf } from '../../shared/model/company-need.ts';
 import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, WORK_STATE_FILE, type NextDue, type RunState, type SleeperMark, type WorkState } from '../../shared/model/launch.ts';
 import { RELAY_ADDRESS_FILE, RelayAddresses } from './relay-address.ts';
 import { Sleeper } from './sleeper.ts';
-import { appRunning, companyGone, dueDelay, launchOnce, otherHelper } from './sleeper-life.ts';
+import { appRunning, companyGone, dueDelay, launchOnce, otherHelper, resting } from './sleeper-life.ts';
 import { parseWakeFile } from './wake-sign.ts';
 import { proxied } from '../http/env-proxy.ts';
 
@@ -97,6 +99,7 @@ const sleeper = new Sleeper({
   startApp: () => startApp(backgroundArgs),
   exit: () => { log('ending'); unmark(); process.exit(0); },
   gone,
+  rests: () => resting(runState()),
   log,
 });
 

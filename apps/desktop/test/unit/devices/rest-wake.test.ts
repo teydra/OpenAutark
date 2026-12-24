@@ -1,8 +1,9 @@
 // A PC whose company rests (shared/model/company-rest.ts) and the own PCs around it: its goodbye says that it rests and the
-// word is kept while it is away; only such a PC is started by another one, only an own one, only through its helper
-// (devices/wake.ts startResting); and rest-wake.ts asks at once, again after each pause, and stops when that PC is back or
-// no longer rests. The due wakes of an agent that runs on a resting PC start it (devices/sync/wakes.ts), those for a PC a
-// person closed do not.
+// word is kept while it is away; a PC that has something for an own PC whose app is closed asks its helper with a marked
+// wake (devices/wake.ts startResting), and the helper's answer alone decides: a resting company starts, one a person closed
+// stays closed – also when the goodbye never came. rest-wake.ts asks at once, again after each pause while nobody answers or
+// the start still runs, and stops when that PC is back or says that it was closed. The due wakes of an agent that runs on a
+// PC that is away ask it (devices/sync/wakes.ts), also when their hand-over fails because it left.
 // Owns: these assertions only. Never: network, a helper process, real timers.
 
 import { test, type TestContext } from 'node:test';
@@ -11,8 +12,8 @@ import { randomBytes } from 'node:crypto';
 import { awayOf, storedAway } from '../../../src/runtime/devices/away.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { PAUSES, wakeResting } from '../../../src/runtime/devices/rest-wake.ts';
-import { wakeKey, type Waker } from '../../../src/runtime/devices/wake.ts';
-import { wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
+import { wakeKey, type Asked, type Waker } from '../../../src/runtime/devices/wake.ts';
+import { byItself, wakeFpOf } from '../../../src/runtime/devices/wake-sign.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -25,13 +26,16 @@ const awayOn = (node: Node, other: Node) => node.mesh.list().find((device) => de
 /** The app over there ends: its link closes. */
 const hangUp = async (node: Node, other: Node) => { (await node.mesh.connect(idOf(other))).channel.close(); await settle(); };
 
-/** A played meeting server where the helper of `node` waits and takes every wake. */
-function helperOf(node: Node) {
+/** A played meeting server where the helper of `node` waits: `rests` is what its run-state.json says; `seen`: each wake, with its mark or without. */
+function helperOf(node: Node, rests = true) {
   const { pub } = wakeKey(node.db);
-  const seen: string[] = [];
+  const seen: Array<'marked' | 'unmarked'> = [];
   const waker: Waker = {
     find: async () => [{ fp: wakeFpOf(pub), pub, box: b64url(randomBytes(32)) }],
-    request: async (fp) => { seen.push(fp); return { ok: true }; },
+    request: async (_fp, _box, body) => {
+      seen.push(byItself(body) ? 'marked' : 'unmarked');
+      return byItself(body) && !rests ? { ok: false, error: { code: 'closed', message: 'closed' } } : { ok: true };
+    },
   };
   return { waker, seen };
 }
@@ -64,30 +68,24 @@ test('a PC announces that its version starts resting PCs', async () => {
   assert.equal(b.mesh.list().find((device) => device.id === idOf(a))?.caps.restWakes, true);
 });
 
-test('startResting: an own PC that rests is started through its helper – not one that is here, closed by a person or an employee\'s', async () => {
+test('startResting: an own PC that is away is asked through its helper, marked – not one that is here, taken out or an employee\'s', async () => {
   const { low, high } = await linkedPair();
   low.mesh.start(); // announces its wake key
   await settle();
   const { waker, seen } = helperOf(low);
   high.mesh.setWaker(waker);
-  await low.mesh.bye('quit', true);
-  assert.equal(await high.mesh.startResting(idOf(low)), false, 'still linked');
-  await hangUp(high, low);
-  assert.equal(await high.mesh.startResting(idOf(low)), true);
-  assert.equal(seen.length, 1, 'one wake to its helper');
+  assert.equal(await high.mesh.startResting(idOf(low)), 'left', 'still linked');
+  await hangUp(high, low); // without a goodbye: whether it rests, only its helper knows
+  assert.equal(await high.mesh.startResting(idOf(low)), 'taken');
+  assert.deepEqual(seen, ['marked'], 'one wake to its helper, and it says that no person asked');
+  await high.mesh.wake(idOf(low));
+  assert.deepEqual(seen, ['marked', 'unmarked'], 'a person\'s Start button says nothing of the kind');
+  high.mesh.setWaker({ ...waker, find: async () => [] });
+  assert.equal(await high.mesh.startResting(idOf(low)), 'unreached', 'no helper there: off, asleep, or not yet at rest');
+  high.mesh.setWaker(waker);
   high.mesh.revoke(idOf(low));
-  assert.equal(await high.mesh.startResting(idOf(low)), false, 'taken out of the company while it rested: nothing starts it any more');
-  assert.equal(seen.length, 1);
-
-  const closed = await linkedPair();
-  closed.low.mesh.start();
-  await settle();
-  const second = helperOf(closed.low);
-  closed.high.mesh.setWaker(second.waker);
-  await closed.low.mesh.bye('quit');
-  await hangUp(closed.high, closed.low);
-  assert.equal(await closed.high.mesh.startResting(idOf(closed.low)), false, 'a person closed it: it stays closed');
-  assert.deepEqual(second.seen, []);
+  assert.equal(await high.mesh.startResting(idOf(low)), 'left', 'taken out of the company while it rested: nothing starts it any more');
+  assert.equal(seen.length, 2);
 
   const { a, b } = await linkedPair({ personOfTower: 'pe_1' });
   b.mesh.start();
@@ -96,32 +94,50 @@ test('startResting: an own PC that rests is started through its helper – not o
   a.mesh.setWaker(theirs.waker);
   await b.mesh.bye('quit', true);
   await hangUp(a, b);
-  assert.equal(await a.mesh.startResting(idOf(b)), false, 'an employee\'s PC is not mine to start');
+  assert.equal(await a.mesh.startResting(idOf(b)), 'left', 'an employee\'s PC is not mine to start');
   assert.deepEqual(theirs.seen, []);
 });
 
-/** The services rest-wake.ts reads, with one PC whose state the test sets. */
-function resting(t: TestContext, takes: boolean | 'no way' = true) {
+test('startResting: its helper says that a person closed it – it stays closed, whatever its last goodbye was; a person starts it all the same', async () => {
+  for (const goodbye of [true, false]) {
+    const { low, high } = await linkedPair();
+    low.mesh.start();
+    await settle();
+    const { waker, seen } = helperOf(low, false);
+    high.mesh.setWaker(waker);
+    await low.mesh.bye('quit', goodbye); // true: it said "I rest", and then the rest turned into the person's quit
+    await hangUp(high, low);
+    assert.equal(await high.mesh.startResting(idOf(low)), 'left');
+    await high.mesh.wake(idOf(low));
+    assert.deepEqual(seen, ['marked', 'unmarked']);
+  }
+});
+
+/** The services rest-wake.ts reads, with one PC whose state the test sets; `answer`: what comes of each ask. */
+function closedPc(t: TestContext, answer: Asked | 'no way' = 'taken') {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const pc = { online: false, away: { reason: 'quit', at: 1, rests: true } as Device['away'], asks: 0 };
+  const pc = { online: false, caps: { wakeKey: 'key' } as Device['caps'], answer, asks: 0 };
   const s = {
     devices: {
       online: () => pc.online,
-      list: () => [{ id: 'dev_low', away: pc.away }],
-      ...(takes === 'no way' ? {} : { startResting: async () => { pc.asks++; return takes; } }),
+      list: () => [{ id: 'dev_low', caps: pc.caps }],
+      ...(answer === 'no way' ? {} : { startResting: async () => { pc.asks++; return pc.answer; } }),
     },
     log: { info() {} },
   } as unknown as RuntimeServices;
   return { pc, s, tick: (ms: number) => t.mock.timers.tick(ms) };
 }
+/** What was asked last has its answer (setTimeout is played in these tests). */
+const answered = () => new Promise((resolve) => setImmediate(resolve));
 
-test('it is asked at once and again after each pause, the last one repeating – more to do for it asks no faster', (t) => {
-  const { pc, s, tick } = resting(t, false);
+test('it is asked at once and again after each pause, the last one repeating – more to do for it asks no faster', async (t) => {
+  const { pc, s, tick } = closedPc(t, 'unreached');
   wakeResting(s, 'dev_low');
   wakeResting(s, 'dev_low');
   assert.equal(pc.asks, 1);
   let asks = 1;
   for (const pause of [...PAUSES, PAUSES.at(-1)!]) {
+    await answered();
     tick(pause - 1);
     wakeResting(s, 'dev_low');
     assert.equal(pc.asks, asks, `not before ${pause} ms`);
@@ -130,9 +146,10 @@ test('it is asked at once and again after each pause, the last one repeating –
   }
 });
 
-test('it stops when that PC is back or no longer rests, and starts anew for the next rest', (t) => {
-  const { pc, s, tick } = resting(t);
+test('it stops when that PC is back, and starts anew for the next rest', async (t) => {
+  const { pc, s, tick } = closedPc(t);
   wakeResting(s, 'dev_low');
+  await answered();
   pc.online = true;
   tick(PAUSES[0]!);
   assert.equal(pc.asks, 1, 'back: nothing more is asked');
@@ -141,22 +158,40 @@ test('it stops when that PC is back or no longer rests, and starts anew for the 
   assert.equal(pc.asks, 1, 'and nothing waits in the background');
   wakeResting(s, 'dev_low');
   assert.equal(pc.asks, 2, 'the next rest is asked anew');
-  pc.away = { reason: 'quit', at: 2 };
-  tick(60 * 60_000);
-  assert.equal(pc.asks, 2, 'a person closed it meanwhile: it is left alone');
-  wakeResting(s, 'dev_low');
-  assert.equal(pc.asks, 2);
 });
 
-test('without a way to start it nothing happens', (t) => {
-  const { pc, s, tick } = resting(t, 'no way');
+test('a company a person closed is asked once and then left alone, until there is something new for it', async (t) => {
+  const { pc, s, tick } = closedPc(t, 'left');
+  wakeResting(s, 'dev_low');
+  await answered();
+  tick(60 * 60_000);
+  assert.equal(pc.asks, 1, 'its helper said so: no second ask');
+  pc.answer = 'taken'; // a person opened it meanwhile and it went to rest, which nobody told this PC
+  wakeResting(s, 'dev_low');
+  await answered();
+  assert.equal(pc.asks, 2, 'the next thing for it asks again');
+  pc.answer = 'left'; // it did not start, and a person closed it there
+  tick(PAUSES[0]!);
+  await answered();
+  tick(60 * 60_000);
+  assert.equal(pc.asks, 3);
+});
+
+test('without a way to start it, or without a helper of its own, nothing happens', (t) => {
+  const { pc, s, tick } = closedPc(t, 'no way');
   wakeResting(s, 'dev_low');
   tick(60 * 60_000);
   assert.equal(pc.asks, 0);
+  t.mock.timers.reset();
+  const old = closedPc(t);
+  old.pc.caps = {};
+  wakeResting(old.s, 'dev_low');
+  old.tick(60 * 60_000);
+  assert.equal(old.pc.asks, 0);
 });
 
-/** A and E are my own PCs, Martin runs on E; then E goes away as `away` says. */
-async function apart(away: Device['away']) {
+/** A and E are my own PCs, Martin runs on E. `says`: how A sees E from now on (away at first, unless `online`); `answer`: what comes of each ask. */
+async function apart(online = false, answer: Asked = 'taken') {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const e = makePc(net, 'dev_e');
@@ -167,43 +202,62 @@ async function apart(away: Device['away']) {
   await a.sync.catchUp('dev_e', undefined);
   await synced();
   if (!e.h.org.get('ag_martin')) e.h.org.add(agent('ag_martin', 'Martin'));
-  net.part(a, e);
-  await synced();
-  const devices = a.h.services.devices as RuntimeServices['devices'] & { startResting?: (id: string) => Promise<boolean> };
-  const list = devices.list.bind(devices);
+  if (!online) { net.part(a, e); await synced(); }
+  const devices = a.h.services.devices as RuntimeServices['devices'] & { startResting?: (id: string) => Promise<Asked> };
+  const [list, isOnline] = [devices.list.bind(devices), devices.online.bind(devices)];
   const asked: string[] = [];
-  const pc = { away };
-  devices.list = () => list().map((device) => (device.id === 'dev_e' ? { ...device, status: 'offline', away: pc.away } : device));
-  devices.startResting = async (id) => { asked.push(id); return true; };
+  let status: Device['status'] = online ? 'online' : 'offline';
+  devices.list = () => list().map((device) => (device.id === 'dev_e' ? { ...device, status, caps: { ...device.caps, wakeKey: 'key' } } : device));
+  devices.online = (id) => (id === 'dev_e' ? status === 'online' : isOnline(id));
+  devices.startResting = async (id) => { asked.push(id); return answer; };
   const wake = () => a.h.wakes.wake({ agentId: 'ag_martin', reason: 'task', dueAt: a.h.clock.now() });
-  return { a, pc, asked, wake };
+  const says = (next: Device['status']) => { status = next; a.h.bus.emit('device.upserted', devices.list().find((device) => device.id === 'dev_e')!); };
+  return { a, devices, asked, wake, says };
 }
 
-test('a due wake of an agent that runs on a resting PC starts it; one for a PC a person closed waits', async () => {
-  const rests = await apart({ reason: 'quit', at: 1, rests: true });
-  rests.wake();
-  rests.a.sync.wakes.handOver('ag_martin');
-  rests.a.sync.wakes.handOver('ag_martin');
-  assert.deepEqual(rests.asked, ['dev_e'], 'asked once');
-  assert.equal(rests.a.h.wakes.list('ag_martin').length, 1, 'and the wake waits here until that PC is back');
-
-  const closed = await apart({ reason: 'quit', at: 1 });
-  closed.wake();
-  closed.a.sync.wakes.handOver('ag_martin');
-  assert.deepEqual(closed.asked, []);
-});
-
-test('a PC that goes to rest while a wake for it is still here is started for it; without one it may rest', async () => {
-  const { a, pc, asked, wake } = await apart({ reason: 'quit', at: 1, rests: true });
-  const gone = () => a.h.bus.emit('device.upserted', a.h.services.devices.list().find((device) => device.id === 'dev_e')!);
-  gone();
-  assert.deepEqual(asked, [], 'nothing is there for it');
-  pc.away = undefined; // its goodbye is still on the way
+test('a due wake of an agent that runs on a PC that is away asks that PC to start and waits here until it is back', async () => {
+  const { a, asked, wake } = await apart();
   wake();
   a.sync.wakes.handOver('ag_martin');
-  gone();
-  assert.deepEqual(asked, [], 'offline without a word: it may be off');
-  pc.away = { reason: 'quit', at: 2, rests: true };
-  gone();
+  a.sync.wakes.handOver('ag_martin');
+  await synced();
+  assert.deepEqual(asked, ['dev_e'], 'asked once');
+  assert.equal(a.h.wakes.list('ag_martin').length, 1);
+});
+
+test('a PC that leaves while a wake for it is still here is asked to start for it, once; without one it may rest', async () => {
+  const { asked, wake, says } = await apart(false, 'left');
+  says('online');
+  says('offline');
+  assert.deepEqual(asked, [], 'nothing is there for it');
+  says('online');
+  wake(); // due while it says goodbye: the hand-over fails
+  await synced();
+  assert.deepEqual(asked, [], 'it is still here');
+  says('offline');
+  await synced();
+  assert.deepEqual(asked, ['dev_e'], 'offline without a word is enough: its helper knows whether it rests');
+  says('offline');
+  await synced();
+  assert.deepEqual(asked, ['dev_e'], 'its late goodbye or another version is news about it, not a new reason to ask');
+  says('online');
+  says('offline');
+  await synced();
+  assert.deepEqual(asked, ['dev_e', 'dev_e'], 'it was here and left again: it may rest now');
+});
+
+test('a hand-over that fails because that PC left asks it to start, though its going was announced before the wakes were back here', async () => {
+  const { a, devices, asked, wake, says } = await apart(true);
+  const call = devices.call.bind(devices);
+  devices.call = (async (id: string, method: string, params: unknown) => {
+    if (id !== 'dev_e') return call(id, method, params);
+    says('offline'); // its link closes under the hand-over
+    throw new Error('closed');
+  }) as typeof devices.call;
+  wake();
+  a.sync.wakes.handOver('ag_martin');
+  assert.deepEqual(asked, []);
+  await synced();
   assert.deepEqual(asked, ['dev_e']);
+  assert.equal(a.h.wakes.list('ag_martin').length, 1, 'and the wake is still here');
 });

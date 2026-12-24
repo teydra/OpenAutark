@@ -21,7 +21,7 @@ function closed(patch: Partial<CompanyRestDeps> = {}) {
   const deps: CompanyRestDeps = {
     packaged: true,
     waker: { script: 'sleeper.js', helper: 'WakeHelper.exe', dataDir: 'data' } as CompanyRestDeps['waker'],
-    wakeHelper: () => true, window: () => false, bubble: () => false, updating: () => false,
+    holds: async () => true, wakeHelper: () => true, window: () => false, bubble: () => false, updating: () => false,
     ask: async () => quiet,
     rest: (awake) => { rests.push(awake); return true; },
     log: (line) => { lines.push(line); },
@@ -104,15 +104,23 @@ test('without a wake helper to bring it back it never rests', async () => {
   assert.deepEqual(script.rests, [false], 'the script alone is a helper too');
 });
 
-test('"Keep this PC awake" goes on only with the native helper', async () => {
+test('"Keep this PC awake" goes on only with a native helper that runs', async () => {
   const ask = async () => ({ ...quiet, awake: true });
   const native = closed({ ask });
   await native.looks(LOOKS + 1);
   assert.deepEqual(native.rests, [true], 'the end is told to keep the PC awake');
-  const script = closed({ ask, waker: { script: 'sleeper.js', helper: undefined, dataDir: 'data' } as CompanyRestDeps['waker'] });
-  await script.looks(LOOKS * 3);
-  assert.deepEqual(script.rests, []);
-  assert.match(script.lines.join('\n'), /keep-awake/);
+  for (const [name, holds] of [['refused by Windows', async () => false], ['no answer', async () => { throw new Error('no answer'); }]] as const) {
+    let asked = 0;
+    const refused = closed({ ask, holds: () => { asked++; return holds(); } });
+    await refused.looks(LOOKS * 3);
+    assert.deepEqual(refused.rests, [], name);
+    assert.match(refused.lines.join('\n'), /keep-awake/);
+    assert.equal(asked, 1, 'one try for this run: Windows may show a notice at each');
+  }
+  let tried = 0;
+  const off = closed({ holds: async () => { tried++; return false; } });
+  await off.looks(LOOKS + 1);
+  assert.deepEqual([off.rests, tried], [[false], 0], 'the setting is off: the helper is not tried, and the company rests');
 });
 
 test('a runtime that is busy or does not answer keeps the company up', async () => {

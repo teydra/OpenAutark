@@ -4,7 +4,8 @@
 // carries the time, a nonce and the waking PC's device-key signature over the helper's key, its per-session box key, the
 // time and the nonce. The helper takes it only from a key in its pins (my own linked PCs and – 19.11.2026, W – my own
 // paired phones, written by this PC while it ran), fresh (±WAKE_FRESH_MS) and once per nonce; the relay's `from` names the
-// sender, its signature proves it. The signed text itself is shared/model/wake.ts (the phones sign it too).
+// sender, its signature proves it. The signed text itself is shared/model/wake.ts (the phones sign it too), with the mark of a
+// wake that a PC sends by itself (`auto`).
 // <data>/wake.json: the meeting server's address, the helper's own key pair (a low-value key: it can only stand at the
 // meeting server and hear wakes – the device key never leaves its object) and the pins (public keys only).
 // Owns: these texts, the signature check and the file's shape. Never: sockets, files, starting anything, or logging keys.
@@ -35,10 +36,13 @@ const key32 = (value: unknown): value is string => typeof value === 'string' && 
 /** The helper's fingerprint (its key at the meeting server) from its public key. */
 export const wakeFpOf = (pub: string): string => fingerprintOf(fromB64url(pub));
 
-/** The wake a PC sends: signed with its device key (`sign`), bound to this helper session's box. */
-export function signWake(sign: (data: Uint8Array) => Uint8Array, wakeFp: string, box: string, at: number, nonce: string): WakeBody {
-  return { op: 'wake', at, nonce, sig: b64url(sign(Buffer.from(wakeText(wakeFp, box, at, nonce), 'utf8'))) };
+/** The wake a PC sends: signed with its device key (`sign`), bound to this helper session's box; `auto`: by itself, nobody pressed Start. */
+export function signWake(sign: (data: Uint8Array) => Uint8Array, wakeFp: string, box: string, at: number, nonce: string, auto = false): WakeBody {
+  return { op: 'wake', at, nonce, sig: b64url(sign(Buffer.from(wakeText(wakeFp, box, at, nonce, auto), 'utf8'))), ...(auto ? { auto } : {}) };
 }
+
+/** Sent by its PC by itself. Counts only for a body checkWake took: the mark is part of what was signed. */
+export const byItself = (body: unknown): boolean => (body as Partial<WakeBody> | undefined)?.auto === true;
 
 /**
  * The helper's check: a wake body from `from` (the relay's sender fingerprint) signed by that pin's key over this
@@ -50,7 +54,7 @@ export function checkWake(body: unknown, from: unknown, pins: readonly WakePin[]
   if (!pin || o.op !== 'wake' || typeof o.at !== 'number' || !Number.isFinite(o.at) || Math.abs(now - o.at) > WAKE_FRESH_MS) return false;
   if (typeof o.nonce !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(o.nonce) || seen.has(o.nonce)) return false;
   if (typeof o.sig !== 'string' || o.sig.length > 128 || !B64URL.test(o.sig)) return false;
-  if (!verifyEd25519(fromB64url(pin.pub), Buffer.from(wakeText(session.wakeFp, session.box, o.at, o.nonce), 'utf8'), fromB64url(o.sig))) return false;
+  if (!verifyEd25519(fromB64url(pin.pub), Buffer.from(wakeText(session.wakeFp, session.box, o.at, o.nonce, byItself(o)), 'utf8'), fromB64url(o.sig))) return false;
   seen.add(o.nonce);
   return true;
 }

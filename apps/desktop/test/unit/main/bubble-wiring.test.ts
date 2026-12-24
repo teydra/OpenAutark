@@ -127,13 +127,44 @@ test('a pull put back on the icon before the bubble was there keeps it away', { 
 
 /** A lock whose answers the test gives. */
 function fakeLock() {
-  const lock = { held: true, owned: false, asked: 0, options: null as BubbleLockOptions | null, onTake: () => {} };
+  const lock = { held: true, owned: false, waited: false, asked: 0, options: null as BubbleLockOptions | null, onTake: () => {} };
   const hold: BubbleWiringDeps['hold'] = (options) => {
     lock.options = options;
-    return { get held() { return lock.held; }, get owned() { return lock.owned; }, take: () => { lock.asked++; lock.onTake(); return true; }, dispose: () => {} };
+    return { get held() { return lock.held; }, get owned() { return lock.owned; }, get waited() { return lock.waited; }, take: () => { lock.asked++; lock.onTake(); return true; }, dispose: () => {} };
   };
   return { lock, hold };
 }
+
+test('with two companies the one that has the bubble may end, and the other then keeps it, hidden or not', { skip: noLock || (process.platform === 'darwin' ? 'macOS: the holder never hears who waits' : false) }, () => two(async (a, b) => {
+  assert.deepEqual([a.wiring.keeps(), b.wiring.keeps()], [false, false], 'either of them may go: the other one has the bubble then');
+  a.wiring.close();
+  await until(() => b.wiring.state().out, 'the bubble in the company that stays');
+  assert.equal(b.wiring.keeps(), true, 'the last one');
+  b.wiring.show(false);
+  assert.deepEqual([b.wiring.state().out, b.wiring.keeps()], [false, true], 'hidden: Ctrl+Alt+N and the tray entry are still here');
+}));
+
+test('a company keeps the bubble while nobody is known to have it, and not when it cannot have it', (t) => {
+  const { lock, hold } = fakeLock();
+  const it = company(tempDir(), { hold });
+  t.after(() => it.wiring.close());
+  assert.equal(it.wiring.keeps(), false, 'not started: there is no bubble here');
+  it.wiring.start();
+  assert.equal(it.wiring.keeps(), false, 'another company has it');
+  lock.held = false; // that one just quit: its turn comes in a moment
+  assert.equal(it.wiring.keeps(), true);
+  it.own.broken = true;
+  try { lock.options!.onOwn(); } catch { /* bubble-owner.ts lets the lock go */ }
+  assert.equal(it.wiring.keeps(), false, 'its window does not open');
+  it.own.broken = false;
+  lock.options!.onOwn();
+  assert.equal(it.wiring.keeps(), true);
+  lock.waited = true;
+  assert.equal(it.wiring.keeps(), false, 'another company waits for it');
+  lock.options!.onLose!();
+  lock.held = true;
+  assert.equal(it.wiring.keeps(), false, 'handed over');
+});
 
 test('no answer from the other company: the state says so after the wait, a next click tries again, and it goes once the bubble is here', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -183,12 +214,13 @@ test('the window does not open: the state says so at once and for as long as it 
 });
 
 test('a disk that takes no lock: the first company has the bubble, every other one says why it has none, also at each click', () => {
-  const hold: BubbleWiringDeps['hold'] = (options) => { options.onUnsupported!(); return { held: false, owned: false, take: () => false, dispose: () => {} }; };
+  const hold: BubbleWiringDeps['hold'] = (options) => { options.onUnsupported!(); return { held: false, owned: false, waited: false, take: () => false, dispose: () => {} }; };
   const first = company(tempDir(), { first: true, hold }), second = company(tempDir(), { hold });
   first.wiring.start();
   assert.deepEqual(first.wiring.state(), { available: true, out: true });
   second.wiring.start();
   assert.deepEqual(second.wiring.state(), { available: true, out: false, why: 'first' });
+  assert.deepEqual([first.wiring.keeps(), second.wiring.keeps()], [true, false], 'nobody can take it over from the first one');
   second.wiring.handle('press');
   second.wiring.handle('press');
   assert.deepEqual(second.states, [{ available: true, out: false, why: 'first' }, { available: true, out: false, why: 'first' }]);

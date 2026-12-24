@@ -54,6 +54,21 @@ export function wakeHelperExe(root: string, platform: string = process.platform,
   return exists(file) ? file : undefined;
 }
 
+/**
+ * Whether Windows lets the native helper run: without arguments it ends at once with 0 (WakeHelper.cs Run). Smart App Control can
+ * refuse it; startSleeper then takes the Node helper, which holds no PC awake during a rest (company-rest.ts). Never rejects.
+ */
+export function helperRuns(helper: string | undefined, spawn: typeof spawnChild = spawnChild): Promise<boolean> {
+  if (!helper) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(helper, [], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+      child.on('error', () => resolve(false));
+      child.on('exit', (code) => resolve(code === 0));
+    } catch { resolve(false); }
+  });
+}
+
 export interface SleeperStart {
   exe: string; // process.execPath
   script: string | undefined;

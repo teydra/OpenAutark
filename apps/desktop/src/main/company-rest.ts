@@ -2,7 +2,8 @@
 // minute whether this company may end itself to rest. Its own window, bubble and updates it sees here, everything else the
 // runtime answers (system.restReadiness, runtime/compose/rest-readiness.ts); the rule is shared/model/company-rest.ts.
 // It rests only when the wake helper can bring it back: "Wake while closed" on, the helper's program and file there. "Keep
-// this PC awake" goes on through the rest only with the native Windows helper; elsewhere that setting keeps the company up.
+// this PC awake" goes on through the rest only with the native Windows helper, and only where Windows lets that program run:
+// the Node helper that goes instead holds no PC awake, so there that setting keeps the company up.
 // The end itself is shutdown.ts `rest`: a planned one, which the launcher and the helper read in run-state.json.
 // Owns: the look's rhythm, main's own reasons and the log line that says what keeps a closed company awake. Never: imports
 // electron, asks the runtime while the window is open, or ends anything by another way than `rest`.
@@ -22,11 +23,13 @@ export interface CompanyRestDeps extends TimerHooks {
   packaged: boolean;
   /** What would start the wake helper (sleeper.ts startSleeper). */
   waker: Pick<SleeperStart, 'script' | 'helper' | 'dataDir'>;
+  /** Whether the native helper runs here (sleeper.ts helperRuns); asked once, and only while "Keep this PC awake" is on. */
+  holds(): Promise<boolean>;
   /** "Wake while closed" (settings devices.wakeHelper, absent = on); undefined: the settings are not loaded yet. */
   wakeHelper(): boolean | undefined;
   /** The window is open – minimized counts as well. */
   window(): boolean;
-  /** This company has the floating bubble on the screen. */
+  /** The floating bubble and its shortcut would be gone from this PC with this company (bubble-wiring.ts keeps). */
   bubble(): boolean;
   /** An update is being looked for, loaded or installed on this PC. */
   updating(): boolean;
@@ -57,6 +60,7 @@ export function watchRest(deps: CompanyRestDeps): { look(): Promise<void>; stop(
   let still: Still | undefined;
   let timer: unknown;
   let ended = !deps.packaged;
+  let holds: Promise<boolean> | undefined; // one answer for this run: a refused program may bring up a notice of Windows each time
   let said = '', saidAt = -Infinity;
 
   const say = (why: readonly string[]) => {
@@ -70,9 +74,10 @@ export function watchRest(deps: CompanyRestDeps): { look(): Promise<void>; stop(
   async function look(): Promise<void> {
     if (mainReasons(deps).includes('window')) { still = undefined; return; } // the usual case: nothing to ask, nothing to log
     const answer = await deps.ask().catch(() => undefined);
+    const held = !answer?.awake || await (holds ??= deps.holds().catch(() => false));
     if (ended) return;
     const own = mainReasons(deps); // read after the answer: nothing lies between them and the end
-    if (answer?.awake && !deps.waker.helper) own.push('keep-awake');
+    if (!held) own.push('keep-awake');
     const step = restStep(still, answer && { ...answer, busy: [...own, ...answer.busy] }, now());
     still = step.still;
     if (!step.rest) { say(step.why); return; }
