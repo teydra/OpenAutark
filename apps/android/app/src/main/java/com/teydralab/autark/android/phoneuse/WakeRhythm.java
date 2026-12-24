@@ -80,10 +80,19 @@ final class WakeRhythm {
     /** When a nap begins if nothing happens until then, for WakeLook; WakeNap.NEVER for none. */
     long due() { return ear != null || poor || !phone.alone() ? WakeNap.NEVER : nap.due(phone.need(), phone.dim()); }
 
-    /** The phone was lifted or moved, or somebody said the words. */
+    boolean napping() { return ear != null; }
+
+    /** The phone was lifted or moved. */
     void stir() {
         nap.stir(phone.now());
         if (ear != null) leave("somebody is there");
+    }
+
+    /** Somebody said the words: their take has the microphone now, and TodoButton the processor. */
+    void called() {
+        nap.stir(phone.now());
+        if (ear != null) over("the words were heard");
+        phone.awake(false);
     }
 
     /** The alarm: one look. */
