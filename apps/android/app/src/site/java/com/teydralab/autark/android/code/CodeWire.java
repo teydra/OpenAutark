@@ -80,7 +80,7 @@ final class CodeWire {
         private static String[] said(Parcel reply) { return new String[]{reply.readString(), reply.readString()}; }
 
         private static String answer(String[] said) {
-            if (said[1] != null) throw CodeScript.error(said[1]);
+            if (said[1] != null) throw new CodeScript.Problem(said[1]);
             return said[0];
         }
     }

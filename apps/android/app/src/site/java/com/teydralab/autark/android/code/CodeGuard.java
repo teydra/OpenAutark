@@ -20,6 +20,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Future;
 import java.util.regex.Pattern;
 import org.mozilla.javascript.BaseFunction;
 import org.mozilla.javascript.ClassShutter;
@@ -54,17 +56,21 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     private static final Set<String> WRITES = Set.of("insert", "bulkInsert", "update", "delete", "call", "applyBatch",
         "acquireContentProviderClient", "acquireUnstableContentProviderClient");
     private static final Set<String> SQL = Set.of("execSQL", "rawQuery", "rawQueryWithFactory", "compileStatement", "execPerConnectionSQL");
+    /** Java calls that wait for something another callback brings. */
+    private static final Set<String> WAITS = Set.of("await", "join", "sleep", "take", "acquire", "tryAcquire", "wait", "invokeAll", "invokeAny");
     private static final Pattern ATTACH = Pattern.compile("(?i)\\battach\\b"), PATH_END = Pattern.compile("[\\s'\"`;,)]");
 
     private final CodeContext context;
     private final CodeAdapters adapters;
+    private final CodeScript script;
     private final String name, home;
     private final Set<String> roots = new HashSet<>(), providers = new HashSet<>();
     private final Map<NativeJavaMethod, Checked> checked = new IdentityHashMap<>();
 
     /** app: the app's own context, only to learn what is the app's. */
-    CodeGuard(android.content.Context app, CodeContext context, CodeAdapters adapters) {
+    CodeGuard(android.content.Context app, CodeContext context, CodeAdapters adapters, CodeScript script) {
         this.context = context;
+        this.script = script;
         this.adapters = adapters;
         name = app.getPackageName();
         home = real(context.home().getPath());
@@ -140,8 +146,11 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         }
 
         @Override public Object call(Context cx, Scriptable scope, Scriptable self, Object[] args) {
-            check(on, getFunctionName(), args);
-            return method.call(cx, scope, self, args);
+            String called = getFunctionName();
+            check(on, called, args);
+            boolean waits = WAITS.contains(called) || called.equals("get") && Future.class.isAssignableFrom(on)
+                || called.equals("poll") && BlockingQueue.class.isAssignableFrom(on);
+            return waits ? script.open(() -> method.call(cx, scope, self, args)) : method.call(cx, scope, self, args);
         }
 
         @Override public String getFunctionName() {
