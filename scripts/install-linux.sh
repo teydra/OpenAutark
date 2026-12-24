@@ -6,8 +6,9 @@
 # sandbox helper and polkit update policy. AUTARK_FORMAT=appimage asks for the AppImage there too. Everywhere else:
 # it fetches the release AppImage (the same file as the download button), checks its SHA-256, puts it at
 # ~/Applications/Autark.AppImage, adds the app menu entry with the icon and starts it. Running it again installs the
-# newest version over the old one. The in-app updater replaces whatever file Autark was started from ($APPIMAGE), so it
-# keeps this one current; the name carries no version number so that it never moves.
+# version the website offers at that moment over the one that is there, also over a newer beta. The in-app updater
+# replaces whatever file Autark was started from ($APPIMAGE), so it keeps this one current; the name carries no version
+# number so that it never moves.
 # Why it exists: a browser download is not executable, so a double-click on the AppImage does nothing.
 # On Ubuntu 23.10 and newer it also adds one AppArmor profile for that file (sudo once), so that Autark's browser sandbox
 # works; a refused password skips only this and says so.
@@ -146,7 +147,9 @@ use_deb() {
 install_deb() {
   local base=https://openautark.com/get
   local asset=autark-linux-x64.deb
-  has_command sudo || die "sudo is needed to install the package. Download $base/linux-deb and install it as root: apt-get install ./$asset"
+  has_command sudo || die "sudo is needed to install the package. Run these two lines as root:
+  wget -O $asset $base/linux-deb
+  apt-get install ./$asset"
 
   # Not in the home folder: apt reads the file as its own user and must be able to open it.
   work=$(mktemp -d)
