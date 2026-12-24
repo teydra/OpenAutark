@@ -24,7 +24,7 @@
 - `shared/blocks` - parses and validates the AI's ui/ask/app blocks from message text | worth a look: lenient-json.ts:1, coerce.ts:1, validate.ts:1, shape.ts:1 four stages doing forgiving input repair
 - `shared/text` - pure text helpers: names, durations, when-phrases, step labels, permission words, normalize/clean | worth a look: clean.ts:1 vs normalize.ts:1; durationText run-notes.ts:28 duplicates ui/blocks/ui/Timer.tsx:24
 - `shared/voice` - voice conversation state, capture, vocabulary, WAV encoding and local model hints | worth a look: conversation.ts:1 and conversation-parts.ts:1 are 700 lines for one flow
-- `shared/link` - encrypted device-to-device channel: handshake, SAS, seal, tunnel, frames, dial | worth a look: handshake.ts:1, sas.ts:1, tunnel.ts:1 and channel.ts:1 are the known phone-PC link-break area
+- `shared/link` - encrypted device-to-device channel: handshake, SAS, seal, tunnel, frames, dial; the two-digit proof of a new own device | worth a look: handshake.ts:1, sas.ts:1, tunnel.ts:1 and channel.ts:1 are the known phone-PC link-break area
 - `shared/secrets` - secret name rules, token patterns and text redaction | worth a look: token-patterns.ts:1 vs text/key-patterns.ts:1
 - `shared/flow` - small async helpers: lazy init, pending promises, timers, retry-again
 - `shared/company` - company codes and join proofs
