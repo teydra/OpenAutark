@@ -405,6 +405,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (paired != null) com.teydralab.autark.android.shell.FullAccess.open(this, paired.deviceId);
     }
 
+    @Override public void agentCode() {
+        PhoneConnection.Paired paired = companies.current();
+        if (paired != null) com.teydralab.autark.android.code.AgentCode.open(this, paired.deviceId);
+    }
+
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
     @Override public String company() { return companies.currentId(); }
     @Override public String device() { String id = companies.currentId(); return id == null ? null : companies.deviceIdOf(id); }
@@ -604,7 +609,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
                 CompanyLink.removedMark(this).clear(added);
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
-                for (String old : devices) com.teydralab.autark.android.shell.FullAccess.off(this, old);
+                for (String old : devices) { com.teydralab.autark.android.shell.FullAccess.off(this, old); com.teydralab.autark.android.code.AgentCode.off(this, old); }
                 PhonePc.added(this, added, paired);
                 if (inFront()) optional(() -> BatteryExempt.ask(this, preferences)); // it lives on this phone now; from behind Android would not show it
                 optional(() -> LeaveJob.tell(this)); // a wish this pairing withdrew leaves no job behind
@@ -846,6 +851,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         CompanyLink.removedMark(context).clear(company);
         com.teydralab.autark.android.phonepc.PhonePc.forget(context, company); // a phone that left the company keeps no PC in it, whichever is in front
         com.teydralab.autark.android.shell.FullAccess.off(context, ForgetTargets.deviceOf(journal, rows, company)); // and gives its PCs no debugging rights
+        com.teydralab.autark.android.code.AgentCode.off(context, ForgetTargets.deviceOf(journal, rows, company)); // nor runs its agents' code; what that code kept goes too
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
         // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);
@@ -1367,7 +1373,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> LeaveJob.front(this, true));
         optional(() -> LeaveLook.look(this, EVENTS));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
-        if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
+        if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
@@ -1459,7 +1465,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == NativePort.DICTATION_PERMISSION && port != null) port.micPermissionResult();
         if (code == AppNotices.REQUEST_NOTIFICATIONS) optional(this::offerFullScreenCalls);
-        if (code == Hotword.MIC_REQUEST) optional(() -> Hotword.asked(this));
         if (!PairScreens.onPermissionResult(code, results) && chrome != null) chrome.permissionResult(code);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {

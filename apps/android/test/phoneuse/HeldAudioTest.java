@@ -2,7 +2,7 @@
 // they were spoken, a piece is heard only when none before it waits, heard pieces leave and unheard ones stay, and two
 // hearings never hear one piece twice. 19.12.2026, a take on the disk: what a crash leaves is found with its words and its
 // sound, never both for one piece; a left take takes nothing more; taken, drop and wipe leave only what they should; and
-// when a take is full. A crash is a copy of the take's folder at that moment. Never: the network or a real hearer (fakes).
+// when a take is full. 24.12.2026, a take of the locked phone waits for its company's PC, over a crash too, and comes to nobody else. A crash is a copy of the take's folder at that moment. Never: the network or a real hearer (fakes).
 package com.teydralab.autark.android.phoneuse;
 
 import java.io.File;
@@ -31,7 +31,7 @@ public final class HeldAudioTest {
         leaving();
         concurrent();
         temp = Files.createTempDirectory("held-audio-test").toFile();
-        try { crash(); left(); taken(); wipe(); full(); } finally { deleteAll(temp); }
+        try { crash(); left(); taken(); wipe(); full(); later(); } finally { deleteAll(temp); }
         System.out.println("HeldAudioTest: " + assertions + " assertions passed");
     }
 
@@ -235,6 +235,86 @@ public final class HeldAudioTest {
         check(!root.exists() && runs.isEmpty() && runs.hear((bytes, before) -> "x", "").isEmpty(), "also a running one, and it writes nothing more");
         check(elsewhere.size() == 1 && names(new File(other, "t1")).size() == 1, "nothing else does");
         elsewhere.drop();
+    }
+
+    private static void later() throws Exception {
+        String home = "https://home.example", other = "https://other.example";
+        File root = new File(temp, "later");
+        HeldAudio take = HeldAudio.take(root, 1_000);
+        take.later(home);
+        check(!root.exists(), "a locked take without voice leaves nothing behind, either");
+        check(!take.waits(), "and nothing waits");
+        take.add(wav(1)); take.add(wav(2)); take.add(wav(3));
+        File died = died(root); // in the middle of it
+        check(HeldAudio.left(died).isEmpty(), "it is no recording of the draft");
+        check(only(HeldAudio.later(died, home)).size() == 3, "the phone started anew: it waits with all its sound");
+        take.hear((bytes, before) -> { if (bytes[4] == 2) throw new HeldAudio.Unheard("the link went away"); return "one"; }, "");
+        check(HeldAudio.later(root, home).isEmpty(), "a running take is nobody's yet");
+        check(take.waits() && !take.waits(), "over: it waits, once");
+        take.add(wav(9));
+        check(HeldAudio.left(root).isEmpty() && HeldAudio.later(root, other).isEmpty(), "not the draft's, not another company's");
+        HeldAudio found = only(HeldAudio.later(root, home));
+        check(found.words().equals("one") && found.size() == 2 && found.pieces().get(0).read()[4] == 2, "what was heard are its words, the rest waits, nothing came after");
+        check(HeldAudio.later(root, home).isEmpty(), "one hears it, never two");
+        List<Integer> asked = new ArrayList<>();
+        found.hear((bytes, before) -> { asked.add((int) bytes[4]); return "w" + bytes[4]; }, found.words());
+        check(asked.equals(List.of(2, 3)) && found.words().equals(SpokenAudio.join(SpokenAudio.join("one", "w2"), "w3")), "the link is back in the middle: no word lost and none twice: " + found.words());
+        found.leave();
+        found = only(HeldAudio.later(root, home));
+        check(found.isEmpty() && found.words().endsWith("w3"), "heard on the locked phone it waits with its words");
+        found.taken();
+        check(names(root).isEmpty(), "in the line: it is gone");
+
+        HeldAudio sent = HeldAudio.take(root, 2_000);
+        sent.later(home);
+        sent.add(wav(1));
+        sent.later(null);
+        check(!sent.waits(), "sent by hand meanwhile: it does not wait");
+        sent.leave();
+        check(HeldAudio.later(root, home).isEmpty() && only(HeldAudio.left(root)).size() == 1, "and it is the draft's as any other");
+
+        // review of 24.12.2026: the power went as the company was written – the take waited for nobody and was never seen again
+        for (boolean unreadable : new boolean[] { false, true }) {
+            File broken = new File(temp, "later-broken-" + unreadable);
+            HeldAudio lost = HeldAudio.take(broken, 1);
+            lost.later(home);
+            lost.add(wav(1));
+            File after = died(broken);
+            File[] marks = after.listFiles(File::isDirectory)[0].listFiles((folder, name) -> name.equals("later.txt"));
+            check(marks.length == 1, "it names its company");
+            if (unreadable) check(marks[0].delete() && marks[0].mkdir(), "a name nobody can read");
+            else Files.write(marks[0].toPath(), new byte[0]);
+            check(HeldAudio.later(after, home).isEmpty(), "nobody knows whose it is: no PC hears it by itself");
+            found = only(HeldAudio.left(after));
+            check(found.size() == 1 && found.pieces().get(0).read()[4] == 1, "it is the draft's as any other take, with its sound");
+            found.drop();
+        }
+        File emptied = new File(temp, "later-emptied");
+        HeldAudio anew = HeldAudio.take(emptied, 1);
+        anew.later(home);
+        anew.add(wav(1));
+        Files.write(new File(emptied.listFiles(File::isDirectory)[0], "later.txt").toPath(), new byte[0]);
+        check(anew.waits() && only(HeldAudio.later(emptied, home)).size() == 1, "a running take writes the name again when it ends");
+
+        File forget = new File(temp, "later-forget");
+        HeldAudio gone = HeldAudio.take(forget, 1);
+        gone.later(home);
+        gone.add(wav(1));
+        check(gone.waits(), "it waits");
+        HeldAudio.wipe(forget);
+        check(HeldAudio.later(forget, home).isEmpty() && !forget.exists(), "Forget: it goes, too");
+
+        File blocked = new File(temp, "later-blocked");
+        Files.write(blocked.toPath(), new byte[] { 1 });
+        HeldAudio memory = HeldAudio.take(blocked, 1);
+        memory.later(home);
+        memory.add(wav(1)); memory.add(wav(2));
+        check(!memory.waits() && memory.size() == 2, "a phone that takes no file: nothing waits there, and nothing is lost");
+        blocked.delete();
+        check(memory.waits(), "there is room again");
+        found = only(HeldAudio.later(blocked, home));
+        check(found.size() == 2 && found.pieces().get(1).read()[4] == 2, "and all of it waits on the disk");
+        found.drop();
     }
 
     private static void full() throws Exception {

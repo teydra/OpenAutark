@@ -33,7 +33,8 @@ export interface AppTrayDeps {
 export function trayTooltip(name: string, count: number, work: TrayWorkStop = null): string {
   const base = count > 0 ? `${name} (${count > 999 ? '999+' : count})` : name;
   // Windows cuts tray tooltips at 127 characters.
-  return [base, work?.kind === 'stopped' ? 'Agent work stopped' : ''].filter(Boolean).join(' – ').slice(0, 127);
+  const stopped = work?.kind === 'stopped' ? (work.why === 'restored' ? 'Opened from a backup, agents wait' : 'Agent work stopped') : '';
+  return [base, stopped].filter(Boolean).join(' – ').slice(0, 127);
 }
 
 /** The tray menu: Open, Show/Hide bubble (once the bubble runs: `bubble` = it shows), the emergency stop (or its Resume), Quit. */
@@ -41,7 +42,7 @@ export function trayMenu(deps: Pick<AppTrayDeps, 'onOpen' | 'onQuit' | 'onStopWo
   const items: MenuItemConstructorOptions[] = [{ label: 'Open', click: () => deps.onOpen() }];
   if (bubble !== null && deps.onBubble) items.push({ label: bubble ? 'Hide bubble' : 'Show bubble', click: () => deps.onBubble?.(!bubble) });
   if (work?.kind === 'ready' && deps.onStopWork) items.push({ label: 'Stop all agent work', ...(work.shortcut ? { accelerator: WORK_STOP_KEYS, registerAccelerator: false } : {}), click: () => deps.onStopWork?.() });
-  if (work?.kind === 'stopped' && deps.onResumeWork) items.push({ label: 'Resume agent work', click: () => deps.onResumeWork?.() });
+  if (work?.kind === 'stopped' && deps.onResumeWork) items.push({ label: work.why === 'restored' ? 'Start agent work' : 'Resume agent work', click: () => deps.onResumeWork?.() });
   if (companies.length) items.push({ type: 'separator' }, ...companies);
   items.push({ type: 'separator' }, { label: 'Quit', click: () => deps.onQuit() });
   return items;

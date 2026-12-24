@@ -61,7 +61,7 @@ Autark app (its own process, foreground service PhonePcService)
 ## The switch: this phone as one of your PCs
 
 **One place for agents on this phone.** On the phone, Settings › Devices begins with "Agents on this phone". Its first row, "Agents may
-work on this phone", decides for the whole phone; beneath it stand "Use its screen and apps", the shared files and "Run agents on this
+work on this phone", decides for the whole phone; beneath it stand "Use its screen and apps", the shared files, "Code from agents" and "Run agents on this
 phone", the switch this page is about. Off on top ends all of them on the phone itself, also when the PC is off, unreachable or older and
 still believes it is allowed: `AgentsRule` says what holds, `AgentsHere` keeps the person's word, and `UseLink` asks it before every
 step. What was on beneath comes back when the top one goes on again. Every PC the phone is paired with hears of it (`phoneUse.agents`)
@@ -373,6 +373,42 @@ by file, each folder after what was in it ([MoveJob]), and what is not shown wou
 one with a repository in it, and one that shows no file at any depth and is not empty (a `.env`). Moving such a folder takes along files that are shown and stops
 there; the hidden ones stay on the phone, and in a repository `git restore .` brings the committed files back. An agent deletes what stayed.
 A clone an agent puts elsewhere in its home folder is not shown.
+
+## An agent's own code in the app
+
+"Code from agents" (Settings › Devices, off at first, in the website's full app alone) needs no Linux. An agent sends a short JavaScript with
+`phone.script`; it runs inside the Autark app with Android's own classes and the app's permissions, and its answer goes back. The person
+allows it once per company with the fingerprint or the phone's lock, and Android asks for each permission itself. The code is in
+`app/src/site/java/…/code/`: `AgentCode` takes the request, `CodeService` runs it in a process of its own (`:code`), one piece at a time, and
+that process ends with it.
+
+**Two walls, because the process has the app's own user number.** To Android it is Autark, so Android keeps nothing of Autark from it.
+- **Files: `native/code/gate.c`, set by `CodeGate` before any code runs.** The kernel hands every call that opens, makes, moves or removes a
+  file to the gate, which judges the file really reached, not how its path is written. The same holds for a socket's name, for a watch on
+  a folder and for what the process already had open. Inside the app's data the code has its own folder
+  (`context.getFilesDir()`) and its own settings, nothing else. No list of Java classes is needed for that, and it cannot be taken back while
+  the process lives. Where it does not stand, no code runs. It is 64-bit only, so a phone with a 32-bit Android has no code field.
+- **Android's services: `CodeGuard`.** What Android does in the app's name does not pass through the gate. So each call the code makes is
+  looked at first: Autark's own screens, services and providers are refused, and so are the ways out of the engine (reflection, class loaders).
+  An Intent is looked at again after each change, because Android's builders keep the very one they were given.
+  Of the notifications the code reaches those whose tag, and the channels whose id, begin with `code.`; it could otherwise take an open question
+  away or silence calls for good. The app's jobs, and the bare services behind Android's managers, are closed.
+  The providers that hold private files refuse that process themselves as well.
+
+Whether a file exists, its size and its times stay visible. The app's folder on the shared storage (`Android/data/<package>`) lies outside the
+gate, so the code can read it: files saved on Android 8 and 9, and shared files while they are on their way. Nothing private belongs there.
+The gate's own attacks run with `native/code/test.sh` on both processors.
+
+**From the PC to the phone.** It is one tool for what would else need a new one per idea: a fresh position, a sensor, Bluetooth, order in the
+photos. It works the same on a phone a PC reaches and on the phone an agent lives on.
+- **The way.** `runtime/phone/script-tool.ts` (the tool) → `script.ts` (limits, waiting time, the answer's text) → `phoneUse.request` with op
+  `code` and `{code, seconds}` (`shared/api/methods-phone.ts`) → the app. The PC waits the code's seconds and 80 more, because the person's
+  time at a permission question does not count. A stopped run sends `done` with its job, and that ends the code on the phone.
+- **Who allows it.** The app's own switch "Code from agents", off at first and for each company separately; an agent cannot turn it on.
+  Beyond that a call counts as using the phone and as running code: in Secure mode the person is asked for both, each time, with the
+  whole code to read, and a yes never holds for the next code.
+- **Where it does not run.** On an iPhone (the runtime sends nothing there: Apple's App Store rules), in the edition from Google Play, on a
+  32-bit Android and in an older app (the phone says so), and on a phone that only ADB reaches. It never falls back to a shell.
 
 ## What was measured
 

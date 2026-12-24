@@ -353,8 +353,8 @@
    ]
   },
   "skills/autark/settings.md": {
-   "v": 1,
-   "sha256": "a482e8d7be9d2e2c8988eea7b84b7148c5c9882b392982cdcb4a8e50368b451f",
+   "v": 2,
+   "sha256": "36f01bccc28e69de320e0b23dbf207a0f480355d5c67caec285a7c0128fd4e91",
    "minApp": "0.3.75",
    "uses": [
     "app.status",
@@ -468,8 +468,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 7,
-   "sha256": "35674177dea36d060cb6d88f3c5f4ab2f66dad1baa3b24ba87f8763eb96c275d",
+   "v": 8,
+   "sha256": "00a6dc029fc4861d40831031b425435c0cdde1705950358b01d13523d5b4bdcb",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -567,9 +567,21 @@
     "phone.open"
    ]
   },
+  "skills/devices/phone-script.md": {
+   "v": 3,
+   "sha256": "bde12816f301c8e780ac3fbe6cd0da719ad2ca947aae28c3a000d3b5df649a5f",
+   "minApp": "0.3.77",
+   "uses": [
+    "phone.files",
+    "phone.open",
+    "phone.push_media",
+    "phone.script",
+    "phone.shortcuts"
+   ]
+  },
   "skills/devices/phone-use.md": {
-   "v": 15,
-   "sha256": "613b2fa10a7392fa02f0f89b72c878867f80fc31ae27a730e5f196c49b847f0b",
+   "v": 16,
+   "sha256": "cf8ce6688fc25f1d3ba60b7b8558dcf3f3426451cd278a465324bffd0c52ca36",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -600,10 +612,11 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 1,
-   "sha256": "6d5170c45205c947ca7073793ba3f134992c3ec7a89ae6d4f01938b88edb2480",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "5240ea16f7c6615d3613b366ad6ccdf2a3a456f465de606417906f61b22e2870",
+   "minApp": "0.3.77",
    "uses": [
+    "knowledge.open",
     "phone.files"
    ]
   },
