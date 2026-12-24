@@ -5,6 +5,8 @@
 // PhoneBridge (identity-sync P8: link protocol 3, the one frame set), attaches (phoneUse.attach: its answer lists the company's PCs)
 // and makes RPC calls over the link (chats.list, a message into a chat the harness made). Skipped unless AUTARK_REAL_RELAY,
 // AUTARK_REAL_CODE and AUTARK_REAL_LOG are set (Tools/interop-linux.sh sets them).
+// With AUTARK_REAL_RESTART (e2e-pc.mjs's restart file; AUTARK_E2E_HOME=phone, a company that lives only on an Android phone) the runtime
+// ends and starts again at the end: the open connection must link again by itself, and the agent answers a second message.
 // Not an iPhone test (no CryptoKit, no iOS URLSession) and not the production meeting server.
 import XCTest
 import Foundation
@@ -75,5 +77,17 @@ final class RealPcInteropTests: XCTestCase {
         connection.pageLink.fromPage(["id": 1.0, "method": "chats.list", "params": [:] as JSONObject])
         eventually(20, "the page's call answered") { page.frames.value.contains { PageLink.id($0["id"]) == 1 && $0["result"] != nil } }
         XCTAssertTrue(harnessEvents(log).contains { Json.str($0, "event") == "phone-listed" }, "the desktop lists the phone among its devices")
+        print("AUTARK-INTEROP reached linked-and-written")
+
+        guard let restart = env["AUTARK_REAL_RESTART"], let chat = Json.str(ready, "chatId") else { return }
+        let before = statuses.value.count
+        XCTAssertTrue(FileManager.default.createFile(atPath: restart, contents: nil))
+        eventually(60, "the runtime ended and started again") { self.harnessEvents(log).contains { Json.str($0, "event") == "home-back" } }
+        eventually(60, "linked again by itself") { statuses.value.dropFirst(before).drop { $0.hasPrefix("+") }.contains { $0.hasPrefix("+Connected to") } } // gone, then back
+        XCTAssertTrue(use.waitLinked(timeoutMs: 20_000), "attached again after the restart")
+        _ = try use.request("messages.send", ["conversationId": chat, "body": "Nochmal vom Linux-Telefon", "clientId": "interop-2"], timeoutMs: 20_000)
+        eventually(30, "the agent answered the second message") { self.harnessEvents(log).contains { Json.str($0, "event") == "message" && Json.str($0, "author") == "agent" && (Json.str($0, "body") ?? "").contains("Nochmal vom Linux-Telefon") } }
+        XCTAssertTrue(harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["relay"] as? Bool == true }, "the phone's bytes went through the meeting server")
+        print("AUTARK-INTEROP reached linked-again-after-restart")
     }
 }

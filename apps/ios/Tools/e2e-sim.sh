@@ -87,6 +87,9 @@ steps <<'TABLE'
 reached test-started|AUTARK-E2E PC ready
 reached paired-chat-visible|AUTARK-E2E input by Simulator WebView DOM
 reached echo-visible (Store run: synthetic photo received before)|AUTARK-E2E verified both visible messages
+reached phone-home (the iPhone came through the meeting server)|AUTARK-E2E the iPhone reached the Android phone's company
+reached phone-home (the page says it is not reachable while it is away)|AUTARK-E2E the page says the Android phone is not reachable
+reached phone-home-again (second message and Echo without opening the app anew)|AUTARK-E2E verified the second message after
 reached store-devices-hint|AUTARK-E2E verified the native Devices hint
 store screenshot captured (not part of the function test)|AUTARK-E2E store screenshot captured
 store screenshot not captured (not part of the function test)|AUTARK-E2E store screenshot not captured
@@ -108,6 +111,13 @@ failed at echo (harness injected a message)|the PC harness injected a message
 failed at echo (not visible in the chat)|the written message and its Echo must be visible in the chat
 failed at own interface (no request answered by the app)|the app answered no interface request itself
 failed at own interface (PC marker page reached the phone)|the PC's marker page reached the phone
+failed at phone-home (no bytes through the meeting server)|the iPhone's bytes did not go through the meeting server
+failed at phone-home (its runtime did not end)|the Android phone's runtime did not end
+failed at phone-home (its runtime did not start again)|the Android phone's runtime did not start again
+failed at phone-home-again (second word not ready to send)|the composer does not have the second word ready
+failed at phone-home-again (no second message and Echo)|no second message and Echo after
+failed at phone-home-again (not visible in the chat)|the second message and its Echo are not visible
+failed at phone-home-again (the app was started again)|the app was started again in between
 failed at store devices hint|Devices settings lack the native notification hint
 failed at cold start (PC did not stop)|the PC did not stop
 failed at cold start (own interface did not come up)|the app's own interface did not come up without a PC
