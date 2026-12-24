@@ -18,6 +18,7 @@ import { errorText, unref } from '../basics.ts';
 import type { Piece } from '../files/index.ts';
 import { decided, found, lost, secondName, step, token, type Count, type Head, type Row } from './core.ts';
 import { Bringer, RETRY_MS, type BringOptions } from './bring.ts';
+import { foreign, shut } from './mark.ts';
 import { SAID } from './said.ts';
 import { hidden, type Listing } from './source.ts';
 import type { Note } from './store.ts';
@@ -48,8 +49,6 @@ export class Engine {
   /** Why the folder rests; undefined: it works. `away`: only because its phone is not connected. */
   hold: string | undefined;
   private away = false;
-  /** The root is not there: its phone is not connected, its drive is out. */
-  private missing = false;
   private readonly o: EngineOptions;
   private readonly settleMs: number;
   private readonly bringer: Bringer;
@@ -117,13 +116,19 @@ export class Engine {
 
   brings(sha: string): boolean { return !this.hold && this.coming.has(sha); }
 
-  /** A piece of a content this member holds. Throws when none of its files can be read now, so that nobody asks for each of them. */
+  /** A piece of a content this member holds. Throws when none of its files can be had now, so that nobody asks for each of them. */
   async piece(sha: string, offset: number): Promise<Piece | undefined> {
-    if (this.missing) throw new WorkforceError('unavailable', this.hold ?? SAID.away);
-    for (const rel of this.o.store.holding(sha)) {
-      const piece = await this.o.source.read(rel, offset).catch(() => undefined);
-      if (piece) return piece;
+    const { id, store, source } = this.o;
+    const closed = async () => shut(await source.mark(), id, store.me);
+    let why = this.hold && await closed(); // looked at anew: a drive that is back serves before the next pass
+    if (!why) {
+      for (const rel of store.holding(sha)) {
+        const piece = await source.read(rel, offset).catch(() => undefined);
+        if (piece) return piece;
+      }
+      why = await closed();
     }
+    if (why) throw new WorkforceError('unavailable', why);
     return undefined;
   }
 
@@ -213,9 +218,8 @@ export class Engine {
   private async enter(): Promise<boolean> {
     const root = await this.o.source.mark();
     const link = this.o.store.link();
-    const why = 'missing' in root ? root.missing : !link ? undefined : root.text === undefined ? SAID.noMark : this.foreign(root.text);
+    const why = 'missing' in root ? root.missing : !link ? undefined : root.text === undefined ? SAID.noMark : foreign(root.text, this.o.id, this.o.store.me);
     this.hold = why;
-    this.missing = 'missing' in root;
     this.away = 'missing' in root && root.away === true;
     if (why || 'missing' in root) {
       this.unwatch?.();
@@ -229,11 +233,6 @@ export class Engine {
   }
 
   private newMark = (): string => `${this.o.id} ${this.o.store.me} ${random()}`;
-  /** Why a root with this mark is not ours (one of two words is from before marks named the member). */
-  private foreign(mark: string): string | undefined {
-    const [folder, member, rest] = mark.split(' ');
-    return folder !== this.o.id ? SAID.other : rest && member !== this.o.store.me ? SAID.sameFolder : undefined;
-  }
   private newCount = (): Count => ({ name: `${this.o.store.me.slice(0, 8)}${random()}`, n: 1 });
   private count(): Count { return this.counted = { ...this.counted, n: this.counted.n + 1 }; }
 
@@ -343,15 +342,18 @@ export class Engine {
     const { store, source } = this.o;
     this.began = this.gave = now();
     const notes = store.notes();
-    const todo: Array<{ rel: string; size: number }> = [];
+    const todo: Array<{ rel: string; size: number; sha: string; holders: string[] }> = [];
     const wanted = new Map<string, string>();
     for (const rel of store.open()) {
       await this.giveWay();
       if (this.stopped) return;
-      const next = step(store.rows(rel), store.me);
+      const rows = store.rows(rel);
+      const next = step(rows, store.me);
       if (next.do !== 'take' && next.do !== 'remove') continue;
-      wanted.set(rel, next.head.sha);
-      if (!this.pending.has(rel) && !notes.has(rel) && !hidden(this.listing!, rel)) todo.push({ rel, size: next.do === 'take' ? next.head.size : -1 });
+      const { sha, size } = next.head;
+      wanted.set(rel, sha);
+      if (this.pending.has(rel) || notes.has(rel) || hidden(this.listing!, rel)) continue;
+      todo.push(next.do === 'take' ? { rel, size, sha, holders: this.bringer.holders(rows, sha) } : { rel, size: -1, sha, holders: [] });
     }
     const due = new Set(todo.map(({ rel }) => rel));
     for (const rel of this.troubles.keys()) if (!due.has(rel)) this.troubles.delete(rel); // the others stay said until their turn
@@ -360,16 +362,17 @@ export class Engine {
     for (const sha of this.spare.keys()) if (!this.wants.has(sha)) this.spare.delete(sha);
     this.bringer.begin(this.wants);
     let moved = false;
-    for (const { rel } of todo.sort((a, b) => a.size - b.size)) {
+    for (const { rel, size, sha, holders } of todo.sort((a, b) => a.size - b.size)) {
       await this.giveWay();
       if (this.stopped) return;
       if (now() - this.began > SLICE_MS) { this.poke(0); return; }
-      const why = await this.place(rel).catch((error: unknown) => {
+      // What this pass knows already is said without the records and the disk: thousands may wait for the same member.
+      const waits = size >= 0 && !this.spare.has(sha) && !this.bringer.has(sha) ? this.bringer.waits({ sha, size }, holders) : undefined;
+      const why = waits ?? await this.place(rel).catch((error: unknown) => {
         this.o.log('folder sync: a placement broke off', { rel, error: errorText(error) });
         this.look(); // its note is looked at first
         return errorText(error);
       });
-      const sha = wanted.get(rel)!;
       if (why) this.troubles.set(rel, why);
       else {
         this.troubles.delete(rel);
