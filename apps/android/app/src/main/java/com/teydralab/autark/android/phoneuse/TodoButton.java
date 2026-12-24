@@ -3778,9 +3778,10 @@ final class TodoButton {
         boolean news = wakeNow(taken ? WakeWhen.TAKEN : state.heard(wake != null && !wakeDeaf), dark);
         if (wakeLook.rare() && wake != null) wakeTally(wake, "still listening");
         long now = SystemClock.elapsedRealtime();
-        boolean would = on && darkToo && pc != null && state != WakeWhen.HIDDEN, hold = wakePace.awake(now, reached) && would;
-        wakeAlarm.at(wakePace.rings(now, would && !gives && state != WakeWhen.BUSY)); // an open microphone keeps the processor on: the link tries by itself
         boolean opening = wake != null && !wake.sounds() && !wake.mute(); // it gives sound soon, turns mute or is lost
+        boolean would = on && darkToo && pc != null && state != WakeWhen.HIDDEN;
+        boolean hold = wakePace.holds(now, reached, opening || state == WakeWhen.BUSY) && would; // from a take's microphone to the listener's no other one is open
+        wakeAlarm.at(wakePace.rings(now, would && !gives)); // the listener's own microphone keeps the processor on, and the link tries by itself; without it the alarm is the way back, also during a take
         long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), wakePace.due(now));
         main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
         if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);
@@ -3845,7 +3846,8 @@ final class TodoButton {
      *  turn's microphone and the call's, when nothing else holds it. By its time limit it ends by itself. An open microphone keeps the
      *  processor on anyway (Android's audio server holds "AudioIn" for it, RecordThread in audioflinger/Threads.cpp), so this one costs
      *  nothing beside it – it is there for the moments without one: a microphone that opens, is opened anew or is tried again later,
-     *  and a PC that went for a moment. */
+     *  and a PC that went for a moment. With the PC away for long it is there for the first of them alone: while a take runs and until
+     *  the listener's microphone gives sound again (WakePace.holds). */
     private void stayAwake(long limit) {
         if (wakeAwake == null) {
             PowerManager power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
@@ -4274,6 +4276,7 @@ final class TodoButton {
             UseLink link = UseLink.linked();
             say(link != null && link.reachable() ? "Autark could not hear it yet. Your words are kept." : "No connection to Autark. Your words are kept.");
             oneMoreLater();
+            voiceChanged(); // it listens again now, not at the next look
             return;
         }
         if (take == darkTake && sendAfter == null) { // nobody sent it: an entry of its own, not in what stands in the line already
@@ -4408,15 +4411,15 @@ final class TodoButton {
         try { draftWork.execute(find); } catch (RuntimeException shutDown) { /* the service went off: the next start finds them */ }
     }
 
-    private boolean laterWaits = true, laterRuns, laterHeard, laterSounds; // a take may wait, one is being heard, all are heard and wait for the line, recordings came of them
+    private final LaterTake.Due laterDue = new LaterTake.Due();
+    private boolean laterRuns, laterSounds; // a round runs, recordings came of one
     private int laterTries;
     private long laterAt;
     private String laterFor = "";
 
     /** One more take waits for the PC. */
     private void oneMoreLater() {
-        laterWaits = true;
-        laterHeard = false;
+        laterDue.more();
         hearLater();
     }
 
@@ -4429,12 +4432,13 @@ final class TodoButton {
         UseLink link = UseLink.linked();
         if (closed || link == null || !link.reachable()) return;
         String company = link.origin();
-        if (!company.equals(laterFor)) { laterFor = company; laterWaits = true; laterHeard = false; laterTries = 0; laterAt = 0; }
-        if (!laterWaits || laterRuns) return;
+        if (!company.equals(laterFor)) { laterFor = company; laterDue.more(); laterTries = 0; laterAt = 0; }
+        if (!laterDue.waits() || laterRuns) return;
         long wait = laterAt - SystemClock.elapsedRealtime();
         if (wait > 0) { main.postDelayed(later, wait); return; }
-        if (laterHeard && !landsNow()) { if (!guarded()) main.postDelayed(later, RECOVER_MS); return; }
+        if (laterDue.heard() && !landsNow()) { if (!guarded()) main.postDelayed(later, RECOVER_MS); return; }
         laterRuns = true;
+        laterDue.begins();
         int epoch = draftEpoch;
         HeldAudio.Hearer hearer = Dictation.hearer(link, language(), () -> { });
         LaterTake.Pack give = laterTries < LaterTake.TRIES ? null : (take) -> sound.pack(take, System.currentTimeMillis());
@@ -4453,12 +4457,11 @@ final class TodoButton {
         laterRuns = false;
         laterSounds |= round.packed;
         UseLink link = UseLink.linked();
-        if (closed || epoch != draftEpoch || link == null || !company.equals(link.origin())) { round.leave(); hearLater(); return; }
+        if (closed || epoch != draftEpoch || link == null || !company.equals(link.origin())) { round.leave(); laterDue.more(); hearLater(); return; }
         if (!round.waits) { laterTries = 0; laterAt = 0; }
         else if (link.reachable()) laterAt = SystemClock.elapsedRealtime() + LaterTake.pause(laterTries++); // it was there and did not hear
         boolean lands = landsNow(), there = !round.takes.isEmpty() || laterSounds;
-        laterHeard = !round.waits;
-        laterWaits = round.waits || there && !lands;
+        laterDue.ended(round.waits, there && !lands);
         if (there && lands) landLater(round); else round.leave();
         if (!round.takes.isEmpty() || round.waits) android.util.Log.i("autark", "Hey Autark: " + round.takes.size() + " kept without a connection heard, "
                 + (lands ? "in the bubble's line" : "they wait for the unlocked phone") + (round.waits ? ", more waits" : ""));
@@ -4490,7 +4493,8 @@ final class TodoButton {
         boolean unmeant = unmeant();
         endCallTake();
         endTalk();
-        Runnable left = dictation == darkTake ? () -> { recoverTakes(); oneMoreLater(); } : recover;
+        boolean waits = dictation != null && (dictation == darkTake || dictation.later()); // a tap on the mic took it over: it still waits for its PC
+        Runnable left = waits ? () -> { recoverTakes(); oneMoreLater(); } : recover;
         if (dictation != null) { if (unmeant) dictation.cancel(); else dictation.leave(left); }
         dictation = null;
         transcribing = false;

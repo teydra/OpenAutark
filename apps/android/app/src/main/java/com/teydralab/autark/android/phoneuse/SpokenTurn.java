@@ -2,7 +2,8 @@
 // gesprochen habe"; "stell dir das vor, wie jetzt wäre das Alexa"): when the words so far are looked at, how long a pause may
 // be, what is said back, and the stop word's chance after a call began. At each pause (PAUSE_MS) the words so far go to the PC
 // (calls.said). Only what is sure acts there: a call, a meeting, the end word, stop. Everything else goes on listening, and
-// only a long quiet (END_MS) ends it: thinking for ten seconds is no end. Words that came while the PC looked make its answer
+// only a long quiet (END_MS) ends it: thinking for ten seconds is no end. While no PC is in reach nobody can say that a sentence is
+// whole, and what is said is kept either way: a shorter quiet ends it then (ALONE_END_MS). Words that came while the PC looked make its answer
 // old – "Call Thomas … back tomorrow" – so it is dropped and the next pause looks again.
 // A thought to note ("notiere dir das und das", said into the room; Stanislaus, 22.12.2026) needs no end word: it goes out once
 // the person stays quiet for NOTE_MS, and going on speaking goes on with it.
@@ -56,6 +57,8 @@ final class SpokenTurn {
         void look(boolean last, String action, List<String> among, String about, String after);
         /** What was read so far was no "stopp": the next look() hears only what is said from here on. */
         void fresh();
+        /** No PC is in reach now: nobody reads the words. */
+        boolean alone();
         /** The words were understood and nothing came after them yet: it listens. */
         void ready();
         /** Says the line aloud (or shows it); spoken() follows once it was said. */
@@ -112,6 +115,12 @@ final class SpokenTurn {
     static final long NOTHING_MS = 8_000;
     /** The person began and is quiet: as long as somebody thinks about the next sentence. */
     static final long END_MS = 20_000;
+    /** … while no PC is in reach, and has not been for as long: longer than he thinks within a sentence, and nobody reads it anyway. A
+     *  link that drops for a moment ends nothing. */
+    static final long ALONE_END_MS = 6_000;
+    /** A take of the locked phone that no PC read and nobody heard the name in: a wrong reaction, or the real one without internet. In a room
+     *  that never gets quiet it would record for hours; so it ends, says so, and what was said is kept (review of 24.12.2026). */
+    static final long UNHEARD_MS = 3 * 60_000;
     /** After a thought to note: longer than a breath, shorter than anybody waits for "noted". */
     static final long NOTE_MS = 5_000;
     /** After a question back, or after "I did not understand that.": an answer comes sooner. */
@@ -147,7 +156,8 @@ final class SpokenTurn {
     private final boolean german;
     private boolean locked, keep; // lock() turns them on, nothing off
     private Phase phase = Phase.OVER;
-    private long since, looked;
+    private long since, looked, began;
+    private long away; // since when no PC is in reach (0: one is)
     private boolean looking, last, talked, first;
     private boolean early; // the answer (soon) came before the pause was long enough to act
     private Object soon;
@@ -192,6 +202,7 @@ final class SpokenTurn {
     void begin(long now) {
         phase = Phase.LISTENING;
         since = looked = now + WORDS_MS;
+        began = now;
         first = true;
     }
 
@@ -265,6 +276,7 @@ final class SpokenTurn {
     void tick(long now, long spokeAt) {
         boolean spoke = spokeAt > since;
         long quiet = now - Math.max(spokeAt, since);
+        if (!phone.alone()) away = 0; else if (away == 0) away = now;
         if (phase == Phase.STOPPABLE) {
             boolean more = spokeAt > looked; // said since the line, and not read yet
             if (now - since >= END_MS) close(); // a reading that does not come
@@ -282,6 +294,7 @@ final class SpokenTurn {
         if (phase != Phase.LISTENING) return;
         talked |= spoke;
         if (went == 0 && spokeAt > looked) went = now;
+        if (now - began >= UNHEARD_MS && unread() && !phone.keeps()) { unanswered(); return; }
         if (limit) {
             if (now - looked >= JUDGE_MS) { unsure |= talked; finish(null, ""); } // no answer: as if the PC could not tell
             return;
@@ -297,7 +310,7 @@ final class SpokenTurn {
         }
         if (!looking && went > 0 && (order != null ? now - went >= AGAIN_MS : open() && now - went >= RUN_MS)) { look(now, spokeAt, false); return; }
         boolean more = spokeAt > looked || amid(); // words cut off in running talk are read whole once it stops
-        long end = action != null ? REPLY_MS : talked && !nothing ? doubt ? DOUBT_END_MS : END_MS : NOTHING_MS;
+        long end = action != null ? REPLY_MS : talked && !nothing ? doubt ? DOUBT_END_MS : away > 0 && now - away >= ALONE_END_MS ? ALONE_END_MS : END_MS : NOTHING_MS;
         if (more && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, spokeAt, action != null); // an answer to a question is short: read whole at once
         else if (first && !spoke && quiet >= FIRST_MS) look(now, spokeAt, false);
         else if (noted != null && spokeAt <= looked && quiet >= NOTE_MS) send(noted);
@@ -402,16 +415,19 @@ final class SpokenTurn {
             ask(read, now);
         } else if (last) { // quiet for long, and nothing that acts
             if (action != null && !read.isEmpty()) miss(); // no answer to the question back
-            else if (read.isEmpty()) {
-                boolean bare = !talked && unread(); // perhaps only the name
-                unsure |= talked || bare;
-                finish(!locked ? null : bare ? line("Autark does not answer. Anything you said is kept for the bubble.", "Autark antwortet nicht. Was du gesagt hast, ist für die Blase aufgehoben.")
-                    : keeps() ? line("Autark does not answer. Your words are kept for the bubble.", "Autark antwortet nicht. Deine Worte sind für die Blase aufgehoben.")
-                    : line("Autark does not answer.", "Autark antwortet nicht."), "");
-            }
+            else if (read.isEmpty()) unanswered();
             else if (text.isEmpty()) miss();
             else finish(locked ? keep ? waiting() : line("Not sent. It waits in the bubble. End with: " + END_WORD + ".", "Nicht gesendet. Es wartet in der Blase. Ende mit: " + END_WORD + ".") : null, text);
         } else if (only && !talked && kind.equals("request") && text.isEmpty()) phone.ready();
+    }
+
+    /** The turn is over and no PC read its words: they are kept, and it says so. */
+    private void unanswered() {
+        boolean bare = !talked && unread(); // perhaps only the name
+        unsure |= talked || bare;
+        finish(!locked ? null : bare ? line("Autark does not answer. Anything you said is kept for the bubble.", "Autark antwortet nicht. Was du gesagt hast, ist für die Blase aufgehoben.")
+            : keeps() ? line("Autark does not answer. Your words are kept for the bubble.", "Autark antwortet nicht. Deine Worte sind für die Blase aufgehoben.")
+            : line("Autark does not answer.", "Autark antwortet nicht."), "");
     }
 
     /** The PC's reading of words in doubt, not a yes. As ever, one that came while the person went on speaking is old. */

@@ -273,6 +273,29 @@ public final class HeldAudioTest {
         sent.leave();
         check(HeldAudio.later(root, home).isEmpty() && only(HeldAudio.left(root)).size() == 1, "and it is the draft's as any other");
 
+        // review of 24.12.2026: the power went as the company was written – the take waited for nobody and was never seen again
+        for (boolean unreadable : new boolean[] { false, true }) {
+            File broken = new File(temp, "later-broken-" + unreadable);
+            HeldAudio lost = HeldAudio.take(broken, 1);
+            lost.later(home);
+            lost.add(wav(1));
+            File after = died(broken);
+            File[] marks = after.listFiles(File::isDirectory)[0].listFiles((folder, name) -> name.equals("later.txt"));
+            check(marks.length == 1, "it names its company");
+            if (unreadable) check(marks[0].delete() && marks[0].mkdir(), "a name nobody can read");
+            else Files.write(marks[0].toPath(), new byte[0]);
+            check(HeldAudio.later(after, home).isEmpty(), "nobody knows whose it is: no PC hears it by itself");
+            found = only(HeldAudio.left(after));
+            check(found.size() == 1 && found.pieces().get(0).read()[4] == 1, "it is the draft's as any other take, with its sound");
+            found.drop();
+        }
+        File emptied = new File(temp, "later-emptied");
+        HeldAudio anew = HeldAudio.take(emptied, 1);
+        anew.later(home);
+        anew.add(wav(1));
+        Files.write(new File(emptied.listFiles(File::isDirectory)[0], "later.txt").toPath(), new byte[0]);
+        check(anew.waits() && only(HeldAudio.later(emptied, home)).size() == 1, "a running take writes the name again when it ends");
+
         File forget = new File(temp, "later-forget");
         HeldAudio gone = HeldAudio.take(forget, 1);
         gone.later(home);

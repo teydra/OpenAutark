@@ -5,7 +5,8 @@
 // the person does to bring it back – the switch off and on, a new screen-on, Autark coming to the front (where Android 14+ gives
 // the service its microphone type back, MainActivity) – starts anew, so the listener tries at once (second review of PR 837,
 // finding B: up to 5 minutes of words that did nothing), and so does the end of the call or recording it lost it to (free).
-// And how long the dark phone stays awake for a PC that went away (awake), when either is due (due: a still phone is looked at
+// And how long the dark phone stays awake for a PC that went away (awake) and while one microphone closes and the next one opens
+// (holds), when either is due (due: a still phone is looked at
 // only then, WakeLook), and when a phone whose PC stays away and that has no open microphone wakes up to try the way to it (rings,
 // rang: WakeAlarm).
 // Never: the microphone itself, or the alarm.
@@ -20,7 +21,7 @@ final class WakePace {
     static final long STEADY_MS = 60_000;
 
     /** So long the dark phone is held awake after its PC was last there: a short drop is mended by the link's own tries, which
-     *  need the processor. After it only an open microphone still keeps it on, and those tries with it; where another app has the
+     *  need the processor. After it only an open microphone still keeps it on, and those tries with it – between two of them holds does –; where another app has the
      *  microphone, or it went, the phone sleeps. The PC coming back wakes it only while the connection that tells of it still
      *  stands (UseLink.onReach); the rest is the alarm's (ASK_MS). */
     static final long AWAY_MS = 5 * 60_000;
@@ -75,6 +76,11 @@ final class WakePace {
         was = reached;
         return now - seen < AWAY_MS || now < tries;
     }
+
+    /** awake, and also over a gap, however long the PC is away: a take runs or just ended, or a listener's microphone opens. The take's closes before
+     *  the listener's is asked for, and a phone that falls asleep in between looks at nothing any more: it was deaf after the first
+     *  sentence said without internet (review of 24.12.2026). */
+    boolean holds(long now, boolean reached, boolean gap) { return awake(now, reached) | gap; }
 
     /** After awake: when the alarm rings, by the same clock; NONE for no alarm. `wanted`: the locked phone is to listen, and
      *  has no open microphone now that keeps its processor on. The time stays the same from look to look, also while a late alarm is still to come; one that never came is set anew. */

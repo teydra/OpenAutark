@@ -190,7 +190,7 @@ public final class TodoTest {
         check(dictation.contains("TAKE_MAX_MS = 4 * 60 * 60_000") && note.contains("TAKE_MAX_MS = 4 * 60 * 60_000") && !note.contains("getCacheDir"));
         check(note.contains("sound.fresh()") && note.contains("BubbleSound.PART_MS"));
         // every way a take ends without its words leaves it on the disk; only Forget cancels
-        check(part(button, "private void dropDictation() {", "\n    }\n").contains("Runnable left = dictation == darkTake ? () -> { recoverTakes(); oneMoreLater(); } : recover;")
+        check(part(button, "private void dropDictation() {", "\n    }\n").contains("Runnable left = waits ? () -> { recoverTakes(); oneMoreLater(); } : recover;")
                 && part(button, "private void dropDictation() {", "\n    }\n").contains("dictation.leave(left)")); // the locked phone's waits for the PC (8.1.28)
         String drop = part(button, "private void dropHold() {", "\n    }\n");
         check(drop.contains("holdTake.leave(recover)") && drop.contains("holdEnded.leave(recover)"));
