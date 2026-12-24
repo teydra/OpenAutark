@@ -394,7 +394,7 @@ declare module '../api/methods.ts' {
       result: { callId: string; holder: string; say?: string; joined?: true; own?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
-    'calls.end': { params: { callId: string; /** The stay that is over (calls.start); a newer one stays in. */ stay?: string }; result: { ok: true } };
+    'calls.end': { params: { callId: string; /** The stay that is over (calls.start); a newer one stays in. */ stay?: string; /** Nobody hung up (7.1.13): this device's start failed, so it goes out as one whose connection closed; other people's call goes on. */ dropped?: true }; result: { ok: true } };
     /**
      * C38: this page shows when a meeting is recorded. It says so first on every connection; a page that does not (an app
      * from before recording) counts as one whose person cannot see it, and then nothing is recorded.

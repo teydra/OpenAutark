@@ -217,11 +217,12 @@ export class CallLog {
     if (rowId) writeCallRow(this.s, rowId, (record) => (record.agents?.includes(agentId) ? record : { ...record, agents: [...(record.agents ?? []), agentId] }));
   }
 
-  /** The person hangs up on `deviceKey`. A phone the call names on another PC too (phone-legs.ts) is out there as well: one note says it (noted). `asked`: the stay that is over – a newer one of the same device stays in, here and there (stay.ts). */
-  hangUp(callId: string, deviceKey: string, asked?: string): void {
+  /** The person hangs up on `deviceKey`. A phone the call names on another PC too (phone-legs.ts) is out there as well: one note says it (noted). `asked`: the stay that is over – a newer one of the same device stays in, here and there (stay.ts). `dropped`: nobody hung up, its start failed – out here as when its connection closed. */
+  hangUp(callId: string, deviceKey: string, asked?: string, dropped = false): void {
     const chat = (this.calls.get(callId) ?? this.guests.get(callId))?.conversationId ?? this.chatOf?.(callId);
     const held = this.calls.get(callId), mine = legsOfKey(deviceKey, [held, this.guests.get(callId)])[0]?.device, stay = asked ?? mine?.stay;
     if (asked && chat !== undefined && othersStay(this.record(chat, callId), `device:${deviceKey}`, asked)) throw new WorkforceError('forbidden', 'This call belongs to another device.');
+    if (dropped) { if (!asked || (mine && sameStay(asked, mine.stay))) this.end(callId, deviceKey, true); return; }
     if (stay) this.out(callId, deviceKey, stay);
     const phone = chat === undefined ? undefined : phoneElsewhere(this.s, this.record(chat, callId), deviceKey, stay);
     if (chat === undefined || !phone) {

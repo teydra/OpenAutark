@@ -148,6 +148,29 @@ test('my hang-up takes my quiet leg on another PC of mine along', () => {
   assert.deepEqual(h.record(id).joined?.map((leg) => leg.pc), ['dev_ben']);
 });
 
+test('7.1.13: a device whose start failed leaves as one that dropped out: a 1:1 of two people goes on, with nobody left it ends', () => {
+  const h = setup(['per_ben']);
+  const id = h.log.start(h.chat.id, { ...MINE, stay: 'first' });
+  h.ben(id, false);
+  h.log.hangUp(id, PC.key, 'older', true);
+  assert.equal(h.record(id).holderOut, undefined, 'a stay that is over already takes no newer one along');
+  h.log.hangUp(id, PC.key, 'first', true);
+  assert.deepEqual([h.record(id).endedAt, h.record(id).holderOut], [undefined, true], 'Ben talks on');
+  const one = setup([]);
+  const alone = one.log.start(one.chat.id, MINE);
+  one.log.hangUp(alone, PC.key, undefined, true);
+  assert.ok(one.record(alone).endedAt !== undefined, 'nobody is in');
+});
+
+test('7.1.13: such a leave from a call another PC holds: its note says no hang-up', async () => {
+  const h = setup(['per_owner'], { self: 'dev_ben', linked: [pcRecord('dev_ava', { joinedAs: 'employee' } as Partial<DeviceRecord>)] });
+  h.row({}, { id: 'call_ava', participant: 'device:pc', name: 'office', pc: 'dev_ava', person: 'Ava', startedAt: h.clock.now(), lines: [] });
+  h.log.joinDevice(h.chat.id, 'call_ava', MINE);
+  h.log.hangUp('call_ava', PC.key, undefined, true);
+  await new Promise<void>((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(h.sent.filter((params) => params.left === true).map((params) => params.hungUp), [undefined]);
+});
+
 /** A runtime with calls and the agents Cleo (lead) and Dax in one chat. */
 function runtime(t: { after(fn: () => void): void }, room: boolean) {
   const table = s1Table();
@@ -182,4 +205,15 @@ test('outside a room nothing changes: the lead is in, the others listen and are 
   const { callId } = await r.owner.call<{ callId: string }>('calls.start', { conversationId: r.chat.id });
   assert.deepEqual(r.roles(callId), [['Cleo', 'in'], ['Dax', 'listening']]);
   assert.deepEqual(await r.members(), ['Cleo']);
+});
+
+test('7.1.13: calls.end with `dropped` from a page: the other device of the person talks on, where a hang-up ends the call', async (t) => {
+  const goesOn = async (over: { dropped?: true }) => {
+    const r = runtime(t, false);
+    const { callId } = await r.owner.call<{ callId: string }>('calls.start', { conversationId: r.chat.id });
+    callLogOf(r.services)!.joinDevice(r.chat.id, callId, { key: 'phone', name: 'phone', personId: 'user:1' });
+    await r.owner.call('calls.end', { callId, ...over });
+    return (await r.owner.call<{ calls: LiveCall[] }>('calls.live', {})).calls.map((one) => one.callId === callId);
+  };
+  assert.deepEqual([await goesOn({}), await goesOn({ dropped: true })], [[], [true]]);
 });

@@ -29,7 +29,7 @@ import { nativeCan } from '../../pwa/native-port.ts';
 import { settings } from '../../lib/store.ts';
 import { clearCallEnded, toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
-import { startError, startThroughBreak } from './lost-pc.ts';
+import { leaveCall, startError, startThroughBreak } from './lost-pc.ts';
 import { discardRealtimeOutput, leaveLost, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
 import { inTurn, START_ASK_MS, startsNow } from './start-turn.ts';
 import { staying } from './stay.ts';
@@ -218,11 +218,11 @@ async function join(conversationId: string, callId: string, deps: TalkDeps, outp
 
 /**
  * Beside the device that holds the call this one talks with the voice conversation, started without the call's id: with it, it
- * would read out what that device says already. When it cannot start, this device leaves again – never one that holds the call
- * itself (not `joined`): that would end it for everyone.
+ * would read out what that device says already. When it cannot start, this device leaves again, as one that dropped out (nobody hung
+ * up: the other person talks on) – never one that holds the call itself (not `joined`).
  */
 async function besideHolder(conversationId: string, callId: string, deps: TalkDeps, still: () => boolean, joined = true): Promise<void> {
   if (await deps.voice(conversationId)) return;
   if (!still()) leaveUnheld(deps.call, conversationId, callId);
-  else if (joined) await deps.call('calls.end', { callId }).catch(() => undefined);
+  else if (joined) await leaveCall(deps.call, callId, true).catch(() => undefined);
 }

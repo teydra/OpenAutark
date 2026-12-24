@@ -74,6 +74,7 @@ interface Start { conversationId: string; over: boolean }
 
 export class PageConversation {
   private readonly deps: PageConversationDeps;
+  private readonly call: typeof rpc.call; // with the page's stay in a call (call/stay.ts)
   private readonly sessions: VoiceSessions;
   private readonly meter: TurnMeter;
   private capture: ConversationCapture | null = null;
@@ -87,16 +88,17 @@ export class PageConversation {
     this.meter = meter;
     deps.rpc.on('message.created', (message) => meter.seen(message));
     deps.rpc.on('message.updated', (message) => meter.seen(message));
-    const call = staying(deps.rpc.call.bind(deps.rpc) as typeof rpc.call) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+    this.call = staying(deps.rpc.call.bind(deps.rpc) as typeof rpc.call);
+    const call = this.call as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
     this.sessions = new VoiceSessions({
       rpc: {
         call: (async (method: string, params?: unknown, timeoutMs?: number) => {
           const send = () => call(method, params, timeoutMs);
-          const result = await (method === 'calls.end' ? leaveCall(call as typeof rpc.call, (params as { callId: string }).callId)
+          const result = await (method === 'calls.end' ? leaveCall(this.call, (params as { callId: string }).callId)
             : method === 'voice.transcribe' ? throughBreak(send, this.overSince())
               : method === 'messages.send' ? throughBreak(send, this.overSince((params as { conversationId: string }).conversationId))
                 : method === 'chats.get' ? startThroughBreak(send, this.overSince((params as { id: string }).id))
-                  : method === 'calls.start' ? this.opened(call as typeof rpc.call, send, params as { conversationId: string; callId?: string }) : send());
+                  : method === 'calls.start' ? this.opened(send, params as { conversationId: string; callId?: string }) : send());
           meter.answered(method, params, result);
           return result;
         }) as ConversationRpc['call'],
@@ -116,10 +118,10 @@ export class PageConversation {
     deps.rpc.onOpen?.(() => { void this.sessions.resync(); }); // a call the PC ended while the connection was away
   }
 
-  /** The call of a start; one the link stayed away from is left once the link is back, unless the chat talks by then. */
-  private async opened(call: typeof rpc.call, send: () => Promise<unknown>, start: { conversationId: string; callId?: string }): Promise<unknown> {
+  /** The call of a start without a call's id: a page talks without a call too, so this start goes on; what the PC may have opened is left once the link is back, unless the chat talks by then. With an id the start fails (start()). */
+  private async opened(send: () => Promise<unknown>, start: { conversationId: string; callId?: string }): Promise<unknown> {
     try { return await startThroughBreak(send, this.overSince(start.conversationId)); } catch (error) {
-      if (connectionFailure(error)) void leaveLost(call, start.conversationId, start.callId);
+      if (connectionFailure(error) && start.callId === undefined) void leaveLost(this.call, start.conversationId);
       throw error;
     }
   }
@@ -139,6 +141,8 @@ export class PageConversation {
       if (start.over) throw new ConversationCancelled();
       return await this.sessions.start(conversationId, callId);
     } catch (error) {
+      // The link stayed away: the start this one took over from may have a call on the PC that no voice is in (call-start.ts free)
+      if (connectionFailure(error)) void leaveLost(this.call, conversationId, callId);
       throw start.over ? new ConversationCancelled() : startError(error);
     } finally {
       this.starts.delete(start);
