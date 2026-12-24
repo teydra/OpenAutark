@@ -92,8 +92,12 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
   offs.set(s, () => { off(); further.close(); jobs.close(); machines.close(); });
   machines.recover();
-  if (workStopSignal(s)?.aborted) jobs.stopAll(ALL_STOPPED); // the person's "Stop all" from before the start: a job it had not reached yet begins no more
-  else if (removedHere(s.db)) jobs.stopAll(stopWords(REMOVED_REASON)); // the same when Autark ended in the middle of that
+  // From before the start: the person's "Stop all", or this PC's removal from the company, which Autark ended in the middle of. A job
+  // it had not reached yet begins no more. When that fails, Autark starts all the same.
+  try {
+    if (workStopSignal(s)?.aborted) jobs.stopAll(ALL_STOPPED);
+    else if (removedHere(s.db)) jobs.stopAll(stopWords(REMOVED_REASON));
+  } catch (error) { s.log.warn('cloud jobs not stopped at the start', { error: String(error) }); }
   jobs.recover();
   further.look();
   s.splits?.settleCommands?.();
