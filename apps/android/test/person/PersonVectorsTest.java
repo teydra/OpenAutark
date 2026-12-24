@@ -28,7 +28,7 @@ public final class PersonVectorsTest {
 
     public static void main(String[] args) throws Exception {
         file = Json.object(new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "../desktop/test/link-vectors", "person-v1.json")), StandardCharsets.UTF_8));
-        Set<String> known = new HashSet<>(List.of("keys", "limits", "entries", "lists", "refused", "spelling", "library", "takes", "joins", "gives", "hears", "asks", "proofs", "people"));
+        Set<String> known = new HashSet<>(List.of("keys", "limits", "entries", "lists", "refused", "spelling", "library", "takes", "joins", "gives", "hears", "asks", "proofs", "shown", "people"));
         equal(known, file.keySet(), "the sections of the file; a new one needs its test here");
         for (Map<String, Object> one : rows("entries")) VALUES.add(cast(one.get("entry")));
         keysAndLimits();
@@ -43,6 +43,7 @@ public final class PersonVectorsTest {
         hears();
         asks();
         proofs();
+        shown();
         people();
         System.out.println("PersonVectorsTest: " + People.assertions + " assertions");
     }
@@ -142,6 +143,7 @@ public final class PersonVectorsTest {
             DeviceList held = People.listOf(values(one, "holds"));
             Taking.Taken got = Taking.take(held, pub(one, "me"), pub(one, "from"), values(one, "given"), LIBRARY);
             equal(one.get("list"), got == null ? null : numbers(got.list.entries), why);
+            equal(one.get("refused"), got == null ? null : (double) got.refused, why + ": refused");
             equal(one.get("in"), got == null ? null : People.names(got.list.standing().in), why + ": in");
         }
     }
@@ -198,6 +200,11 @@ public final class PersonVectorsTest {
             equal(proof.map(), PersonProof.ok(one.get("proof"), pub(one, "key"), LIBRARY).map(), "the proof read again");
             check(PersonProof.ok(one.get("proof"), People.pub("X"), LIBRARY) == null, "a proof of somebody else");
         }
+    }
+
+    /** Proofs as a device may show them; `key` is the key itself here. */
+    private static void shown() {
+        for (Map<String, Object> one : rows("shown")) equal(one.get("holds"), PersonProof.ok(one.get("proof"), (String) one.get("key"), LIBRARY) != null, (String) one.get("why"));
     }
 
     private static void people() {

@@ -780,6 +780,55 @@
   },
   {
    "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "out": [
+     "rFzX_Bw64ano30CQsy3DHGS_RzgezFowvIFSp7WLqS4"
+    ],
+    "stay": [],
+    "sig": "5UGXNEPj3xdbzNh1OMPYPy7wsRMAAYvQqvSvg0yCb37BzOQcGpyzQhMZIE9tsEcXQpR56OVYd2v2xD5puk61CQ"
+   },
+   "texts": [
+    "wf-person-remove-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|rFzX_Bw64ano30CQsy3DHGS_RzgezFowvIFSp7WLqS4|"
+   ],
+   "holds": true
+  },
+  {
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "KLvfCqVJG7VY1TgdtBCEZ9whwL5egHnOozC_HGXpvuc7vwwgpJBC3pEuRoAJZdR7zGurCerpT_chBw1c-IxTCg",
+    "sig": "ryl2Dlj3fm_yT-48-R9Zt9XqdxL9h7-SGsQ5JEj5-TaZ6qbpfMydVLkOy_R9OqFy6f1xiK5q-kNmeU6dU2WiEg"
+   },
+   "texts": [
+    "wf-person-add-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|CUHBBKJuFYQdItZPBYoj1A",
+    "wf-person-join-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|CUHBBKJuFYQdItZPBYoj1A"
+   ],
+   "holds": false
+  },
+  {
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "out": [
+     "45X9STpvdPHkbRmOYVY1li0yURjXHeebQKQiLBdzUyA",
+     "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ],
+    "stay": [],
+    "sig": "V8ji61sUr2ew79cMF_TruC9XbXclhplRIxeACwgKSiiChEk45Iwz3QtaNApi5eqEqy1Zvuzu09SuOWO1LTc0Dw"
+   },
+   "texts": [
+    "wf-person-remove-v1|BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA|yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc|45X9STpvdPHkbRmOYVY1li0yURjXHeebQKQiLBdzUyA,AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|"
+   ],
+   "holds": true
+  },
+  {
+   "entry": {
     "t": "add",
     "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
     "by": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
@@ -1628,6 +1677,193 @@
     "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
     "sig": "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycx9KiVO0Z9p4IfA6_TwNxSqwJVT42qDH37vJzxJuG0oGg"
    }
+  },
+  {
+   "why": "the first device did not sign",
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "yes": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ",
+    "sig": "odLIC2hV5zhpG0ay5MDtTxrshHx-_v8z0RLKvMHLG-WZzVnZarwXzuSGd4KRMCOud8YWyEj9tgsRjOfY2FKSAw"
+   }
+  },
+  {
+   "why": "R in a second spelling",
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlB",
+    "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "yes": "hJ7xavKwC3mClM3Vuv1crCxfeLdA-KWuLvCc-O6yrkhc60pIwGvuqh_oR3Okp45q3ldgZFMIoqbF2dnXgvJZDQ",
+    "sig": "V0WwGbxDhW9-kZ8WD6-fJu00R09BXp0oVwllVrYRzOrhWKF61tIAK7qXOnjplyCSEFJRM_B1Xzu-vTyngwKjDw"
+   }
+  },
+  {
+   "why": "the first device in a second spelling",
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF",
+    "yes": "l2VVeHYRt7En9Lwt5NeHXDRwqosZUgwFMVu5SVlsZdHQYu3wWsVtl_RoNZiW3ArQxyfSOSfdDjr126uIkk39AQ",
+    "sig": "_9mn0mdp_sWIxxWYJAnh_-msNPoRGg5NgB-VLdw4VcSkPtSU5hB26ZAR-7SC1TuX6B-3696S5kWeh-CTPYQfDA"
+   }
+  },
+  {
+   "why": "R as its own first device",
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "yes": "WxFeN4BBKTUyLWEEi-B9JNOJUETwJXyF-W8xR69LK17UGKmi3ngaacbvdCqLBbwIxejHDjVwS3uJ-xLl0rZJAw",
+    "sig": "eHztwQX9Pw4UXO5U1SgNpC3rSZ07sPAa3sQqu5__NjD3eqco4RWApgLbVE9TX_kLNY--MvgpyygoevR44n_HAA"
+   }
+  },
+  {
+   "why": "the yes for the first device in a second spelling",
+   "entry": {
+    "t": "open",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "yes": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAR",
+    "sig": "WnV_QUWDQ7WaqcAPzBkX-VGMpwNqECczX1v5wCJiBywX1ajqmciejGiAAn-XRB-BlohytnSIpXgJ0I5UksD-DQ"
+   }
+  },
+  {
+   "why": "a new device in a second spelling",
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNd",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "bxGKhPg2ByllHWziCmXo_tjhoOavgcVCWmRVf5QJZowGEXgaDs6rIj4UuT5UUVpsiD8IzvLVwqurmLA70lNYDw",
+    "sig": "uoSv153v5r2lciv1IYEciz6q1sj-QK9ouDKnm6SQGR0mxdEugyurFrsFGZi4hvuFtR_gsoYF_aCNM88I7I7VAQ"
+   }
+  },
+  {
+   "why": "R comes in as a device",
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "c2aMwzdwnLzxapsVViYl34IQG2IDfCE7SozH-CoSHUB_0YQbr7HRSTq0jKPfvJc5UfNh5Z4nILFUHkOQ_lwuAA",
+    "sig": "OfygdNucJuG5hK8gfPx468EcXgqjZ5d23kMh_J8Y3J_pmSlJK3nnI9Gk1Ss9jsmk5VFGyQPDEBY3UdSSxzJiBA"
+   }
+  },
+  {
+   "why": "a device lets itself in",
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "YbrLp1yWDuI6W0xgq1bhL1q61CVY2VOJM1MD85VirNDOeLcUT3Eoc7acdOZSWPwgv8ZVCyInr7K4LW0w4dBoAw",
+    "sig": "xSWRi0eMBAo5SRunOMYh1QG8oYptbiMeHeNnjG3LmMMKzvENM-zYRCXwY-GbNwYwQvN7taOpAVwpyxW-lWJgBw"
+   }
+  },
+  {
+   "why": "the yes for a new device in a second spelling",
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "KLvfCqVJG7VY1TgdtBCEZ9whwL5egHnOozC_HGXpvuc7vwwgpJBC3pEuRoAJZdR7zGurCerpT_chBw1c-IxTCh",
+    "sig": "ryl2Dlj3fm_yT-48-R9Zt9XqdxL9h7-SGsQ5JEj5-TasFrGMYmmL_OJx01GfQMJd6f1xiK5q-kNmeU6dU2WiAg"
+   }
+  },
+  {
+   "why": "a key twice in out",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc"
+    ],
+    "stay": [],
+    "sig": "1wksKa--Q3LoKb0zn-SAy3wVxDCVuorGT_SCPTMBiNaWoh5DyzVqEwpmELwyPice_iGxJojpXLesn6V2cYmsDw"
+   }
+  },
+  {
+   "why": "a key twice in stay",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc"
+    ],
+    "stay": [
+     "uH_yMg_0HbnT479D1l7M9OW_rlu65FyRexVrQ7di_o8",
+     "uH_yMg_0HbnT479D1l7M9OW_rlu65FyRexVrQ7di_o8"
+    ],
+    "sig": "iX5kRBWHWUySxtfXzQtgKCgnR4D__m83YcONt8mP40y_iqXPpR_Kb6ETJ4hnuAph7NmjK_l4AqaN8AmXGskKBg"
+   }
+  },
+  {
+   "why": "a key in a second spelling in out",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNd"
+    ],
+    "stay": [],
+    "sig": "z-W3kx9qeS10wk4RUEQPvXh2To3QKFW5dWkQG7Ac6YtSaTtum4dGMKrgZHQbkttOGSMLufGNKz5KBlBYPo3nAg"
+   }
+  },
+  {
+   "why": "a key in a second spelling in stay",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc"
+    ],
+    "stay": [
+     "uH_yMg_0HbnT479D1l7M9OW_rlu65FyRexVrQ7di_o9"
+    ],
+    "sig": "dd25ixE5Tu7_JzhUOrddEuZlL1djQ0N6E-xyv9kwOxLCyKZmohya8Ouddeza42QymfXNUEZbxqSIS8bI-DsZBw"
+   }
+  },
+  {
+   "why": "stay is not sorted",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "tj6_p7P7oxZXkT2kk2EKlw6XqBwpd99o9ugjHVoaRE4"
+    ],
+    "stay": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+     "uH_yMg_0HbnT479D1l7M9OW_rlu65FyRexVrQ7di_o8"
+    ],
+    "sig": "L7sSP8VgxggX4iKD9nCEkuGQA8tr_UHO02FNWMkcpAVBe0XhqB0wQ1uvYquRc6Z9dYOjJBGhRei73SzVapTfDA"
+   }
+  },
+  {
+   "why": "the signer says that it stays itself",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc"
+    ],
+    "stay": [
+     "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE"
+    ],
+    "sig": "jBf4aD-9mBovhhn2cHELJiQFcekpmzjFZjQwcoOJ-c4eUPH4ch6R7iIrSSonzTmKJcpqahwN1305nHJ6wpfPDA"
+   }
   }
  ],
  "spelling": {
@@ -1639,6 +1875,7 @@
    "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF": false,
    "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVK+": false,
    "qrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE": false,
+   "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKEA": false,
    "": false,
    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": false,
    "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": false,
@@ -1672,6 +1909,7 @@
    "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg==": false,
    "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCh": false,
    "9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
+   "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCgA": false,
    "l9kVRInblXqc2VfwTkDMi1umo3HS2ZqcgPAFdypZycyQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg\n": false,
    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
    "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQVi_xtjxXiLEj9FESPjWVwJVT42qDH37vJzxJuG0oCg": false,
@@ -1820,6 +2058,7 @@
     3,
     36
    ],
+   "refused": 0,
    "in": [
     "A",
     "B",
@@ -1840,6 +2079,7 @@
     36
    ],
    "list": null,
+   "refused": null,
    "in": null
   },
   {
@@ -1859,6 +2099,7 @@
     39
    ],
    "list": null,
+   "refused": null,
    "in": null
   },
   {
@@ -1875,6 +2116,7 @@
     36
    ],
    "list": null,
+   "refused": null,
    "in": null
   },
   {
@@ -1895,6 +2137,7 @@
     3,
     40
    ],
+   "refused": 0,
    "in": [
     "A",
     "C"
@@ -1914,6 +2157,7 @@
     6
    ],
    "list": null,
+   "refused": null,
    "in": null
   },
   {
@@ -1935,6 +2179,7 @@
     3,
     42
    ],
+   "refused": 1,
    "in": [
     "A",
     "B",
@@ -1960,6 +2205,7 @@
     3,
     27
    ],
+   "refused": 0,
    "in": [
     "A",
     "B"
@@ -1984,10 +2230,89 @@
     1,
     3
    ],
+   "refused": 0,
    "in": [
     "A",
     "B",
     "C"
+   ]
+  },
+  {
+   "why": "a removal by a device that is out by now counts",
+   "me": "A",
+   "from": "C",
+   "holds": [
+    0,
+    1,
+    3,
+    4,
+    7
+   ],
+   "given": [
+    45
+   ],
+   "list": [
+    0,
+    1,
+    3,
+    4,
+    7,
+    45
+   ],
+   "refused": 0,
+   "in": [
+    "A",
+    "C"
+   ]
+  },
+  {
+   "why": "one it holds already is not looked at again, also with a signature that does not hold",
+   "me": "A",
+   "from": "B",
+   "holds": [
+    0,
+    1,
+    3
+   ],
+   "given": [
+    46
+   ],
+   "list": [
+    0,
+    1,
+    3
+   ],
+   "refused": 0,
+   "in": [
+    "A",
+    "B",
+    "C"
+   ]
+  },
+  {
+   "why": "a removal may name any 32 bytes, a key with a small part and no point at all: they sign nothing here",
+   "me": "A",
+   "from": "B",
+   "holds": [
+    0,
+    1,
+    3
+   ],
+   "given": [
+    47,
+    6
+   ],
+   "list": [
+    0,
+    1,
+    3,
+    47,
+    6
+   ],
+   "refused": 0,
+   "in": [
+    "A",
+    "B"
    ]
   }
  ],
@@ -2001,7 +2326,7 @@
     0,
     1,
     3,
-    45
+    48
    ],
    "held": [],
    "told": [],
@@ -2009,7 +2334,7 @@
     0,
     1,
     3,
-    45
+    48
    ]
   },
   {
@@ -2021,7 +2346,7 @@
     0,
     1,
     3,
-    45
+    48
    ],
    "held": [],
    "told": [],
@@ -2050,8 +2375,8 @@
     0,
     1,
     3,
-    45,
-    46
+    48,
+    49
    ],
    "held": [],
    "told": [],
@@ -2063,9 +2388,9 @@
    "me": "N",
    "by": "B",
    "given": [
-    47,
-    48,
-    49
+    50,
+    51,
+    52
    ],
    "held": [],
    "told": [],
@@ -2081,7 +2406,7 @@
     1,
     3,
     43,
-    45
+    48
    ],
    "held": [],
    "told": [],
@@ -2124,7 +2449,7 @@
     0,
     1,
     3,
-    50
+    53
    ],
    "held": [
     0,
@@ -2145,7 +2470,7 @@
     0,
     1,
     3,
-    45
+    48
    ],
    "held": [],
    "told": [
@@ -2192,20 +2517,36 @@
     0,
     1,
     3,
-    45
+    48
    ],
    "held": [],
    "told": [
     [
-     51
+     54
     ]
    ],
    "list": [
     0,
     1,
     3,
-    45
+    48
    ]
+  },
+  {
+   "why": "a list with two beginnings, the other one first",
+   "root": "R",
+   "me": "N",
+   "by": "B",
+   "given": [
+    43,
+    0,
+    1,
+    3,
+    48
+   ],
+   "held": [],
+   "told": [],
+   "list": "refused"
   }
  ],
  "gives": [
@@ -2245,13 +2586,13 @@
     0,
     1,
     3,
-    52
+    55
    ],
    "says": {
     "chain": [
      0
     ],
-    "removal": 52
+    "removal": 55
    }
   },
   {
@@ -2264,7 +2605,7 @@
     3,
     4,
     6,
-    53,
+    56,
     7
    ],
    "says": {
@@ -2272,7 +2613,7 @@
      0,
      4
     ],
-    "removal": 53
+    "removal": 56
    }
   },
   {
@@ -2342,9 +2683,27 @@
     0,
     1,
     3,
-    52
+    55
    ],
    "says": null
+  },
+  {
+   "why": "to one that two removed who are both in: the removal it heard of first",
+   "me": "A",
+   "to": "C",
+   "holds": [
+    0,
+    1,
+    3,
+    55,
+    6
+   ],
+   "says": {
+    "chain": [
+     0
+    ],
+    "removal": 55
+   }
   }
  ],
  "hears": [
@@ -2362,13 +2721,13 @@
     1,
     36
    ],
-   "removal": 53,
+   "removal": 56,
    "list": [
     0,
     1,
     3,
     36,
-    53
+    56
    ]
   },
   {
@@ -2385,13 +2744,13 @@
     1,
     36
    ],
-   "removal": 53,
+   "removal": 56,
    "list": [
     0,
     1,
     3,
     36,
-    53
+    56
    ]
   },
   {
@@ -2408,7 +2767,7 @@
     1,
     36
    ],
-   "removal": 53,
+   "removal": 56,
    "list": null
   },
   {
@@ -2424,7 +2783,7 @@
     0,
     1
    ],
-   "removal": 53,
+   "removal": 56,
    "list": null
   },
   {
@@ -2458,7 +2817,7 @@
     37,
     44
    ],
-   "removal": 54,
+   "removal": 57,
    "list": null
   }
  ],
@@ -2605,6 +2964,51 @@
     "D",
     "C"
    ]
+  },
+  {
+   "holds": [
+    0,
+    1,
+    2,
+    42,
+    22
+   ],
+   "me": "B",
+   "target": "A",
+   "falls": [],
+   "ticked": [],
+   "out": [
+    "A"
+   ],
+   "stay": []
+  },
+  {
+   "holds": [
+    0,
+    1,
+    2,
+    36,
+    22
+   ],
+   "me": "A",
+   "target": "B",
+   "falls": [
+    {
+     "key": "C",
+     "by": "B"
+    },
+    {
+     "key": "D",
+     "by": "B"
+    }
+   ],
+   "ticked": [],
+   "out": [
+    "D",
+    "C",
+    "B"
+   ],
+   "stay": []
   }
  ],
  "proofs": [
@@ -2684,6 +3088,281 @@
      }
     ]
    }
+  }
+ ],
+ "shown": [
+  {
+   "why": "the device R signed",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     }
+    ]
+   },
+   "holds": true
+  },
+  {
+   "why": "with a join value of one letter: the server takes it too",
+   "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     },
+     {
+      "pub": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+      "sig": "kmR6Aq-epMOQhmBx3uoPnH8MKUoAH5wD-4XlFpkjyIKoxEd8um-J9QhDl4FgB9-ZhLuLW4_YVeAOScRkFIl1AA",
+      "join": "j"
+     }
+    ]
+   },
+   "holds": true
+  },
+  {
+   "why": "the last key has a small part: it signs nothing here",
+   "key": "45X9STpvdPHkbRmOYVY1li0yURjXHeebQKQiLBdzUyA",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "45X9STpvdPHkbRmOYVY1li0yURjXHeebQKQiLBdzUyA",
+      "sig": "PwmQc5U0H5jUIkhqIaFdO5rAOmQ3fmRA4pYf4cjqCwmviQ1F19w1PAFZLfogByZaODRcwf4SwuLOf7DPRBHuBQ"
+     }
+    ]
+   },
+   "holds": true
+  },
+  {
+   "why": "the last key is no point: it signs nothing either",
+   "key": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "sig": "XE19JLRc4gazh-hEpXENjd_mgCOFtxNqlnIR1kEs-C0ts8kJsmPfN2LecLFZdwqdiuaH42TFBgaRLoD2Cv0nAg"
+     }
+    ]
+   },
+   "holds": true
+  },
+  {
+   "why": "a key with a small part lets the next one in",
+   "key": "uH_yMg_0HbnT479D1l7M9OW_rlu65FyRexVrQ7di_o8",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "45X9STpvdPHkbRmOYVY1li0yURjXHeebQKQiLBdzUyA",
+      "sig": "PwmQc5U0H5jUIkhqIaFdO5rAOmQ3fmRA4pYf4cjqCwmviQ1F19w1PAFZLfogByZaODRcwf4SwuLOf7DPRBHuBQ"
+     },
+     {
+      "pub": "uH_yMg_0HbnT479D1l7M9OW_rlu65FyRexVrQ7di_o8",
+      "sig": "tLk3_KlbLx6T5B5i_Dx4gY_zimYJb61ueXPlyQAG0yF8rJZt_g0jC8CMp-4dDFntwG5TxMxisRfIEukOf3EBDA",
+      "join": "BzKjwo1hOCza8_R50vM6PQ"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "the proof of another device",
+   "key": "uH_yMg_0HbnT479D1l7M9OW_rlu65FyRexVrQ7di_o8",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "no device",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": []
+   },
+   "holds": false
+  },
+  {
+   "why": "R in a second spelling",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlB",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "hJ7xavKwC3mClM3Vuv1crCxfeLdA-KWuLvCc-O6yrkhc60pIwGvuqh_oR3Okp45q3ldgZFMIoqbF2dnXgvJZDQ"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "a device in a second spelling",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF",
+      "sig": "l2VVeHYRt7En9Lwt5NeHXDRwqosZUgwFMVu5SVlsZdHQYu3wWsVtl_RoNZiW3ArQxyfSOSfdDjr126uIkk39AQ"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "a signature in a second spelling",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAR"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "a first device that says its own yes",
+   "key": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "x8olhfRLnRR-nSVUYnh2lFDapQ4EYcSA4Q58eV5knGQ_OrSu3XCzIUrlB-wigDJq1zdMMw54eANhZ-VvsrGpAw"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "R says the yes for a device after the first",
+   "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     },
+     {
+      "pub": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+      "sig": "RUyAi6LOZcjx_xbXZoWWvaJF86_xlWIO81IaasPSp3dESE2vQ_SM2IUYD_4LzMSe_C_RkBjOM-g3_4M4Sr2eCQ",
+      "join": "j"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "the yes was for another join",
+   "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     },
+     {
+      "pub": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+      "sig": "kmR6Aq-epMOQhmBx3uoPnH8MKUoAH5wD-4XlFpkjyIKoxEd8um-J9QhDl4FgB9-ZhLuLW4_YVeAOScRkFIl1AA",
+      "join": "k"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "no join value, though signed",
+   "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     },
+     {
+      "pub": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+      "sig": "W3TXI59c4MHlu2-PbF4VKbAuoWXhmSgAndBh8SY59KilCW8Z-ve_sx3e-9CFTquNLI1SBLWrm6-aectdU45gDg",
+      "join": ""
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "no join value, though signed",
+   "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     },
+     {
+      "pub": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+      "sig": "CTTfbo5d1DNDHGDDjEvymrEGMqgye9O_TkcFR6O0Fb-H8Ee9xHuSnluq5Yuv8GxAlvfXGccXYEIdbX_4aL-KDA",
+      "join": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "no join value, though signed",
+   "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     },
+     {
+      "pub": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+      "sig": "GAW9IXDRaIAW215qy2e2Xu3SYqHkc6lcmAN9r-EJIG2mJ_Y9qxLs5fzhv3QRZnjCzKYwbeUu4QDtpLN0GESHDA",
+      "join": "j\n"
+     }
+    ]
+   },
+   "holds": false
+  },
+  {
+   "why": "no join value, though signed",
+   "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+   "proof": {
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlA",
+    "links": [
+     {
+      "pub": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+      "sig": "koNPn7rThOxq9stBWb-YQuwG_SnyxzvwQzqSQoBigK1oLq76pbmlfLhgmZVPHPpjuHnX6JSPlnD1mQY0DyywAQ"
+     },
+     {
+      "pub": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+      "sig": "DVYHbhjIrEpgp3W-VWlrJvsJVDmZAP25N40XJOoTTP8CewzGSzmMpzYKcLVEJa0mz-PLenxlf2A-Y38-x-UpCQ",
+      "join": "j="
+     }
+    ]
+   },
+   "holds": false
   }
  ],
  "people": [
