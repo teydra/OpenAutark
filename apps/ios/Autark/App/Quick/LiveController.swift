@@ -39,7 +39,7 @@ final class LiveController {
     /// The activity Core/BehindWatch looks after (nil: none, or this build has push), and the background time held for it.
     private var watched: Activity<AutarkAgentActivityAttributes>?
     private var task = UIBackgroundTaskIdentifier.invalid
-    /// Background time that close() still holds, until iOS has taken the activity off.
+    /// Background time that close() still holds, until iOS has taken the activity off or wants the time back (expired).
     private var closing = Set<UIBackgroundTaskIdentifier>()
     private lazy var behindWatch = BehindWatch(
         behind: UIApplication.shared.applicationState == .background,
@@ -62,10 +62,12 @@ final class LiveController {
     }
 
     /// Autark is in front: an activity that says "no news" goes; the run's next step shows a new one. `own`: also the one of this start of the app –
-    /// not when Autark was never away (the person only looked at the notifications), for its run may still be on.
+    /// not when Autark was never away (the person only looked at the notifications), for its run may still be on. An activity that was told to go and
+    /// still stands is told again: its first end can get lost when iOS suspends Autark meanwhile.
     private func dropSilent(own: Bool) {
         guard !pushEnabled else { return }
-        for old in Activity<AutarkAgentActivityAttributes>.activities where old.activityState == .stale && (own || old.id != activity?.id) && ending.insert(old.id).inserted {
+        for old in Activity<AutarkAgentActivityAttributes>.activities where old.activityState == .stale && (own || old.id != activity?.id) {
+            ending.insert(old.id)
             if old.id == activity?.id { activity = nil; report(nil, working: false) }
             Task { await old.end(nil, dismissalPolicy: .immediate) }
         }
@@ -166,8 +168,8 @@ final class LiveController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(held) } }
     }
 
-    /// iOS wants the time back. Also what close() holds, from before or from just now: ending the activity can hang, and iOS closes an app that
-    /// keeps its background time.
+    /// iOS wants the time back and gets it a second later. Also what close() holds, from before or from just now: ending the activity can hang, and
+    /// iOS closes an app that keeps its background time.
     private func expired() {
         behindWatch.limit()
         release()
