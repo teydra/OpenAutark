@@ -267,7 +267,7 @@ export function loadTake(key: string): Promise<StoredTake | undefined> {
 }
 
 /** Whether another window attached, sent or discarded this take after this page read it: it is not to be offered here any more. */
-export function takeGone(key: string, take: StoredTake): Promise<boolean> {
+export function takeGone(key: string, take: TakeRef & { blob: Blob }): Promise<boolean> {
   return serial(async () => {
     let gone = false;
     if (wasStored.has(take.blob)) {

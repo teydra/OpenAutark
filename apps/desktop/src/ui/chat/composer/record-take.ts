@@ -18,8 +18,8 @@ import { platform } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { authorConnected } from '../../lib/draft-author.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
-import { forgetAttached, keepAttached, recoverAttached, sameTake, type AttachedTake, type TakeRef } from '../../pwa/idb.ts';
-import { draftFor, draftScope, draftsReady, saveDraftNow, updateDraft } from './draft.ts';
+import { forgetAttached, keepAttached, recoverAttached, sameTake, takeGone, type AttachedTake, type TakeRef } from '../../pwa/idb.ts';
+import { draftFor, draftKnown, draftScope, draftsReady, saveDraftNow, updateDraft } from './draft.ts';
 
 export type RecordKind = 'audio' | 'video';
 
@@ -48,7 +48,8 @@ export function forgetChip(conversationId: string, file: Attachment): void {
   if (ref) void forgetAttached(recordKey(conversationId), ref);
 }
 
-/** Match surviving chips to their local ids; a missing one is offered again. */
+/** Match surviving chips to their local ids; a missing one is offered again – once the draft is known: until the PC's drafts
+ * are here nobody can say that a chip is missing (RecordBar.tsx looks again when they arrive). */
 export async function recoverChips(conversationId: string): Promise<void> {
   const key = recordKey(conversationId);
   const field = draftFor(conversationId);
@@ -56,7 +57,7 @@ export async function recoverChips(conversationId: string): Promise<void> {
   if (!key || recordKey(conversationId) !== key) return;
   return recoverAttached(key, (ref) => {
     const chip = field.peek().attachments.find((file) => file.fileId === ref.fileId);
-    if (!chip) return false;
+    if (!chip) return draftKnown(conversationId) ? false : undefined;
     const known = captures.get(chip);
     if (known) return sameTake(known, ref);
     captures.set(chip, ref);
@@ -142,10 +143,12 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
     const mime = take.mime.split(';')[0].trim() || take.blob.type.split(';')[0].trim() || 'application/octet-stream';
     const name = take.blob instanceof File && take.blob.name ? take.blob.name : recordName(mime, options.now ?? new Date());
     const attachment = await uploadMedia(new Blob([take.blob], { type: mime }), name, conversationId, options.onProgress, options.via);
+    const gone = await takeGone(key, take); // an upload takes long enough for another window to send or discard it
     checkSession();
     const chips = field.peek().attachments;
     // the same bytes are the same file id: an Attach again after an answer that got lost adds no second chip
     const index = chips.findIndex((chip) => chip.fileId === attachment.fileId);
+    if (gone && index < 0) throw new Error('Another window attached, sent or discarded this recording.');
     // runtime/rpc/handlers/system.ts draftAttachments only keeps the first 20.
     if ((index < 0 ? chips.length : index) >= 20) throw new Error('Remove a file first. A draft can hold 20 attachments.');
     if (index < 0) updateDraft(conversationId, { attachments: [...chips, attachment] });
