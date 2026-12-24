@@ -91,7 +91,7 @@ final class RawWebSocket: WebSocketLink {
                     message = []
                 }
             case 0x9: try? send(opcode: 0xA, payload: payload)
-            case 0x8: finish("closed by the server"); return
+            case 0x8: finish("closed by the server" + (payload.count < 2 ? "" : " (\(Int(payload[0]) << 8 | Int(payload[1])))")); return // the code, as the app's own socket says it
             default: break
             }
         }

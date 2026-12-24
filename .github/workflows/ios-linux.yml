@@ -44,6 +44,31 @@ jobs:
             ls -la core* 2>/dev/null || true
           done
           exit $rc
+      # My ID between this phone's code and the PC's own code with the repo's meeting server (Tools/person-pc.mjs, RealPersonInteropTests). The PC's
+      # code needs one package, `ws`; the server's own install has it. The folder they talk through holds the keys of the test, so it is no artifact.
+      - name: Node for the talk with the PC's code
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: My ID - a talk with the PC's own code and the meeting server's
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p out apps/desktop/node_modules
+          (cd services/remote-relay && npm ci --ignore-scripts --no-fund --no-audit)
+          [ -e apps/desktop/node_modules/ws ] || ln -s "$PWD/services/remote-relay/node_modules/ws" apps/desktop/node_modules/ws
+          talk="$(mktemp -d)/talk"
+          node --no-warnings apps/ios/Tools/person-pc.mjs "$PWD" "$talk" > out/person-pc.log 2>&1 &
+          for i in $(seq 1 120); do [ -e "$talk/ready" ] && break; sleep 0.5; done
+          [ -e "$talk/ready" ] || { echo "the PC's code did not start"; cat out/person-pc.log; exit 1; }
+          rc=0
+          (cd apps/ios && AUTARK_PERSON_PC="$talk" swift test --skip-build --filter RealPersonInteropTests) > out/person-talk.log 2>&1 || rc=$?
+          touch "$talk/stop"
+          grep -E "Executed [0-9]+ tests|error:|passed|skipped|Fatal|crashed" out/person-talk.log | tail -20 || true
+          cat out/person-pc.log
+          if grep -q "skipped" out/person-talk.log; then echo "the talk did not take place"; exit 1; fi
+          exit $rc
       - name: App Store mode (-DAPP_STORE, the Release flag of project.yml) - the interface never updates, the suite still passes
         working-directory: apps/ios
         shell: bash
