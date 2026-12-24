@@ -62,6 +62,8 @@
 .my-id-row > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .my-id-row > .button { flex: none; }
 .my-id-asks { font-weight: 600; }
+/* A request stands beside the plus, whose own line runs on below it: a second line there would lie against that one. */
+.profile-line.dips + div > .menu-section:first-child:has(> :is(.my-id-row, .my-id-asks)) + .menu-section { border-top-color: transparent; }
 .profile-menu .my-id-line { width: 100%; padding: 8px 12px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .my-id-news { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 8px 12px 6px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; list-style: none; overflow-wrap: anywhere; }
 .my-id-news small { display: block; font-size: inherit; color: var(--muted); }
