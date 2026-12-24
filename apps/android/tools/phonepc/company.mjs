@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { TERMS_VERSION } from '../../../desktop/src/shared/model/terms.ts';
-import { clip, logger, rpcTo, sleep, startRuntime } from './stand-in.mjs';
+import { clip, logger, lowPort, rpcTo, sleep, startRuntime } from './stand-in.mjs';
 
 export const arg = (name) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? undefined : process.argv[at + 1]; };
 
@@ -47,8 +47,9 @@ export function proof(out) {
   return { log, fact, step, cleanup, run };
 }
 
-export function meetingServer(relayDir) {
-  const child = spawn(process.execPath, [path.join(relayDir, 'src', 'main.ts')], { cwd: relayDir, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, RELAY_PORT: '0', RELAY_HOST: '127.0.0.1' } });
+export async function meetingServer(relayDir) {
+  const RELAY_PORT = String(await lowPort());
+  const child = spawn(process.execPath, [path.join(relayDir, 'src', 'main.ts')], { cwd: relayDir, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, RELAY_PORT, RELAY_HOST: '127.0.0.1' } });
   return new Promise((resolve, reject) => {
     let said = '';
     child.once('exit', (code) => reject(new Error(`the meeting server ended with ${code}`)));
