@@ -138,8 +138,8 @@ export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | '
   held.delete(id);
   return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, news: one.limit.news, move: (seconds, log, most) => { one.free(); Object.assign(one.limit, { seconds, log, most }); one.limit.moved?.(); } };
 }
-/** Ends the held commands `which` names that still run – a task's, one company's (background.ts); how many ran. */
-export function stopHolds(which: (one: Pick<Held, 'taskId' | 'drop' | 'db'>) => boolean): number {
+/** Ends the held commands `which` names that still run – a task's, an agent's, one company's (background.ts); how many ran. */
+export function stopHolds(which: (one: Pick<Held, 'agentId' | 'taskId' | 'drop' | 'db'>) => boolean): number {
   const holds = [...held.entries()].filter(([, one]) => which(one) && one.ended === undefined);
   for (const [id, one] of holds) { held.delete(id); one.stop(); }
   return holds.length;
