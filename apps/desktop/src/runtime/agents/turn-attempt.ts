@@ -36,6 +36,7 @@ import { boundKey } from './session-key.ts';
 import { recordBegin } from './stable-delta.ts';
 import { compactDue, contextText } from './compact.ts';
 import { addAppNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
+import { bringLiveAgain } from './live-again.ts';
 import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
@@ -299,8 +300,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           watch.call(`bg:${event.id}`, event.running);
           break;
         case 'compacted': // KI-Runde 17.11.2026 (package S1): the engine compacted the session by itself – journaled with its own figures
-          forgetSent(services.db, sentKey); // B-049 F6: from now on nothing it was given is certain, also if this turn is cut
-          marked = true;
+          forgetSent(services.db, sentKey); marked = true; // B-049 F6: from now on nothing it was given is certain, also if this turn is cut
+          bringLiveAgain(services, plan, turn, request, () => session); // the rest of this turn gets its live block back
           services.runs.item(request.runId, { kind: 'note', data: { compacted: 'engine', ...(event.before !== undefined ? { before: event.before } : {}), ...(event.after !== undefined ? { after: event.after } : {}), ...(event.ms !== undefined ? { ms: event.ms } : {}) }, effectStatus: 'none' });
           break;
       }
