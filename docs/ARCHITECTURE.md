@@ -190,7 +190,7 @@ files, `files/store.ts`; the layout, the HTTP Range rule and the content types a
 keeps them in the PC's shared `<Autark Companies>/logins/<provider>/<folder>`, §6), `browser-profiles/<agentId>/`, `logs/`,
 `tmp/`, `backups/`, `exports/`, `engine-cwd/` (empty folder CLI engines start in), `engine-prompts/`,
 `models/speech/` (local speech models), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
-`run-state.json`, `next-due.json`, `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
+`run-state.json`, `work-state.json`, `next-due.json`, `relay-address.json` (the meeting server's last working addresses), `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
 and artifacts is `<home>/Workforce` (`downloads/`, `inbox/`, shared skills in `skills/<name>/SKILL.md`); another
 company's is `<data>/workspace`.
 
@@ -316,6 +316,8 @@ watcher's ring and morning-pass timers §4.3).
 * **The scheduler** (`schedules/scheduler.ts`) is the runtime's ONE timer: armed for the earliest of the next due
   schedule and the next future wake, re-armed on every change, on power resume and after clock jumps. It writes
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
+* **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
+  open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since
   21.11.2026 other due groups that are plain chat groups woken only by agents' lines (no line or answer of a person, no
@@ -1023,9 +1025,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
   the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
   text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
-  the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
-  go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
-  hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
+  the provider request as sent for the HTTP engines, Claude Code (its own request bodies, `engines/claude/bodies.ts`; they go
+  with the turn) and Codex (each app-server process records its threads in the company's temp folder,
+  `engines/codex/recording.ts`; a thread's folder goes when the thread leaves the process, all of it with the process) – what a
+  crash left of either goes at the next start –, the app's own record for ACP agents, which don't hand theirs out, and where
+  nothing was recorded – the row says so and what is missing, and its parts have plain names, no provider's.
   `context/context-file.ts` appends what the app hands the engine, with the answer, to `agents/<id>/context.md` (system
   prompt only when changed; past 4 MB whole blocks leave; the skill `system-prompt` hands that file over). Beside it `last-run.md` (`context/last-run.ts`, at the turn's end: every step with
   its result, the final text; redacted before any cut; the newest steps stay past 200,000 characters). Main lane only; earlier
@@ -1852,7 +1856,7 @@ that order, `tools/builtin/chat-update.ts`), `tasks.save`/`list`/`remind` (§4.3
 `knowledge.*`,
 `references.*`, `skills.*`, `modes.*`, `models.list`/`models.set`, `decide`, `files.*` and `shell.exec` (any absolute
 path on the PC), `web.search`/`web.fetch`, `secrets.*`, `media.*`, `people.list`, `spaces.*`, `app.status`,
-`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`,
+`accounts.sign_in`, `feedback.report`, `computer.*`, `browser.*`, `phone.*`, `devices.list`/`devices.connect`/`devices.remove`,
 `companies.list`, `app.<connector>.<tool>`, `tools.find`/`tools.call`.
 
 **Web search** has two paths. The engines' own search comes first: Codex agent threads run with `web_search = "live"`
@@ -2112,8 +2116,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   **Link trust = the devices list** (`trust.ts`): a handshake succeeds when the other key is in my list and not removed; a
   device I have not heard of shows its own list row, signed by a device of my list that may bring it, and is taken. **Authority**
   (`rules.ts`): any device adds a member and a device for a new user or its own user (Accept), renames itself and sets its
-  own switch "Agents may work on this device"; roles, managers of existing users and **removals** are taken only from a CEO
-  user's device. A CEO's device also adds or gives a device for a member; a CEO who has a device adds their next ones
+  own switch "Agents may work on this device"; roles and managers of existing users are taken only from a CEO user's
+  device. **Removals** are taken from every device whose user is in the company, for any other device, a CEO's too (Stanislaus
+  23.12.2026: they trust each other). PCs before 0.3.76-beta.8 take one only from a CEO's device, so a CEO's PC signs a
+  member's removal again when it hears of it, and the older ones follow. A CEO's device also adds or gives a device for a member; a CEO who has a device adds their next ones
   themselves (`addsOwn`). The entry of a device not held here is taken only from who may bring it – by the lists, the sync
   or a row in a hello (`mayPlace`). Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
@@ -2132,7 +2138,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   certificate and hands the company key and the devices list in a sealed answer that opens with the session key only
   (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
-  `devices.list` also shows `meetingServer` (connected | connecting | off).
+  `devices.list` also shows `meetingServer` (connected | connecting | off). They take a device out with `devices.remove {n}`
+  (`devices/remove-tool.ts`, gate `setup`), which goes the way of the page's Remove (`devices/remove.ts`: the PC inside a
+  phone's app goes with the phone, a browser without a key loses its token); the PC that answers asks a linked PC of the
+  company to remove it, for a person alone, never for an agent (`company/remove-self.ts`). The page shows the person's
+  own devices open and the company's other users with theirs in one closed list (`ui/settings/device-people.ts`).
 * **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
   `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
   Companies lists what the person's other PCs hold and this device does not, and the profile menu shows the same as tiles under
@@ -2511,7 +2521,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
   `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
-  the meeting server's tunnel; `phone.forget` revokes its own row.
+  the meeting server's tunnel; `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
   `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
@@ -2626,11 +2636,12 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   of the company (`devices/phones/whose.ts`, by user number): `device` on that user's own PCs, `person` with the role
   'ceo' on another CEO's. The founder's phone has no scope on another CEO's PC, and with several CEOs a phone whose user
   is unknown has none anywhere: it is refused there as not connected (never as removed), keeps the company and goes to
-  the next PC. Links, device tokens, open connections and notifications all ask that one place. Methods registered with `person: 'ceo'` (`rpc/table.ts`;
+  the next PC. Links, device tokens, open connections and notifications all ask that one place. `devices.list` (this company's
+  devices, without the wake key) and `devices.revoke` are `person: 'member'` over a secure transport: every user of the
+  company, for its devices only. Methods registered with `person: 'ceo'` (`rpc/table.ts`;
   `personSecure` where a person reaches a method only over a secure transport; the one handlers in `rpc/handlers/org.ts`:
   `agents.templates/instructions/create/update/archive/restore`, `rpc/handlers/people.ts`:
-  `people.save/revoke/remove/removeDevice/audit/chats`; `devices.list` reads this company's devices without the wake
-  key) act on members only – never the owner's row,
+  `people.save/revoke/remove/removeDevice/audit/chats`) act on members only – never the owner's row,
   another CEO's or their own – and keep off the setup of the owner's personal agents (`access.ts` `ownersOwnAgent`). A
   CEO reads every company chat – all but app-owned chats, people's own and the owner's own (alone or with one other;
   bridged `ext:` contacts do not count; one that grew into a group only from the third member's join, `companySince`) –
@@ -2980,7 +2991,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
       login kept between starts by `KeptLogins` – AES-GCM under an Android Keystore key, no-backup folder – and replaced
       at a link to a PC while it has less than five of its ten days left, `upToDate`; it goes with every Forget, before the
       journal ends, when a pinned PC says `{t:'removed'}` before it closes the link (`phones/link.ts`: the phone has no access
-      there any more), and when the PC that gave it turned the phone away three times in a row), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
+      there any more; with `gone:true` the company let it go, and the app says so: `RemovedMark.java`), and when the PC that gave it turned the phone away three times in a row), else by the PC. A piece neither hears waits in the take's `HeldAudio` (later ones behind it, so the words keep their order);
       what still waits at the take's end becomes one WAV recording of the draft that goes along as sound Autark hears.
       No take is cut short or thrown away for a missing PC.
     * Send is durable (`phoneuse/Outbox.java`, Einfach-Runde 2 point 26): the draft becomes one folder under the app's
@@ -3617,7 +3628,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Tools | `runtime/tools/*` (registry, placement incl. `placeCompany`, core sets), `runtime/tools/builtin/*` |
 | Connectors | `runtime/apps/*` |
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
-| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java`, Swift `DesktopVectors.swift`) |
+| Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, the two digits a person's new device proves (`digit-proof.ts` over `cpace.ts` and `elligator.ts`), on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java` and `ProofVectorsTest.java`, Swift `DesktopVectors.swift` and `ProofVectors.swift`) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |

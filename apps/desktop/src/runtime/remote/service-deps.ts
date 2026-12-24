@@ -38,7 +38,7 @@ export interface RemoteDeps {
   createPerson?(input: NewPerson): string;
   joinedPc?(personId: string, device: { id: string; name: string }): void;
   /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string; old?: string[] };
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean; after?: number }): { deviceId: string; old?: string[] };
   /** Ends the earlier rows of a phone that paired again, for the whole company (devices/removals.ts endEverywhere). */
   endPhones?(ids: string[]): void;
   /** The device marks (devices/marks.ts): the accepted device with this key said its own. */

@@ -15,9 +15,10 @@ import { conversationMap, conversations, isMobile, route } from '../lib/store.ts
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
-import { liveCalls } from '../chat/call/call-notices.ts';
+import { callLinkLost } from '../chat/call/call-link.ts';
+import { liveCalls, offeredCalls } from '../chat/call/call-notices.ts';
 import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
-import { inCallOpen, startScoped } from './call-live-store.ts';
+import { demo, inCallOpen, startScoped } from './call-live-store.ts';
 import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
 import { canInvite, isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
@@ -27,7 +28,7 @@ import { OutsideLink } from '../meeting/OutsideLink.tsx';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
 import { canDelete, clearList, deleteEntry, entryMenu } from './calls-list-delete.ts';
-import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
+import { callSections, entryTrail, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
 import { callsSeenAt, loadCalls, markCallsSeen, recentCalls, recentNote } from './calls-list-store.ts';
 import { useNow } from './InCall.tsx';
 import { acceptRing } from './IncomingCall.tsx';
@@ -77,19 +78,24 @@ function Face(props: { chat: ConversationSummary | undefined; bar: boolean; titl
   );
 }
 
-/** The trail: Join or Open while the call runs, Accept while it rings, else call again – while editing delete, so no tap there calls. */
+/** The entry's end, by calls-list-model.ts entryTrail (the demo's call is in no list, so it is offered as it is). */
 function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: string; editing: boolean }) {
   const { entry, live } = props;
   const id = entry.conversationId;
-  if (entry.state === 'ringing' && live?.state === 'ringing') {
+  const offered = !!demo || offeredCalls.value.some((call) => call.conversationId === id && call.state === 'running');
+  const trail = entryTrail(entry.state, { rings: live?.state === 'ringing', here: inCallHere(id), offered, editing: props.editing, deletable: canDelete(entry) });
+  if (trail === 'none') return null;
+  if (trail === 'accept' && live) {
     return <button type="button" class="calls-pill accept" onClick={() => acceptRing(live)}><Icon name="phone" size={16} /> Accept</button>;
   }
-  if (entry.state === 'running') {
-    if (inCallHere(id)) return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
+  if (trail === 'open') {
+    return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
+  }
+  if (trail === 'join') {
     const join = () => { void joinRoom(id, live?.callId ?? entry.last.callId); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
-  if (props.editing && canDelete(entry)) {
+  if (trail === 'delete') {
     return (
       <button type="button" class="calls-again calls-delete" aria-label={`Delete ${props.title} from this list`} title="Delete from this list" onClick={() => { void deleteEntry(entry, props.title); }}>
         <Icon name="trash" size={20} />
@@ -108,9 +114,10 @@ function Entry(props: { entry: CallEntry; selected: boolean; editing: boolean })
   const chat = conversationMap.value.get(entry.conversationId);
   const title = chat ? chatTitle(chat) : entry.last.title || 'Call';
   const live = liveCalls.value.find((call) => call.conversationId === entry.conversationId);
-  const devices = !isMobile.value && entry.state === 'running' ? entry.last.devices ?? live?.device : undefined;
+  const lost = entry.state === 'running' && callLinkLost.value; // its line says Connection lost: no live dot, no device
+  const devices = !isMobile.value && entry.state === 'running' && !lost ? entry.last.devices ?? live?.device : undefined;
   const menu = useContextMenu(() => entryMenu(entry, title));
-  const tone = entry.state === 'missed' ? ' missed' : entry.state === 'running' || entry.state === 'ringing' ? ' live' : '';
+  const tone = entry.state === 'missed' ? ' missed' : (entry.state === 'running' && !lost) || entry.state === 'ringing' ? ' live' : '';
   return (
     <li class={`calls-entry ${entry.variant}${selected ? ' selected' : ''}${entry.unseen ? ' unseen' : ''}`} data-chat={entry.conversationId} data-state={entry.state} {...menu}>
       <button type="button" class="calls-open" aria-current={selected ? 'true' : undefined} onClick={() => openEntry(entry.conversationId, entry.last.itemId)}>
@@ -214,7 +221,7 @@ export function CallsPage() {
   const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
   const others = notCalledYet(conversations.value, calls ?? [], { query, title: chatTitle });
   const rooms = roomList(conversations.value, { query, title: meetingName });
-  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms });
+  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms, lost: callLinkLost.value });
   const deletable = sections.some((section) => section.entries.some(canDelete));
   useEffect(() => { if (!deletable) setEditing(false); }, [deletable]); // nothing left to delete: the next call meets no open Edit
   const empty = calls !== null && !sections.length && !others.length && !rooms.length;
