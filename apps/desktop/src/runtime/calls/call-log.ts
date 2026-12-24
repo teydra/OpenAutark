@@ -21,7 +21,7 @@ import { syncedId } from '../numbers/index.ts';
 import { callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
 import { askedKind, attachOrRefuse, quietHolder, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
-import { handOn, hushOut, lateRow, leaveBeside, leaveGuest, type LeaveWays } from './call-leave.ts';
+import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
 import { Gone, legOf, legsOfKey, Listeners, liveLeg, release, setShare, sharesOf, without, type Guest, type Member, type OpenCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -281,8 +281,8 @@ export class CallLog {
     this.tell(call, true);
   }
 
-  /** The start of `deviceKey` failed and nobody hung up: it is out here as when its connection closed – by the stay it `asked` for, a newer one stays in. */
-  dropStart(callId: string, deviceKey: string, asked?: string): void { const mine = legsOfKey(deviceKey, [this.calls.get(callId), this.guests.get(callId)])[0]?.device; if (!asked || (mine && sameStay(asked, mine.stay))) this.end(callId, deviceKey, true); }
+  /** The start of `deviceKey` failed and nobody hung up: it is out as when its connection closed, here and on another PC that has the phone's leg (call-leave.ts dropLeg) – by the stay it `asked` for, a newer one stays in. `heard`: another PC's note in that chat says it. */
+  dropStart(callId: string, deviceKey: string, asked?: string, heard?: string): void { const at = this.calls.get(callId) ?? this.guests.get(callId); dropLeg(this.leave, { callId, chat: at?.conversationId ?? this.chatOf?.(callId), key: deviceKey, mine: legsOfKey(deviceKey, [at])[0]?.device, asked, heard }, () => this.end(callId, deviceKey, true)); }
 
   /** The listeners of a call's end; `handOver` false: it left this PC without an end here (taken by another PC, its row deleted). */
   private tell(call: OpenCall, handOver: boolean): void { this.ending.tell((error) => this.s.log.warn('call end listener failed', { callId: call.id, error: String(error) }), call.conversationId, call.id, handOver); }
@@ -347,7 +347,7 @@ export class CallLog {
   /** A join, leave or recording note of a call this PC holds (written here or synced): the row follows it. */
   private noted(message: Message): void {
     const noted = notedDevice(message);
-    if (!noted) return;
+    if (!noted || noted.dropped) return noted && this.dropStart(noted.callId, phoneKey(this.s, noted.device) ?? '', noted.device.stay, message.conversationId); // the PC with that leg writes its own leave
     const call = this.calls.get(noted.callId), phone = phoneKey(this.s, noted.device), hungUp = noted.left && noted.hungUp;
     if (call && message.conversationId === call.conversationId) this.write(call.rowId, (record) => applyNote(record, noted, hungUp ? phoneLegs(this.s, record, noted.device) : []));
     if (phone !== undefined && hungUp) this.phoneOut(message.conversationId, noted.callId, phone, noted.device.stay);

@@ -12,6 +12,7 @@ import { release, type Gone, type Guest, type OpenCall } from './call-members.ts
 import { otherPerson } from './call-peer.ts';
 import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
 import { keepOpenRow } from './open-rows.ts';
+import { dropElsewhere } from './phone-legs.ts';
 import { left, leftovers, legStay, sameStay, stayed, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
@@ -47,6 +48,22 @@ export function leaveGuest(ways: LeaveWays, guests: Map<string, Guest>, guest: G
     if (!dropped) ways.out(guest.id, member.device);
     ways.left(guest.conversationId, guest.id, joinOf(ways.s, dropped ? unstayed(member.device) : member.device), !dropped, member.device.says);
   }
+}
+
+/** A start that failed, as the PC knows it: `mine` is the leg its device has here, `asked` the stay it was for, `heard` the chat of the note that told it (none: the page said it here). */
+export interface FailedStart { callId: string; chat: string | undefined; key: string; mine: CallDevice | undefined; asked: string | undefined; heard: string | undefined }
+
+/**
+ * A device's start failed and nobody hung up: `drop` takes its leg here out as when its connection closed; one of a newer stay stays in.
+ * The phone's page may be on another PC than the one that took the start: the PC with the leg is told and drops it itself, and what a
+ * PC heard so it never tells on. A device that is in nowhere: `drop` refuses it.
+ */
+export function dropLeg(ways: LeaveWays, { callId, chat, key, mine, asked, heard }: FailedStart, drop: () => void): void {
+  if (heard !== undefined && heard !== chat) return;
+  if (mine && sameStay(asked, mine.stay)) drop();
+  if (heard !== undefined) return;
+  const told = chat !== undefined && dropElsewhere(ways.s, chat, ways.record(chat, callId), key, asked);
+  if (!told && !mine && !asked) drop();
 }
 
 /** The device with the person's sound hung up – their quiet legs leave with it (a drop hands on instead), but not that same device once it is in again by another stay. */
