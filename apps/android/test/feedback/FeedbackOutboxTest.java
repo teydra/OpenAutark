@@ -121,15 +121,15 @@ public final class FeedbackOutboxTest {
         firebase.status = 200;
         firebase.refuses = "bad";
         // 24.12.2026: it was deleted here, unseen – the only copy of what the person wrote.
-        long day = 24 * 60 * 60_000L;
+        long day = 24 * 60 * 60_000L, late = gone + day; // the refusal a moment before `gone` counts for a day
         int before = firebase.ids.size();
-        is(outbox.round(firebase, gone), false, "still refused after three days");
+        is(outbox.round(firebase, late), false, "still refused after more than three days");
         is(outbox.waiting().size(), 1, "it stays: nobody has it but this phone");
-        is(outbox.round(firebase, gone + day - 1), false, "an app opened again the same day");
+        is(outbox.round(firebase, late + day - 1), false, "an app opened again the same day");
         is(firebase.ids.size(), before + 1, "is no new try: from now on one a day");
-        is(outbox.round(firebase, gone + day), false, "the next day");
+        is(outbox.round(firebase, late + day), false, "the next day");
         is(firebase.ids.size(), before + 2, "it is tried again");
-        is(outbox.round(firebase, gone - day), false, "a clock set back");
+        is(outbox.round(firebase, late - day), false, "a clock set back");
         is(firebase.ids.size(), before + 3, "holds up no try");
 
         firebase.answer = "{\"error\":{\"message\":\"Missing or insufficient permissions.\"}}";
@@ -138,7 +138,7 @@ public final class FeedbackOutboxTest {
         is(sent.safe, false, "its text stays in the form");
         is(outbox.waiting().size(), 1, "and it is not kept beside it");
         firebase.refuses = null;
-        outbox.round(firebase, gone + 3 * day);
+        outbox.round(firebase, late + 3 * day);
         is(outbox.waiting().size(), 0, "once Firebase takes the old one it goes");
     }
 
