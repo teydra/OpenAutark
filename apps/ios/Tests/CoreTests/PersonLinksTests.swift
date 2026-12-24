@@ -62,7 +62,7 @@ final class PersonLinksTests: XCTestCase {
         XCTAssertFalse(try a.has(later))
         line.channel.send(["t": "heard", "v": 1])
         net.pass(1_000)
-        XCTAssertTrue(line.closed, "it knows it now")
+        XCTAssertTrue(line.isClosed, "it knows it now")
         XCTAssertNil(try thief.opens(office), "and nobody has to tell it again")
     }
 
@@ -93,7 +93,7 @@ final class PersonLinksTests: XCTestCase {
         while mad.lines <= most, let line = try mad.opens(office) {
             for _ in 0..<(mad.lines == 1 ? 1_000 : 30) { line.channel.send(mad.says(try mad.list())) }
             net.pass(10_000)
-            XCTAssertTrue(line.closed)
+            XCTAssertTrue(line.isClosed)
         }
         XCTAssertGreaterThanOrEqual(mad.lines, 1)
         XCTAssertLessThanOrEqual(mad.lines, most, "its account is still not empty")
@@ -118,7 +118,7 @@ final class PersonLinksTests: XCTestCase {
         let line = try found(try thief.opens(office)), start = office.speaker.looks, wrong = 11
         line.channel.send(thief.says(try thief.list() + thief.wrong()))
         net.pass(1_000)
-        XCTAssertTrue(line.closed)
+        XCTAssertTrue(line.isClosed)
         XCTAssertTrue(try a.has(later), "the true entry beside them is kept")
         XCTAssertTrue(try b.has(later), "and told to the others, for nobody else will")
         XCTAssertLessThanOrEqual(office.speaker.looks - start, wrong + 2)
@@ -324,9 +324,9 @@ final class PersonLinksTests: XCTestCase {
         let line = try found(try thief.opens(office)), long = String(repeating: "x", count: 4 * PersonLinks.heavy)
         line.channel.send(["t": "list", "v": 1, "list": try thief.list(), "card": JSONObject(), "cards": ["x": long] as JSONObject, "agents": JSONObject()])
         net.pass(100)
-        XCTAssertFalse(line.closed)
+        XCTAssertFalse(line.isClosed)
         var sent = 1
-        while sent < 40, !line.closed {
+        while sent < 40, !line.isClosed {
             line.channel.send(["t": "later version", "x": long])
             net.pass(100)
             sent += 1

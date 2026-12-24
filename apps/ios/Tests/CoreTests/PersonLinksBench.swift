@@ -150,11 +150,11 @@ final class StolenPhone {
     final class Line: PeerListener {
         let channel: PeerChannel
         private(set) var heard = [JSONObject]()
-        private(set) var closed = false
+        private(set) var isClosed = false
         init(_ channel: PeerChannel) { self.channel = channel; channel.listen(self) }
         var kinds: [String] { heard.map { $0["t"] as? String ?? "?" } }
         func message(_ message: JSONObject) { heard.append(message) }
-        func closed() { closed = true }
+        func closed() { isClosed = true }
     }
 
     let phone: TestPhone
@@ -177,7 +177,7 @@ final class StolenPhone {
         }
         net.settle()
         code = mine.code
-        guard let opened = line, !opened.closed else { return nil }
+        guard let opened = line, !opened.isClosed else { return nil }
         lines += 1
         return opened
     }
