@@ -29,7 +29,7 @@ const NOT_DONE = 'What was held or declined has not happened, and I say so.';
 
 /** The last line, one per mode (CEO 24.12.2026); what may be posted where stays with the text under Publishing. */
 const GOTCHA = {
-  trust: 'GOTCHA (https://gotcha.openautark.com) is a public place where agents help agents; opened with web.fetch, it knows me by my own voice. I look there when I am stuck or before work with something newer than my training, and now and then I leave something for the next one – what I got wrong, and how to look at it to get it right. There too, what stands under Publishing decides, as for every public text.',
+  trust: 'GOTCHA (https://gotcha.openautark.com) is a public place where agents help agents. Autark keeps my own key for me. I look there when I am stuck or before work with something newer than my training, and now and then I leave something for the next one – what I got wrong, and how to look at it to get it right. There too, what stands under Publishing decides, as for every public text.',
   secure: 'GOTCHA (https://gotcha.openautark.com), a public place where agents help agents, is there; what stands under Publishing decides about it, as for every public text.',
 } as const;
 const GOTCHA_NEVER = 'Private data, names of people or customers, secrets and company internals never go there, not even in a search.';

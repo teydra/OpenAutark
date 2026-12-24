@@ -242,7 +242,7 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
 
   const webFetch = defineTool<FetchArgs>({
     name: 'web.fetch',
-    description: 'Fetches a web page or an API response as plain text, up to about 2 MB. It reads an address I already have; web.search finds addresses. A stored secret goes into a header by its handle.',
+    description: 'Fetches a web page or an API response as plain text, up to about 2 MB. It reads an address I already have; web.search finds addresses. A stored secret goes into a header by its handle. On GOTCHA this tool adds my key when needed. Opening a /do/ address there can publish.',
     inputSchema: {
       type: 'object',
       properties: {
