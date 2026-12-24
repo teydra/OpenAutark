@@ -29,7 +29,7 @@ final class WakeNap {
     /** The microphone heard something stand out from the room. */
     void sound(long now) {
         if (naps) passing = true;
-        since = now;
+        since = Math.max(since, now);
         naps = false;
     }
 
