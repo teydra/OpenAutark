@@ -63,6 +63,10 @@ const TELLS: ReadonlySet<string> = new Set(['tell', 'ask', 'write', 'text', 'sen
   'dile', 'digale', 'decir', 'escribe', 'escribele', 'preguntale', 'pregunta', 'avisa', 'avisale', 'manda', 'mandale', 'envia', 'enviale', 'dis', 'dites', 'dire', 'ecris', 'ecrire', 'demande', 'envoie', 'previens', 'digli', 'dille', 'scrivi', 'chiedi', 'avvisa',
   'diga', 'dizer', 'escreve', 'escreva', 'pergunta', 'pergunte', 'avise', 'mande', 'powiedz', 'napisz', 'zapytaj', 'spytaj', 'wyslij', 'wyślij', 'przekaz', 'zeg', 'vraag', 'schrijf', 'stuur', 'soyle', 'yaz', 'sor']);
 
+/** … and behind an order to ring somebody, where they are no words of a tale: "Call Thomas and say the tiles come on Monday." */
+const TELLS_ON = /^(say|explain|mention|erzahle?|erklare?|cuentale|comentale|explicale|raconte|explique|raccontagli|spiegagli|conta|conte|opowiedz|geef|vertel|meld|anlat)$/;
+export const tellsBehind = (said: readonly string[]): boolean => tellsAt(said) >= 0 || said.some((word) => TELLS_ON.test(word));
+
 /** Where the words ask to pass something on, or -1. Italian "di" is mostly "of": only "di a Thomas" asks for it. */
 export const tellsAt = (said: readonly string[]): number => said.findIndex((word, n) => TELLS.has(word) || (word === 'di' && /^(a|ad|al|alla)$/.test(said[n + 1] ?? '')));
 
@@ -77,6 +81,10 @@ export function rung(said: readonly string[], from: number, count = 1): boolean 
 
 /** A word that only rings somebody, as an order or told. */
 export const calling = (word: string): boolean => [RINGING, RUNG, COL, RUF].some((like) => like.test(word));
+
+/** They are to ring him, not he them: "Thomas, ruf mich bitte an.", "Call me, Thomas." rang Thomas, and no model was asked. */
+export const ringsMe = (said: readonly string[]): boolean => said.some((word, n) => calling(word)
+  && (/^(me|mich|us|uns)$/.test(said.slice(n + 1).find((next) => !SOON.has(next)) ?? '') || (/^(mich|uns)$/.test(said[n - 1] ?? '') && said[n - 2] !== 'fur')));
 
 /** Some word asks to ring somebody, to join them or to talk to them, however it is put. */
 export const asksToRing = (said: readonly string[]): boolean => said.some((word) => calling(word) || RINGS.has(word) || TALK.has(word) || REACHES.test(word));

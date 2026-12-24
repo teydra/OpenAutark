@@ -127,6 +127,7 @@ public final class VoiceEarTest {
         ear.clear();
         int from = person.length + 32_000, waits = 0;
         check(last(ear, Arrays.copyOf(both, from)) > 0 && ear.softFor() == 0, "2 s of quiet: nothing to wait for");
+        check(ear.voiceFrom() > 0 && ear.voiceTo() > ear.voiceFrom() && ear.voiceTo() <= from - SpokenAudio.samples(1_500), "and it knows where the last voice was: " + ear.voiceFrom() + " to " + ear.voiceTo() + " of " + from);
         boolean loud = false;
         for (int at = from; at + BLOCK <= both.length; at += BLOCK) {
             loud |= ear.heard(Arrays.copyOfRange(both, at, at + BLOCK), BLOCK);

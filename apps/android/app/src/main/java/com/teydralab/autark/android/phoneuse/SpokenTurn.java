@@ -127,6 +127,8 @@ final class SpokenTurn {
     static final long REPLY_MS = 8_000;
     /** Another order at each reading is a television that names people, and not worth a reading every AGAIN_MS: "no, Clara" is one change. */
     private static final int SWAPS = 2;
+    /** A voice had just begun where the words were cut (begun): so long after that they are read again with its first word. */
+    static final long BEGUN_MS = 600;
     /** After the line that says whom it calls: the stop word's chance, while the call already starts. */
     static final long STOP_MS = 1_500;
     /** … when the line stood on the lock screen instead (WakeLine): it has to be looked at first. */
@@ -164,6 +166,8 @@ final class SpokenTurn {
     private boolean early; // the answer (soon) came before the pause was long enough to act
     private Object soon;
     private long softTo, waitsSince; // until when a soft voice may be his; since when a deed waits for it (0: none does)
+    private boolean begun, afresh; // the newest look lacks the word a voice was just beginning; the one being asked for is read for it
+    private boolean late; // the last look for a "stopp" is out, or was
     private int looks; // which look is the newest one
     private int stale; // up to this one they are from before the phone locked or last spoke: their answers do not know what has to wait, or what was asked
     private boolean nothing; // there was a sound, and no word in it: as if nobody had spoken yet
@@ -274,6 +278,10 @@ final class SpokenTurn {
         return now - waitsSince < SOFT_MAX_MS;
     }
 
+    /** The words of the look just asked for end before a voice that was only beginning (TakeSound.cut): whoever says a soft "no" there takes the
+     *  call back. Nothing acts on them; the next look has that word. Once: a television behind him begins again and again. */
+    void begun() { begun = !afresh; }
+
     /** Several times a second: `spokeAt` is when somebody was last heard speaking (0: not yet). */
     void tick(long now, long spokeAt) {
         boolean spoke = spokeAt > since;
@@ -281,11 +289,16 @@ final class SpokenTurn {
         if (!phone.alone()) away = 0; else if (away == 0) away = now;
         if (phase == Phase.STOPPABLE) {
             boolean more = spokeAt > looked || amid(); // said since the line, and not read yet
-            if (more && went == 0) went = now;
+            if (went == 0 && spokeAt > looked) went = now;
             if (now - since >= END_MS) close(); // a reading that does not come
             else if (looking) return;
-            else if (now - since >= (more ? STOP_MAX_MS : chance)) close();
-            else if (more && (quiet >= PAUSE_MS / 2 || now - went >= STOP_RUN_MS)) look(now, spokeAt, false); // was that "stopp"?
+            else if (now - since >= (more ? STOP_MAX_MS : chance)) {
+                if (!more || late) close();
+                else { // said in time, and the PC was still reading what came before it: a "stopp" there was never read (24.12.2026)
+                    late = true;
+                    look(now, spokeAt, false);
+                }
+            } else if (more && (quiet >= PAUSE_MS / 2 || went > 0 && now - went >= STOP_RUN_MS)) look(now, spokeAt, false); // was that "stopp"?
             return;
         }
         if (early && phase == Phase.LISTENING && (spokeAt > looked || quiet >= PAUSE_MS)) {
@@ -298,6 +311,12 @@ final class SpokenTurn {
         talked |= spoke;
         if (went == 0 && spokeAt > looked) went = now;
         if (now - began >= UNHEARD_MS && unread() && !phone.keeps()) { unanswered(); return; }
+        if (begun && spokeAt <= looked && now - looked >= BEGUN_MS) {
+            afresh = true;
+            look(now, spokeAt, last);
+            afresh = false;
+            return;
+        }
         if (limit) {
             if (now - looked >= JUDGE_MS) { unsure |= talked; finish(null, ""); } // no answer: as if the PC could not tell
             return;
@@ -322,6 +341,7 @@ final class SpokenTurn {
 
     private void look(long now, long spokeAt, boolean end) {
         again = order != null && !end && went > 0 && now - went >= AGAIN_MS;
+        begun = false;
         went = 0;
         looks++;
         if (!end && now - spokeAt < EARLY_MS) cuts.add(looks);
@@ -364,6 +384,8 @@ final class SpokenTurn {
         boolean end = kind.equals("send") && !"tell".equals(action) && !cut;
         if (look != looks) {
             if (phase != Phase.LISTENING || !end) return;
+        } else if (begun && phase == Phase.LISTENING && spokeAt <= looked && !end) {
+            return; // tick() reads them again with what was just being said
         } else if (phase == Phase.LISTENING && talked && spokeAt <= looked && (!last && now - Math.max(spokeAt, since) < PAUSE_MS || waitsForHim(kind, end, now))) {
             again = false; // a pause after the cut: should he go on, that may take the order back
             early = true; // tick() gives it again

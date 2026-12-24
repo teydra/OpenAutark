@@ -28,6 +28,7 @@ public final class SpokenTurnTest {
         boolean later; // it waits on the phone for its PC
         boolean alone; // no PC is in reach
         boolean amid; // the last look fell into running talk
+        boolean begins; // a voice is only just beginning where the words of a look are cut (TakeSound.cut)
         int fresh; // how often what was read is left out of the next look
 
         Fake(boolean german, boolean locked) { this(german, locked, false); }
@@ -38,7 +39,7 @@ public final class SpokenTurnTest {
             turn.begin(now);
         }
 
-        @Override public void look(boolean last, String action, List<String> among, String about, String after) { amid = turn.amid(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
+        @Override public void look(boolean last, String action, List<String> among, String about, String after) { amid = turn.amid(); if (begins) turn.begun(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
         @Override public void fresh() { fresh++; }
         @Override public void sure() { sure = true; did.add("sure"); }
         @Override public void ready() { did.add("ready"); }
@@ -125,6 +126,56 @@ public final class SpokenTurnTest {
         check(f.told().isEmpty() && f.speak(600).quiet(1_400).told().equals("look last tell[a, b] about:I am late"), "a message to the one he picks waits too");
         check(f.answer(said("send", "text", "I am late", "to", to("chat", "a", "Anna Meyer", true))).told().equals("send I am late to:chat a Anna Meyer people | over"), "and goes to the other one");
         check(pickedFor(300, call, said("send", "text", "Build it")).told().equals("send Build it | over"), "the end word does not wait there either");
+    }
+    /** The PC is slow, or the "stopp" comes late: it was never read, and the call went on (review of 24.12.2026). */
+    private static void lateStops() {
+        for (long at : new long[] { 1_800, 4_800 }) for (long takes : new long[] { 1_600, 3_600, 6_000 }) for (boolean on : new boolean[] { true, false }) {
+            Fake f = new Fake(false, true);
+            f.speak(1_600).quiet(1_400).answer(thomas()).spoken().told();
+            long from = f.now, readTo = 0, due = 0;
+            boolean stopped = false;
+            while (!f.turn.over() && !stopped && f.now - from < 30_000) {
+                if (due > 0 && f.now >= due) {
+                    due = 0;
+                    stopped = f.answer(said(readTo >= at + 400 ? "stop" : "more")).told().startsWith("hangUp");
+                    continue;
+                }
+                if (on || f.now - from < at + 400) f.speak(200); else f.quiet(200);
+                if (f.told().equals("look")) { due = f.now + takes; readTo = f.now - from; }
+            }
+            check(stopped, "\"stopp\" " + at + " ms after the line, answers after " + takes + " ms, the talk " + (on ? "goes on" : "ends") + ": the call ends");
+        }
+    }
+    /** He says "Call Thomas" and a soft "no" just as the words are cut: it lies behind them (review of 24.12.2026). */
+    private static Fake begins() {
+        Fake f = new Fake(false, false);
+        f.begins = true;
+        check(f.speak(1_600).quiet(600).told().equals("look"), "the pause is read as ever");
+        return f;
+    }
+    private static void justBegun() {
+        Fake f = begins();
+        int cut = f.turn.looks();
+        check(f.quiet(400).told().isEmpty() && f.quiet(200).told().equals("look"), "a word was just beginning there: a moment later all is read, with it");
+        check(f.answer(cut, thomas()).quiet(1_000).told().isEmpty(), "the words without it call nobody");
+        check(f.answer(said("stop")).quiet(200).told().equals("say Stopped."), "it was a \"no\"");
+        f = begins();
+        check(f.answer(thomas()).quiet(600).told().equals("look") && f.quiet(SpokenTurn.PAUSE_MS).told().isEmpty(), "nor when the PC is that quick");
+        check(f.answer(thomas()).told().equals("say Calling Thomas. | call c1"), "a television begins again and again: it is read once more, not for ever");
+        f = begins();
+        check(f.speak(600).answer(thomas()).told().isEmpty() && f.quiet(600).told().equals("look"), "he speaks up: the next pause is read, as ever");
+        f = begins();
+        check(f.answer(said("send", "text", "Build it")).quiet(600).told().equals("send Build it | over"), "the end word was said, whatever begins after it");
+        // the answer to a question back is the last reading, and the one with the word in it is too
+        f = new Fake(false, false);
+        f.speak(1_600).quiet(1_400).answer(said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")))).spoken().told();
+        f.begins = true;
+        check(f.speak(600).quiet(1_200).told().equals("look last call[a, b]") && f.quiet(600).told().equals("look last call[a, b]"), "also after a question back");
+        // in doubt, and its minute is over: judged once more with the word, and without an answer it ends in time all the same
+        f = new Fake(false, false).doubted();
+        f.begins = true;
+        f.speak(SpokenTurn.DOUBT_MS).told();
+        check(f.quiet(1_000 + SpokenTurn.JUDGE_MS).told().endsWith("over kept:"), "a doubt still ends");
     }
     /** The phone asked which Anna, and the PC read what he says to that. `soft`: as in pausedFor. */
     private static Fake pickedFor(long soft, Object question, Object said) {
@@ -330,7 +381,8 @@ public final class SpokenTurnTest {
         f.speak(1_600).quiet(1_400).answer(thomas()).spoken().told();
         check(f.speak(1_800).told().isEmpty() && f.speak(400).told().equals("look") && f.amid, "a television talks on: read in the middle of it, for a \"stopp\" in front of it");
         check(f.answer(said("more")).fresh == 1 && f.speak(1_800).told().isEmpty() && f.speak(400).told().equals("look"), "none: what comes after it is read the same way");
-        check(f.answer(said("more")).speak(1_600).told().equals("over"), "after STOP_MAX_MS talk without a pause is the call's own: it listens no longer");
+        check(f.answer(said("more")).speak(1_600).told().equals("look") && f.speak(1_000).answer(said("more")).speak(200).told().equals("over"), "after STOP_MAX_MS what was not read yet is read once more; then talk without a pause is the call's own");
+        lateStops();
         f = new Fake(false, true);
         f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(2_200).told();
         check(f.speak(2_600).answer(said("stop")).told().equals("hangUp | say Stopped.") && f.spoken().told().equals("over"), "\"stopp\", and the television goes on: the call ends");
@@ -614,6 +666,7 @@ public final class SpokenTurnTest {
         neverBack();
         olderPc();
         softly();
+        justBegun();
         System.out.println("SpokenTurnTest: " + assertions + " assertions passed.");
     }
 
