@@ -12,7 +12,7 @@ import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import { NEEDS_CODE_APP } from '../../../src/runtime/phone/old-app.ts';
 import { ADB_ONLY, isApple, NO_APP_PHONE, NO_IPHONE, SCRIPT_MAX_BYTES, scriptAnswerOf, scriptOnPc, scriptText, UNTRUSTED_SCRIPT, type ScriptPhone } from '../../../src/runtime/phone/script.ts';
 import { scriptTool } from '../../../src/runtime/phone/script-tool.ts';
-import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
+import { needFingerprint, needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { takenSchema, withDeviceArg } from '../../../src/runtime/tools/placement.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -182,7 +182,13 @@ test('it is judged as running code: phone use and running a command, the whole c
   const sentence = (capability: 'phone' | 'commands') => plainSentence(askStep({ ask: said.ask }, capability, false));
   assert.equal(sentence('commands'), 'I want to run my own code in the Autark app on your phone.');
   assert.equal(sentence('phone'), 'I want to use your phone.');
-  assert.notDeepEqual(ask({ serial: GALAXY, code: 'return 2;' }), needs, 'another code is another question');
+  // What a yes is kept under: the same code on the same phone, for either of the two questions.
+  for (const need of needs) {
+    const kept = (args: Record<string, unknown>) => needFingerprint(tool as ToolDef, need, args);
+    assert.equal(kept({ serial: GALAXY, code }), kept({ serial: GALAXY, code }), need.capability);
+    assert.notEqual(kept({ serial: GALAXY, code: 'return 2;' }), kept({ serial: GALAXY, code }), 'another code is another question');
+    assert.notEqual(kept({ serial: 'dev_other', code }), kept({ serial: GALAXY, code }), 'another phone is another question');
+  }
 });
 
 test('a PC named as the phone: its terminal; the Linux PC inside a phone: that phone\'s own number', () => {
@@ -207,9 +213,7 @@ test('the agents\' page: every example is a function body the phone\'s language 
     assert.doesNotMatch(code, /\b(async|await)\b/);
     assert.ok(Buffer.byteLength(code) < SCRIPT_MAX_BYTES);
   }
-  const { description } = scriptTool({} as ScriptPhone);
-  for (const helper of ['log', 'ask', 'until', 'sleep', 'location', 'trash', 'restore']) {
-    assert.match(page, new RegExp(`autark\\.${helper}\\(`), helper);
-    assert.match(description, new RegExp(`autark\\.${helper}\\b`), helper);
-  }
+  // The description names the two that come up most and sends to this page for the rest.
+  for (const helper of ['log', 'ask', 'until', 'sleep', 'location', 'trash', 'restore']) assert.match(page, new RegExp(`autark\\.${helper}\\(`), helper);
+  for (const part of [/autark\.location/, /autark\.ask/]) assert.match(scriptTool({} as ScriptPhone).description, part);
 });
