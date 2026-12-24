@@ -58,7 +58,7 @@ test('the table ranks by the model table\'s overall, not internal smarts, and sh
   const [source] = table.split('\n');
   const columns = columnsOf(table);
   assert.match(source, /^Benchmark figures, not our price; "–" = not measured, never zero.*models\.list\.$/, 'one short line points to models.list for the full legend');
-  assert.ok(source.length < 260, 'the full legend is not repeated in every prompt');
+  assert.ok(source.length < 380, 'the full legend is not repeated in every prompt');
   assert.equal(columns.length, rows(table)[0].split(' | ').length, 'one column per cell of a row');
   assert.equal(columns.slice(1, 5).join(' | '), "overall | intelligence | Arena (people's votes) | Arena rank 1 on", 'the three values side by side, overall first, then where Arena ranks it first');
   assert.ok(!columns.some((column) => column.startsWith('cost per')), 'no cost column while no model has a cost');
@@ -198,6 +198,21 @@ test('13.1.5: the day of release stands behind the name, from any route that kno
     'Claude Fable 5.2 | – | 64 | – | – | agent; agent capability; text with style control (in part) +2 | – | plan | –',
   ]);
   assert.match(scoresText(fable)!, /Arena rank 1 on agent; agent capability \(overall and all 3 categories\); text with style control: french; vision; webdev: image to webdev/, 'models.list keeps them all');
+});
+
+test('13.1.9: a model tested only below its top effort stands above one just ahead of it at max; its figure stays the measured one', () => {
+  const efforts: ModelInfo['efforts'] = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const fable = model('Claude Fable 5.2', { model: 'claude-fable-5-2', efforts, scores: scored(64.4, { effort: 'max' }) });
+  const opus = model('Claude Opus 5.6', { model: 'claude-opus-5-6', efforts, scores: scored(63.3, { effort: 'high' }) });
+  const overall = (table: string) => rows(table).map((line) => line.split(' | ').slice(0, 2).join(' '));
+  const table = factsTable(options([fable, opus]));
+  assert.deepEqual(overall(table), ['Claude Opus 5.6 63 (high)', 'Claude Fable 5.2 64 (max)']);
+  assert.match(table.split('\n')[0], /A score holds for the effort in brackets: one tested only at high would score higher at max, and the order allows for that\./);
+  const first = (patch: Partial<ModelInfo>) => names(factsTable(options([fable, { ...opus, ...patch }])))[0];
+  assert.equal(first({ efforts: ['low', 'medium', 'high'] }), 'Claude Fable 5.2', 'high is the most it takes: nothing to allow for');
+  assert.equal(first({ efforts: [] }), 'Claude Fable 5.2', 'nobody knows its efforts: nothing to allow for');
+  assert.equal(first({ scores: scored(63.3) }), 'Claude Fable 5.2', 'no effort named with the score: nothing to allow for');
+  assert.equal(first({ scores: scored(60, { effort: 'high' }) }), 'Claude Fable 5.2', 'a clear lead stays a lead');
 });
 
 test('2.1.100: a mark says what a turn on this model really takes, by its engine – never what only the model could, and never a video', () => {

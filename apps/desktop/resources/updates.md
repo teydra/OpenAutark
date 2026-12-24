@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.76-beta.9
+- The model table in my instructions compares fairly (13.1.9): a model that was tested only below its highest effort counts 4 points more when the rows are put in order, so Opus 5.6 (63, tested at high) stands above Fable 5.2 (64, tested at max). The figures shown stay the measured ones, with their effort in brackets, and one sentence above the table says so. Where nobody has measured what a coding task costs on a current model, its note gives our estimate, marked with "~". And the rule now says that I can take the better model when unsure, not that I always do. Nothing to repair.
+
 ## 0.3.76-beta.8
 - The switches "Shared files" and "Synced folders" on an Android phone (18.1.5): each now saves every way it can be moved. Check, once the phone runs this version: the person opens Settings › Devices › Shared files on the phone and looks whether both switches stand as they want them. Fix: they set the switch there once more; no agent does it for them.
 - The newest Claude models on the plan: Opus 5.6 and Sonnet 5.6 can now be chosen also where this PC's or phone's Claude Code is older and does not name them yet. Autark asks each Claude account once, with a very short question, whether it answers on them, and lists them a moment later. It asks only while the plan has included quota left, never where the question would cost extra money. And where Claude Code stays on its slower "stable" channel, Autark keeps a newer copy of its own (a few hundred MB) and leaves yours and its settings as they are. Nothing to repair.

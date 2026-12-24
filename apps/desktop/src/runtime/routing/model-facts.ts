@@ -212,7 +212,7 @@ function noteCell(first: ModelInfo, variants: readonly ModelInfo[], notes: Recor
 }
 
 /** The head line; the columns follow it (costColumns), the sources with their links and licences (CC BY) stand under the rows, the full legend in models.list. */
-const TABLE_HEAD = 'Benchmark figures, not our price; "–" = not measured, never zero; compare costs only within one column; plan: included up to quota. A note holds for the day it was written; a newer model may do the same better or cheaper. Columns explained: models.list.';
+const TABLE_HEAD = 'Benchmark figures, not our price; "–" = not measured, never zero; compare costs only within one column; plan: included up to quota. A score holds for the effort in brackets: one tested only at high would score higher at max, and the order allows for that. A note holds for the day it was written; a newer model may do the same better or cheaper. Columns explained: models.list.';
 
 /** Boards named in the prompt's "rank 1" cell; models.list has them all, with their categories. */
 const FIRSTS_SHOWN = 3;
@@ -221,6 +221,19 @@ function boardsOf(firsts: string | undefined): string {
   const boards = [...new Set((firsts ?? '').split('; ').map((part) => (/^[^(]*:/.test(part) ? `${part.slice(0, part.indexOf(':')).trim()} (in part)` : part.replace(/\s*\(.*$/, '').trim())).filter(Boolean))];
   if (!boards.length) return FIRST_ON_NONE;
   return `${boards.slice(0, FIRSTS_SHOWN).join('; ')}${boards.length > FIRSTS_SHOWN ? ` +${boards.length - FIRSTS_SHOWN}` : ''}`;
+}
+
+/**
+ * What a model tested only below its top effort counts for more in the order, never in a figure shown (24.12.2026, Stanislaus:
+ * Fable 5.2, tested at max, stood above the newer Opus 5.6, tested only at high). About the 3 to 4 points of the overall that
+ * the step to max brings Opus 5.6, reckoned from the models Arena measured at both.
+ */
+const BELOW_TOP_EFFORT = 4;
+/** The overall the table is ordered by; undefined without one. */
+function orderScore(scores: ModelScores | undefined, efforts: readonly Effort[]): number | undefined {
+  if (scores?.overall === undefined) return undefined;
+  const { effort } = scores;
+  return scores.overall + (effort && efforts.some((other) => effortRank(other) > effortRank(effort)) ? BELOW_TOP_EFFORT : 0);
 }
 
 /** "4 / 20" */
@@ -235,7 +248,7 @@ const COST_COLUMNS: ReadonlyArray<{ name: string; test: ScoreSource; of: (scores
 /**
  * The live table under "# Models", most able first: the models that can run now, each once. It holds the most used ones
  * (`recent`), and while it has to leave models out, its last place goes to the best-rated one with no use there, so a new
- * release shows up. The ratings are the feed's (the model table's overall), never our separate internal capability estimate.
+ * release shows up. The ratings are the feed's (the model table's overall, orderScore), never our separate internal capability estimate.
  * A cost column stands only when at least max(2, a quarter of the rows) have a figure in it; one left out that some row
  * measured is named in the head line, so the reader knows the test exists and why its column is missing.
  */
@@ -255,7 +268,7 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
     uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
   }));
   type Ranked = (typeof ranked)[number];
-  const rating = ({ scores }: Ranked) => scores?.overall;
+  const rating = ({ scores, model }: Ranked) => orderScore(scores, model.efforts);
   const ablest = (a: Ranked, b: Ranked): number => (rating(b) ?? -1) - (rating(a) ?? -1) || (b.model.smarts ?? -1) - (a.model.smarts ?? -1) || a.model.name.localeCompare(b.model.name);
   ranked.sort((a, b) => b.uses - a.uses || ablest(a, b));
   const shown = ranked.slice(0, FACTS_MODELS);
