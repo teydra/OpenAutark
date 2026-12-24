@@ -92,6 +92,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     encrypt: async (plain) => (await bridge.call('encrypt', { plain })).cipher,
     decrypt: async (cipher, options) => (await bridge.call('decrypt', { cipher }, options?.deadlineMs)).plain,
     notify: async (input) => (await bridge.call('notify', input)).clicked,
+    unnotify: (tag) => bridge.call('notify.close', { tag }),
     openExternal: async (url) => { await bridge.call('openExternal', { url }); },
     openPath: async (target, reveal) => { await bridge.call('openPath', { path: target, reveal }); },
     capture,
