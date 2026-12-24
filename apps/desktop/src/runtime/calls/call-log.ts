@@ -23,7 +23,7 @@ import { askedKind, attachOrRefuse, quietHolder, type Attached, type AttachKind,
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { handOn, hushOut, lateRow, leaveBeside, leaveGuest, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { Gone, legOf, legsOfKey, Listeners, liveLeg, release, setShare, sharesOf, without, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { Gone, legOf, legsOfKey, Listeners, liveLeg, release, setShare, sharesOf, without, type Guest, type Member, type OpenCall, type RunningCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
@@ -34,11 +34,9 @@ import { noteByPeer, recordingToHolder } from './call-peer.ts';
 import { earlierStay, phoneElsewhere, phoneKey, phoneLegs } from './phone-legs.ts';
 import { isOver, legStay, othersStay, over, sameStay, stayed } from './stay.ts';
 
-/** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
-export interface RunningCall { callId: string; conversationId: string }
-
 export { callRowId, callRunning, callStartedAt, thisPc, writeCallRow } from './call-row.ts';
 export { attachKind, type Attached, type AttachKind, type Taken } from './call-attach.ts';
+export type { RunningCall } from './call-members.ts';
 
 export class CallLog {
   private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();

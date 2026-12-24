@@ -48,6 +48,8 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
 export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[] }
 /** A call another PC holds that devices of this PC joined. */
 export interface Guest { id: string; rowId: string; conversationId: string; seq: number; members: Member[] }
+/** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
+export interface RunningCall { callId: string; conversationId: string }
 
 /** The device `key` of this PC is in the call by its own connection now – a joined leg, the holder unless it left (holderOut), or a member of a call another PC holds. Each PC is the authority for its own legs; the row copy can lag. */
 export const liveLeg = (call: OpenCall | undefined, guest: Guest | undefined, holderOut: boolean, key: string): boolean =>
