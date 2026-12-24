@@ -134,12 +134,25 @@ test('the list goes only to whoever signs for this very question with the key it
     await until('it ends', () => heard.over);
     assert.deepEqual(heard.words, []);
   }
-  const other = await asksList(rig, old, { to: phone.me });
-  await until('it ends', () => other.over);
-  assert.deepEqual(other.words, []);
+  for (const wrong of [{ to: phone.me }, { over: 'an earlier question' }]) {
+    const heard = await asksList(rig, old, wrong);
+    await until('it ends', () => heard.over);
+    assert.deepEqual(heard.words, []);
+  }
   const unknown = await asksList(rig, stranger);
   await word(unknown, 'unknown');
   assert.equal(unknown.words.length, 1);
+});
+
+test('strangers who ask without an end use up nothing of what the own devices may ask', async (t) => {
+  const { rig, old } = await three(t);
+  const stranger = await pc(t, 'stranger');
+  await stranger.speaker.begin();
+  for (let i = 0; i < 30; i++) await word(await asksList(rig, stranger), 'unknown');
+  const more = await asksList(rig, stranger);
+  await until('it ends', () => more.over);
+  assert.deepEqual(more.words, []);
+  await word(await asksList(rig, old), 'list');
 });
 
 test('ten ways a minute are looked at, no more; a device that is in still gets its list', async (t) => {

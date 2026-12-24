@@ -229,7 +229,7 @@ export class MyIdService {
   /** Two digits a new device shows, 0-9 (the field turns other scripts' digits into these). */
   async enter(digits: string, press: Press): Promise<Entered> {
     onlyAPress(press);
-    if (!/^[0-9]{2}$/.test(digits)) throw new WorkforceError('validation', 'Type the two digits.');
+    if (!/^[0-9]{2}$/.test(digits)) throw new WorkforceError('bad_request', 'Type the two digits.');
     await this.#next(async () => { if (!this.#speaking) this.#speak(await this.#lock({ wait: press.agent !== undefined })); });
     this.#types = press;
     return this.#joining.enter(digits);

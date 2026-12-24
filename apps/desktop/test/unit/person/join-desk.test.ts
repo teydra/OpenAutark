@@ -307,6 +307,15 @@ test('a device that was removed does not come back in with its old key, whatever
   assert.equal(inList(rig.pc), 1);
 });
 
+test('what is not two digits is no entry: it closes nothing and counts for nothing', async (t) => {
+  const rig = await first(t);
+  const phone = await pc(t, 'phone');
+  const { in: come } = await comes(phone, rig, { digits: '47' });
+  await holds(rig, 1);
+  for (const typed of ['4', '474', '4a', ' 47', '']) await assert.rejects(rig.desk.enter(typed), /two digits/);
+  await types(rig, '47', come);
+});
+
 test('when the entry cannot be written down, nobody gets the guess', async (t) => {
   const rig = await first(t);
   const file = path.join(rig.pc.dir, 'tries');

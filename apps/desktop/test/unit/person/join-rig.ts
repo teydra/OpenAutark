@@ -146,10 +146,10 @@ export async function comes(newer: Pc, rig: DeskRig, ask: Ask = {}): Promise<{ a
   return { asker, in: come };
 }
 
-/** A device asks for the list with its own key (`by` signs); `way`: what it shows when this desk does not know it. */
-export async function asksList(rig: DeskRig, by: Pc, { way, as = 'now', key = by.me, to = rig.pc.me }: { way?: unknown; as?: 'now' | 'next'; key?: string; to?: string } = {}): Promise<Heard> {
+/** A device asks for the list with its own key (`by` signs); `way`: what it shows when this desk does not know it; `over`: it signs for that question instead. */
+export async function asksList(rig: DeskRig, by: Pc, { way, as = 'now', key = by.me, to = rig.pc.me, over }: { way?: unknown; as?: 'now' | 'next'; key?: string; to?: string; over?: string } = {}): Promise<Heard> {
   const { e, cipher } = await toBox(rig.box.pub, ASK_INFO);
-  const sig = by.speaker.sign(Buffer.from(againText(rig.root, to, key, e)), as);
+  const sig = by.speaker.sign(Buffer.from(againText(rig.root, to, key, over ?? e)), as);
   const c = await sealJson(cipher, { v: VERSION, kind: 'pc', again: { key, sig } });
   const [mine, theirs] = talks();
   const talk = new SealedTalk(mine, cipher);
