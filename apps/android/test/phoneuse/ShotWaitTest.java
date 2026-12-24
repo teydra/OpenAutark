@@ -50,6 +50,39 @@ public final class ShotWaitTest {
         }
     }
 
+    private static String got(ShotWait.Answer<String> answer) {
+        try { return answer.get(); }
+        catch (ShotFail none) { return none.why.name(); }
+    }
+
+    /** One window's picture as UseService.alone asks for it: Android may stay silent on the first request (24.12.2026). */
+    private static void answers() throws InterruptedException {
+        ShotWait.Answer<String> answer = new ShotWait.Answer<>();
+        answer.asked();
+        check(!answer.await(0) && got(answer).equals("TIMEOUT"), "silent: not over, and no picture so far");
+        answer.asked();
+        answer.came("second");
+        check(answer.await(0) && got(answer).equals("second"), "the second request brings the picture the first one never brought");
+        answer.came("first");
+        check(got(answer).equals("second"), "a picture that comes too late changes nothing");
+
+        answer = new ShotWait.Answer<>();
+        answer.asked();
+        answer.asked();
+        answer.refused(ShotFail.refused(3));
+        check(!answer.await(0), "a second request that Android finds too soon does not end the wait for the first");
+        answer.came("first");
+        check(answer.await(0) && got(answer).equals("first"), "a slow phone's first picture still counts");
+
+        answer = new ShotWait.Answer<>();
+        answer.asked();
+        answer.refused(ShotFail.refused(6));
+        check(answer.await(0) && got(answer).equals("PROTECTED"), "a refusal of all that was asked ends the wait at once, with Android's reason");
+
+        check(ShotWait.SILENT_MS > 333, "Android refuses a second request for one window within 333 ms");
+        check(ShotWait.HIDE_MS - ShotWait.SILENT_MS >= 1_000, "the second request keeps most of a Send's time");
+    }
+
     private static void screenshots(boolean explicit) throws InterruptedException {
         BubbleCapture task = new BubbleCapture();
         BubbleCapture agent = new BubbleCapture();
@@ -280,6 +313,7 @@ public final class ShotWaitTest {
         failures();
         quality();
         enteringBar();
+        answers();
         screenshots(false);
         screenshots(true);
 
@@ -378,6 +412,9 @@ public final class ShotWaitTest {
                 "20.12.2026: the person's picture is the apps' windows alone where it can be, and then the bubble stays; agents keep the display");
         check(capture2.split("!apps\\.matches\\(apps\\(session\\)\\)", -1).length == 3 && alone.contains("new Rect(app.left, app.top, app.right, app.bottom)")
                 && alone.contains("if (!app.shaped("), "the same windows before and after, each picture at its window's place");
+        check(alone.contains("answer.await(ShotWait.remaining(from, deadline, ShotWait.SILENT_MS))") && alone.split("\\bask\\(app, answer\\);", -1).length == 3
+                && alone.contains("|| SystemClock.elapsedRealtime() + AGAIN_MS >= deadline) throw no;"),
+                "24.12.2026: a window Android stays silent about is asked again in time, and none is asked for once a Send's time is over");
         check(capture2.contains("if (route == BubbleCapture.Route.DENY) throw session.denied(")
                 && !capture2.replace(alone, "").contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); missed = none; full = null; }")
                 && agent.contains(": missed != null ? missed.forAi() :")
