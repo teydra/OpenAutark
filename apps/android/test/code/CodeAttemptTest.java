@@ -48,10 +48,14 @@ public final class CodeAttemptTest {
         int person = verified.indexOf("if (!attempt.person(UseService.acted())) { failed(CodeAttempt.AGENT); return; }");
         check(person > 0 && person < verified.indexOf("CodeSwitch.set(this, device, true)"), "Android's yes counts only for a person's own attempt");
         check(between(page, "private void failed(", "private void verified()").contains("attempt.end();"), "Android's no ends it");
+        check(page.contains("private static final CodeAttempt attempt = new CodeAttempt();"), "a page made anew goes on with the same attempt");
+        String drawn = between(page, "private void render() {", "private void approve() {");
+        check(drawn.contains("toggle.setOnCheckedChangeListener(") && !drawn.contains("toggle.setOnClickListener("), "a pulled switch does what a tapped one does");
+        check(drawn.indexOf("toggle.setChecked(on);") < drawn.indexOf("toggle.setOnCheckedChangeListener("), "and drawing it does nothing");
         int on = 0;
         try (Stream<Path> files = Files.walk(code)) {
             for (Path file : (Iterable<Path>) files.filter(each -> each.toString().endsWith(".java"))::iterator)
-                on += read(file).split("CodeSwitch\\.set\\([^;]*true\\)", -1).length - 1;
+                on += read(file).split("CodeSwitch\\.set\\((?![^;]*, false\\))", -1).length - 1;
         }
         check(on == 1, "and nothing else turns it on");
     }
