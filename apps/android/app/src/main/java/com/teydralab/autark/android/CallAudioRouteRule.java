@@ -353,8 +353,15 @@ public final class CallAudioRouteRule {
 
         boolean owes(String key) { return owed.containsKey(key); }
 
-        /** True when `key` was at 0 before the call: Android calls that muted too. */
-        boolean silent(String key) { return owes(key) && owed.get(key)[0] == 0; }
+        /**
+         * The same while the stream is muted, by a mute key or by a level of 0. That is the whole stream's: each output reads 0, whatever it
+         * keeps. One that had a level before the call waits for the end of it. One that was at 0 gets its 0 as long as the call's may be under it.
+         */
+        int muted(String key) {
+            int[] one = owed.get(key);
+            if (one == null || one[0] != 0) return -1;
+            return one[1] != 0 ? 0 : back(key, 0);
+        }
 
         private void drop(String key) { owed.remove(key); set.remove(key); mine.remove(key); right.remove(key); }
 

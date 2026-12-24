@@ -323,10 +323,10 @@ final class CallLoudness {
         int output = CallAudioRoute.output(audio, call), stream = call ? CallAudioRouteRule.callStream(output) : AudioManager.STREAM_MUSIC;
         String key = CallAudioRouteRule.Levels.key(stream, output);
         if (!levels.owes(key)) return false;
-        if (audio.isStreamMute(stream) && !levels.silent(key)) return true; // it reads 0 now, whatever it is
+        boolean muted = audio.isStreamMute(stream);
         int now = audio.getStreamVolume(stream);
         if (CallAudioRoute.output(audio, call) != output) return true; // `now` may be the next output's
-        int back = levels.back(key, now);
+        int back = muted ? levels.muted(key) : levels.back(key, now);
         if (back >= 0) levels.seen(key, write(audio, stream, now, back, false));
         return levels.owes(key);
     }
