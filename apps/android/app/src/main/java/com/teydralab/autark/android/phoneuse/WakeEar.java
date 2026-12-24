@@ -44,7 +44,7 @@ final class WakeEar implements WakeWord {
     /** After a sound in it a look goes on for so long: whoever was cut off says it again, and is heard. */
     static final int MORE = SpokenAudio.RATE * 5;
     /** So much of the last moments has to stand out before the room counts as no longer still. SoundGate stays open 0.8 s after a sound,
-     *  so this is one of 0.4 s, or two short ones: steady noise alone opens it now and then, for an instant (WakeRestTest). */
+     *  so this is one of 0.4 s, or two short ones: a creak alone ends no nap. */
     static final int LASTS = SpokenAudio.RATE * 6 / 5;
     /** No sound at all for so long: no look, something is wrong with the microphone. */
     static final int SILENT = SpokenAudio.RATE * 3;
