@@ -356,6 +356,18 @@ public final class WakeEarTest {
                 take.heard(block, count);
             }, () -> { });
             to[0].heard(sound, sound.length);
+            if (amplitude == 60 && lifts) { // the phone's own line, far louder than he spoke: his answer is lifted as his call was
+                short[] line = new short[LiveMic.BLOCK];
+                for (int i = 0; i < line.length; i++) line[i] = (short) (100 * sound[i]);
+                source.own(true);
+                for (int i = 0; i < 40; i++) to[0].heard(line, line.length);
+                source.own(false);
+                loudest[1] = 0;
+                for (int i = 0; i < 6; i++) to[0].heard(sound, sound.length);
+                check(loudest[1] > 10 * amplitude, "after the phone's own line: " + loudest[1]);
+                source.stop();
+                continue;
+            }
             source.stop();
             boolean soft = amplitude == 60 && lifts;
             check(loudest[0] <= amplitude, "the words' net hears the sound as it is: " + loudest[0]);

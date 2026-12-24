@@ -177,6 +177,10 @@ final class WakeEar implements WakeWord {
         int words = hit, after = late;
         Lift louder = lift;
         return new MicSource() {
+            private volatile boolean own;
+
+            @Override public void own(boolean on) { own = on; }
+
             @Override public int words() { return words; }
 
             @Override public int late() { return after; }
@@ -185,7 +189,7 @@ final class WakeEar implements WakeWord {
                 synchronized (WakeEar.this) {
                     if (gone || phase != Phase.TAKEN) return false;
                     lost = end;
-                    sink = louder == null ? to : (block, count) -> to.heard(louder.raised(block, count), count);
+                    sink = louder == null ? to : (block, count) -> to.heard(louder.raised(block, count, own), count);
                     return true;
                 }
             }

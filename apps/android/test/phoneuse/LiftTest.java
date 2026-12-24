@@ -1,7 +1,8 @@
 // Owns: host checks of the lift of a softly called take (owner, 24.12.2026): a soft call reaches the loudness the word check asks
 // for, one of ordinary loudness stays as it is to the sample; who speaks up afterwards is neither cut off nor followed by a room as
 // loud as he was; the phone's own vibration and a knock take nothing away from the rest of a soft request; and a room, a hum or a
-// rumble without a voice stays without one. Made sounds, so the numbers are exact; real calls and rooms: hotword/README.md.
+// rumble without a voice stays without one, also in a long pause; neither a television softer than he is nor the phone's own line
+// counts as the person. Made sounds, so the numbers are exact; real calls and rooms: hotword/README.md.
 // Never: a check of what a recognizer writes.
 package com.teydralab.autark.android.phoneuse;
 
@@ -62,14 +63,17 @@ public final class LiftTest {
     private static short[] cut(short[] pcm, int from, int to) { return java.util.Arrays.copyOfRange(pcm, from, to); }
 
     /** What a take gets whose hit lies `hit` samples into it, in blocks of `size`. */
-    private static short[] lifted(short[] take, int hit, int size) {
+    private static short[] lifted(short[] take, int hit, int size) { return lifted(take, hit, size, 0, 0); }
+
+    /** The same, and from `line` to `end` the phone itself speaks. */
+    private static short[] lifted(short[] take, int hit, int size, int line, int end) {
         Lift lift = Lift.of(cut(take, Math.max(0, hit - Lift.look()), hit), hit + HUM);
         if (lift == null) return take;
         short[] out = new short[take.length], block = new short[size];
         for (int from = 0; from < take.length; from += size) {
             int count = Math.min(size, take.length - from);
             System.arraycopy(take, from, block, 0, count);
-            System.arraycopy(lift.raised(block, count), 0, out, from, count);
+            System.arraycopy(lift.raised(block, count, from >= line && from < end), 0, out, from, count);
         }
         return out;
     }
@@ -91,7 +95,9 @@ public final class LiftTest {
         speaksUp();
         humAndKnock();
         backSlowly();
+        television();
         noVoice();
+        ownLine();
         System.out.println("LiftTest: " + assertions + " assertions passed");
     }
 
@@ -174,6 +180,17 @@ public final class LiftTest {
         check(level(lifted(quiet, HIT, LiveMic.BLOCK), 25_000, 32_000) - level(quiet, 25_000, 32_000) < first, "never above what the call had needed");
     }
 
+    /** It ran all along, softer than he calls. He speaks up and is done: it does not come up at all, so it cannot hold his turn. */
+    private static void television() {
+        for (double loud : new double[] { -46, -38, -30 }) {
+            short[] take = both(called(-80, -54, speech(3_000, loud)), speech(5_500, -62));
+            take = after(take, both(speech(20_000, -62), room(20_000, -80, 8)));
+            short[] louder = lifted(take, HIT, LiveMic.BLOCK);
+            double first = level(louder, 5_600, 6_600) - level(take, 5_600, 6_600), last = level(louder, 24_000, 25_000) - level(take, 24_000, 25_000);
+            check(last < first + 0.5, "a television behind a request at " + loud + " dBFS: lifted by " + first + " dB, 18 seconds later by " + last);
+        }
+    }
+
     /** What is lifted without a voice in it has none afterwards: no recognizer gets it, as before. */
     private static void noVoice() {
         for (double level : new double[] { -90, -78, -66, -54 }) {
@@ -184,5 +201,23 @@ public final class LiftTest {
         check(!voice(rumble, 0, 4_000) && !voice(lifted(rumble, HIT, LiveMic.BLOCK), 0, 4_000), "a rumble does not become loud enough to pass for a voice");
         short[] tail = lifted(called(-72, -58, room(6_000, -72, 7)), HIT, LiveMic.BLOCK);
         check(!voice(tail, 3_300, 8_000), "nor does the room after a soft call");
+        // the lift that he spoke away does not climb by itself in his long pause: that climb alone would look like a voice
+        for (double level : new double[] { -78, -72, -66, -60, -54 }) for (double loud : new double[] { -45, -35, -25 }) {
+            short[] pause = called(level, -58, after(speech(3_000, loud), new short[SpokenAudio.samples(24_000)]));
+            short[] louder = lifted(pause, HIT, LiveMic.BLOCK);
+            for (int from = 6_000; from < 29_000; from += 1_000) for (int ms : new int[] { 4_000, 10_000, 20_000 })
+                if (from + ms <= 29_500) check(!voice(louder, from, from + ms), "a room of " + level + " dBFS after a request at " + loud + ": " + ms + " ms from " + from);
+        }
+    }
+
+    /** "Call whom?" out of the phone's own loudspeaker, louder than he speaks: his soft answer is lifted as his call was. */
+    private static void ownLine() {
+        for (double line : new double[] { -40, -25, -12 }) {
+            short[] take = called(-78, -58, after(speech(1_500, -58), speech(2_000, line), speech(3_000, -58)));
+            int from = SpokenAudio.samples(4_000) / LiveMic.BLOCK * LiveMic.BLOCK, to = SpokenAudio.samples(6_000) / LiveMic.BLOCK * LiveMic.BLOCK + LiveMic.BLOCK;
+            double by = level(lifted(take, HIT, LiveMic.BLOCK, from, to), 6_100, 9_000) - level(take, 6_100, 9_000);
+            double before = level(lifted(take, HIT, LiveMic.BLOCK, from, to), 3_000, 4_000) - level(take, 3_000, 4_000);
+            check(before > 10 && Math.abs(by - before) < 1, "a line at " + line + " dBFS: the answer is lifted by " + by + " dB, the request before it by " + before);
+        }
     }
 }
