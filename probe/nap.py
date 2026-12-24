@@ -1,0 +1,507 @@
+# THROWAWAY: lets a locked emulator lie still until "Hey Autark" naps, and writes down what the phone itself says about it.
+# nap.py <A|B1|B2|C1|C2> <voice folder> <out>. Sound goes through the host's null sink, never through gRPC: gRPC keeps what nobody
+# records and would hand a word spoken between two looks to the next look.
+import calendar, json, os, re, subprocess, sys, threading, time
+import numpy as np
+from scipy.signal import resample_poly
+
+JOB, VOICE, OUT = sys.argv[1:4]
+PKG = 'com.teydralab.autark.android.preview'
+RATE = 16000
+LEVEL = 60 if JOB == 'B1' else 12
+os.makedirs(OUT, exist_ok=True)
+T0 = time.time()
+RESULT = {'job': JOB, 'noise': LEVEL}
+
+
+def sh(command, timeout=60):
+    try:
+        return subprocess.run(['adb', 'shell', command], capture_output=True, text=True, errors='replace', timeout=timeout).stdout.replace('\r', '')
+    except subprocess.TimeoutExpired:
+        return ''
+
+
+def emu(*args):
+    return subprocess.run(['adb', 'emu', *args], capture_output=True, text=True, timeout=30).stdout.replace('\r', '').strip()
+
+
+def note(line):
+    text = f'{time.strftime("%H:%M:%S", time.gmtime())} {time.time() - T0:7.1f} {line}'
+    print(text, flush=True)
+    with open(OUT + '/drive.txt', 'a') as file:
+        file.write(text + '\n')
+
+
+def keep(**what):
+    RESULT.update(what)
+    json.dump(RESULT, open(OUT + '/result.json', 'w'), indent=1, default=str)
+
+
+# ---------------------------------------------------------------- the two clocks: everything below is in the phone's time
+def offset():
+    best = None
+    for _ in range(8):
+        a = time.time(); there = sh('date +%s.%N').strip(); b = time.time()
+        if re.fullmatch(r'\d+\.\d+', there) and (best is None or b - a < best[0]):
+            best = (b - a, float(there) - (a + b) / 2)
+    return best
+
+
+TRIP, OFF = offset()
+
+
+def now():
+    return time.time() + OFF
+
+
+# ---------------------------------------------------------------- the phone's log
+LOG = []
+
+
+def follow_log():
+    since = '1'
+    while True:
+        run = subprocess.Popen(['adb', 'logcat', '-v', 'epoch', '-T', since, 'autark:V', 'PowerManagerService:I', 'AndroidRuntime:E', '*:S'], stdout=subprocess.PIPE, text=True, errors='replace')
+        for line in run.stdout:
+            hit = re.match(r'\s*(\d+\.\d+)\s+\d+\s+\d+\s+\w\s+(.*?)\s*: (.*)$', line)
+            if hit:
+                LOG.append((float(hit[1]), hit[2], hit[3].strip()))
+                with open(OUT + '/app.log', 'a') as file:
+                    file.write(f'{hit[1]} {hit[2]}: {hit[3].strip()}\n')
+        since = f'{LOG[-1][0] + 0.001:.3f}' if LOG else '1'
+        time.sleep(1)
+
+
+def logged(pattern, since, until=1e12):
+    return [(at, text) for at, tag, text in list(LOG) if since <= at <= until and re.search(pattern, text)]
+
+
+def wait(pattern, since, seconds):
+    end = time.time() + seconds
+    while True:
+        hits = logged(pattern, since)
+        if hits:
+            return hits[0]
+        if time.time() > end:
+            return None
+        time.sleep(0.05)
+
+
+def ours(since, until=1e12):
+    return [f'{at:.3f} {text}' for at, tag, text in list(LOG) if since <= at <= until and (tag == 'autark' or 'ake' in text or 'leep' in text)]
+
+
+# ---------------------------------------------------------------- Android's own list of recordings
+EVENTS, LOCK = {}, threading.Lock()
+ZONE = sh('date +%z').strip() or '+0000'
+YEAR = sh('date +%Y').strip()
+SHIFT = (1 if ZONE[0] == '+' else -1) * (int(ZONE[1:3]) * 3600 + int(ZONE[3:5]) * 60)
+
+
+def poll():
+    text = sh('dumpsys audio')
+    with LOCK:
+        for hit in re.finditer(r'(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)[:.](\d{3}) rec (\w+) (.*)', text):
+            if PKG not in hit[8]:
+                continue
+            at = calendar.timegm(time.strptime(f'{YEAR}-{hit[1]}-{hit[2]} {hit[3]}:{hit[4]}:{hit[5]}', '%Y-%m-%d %H:%M:%S')) - SHIFT + int(hit[6]) / 1000
+            riid = re.search(r'riid:(-?\d+)', hit[8])
+            EVENTS[(at, hit[7], riid and riid[1])] = hit[0]
+    return text
+
+
+def poller():
+    while True:
+        time.sleep(15)
+        poll()
+
+
+def recordings(since=0):
+    """[start, stop or None] of every recording of the app, in the phone's time."""
+    with LOCK:
+        rows = sorted(EVENTS)
+    out, live = [], {}
+    for at, kind, riid in rows:
+        if kind == 'start' and riid not in live:
+            live[riid] = len(out); out.append([at, None])
+        elif kind in ('stop', 'release') and riid in live:
+            out[live.pop(riid)][1] = at
+    return [row for row in out if row[1] is None or row[1] >= since]
+
+
+def nap(since, seconds, looks=2):
+    """When the listener's microphone closed for a nap after `since`: `looks` short recordings with pauses follow it."""
+    end = time.time() + seconds
+    while time.time() < end:
+        poll()
+        rows = recordings(since)
+        for i in range(len(rows) - looks):
+            following = rows[i + 1:i + 1 + looks]
+            if all(r[1] for r in rows[i:i + 1 + looks]) and all(r[1] - r[0] < 3.5 for r in following) \
+                    and all(3 < b[0] - a[1] < 9 for a, b in zip(rows[i:], following)) and not logged('nap over', rows[i][1]):
+                return rows[i][1]
+        time.sleep(3)
+    return None
+
+
+def reopened(since, seconds=20):
+    """The first recording that begins after `since`."""
+    end = time.time() + seconds
+    while time.time() < end:
+        poll()
+        for start, stop in recordings(since):
+            if start >= since:
+                return start
+        time.sleep(0.5)
+    return None
+
+
+def next_look():
+    """The start of a look at least 3 s ahead, and the period, from the last looks."""
+    poll()
+    starts = [r[0] for r in recordings(now() - 45) if (r[1] or now()) - r[0] < 8]  # not the long one before the nap
+    steps = np.diff(starts)
+    period = float(np.median(steps)) if len(steps) else 5.0
+    at = starts[-1]
+    while at < now() + 3:
+        at += period
+    return at, period
+
+
+# ---------------------------------------------------------------- the room: steady noise, one voice, and an ear that says when it really sounded
+def endless(level):
+    path = '/tmp/noise.raw'
+    np.clip(np.random.default_rng(2).normal(0, level, RATE * 3600), -32768, 32767).astype('<i2').tofile(path)
+    subprocess.Popen(['pacat', '--raw', '--device=room', f'--rate={RATE}', '--channels=1', '--format=s16le', path])
+
+
+HEARD = []  # (phone time, rms) of each 20 ms in the room
+
+
+def ear():
+    run = subprocess.Popen(['parec', '--raw', '--device=room.monitor', f'--rate={RATE}', '--channels=1', '--format=s16le', '--latency-msec=20'], stdout=subprocess.PIPE)
+    while True:
+        block = run.stdout.read(640)
+        if len(block) < 640:
+            return
+        HEARD.append((now(), float(np.sqrt(np.mean(np.frombuffer(block, '<i2').astype(float) ** 2)))))
+
+
+from piper import PiperVoice
+from piper.config import SynthesisConfig
+voice = PiperVoice.load(VOICE + '/v.onnx')
+SPEAKERS = [99, 101, 103, 105, 107]  # the net was trained on none of them
+HEY = ['[[ hˈeɪ ˈɔːtɑːɹk ]]', '[[ hˈeɪ ˈaʊtɑːɹk ]]', '[[ hˈeɪ ɔːtˈɑːɹk ]]']
+
+
+def clip(name, sound):
+    path = f'/tmp/{name}.raw'
+    np.clip(sound, -32768, 32767).astype('<i2').tofile(path)
+    return path
+
+
+def words(take):
+    how = SynthesisConfig(speaker_id=SPEAKERS[take % 5], length_scale=1.05 + 0.05 * (take % 3), noise_scale=0.55, noise_w_scale=0.6)
+    sound = np.concatenate([part.audio_float_array for part in voice.synthesize(HEY[take % 3], how)])
+    sound = resample_poly(sound, RATE, voice.config.sample_rate)
+    voiced = np.flatnonzero(np.abs(sound) > 0.02)
+    sound = sound[voiced[0]:voiced[-1] + 1]
+    level = np.sqrt(np.mean(sound[np.abs(sound) > 0.02] ** 2))
+    return clip(f'hey{take}', sound * (2600 / level)), len(sound) / RATE  # about -22 dBFS: a phone one metre away
+
+
+LEADS = [0.1]
+
+
+def play(path, at=None):
+    """Plays it, at the phone's time `at` if given; returns when the room really heard it begin and end."""
+    if at is not None:
+        time.sleep(max(0, at - OFF - float(np.median(LEADS)) - time.time()))
+    began = now()
+    subprocess.run(['paplay', '--raw', '--device=room', f'--rate={RATE}', '--channels=1', '--format=s16le', '--latency-msec=60', path])
+    time.sleep(0.15)
+    loud = [t for t, rms in HEARD[-1500:] if t >= began and rms > 300]
+    if not loud:
+        note('the room heard nothing of ' + path)
+        return began, now()
+    LEADS.append(loud[0] - 0.02 - began)
+    return loud[0] - 0.02, loud[-1]
+
+
+# ---------------------------------------------------------------- the phone's states
+def put(name, body):
+    open('/tmp/' + name, 'w').write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" + body + '\n</map>\n')
+    subprocess.run(['adb', 'push', '/tmp/' + name, '/data/local/tmp/' + name], capture_output=True)
+    sh(f'cat /data/local/tmp/{name} | run-as {PKG} sh -c "mkdir -p shared_prefs; cat > shared_prefs/{name}"')
+
+
+def hours():
+    hit = re.search(r'name="wake_hours">([^<]*)', sh(f'run-as {PKG} cat shared_prefs/todo_button.xml'))
+    return hit and hit[1]
+
+
+def fresh():
+    """A new process whose hours are all rare ones, listening on the locked phone; returns when it was locked."""
+    sh(f'am force-stop {PKG}'); sh('settings put secure enabled_accessibility_services null'); time.sleep(2)
+    put('todo_button.xml', '<boolean name="hotword" value="true" />\n<string name="lock_screen">send</string>\n<string name="wake_hours">' + ','.join(['0'] * 168) + '</string>')
+    put('phone-use-disclosure.xml', '<int name="disclosureAgreed" value="2" />')
+    began = now()
+    sh('input keyevent 224'); sh('wm dismiss-keyguard'); time.sleep(1)
+    note('start: ' + sh(f'am start -W -n {PKG}/com.teydralab.autark.android.MainActivity').replace('\n', ' '))
+    time.sleep(8)
+    sh(f'settings put secure enabled_accessibility_services {PKG}/com.teydralab.autark.android.phoneuse.UseService'); sh('settings put secure accessibility_enabled 1')
+    up = wait('Hey Autark: listening', began, 60)
+    note(f'listens: {up}')
+    sh('input keyevent 3'); time.sleep(2)
+    if not up:
+        shot('deaf'); note('\n'.join(ours(began)))
+        note(sh('dumpsys accessibility | grep -iE "bound|crash|enabled serv" | head -8')); note(str(hours()))
+    return lock()
+
+
+def lock():
+    sh('input keyevent 223'); time.sleep(2.5)
+    slept = logged('Going to sleep|Sleeping', now() - 6)
+    at = slept[-1][0] if slept else now() - 2.5
+    note(f'locked at {at:.3f}: ' + ' '.join(re.findall(r'mWakefulness=\w+', sh('dumpsys power'))) + ' keyguard ' + str(re.findall(r'(?:mShowing|showing)=(\w+)', sh('dumpsys window policy'))[:1]))
+    return at
+
+
+def shot(name):
+    with open(f'{OUT}/{name}.png', 'wb') as file:
+        file.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
+
+
+def rested(name, since, seconds=420):
+    """Waits for the nap and says how long the phone lay still before it."""
+    begin = nap(since, seconds)
+    if begin is None:
+        note(f'{name}: NO NAP within {seconds} s'); note('\n'.join(ours(since)[-30:])); note('hours ' + str(hours()))
+        note('recordings ' + str(recordings(since)[-6:])); keep(**{name: 'no nap'})
+        return None
+    note(f'{name}: nap began {begin:.3f}, {begin - since:.1f} s after {since:.3f}')
+    return begin
+
+
+def measure(name, begin, until):
+    """The looks of a nap: how long each held the microphone open, and from one to the next."""
+    poll()
+    rows = [r for r in recordings(begin + 0.5) if r[0] > begin and r[1] and r[1] <= until]
+    opened, steps = [b - a for a, b in rows], list(np.diff([r[0] for r in rows]))
+    facts = dict(looks=len(rows), seconds=round(until - begin, 1), open_median=round(float(np.median(opened)), 3), open_min=round(min(opened), 3), open_max=round(max(opened), 3),
+                 period_median=round(float(np.median(steps)), 3), period_min=round(min(steps), 3), period_max=round(max(steps), 3), open_share=round(sum(opened) / (until - begin), 3)) if len(rows) > 1 else dict(looks=len(rows))
+    note(f'{name}: ' + json.dumps(facts)); keep(**{name: facts})
+    return rows
+
+
+SAMPLER = '''while :; do
+echo "S $(date +%s.%N)"
+dumpsys power | grep -E "_WAKE_LOCK +'(autark:|AudioIn)" | cut -c1-90
+echo "M $(date +%s.%N)"
+dumpsys audio | sed -n '/RecordActivityMonitor/,/vents log/p' | grep -E "active|source client"
+echo "E $(date +%s.%N)"
+sleep 0.4
+done
+'''
+
+
+def sampled(name, rows):
+    """What Android lists as held and recording, inside the looks and between them."""
+    parts, current = [], None
+    for line in open(OUT + '/samples.txt', errors='replace'):
+        line = line.strip()
+        if line[:2] == 'S ':
+            current = dict(s=float(line[2:]), locks=[], recs=[])
+        elif current and line[:2] == 'M ':
+            current['m'] = float(line[2:])
+        elif current and line[:2] == 'E ':
+            current['e'] = float(line[2:]); parts.append(current); current = None
+        elif current:
+            (current['recs'] if 'm' in current else current['locks']).append(line)
+    count = dict(between=0, inside=0, edge=0, between_locks={}, inside_locks={}, between_recording=0, inside_recording=0)
+    for p in parts:
+        for a, b, what in ((p['s'], p['m'], 'locks'), (p['m'], p['e'], 'recs')):
+            if not rows or a < rows[0][0] or b > rows[-1][1]:
+                continue
+            where = 'inside' if any(r[0] + 0.1 < a and b < r[1] - 0.1 for r in rows) else 'between' if all(b < r[0] - 0.1 or a > r[1] + 0.15 for r in rows) else 'edge'
+            if what == 'locks':
+                count[where] += 1
+                if where != 'edge':
+                    for held in {re.search(r"'([^']+)'", l)[1] for l in p['locks'] if re.search(r"'([^']+)'", l)}:
+                        count[where + '_locks'][held] = count[where + '_locks'].get(held, 0) + 1
+            elif where != 'edge' and any('active? true' in l or 'active?true' in l for l in p['recs']):
+                count[where + '_recording'] += 1
+    note(f'{name}: samples ' + json.dumps(count)); keep(**{name + '_samples': count})
+
+
+def said(name, path, seconds=4.0, at=None):
+    """Says the words and waits for the app's own line; returns (began, ended, line or None)."""
+    began, ended = play(path, at)
+    line = wait('the words were heard', began, ended - began + seconds)
+    note(f'{name}: said {began:.3f}-{ended:.3f}, ' + (f'HEARD {line[0] - ended:+.2f} s after the end: {line[1]}' if line else 'not heard'))
+    return began, ended, line
+
+
+def control(takes):
+    """The same voices to a phone that listens all the time: what is missed here is the net's, not the nap's."""
+    out = {}
+    for take in takes:
+        path, long = words(take)
+        out[take] = bool(said(f'control, voice {take} ({long:.2f} s), full listening', path)[2])
+        time.sleep(14)
+    keep(control=out)
+
+
+# ---------------------------------------------------------------- the jobs
+def quiet_night():
+    control([0, 1])
+    sh('input keyevent 224'); time.sleep(3)
+    still = lock()
+    begin = rested('first nap', still)
+    if not begin:
+        return
+    with open(OUT + '/samples.txt', 'w') as file:
+        sampler = subprocess.Popen(['adb', 'shell', 'sh /data/local/tmp/s.sh'], stdout=file)
+        over = wait('nap over', begin, 11 * 60)
+        sampler.terminate(); sh('pkill -f s.sh')
+    note(f'10 minutes: {over}, {over and over[0] - begin:.1f} s after it began')
+    keep(still_seconds=round(begin - still, 1), gave_up=over, gave_up_after=over and round(over[0] - begin, 1))
+    rows = measure('quiet', begin, over[0] if over else now())
+    sampled('quiet', rows)
+    back = reopened(over[0] - 0.5) if over else None
+    note(f'full listening again at {back}'); time.sleep(20); poll()
+    last = recordings(now() - 15)
+    note(f'20 s later the recordings are {last}')
+    after = said('after it gave up', words(0)[0])
+    time.sleep(15)
+    after2 = said('after it gave up, again', words(1)[0])
+    keep(heard_after=[bool(after[2]), bool(after2[2])])
+    # it said "no more": 6 more minutes of stillness begin none
+    since = now(); more = nap(since, 380)
+    note(f'another nap within 380 s of stillness: {more}'); keep(naps_again=more)
+
+
+def noise_and_clicks(still):
+    begin = rested('nap in noise', still)
+    if not begin:
+        return
+    while now() < begin + 130 and not logged('nap over', begin):
+        time.sleep(1)
+    measure('noise', begin, now()); note('nap over lines so far: ' + str(logged('nap over', begin)))
+    rng = np.random.default_rng(5)
+    click = clip('click', rng.normal(0, 6000, int(0.03 * RATE)))
+    clicks = []
+    for i in range(6):
+        if logged('nap over', begin):
+            note('the nap is over: ' + str(logged('nap over', begin))); break
+        at, period = next_look()
+        t = [0.35, 0.5, 0.65, 0.8, 0.5, 0.65][i]
+        a, b = play(click, at + t)
+        time.sleep(12); poll()
+        look = next((r for r in recordings(a - 8) if r[0] <= a and (r[1] is None or r[1] >= a)), None)
+        clicks.append(dict(into_look=look and round(a - look[0], 2), look_open=look and look[1] and round(look[1] - look[0], 2), ended=logged('nap over', a)))
+        note(f'click {i}: {clicks[-1]}')
+    keep(clicks=clicks)
+    if not logged('nap over', begin):
+        # Android's deepest idle, forced: do the looks go on?
+        note('deviceidle: ' + sh('dumpsys deviceidle force-idle deep').strip()); idle = now()
+        time.sleep(75); note('deviceidle is ' + sh('dumpsys deviceidle get deep').strip()); measure('deep idle', idle, now()); sh('dumpsys deviceidle unforce')
+    # plugged in
+    at = now(); sh('dumpsys battery set ac 1'); sh('dumpsys battery set status 2')
+    over = wait('nap over', at, 20); back = reopened(at)
+    note(f'plugged in at {at:.3f}: {over}; a recording open {back and round(1000 * (back - at))} ms later')
+    none = nap(at, 400)
+    rows = recordings(now() - 5)
+    note(f'400 s on the charger: nap {none}, recordings now {rows}, nap lines {logged("nap over", at + 20)}')
+    keep(plugged=dict(over=over, open_ms=back and round(1000 * (back - at)), nap_within_400_s=none, recording=rows))
+    at = now(); sh('dumpsys battery unplug'); sh('dumpsys battery set status 3')
+    begin = rested('nap after the charger', at, 400)
+    keep(after_charger=begin and round(begin - at, 1))
+
+
+def somebody(still):
+    out = []
+    keep(ends=out)
+    lying = re.search(r'acceleration = (\S+)', emu('sensor', 'get', 'acceleration'))
+    note(f'acceleration {lying and lying[1]}; ' + sh('dumpsys sensorservice | grep -iE "tilt|significant|light|accelero" | head -12'))
+    for name in ('screen', 'power', 'tilt', 'tilt'):
+        begin = rested(f'nap before {name}', still)
+        if not begin:
+            return
+        while now() < begin + 17:
+            time.sleep(0.2)
+        look, period = next_look()
+        time.sleep(max(0, look + 2.5 - now()))  # between two looks: nothing records
+        at = now()
+        if name == 'tilt':
+            note('tilt: ' + emu('sensor', 'set', 'acceleration', '3:9:2' if sum(o['name'] == 'tilt' for o in out) == 0 else '-3:8:-4'))
+        else:
+            sh('input keyevent ' + ('224' if name == 'screen' else '26'))
+            woke = wait('Waking up', at - 0.2, 5)
+            note(f'{name}: {woke}')
+            at = woke[0] if woke else at
+        over = wait('nap over', at - 0.2, 15); back = reopened(at - 0.05)
+        out.append(dict(name=name, over=over and [round(1000 * (over[0] - at)), over[1]], open_ms=back and round(1000 * (back - at))))
+        note(f'{name}: {out[-1]}'); keep(ends=out)
+        time.sleep(4); poll()
+        note(f'{name}: recordings after it {recordings(now() - 4)}')
+        still = now() if name == 'tilt' else lock()
+
+
+def offsets(still, wanted, first):
+    control(range(first, first + 5))
+    out = []
+    since = now()
+    for i, shift in enumerate(wanted):
+        take = first + i
+        path, long = words(take)
+        begin = rested(f'nap {i}', since)
+        if not begin:
+            break
+        while now() < begin + 17:
+            time.sleep(0.2)
+        look, period = next_look()
+        began, ended, line = said(f'offset {shift}, voice {take} ({long:.2f} s), look expected at {look:.3f}', path, 2.4, look + shift)
+        over = logged('nap over', began)
+        row = dict(wanted=shift, take=take, heard_first=bool(line), over=over and [round(over[0][0] - began, 2), over[0][1]])
+        if not line:
+            again = said('  said again 3 s later', path, 4, ended + 3)
+            row['heard_second'] = bool(again[2])
+        poll()
+        before = [r for r in recordings(began - 12) if r[0] <= ended]
+        close = min((r[0] for r in recordings(began - 12)), key=lambda s: abs(s + shift - began), default=None)
+        row.update(real_offset=close and round(began - close, 2), looks=[[round(r[0] - began, 2), r[1] and round(r[1] - began, 2)] for r in recordings(began - 7)])
+        out.append(row); keep(offsets=out)
+        note('  ' + json.dumps(row))
+        for text in ours(began - 0.5):
+            note('      ' + text[:230])
+        since = now()
+        time.sleep(3)
+    note('hours still rare: ' + str(set((hours() or '').split(','))))
+
+
+try:
+    note(f'phone {sh("getprop ro.build.fingerprint").strip()}, clock {OFF:+.3f} s (trip {TRIP * 1000:.0f} ms), zone {ZONE}')
+    endless(LEVEL)
+    for job in (follow_log, poller, ear):
+        threading.Thread(target=job, daemon=True).start()
+    open('/tmp/s.sh', 'w').write(SAMPLER); subprocess.run(['adb', 'push', '/tmp/s.sh', '/data/local/tmp/s.sh'], capture_output=True)
+    sh('dumpsys battery unplug'); sh('dumpsys battery set status 3')
+    note('light ' + emu('sensor', 'set', 'light', '0') + ' ' + emu('sensor', 'get', 'light'))
+    note('battery ' + ' '.join(sh('dumpsys battery | grep -E "powered|status|level"').split()))
+    still = fresh()
+    time.sleep(6)
+    text = poll()
+    open(OUT + '/audio.txt', 'w').write(text[text.find('RecordActivityMonitor'):][:12000])
+    note(f'room {np.median([r for _, r in HEARD[-200:]]):.0f} RMS; recordings {recordings()}')
+    {'A': quiet_night, 'B1': lambda: noise_and_clicks(still), 'B2': lambda: somebody(still),
+     'C1': lambda: offsets(still, [0.0, 1.0, 2.0, 3.0, 4.0], 0), 'C2': lambda: offsets(still, [0.5, 1.5, 2.5, 3.5, 4.5], 0)}[JOB]()
+finally:
+    sh('dumpsys battery reset')
+    crash = [t for _, tag, t in LOG if tag == 'AndroidRuntime']
+    note('crashes: ' + '\n'.join(crash[:20]) if crash else 'no crash')
+    gaps = [round(b[0] - a[0], 2) for a, b in zip(HEARD, HEARD[1:]) if b[0] - a[0] > 0.3]
+    note(f'the room\'s ear: {len(HEARD)} blocks, silent ones {sum(r < 1 for _, r in HEARD)}, holes {gaps[:10]}')
+    poll(); open(OUT + '/events.txt', 'w').write('\n'.join(f'{k[0]:.3f} {v}' for k, v in sorted(EVENTS.items())))
+    note('RESULT ' + json.dumps(RESULT, default=str))
+    os._exit(0)
