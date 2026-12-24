@@ -94,14 +94,17 @@ const messagesWith = async (words) => (await owner.call('messages.list', { conve
 const tasksWith = async (words) => (await owner.call('tasks.list', { limit: 500, includeSteps: true })).filter((task) => `${task.title}\n${task.notes}`.includes(words));
 const expected = [];
 /** On the PC once, with the bytes that were picked – and still once when everything has settled. */
-const arrives = async (what, find, words, picked, ms = 150_000) => {
+const arrives = async (what, find, words, picked, ms = 150_000, pageToo = false) => {
   const from = Date.now(), found = await until(async () => { const list = await find(words); return list.length ? list : undefined; }, ms, 700);
   if (!check(found, `${what} is on the PC${found ? ` after ${((Date.now() - from) / 1000).toFixed(1)} s` : ''}`)) return false;
   const files = found[0].attachments ?? found[0].files ?? [];
-  if (check(files.length === 1, `with one file (${files.length})`)) {
-    const there = await hashOf(files[0].fileId);
-    check(there.sha === picked.sha && there.size === picked.size, `the file on the PC is the one picked: ${there.size} bytes, sha256 ${there.sha.slice(0, 16)}… (picked ${picked.sha.slice(0, 16)}…)`);
-  }
+  const there = [];
+  for (const file of files) { const one = { name: file.name, mime: file.mime, ...(await hashOf(file.fileId)) }; there.push(one); say(`on the PC: ${one.name}, ${one.mime}, ${one.size} bytes, sha256 ${one.sha.slice(0, 16)}…`); }
+  const same = there.filter((one) => one.sha === picked.sha && one.size === picked.size), rest = there.filter((one) => one.sha !== picked.sha);
+  check(same.length === 1, `the picked file is there once, byte for byte: ${same.length} of ${there.length} (picked ${picked.size} bytes, sha256 ${picked.sha.slice(0, 16)}…)`);
+  // the bubble's Send adds a picture of the page in front (TodoButton.submit, captureAtSend); nothing else may come along
+  check(rest.length === (pageToo ? 1 : 0), `${pageToo ? 'beside it only the bubble’s own picture of the page' : 'and no other file'} (${rest.length} more)`);
+  if (pageToo && rest.length === 1) { const id = files[there.indexOf(rest[0])].fileId, piece = await owner.call('files.piece', { id, offset: 0 }); if (piece.size === Buffer.from(piece.data, 'base64').length) writeFileSync(path.join(out, 'second-file.jpg'), Buffer.from(piece.data, 'base64')); }
   await sleep(12_000);
   const count = (await find(words)).length;
   expected.push({ what, find, words });
@@ -191,17 +194,22 @@ const chipIsThere = async (picked, tapped, ms = 15_000) => {
   const took = Math.round(at.shown - at.given);
   check(took < 1000, `${took} ms after Android gave the page the file (${at.files.map((file) => `${file.size} bytes`).join(', ')}; ${Date.now() - tapped} ms after the last tap in the picker, reading included)`);
   check(!has, 'and at that moment the PC does not have the file yet');
-  await until(async () => (await chips()).every((chip) => chip.picture !== false), 8000);
-  const list = await chips();
-  check(list.length === 1 && list[0].picture !== false, `one chip${list[0]?.picture ? ', its picture is drawn' : ''} (${JSON.stringify(list)})`);
+  const drawn = async () => { const all = await chips(); return all.length > 0 && all.every((chip) => /\.pdf$/i.test(picked.name) || chip.picture === true); };
+  const inTime = await until(drawn, 8000, 100); let list = await chips();
+  if (!inTime) { say('not drawn within 8 s:', JSON.stringify(list), JSON.stringify(await page.eval(`[...document.querySelectorAll('.composer-attachments img')].map((img) => ({ src: img.src.slice(0, 5), complete: img.complete, width: img.naturalWidth, seen: document.visibilityState }))`))); await shot('not-drawn'); const late = await until(drawn, 60_000, 200); say(late ? 'drawn after all' : 'not drawn after 68 s either'); }
+  say(`the picture was there ${Math.round(await page.eval('performance.now()') - at.given)} ms after Android gave the file, reading included`);
+  picked.shown = at.files[0]?.name;
+  check(list.length === 1 && (inTime || list[0].picture), `one chip${list[0]?.picture ? ', its picture is drawn' : ''} (${JSON.stringify(list)})`);
   return true;
 };
-const waitingLine = (words) => page.eval(`(() => { const el = [...document.querySelectorAll('.pending-line')].filter((one) => one.innerText.includes(${JSON.stringify(words)})); const img = [...(el[0]?.querySelectorAll('.message-content img') ?? [])]; return { lines: el.length, says: el[0]?.querySelector('.receipt')?.getAttribute('aria-label') ?? null, pictures: img.length, drawn: img.filter((one) => one.complete && one.naturalWidth > 0).length }; })()`);
-const lineWaits = async (words, when) => {
-  await until(async () => { const line = await waitingLine(words); return line.lines === 1 && line.drawn === 1; }, 25_000);
-  const line = await waitingLine(words);
-  return check(line.lines === 1 && line.drawn === 1, `${when}: the line waits in the chat with its picture (${JSON.stringify(line)})`);
+// A waiting line shows a paperclip and the file's name (MessageItem.tsx, SendingLine), no small picture.
+const waitingLine = (words) => page.eval(`(() => { const el = [...document.querySelectorAll('.pending-line')].filter((one) => one.innerText.includes(${JSON.stringify(words)})); return { lines: el.length, says: el[0]?.querySelector('.receipt')?.getAttribute('aria-label') ?? null, files: [...(el[0]?.querySelectorAll('.pending-file') ?? [])].map((one) => one.textContent.trim()) }; })()`);
+const lineWaits = async (words, when, picked) => {
+  const good = (line) => line.lines === 1 && line.files.length === 1 && line.files[0].includes(picked.shown);
+  const line = (await until(async () => { const at = await waitingLine(words); return good(at) ? at : undefined; }, 25_000, 150)) ?? await waitingLine(words);
+  return check(good(line), `${when}: the line waits in the chat and names its file (${JSON.stringify(line)}, picked ${picked.shown})`);
 };
+const fieldAt = async (when) => say(`${when}:`, JSON.stringify(await page.eval(`(() => { const box = document.querySelector('.composer-input')?.getBoundingClientRect(), view = window.visualViewport; return { field: box && [Math.round(box.top), Math.round(box.bottom)], page: innerHeight, seen: view && [Math.round(view.offsetTop), Math.round(view.height)], words: document.querySelector('.composer-input')?.value }; })()`)), 'keyboard:', /mInputShown=(\w+)/.exec(await sh('dumpsys input_method'))?.[1]);
 const settled = async (words) => {
   const read = () => page.eval(`({ waits: [...document.querySelectorAll('.pending-line')].filter((one) => one.innerText.includes(${JSON.stringify(words)})).length, sent: [...document.querySelectorAll('article.message.human:not(.pending-line)')].filter((one) => one.innerText.includes(${JSON.stringify(words)})).length })`);
   await until(async () => { const at = await read(); return at.sent === 1 && at.waits === 0; }, 30_000);
@@ -255,15 +263,15 @@ const send = async () => { await touch(() => page.spot('.send-button', 'Send'), 
 await step('1a chat, cut: sent, the app ended, opened while still cut, then the connection back', async () => {
   const picked = await bring('chat-one.jpg'), words = 'Heron at the lake'; await inChat(); await cut();
   if (!(await addInChat(picked, words))) return;
-  await shot('1a-field'); await send(); await lineWaits(words, 'after Send'); check((await chips()).length === 0, 'the field is empty again'); await shot('1a-waits');
-  await endApp(); await openApp(); await inChat(); await lineWaits(words, 'opened again, still cut'); await shot('1a-opened-still-cut');
+  await fieldAt('at once'); await shot('1a-field'); await sleep(6000); await fieldAt('6 s later'); await shot('1a-field-later'); await send(); await lineWaits(words, 'after Send', picked); check((await chips()).length === 0, 'the field is empty again'); await shot('1a-waits');
+  await endApp(); await openApp(); await inChat(); await lineWaits(words, 'opened again, still cut', picked); await shot('1a-opened-still-cut');
   check((await messagesWith(words)).length === 0, 'the PC does not have it yet');
   await back(); await arrives('the message', messagesWith, words, picked); await settled(words); await shot('1a-arrived');
 });
 await step('1b chat, cut: sent, the app ended, the connection back, then opened', async () => {
   const picked = await bring('chat-two.jpg'), words = 'Kingfisher on the bridge'; await openApp(); await inChat(); await cut();
   if (!(await addInChat(picked, words))) return;
-  await send(); await lineWaits(words, 'after Send'); await endApp(); await back(); await sleep(6000);
+  await send(); await lineWaits(words, 'after Send', picked); await endApp(); await back(); await sleep(6000);
   await openApp(); await arrives('the message', messagesWith, words, picked); await inChat(); await settled(words); await shot('1b-arrived');
 });
 
@@ -306,6 +314,14 @@ await step('3b the task line, cut: only a draft, the app ended and opened', asyn
   await back(); await sleep(8000); await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await arrives('the task', tasksWith, words, picked);
 });
 
+await step('7 the task line, cut: words only, given, the app ended and opened', async () => {
+  const words = 'Water the young trees'; await openApp(); await go('#/tasks'); await wait(() => page.spot('.task-input-field'), Boolean, 'the task line', 60_000); await cut();
+  await write('.task-input-field', words); await touch(() => page.spot('.task-input-go', 'Give'), 'Give'); await sleep(2000);
+  const read = () => page.eval(`({ says: document.querySelector('.task-input-hint')?.textContent ?? null, page: document.body.innerText.includes(${JSON.stringify(words)}) })`);
+  say('given:', JSON.stringify(await read())); await endApp(); await openApp(); await go('#/tasks'); await sleep(4000); say('opened again, still cut:', JSON.stringify(await read())); await shot('7-opened-still-cut');
+  await back(); check(await until(async () => (await tasksWith(words)).length === 1, 90_000, 700), 'the task is on the PC once');
+});
+
 // ===== 5. a slow connection
 await step('5 connected, slow: the chip first, the upload later', async () => {
   const picked = await bring('slow.jpg'), words = 'Owl in the barn'; await openApp(); await inChat(); await sleep(6000);
@@ -313,7 +329,7 @@ await step('5 connected, slow: the chip first, the upload later', async () => {
   const tapped = await pick(picked, 'photo'); if (!tapped || !(await chipIsThere(picked, tapped, 90_000))) return;
   say(`sent up to the PC until then: ${cable.up - from} of ${picked.size} bytes`);
   await write('.composer-input', words); await send(); const has = await hasIt(picked);
-  check(!has, 'also after Send the PC does not have the picture yet'); await lineWaits(words, 'after Send'); await shot('5-uploads');
+  check(!has, 'also after Send the PC does not have the picture yet'); await lineWaits(words, 'after Send', picked); await shot('5-uploads');
   await arrives('the message', messagesWith, words, picked, 300_000); say(`sent up: ${cable.up - from} bytes`); cable.rate = 0; await settled(words); await shot('5-arrived');
 });
 
@@ -359,7 +375,7 @@ await step('4 the bubble, cut: a photo and words, its process ended twice, then 
   check((await tasksWith(words)).length === 0, 'the PC does not have it yet');
   await sh(`am force-stop ${APP}`); await sleep(1500); check(!/\d/.test(await sh(`pidof ${APP}; true`)), 'the bubble’s process is ended completely (force-stop)');
   check(await bubbleAgain(), 'the bubble is back, still cut'); await shot('4-again-still-cut');
-  await back(); await arrives('the task', tasksWith, words, picked); await openPanel(); await shot('4-arrived'); const left = await draftHas(words); check(left.files === 0, `nothing is left in the draft (${JSON.stringify(left)})`);
+  await back(); await arrives('the task', tasksWith, words, picked, 150_000, true); await openPanel(); await shot('4-arrived'); const left = await draftHas(words); check(left.files === 0, `nothing is left in the draft (${JSON.stringify(left)})`);
 });
 
 await step('6 at the very end everything is still there once', async () => { for (const { what, find, words } of expected) { const count = (await find(words)).length; check(count === 1, `${what} “${words}”: ${count}`); } });
