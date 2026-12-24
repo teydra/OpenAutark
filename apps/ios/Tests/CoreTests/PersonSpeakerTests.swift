@@ -127,7 +127,7 @@ final class PersonSpeakerTests: XCTestCase {
         XCTAssertEqual(a.place.files, before)
         XCTAssertTrue(try a.speaker.trusts(try c.me))
         guard case .notice(let notice)? = try a.speaker.give(to: old) else { return XCTFail("it gets the notice alone") }
-        XCTAssertTrue(notice.chain.allSatisfy(stale.contains), "with nothing in it that it did not know")
+        XCTAssertTrue(notice.chain.entries.allSatisfy { stale.contains($0) }, "with nothing in it that it did not know")
     }
 
     func testADeviceThatJoinsAgainUsesTheRemovalsItHoldsAndThoseOthersTell() throws {
