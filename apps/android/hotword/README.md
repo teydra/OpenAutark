@@ -1,7 +1,7 @@
 # The ear that hears "Hey Autark"
 
 Owns: how `app/src/main/res/raw/hey_autark.bin` is made, what it was made from, and how well it hears. The phone runs it
-in `phoneuse/WordEar.java`; nothing here is in the app. The last section is about the second small net, `silero_vad.bin`. Never: sound or voices in the repository beyond the test clips.
+in `phoneuse/WordEar.java`; nothing here is in the app. The same file for everyone to download, with its card: `models/hey-autark` (a new net goes there too). The last section is about the second small net, `silero_vad.bin`. Never: sound or voices in the repository beyond the test clips.
 
 **The net in the app is a snapshot of 23 December 2026**: the training goes on, and this one was measured small, against the net
 before it. **No person's recording of "Hey Autark" was available.** All calls below are computer voices; how well it hears a real
@@ -177,6 +177,7 @@ was written before the first training, and no source is in two of the three.
 | Piper voices `de_DE-eva_k-x_low`, `de_DE-ramona-low` (M-AILABS) | training | M-AILABS licence, below |
 | Piper voice `en_GB-vctk-medium`, speakers 0–98; from 99 on only for tests | training | CC BY 4.0 (CSTR VCTK Corpus, University of Edinburgh) |
 | Piper voice `en_US-libritts-high`, speakers 0–749; 750–799 for the choice, 800–903 only for tests | training | CC BY 4.0 (LibriTTS) |
+| Hi-Fi TTS (openslr.org/109), reader 92: the base that `en_GB-vctk-medium` and 20 of the 48 voices of other languages were built on | training | CC BY 4.0 |
 | Pocket TTS, German (Kyutai), 19 of its own voices | training | CC BY 4.0; the voices CC BY 4.0 (VCTK, Alba MacKenna) and CC0 |
 | Piper voices of 28 other languages, `split.py` FOREIGN names all 48: they say the call as somebody of that language would | training: accents | CC0, CC BY 3.0/4.0, Apache-2.0, Unlicense, public domain |
 | Common Voice 17 (Mozilla), German and English, people of `train` | training: their voice colour, put on the clips above | CC0 |
@@ -185,7 +186,7 @@ was written before the first training, and no source is in two of the three.
 | FLEURS (Google), `train` / `dev` | training / the limit: speech without the words | CC BY 4.0 |
 | YODAS (ESPnet), YouTube under CC BY, archives 0–5 / 100 | training / the limit: talk | CC BY 3.0 |
 | VoxPopuli (Meta), European Parliament, `train` | training: talk | CC0 |
-| MUSAN, music and noise, by file number | training / the limit | CC BY 4.0 |
+| MUSAN, music and noise, by file number | training / the limit | CC BY 4.0 for the collection; each file has its own licence, in MUSAN's LICENSE files |
 | Rooms of SLR28: computed and RWCP / RVB2014 | training / the limit | Apache-2.0 |
 | Supertonic 3 (Supertone) | the choice of the best step, and the calls measured above | OpenRAIL-M |
 | Piper voice `de_DE-kerstin-medium` | tests only | CC0 |
