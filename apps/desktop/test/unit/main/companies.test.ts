@@ -406,15 +406,16 @@ test('a Windows launcher recovers only opted-in profiles not yet started this bo
   profile(path.join(dir, 'company-7'), '{ malformed');
   const removed = profile(path.join(dir, 'company-8'), on);
   writeFileSync(path.join(removed, REMOVED_FILE), '');
-  const calls: string[][] = [];
+  const calls: string[][] = [], helped: string[] = [];
   assert.equal(launchWindowsCompanies({
     companies: { first, dir }, current: 'company-2', dataDir: path.join(dir, 'company-2'), bootAt: 1000,
-    start: args => calls.push(args),
-  }), true);
+    start: args => calls.push(args), helper: (_dir, args) => helped.push(...args),
+  }), 'login');
   assert.deepEqual(calls, [
     ['--background', '--launcher', '--launcher-peer'],
     ['--background', '--launcher', '--launcher-peer', '--company=company-4'],
   ]);
+  assert.deepEqual(helped, ['--company=company-3', '--company=company-6'], '12.1.3: "Wake while closed" is on for these two; unreadable settings start nothing');
 });
 
 test('the PC\'s one "Keep agents running" decides for every company; without a readable one each company\'s own file does', () => {
@@ -432,25 +433,25 @@ test('the PC\'s one "Keep agents running" decides for every company; without a r
     const self = launchWindowsCompanies({ companies: { first, dir }, current: 'company-2', dataDir, bootAt: 1000, start: args => calls.push(args) });
     return { self, others: calls.map(args => args.at(-1)) };
   };
-  assert.deepEqual(launch('{"value":true}\n'), { self: true, others: ['--launcher-peer', '--company=company-3'] }, 'on: all of them, whatever their own files say');
-  assert.deepEqual(launch('{"value":false}\n'), { self: false, others: [] }, 'off: none of them');
-  for (const unread of ['{"val', '{"value":null}\n']) assert.deepEqual(launch(unread), { self: true, others: [] }, `${unread.trim()}: each company's own file`);
+  assert.deepEqual(launch('{"value":true}\n'), { self: 'login', others: ['--launcher-peer', '--company=company-3'] }, 'on: all of them, whatever their own files say');
+  assert.deepEqual(launch('{"value":false}\n'), { self: 'wake', others: [] }, 'off: none opens at every sign-in');
+  for (const unread of ['{"val', '{"value":null}\n']) assert.deepEqual(launch(unread), { self: 'login', others: [] }, `${unread.trim()}: each company's own file`);
 });
 
 test('a company is the only start when First and all siblings opted out; isolated test profiles never start', () => {
   const first = path.join(tmp, 'single-logon', 'Autark'), dir = companiesDir(first), dataDir = path.join(dir, 'company-2');
   const later = path.join(dir, 'company-3');
   for (const folder of [first, dataDir, later]) mkdirSync(folder, { recursive: true });
-  writeFileSync(path.join(first, 'settings.json'), '{}'); // default First company: false
+  writeFileSync(path.join(first, 'settings.json'), '{"devices": {"wakeHelper": false}}'); // default First company: false
   writeFileSync(path.join(dataDir, 'settings.json'), '{"preferences": {"openAtLogin": true}}');
-  writeFileSync(path.join(later, 'settings.json'), '{"preferences": {"openAtLogin": false}}');
+  writeFileSync(path.join(later, 'settings.json'), '{"preferences": {"openAtLogin": false}, "devices": {"wakeHelper": false}}');
   const calls: string[][] = [];
   const invokes = {
     current: 'company-2', dataDir, bootAt: 1000,
-    start: (args: string[]) => calls.push(args),
+    start: (args: string[]) => calls.push(args), helper: (_dir: string, args: string[]) => calls.push(args),
   };
-  assert.equal(launchWindowsCompanies({ ...invokes, companies: { first, dir } }), true);
-  assert.equal(launchWindowsCompanies({ ...invokes, companies: null }), false, 'WORKFORCE_TEST_DATA cannot start despite its opted-in settings');
-  assert.equal(launchWindowsCompanies({ ...invokes, current: null, dataDir: first, companies: { first, dir }, peer: true }), false, 'First also cannot be started by an old task');
+  assert.equal(launchWindowsCompanies({ ...invokes, companies: { first, dir } }), 'login');
+  assert.equal(launchWindowsCompanies({ ...invokes, companies: null }), 'off', 'WORKFORCE_TEST_DATA cannot start despite its opted-in settings');
+  assert.equal(launchWindowsCompanies({ ...invokes, current: null, dataDir: first, companies: { first, dir }, peer: true }), 'off', 'First also cannot be started by an old task');
   assert.deepEqual(calls, [], 'no extra processes started');
 });

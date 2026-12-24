@@ -1,5 +1,5 @@
 // Owns: host checks of when "Hey Autark" listens (WakeWhen): in every state of an open phone while the bubble is
-// there, on the locked one with its switch and a PC, and otherwise with the reason its log line and its notice say. Never: Android or the microphone.
+// there, on the locked one with its switch, a PC in reach or not, and otherwise with the reason its log line and its notice say. Never: Android or the microphone.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.HashSet;
@@ -21,7 +21,11 @@ public final class WakeWhenTest {
         is(WakeWhen.now(true, true, true, false, false, false, false, false), WakeWhen.LISTENS, "open with its PC away: the words are kept as a draft");
         is(WakeWhen.now(true, true, true, false, true, true, true, false), WakeWhen.LISTENS, "locked or dark, with its switch and a PC");
         is(WakeWhen.now(true, true, true, false, true, false, true, false), WakeWhen.LOCKED, "locked without its switch");
-        is(WakeWhen.now(true, true, true, false, true, true, false, false), WakeWhen.AWAY, "locked without a PC that could do anything");
+        // the owner, 24.12.2026: with the display off and no internet it must work, too (until then this one did not listen)
+        is(WakeWhen.now(true, true, true, false, true, true, false, false), WakeWhen.ALONE, "locked without a PC: it listens, and what is said is kept");
+        is(WakeWhen.now(true, true, true, false, true, false, false, false), WakeWhen.LOCKED, "locked without its switch, and no PC: the switch decides");
+        is(WakeWhen.now(true, true, true, false, true, true, false, true), WakeWhen.BUSY, "the words that are being kept have the microphone");
+        is(WakeWhen.now(true, true, false, false, true, true, false, false), WakeWhen.UNLINKED, "locked and no company open: nobody to keep them for");
         is(WakeWhen.now(false, true, true, false, false, true, true, false), WakeWhen.OFF, "switched off");
         is(WakeWhen.now(true, false, true, false, false, true, true, false), WakeWhen.RIGHT, "the microphone not allowed");
         is(WakeWhen.now(true, true, false, false, false, true, false, false), WakeWhen.UNLINKED, "no company open");
@@ -34,10 +38,13 @@ public final class WakeWhenTest {
         is(WakeWhen.LISTENS.heard(false), WakeWhen.LOST, "it may, but no microphone runs: never said to listen");
         is(WakeWhen.LISTENS.heard(true), WakeWhen.LISTENS, "it runs");
         is(WakeWhen.BUSY.heard(false), WakeWhen.BUSY, "another reason stays the reason");
+        is(WakeWhen.ALONE.heard(false), WakeWhen.LOST, "without a PC it may, too, and is not said to listen while no microphone runs");
+        is(WakeWhen.ALONE.heard(true), WakeWhen.ALONE, "it runs, and the notice says that the words wait");
+        check(WakeWhen.ALONE.notice.contains("no connection, your words are kept") && WakeWhen.ALONE.line(true, false, false).contains("kept until a PC is reached"), "the notice and the log say what becomes of the words");
 
         Set<String> lines = new HashSet<>();
         for (WakeWhen one : WakeWhen.values()) {
-            boolean listens = one == WakeWhen.LISTENS, soon = one == WakeWhen.BUSY;
+            boolean listens = one == WakeWhen.LISTENS || one == WakeWhen.ALONE, soon = one == WakeWhen.BUSY;
             check(lines.add(one.line(true, false, false)), one + ": a reason of its own");
             check(one.line(false, true, true).startsWith("not listening: ") != listens, one + ": the log says whether it listens");
             check(one.notice.startsWith("Listening") == (listens || soon), one + ": the notice says so only while it does, or for a dictation's moment");

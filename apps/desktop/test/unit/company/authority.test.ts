@@ -1,6 +1,6 @@
 // identity-sync §3.2 Authority (P5): any device may accept a new member and a device for a new user or its own user, and
-// rename itself; adding a device for another existing user, roles and managers, removing devices and a new Company ID come
-// only from a CEO user's device; a CEO who has a device adds their next ones themselves. Which devices show a request; the relation a row is stored with until P6; the decide path
+// rename itself; adding a device for another existing user, roles and managers and a new Company ID come only from a CEO
+// user's device; every device of the company removes any other one; a CEO who has a device adds their next ones themselves. Which devices show a request; the relation a row is stored with until P6; the decide path
 // refuses a member's device that names another person's device.
 
 import { test } from 'node:test';
@@ -74,10 +74,17 @@ test('R75: a My ID join is confirmed only by a device of the person whose My ID 
   assert.match(mayAccept(numbers, ceo, ana.n, true)!, /Only a device of the person whose My ID was typed/, 'a CEO\'s device does not stand in for her');
 });
 
-test('removing devices, roles, managers and a new Company ID: a CEO user\'s device only', async () => {
-  const { numbers, ceo, anaPc } = await lists();
+test('every device of the company removes devices, one that left or never was in it none', async () => {
+  const { numbers, ceo, anaPc, benPc, repo } = await lists();
   assert.equal(mayRemove(numbers, ceo), undefined);
-  assert.match(mayRemove(numbers, anaPc)!, /CEO/);
+  assert.equal(mayRemove(numbers, anaPc), undefined, 'a member\'s device too: the users of a company trust each other');
+  repo.patch('dev_benpc000000', { status: 'revoked', revokedAt: 5 });
+  assert.match(mayRemove(numbers, benPc)!, /not in the company/, 'a removed one has no word any more');
+  assert.match(mayRemove(numbers, b64url(rawPublic(generateEd25519().publicKey)))!, /not in the company/);
+});
+
+test('roles, managers and a new Company ID: a CEO user\'s device only', async () => {
+  const { numbers, ceo, anaPc } = await lists();
   assert.equal(mayLead(numbers, ceo), undefined);
   assert.match(mayLead(numbers, anaPc)!, /CEO/);
 });

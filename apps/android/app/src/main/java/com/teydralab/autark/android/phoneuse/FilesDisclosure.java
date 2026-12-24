@@ -60,12 +60,12 @@ public final class FilesDisclosure extends Activity {
         boolean on = SharedFiles.approved(this, what, device), allowed = SharedFiles.permission(this);
         Switch toggle = new Switch(this);
         toggle.setText(name + " " + (on && allowed ? "on" : "off")); toggle.setChecked(on);
-        toggle.setOnClickListener(v -> {
-            if (!toggle.isChecked()) {
-                boolean saved = SharedFiles.set(this, what, device, false);
-                render();
-                if (!saved) status.setText("Could not save Off. Turn off All files access in Android Settings.");
-            } else { toggle.setChecked(false); approve(what); }
+        // The change, not the click: when its thumb is pulled, Android's switch changes without a click.
+        toggle.setOnCheckedChangeListener((view, now) -> {
+            if (now) { toggle.setChecked(false); approve(what); return; }
+            boolean saved = SharedFiles.set(this, what, device, false);
+            render();
+            if (!saved) status.setText("Could not save Off. Turn off All files access in Android Settings.");
         });
         form.addView(toggle);
         if (!on || !allowed) {

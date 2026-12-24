@@ -151,6 +151,7 @@ export class WorkStop {
     this.load();
     if (!this.state.stopped) return this.current();
     const services = this.deps.services();
+    services.cloud?.jobs.retryStops(); // a cloud job whose stop could not be kept: after a restart only the latch below gave it again
     this.state = { stopped: false, at: services.clock.now() };
     this.save();
     this.stopper = new AbortController();
@@ -238,6 +239,16 @@ export function bindWorkStop(services: object, stop: WorkStop): void {
   latches.set(services, stop);
 }
 
+/**
+ * Runs `begin` now – or, in a company opened from a backup (why 'restored', portability/new-company.ts), once the person
+ * presses Start there: its original may still run, so no timed task and no watch of the copy acts before. Returns the end of that wait.
+ */
+export function afterFirstStart(services: RuntimeServices, begin: () => void): () => void {
+  if (latches.get(services)?.current().why !== 'restored') { begin(); return () => {}; }
+  const off = services.bus.on('work.state', ({ stopped }) => { if (stopped) return; off(); begin(); });
+  return off;
+}
+
 /** The abort of that stop, for work that outlives its turn; undefined in a runtime without a latch. */
 export function workStopSignal(services: object): AbortSignal | undefined {
   return latches.get(services)?.signal;
@@ -247,6 +258,11 @@ export function workStopSignal(services: object): AbortSignal | undefined {
 export function unfinishedStop(services: object): WorkStop | undefined {
   const stop = latches.get(services);
   return stop?.stopped && stop.current().stoppedRuns === undefined ? stop : undefined;
+}
+
+/** A linked PC's call here, held by that latch (devices/tools.ts); a runtime without one leaves it its own signal. */
+export function holdWork(services: object, signal: AbortSignal): { signal: AbortSignal; end(): void } {
+  return latches.get(services)?.hold(signal) ?? { signal, end: () => {} };
 }
 
 export function workStopOf(services: object): WorkStop {

@@ -56,7 +56,7 @@ public final class Ear {
         short[] first = new short[SpokenAudio.samples(WakeCheck.CHECK_MS)]; // what the sound no longer has stays silent
         sound.read(begin, first, first.length);
         boolean[] asked = new boolean[1];
-        WakeCheck.words(first, (bytes, before) -> {
+        new WakeCheck().words(first, (bytes, before) -> {
             asked[0] = true;
             try { Files.write(wav, bytes); } catch (IOException e) { throw new IllegalStateException(e); }
             return "";

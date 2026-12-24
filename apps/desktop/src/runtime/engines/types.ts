@@ -76,7 +76,7 @@ export type EngineEvent =
   // costUsd: what the engine reports (Claude Code: the session's running total); modelCalls: the turn's model calls so far,
   // from an engine that counts them in its stream (Claude Code's message_start).
   | ({ type: 'usage'; inputTokens: number; outputTokens: number; contextTokens?: number; costUsd?: number; modelCalls?: number } & CacheTokens)
-  | { type: 'limits'; limits: AccountLimits }
+  | { type: 'limits'; limits: AccountLimits } // the account's reading, also when another turn of it caused the push (Codex): no sign that this turn lives
   | { type: 'status'; note: string } // short live status ("running tests")
   // B-080: the engine started a fresh native session for this turn (Claude Code --session-id at its system/init, Codex after
   // thread/start) – the executor binds it at once, so a kill or restart mid-turn resumes it instead of starting over.

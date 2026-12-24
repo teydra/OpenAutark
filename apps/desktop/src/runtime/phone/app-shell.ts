@@ -26,6 +26,7 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 import type { AdbPhone } from './adb.ts';
 import { SOCKET_FILE } from './adb-exec.ts';
 import type { AdbHere } from './adb-here.ts';
+import type { AdbDoors } from './adb-link.ts';
 import { pipeShell, SHELL_CHUNK } from './app-shell-stream.ts';
 
 const IDLE_MS = 10 * 60_000;
@@ -90,6 +91,14 @@ interface Door {
   hangUp?: () => void;
   idle: IdleStop;
   over?: Promise<void>;
+}
+
+/** Whose link a serial is, and that link anew: what a repair of adb needs from here (adb-link.ts). */
+export function shellDoors(shell: () => Pick<AppShell, 'deviceOf' | 'serialOf' | 'open' | 'close'>): AdbDoors {
+  return {
+    of: (serial) => { const id = shell().deviceOf(serial); return id !== undefined && shell().serialOf(id) === serial ? id : undefined; },
+    reopen: async (id) => { await shell().close(id); return (await shell().open(id)).serial; },
+  };
 }
 
 export function appShell(deps: AppShellDeps): AppShell {
@@ -190,7 +199,7 @@ export function appShell(deps: AppShellDeps): AppShell {
     for (const old of made.keys()) { if (made.size <= KEPT) break; made.delete(old); }
     await adb.connect(address, true);
     for (let look = 0; look < LOOKS && !door.over; look++) {
-      if ((await adb.devices()).some((device) => device.serial === address && device.state === 'device')) {
+      if ((await adb.devices(undefined, true)).some((device) => device.serial === address && device.state === 'device')) {
         door.ready = true;
         log.info('adb through the app open', { phone: deviceId, serial: address });
         return { serial: address };

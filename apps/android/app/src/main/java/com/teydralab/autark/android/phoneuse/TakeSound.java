@@ -12,6 +12,9 @@ final class TakeSound {
     /** Puts pcm[0, count) on the disk (the writing thread). */
     interface Keep { void keep(short[] pcm, int count); }
 
+    /** In running talk every word has an edge within a second. */
+    static final int AMID_MS = 1_000;
+
     private final Keep keep;
     private final long most;
     private final ExecutorService disk = Executors.newSingleThreadExecutor((job) -> {
@@ -37,12 +40,7 @@ final class TakeSound {
         if (closed) return false;
         for (int i = 0; i < count && !loud; i++) if (block[i] != 0) loud = true;
         if (length + count > buffer.length) {
-            int cut = SpokenAudio.quietCut(buffer, length);
-            short[] piece = buffer;
-            buffer = new short[piece.length];
-            System.arraycopy(piece, cut, buffer, 0, length - cut);
-            length -= cut;
-            disk.execute(() -> keep.keep(piece, cut)); // inside the lock: the pieces queue in the order they were spoken
+            piece(SpokenAudio.quietCut(buffer, length));
         }
         System.arraycopy(block, 0, buffer, length, count);
         length += count;
@@ -50,13 +48,19 @@ final class TakeSound {
         return total >= most;
     }
 
-    /** What was said until now becomes a piece of its own (a pause; Dictation.soFar), and the take goes on. */
-    synchronized void cut() {
+    /** What was said until now becomes a piece of its own (Dictation.soFar), and the take goes on. `amid`: somebody still speaks. Then it ends in the
+     *  quietest moment of the last AMID_MS, and what comes after that opens the next piece: a word cut in two is heard by nobody. */
+    synchronized void cut(boolean amid) {
         if (closed || length == 0) return;
+        piece(amid ? SpokenAudio.quietCut(buffer, length, AMID_MS) : length);
+    }
+
+    /** Guarded by this: the first `count` samples go to the disk, the rest stays. Inside the lock the pieces queue in the order they were spoken. */
+    private void piece(int count) {
         short[] piece = buffer;
-        int count = length;
         buffer = new short[piece.length];
-        length = 0;
+        length -= count;
+        System.arraycopy(piece, count, buffer, 0, length);
         disk.execute(() -> keep.keep(piece, count));
     }
 

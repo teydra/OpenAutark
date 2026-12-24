@@ -93,7 +93,7 @@ function cloud(w: World, reading: () => Promise<void> = async () => {}) {
   const kept = new Set<string>();
   const files = { keep: async (job: string) => { kept.add(job); await reading(); }, drop: async (job: string) => { kept.delete(job); } };
   const machines = { list: () => [machineRow()], get: () => undefined };
-  const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, log: { warn: () => {} }, files, machines, channel: {} } as never);
+  const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, whole: (act: () => void) => { act(); }, log: { warn: () => {} }, files, machines, channel: {} } as never);
   Object.assign(jobs, { go: () => {} });
   const further = { refusal: () => 'none here' };
   Object.assign(h.services, { cloud: { jobs, files, machines, further } });

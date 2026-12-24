@@ -18,21 +18,22 @@ const invite = (pc: Pc) => pc.deps.people.save({ name: 'Bea' }).id;
 const state = (pc: Pc, id: string) => { const person = pc.deps.people.get(id); return { status: person?.status, joined: person?.joinedAt !== undefined, role: person?.role }; };
 const INVITED = { status: 'invited', joined: false, role: 'member' };
 
-test('an invited person gets this device and is in, as a CEO, with one audit line; back, they are invited again', async (t) => {
+test('an invited person gets a device and is in, as a CEO, with one audit line; back, they are invited again', async (t) => {
   const { pcs: [pc] } = await linked(t, [first]);
   const bea = invite(pc);
   assert.deepEqual(state(pc, bea), INVITED);
+  const pixel = idOf(pc, 'Pixel');
   const lines = () => pc.deps.people.audit(bea).map((line) => line.action);
   const before = lines().length;
-  give(pc.deps, { devices: [first], to: bea, ceo: true, name: 'Kim' });
+  give(pc.deps, { devices: [pixel], to: bea, ceo: true });
   assert.deepEqual(state(pc, bea), { status: 'active', joined: true, role: 'ceo' });
-  assert.equal(whose(pc).Tower, bea);
+  assert.equal(whose(pc).Pixel, bea);
   assert.equal(lines().length, before + 1);
-  const { back } = givenWith(pc.deps, first);
+  const { back } = givenWith(pc.deps, pixel);
   assert.deepEqual({ member: back?.member, invited: back?.invited }, { member: true, invited: true });
-  giveBack(pc.deps, first);
+  giveBack(pc.deps, pixel);
   assert.deepEqual(state(pc, bea), INVITED);
-  assert.equal(whose(pc).Tower, 'human');
+  assert.equal(whose(pc).Pixel, 'human');
 });
 
 test('someone whose access was removed is refused and stays removed', async (t) => {
@@ -85,14 +86,15 @@ test('the joining and its reverse reach the company\'s other PC', async (t) => {
   const bea = invite(tower);
   await quiet(world);
   assert.deepEqual(state(notebook, bea), INVITED);
-  give(tower.deps, { devices: [first], to: bea, ceo: true, name: 'Kim' });
+  const pixel = idOf(tower, 'Pixel');
+  give(tower.deps, { devices: [pixel], to: bea, ceo: true });
   await quiet(world);
   assert.deepEqual(state(notebook, bea), { status: 'active', joined: true, role: 'ceo' });
-  assert.equal(whose(notebook).Tower, bea);
-  giveBack(tower.deps, first);
+  assert.equal(whose(notebook).Pixel, bea);
+  giveBack(tower.deps, pixel);
   await quiet(world);
   assert.deepEqual(state(notebook, bea), INVITED);
-  assert.equal(whose(notebook).Tower, 'human');
+  assert.equal(whose(notebook).Pixel, 'human');
 });
 
 test('a gift without the CEO role reaches the other PC: they are in as a member', async (t) => {
@@ -125,17 +127,18 @@ for (const removedLast of [true, false]) for (const asked of [false, true]) {
     const bea = invite(tower);
     await quiet(world);
     off(world, notebook);
-    const steps = [() => give(tower.deps, { devices: [first], to: bea, ceo: true, name: 'Kim' }), () => notebook.deps.people.remove(bea)];
+    const pixel = idOf(tower, 'Pixel');
+    const steps = [() => give(tower.deps, { devices: [pixel], to: bea, ceo: true }), () => notebook.deps.people.remove(bea)];
     for (const step of removedLast ? steps : steps.reverse()) { step(); await quiet(world); }
     assert.equal(notebook.deps.people.get(bea), undefined);
     on(world, notebook, asked);
     await quiet(world);
     for (const pc of [tower, notebook]) {
       assert.deepEqual(state(pc, bea), { status: 'active', joined: true, role: 'ceo' });
-      assert.equal(whose(pc).Tower, bea);
+      assert.equal(whose(pc).Pixel, bea);
       assert.deepEqual({ role: pc.numbers.userOf(bea)?.role, status: pc.numbers.userOf(bea)?.status, name: pc.numbers.userOf(bea)?.name }, { role: 'ceo', status: 'active', name: 'Bea' });
     }
-    giveBack(tower.deps, first);
+    giveBack(tower.deps, pixel);
     await quiet(world);
     for (const pc of [tower, notebook]) assert.deepEqual(state(pc, bea), INVITED);
   });
