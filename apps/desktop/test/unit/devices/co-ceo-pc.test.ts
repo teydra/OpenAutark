@@ -707,6 +707,26 @@ test('a leave counts only for a leg that is in the call, an agent\'s picture amo
   }
 });
 
+test('a hang-up that comes before its join ends that stay: the join told late by the person\'s other PC joins nobody', async () => {
+  const d = desk();
+  d.repo.upsert(record('lena_two'));
+  d.numbers.put({ list: 'devices', entry: entry(5, LENA, 'lena_two') });
+  whose(d.db, { lena_two: LENA });
+  for (const id of ['ag_tom', 'ag_ada']) d.org.add(agent(id, id));
+  const chat = d.chats.create({ agentIds: ['ag_tom', 'ag_ada'], createdBy: 'human', title: 'Launch' }).id;
+  const c = call(d, chat);
+  const phone = (pc: string, stay: string): CallJoin => ({ ...c.leg(pc, 'dev_phone'), stay });
+  await c.synced(phone('lena_two', 'stay_1'), true);
+  assert.deepEqual([c.legs(), c.now().out, c.now().endedAt], [[], ['stay_1'], undefined], 'the hang-up ends its stay, not the call');
+  await c.synced(phone('lena_pc', 'stay_1'));
+  assert.deepEqual(c.legs(), [], 'its late join');
+  d.chats.send(deviceNote(chat, c.id, phone('max_pc', 'stay_2'), true, true));
+  await c.synced(phone('lena_pc', 'stay_2'));
+  assert.deepEqual(c.legs(), ['lena_pc/device:dev_phone'], 'who takes no part in the chat ends no stay');
+  await c.synced(phone('stan_two', 'stay_2'), true);
+  assert.deepEqual([c.legs(), c.now().out], [['lena_pc/device:dev_phone'], ['stay_1']], 'nobody ends a stay that is another person\'s in the row');
+});
+
 test('a hang-up ends a call between two people when it comes from one of them in it', async () => {
   const d = desk();
   d.org.add(agent('ag_tom', 'ag_tom'));

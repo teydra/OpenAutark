@@ -11,9 +11,10 @@ import type { CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { noteCounts, type notedHere } from './call-peer.ts';
+import { noteCounts, takesPart, type notedHere } from './call-peer.ts';
 import { callNotes, notedDevice } from './call-row.ts';
 import { phoneLegs } from './phone-legs.ts';
+import { hungUp } from './stay.ts';
 
 export { onAgain } from '../devices/sync/came-again.ts';
 
@@ -29,6 +30,14 @@ function oneMaker(a: Made, b: Made): boolean {
 const after = (a: Made, b: Made): boolean => (oneMaker(a, b) ? parseStamp(a.id)!.counter > parseStamp(b.id)!.counter : a.createdAt > b.createdAt);
 /** A leg of the call; its recording is told apart. */
 const placeOf = ({ device, recording }: Noted): string => JSON.stringify([device.pc, device.participant, Boolean(recording)]);
+
+/**
+ * The row after a note that did not count. A hang-up can come here before the join of its stay, which another PC of the person
+ * tells: that stay is over all the same (stay.ts), so the join that comes late joins nobody. Nobody leaves and no call ends by it.
+ */
+export function overtook(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord, { device, left, recording }: Noted): CallRecord {
+  return left && !recording && device.stay && takesPart(s, conversationId, device.pc) ? hungUp(record, [], device.stay).record : record;
+}
 
 export class HeardNotes {
   /** The newest note of each leg. */
