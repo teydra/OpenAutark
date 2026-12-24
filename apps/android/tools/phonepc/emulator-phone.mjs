@@ -487,15 +487,16 @@ export class EmulatorPhone {
       };
       // A press beside Stop is not the app's silence (24.12.2026, Android 16): Android counts the ones that hit. Only one it did not
       // count is made again; after one it counted, the app has to be off.
-      const counted = async () => Number(await look(`logcat -d -b events | grep -c 'notification_action_clicked.*${APP}'`));
+      const counted = () => look(`logcat -d -b events | grep 'notification_action_clicked.*${APP}' | tail -n 1`);
       for (let tries = 1; ; tries++) {
         const before = await counted();
-        await this.press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
-        const hit = await this.until(async () => await counted() > before || (await this.state()).state === 'off', Boolean, 'Android to count the press on Stop', 8000).catch(() => false);
+        await this.press(await this.until(find, (at) => Number.isFinite(at?.x), 'the notice’s Stop', 40_000));
+        const hit = await this.until(async () => { const last = await counted(); return (last !== '' && last !== before) || (await this.state()).state === 'off'; },
+          (value) => value === true, 'Android to count the press on Stop', 8000).catch(() => false);
         if (hit) break;
         await this.picture('stop-missed');
         if (tries === 3) throw new Error('Android counted none of three presses on the notice’s Stop');
-        this.log(`   press ${tries} on the notice’s Stop hit something else: again`);
+        this.fact(`press ${tries} on the notice’s Stop: Android counted no press; pressed again`);
       }
       await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);
       await shell('cmd statusbar collapse');
