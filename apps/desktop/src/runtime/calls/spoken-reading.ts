@@ -10,7 +10,7 @@
 import type { SpokenMeant } from '../../shared/model/call-spoken.ts';
 import { isRealIso, wallOf, wallTime } from '../../shared/text/when.ts';
 import { NAME_SOUND } from './spoken-name.ts';
-import { FILLER, pieces, plain, RINGS, soundOf, tellsAt } from './spoken-words.ts';
+import { calling, FILLER, pieces, plain, RINGS, soundOf, tellsAt } from './spoken-words.ts';
 
 /** What the words can want. */
 export const WANTS = ['call', 'join', 'tell', 'add', 'task', 'note', 'stop', 'end', 'talk', 'unfinished'] as const;
@@ -94,7 +94,7 @@ want:
 - talk: not said to the phone, which woke by mistake: people talking to each other, a television, a song. Who is spoken to decides: words to somebody in the room, by a name or a pet name that is not in the list, are talk, also when something to do or to remember comes up in them.
 - unfinished: the sentence plainly breaks off and more is coming.
 
-A person or a command word inside a longer request does not make it a call: "call Thomas back tomorrow and send him the offer" is a task, for it is later. An order to call somebody from the list now and tell or ask them something is a call: the person tells them there. "I have to call Thomas" is no order, but a task, and "let Thomas know that I will call him" is tell. A command in a sentence of its own at the very end is meant for the phone, whatever was said before it, unless it is told. The recognizer writes no quotation marks and puts a full stop before a quote. So look at the sentence right before the command: when it says that somebody says, said, wrote, read or heard something, whenever and to whomever, and leaves out what ("I said to her.", "And then he says."; in some languages the word for it also means to speak), the command is what was said: told, not given, and never a call. So it is when the words after it tell what came of it. A sentence that is whole in itself ("I told her about it.", "She said she is back.") takes nothing from the command after it, and neither does talk about other things that follows.
+A person or a command word inside a longer request does not make it a call: "call Thomas back tomorrow and send him the offer" is a task, for it is later. An order to call somebody from the list now and tell or ask them something is a call: the person tells them there. "I have to call Thomas" is no order, but a task, and "let Thomas know that I will call him" is tell. When the telling itself is forbidden ("don't tell Thomas that I am ill", "Thomas soll nichts davon erfahren") it is a note, never tell to Thomas: a message would bring him these very words. When somebody is to be told and only what they are told says not to do something, it is tell to them as ever: "tell Clara not to wait" and "sag Clara, sie soll Thomas nichts verraten" go to Clara. A command in a sentence of its own at the very end is meant for the phone, whatever was said before it, unless it is told. The recognizer writes no quotation marks and puts a full stop before a quote. So look at the sentence right before the command: when it says that somebody says, said, wrote, read or heard something, whenever and to whomever, and leaves out what ("I said to her.", "And then he says."; in some languages the word for it also means to speak), the command is what was said: told, not given, and never a call. So it is when the words after it tell what came of it. A sentence that is whole in itself ("I told her about it.", "She said she is back.") takes nothing from the command after it, and neither does talk about other things that follows.
 
 to: the key of the place for call, join, tell and add, else "". Use only keys from the list. When no place fits, leave it "" and keep the want.
 second: the key of another place that could be meant as well, else "".
@@ -277,20 +277,56 @@ export function withTime(reading: SpokenReading, answer: string | undefined, ask
 /** A day beside a time: "tomorrow at nine". */
 const DAY = /^(today|tonight|tomorrow|heute|morgen|ubermorgen|(mon|tues|wednes|thurs|fri|satur|sun)day|(mon|diens|donners|frei|sams|sonn)tag|mittwoch|hoy|manana|demain|domani|amanha|jutro|on|am|at|um|las?|o|fruh|morning|evening|abend)$/;
 
-/** A call that was corrected keeps the time it was ordered for: "Call Thomas tomorrow at nine. No, wait, Clara." rang her at once (24.12.2026). `answer` is TIME_SYSTEM's; its time counts where it stands in the order itself or alone, not in a reason ("We meet tomorrow at nine."). It becomes a thing to do, with all its words, as the same order is read without a correction. */
-export function withLater(reading: SpokenReading, answer: string | undefined, ask: Pick<ReadingAsk, 'now' | 'zone' | 'places'>): SpokenReading {
-  if (reading.want !== 'call' || !reading.back?.length) return reading;
+/** Where the call's own piece says more than to ring them, and so perhaps when: the only calls that wait for TIME_SYSTEM's answer. */
+export function mayBeLater(reading: SpokenReading, ask: Pick<ReadingAsk, 'words'>): boolean {
+  if (reading.want !== 'call') return false;
+  const own = callPieces(reading, ask);
+  return own.length ? own.some(({ piece, from, to }) => piece.some((word, n) => (n < from || n >= to) && !between(word))) : plain(ask.words).length > 2 || unspaced(ask.words);
+}
+
+/** The pieces that name whom the call is for, and where their name stands, also with an ending ("do Thomasa"). */
+function callPieces(reading: SpokenReading, ask: Pick<ReadingAsk, 'words'>): { piece: string[]; from: number; to: number }[] {
+  const name = plain(reading.place?.name ?? ''), like = soundOf(name[0] ?? '');
+  return like.length < 2 ? [] : pieces(ask.words).map(plain).flatMap((piece) => {
+    const from = piece.findIndex((word) => soundOf(word).startsWith(like));
+    return from < 0 ? [] : [{ piece, from, to: from + 1 + (name[1] && soundOf(piece[from + 1] ?? '') === soundOf(name[1]) ? 1 : 0) }];
+  });
+}
+/** What may stand between a name and the time of the call: "Bel Thomas even om tien uur." */
+const between = (word: string): boolean => /^\p{L}$/u.test(word) || FILLER.has(word) || calling(word) || /^(even|eens|up)$/.test(word);
+/** So many words beside the clock are the whole order, where the name stands in another script: "Позвони Томасу в девять часов." */
+const ORDER_WORDS = 3;
+/** One short sentence in a script that sets no spaces, which holds no more than the order either. */
+const unspaced = (words: string): boolean => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\d:：]{4,20}$/u.test(words.trim().replace(/[。.!！]$/u, ''));
+
+/** "Appelle Thomas à neuf heures.", "Bel Thomas om negen uur.": the clock stands right beside the name, not in what the call is about. */
+function besideName(clock: readonly string[], reading: SpokenReading, ask: Pick<ReadingAsk, 'words'>): boolean {
+  const own = callPieces(reading, ask), words = plain(ask.words);
+  if (!own.length && unspaced(ask.words)) return words.join('').includes(clock.join(''));
+  if (!own.length) return words.length - clock.length <= ORDER_WORDS && clock.every((word) => words.includes(word));
+  return own.some(({ piece, from, to }) => {
+    const at = piece.findIndex((_, n) => clock.every((word, m) => piece[n + m] === word));
+    return at >= 0 && (at >= to ? piece.slice(to, at) : piece.slice(at + clock.length, from)).every((word) => between(word) || DAY.test(word));
+  });
+}
+
+/** A call that was corrected keeps the time it was ordered for: "Call Thomas tomorrow at nine. No, wait, Clara." rang her at once (24.12.2026). `answer` is TIME_SYSTEM's; its time counts where it stands in the order itself or alone, not in a reason ("We meet tomorrow at nine."). It becomes a thing to do, with all its words, as the same order is read without a correction. An hour beside the name makes it one as well (besideName): the model read those in French, Dutch and Turkish as calls for now, sure 0.97. */
+export function withLater(reading: SpokenReading, answer: string | undefined, ask: Pick<ReadingAsk, 'now' | 'zone' | 'places' | 'words'>): SpokenReading {
+  if (reading.want !== 'call') return reading;
   let clock: string[];
   try {
     const said = JSON.parse(answer ?? '') as { kind?: unknown; clock?: unknown } | null;
-    clock = said?.kind === 'own' && typeof said.clock === 'string' ? plain(said.clock) : [];
+    clock = (said?.kind === 'own' || (said?.kind === 'work' && !reading.back)) && typeof said.clock === 'string' ? plain(said.clock) : [];
   } catch { return reading; }
   if (!clock.length) return reading;
   const names = new Set(ask.places.flatMap((place) => (place.kind === 'chat' ? [soundOf(plain(place.name)[0] ?? '')] : [])));
-  const taken = reading.back.map((one) => plain(one.text));
+  const taken = (reading.back ?? []).map((one) => plain(one.text));
   const order = Math.max(0, taken.findIndex((piece) => piece.some((word) => names.has(soundOf(word)))));
   const alone = (piece: readonly string[]) => piece.every((word) => clock.includes(word) || FILLER.has(word) || DAY.test(word));
-  if (!taken.some((piece, n) => n >= order && clock.every((word) => piece.includes(word)) && (n === order || alone(piece)))) return reading;
+  const timed = taken.length
+    ? taken.some((piece, n) => n >= order && clock.every((word) => piece.includes(word)) && (n === order || alone(piece)))
+    : besideName(clock, reading, ask);
+  if (!timed) return reading;
   const { back: _back, place: _place, second: _second, ...rest } = reading;
   return withTime({ ...rest, want: 'task' }, answer, ask);
 }
