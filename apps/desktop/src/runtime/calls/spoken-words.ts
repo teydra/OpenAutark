@@ -35,7 +35,7 @@ const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'a
 /** "I want to talk to Thomas": a call when nothing else is said; "talk to Thomas about it" is a request. */
 const TALK = new Set(['talk', 'speak', 'reden', 'sprechen']);
 const JOIN = new Set(['join', 'beitreten', 'tritt', 'trete', 'enter']);
-const MEETING = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
+export const MEETING: ReadonlySet<string> = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
 /** The verbs that ring somebody or open a meeting. */
 export const RINGS: ReadonlySet<string> = new Set([...CALL, ...JOIN]);
 /** Words around a name that say nothing of their own. */
@@ -63,6 +63,10 @@ const TELLS: ReadonlySet<string> = new Set(['tell', 'ask', 'write', 'text', 'sen
   'dile', 'digale', 'decir', 'escribe', 'escribele', 'preguntale', 'pregunta', 'avisa', 'avisale', 'manda', 'mandale', 'envia', 'enviale', 'dis', 'dites', 'dire', 'ecris', 'ecrire', 'demande', 'envoie', 'previens', 'digli', 'dille', 'scrivi', 'chiedi', 'avvisa',
   'diga', 'dizer', 'escreve', 'escreva', 'pergunta', 'pergunte', 'avise', 'mande', 'powiedz', 'napisz', 'zapytaj', 'spytaj', 'wyslij', 'wyślij', 'przekaz', 'zeg', 'vraag', 'schrijf', 'stuur', 'soyle', 'yaz', 'sor']);
 
+/** … and behind an order to ring somebody, where they are no words of a tale: "Call Thomas and say the tiles come on Monday." */
+const TELLS_ON = /^(say|explain|mention|erzahle?|erklare?|cuentale|comentale|explicale|raconte|explique|raccontagli|spiegagli|conta|conte|opowiedz|geef|vertel|meld|anlat)$/;
+export const tellsBehind = (said: readonly string[]): boolean => tellsAt(said) >= 0 || said.some((word) => TELLS_ON.test(word));
+
 /** Where the words ask to pass something on, or -1. Italian "di" is mostly "of": only "di a Thomas" asks for it. */
 export const tellsAt = (said: readonly string[]): number => said.findIndex((word, n) => TELLS.has(word) || (word === 'di' && /^(a|ad|al|alla)$/.test(said[n + 1] ?? '')));
 
@@ -77,6 +81,65 @@ export function rung(said: readonly string[], from: number, count = 1): boolean 
 
 /** A word that only rings somebody, as an order or told. */
 export const calling = (word: string): boolean => [RINGING, RUNG, COL, RUF].some((like) => like.test(word));
+
+/** They are to ring him, not he them: "Thomas, ruf mich bitte an.", "Call me, Thomas." rang Thomas, and no model was asked. */
+export const ringsMe = (said: readonly string[]): boolean => said.some((word, n) => calling(word)
+  && (/^(me|mich|us|uns)$/.test(said.slice(n + 1).find((next) => !SOON.has(next)) ?? '') || (/^(mich|uns)$/.test(said[n - 1] ?? '') && said[n - 2] !== 'fur')));
+
+/** "Thomas ruft an.", "Thomas called.", "Thomas will call." – not "Thomas will ich anrufen." */
+const HE_RINGS = /^(ruft|rief|calls|called|rings|rang|phone[sd]|is calling|(will|would|can|could|wants|wanted|should|might|kann|konnte|mochte|wollte|soll|sollte|wird) (?!(.* )?(ich|i|we|wir|du|you)\b)(.* )?(call|ring|phone|anrufen))\b/;
+/** "Will Thomas call?" */
+const WILL_HE = /(^| )(will|would|can|could|does|did|should|kann|soll|sollte|wird)$/;
+/** The name at `from` is said to ring somebody, and nobody is asked to ring him: that rang Thomas (review of 24.12.2026). "Ruft Thomas an." is an order that was heard so, with a question mark it is none. */
+export function theyRing(piece: string, from: number, count = 1): boolean {
+  const said = plain(piece), before = said.slice(0, from).join(' '), behind = said.slice(from + count).join(' ');
+  if (said.filter(calling).length !== 1) return false;
+  return HE_RINGS.test(behind) || (WILL_HE.test(before) && /^(call|ring|phone|anrufen)\b/.test(behind)) || (/(^| )ruft$/.test(before) && /^an\b/.test(behind) && /\?\s*$/.test(piece));
+}
+
+/** A piece that ends with who says something, and to whom: "She said to me.", "Gestern habe ich dem Handy gesagt." – not "Clara said yes." */
+const SAYS = /(^| )((?<=\b(heard|hear) (\p{L}+ ){1,3})(say|tell|shout|yell)(ing)?|sagen (gehort|horen)|said|says|told|tells|wrote|escribio|shouted|yelled|asked|gesagt|gemeint|sagte?|meinte?|fragte|dij[oe]|dice|(a|ai|ont) dit|detto|powiedzia[lł]\p{L}*|mowi\p{L}*|soyledi\p{L}*|dedi\p{L}*|zei|zegt|gezegd|disse|falou)( (to|zu|al?|au|alla|do|tegen|ao|para|the|my|our)( \p{L}+){1,2}| (me|us|him|her|them|mir|uns|ihm|ihr|er|sie)|(?<=(sagt|meint)e?) (er|sie|(der|die|das|mein\p{L}*) \p{L}+)( (zu )?(mir|uns|ihm|ihr))?)?$/u;
+/** When or how often gives no words of its own: "Me escribió ayer.", "She said it twice." can still introduce a quote. */
+const SAID_WHEN = / (dann|then|darauf|daraufhin|entonces|puis|alors|poi|potem|sonra|toen|ayer|yesterday|hier|(it )?(once|twice|again|three times))$/u;
+/** … said to the phone itself, or a way of speaking: "I told you, call Thomas.", "Wie gesagt, ruf Thomas an.", "I said, call Thomas!" */
+const SAYS_NOW = /\b(you|dir|euch|te|ti|t|ci|sana|as|like|wie|(?<!\b(er|sie|hat|he|she|has) )(schon|doch|already)|kurz|besser|anders|ehrlich|nothing|nobody|no one|nichts|niemand|nada|nadie|rien|niente|nessuno) |\b(ja|nein) (gesagt|gemeint)$|^(i( just)? said|ich sagte|(ich )?habe?( ich)? gesagt)$/u;
+/** A piece that says who said it, and what comes next is told: "She said to me." – not a question, nor "Nobody told me." */
+export function saysSo(piece: string): boolean {
+  const words = plain(piece).join(' ');
+  return SAYS.test(words.replace(SAID_WHEN, '')) && !SAYS_NOW.test(words) && !/\?\s*$/.test(piece);
+}
+/** The words of a piece ahead of its order are who said it, with no mark between the two: "She said call Thomas and tell him …" went to him as a message (24.12.2026). */
+export function saidFirst(said: readonly string[]): boolean {
+  const at = said.findIndex((word) => calling(word) || TELLS.has(word));
+  return at > 0 && saysSo(said.slice(0, at).join(' ').replace(/ (please|bitte)$/, ''));
+}
+/** "Sag Thomas nichts von der Feier." was written to him: they are to hear nothing. Not "Tell Thomas nothing works." */
+const NOTHING = /^(nichts|nix|nothing|nada|rien|niente|nic|niets)( (von|vom|davon|daruber|uber|about|of|de|del|du|di|sobre|sur|su|van|over|o|yet|noch)\b|$)/;
+/** … and ahead of the name: "Ne dis rien à Thomas.", "Sag nichts zu Thomas." */
+const NOTHING_TO = /(^| )(nichts|nix|nothing|nada|rien|niente|nulla|nic|niets)( (to|zu|zum|a|al|au|ao|do|para|tegen|dem|the)){0,2}$/;
+/** What stands ahead of a name and behind it says that they are told nothing. */
+export const nothing = (ahead: readonly string[], behind: readonly string[]): boolean => NOTHING_TO.test(ahead.join(' ')) || NOTHING.test(behind.filter((word) => !SOON.has(word)).join(' '));
+/** Somebody who rang, in the past: "Gestern habe ich Thomas angerufen". In English only with more of the tale, because a recognizer writes "I called Thomas" for an order too. */
+export const RANG = /\b(yesterday|earlier|ago|last|already|this morning)\b.* (called|phoned|rang)\b|\b(called|phoned|rang) .*\b(yesterday|earlier|ago|last|already|this morning|told|said|asked)\b|\b(hab|habe|hat|haben|hatten?) .*angerufen\b|\brief (ich|er|sie|wir|es)\b/u;
+/** Another time than now, right beside the name: "Call Thomas at nine.", "Ruf Thomas morgen an." – not "Call Thomas about the tiles for tomorrow.", nor "as soon as you can" … */
+const HOUR = '(\\d+|half|halb|noon|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins?|zwei|drei|vier|funf|sechs|sieben|acht|neun|zehn|elf|zwolf)';
+const SPAN = '(sec(ond)?s?|sekunden?|min(ute)?[sn]?|moments?|momenten?|momentchen|augenblick\\w*|hours?|(viertel|dreiviertel)?stunden?|days?|tag(en?)?|weeks?|wochen?|months?|monat(en?)?|while|weile|bit)';
+const NOT_NOW = '(?!(you (can|could|are ready)|du (kannst|konntest)|((it|its|is|s|es|das|dir|wie|irgendwie) )*(possible|convenient|moglich\\w*|geht|ginge|passt))\\b)';
+const LATER = new RegExp(`^(a \\d+|tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|nachher|this (evening|afternoon)|(at|um|gegen|around|by) ${HOUR}|in (?!this|diese)(\\w+ ){1,3}${SPAN}|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald) ${NOT_NOW}\\w+|after (?!(all|that)( and\\b|$))\\w+|nach (?!moglichkeit)\\w+)\\b`);
+/** … and what may stand between the two. */
+const AGAIN = /^(back|again|please|bitte|mal|doch|dann|then|zuruck|wieder|nochmal|kurz|eben)$/;
+/** The words behind a name, or ahead of it, begin with another time than now. */
+export const later = (words: readonly string[]): boolean => LATER.test(words.filter((word) => !AGAIN.test(word)).join(' '));
+
+/** For time checks only, keep a clock together ("9:30") and a trailing time with the order ("Call Thomas, at nine."). */
+export function timePieces(text: string): string[] {
+  const parts: string[] = [];
+  for (const piece of pieces(text.replace(/(?<=\d)[:：](?=\d)/gu, ' '))) {
+    if (/,\s*$/.test(parts.at(-1) ?? '') && later(plain(piece))) parts[parts.length - 1] += piece;
+    else parts.push(piece);
+  }
+  return parts;
+}
 
 /** Some word asks to ring somebody, to join them or to talk to them, however it is put. */
 export const asksToRing = (said: readonly string[]): boolean => said.some((word) => calling(word) || RINGS.has(word) || TALK.has(word) || REACHES.test(word));

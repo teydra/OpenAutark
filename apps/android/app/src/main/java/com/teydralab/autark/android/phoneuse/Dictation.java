@@ -157,7 +157,7 @@ final class Dictation {
     /** When the person was last heard speaking (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
 
-    /** Until when a softer voice may still be the person's (VoiceEar.soft; the same clock). */
+    /** Until when a softer voice may still be the person's (VoiceEar.softFor; the same clock). */
     long softTo() { return softTo; }
 
     /** How loud it is now, 0 to 1 (the recording's waves). */
@@ -189,9 +189,9 @@ final class Dictation {
     /** 22.12.2026 (SpokenTurn): the person pauses – what was said until now is heard, only the new piece of it, and the take
      *  goes on. For a take from the words this is a check as good as WakeCheck's, and mostly sooner: without them in the text
      *  the take is in doubt (doubted), and `said` hears the whole text then. `amid`: the person still speaks, and the last word
-     *  or two are left for the next time (TakeSound.cut). */
-    void soFar(boolean amid, SoFar said) {
-        take.cut(amid);
+     *  or two are left for the next time (TakeSound.cut). True when that holds for a voice that had just begun in the pause. */
+    boolean soFar(boolean amid, SoFar said) {
+        boolean begun = take.cut(amid);
         run(() -> {
             take.written();
             held.hear(hearer, held.words());
@@ -213,6 +213,7 @@ final class Dictation {
                 said.words(whole ? rest : null);
             });
         });
+        return begun;
     }
 
     /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
@@ -374,7 +375,10 @@ final class Dictation {
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
         if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
-        if (ear != null) softTo = now + ear.soft();
+        if (ear != null) {
+            softTo = now + ear.softFor();
+            take.voice(ear.voiceFrom(), ear.voiceTo());
+        }
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);
