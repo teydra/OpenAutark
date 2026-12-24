@@ -166,33 +166,46 @@ export interface Step { test: SourceId; key: string; name: string; from: Effort;
 /**
  * Every step up one test measured and its value (points per doubling of the test's own cost) against the usual one there.
  * Of an effort a test states twice for one model the best counts, as for its scores (matchModels): never a step high → high.
+ * A test with a figure per effort has wide bounds on each single step, so a model that gets much dearer and hardly better
+ * over several of them would pass as usual (24.12.2026): where no single step of a model is clear, the widest climb to its
+ * top effort that is clear counts as a step too. The usual one stays the median of the single steps.
  */
 export function effortSteps(models: readonly Matched[], test: SourceId, slope: number): { usual?: number; steps: Step[]; report: string[] } {
   const report: string[] = [];
   const half = (figure: Figure) => ((figure.high ?? figure.score) - (figure.low ?? figure.score)) / 2;
+  const climbs: Step[] = [];
   const steps = models.flatMap((model): Step[] => {
     const stated = (model.figures[test] ?? []).filter((figure): figure is Figure & { effort: Effort } => figure.effort !== undefined);
     const once = [...new Set(stated.map((figure) => figure.effort))].map((effort) => best(stated.filter((figure) => figure.effort === effort)) as Figure & { effort: Effort });
     const measured = once.flatMap((figure) => (figure.cost ? [{ ...figure, cost: figure.cost }] : [])).sort((a, b) => effortRank(a.effort) - effortRank(b.effort));
-    return measured.slice(1).flatMap((up, index): Step[] => {
-      const down = measured[index];
+    const stepOf = (down: typeof measured[number], up: typeof measured[number]): Step => {
       const ratio = up.cost / down.cost;
-      if (ratio < MIN_RATIO) {
-        report.push(`${model.name} in ${SOURCES[test].name}: ${up.effort} costs ${ratio.toFixed(2)}× of ${down.effort} – no value per cost`);
-        return [];
-      }
       const points = slope * (up.score - down.score);
       const bound = slope * Math.hypot(half(up), half(down)); // the two are measured apart from each other
       const doublings = Math.log2(ratio);
-      return [{ test, key: model.key, name: model.name, from: down.effort, to: up.effort, points, ratio, value: points / doublings, low: (points - bound) / doublings, high: (points + bound) / doublings, verdict: 'usual', flips: false }];
+      return { test, key: model.key, name: model.name, from: down.effort, to: up.effort, points, ratio, value: points / doublings, low: (points - bound) / doublings, high: (points + bound) / doublings, verdict: 'usual', flips: false };
+    };
+    const top = measured.at(-1);
+    if (top) climbs.push(...measured.slice(0, -2).filter((down) => top.cost / down.cost >= MIN_RATIO).map((down) => stepOf(down, top)));
+    return measured.slice(1).flatMap((up, index): Step[] => {
+      const down = measured[index];
+      if (up.cost / down.cost >= MIN_RATIO) return [stepOf(down, up)];
+      report.push(`${model.name} in ${SOURCES[test].name}: ${up.effort} costs ${(up.cost / down.cost).toFixed(2)}× of ${down.effort} – no value per cost`);
+      return [];
     });
   });
   if (steps.length < MIN_STEPS) return { steps, report: [...report, `${SOURCES[test].name}: only ${steps.length} effort steps with a cost on both sides, no effort notes from it`] };
   const usual = median(steps.map((step) => step.value));
   const verdict = (step: Step, middle: number) => (step.low > middle ? 'better' : step.high < middle ? 'worse' : 'usual');
-  for (const step of steps) {
+  for (const step of [...steps, ...climbs]) {
     step.verdict = verdict(step, usual);
     step.flips = steps.some((left) => verdict(step, median(steps.filter((other) => other !== left).map((other) => other.value))) !== step.verdict);
+  }
+  const told = new Set(steps.filter(clear).map((step) => step.key));
+  for (const climb of climbs) { // widest first: a model's climbs start at its lowest effort
+    if (!clear(climb) || told.has(climb.key)) continue;
+    told.add(climb.key);
+    steps.push(climb);
   }
   return { usual, steps, report };
 }
@@ -236,6 +249,20 @@ export function effortNotes(steps: readonly Step[], key: string): string[] {
     const rest = all.filter((step) => !clear(step)).map((step) => `${short(step.test)}: ${step.verdict === 'usual' ? 'usual' : 'not clear'}`);
     return `${first.from} → ${first.to}: ${parts.join('; ')}${rest.length ? ` (${rest.join(', ')})` : ''}`;
   });
+}
+
+/**
+ * The effort notes of the version before a model, each with that version's name ("Claude Opus 5.5 before it: high → max: …"):
+ * a new model is first tested at one effort alone, so for weeks nothing of its own would say which step pays (24.12.2026).
+ * Only the version right before it counts, and only until a test has measured a step of the model itself.
+ */
+function notesBefore(row: Row, rows: readonly Row[], measured: ReadonlySet<string>): string | undefined {
+  if (measured.has(row.key)) return undefined;
+  const own = { row, ...lineOf(row.name) };
+  const [before] = rows.filter((other) => other !== row).map((other) => ({ row: other, ...lineOf(other.name) }))
+    .filter((other) => other.line === own.line && later(own, other)).sort((a, b) => (later(a, b) ? -1 : later(b, a) ? 1 : 0));
+  if (!before?.row.note || !measured.has(before.row.key)) return undefined;
+  return before.row.note.split(' · ').map((note) => `${before.row.name} before it: ${note}`).join(' · ');
 }
 
 /** Categories a board's text names before "…". */
@@ -456,6 +483,9 @@ export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [])
       scaled: Object.fromEntries(values.filter(open).map(([id, value]) => [id, round(value)])),
     }];
   }).sort(byOverall);
+  const stepped = new Set(steps.map((step) => step.key));
+  const inherited = rows.map((row) => notesBefore(row, rows, stepped)); // all read before one is written: never a note handed on twice
+  for (const [index, note] of inherited.entries()) if (note) rows[index].note = note;
   if (left.low.length) report.push(`at or below 0 on AA's scale, left out: ${left.low.join(', ')}`);
   if (aaAlone.rows.length) report.push(`rated by AA alone, left out (no value rests on AA alone): ${aaAlone.rows.length} models – ${aaAlone.rows.join(', ')}`);
   if (aaAlone.intelligence.length) report.push(`intelligence from AA alone, left out: ${aaAlone.intelligence.length} models – ${aaAlone.intelligence.join(', ')}`);
@@ -486,10 +516,15 @@ function later(a: { version: number[]; row: Row }, b: { version: number[]; row: 
   return a.row.released && b.row.released && a.row.released !== b.row.released ? a.row.released > b.row.released : newer(a.version, b.version);
 }
 
+/** The rows no newer version of the same line stands beside. */
+export function newestRows(rows: readonly Row[]): Row[] {
+  const named = rows.map((row) => ({ row, ...lineOf(row.name) }));
+  return named.filter((own) => !named.some((other) => other.line === own.line && later(other, own))).map(({ row }) => row);
+}
+
 /** The rows to choose from today: two tests or more, a cost measured in Arena, and no newer version of the same line among them. */
 export function currentRows(rows: readonly Row[]): Row[] {
-  const measured = rows.filter((row) => row.sources.length > 1 && row.taskCosts.some((cost) => cost.test === 'arena')).map((row) => ({ row, ...lineOf(row.name) }));
-  return measured.filter((own) => !measured.some((other) => other.line === own.line && later(other, own))).map(({ row }) => row);
+  return newestRows(rows.filter((row) => row.sources.length > 1 && row.taskCosts.some((cost) => cost.test === 'arena')));
 }
 
 /** What a run got from one source: its answer, or why there is none. */
@@ -620,7 +655,7 @@ export function guideText(table: Table, used: Record<SourceId, Used>, firsts: re
     ...(day ? [ARENA_FIRSTS] : []),
     'Good for what: Arena measures real agent sessions and their price, so it says most about agent work; Artificial Analysis and Epoch about exact answers, SWE-rebench and DeepSWE about coding.',
     'For easy jobs look at the cost per task (solved or not), for hard ones at the cost per solved task. Each test has its own column in its own dollars: compare only inside one column. Both are comparison figures, not a forecast for your job.',
-    `An effort note stands only where one step up is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')})` : ''}; the other tests that measured the same step stand beside it with what they found, "(one test)" where none did. No note: nothing unusual measured, or nothing measured.`,
+    `An effort note stands only where a step up, or the climb to the top effort, is clearly better or worse value than usual${usual.length ? ` (usual for twice the cost: ${usual.join(', ')})` : ''}; the other tests that measured the same step stand beside it with what they found, "(one test)" where none did. "… before it": no step of this model is measured yet, so it is the version before it. No note: nothing unusual measured, or nothing measured.`,
     'These are tests of demanding work. On simple jobs the models lie closer together than here, so a cheaper one often does as well.',
     'Where your own experience with a model disagrees with the table, your experience counts.',
     `Sources: ${[...listed(used).map((id) => `${SOURCES[id].credit}, licence: ${licenceOf(id, used)}`), ...(day ? [firstsCredit(day, firsts)] : [])].join('; ')}.`, '',
@@ -651,7 +686,7 @@ export function reportText(table: Table, used: Record<SourceId, Used>): string {
     `The same ${misses.compared} hidden values of the open sources, predicted with AA among the others: ${points(misses.withAa)} points off; without it: ${points(misses.withoutAa)}. AA's own values, predicted from the open sources: ${points(misses.bySource.aa?.miss)}.`,
     '', `No value rests on AA alone (21.12.2026): left out are ${aaAlone.rows.length} models AA alone rates${aaAlone.rows.length ? ` (${aaAlone.rows.join(', ')})` : ''} and the intelligence of ${aaAlone.intelligence.length} models where AA is the only general test${aaAlone.intelligence.length ? ` (${aaAlone.intelligence.join(', ')})` : ''}. AA's own figures stay in this run: the lines are drawn on its scale, and without it there is no table.`,
     '', '## Cost columns', '', `One column per test and scheme, never converted into another test's dollars or filled from one (21.12.2026). In the short table a column needs a figure in a quarter of its rows${dropped.length ? `; left out there: ${dropped.map(({ column, count }) => `${column.head} (${count})`).join(', ')}` : ''}. Rows with a figure in the whole table: ${COST_COLUMNS.map((column) => `${column.head} ${table.rows.filter((row) => column.figures(row).length).length}`).join(', ')}.`,
-    '', '## Effort steps', '', `Usual points per doubling of the cost (median): ${COST_TESTS.map((test) => `${SOURCES[test].name} ${points(table.usual[test])}`).join(', ')}. Each test's steps take its own cost per task and the bounds of its own figures; AA via OpenRouter names neither effort nor cost, so it has none. A note needs the bounds clear of the median, with any one step left out too; the other tests that measured the same step stand beside it with what they found.`, '',
+    '', '## Effort steps', '', `Usual points per doubling of the cost (median): ${COST_TESTS.map((test) => `${SOURCES[test].name} ${points(table.usual[test])}`).join(', ')}. Each test's steps take its own cost per task and the bounds of its own figures; AA via OpenRouter names neither effort nor cost, so it has none. A note needs the bounds clear of the median, with any one step left out too; the other tests that measured the same step stand beside it with what they found. Where no single step of a model is clear, its widest clear climb to the top effort stands here too.`, '',
     '| Test | Step | points | cost | points per doubling (95% bounds) | verdict |', '|---|---|---|---|---|---|',
     ...table.steps.map((step) => `| ${SOURCES[step.test].name} | ${cell(step.name)} ${step.from} → ${step.to} | ${step.points.toFixed(1)} | ${step.ratio.toFixed(2)}× | ${step.value.toFixed(1)} (${step.low.toFixed(1)} to ${step.high.toFixed(1)}) | ${step.verdict}${step.flips ? ', flips when one step is left out: no note' : ''} |`),
     '', '## Names', '', ...RATING.filter((id) => id !== 'aa').map((id) => `- Only in ${SOURCES[id].name}: ${alone(id).join(', ') || 'none'}`), ...table.report.map((line) => `- ${line}`), '',

@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { baseOf, effortOf, Priors } from '../../../src/runtime/models/priors.ts';
 import { feedCopy } from '../../../src/runtime/models/priors-feed.ts';
-import { buildFeed, main, readJudgment, scoresTable, SHIPPED, TABLE } from '../../../../../scripts/model-priors/generate.mts';
+import { buildFeed, main, openReviews, readJudgment, scoresTable, SHIPPED, TABLE } from '../../../../../scripts/model-priors/generate.mts';
 import { tempDir } from '../store/helpers.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/generate.mts');
@@ -61,6 +61,22 @@ test('the built file: our judgement unchanged, prices and relCost ours, no AA fi
   assert.equal(copy.forModel('gpt-6.1-sol')!.relCost, shipped.forModel('gpt-6.1-sol')!.relCost);
   assert.equal(copy.forModel('claude-opus-5-5')!.priceInputPerM, shipped.forModel('claude-opus-5-5')!.priceInputPerM);
   assert.equal(copy.scoresOf('claude-opus-5-5')?.overall, 56.7, 'the app finds the scores by the engine id');
+});
+
+test('what our judgement lacks beside the table is named in the feed: a new version, a new model among the best, an estimate a test has replaced', () => {
+  const ours = { version: '2026-12-24', categories: {}, models: [
+    { match: 'nova-6.2*', name: 'Nova 6.2', strengths: {}, note: 'Our estimate for SWE-rebench at high: ~$2' },
+    { match: 'grok-4.7*', name: 'Grok 4.7', strengths: {} },
+  ] };
+  const named = (name: string, overall: number, sources: string[], released?: string) => ({ key: name.toLowerCase().replace(/[^a-z0-9]/g, ''), name, overall, sources, taskCosts: [], solved: [], ...(released ? { released } : {}) });
+  const rows = [named('Nova 6.2', 60, ['epoch', 'swerebench']), named('Grok 4.7', 50, ['epoch'], '2026-09-21'), named('Grok 4.20', 20, ['epoch'], '2026-02-17')];
+  assert.deepEqual(openReviews(ours, { rows }), ['Nova 6.2: SWE-rebench has measured it, our note still estimates'], 'Grok 4.20 is the older one, whatever its number says');
+  const fillers = Array.from({ length: 10 }, (_, index) => named(`Filler${'abcdefghij'[index]}`, 40, ['epoch']));
+  const { feed, report } = buildFeed({ judgment: ours, table: { rows: [named('Nova 6.3', 5, ['epoch']), named('Newcomer', 69, ['epoch']), ...fillers, named('Last', 1, ['epoch'])] } });
+  assert.match(feed.review, /^Newcomer: no words of ours yet; .*; Nova 6\.3: new version, still shown with the words of the one before$/);
+  assert.doesNotMatch(feed.review, /Last/, 'a weak model we never judged asks for nothing');
+  assert.ok(report.includes('To review: Newcomer: no words of ours yet'));
+  assert.equal(buildFeed({ judgment: ours }).feed.review, 'nothing');
 });
 
 test('without a model table the file is our judgement alone', () => {

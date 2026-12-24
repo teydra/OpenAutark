@@ -56,6 +56,14 @@ test('a new model carries its predecessor\'s note, marked as the predecessor\'s'
   assert.equal(priors.forModel('gpt-6.3-astra')?.newer, undefined);
 });
 
+test("a new version starts with half its predecessor's weaknesses: nobody has tried whether they are still there", () => {
+  const priors = Priors.parse({ version: 'test', categories: {}, models: [
+    { match: 'gpt-6.2-astra*', strengths: { coding: 0.6, 'video-animation': -0.7, 'cheap-chat': -0.8, writing: -1 } },
+  ] });
+  assert.deepEqual(priors.forNewer('gpt-6.3-astra')?.strengths, { coding: 0.6, 'video-animation': -0.35, 'cheap-chat': -0.8, writing: -1 }, 'its price and a "never" stay');
+  assert.equal(priors.forModel('gpt-6.2-astra')?.strengths['video-animation'], -0.7, 'the predecessor keeps its own');
+});
+
 test('known, older or unrelated models take nothing from forNewer', () => {
   for (const model of ['claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-5', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-6.1-sol-fast', 'gpt-7', 'some-embed-2', 'claude-fable']) {
     assert.equal(PRIORS.forNewer(model), undefined, model);

@@ -77,6 +77,18 @@ function price(value: unknown): number | undefined {
 /** Shipped priors per resources folder, read once (PR9: pricing reads them on every turn). */
 const shipped = new Map<string, Priors>();
 
+/** A strength at or below this means "never" (routing/model-facts.ts): it holds for the next version too. */
+const NEVER = -0.95;
+/** What a small or a dear model is by its make, not by its skill: such a weakness stays with the next version. */
+const BY_PRICE: ReadonlySet<string> = new Set(['cheap-chat', 'decision', 'embeddings']);
+
+/**
+ * The strengths a new version starts with: its predecessor's, but a weakness in a skill counts half, as nobody has tried
+ * whether it is still there (24.12.2026: GPT-6.3 Astra was kept off video for what GPT-6.2 Astra could not do).
+ */
+const inheritedStrengths = (strengths: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(strengths)
+  .map(([category, value]) => [category, value < 0 && value > NEVER && !BY_PRICE.has(category) ? value / 2 : value]));
+
 /** Family key without context-length words ("claude-fable-1m" → "claude-fable"): a 1M variant follows the same predecessor. */
 function familyKey(model: string): { key: string; version: number[] } {
   const { family, version } = familyOf(model);
@@ -122,8 +134,8 @@ export class Priors {
 
   /**
    * The entry of the newest curated version of the model's family when the model is newer than all of them, without the
-   * predecessor's name and prices (and the relative cost derived from them), its note marked as the predecessor's;
-   * undefined otherwise.
+   * predecessor's name and prices (and the relative cost derived from them), its weaknesses at half, its note marked as the
+   * predecessor's; undefined otherwise.
    */
   forNewer(model: string): PriorEntry | undefined {
     if (!this.newest) {
@@ -140,7 +152,7 @@ export class Priors {
     const before = this.newest.get(key);
     if (!before || !version.length || compareVersions(version, before.version) <= 0) return undefined;
     const priced = before.entry.priceInputPerM !== undefined || before.entry.priceOutputPerM !== undefined;
-    const inherited: PriorEntry = { ...before.entry, strengths: { ...before.entry.strengths } };
+    const inherited: PriorEntry = { ...before.entry, strengths: inheritedStrengths(before.entry.strengths) };
     delete inherited.name;
     delete inherited.priceInputPerM;
     delete inherited.priceOutputPerM;

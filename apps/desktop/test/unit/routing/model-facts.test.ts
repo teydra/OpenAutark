@@ -213,6 +213,9 @@ test('13.1.9: a model tested only below its top effort stands above one just ahe
   assert.equal(first({ efforts: [] }), 'Claude Fable 5.2', 'nobody knows its efforts: nothing to allow for');
   assert.equal(first({ scores: scored(63.3) }), 'Claude Fable 5.2', 'no effort named with the score: nothing to allow for');
   assert.equal(first({ scores: scored(60, { effort: 'high' }) }), 'Claude Fable 5.2', 'a clear lead stays a lead');
+  assert.equal(first({ scores: scored(63.3, { effort: 'xhigh' }) }), 'Claude Fable 5.2', 'from xhigh the step to max brings too little to allow for');
+  assert.equal(first({ scores: scored(63.3, { effort: 'high', efforts: [{ effort: 'max', overall: 64 }] }) }), 'Claude Fable 5.2', 'measured at max: that figure counts, nothing is added');
+  assert.equal(first({ scores: scored(63.3, { effort: 'high', efforts: [{ effort: 'max', overall: 65 }] }) }), 'Claude Opus 5.6', 'and it counts where it is the better one');
 });
 
 test('2.1.100: a mark says what a turn on this model really takes, by its engine – never what only the model could, and never a video', () => {

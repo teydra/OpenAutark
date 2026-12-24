@@ -643,6 +643,30 @@ test('an effort step earns a note only when clearly better or worse than usual, 
   assert.match(row(buildTable(input).rows, 'GPT-6.1 Sol').note ?? '', /^medium → max: \+2 points for 140\.5× the cost in Arena \(one test\), worse value than usual/, 'Arena prices the step at its own cost');
 });
 
+test('a climb to the top effort that is clear only as a whole earns a note; a clear single step keeps it out', () => {
+  const at = (name: string, scores: number[], half = 0.02): Matched => ({ key: name, name, figures: { arena: scores.map((score, index) => ({
+    name, effort: (['low', 'medium', 'high', 'max'] as const)[index], score, low: score - half, high: score + half, cost: 2 ** index,
+  })) } });
+  const usual = ['a', 'b', 'c'].map((name, index) => at(name, [0.1, 0.13 + index / 1000, 0.16 + index / 1000, 0.19 + index / 1000]));
+  const { steps } = effortSteps([...usual, at('flat', [0.1, 0.105, 0.11, 0.115])], 'arena', 100);
+  assert.deepEqual(notedSteps(steps).map((step) => [step.name, step.from, step.to, step.verdict]), [['flat', 'low', 'max', 'worse']], 'each step alone within its bounds');
+  assert.deepEqual(effortNotes(steps, 'flat'), ['low → max: +2 points for 8.0× the cost in Arena (one test), worse value than usual']);
+  const jump = effortSteps([...usual, at('jump', [0.1, 0.25, 0.26, 0.27])], 'arena', 100).steps;
+  assert.deepEqual(notedSteps(jump).map((step) => [step.name, step.from, step.to]), [['jump', 'low', 'medium']]);
+});
+
+test("a new version shows its predecessor's effort note by name until a test has measured a step of its own", () => {
+  const input = answers();
+  const arena = input.arena.figures, old = arena.filter((figure) => figure.name.startsWith('Claude Opus 5.5 ('));
+  const note = 'high → max: +6 points for 3.2× the cost in Arena, better value than usual (DeepSWE: usual)';
+  arena.push({ ...old.find((figure) => figure.effort === 'high')!, name: 'Claude Opus 5.6 (High)' });
+  const rows = buildTable(input).rows;
+  assert.equal(row(rows, 'Claude Opus 5.6').note, `Claude Opus 5.5 before it: ${note}`);
+  assert.equal(row(rows, 'Claude Opus 5.5').note, note);
+  arena.push({ ...old.find((figure) => figure.effort === 'max')!, name: 'Claude Opus 5.6 (Max)' });
+  assert.doesNotMatch(row(buildTable(input).rows, 'Claude Opus 5.6').note ?? '', /before it/);
+});
+
 test("Arena's figures per effort give the scores at the model's other efforts; AA's one figure counts at the rated effort", () => {
   // Nova 1 … 6 and Luna, measured at low and max by Arena, which prices both efforts, max at twice low; AA and Epoch name no effort
   const input: Answers = even();

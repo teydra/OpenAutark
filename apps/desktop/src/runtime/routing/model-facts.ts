@@ -225,15 +225,20 @@ function boardsOf(firsts: string | undefined): string {
 
 /**
  * What a model tested only below its top effort counts for more in the order, never in a figure shown (24.12.2026, Stanislaus:
- * Fable 5.2, tested at max, stood above the newer Opus 5.6, tested only at high). About the 3 to 4 points of the overall that
- * the step to max brings Opus 5.6, reckoned from the models Arena measured at both.
+ * Fable 5.2, tested at max, stood above the newer Opus 5.6, tested only at high). High to max brought the 11 models of the
+ * table with an overall at both a median of 3.5 points and a mean of 4.4; xhigh to max only 1.5 (8 models), so a model
+ * tested at xhigh gets nothing.
  */
-const BELOW_TOP_EFFORT = 4;
-/** The overall the table is ordered by; undefined without one. */
+const HIGH_TO_MAX = 4;
+/** The overall the table is ordered by: the best one measured at an effort the route takes, from its rated one up; undefined without one. */
 function orderScore(scores: ModelScores | undefined, efforts: readonly Effort[]): number | undefined {
   if (scores?.overall === undefined) return undefined;
-  const { effort } = scores;
-  return scores.overall + (effort && efforts.some((other) => effortRank(other) > effortRank(effort)) ? BELOW_TOP_EFFORT : 0);
+  const { effort, overall } = scores;
+  if (!effort) return overall;
+  const higher = efforts.filter((other) => effortRank(other) > effortRank(effort));
+  const measured = (scores.efforts ?? []).filter((entry) => higher.includes(entry.effort)).map((entry) => entry.overall);
+  if (measured.length) return Math.max(overall, ...measured);
+  return overall + (higher.includes('max') && effortRank(effort) <= effortRank('high') ? HIGH_TO_MAX : 0);
 }
 
 /** "4 / 20" */

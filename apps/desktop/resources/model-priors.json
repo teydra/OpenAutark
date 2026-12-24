@@ -49,7 +49,7 @@
         "writing": 0.8, "manager-planner": 0.6, "research": 0.5, "coding": 0.6, "social-media": 0.6, "video-animation": 0.5,
         "frontend-ui": 0.5, "chat": 0.2, "cheap-chat": -0.8, "decision": -0.7
       },
-      "note": "deep thinker: a second opinion, hard reviews, texts many people read; Opus 5.6 is newer, ahead in most tests and half the price"
+      "note": "deep thinker: a second opinion, hard reviews, texts many people read; Opus 5.6 is newer than Fable 5.2, ahead in most tests and half the price"
     },
     {
       "match": "claude-fable-5-1*", "name": "Claude Fable 5.1", "tier": "frontier", "smarts": 92, "priceInputPerM": 10, "priceOutputPerM": 50, "priceCachedInputPerM": 0.25, "priceCacheWritePerM": 20,
@@ -100,9 +100,9 @@
       "strengths": {
         "manager-planner": 0.9, "coding": 0.8, "research": 0.8, "business-workflows": 0.7, "writing": 0.5,
         "computer-use": 0.5, "chat": 0.4, "personal-assistant": 0.5, "frontend-ui": 0.3, "social-media": 0.4,
-        "video-animation": -0.4, "cheap-chat": -0.8, "decision": -0.6
+        "video-animation": 0.4, "cheap-chat": -0.8, "decision": -0.6
       },
-      "note": "multimodal: images, files and, where its row says \"hears audio\", recordings; leads plans, hard decisions, reviews; twice Opus' list price; weak at video and animation"
+      "note": "multimodal: images, files and, where its row says \"hears audio\", recordings; leads plans, hard decisions, reviews; strong at animation, close to Fable, on hard pieces sometimes better than Opus and Fable, as it checks its own pictures; twice Opus' list price"
     },
     {
       "match": "gpt-6.2-sol*", "name": "GPT-6.2 Sol", "tier": "frontier", "relCost": 0.3, "smarts": 93,
@@ -196,6 +196,16 @@
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.6, "decision": 0.3, "chat": 0.2, "video-animation": -0.6 },
       "note": "tiny helper calls – tagging, extraction, short summaries; not for building or judgement."
+    },
+    {
+      "match": "gemini-helium*", "name": "Gemini Helium", "tier": "strong", "relCost": 0.08, "smarts": 86, "priceInputPerM": 1.5, "priceOutputPerM": 7.5,
+      "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
+      "strengths": { "cheap-chat": 0.4, "coding": 0.5, "research": 0.4, "chat": 0.4, "business-workflows": 0.3 },
+      "note": "fast parts side by side while a larger model leads: scoped code edits, look-ups, office workflows; better than Gemini 4 Hydrogen at the same price; not for final judgement. No practice of ours yet (24.12.2026)"
+    },
+    {
+      "match": "gpt-ada*", "name": "GPT-Ada", "tier": "frontier",
+      "note": "by invitation only (OpenAI's Voyager programme for vetted companies), no public price; no practice of ours yet (24.12.2026)"
     },
     {
       "match": "gemini-4-hydrogen*", "name": "Gemini 4 Hydrogen", "tier": "strong", "relCost": 0.08, "smarts": 83,
