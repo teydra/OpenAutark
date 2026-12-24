@@ -39,6 +39,8 @@ const TOTAL_CHARS = 48_000;
 
 export interface DeltaResult {
   text: string;
+  /** Private live context for the Manager, never part of the chat input the demo engine echoes. */
+  setupBrief?: string;
   images: Array<{ path: string; mime: string }>;
   lastSeq: number;
   /**
@@ -175,7 +177,8 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
     return words ? { ...recording, words } : recording;
   });
   return {
-    text: [...(brief ? [brief] : []), ...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq, shown,
+    ...(brief ? { setupBrief: brief } : {}),
+    text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq, shown,
     ...(voice.length ? { voice } : {}),
   };
 }
