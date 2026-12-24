@@ -190,6 +190,20 @@ test('store.loadAll: the model catalog comes with every (re)connect where this c
   models.value = [];
 });
 
+test('store.loadAll: who works is asked for only on a PC that cannot be followed (24.12.2026, lib/follow-work.ts)', async () => {
+  const phone = (...methods: string[]) => ({ kind: 'device', capabilities: ['todo', 'chat'], secure: true, allowedMethods: ['todos.list', 'chats.list', 'agents.activity', ...methods] });
+  const followed = [{ agentId: 'ag_manager', runId: 'run_now', note: '', startedAt: 1 }];
+  activity.value = followed; // lib/follow-work.ts put it there
+  const calls = stubRpc(deviceAnswers({ 'session.info': () => phone('agents.follow') }));
+  await loadAll();
+  assert.ok(!calls.some((entry) => entry.method === 'agents.activity'));
+  assert.deepEqual(activity.value, followed, 'the load leaves the followed list alone');
+  stubRpc(deviceAnswers({ 'session.info': () => phone() }));
+  await loadAll();
+  assert.deepEqual(activity.value, [], 'an older PC: its answer, as before');
+  session.value = null;
+});
+
 test('a settings state that came while an own change was on its way shows when the change fails, also over an older load', async () => {
   const named = (name: string) => ({ profile: { name } }) as never;
   receiveSettings(named('Old'));

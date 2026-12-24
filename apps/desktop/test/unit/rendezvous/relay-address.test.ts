@@ -31,10 +31,10 @@ let front: Front;
 
 /** TLS on loopback before a plain server, as a host's front does it; `names`: the host each connection asked for. */
 interface Front { port: number; names: string[]; close(): Promise<void> }
-async function tlsFront(target: number): Promise<Front> {
+async function tlsFront(target: number, cert = pair, port = 0, host = '127.0.0.1'): Promise<Front> {
   const names: string[] = [];
   const open = new Set<net.Socket>();
-  const server = tls.createServer({ cert: pair.cert, key: pair.key, SNICallback: (name, done) => { names.push(name); done(null); } }, (socket) => {
+  const server = tls.createServer({ cert: cert.cert, key: cert.key, SNICallback: (name, done) => { names.push(name); done(null); } }, (socket) => {
     const inner = net.connect(target, '127.0.0.1');
     for (const [one, other] of [[socket, inner], [inner, socket]] as const) {
       open.add(one);
@@ -44,7 +44,7 @@ async function tlsFront(target: number): Promise<Front> {
     }
   });
   server.on('tlsClientError', () => undefined); // a client that refuses the certificate
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(port, host, resolve));
   return {
     port: (server.address() as AddressInfo).port, names,
     close: () => new Promise<void>((resolve) => { for (const socket of open) socket.destroy(); server.close(() => resolve()); }),
@@ -145,6 +145,19 @@ test('an address whose certificate is not the host\'s is refused', async () => {
     assert.equal(relay.stats().connections, 0);
     assert.equal(file.text, text);
   } finally { pc.stop(); }
+});
+
+// macOS has only 127.0.0.1 on loopback
+test('the first kept address is someone else\'s by now: refused, and the next attempt gets through by the second', { skip: process.platform === 'darwin' }, async () => {
+  const other = await tlsFront(relay.port, certFor('other.test'), front.port, '127.0.0.2');
+  const { pc, file } = rig(kept(HOST, ['127.0.0.2', '127.0.0.1']), fails);
+  try {
+    pc.configure(`wss://${HOST}:${front.port}`);
+    assert.equal((await refused(pc)).error, 'The meeting server is not reachable');
+    assert.equal(other.names.at(-1), HOST, 'the stranger was asked first');
+    await connected(pc);
+    assert.equal(file.writes, 0);
+  } finally { pc.stop(); await other.close(); }
 });
 
 test('the address is kept once the server said ready, not when the socket opened', async () => {

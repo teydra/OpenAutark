@@ -12,18 +12,20 @@
 // may have counted long ago, at any PC that held the call.
 // Owns: that memory of one open call; it goes with the call (OpenCall.notes). Never: whose word counts, or the call's row.
 
-import { callDevices, callHolder, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { callDevices, callHolder, callMember, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { noteCounts, takesPart, type notedHere } from './call-peer.ts';
 import { applyNote, callNotes, notedDevice } from './call-row.ts';
+import { leaveChat } from './leave-rule.ts';
 import { phoneLegs } from './phone-legs.ts';
-import { hungUp, legStay, sameStay } from './stay.ts';
+import { quietWith, withoutQuiet } from './quiet-out.ts';
+import { hungUp, legStay, movedOn, sameStay } from './stay.ts';
 
 export { onAgain } from '../devices/sync/came-again.ts';
 
-type Noted = NonNullable<ReturnType<typeof notedHere>>;
+export type Noted = NonNullable<ReturnType<typeof notedHere>>;
 type Made = Pick<Message, 'id' | 'createdAt'>;
 /** A note as the call remembers it; `stay`: the one it is of, `over`: the one it ends, `next`: the one its device goes on by there. */
 type Heard = Made & { left?: true; stay?: string; over?: string; next?: string };
@@ -102,10 +104,14 @@ export class HeardNotes {
   /** Whether `device` is on its way into the call by `stay`: the PC it left said so, the one it is on did not yet. */
   awaits({ participant }: Pick<CallJoin, 'participant'>, stay: string | undefined): boolean { return stay !== undefined && this.awaited.has(`${participant} ${stay}`); }
 
-  /** The row after the note `message` that counted. The stay its device goes on by is in first, unless it is over or its link was lost since. */
+  /** The row after the note `message` that counted. The stay its device goes on by is in first, unless it is over or its link was lost since. A person who hung up on the device with their sound is out with their quiet ones too (quiet-out.ts). */
   row(s: RuntimeServices, conversationId: string, record: CallRecord, noted: Noted, message: Message): CallRecord {
     const { next, ...leg } = noted.device, device = { ...leg, ...(next ? { stay: next } : {}) };
     const goesOn = noted.hungUp && next !== undefined && legStay(record, leg) !== next && takesPart(s, conversationId, leg.pc) && !this.undone({ id: message.id, createdAt: message.createdAt, stay: next }, noted);
-    return applyNote(goesOn ? applyNote(record, { device, left: false }) : record, noted, noted.left && noted.hungUp ? phoneLegs(s, record, noted.device) : []);
+    const ended = noted.left && noted.hungUp, legs = ended ? phoneLegs(s, record, noted.device) : [];
+    const after = applyNote(goesOn ? applyNote(record, { device, left: false }) : record, noted, legs);
+    if (!ended || movedOn(after, noted.device) || leaveChat(s, conversationId).room) return after;
+    const loud = [noted.device, ...legs].map(callHolder).find((who) => !callMember(after, who) && quietWith(record, who).length > 0);
+    return loud === undefined ? after : withoutQuiet(after, record, loud);
   }
 }

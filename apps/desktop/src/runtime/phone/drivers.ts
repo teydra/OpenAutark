@@ -37,6 +37,7 @@ import { phoneAway } from './late.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
 import { appMaintenance, overLink } from './app-maintenance.ts';
 import { entryMemory, readBoth } from './entries.ts';
+import { isIphone, NO_ADB_ON_IPHONE } from './iphone-entries.ts';
 import type { ManageEmulator } from './sdk-tools.ts';
 import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
 import { ADB_ONLY, neverRuns, runOnApp, type ScriptPhone } from './script.ts';
@@ -147,6 +148,8 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     if (shown === undefined) return {}; // several: the step itself asks for the serial
     const state = (await app.devices()).find((phone) => phone.serial === shown)?.state;
     if (state === 'agents off') throw new WorkforceError('forbidden', AGENTS_OFF);
+    // An iPhone never reports phone use as on (its app acts on no other app), and what its app does open needs no ADB.
+    if (isIphone(app.hardwareModel?.(shown))) return { shown, why: NO_ADB_ON_IPHONE };
     if (state !== 'device') throw new WorkforceError('unavailable', useOff([]));
     const { serial: own, why } = await ownAdb(shown, open);
     if (own !== undefined) return { shown, adb: own, ...(shell!.relayed(shown) ? { relay: true } : {}) };
@@ -210,7 +213,8 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     adbOf: async (appSerial) => shell?.serialOf(appSerial) ?? adbOf(appSerial),
     adbLink,
     openShell: shell ? async (deviceId) => {
-      await adbLink(deviceId); // refuses where a step would be refused
+      const { why } = await adbLink(deviceId); // refuses where a step would be refused
+      if (why !== undefined) throw new WorkforceError('unavailable', why);
       const [opened, program] = await Promise.all([shell.open(deviceId), adb.program?.()]);
       return { ...opened, ...(program ? { program } : {}) };
     } : undefined,

@@ -219,6 +219,7 @@ public final class PersonRulesTest {
         }
         Taking.Joining told = Taking.joinList(given, pub("N"), pub("A"), null, Collections.singletonList(gone("B", 50, "gone ")), LIBRARY);
         equal(Taking.NoJoin.REMOVED, told.why, "what others say finishes no list, but nobody joins by it");
+        check(Taking.joinList(given, pub("N"), pub("A"), null, null, LIBRARY).list != null, "nobody was asked, so nothing speaks against it");
     }
 
     /** A list cut off at a limit still holds every signer. */

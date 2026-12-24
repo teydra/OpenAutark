@@ -242,6 +242,22 @@ test('presence counts only with a box key the pinned device signed; watchdog and
   client.stop();
 });
 
+test('the server hears the port the router opened when it sees this PC over IPv4, and this PC\'s own over IPv6, where no router translates it', async () => {
+  for (const [from, told] of [['198.51.100.1', 40_001], ['::ffff:198.51.100.1', 40_001], ['2001:db8::1', 47_812], [undefined, 40_001]] as const) {
+    const { client, sockets } = setup();
+    client.setPeers([], true, 47_812, undefined, 40_001);
+    client.configure('ws://127.0.0.1:9');
+    const ws = sockets[0];
+    if (from) Object.assign(ws, { _socket: { remoteAddress: from } });
+    ws.frame({ t: 'challenge', v: 1, n: 'n' });
+    ws.frame({ t: 'ready', fp: 'me', online: [] });
+    await drained(client);
+    client.setPeers([], true, 47_812); // the router took its opening back
+    assert.deepEqual(ws.sent.map((frame) => [frame.t, frame.port]), told === 47_812 ? [['hello', 47_812]] : [['hello', told], ['update', 47_812]], String(from));
+    client.stop();
+  }
+});
+
 test('identity-sync P1: the beat is echoed and counts as traffic; an address change cuts a socket on a vanished address, probes any other', async () => {
   const { client, sockets, timers } = setup();
   client.configure('ws://127.0.0.1:9');

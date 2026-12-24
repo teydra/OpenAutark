@@ -17,13 +17,13 @@ public final class AiConsent {
     /// What passes without consent, checked against the desktop's contract (src/shared/api). None of these hands new content to an agent.
     static let free: Set<String> = [
         // the link, the terms of use, this phone's own row, notifications
-        "rpc.methods", "session.info", "terms.state", "terms.accept", "events.subscribe", "events.unsubscribe", "feed.pull", "sync.receipts", "sync.seen",
+        "rpc.methods", "session.info", "terms.state", "terms.accept", "events.subscribe", "events.unsubscribe", "feed.pull", "sync.receipts", "sync.seen", "direct.open",
         "phone.forget", "phone.leave", "phone.liveToken", "phoneUse.attach", "phoneUse.attached", "phoneUse.control",
         "pwa.state", "pwa.pushConfig", "pwa.pushSubscribe", "pwa.pushUnsubscribe",
         "devices.list", "devices.bye", "devices.rename", "devices.revoke", "devices.wake", "devices.commOnly",
         "remote.state", "remote.relay", "remote.qr", "remote.decide", "remote.cancel",
         // reading
-        "accounts.list", "agents.activity", "agents.context", "agents.get", "agents.instructions", "agents.list", "agents.log",
+        "accounts.list", "agents.activity", "agents.context", "agents.follow", "agents.get", "agents.instructions", "agents.list", "agents.log",
         "agents.runs", "agents.voices", "apps.list", "blocks.appHtml", "blocks.file", "blocks.sandboxDoc", "blocks.sandboxUrl",
         "blocks.state", "browser.list", "calendar.list", "calendar.sources", "calls.recent", "calls.state", "chats.get", "chats.list",
         "chats.members", "chats.search", "chats.thread", "chats.threadNews", "companies.list", "computer.activity", "files.get",
