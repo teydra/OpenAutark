@@ -47,6 +47,48 @@ test('a machine is ready once its runner\'s signed line was read, not when the w
   assert.deepEqual(w.keys, [w.only().key], 'the key of this machine went into its folder');
 });
 
+test('2.1.256: a first look that took the whole start time gets one retry in the same session, never another start or send', async () => {
+  for (const answers of [true, false]) {
+    const sessions: Array<string | undefined> = [];
+    const w = world({ look: async (machine) => {
+      sessions.push(machine.session);
+      if (answers && sessions.length > 1) return READY;
+      w.clock.at += sessions.length === 2 ? -60_000 : 120_000; // not even a clock set back buys a third look
+      throw new CloudError('offline', 'Claude Code did not answer in 2 minutes.');
+    } });
+    w.machines.start();
+    await w.settled();
+    assert.deepEqual(w.calls, ['start', 'look', 'look']);
+    assert.deepEqual(sessions, ['session_new', 'session_new']);
+    assert.equal(w.only().state, answers ? 'ready' : 'failed');
+    if (!answers) assert.equal(w.only().why, 'no_answer');
+  }
+});
+
+test('a session removed between the timeout and the next look is not read again', async () => {
+  const w = world({ look: async (machine) => {
+    w.clock.at += 120_000;
+    w.clock.during = () => w.machines.remove(machine.id);
+    throw offline();
+  } });
+  w.machines.start();
+  await w.settled();
+  assert.deepEqual(w.calls, ['start', 'look']);
+  assert.deepEqual(w.machines.list(), []);
+});
+
+test('a plan switched off during the first timeout gets no extra look', async () => {
+  const w = world({ look: async (machine) => {
+    w.clock.at += 120_000;
+    w.put({ ...machine, off: w.clock.at });
+    throw offline();
+  } });
+  w.machines.start();
+  await w.settled();
+  assert.deepEqual(w.calls, ['start', 'look']);
+  assert.equal(w.only().why, 'no_answer');
+});
+
 test('no signed line in two minutes: failed, and it says so; nothing is asked any more', async () => {
   const w = world({ look: async () => NOTHING });
   w.machines.start();

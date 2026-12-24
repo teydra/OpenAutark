@@ -31,7 +31,7 @@ export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
 /** A request for lines, and its answer. */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who }
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean }
 /** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
 export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]> }
 /**
@@ -69,6 +69,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   let chars = 0;
   const add = async (kind: string, key: string, line = sync.feed.get(kind, key)): Promise<void> => {
     if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
+    // An older same-user PC would relay this unknown unit as company data. After upgrading it asks once by key (position.ts).
+    if (kind === 'settings' && key === 'profile.deviceUse' && ask.deviceUse !== true) return;
     if (kind === 'area' && !mayHave(sync.s, { k: kind, id: key, s: null }, self, peer)) return;
     added.add(`${kind}/${key}`);
     let wire: Wire | undefined;

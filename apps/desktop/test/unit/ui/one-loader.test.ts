@@ -20,6 +20,8 @@ const INSTEAD = 'the app has one loading sign: <Spinner> (ui/lib/ui.tsx; `busy` 
 const LOADER_CSS = 'desktop/src/ui/styles/loader.css';
 /** The files that may write the loader's own class. */
 const MAKERS = new Set(['desktop/src/ui/lib/ui.tsx', 'desktop/src/shared/brand/loader.ts', 'desktop/src/ui/meeting/guest-page.ts', 'desktop/src/main/float-bar-page.ts']);
+/** The files that may read connection-line.ts notLoaded: '' there means "show the loader", so a list that prints it stays blank. */
+const WAITERS = new Set(['desktop/src/ui/shell/connection-line.ts', 'desktop/src/ui/shell/NotLoaded.tsx']);
 /** What only looks alike to this test, and why it stays. */
 const FINE: Record<string, string> = {
   'desktop/src/ui/blocks/ui/media-link.tsx: "Loading ${noun}…': 'stands beside the loader and carries the percent',
@@ -73,6 +75,7 @@ function loadingSigns(files: ReadonlyMap<string, string>): string[] {
     all(/\bindeterminate\b|<progress(?![^>]*\bvalue=)[^>]*>/g, () => 'a bar without a share');
     all(/\bspin-ring\b|\.(?:spin|spinning|loader|skeleton|shimmer|loading-(?:dots|bar|ring))(?=\s*[{,:.>])/g, (m) => `the class "${m[0]}"`);
     if (!MAKERS.has(file)) all(/\bclass(?:Name)?\s*[=:]\s*\{?\s*["'`](?:[^"'`]*\s)?(?:spinner|spin|spinning|loader)(?=[\s"'`$])/g, () => 'a spinner made by hand');
+    if (!WAITERS.has(file)) all(/\bnotLoaded\.value\b/g, () => 'a blank list while it loads, write <NotLoaded> around its empty words');
     all(/["'`>]\s*(Loading\b[^"'`<\n]*?(?:…|\.\.\.))/g, (m) => `"${m[1]}" as bare text`);
   }
   return found;
@@ -118,6 +121,7 @@ test('every kind of a second loading sign is named with its file and line', () =
     [page, 'el.animate(turn, { duration: 900, iterations: Infinity });', ':1 an endless movement written by hand'],
     [page, 'const a = (\n  <p>Loading…</p>);', ':2 "Loading…" as bare text'],
     [page, "const a = ready ? list : 'Loading the list ...';", ':1 "Loading the list ..." as bare text'],
+    [page, "const a = <EmptyState>{notLoaded.value ?? 'No chats yet.'}</EmptyState>;", ':1 a blank list while it loads, write <NotLoaded> around its empty words'],
   ] as const) assert.deepEqual(one(file, text), [file + what]);
   // what stays: a share, a state's pulse, a movement that ends, a comment, a label for the loader
   for (const [file, text] of [

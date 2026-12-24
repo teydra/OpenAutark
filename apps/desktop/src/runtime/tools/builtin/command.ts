@@ -94,8 +94,8 @@ export function commandWords(ctx: ToolContext, command: string, why?: string): C
  *  `most`: nobody chose `seconds`, so while it shows signs of work it goes on up to this. `news`: what its agent hears of it meanwhile. */
 type Limit = { seconds: number; most?: number; log?: (masked: string) => void; moved?: () => void; news: News };
 /** A command: `done` is its result once it ends, `sofar` its masked output until now, `stop` ends it, `started` is when it
- *  started (undefined: it still waits for memory – `turn` resolves when its turn comes, with nothing when it never does). */
-type Run = { done: Promise<ToolOutput>; sofar: () => string; stop: () => void; started: () => number | undefined; spawned: () => boolean; turn?: Promise<unknown> };
+ *  started (undefined: it still waits for memory – `turn` resolves when its turn comes, with nothing when it never does; `ahead`: how many wait before it). */
+type Run = { done: Promise<ToolOutput>; sofar: () => string; stop: () => void; started: () => number | undefined; spawned: () => boolean; turn?: Promise<unknown>; ahead?: () => number };
 const held = new Map<string, Held>();
 const HELD_KEEP_MS = 10 * 60_000;
 /** Ends one held command of this agent by its id; false when none such runs. */
@@ -130,11 +130,11 @@ export function sayTurn(ctx: ToolContext, one: { words: CommandWords; turn?: Pro
 }
 /** Gives a held command that still runs to the background: no turn's end reaches it any more, its limit is `seconds` from
  *  now, and `log` gets its output from the start. Undefined when none such runs here. */
-export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | 'words' | 'given' | 'reading' | 'done' | 'stop' | 'started' | 'turn'> & { news: News; move: (seconds: number, log: (masked: string) => void, most?: number) => void }) | undefined {
+export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | 'words' | 'given' | 'reading' | 'done' | 'stop' | 'started' | 'turn' | 'ahead'> & { news: News; move: (seconds: number, log: (masked: string) => void, most?: number) => void }) | undefined {
   const one = held.get(id);
   if (!one || one.agentId !== agentId || one.ended !== undefined) return undefined;
   held.delete(id);
-  return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, news: one.limit.news, move: (seconds, log, most) => { one.free(); Object.assign(one.limit, { seconds, log, most }); one.limit.moved?.(); } };
+  return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, ahead: one.ahead, news: one.limit.news, move: (seconds, log, most) => { one.free(); Object.assign(one.limit, { seconds, log, most }); one.limit.moved?.(); } };
 }
 /** Ends the held commands `which` names that still run – a task's, an agent's, one company's (background.ts); how many ran. */
 export function stopHolds(which: (one: Pick<Held, 'agentId' | 'taskId' | 'drop' | 'db'>) => boolean): number {
@@ -150,9 +150,9 @@ function question(id: string, one: Held, words: Word[] = one.limit.news.take()):
   const now = Date.now();
   const started = one.started();
   if (started === undefined) return { structured: { held: id }, ...textResult([
-    `Not started yet: this PC is short of memory, and builds, tests and type checks run one after another until it is back. The command starts by itself, about ${HEAVY_MAX_MS / 60_000} min after I gave it at the latest; its time limit begins then.`,
+    `Not started yet: this PC is short of memory, and builds, tests and type checks run one after another until it is back. The command starts by itself, about ${HEAVY_MAX_MS / 60_000} min after I gave it at the latest; its time limit begins then.${aheadText(one.ahead)}`,
     one.fromPc ? `shell.exec {wait: "${id}"} waits on, {stop: "${id}"} takes it back. It waits on that PC, also when my turn ends: wait and stop go there with the same device.`
-      : `shell.exec {wait: "${id}", background: true} lets it wait and run without me, and its end brings me back; {wait: "${id}"} waits here, {stop: "${id}"} takes it back. The end of my turn takes it back too, unless it is in the background.`,
+      : `shell.exec {wait: "${id}", background: true} lets it wait and run without me – there it keeps its place until memory is back, however long that takes –, and its end brings me back; {wait: "${id}"} waits here, {stop: "${id}"} takes it back. The end of my turn takes it back too, unless it is in the background.`,
   ].join('\n')) };
   const left = Math.max(0, Math.round((started + one.limit.seconds * 1000 - now) / 1000));
   const still = `the command still runs after ${Math.round((now - started) / 1000)} s`;
@@ -189,7 +189,7 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
 /** Runs a command and returns its result. With `soft` (shell.exec's waited calls, a list's commands too), a command still
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first, with the promise of its turn. */
-export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; news?: News; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
+export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; news?: News; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>, ahead?: () => number) => void }): Promise<ToolOutput> {
   const [given, { work, cut, over: ended }] = [Date.now(), startsWork(call)]; // as its task stands now: a drop while it runs ends it
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
@@ -206,10 +206,10 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   const working = () => { if (input.soft && !answered) call.waiting?.(undefined); };
   const queue = ctx.services.heavyCommands;
   let run: Run | undefined;
-  try { run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, () => notStarted(), working) : await start(); } catch (error) { turn?.free(); throw error; }
+  try { run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, () => limit.log !== undefined, start, () => notStarted(), working) : await start(); } catch (error) { turn?.free(); throw error; }
   if (!run) { turn?.free(); return notStarted(); }
   if (run.started() === undefined) {
-    input.waits?.(run.started, run.turn);
+    input.waits?.(run.started, run.turn, run.ahead);
     if (input.soft) call.waiting?.(commandWords(call, input.command).queued);
   }
   // One that waits for memory answers after a build's soft wait too, also when its own limit is shorter.
@@ -237,18 +237,20 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
 
 const NOT_STARTED = 'Stopped before the command started.';
 const goesOn = (over: 'dropped' | 'stopped') => (over === 'dropped' ? ' What I start from now on goes on.' : '');
+/** How many wait before one that waits for memory; nothing for the next one. */
+export const aheadText = (ahead?: () => number): string => { const before = ahead?.() ?? 0; return before ? ` ${before} wait${before === 1 ? 's' : ''} before it.` : ''; };
 /** A wait shorter than this is not worth a word in the result. */
 const WAIT_SAID_MS = 5000;
 
-/** A heavy command: it starts when the queue lets it, and gives its place back when it ends. `waited`: its agent waits on it
- *  (no background command) – then a turn a person waits on goes ahead. `none`: its result when it never starts. `working`:
+/** A heavy command: it starts when the queue lets it, and gives its place back when it ends. `alone`: nobody waits on it
+ *  now (a background command, also one that moved there); else a turn a person waits on goes ahead. `none`: its result when it never starts. `working`:
  *  told when it starts after a wait. */
-function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start: (signal: AbortSignal) => Promise<Run | undefined>, none: () => ToolOutput, working: () => void): Run {
+function startInTurn(queue: HeavyQueue, ctx: ToolContext, alone: () => boolean, start: (signal: AbortSignal) => Promise<Run | undefined>, none: () => ToolOutput, working: () => void): Run {
   const back = new AbortController();
   const signal = AbortSignal.any([ctx.signal, back.signal]);
-  const person = waited && ctx.runId !== undefined && ctx.services.dispatcher?.awaited?.(ctx.runId) === true;
+  const person = !alone() && ctx.runId !== undefined && ctx.services.dispatcher?.awaited?.(ctx.runId) === true;
   const asked = Date.now();
-  const place = queue.enter({ person, signal });
+  const place = queue.enter({ person, alone, signal });
   let run: Run | undefined;
   const done = (async (): Promise<ToolOutput> => {
     const release = place.release ?? await place.wait;
@@ -265,7 +267,7 @@ function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start
       return textResult(error instanceof WorkforceError ? error.message : 'Could not run the command.', true); // a secret of its env
     } finally { release(); }
   })();
-  return { done, sofar: () => run?.sofar() ?? '(none yet)', stop: () => { back.abort(); run?.stop(); }, started: () => (place.release ? asked : run?.started()), spawned: () => run !== undefined, turn: place.wait };
+  return { done, sofar: () => run?.sofar() ?? '(none yet)', stop: () => { back.abort(); run?.stop(); }, started: () => (place.release ? asked : run?.started()), spawned: () => run !== undefined, turn: place.wait, ahead: place.ahead };
 }
 
 /** Spawns the command. */
