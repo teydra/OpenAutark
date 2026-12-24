@@ -31,15 +31,15 @@
 .my-id-steps { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 
 /* The QR code, large, and the number under it. */
-.my-id-code { box-sizing: border-box; align-self: center; width: min(100%, 212px); aspect-ratio: 1; padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.my-id-code { box-sizing: border-box; align-self: center; width: min(100%, 212px); aspect-ratio: 1; padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--qr-bg); }
 .my-id-code > img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .my-id-copy { display: flex; flex-wrap: wrap; align-items: center; align-self: stretch; gap: 4px 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: var(--r-md); background: var(--hover); color: var(--secondary); }
 .my-id-number { margin-inline-start: auto; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* The two digits: one real field lies invisible over the two boxes, so that typing, pasting and a screen reader have one. */
 .my-id-digits { position: relative; display: flex; align-self: center; justify-content: center; gap: 12px; padding: 2px 0; }
-.my-id-digits > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; border: 0; padding: 0; background: transparent; color: transparent; caret-color: transparent; font-size: 16px; opacity: 0; cursor: text; }
-.my-id-digit { box-sizing: border-box; display: grid; place-items: center; width: 60px; height: 72px; border: 1px solid var(--field); border-radius: 12px; background: var(--surface); font-size: 36px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+.my-id-digits > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; border: 0; padding: 0; background: transparent; color: transparent; caret-color: transparent; font-size: max(16px, 1em); opacity: 0; cursor: text; }
+.my-id-digit { box-sizing: border-box; display: grid; place-items: center; width: 60px; height: 72px; border: 1px solid var(--field); border-radius: 12px; background: var(--surface); font-size: min(calc(36px * var(--ui-text, 1)), 48px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
 .my-id-digits > input:focus ~ .my-id-digit.next { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 .my-id-digits[aria-busy] > .my-id-digit { opacity: .55; }
 .my-id-ask > .button { align-self: center; min-width: 140px; }
