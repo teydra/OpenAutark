@@ -22,7 +22,12 @@ const later = (fn: () => void) => setTimeout(fn, 0);
 
 function objectStore(track: { pending: number; failed: boolean; done: () => void }) {
   return {
-    get(key: string) { const req: Request = {}; later(() => { req.result = data.get(key); req.onsuccess?.(); }); return req; },
+    get(key: string) {
+      const req: Request = {};
+      track.pending++; // a transaction stays open while a request of it is under way
+      later(() => { req.result = data.get(key); req.onsuccess?.(); track.pending--; track.done(); });
+      return req;
+    },
     put(value: unknown, key: string) { if (full) track.failed = true; else data.set(key, value); },
     delete(key: string) { data.delete(key); },
     openCursor(range: { lower: string; upper: string }) {
@@ -33,8 +38,10 @@ function objectStore(track: { pending: number; failed: boolean; done: () => void
       const step = () => later(() => {
         const key = keys[index++];
         if (key === undefined) { req.result = null; req.onsuccess?.(); track.pending--; track.done(); return; }
-        req.result = { value: data.get(key), delete: () => data.delete(key), continue: step };
+        let on = false;
+        req.result = { value: data.get(key), delete: () => data.delete(key), continue: () => { on = true; step(); } };
         req.onsuccess?.();
+        if (!on) { track.pending--; track.done(); }
       });
       step();
       return req;
@@ -132,9 +139,26 @@ test('a save followed at once by a drop ends dropped (writes run in order)', asy
   const dropping = dropTake('task_3');
   await Promise.all([saving, dropping]);
   assert.equal(await loadTake('task_3'), undefined);
-  void saveTake('task_4', take('a'));
-  await saveTake('task_4', take('b'));
-  assert.equal(await (await loadTake('task_4'))!.blob.text(), 'b', 'the later take wins');
+  await saveTake('task_3', take('again'));
+  await dropTake('task_3');
+  assert.deepEqual([...data.keys()].filter((key) => key.includes('task_3')), []);
+});
+
+test('a take saved over one nobody sent (a look that failed, a second window) leaves it: it is offered next', async () => {
+  void saveTake('task_4', take('first', 1));
+  void saveTake('task_4', take('second', 2));
+  await saveTake('task_4', take('third', 3));
+  await saveTake('task_40', take('another draft', 1));
+  const offered: string[] = [];
+  for (let next = await loadTake('task_4'); next && offered.length < 9; next = await loadTake('task_4')) {
+    offered.push(await next.blob.text());
+    await dropTake('task_4'); // sent …
+    await dropTake('task_4'); // … and the bar closes: only the take that was offered goes
+  }
+  assert.deepEqual(offered, ['third', 'first', 'second']);
+  assert.equal(await (await loadTake('task_40'))?.blob.text(), 'another draft');
+  await dropTake('task_40');
+  assert.deepEqual([...data.keys()].filter((key) => key.startsWith('take')), []);
 });
 
 test('an empty blob is not offered', async () => {
@@ -151,8 +175,11 @@ test('a take above the size cap is not copied: it waits in memory, says so and l
   assert.equal(await (data.get('take:task_6') as ReturnType<typeof take>).blob.text(), 'small', 'what was stored stays');
   assert.equal(await loadTake('task_6'), large, 'the newest take is the one offered');
   await dropTake('task_6');
+  await dropTake('task_6');
   assert.equal(whyUnkept('task_6'), null);
-  assert.equal(await loadTake('task_6'), undefined, 'sent or discarded: nothing is left');
+  assert.equal(await (await loadTake('task_6'))?.blob.text(), 'small', 'sent: the older one, never sent, is offered next');
+  await dropTake('task_6');
+  assert.equal(await loadTake('task_6'), undefined, 'nothing is left');
 });
 
 test('a device without room deletes no older take: the new one waits in memory and says so', async () => {

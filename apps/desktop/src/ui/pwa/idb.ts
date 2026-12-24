@@ -4,7 +4,8 @@
 // snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts) – and
-// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each).
+// (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each; 'take-older:<draftKey>|<at>' one
+// that a newer take of the same draft found there).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
 // waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
 // keeps a take after it was sent, retaken or discarded – or deletes one before (24.12.2026): it is the only copy.
@@ -110,6 +111,8 @@ export interface StoredTake {
  * deletes one (24.12.2026: takes older than a week used to go, and with them the only copy of a recording).
  */
 const TAKE_PREFIX = 'take:';
+/** An unsent take a newer one of the same draft found under its key (a look that failed, a second window): offered next. */
+const OLDER_PREFIX = 'take-older:';
 /** A larger take is not copied into the store (it stays in memory only): no multi-GB copies. */
 export const TAKE_MAX_BYTES = 500 * 1024 * 1024;
 
@@ -118,6 +121,9 @@ const serial = serialQueue();
 
 /** Takes this device could not store, with the reason in words: they wait in memory until sent, dropped or stored. */
 const unkept = new Map<string, { take: StoredTake; why: string }>();
+/** Keys whose stored row, if any, is not the take the person has before them: dropping theirs leaves it until it is offered. */
+const behind = new Set<string>();
+function wait(key: string, take: StoredTake, why: string): void { unkept.set(key, { take, why }); behind.add(key); }
 
 function whyNot(error: unknown): string {
   return (error as { name?: unknown } | null)?.name === 'QuotaExceededError'
@@ -132,27 +138,57 @@ export function whyUnkept(key: string): string | null {
 
 /**
  * Keeps a take under its widget's draft key. One above TAKE_MAX_BYTES, or one that a full or blocked storage refuses,
- * waits in memory instead (whyUnkept says so); what was stored under the key before stays as it was.
+ * waits in memory instead (whyUnkept says so). Another take stored under the key was never sent: it steps aside, or stays.
  */
 export function saveTake(key: string, take: StoredTake): Promise<void> {
   return serial(async () => {
     if (take.blob.size > TAKE_MAX_BYTES) {
-      unkept.set(key, { take, why: 'This recording is too large to save on this device, so it stays only until Autark closes.' });
+      wait(key, take, 'This recording is too large to save on this device, so it stays only until Autark closes.');
       return;
     }
     try {
-      await idbSet(TAKE_PREFIX + key, take);
+      await write((store) => {
+        const had = store.get(TAKE_PREFIX + key);
+        had.onsuccess = () => {
+          const old = had.result as StoredTake | undefined;
+          if (old && old.blob.size > 0 && old.at !== take.at) store.put(old, `${OLDER_PREFIX}${key}|${old.at}`);
+          store.put(take, TAKE_PREFIX + key);
+        };
+      });
       unkept.delete(key);
+      behind.delete(key);
     } catch (error) {
-      unkept.set(key, { take, why: whyNot(error) });
+      wait(key, take, whyNot(error));
     }
   });
 }
 
+/** One take that stepped aside gets its place under the key back (only while none is stored there). */
+async function olderTake(key: string): Promise<StoredTake | undefined> {
+  let found: StoredTake | undefined;
+  await write((store) => {
+    const older = `${OLDER_PREFIX}${key}|`;
+    const req = store.openCursor(IDBKeyRange.bound(older, `${older}￿`));
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      found = cursor.value as StoredTake;
+      store.put(found, TAKE_PREFIX + key);
+      cursor.delete();
+    };
+  });
+  return found;
+}
+
+/** The take that waits under the key: the newest one, then those before it, one after another as each is sent or dropped. */
 export function loadTake(key: string): Promise<StoredTake | undefined> {
   return serial(async () => {
-    const value = unkept.get(key)?.take ?? await idbGet<StoredTake>(TAKE_PREFIX + key);
-    return value && value.blob.size > 0 ? value : undefined;
+    const waiting = unkept.get(key)?.take;
+    if (waiting) return waiting;
+    const value = await idbGet<StoredTake>(TAKE_PREFIX + key);
+    const take = value && value.blob.size > 0 ? value : await olderTake(key);
+    behind.delete(key); // from here on the row is the one the person sees
+    return take;
   }).catch(() => undefined);
 }
 
@@ -161,6 +197,6 @@ export function dropTake(key: string): Promise<void> {
   unkept.delete(key); // at once: the next take must not show this one's reason
   return serial(async () => {
     unkept.delete(key); // a save that waited before this one
-    await idbDelete(TAKE_PREFIX + key);
+    if (!behind.has(key)) await idbDelete(TAKE_PREFIX + key);
   }).catch(() => undefined);
 }
