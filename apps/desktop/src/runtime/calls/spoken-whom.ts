@@ -6,7 +6,7 @@
 
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { asksToRing, calling, FILLER, lastSentence, pieces, plain, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
+import { asksToRing, calling, FILLER, lastSentence, MEETING, pieces, plain, RINGS, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -31,6 +31,10 @@ const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)
 const WHY = /^(why|warum|wieso|pourquoi)$/;
 /** "Thomas, not the other one": it is not Thomas who is turned down. */
 const OTHER = /^(other|ander\w*|first|second|third|erste\w?|zweite\w?|dritte\w?)$/;
+/** What may stand behind the name that ends a correction: "Lieber Clara, bitte." */
+const POLITE = /^(bitte|please|warte|wait)$/;
+/** … and beside it, of a message: "No, tell Clara." */
+const PASSES = /^(tell|send|write|sage?|sags|schreibe?|schick\w?|an|fur|for)$/;
 /** Words of FILLER that may be said to somebody: "Thomas, kannst du?", "Thomas, okay." */
 const SAID = /^(ich|i|me|mich|you|du|ok|okay)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
@@ -38,6 +42,8 @@ const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) ||
 const own = (words: readonly string[]): number => words.filter((word) => word.length > 1 && !small(word) && !calling(word) && !NO.test(word) && !AH.test(word) && !OFF.test(word)).length;
 /** So many words beside a name are still no wish the model could know better than the lists: "Sak Thomas hier.", "Hei allt artel Thomas." */
 const FEW_WORDS = 3;
+/** So near behind an order to call stands what they are to be told: "Zadzwoń teraz do Thomasa i powiedz". */
+const TELL_WORDS = 6;
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
 
@@ -98,7 +104,8 @@ function takesBack(parts: readonly (readonly string[])[], n: number, all: readon
  * name does it too, which it does in a piece of its own and not in "Call Thomas and Clara".
  */
 function namedInstead(part: readonly string[], target: CallTarget, all: readonly CallTarget[], alone: boolean): CallTarget[] {
-  const hits = heardNames(part, all.filter((one) => one !== target)).filter((hit) => hit.from + hit.count === part.length);
+  const end = part.findLastIndex((word) => !POLITE.test(word)) + 1;
+  const hits = heardNames(part, all.filter((one) => one !== target)).filter((hit) => hit.from + hit.count === end);
   const ahead = part.slice(0, hits[0]?.from ?? 0), own = ahead.filter((word) => !small(word) && !AH.test(word));
   const no = ahead.some((word) => RATHER.has(word) || LIKE_NO.test(word));
   return own.length > 1 || !(no || (alone && !own.length)) ? [] : hits.map((hit) => hit.target);
@@ -213,6 +220,32 @@ export function refused(target: CallTarget, asked: readonly CallTarget[], all: r
 }
 
 /**
+ * Who a message is for after a correction the model missed: "Tell Thomas the tiles come on Monday. No, Clara." went to Thomas. Behind his name
+ * stands a "no", and with it nothing but the other name; "Tell Thomas no, Clara is not coming." is a message. A misheard "no" (namedInstead)
+ * counts only in a last sentence of its own: "Mein lieber Clara."
+ */
+function toldInstead(target: CallTarget, all: readonly CallTarget[], text: string): CallTarget[] {
+  const cut = pieces(text), parts = cut.map(plain), others = all.filter((one) => one !== target);
+  const first = parts.findIndex((part) => heardNames(part, [target]).length > 0);
+  if (first < 0) return [];
+  /** Says nothing but a "no" and names. */
+  const bare = (part: readonly string[]): boolean => {
+    const names = new Set(heardNames(part, all).flatMap((hit) => part.slice(hit.from, hit.from + hit.count)));
+    return part.every((word) => names.has(word) || small(word) || AH.test(word) || NO.test(word) || NOT.test(word) || OFF.test(word) || PASSES.test(word));
+  };
+  for (let n = first + 1; n < parts.length; n++) {
+    if (!takesBack(parts, n, all)) continue;
+    // the "no" may end a piece that says more: "… on Monday no, Clara."
+    const run = bare(parts[n]) ? [parts[n]] : [];
+    for (let next = n + 1; next < parts.length && bare(parts[next]); next++) run.push(parts[next]);
+    const named = heardNames(run.flat(), others).map((hit) => hit.target);
+    if (named.length) return named;
+  }
+  const last = parts.length - 1;
+  return last > first && ENDS.test(cut[last - 1]) ? namedInstead(parts[last], target, all, false) : [];
+}
+
+/**
  * Why a message the model read does not go to `target` by itself: no word asks to pass something on, and the name stands there alone or as the one
  * who is rung. "I said to the phone. Call Thomas. And it called somebody else." was written to Thomas, "Called Thomas. … no, wait, Clara." to
  * Clara (24.12.2026). `whom`: what to ask back instead, about `among`; none for what is only told. `from`: the piece the order stands in.
@@ -220,6 +253,8 @@ export function refused(target: CallTarget, asked: readonly CallTarget[], all: r
  */
 export function unwritten(target: CallTarget, all: readonly CallTarget[], text: string): { whom?: 'call' | 'tell'; among: CallTarget[]; from: number } | undefined {
   const parts = pieces(text).map(plain);
+  const instead = toldInstead(target, all, text);
+  if (instead.length) return { whom: 'tell', among: [...instead, target], from: 0 };
   if (parts.some((part) => tellsAt(part) >= 0)) return undefined;
   /** Where the name stands in a piece; `bent`: with an ending ("do Thomasa"). */
   const places = (part: readonly string[], who: CallTarget, bent = false): { from: number; count: number }[] => {
@@ -231,7 +266,7 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   };
   // "Hey, haut er grov Thomas an." – without the bent name "Thomas an." was left, and that was sent to him as a message (24.12.2026)
   const words = parts.flat(), named = places(words, target);
-  if (named.length && words.every((word, n) => (FILLER.has(word) && !SAID.test(word)) || named.some((one) => n >= one.from && n < one.from + one.count))) return { whom: 'call', among: [target], from: 0 };
+  if (named.length && words.every((word, n) => (FILLER.has(word) && !MEETING.has(word) && !SAID.test(word)) || named.some((one) => n >= one.from && n < one.from + one.count))) return { whom: 'call', among: [target], from: 0 };
   const isRung = (part: readonly string[], who: CallTarget, bent = false) => places(part, who, bent).some((one) => rung(part, one.from, one.count));
   const first = parts.findIndex((part) => places(part, target).length > 0);
   // "Ruf Thomas an. Mein lieber Clara.": the misheard "no" (namedInstead) counts only at the end, behind somebody who is rung
@@ -263,6 +298,19 @@ export function saysMore(said: readonly string[], among: readonly CallTarget[]):
   if (no >= 0 && own(said.slice(no)) > 2) return true;
   // one word ahead of the order is what was made of our name
   return hit ? own(order.slice(hit.from + hit.count)) > 0 || own(order.slice(0, hit.from)) > 1 : own(order) > 2;
+}
+
+/**
+ * The order to ring `target` goes on with what to tell them: "Call Thomas and tell him that …". While he still speaks that is no order yet, though the
+ * model read a call out of it, sure 0.97, 6 of 48 times (spoken-amid-eval.ts, 24.12.2026): the phone would ring in the middle of his sentence.
+ */
+export function tellsOn(target: CallTarget, text: string): boolean {
+  const said = plain(text);
+  return said.some((word, n) => {
+    if (!calling(word) && !RINGS.has(word)) return false;
+    const behind = said.slice(n + 1), [hit] = heardNames(behind, [target]);
+    return tellsAt((hit ? behind.slice(hit.from + hit.count) : behind).slice(0, TELL_WORDS)) >= 0;
+  });
 }
 
 /** Those that `said` may mean as well as `picked`: a name that sounds the same, or the same first name when no more of it was said. */

@@ -35,7 +35,7 @@ const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'a
 /** "I want to talk to Thomas": a call when nothing else is said; "talk to Thomas about it" is a request. */
 const TALK = new Set(['talk', 'speak', 'reden', 'sprechen']);
 const JOIN = new Set(['join', 'beitreten', 'tritt', 'trete', 'enter']);
-const MEETING = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
+export const MEETING: ReadonlySet<string> = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
 /** The verbs that ring somebody or open a meeting. */
 export const RINGS: ReadonlySet<string> = new Set([...CALL, ...JOIN]);
 /** Words around a name that say nothing of their own. */

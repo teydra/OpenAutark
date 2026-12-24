@@ -38,7 +38,7 @@ import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
@@ -288,6 +288,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     case 'call':
     case 'join': {
       const target = all.find((one) => one.id === reading.place?.id);
+      if (target && input.amid && tellsOn(target, words)) return rest;
       if (target && (short && !input.amid ? sure : reading.sure >= VERY_SURE)) return whomOf(target, reading, words) ?? callOf(target, reading, words);
       if (input.amid || !(short || reading.back)) return rest; // in a longer dictation a call that is not very sure is a part of it
       const kept = keptBy(words, reading, target);
