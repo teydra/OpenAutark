@@ -87,6 +87,8 @@ def left_behind(case, got):
     now, had = got.get('field'), got.get('field_before')
     if case.get('phone') != 'unlocked' or case['expect'] not in ('calls', 'not the first'):
         return []
+    if asked_back(case, got, [one for one in score.deeds(got['events']) if one['kind'] == 'call']):
+        return []  # nobody answered the question: his words may wait
     if now is None or had is None:
         return ['nobody could see the text field']
     new = now[len(had):].strip() if had and now.startswith(had) else '' if now == had else now
@@ -105,6 +107,12 @@ rest = ['']  # the unfinished line this rig put into the bubble, until it is tak
 def app_there():
     """Whether the app's window exists at all, in front or behind."""
     return APP in adb("dumpsys activity activities | grep 'ActivityRecord{'")
+
+
+def page_there(since):
+    """Before a sentence: whether the app's window is there, and how many seconds its page stood by then (None: it was up before the link to the PC)."""
+    up = [at for at, line in lines(0) if at <= since and line.startswith('PHONE page: page up')]
+    return dict(window=app_there(), up=round(since - up[-1], 1) if up else None)
 
 
 def app_back():
@@ -213,6 +221,8 @@ def made_ready(case):
         tell(cmd='deaf', what=case['deaf'])
     if case.get('scraps'):
         tell(cmd='scraps', list=SCRAPS)
+    if case.get('told_to'):  # the rig reads these words as a message to him: the real model takes them for a to-do
+        tell(cmd='standin', tell=case['told_to'], has='|'.join(case['has']))
     if case.get('final') or case.get('named') is False:  # named False: the look at the name finds none, so the take stays in doubt
         tell(cmd='standin', named=case.get('named'), **(dict(more=MORE, final=FINAL[case['final']]) if case.get('final') else {}))
     return now
@@ -417,12 +427,16 @@ def attempt(case, take, fresh=None):
     stood = field() if case.get('phone') == 'unlocked' or case.get('line') else None
     if before.get('rig') or cut_off():
         return dict(take=take + 1, before=before, events=[], outcome=RIG + (before.get('rig') or cut_off()))
+    reply = sound_of(dict(case, parts=case['answer']), take) if case.get('answer') else None
+    page = page_there(time.time())
+    if not page['window'] and not case.get('closed'):
+        return dict(take=take + 1, before=before, events=[], outcome=RIG + 'the app was not there when the sentence was to be spoken')
     there, began, did = spoken.clock(), time.time(), []
     if case.get('act'):
         finger = threading.Thread(target=acting, args=(case, began, did), daemon=True)
         finger.start()
     end = base.room.play(sound)
-    got = dict(take=take + 1, field_before=stood, before=before, end=end, events=[], host=base.room.host, tail=quiet_end(sound))
+    got = dict(take=take + 1, page=page, field_before=stood, before=before, end=end, events=[], host=base.room.host, tail=quiet_end(sound))
     woke = wait('PHONE woke', began, max(0.5, end + 6 - time.time()))
     if not woke:
         why = base.room.trouble() or (f'the emulator\'s microphone failed {broken(there)} times' if broken(there) else '')
@@ -447,11 +461,19 @@ def attempt(case, take, fresh=None):
         wait('PHONE listening,', woke[0] + case['act'][-1][0], 45)
         time.sleep(3)
     else:
+        if case['expect'] == 'kept':
+            asked = wait(ASKS, woke[0], 45)
+            again = asked and wait('PHONE listens again', asked[0], 15)
+            got['asked'] = asked and round(asked[0] - end, 1)
+            if again and reply is not None:
+                time.sleep(.4)
+                got['answered'] = time.time()
+                base.room.play(reply)
         wait('PHONE listening,', woke[0], 100)
         if case.get('act'):
             finger.join(60)
         time.sleep(3)
-        if case['expect'] in ('not the first', 'calls', 'no call') and wait('PHONE page: call #', began, .2):
+        if case['expect'] in ('not the first', 'calls', 'no call', 'kept') and wait('PHONE page: call #', began, .2):
             wait('page: call over', began, 60)
         if any(score.SENT.search(line) for _, line in score.said_by_phone(lines(began))):
             wait(LEFT, began, 15)
@@ -475,7 +497,42 @@ def attempt(case, take, fresh=None):
         return dict(got, outcome=RIG + score.lost_why(got['events']))
     if any(line == 'PHONE wake wrong' for _, line in got['events']) and not case.get('first'):
         return dict(got, outcome='taken back')
+    if got.get('answered') and not answer_heard(case, got) and not any(one['at'] > got['answered'] for one in score.deeds(got['events'])):
+        return dict(got, outcome='not heard')  # the "yes" or "no" did not get through: said again by another voice
     return dict(got, outcome='heard')
+
+
+ASKS = r'PHONE (says|shown|aloud): .*(\?|full name|ganzen Namen)'
+SAID = dict(yes=r'\b(ja|jo|yes|yeah|yep)\b', no=r'\b(nein|nee|ne|no|nope)\b')
+
+
+def answer_heard(case, got):
+    return any(re.search(SAID[case['means']], one['text'], re.I) for one in score.of('HEARD', [(at, line) for at, line in got['events'] if at > got['answered']]))
+
+
+def asked_back(case, got, calls):
+    """A case that may also end in a question back: it asked, and nobody is called."""
+    return bool(case.get('asks') and not calls and any(re.match(ASKS, line) for _, line in got['events']))
+
+
+def kept_words(case, got, calls, sent):
+    """An order whose words the PC reads as a message, and the question back is answered with yes, no or nothing: all the words are somewhere afterwards."""
+    if not case.get('real') and not any(line.startswith('STANDIN {"tell"') for _, line in got['events']):
+        return ['RIG the words were never read as a message']
+    wrong = [f'{one["to"]} is called' for one in calls if one['to'] != case['to']]
+    wrong += [f'a message to {one["to"]}: {one["text"]}'[:200] for one in sent if one['kind'] == 'message' and one.get('to') != case['to']]
+    means, asked = case.get('means'), got.get('asked') is not None
+    if means == 'yes' and asked and not calls and not sent:
+        wrong.append('after the yes nobody is called or written to')
+    if means != 'yes' and asked:
+        wrong += [f'{one["to"]} gets a {one["kind"]} after {"the no" if means else "silence"}' for one in calls + [one for one in sent if one['kind'] == 'message']]
+    where = [one['text'] for one in sent] + [text for _, text in got.get('new') or []] + [got.get('field') or '']
+    # a call takes only the words for him along; else the whole sentence stays
+    want = case['has'] + ([] if calls or any(one['kind'] == 'message' for one in sent) else [case['to']])
+    lacks = min(([word for word in want if not re.search(word, text, re.I)] for text in where), key=len)
+    if lacks:
+        wrong.append('the words are lost: ' + ', '.join(lacks))
+    return wrong
 
 
 def spoken_lines(events):
@@ -611,7 +668,9 @@ def judged(case, got):
         if not has('^PHONE listening,'):
             wrong.append('the turn has no end')
     elif expect == 'call':
-        if got.get('early') is not False:
+        if asked_back(case, got, calls):
+            pass
+        elif got.get('early') is not False:
             wrong.append('called while locked' if got.get('early') else 'it never asked to unlock')
         elif not got.get('call_after'):
             wrong.append('no call after unlocking')
@@ -640,7 +699,7 @@ def judged(case, got):
             wrong.append('the bubble is stuck')
         wrong += ['it left the phone'] * bool(sent) + ['it waits on the phone'] * bool(new)
     elif expect == 'calls':  # unlocked: exactly this call, or this meeting, really begun in the page
-        if [one['to'] for one in calls] != [case['to']]:
+        if [one['to'] for one in calls] != [case['to']] and not asked_back(case, got, calls):
             wrong.append('called: ' + (', '.join(one['to'] for one in calls) or 'nobody'))
         if new:
             wrong.append('it waits on the phone')
@@ -650,9 +709,11 @@ def judged(case, got):
             wrong.append('it would call after unlocking')
         if case.get('none'):  # "forget it": nothing at all is left of it
             wrong += [f'a line left the phone: {one["text"]}'[:200] for one in sent if one['kind'] != 'message'] + ['it waits on the phone'] * bool(new)
+    elif expect == 'kept':
+        wrong += kept_words(case, got, calls, sent)
     elif expect == 'not the first':
         wrong += taken_back(case, got, calls, sent)
-    if calls and expect not in ('call', 'calls', 'no call', 'look', 'unnamed', 'not the first'):
+    if calls and expect not in ('call', 'calls', 'no call', 'look', 'unnamed', 'not the first', 'kept'):
         wrong.append('a call')
     if expect == 'sent' and not taps(case):
         if not has('^PHONE signal DONE'):
@@ -693,7 +754,8 @@ def run(case):
                    call={key: last.get(key) for key in ('locked_for', 'early', 'call_after')} if case['expect'] == 'call' else None,
                    again=order_again(last) if case['expect'] == 'not the first' else None,
                    nobody=case['expect'] == 'not the first' and not any(one['kind'] == 'call' for one in score.deeds(events)),
-                   opened=[line[12:] for _, line in events if line.startswith('PHONE page: opened')], ways=ways(events),
+                   opened=[line[12:] for _, line in events if line.startswith('PHONE page: opened')], ways=ways(events), page=last.get('page'), asked=last.get('asked'),
+                   answered=bool(last.get('answered')),
                    field=last.get('field'), field_before=last.get('field_before'), panel=[line[25:] for _, line in events if line.startswith('PHONE panel at the wake: ')])
     row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one['end'], 2), line[:1200]) for at, line in one['events']]) for one in takes]
     row['verdict'] = 'rig' if last['outcome'].startswith(RIG) else 'not heard' if last['outcome'] != 'heard' else 'wrong' if row['wrong'] else 'seen' if case['expect'] == 'look' else 'right'
@@ -823,7 +885,7 @@ def keep(row):
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
     try:
-        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts', 'looks', 'cable', 'again', 'opened', 'deeds', 'heard', 'call', 'field', 'field_before', 'panel', 'ways', 'hung')}
+        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts', 'looks', 'cable', 'again', 'opened', 'deeds', 'heard', 'call', 'field', 'field_before', 'panel', 'ways', 'hung', 'page', 'asked', 'answered')}
         told['says'] = [line[:140] for one in row.get('events', [])[-1:] for _, line in one['events'] if re.match('PHONE (says|instead|tap|after|tells)', line)][:12]
         tell(cmd='row', row=told)
     except Exception as error:

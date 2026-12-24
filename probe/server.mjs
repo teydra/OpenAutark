@@ -102,6 +102,12 @@ async function reader(path, body, type, patience, by = Infinity) {
 
 /** The model behind one request of the phone, which has until `by` (real time: the world's clock stands still, so the ask's own `by` says nothing). */
 const modelBy = (by, look) => async (ask) => {
+  // the reading the driver wants for these words (standin { tell, has }): a message to that chat. The answer to a question back is still the model's.
+  const place = standin?.tell && !ask.question && !ask.doubt && new RegExp(standin.has, 'i').test(ask.words) ? ask.places.find((one) => one.id === standin.tell) : undefined;
+  if (place) {
+    log('STANDIN ' + JSON.stringify({ tell: place.id, words: ask.words, final: ask.final, amid: ask.amid, locked: ask.locked, look }));
+    return { want: 'tell', place, sure: 0.97, done: true, ...(ask.locked ? { risk: 'none' } : {}) };
+  }
   try {
     const { reading, wrote, refused, waited, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
     log('MODEL ' + JSON.stringify(reading
@@ -328,7 +334,7 @@ http.createServer((request, response) => {
     if (cmd.cmd === 'lang') { lang = cmd.lang; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'garble') { garble = cmd.first ? { as: cmd.as, first: cmd.first } : undefined; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'scraps') { scraps = cmd.list ?? []; scrap = 0; log('DRIVER ' + body.trim()); response.end('ok'); return; }
-    if (cmd.cmd === 'standin') { standin = cmd.final || cmd.named === false ? { more: cmd.more, final: cmd.final, named: cmd.named } : undefined; log('DRIVER ' + body.trim()); response.end('ok'); return; }
+    if (cmd.cmd === 'standin') { standin = cmd.final || cmd.named === false || cmd.tell ? { more: cmd.more, final: cmd.final, named: cmd.named, tell: cmd.tell, has: cmd.has } : undefined; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'deaf') { deaf = cmd.what; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'away') { away = Date.now() + cmd.seconds * 1000; phone?.destroy(); log('DRIVER ' + body.trim()); response.end('ok'); return; }
     phone?.write(body.trim() + '\n'); log('DRIVER ' + body.trim()); response.end('ok'); });
