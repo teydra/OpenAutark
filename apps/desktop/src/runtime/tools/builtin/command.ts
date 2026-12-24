@@ -287,6 +287,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const open = ['', ''];
   const toLog = (text: string) => { try { limit.log?.(redact(text)); } catch { limit.log?.('[output withheld]\n'); } };
   const logged = (index: number, text: string) => {
+    if (!limit.log) return; // moved works out what is open once there is one
     const all = open[index] + text;
     const cut = logCut(all, redact, starts);
     open[index] = all.slice(cut);
@@ -326,7 +327,10 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   };
   limit.moved = () => {
     if (!done) arm();
-    for (const [index, stream] of streams.entries()) limit.log?.(stream.before(open[index].length, redact, starts)); // what came before its log
+    for (const [index, stream] of streams.entries()) {
+      open[index] = stream.waits(redact, starts);
+      limit.log?.(stream.before(open[index].length, redact, starts)); // what came before its log
+    }
   };
   const result = (async (): Promise<ToolOutput> => { try {
     const code = await new Promise<number | null>((resolve, reject) => {

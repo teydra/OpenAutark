@@ -97,7 +97,14 @@ export class ShellOutput {
   }
   /** What `starts` says of this pipe's end. Only the number leaves: the raw text goes to the check and nowhere else. */
   half(starts: Starts): number {
-    return starts(this.head === undefined ? this.parts.join('') : this.tail.join('').slice(-EDGE));
+    return starts(this.end());
+  }
+  private end(): string { return this.head === undefined ? this.parts.join('') : this.tail.join('').slice(-EDGE); }
+  /** What a log that begins now does not get yet (logCut). It is worked out over all that came, not piece by piece as that came: beside
+   *  a label or the first lines of a value that stand in an earlier piece, `before` would no longer know the rest of it. */
+  waits(redact: Redactor, starts: Starts): string {
+    const all = this.end();
+    return all.slice(logCut(all, redact, starts));
   }
   /** What a command that has not ended by itself wrote, pipe by pipe: cut (stopped), and of a `silent` one with its end (atRest),
    *  unless one of its pipes ends in the start of a stored value: the rest of that value may stand in the other one. */
@@ -125,21 +132,27 @@ export class ShellOutput {
   }
 }
 
-/** A log gets whole lines; one longer than this as it comes. */
+/** A log gets whole lines; an open one longer than this as it comes. No start of a value is this long either (MARGIN). */
 const LOG_LINE = 64 * 1024;
 /** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). Each part of a log is
  *  masked alone, so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in
  *  a very long line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds,
  *  and goes back from there, in growing steps, until the two parts say what the whole says. */
 export function logCut(all: string, redact: Redactor, starts: Starts): number {
-  const long = all.length > LOG_LINE;
-  const end = long ? all.length : all.lastIndexOf('\n') + 1;
+  const line = all.lastIndexOf('\n') + 1;
+  const long = all.length - line > LOG_LINE;
+  let end = long ? all.length : line;
+  if (!long && end && end < all.length) { // the open line may be the value of a label that stands alone in the line before it
+    const label = all.lastIndexOf('\n', end - 2) + 1;
+    try { if (redact(all.slice(label)) !== redact(all.slice(label, end)) + redact(all.slice(end))) end = label; } catch { return 0; }
+  }
   const half = (end && starts(all.slice(0, end))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
-  if (!half) return end;
+  if (!half || half > LOG_LINE) return end; // longer: a short number and then nothing but lines of dashes, say
   try {
     const whole = redact(all.slice(0, end));
-    for (let at = end - half, step = 1; at > 0; step *= 2) {
-      const cut = all.lastIndexOf('\n', at - 1) + 1 || (long ? at : 0);
+    for (let at = end - half, step = 1; at > 0; step *= 8) {
+      if (end - at > LOG_LINE) return end; // one mark without end, "Bearer " and then no break: no cut in it is ever equal
+      const cut = long ? at - Number(low(all, at)) : all.lastIndexOf('\n', at - 1) + 1;
       if (!cut || redact(all.slice(0, cut)) + redact(all.slice(cut, end)) === whole) return cut;
       at = cut - step;
     }

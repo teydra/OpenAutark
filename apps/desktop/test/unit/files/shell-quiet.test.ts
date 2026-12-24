@@ -321,7 +321,7 @@ test('silence that is five minutes old just when the limit comes is told once, w
 test('of a long log only its end is read, in whole characters', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.background();
-  f.children[0].say(`${'€ä😀 passed\n'.repeat(40_000)}Overwrite the file? `);
+  f.children[0].say(`${'€ä😀 passed\n'.repeat(40_000)}Overwrite the file?\n`);
   await f.minutes(1);
   let said = '';
   for (let i = 0; i < 100 && !said.includes('Overwrite'); i++) { const wait = f.run({ wait: id, seconds: 1 }); await f.tick(1_000); said = textOf(await wait); }
