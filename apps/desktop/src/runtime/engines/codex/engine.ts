@@ -25,6 +25,7 @@ import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { CodexServer, pickAgain } from './server.ts';
 import { RPC_TIMEOUT, RpcError, threadGone, threadHeld, type RpcClient } from './rpc.ts';
+import { stoppedTurn, threadFree } from './interrupt.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
@@ -224,6 +225,7 @@ export class CodexEngine implements Engine {
     try {
       if (ref) {
         threadId = ref;
+        if (!(await threadFree(rpc, ref, input.signal))) return { text: '', stop: 'error', error: ERR.rebase('Codex is still ending the stopped turn of this session.') }; // interrupt.ts: nothing is sent on the thread before its stopped turn is over
         // Sicher-Runde: loaded under another security mode – it leaves memory and is resumed (history kept), so no "for the session" approval of that mode carries over.
         if (loaded.has(threadId) && (this.modes.get(threadId) ?? mode) !== mode) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
         if (!loaded.has(threadId)) {
@@ -409,17 +411,15 @@ export class CodexEngine implements Engine {
   }
 }
 
-// A Codex thread nobody resumes leaves the app-server with its background commands (live tests L3 and C4).
-// Codex keeps a command the model sent to the background (exec_command with a yield) running past its turn, an
-// interrupt and an unsubscribe – until the app-server ends. A thread nobody continues (a released split, a thread renewed
-// for B-047 D1, a helper thread) therefore cleans its background terminals first (`thread/backgroundTerminals/clean`,
-// Codex app-server v2, experimental API), then leaves (`thread/unsubscribe`); refusals are ignored.
-// Everything else stays the agents' own: the emergency stop ends all of them (engine.ts stopBackground).
+// Codex keeps a command the model sent to the background (exec_command with a yield) running past its turn, an interrupt and an
+// unsubscribe – until the app-server ends (live tests L3, C4). So a thread nobody resumes (a released split, a helper thread) first
+// cleans its background terminals (`thread/backgroundTerminals/clean`, experimental API), then leaves; refusals are ignored.
 // Owns: dropping a thread with its background commands. Never: ends a command of a thread that is still in use.
 const RPC_MS = 5_000;
 
-/** A thread nobody resumes leaves the server: its background commands end first, then `thread/unsubscribe`. */
+/** A thread nobody resumes leaves the server: its stopped turn ends first (an unsubscribed one would tell no end), then its commands. */
 export async function dropThread(rpc: RpcClient, threadId: string): Promise<void> {
+  await stoppedTurn(rpc, threadId);
   await rpc.request('thread/backgroundTerminals/clean', { threadId }, RPC_MS).catch(() => undefined);
   await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined);
 }
