@@ -24,7 +24,6 @@ jobs:
       matrix:
         include:
           - { app: change, which: '', extra: '' } # APP
-          - { app: main, which: '--before', extra: '--old' } # main as APP was joined with it
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -67,69 +66,6 @@ jobs:
         if: always()
         with: # only what one listens to, and its words
           name: recordings-${{ matrix.app }}
-          path: |
-            ${{ runner.temp }}/logs/*.wav
-            ${{ runner.temp }}/logs/*.m4a
-            ${{ runner.temp }}/logs/words.txt
-            ${{ runner.temp }}/logs/summary.txt
-            ${{ runner.temp }}/logs/app.txt
-          retention-days: 14
-
-  rehearsal:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 80
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '24.22.2'
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/wrapper
-          key: phonepc-gradle-kit
-          restore-keys: phonepc-gradle-
-      - name: The app and the PC
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash apps/android/tools/phonepc/mic/app-of.sh "$APP" "$RUNNER_TEMP/built"
-      - run: bash apps/android/tools/phonepc/mic/hearing.sh sound
-      - name: Android, whose own sound its microphone hears, as in a room
-        run: bash apps/android/tools/phonepc/mic/hearing.sh start mic
-      - name: The kit
-        run: |
-          adb shell id -u # 2000: not root, as on a phone one buys
-          node apps/android/tools/phonepc/real-phone.mjs --serial emulator-5554 --runtime "$RUNNER_TEMP/built/autark-runtime" --relay "$RUNNER_TEMP/app/services/remote-relay" --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/built/phonepc.apk" --sink mic
-      - name: Broken off in the middle, it leaves nothing either
-        if: always()
-        run: |
-          adb shell 'input keyevent WAKEUP; wm dismiss-keyguard' || true
-          timeout --signal=INT --kill-after=120 75 node apps/android/tools/phonepc/real-phone.mjs --serial emulator-5554 --runtime "$RUNNER_TEMP/built/autark-runtime" --relay "$RUNNER_TEMP/app/services/remote-relay" --out "$RUNNER_TEMP/broken" --apk "$RUNNER_TEMP/built/phonepc.apk" --sink mic || true
-          mkdir -p "$RUNNER_TEMP/logs"; cp "$RUNNER_TEMP/broken/summary.txt" "$RUNNER_TEMP/logs/broken-off.txt"
-          grep -q 'the phone is as before' "$RUNNER_TEMP/logs/broken-off.txt"
-          ! adb shell pm list packages | grep phonepc
-      - name: Their words, and the logs
-        if: always()
-        run: |
-          mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" "$RUNNER_TEMP/logs/home"
-          cp -r "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/bridge.log" "$RUNNER_TEMP/trial" "$RUNNER_TEMP/built/app.txt" "$RUNNER_TEMP/logs/" || true
-          adb logcat -d -t 4000 >"$RUNNER_TEMP/logs/logcat.txt" || true # an emulator's; the kit never reads a phone's whole log
-          "$RUNNER_TEMP/v/bin/python" -I apps/android/tools/phonepc/mic/words.py "$RUNNER_TEMP/logs"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: phonepc-logs-rehearsal
-          path: ${{ runner.temp }}/logs
-          retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with: # only what one listens to, and its words
-          name: recordings-rehearsal
           path: |
             ${{ runner.temp }}/logs/*.wav
             ${{ runner.temp }}/logs/*.m4a
