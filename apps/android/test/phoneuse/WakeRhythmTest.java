@@ -134,7 +134,7 @@ public final class WakeRhythmTest {
 
     private static Phone napping() {
         Phone phone = phone();
-        check(phone.untilNap(30 * MINUTE) >= 0, "it naps");
+        check(phone.untilNap(40 * MINUTE) >= 0, "it naps");
         return phone;
     }
 
@@ -156,9 +156,9 @@ public final class WakeRhythmTest {
 
     private static void begins() {
         Phone sure = phone();
-        check(sure.rhythm.due() == sure.now + WakeNap.SURE_MS, "TodoButton knows when to look for it");
-        long after = sure.untilNap(30 * MINUTE);
-        check(after == WakeNap.SURE_MS && !sure.ear.open && sure.rings == sure.now + WakeRhythm.EVERY_MS, "a still phone at an hour nobody needs: after " + after);
+        check(sure.rhythm.due() == sure.now + WakeNap.SOMEBODY_MS, "TodoButton knows when to look for it");
+        long after = sure.untilNap(40 * MINUTE);
+        check(after == WakeNap.SOMEBODY_MS && !sure.ear.open && sure.rings == sure.now + WakeRhythm.EVERY_MS, "a still phone at an hour nobody needs: after " + after);
         check(sure.rhythm.due() == WakeNap.NEVER, "and nothing more is due but the alarm");
         Phone often = phone();
         often.need = 0.8f;
@@ -175,13 +175,13 @@ public final class WakeRhythmTest {
         }
         loud.ear.still = Long.MAX_VALUE / 4;
         loud.ear.rests = false;
-        check(loud.untilNap(20 * MINUTE) == -1, "a listener that does not rest: none");
+        check(loud.untilNap(60 * MINUTE) == -1, "a listener that does not rest: none");
         Phone refused = phone();
         refused.ear.rests = false;
-        check(refused.untilNap(WakeNap.SURE_MS) == -1, "something was to be heard as it wanted to begin");
+        check(refused.untilNap(WakeNap.SOMEBODY_MS) == -1, "something was to be heard as it wanted to begin");
         refused.ear.rests = true;
-        long later = refused.untilNap(30 * MINUTE);
-        check(later >= WakeNap.SURE_MS - 4 * SECOND && later <= WakeNap.SURE_MS + 4 * SECOND, "no nap ended there: it waits as long as before, " + later);
+        long later = refused.untilNap(40 * MINUTE);
+        check(later >= WakeNap.PASSING_MS - 4 * SECOND && later <= WakeNap.PASSING_MS + 4 * SECOND, "that was a sound like any other: " + later);
     }
 
     private static void night() {
@@ -217,8 +217,8 @@ public final class WakeRhythmTest {
         phone.passes(10 * SECOND);
         phone.look();
         phone.ear.still = Long.MAX_VALUE / 4;
-        long again = phone.untilNap(30 * MINUTE);
-        check(again >= WakeNap.AGAIN_MS - 4 * SECOND && again <= WakeNap.AGAIN_MS + 4 * SECOND, "nobody there: it naps again soon, after " + again);
+        long again = phone.untilNap(40 * MINUTE);
+        check(again >= WakeNap.PASSING_MS - 4 * SECOND && again <= WakeNap.PASSING_MS + 4 * SECOND, "nobody there: it naps again after " + again);
         phone.passes(phone.rings - phone.now);
         phone.rhythm.rang();
         phone.ear.rests = false;
@@ -230,10 +230,18 @@ public final class WakeRhythmTest {
         Phone lifted = napping();
         lifted.rhythm.stir();
         check(lifted.held && lifted.ear.open && lifted.woke == 1, "a lifted phone listens at once");
-        check(lifted.untilNap(30 * MINUTE) == WakeNap.SURE_MS, "and naps no sooner than at first");
+        check(lifted.untilNap(40 * MINUTE) == WakeNap.SOMEBODY_MS, "and naps no sooner than at first");
+        Phone shaken = napping();
+        shaken.rhythm.shook();
+        check(shaken.held && shaken.ear.open && shaken.woke == 1 && shaken.log.get(0).contains("moved"), "a phone that was moved a little listens at once");
+        check(shaken.untilNap(40 * MINUTE) == WakeNap.PASSING_MS, "and naps again as after a sound");
+        shaken.rhythm.stir();
+        shaken.passes(MINUTE);
+        shaken.rhythm.shook();
+        check(shaken.untilNap(40 * MINUTE) == WakeNap.SOMEBODY_MS - MINUTE, "put down behind being lifted: that takes nothing off the half hour");
         Phone light = phone();
         light.need = 0.4f;
-        check(light.untilNap(60 * MINUTE) == WakeNap.UNSURE_MS, "an hour that may be needed: later");
+        check(light.untilNap(60 * MINUTE) == WakeNap.SOMEBODY_MS, "an hour that may be needed, in the dark: the same");
         light.dim = false;
         light.passes(light.rings - light.now);
         light.rhythm.rang();
@@ -248,7 +256,7 @@ public final class WakeRhythmTest {
         called.ear.quiet.run();
         called.ear.sound.run();
         check(called.woke == 0 && called.ear.open, "what that look says later is nothing");
-        check(called.untilNap(30 * MINUTE) == WakeNap.SURE_MS, "and it naps no sooner than at first");
+        check(called.untilNap(40 * MINUTE) == WakeNap.SOMEBODY_MS, "and it naps no sooner than at first");
     }
 
     private static void poorSleep() {
@@ -274,14 +282,14 @@ public final class WakeRhythmTest {
         check(phone.poor && phone.untilNap(WakeRhythm.POOR_MS - MINUTE) == -1 && phone.rhythm.due() == WakeNap.NEVER, "given up: no nap for three days");
         check(phone.untilNap(30 * MINUTE) >= 0, "then it is tried again, by the same service");
         long after = phone.now - gaveUp - WakeRhythm.POOR_MS;
-        check(after >= WakeNap.SURE_MS - 4 * SECOND && after <= WakeNap.SURE_MS + 4 * SECOND, "and as a first time: after three days and " + after);
+        check(after >= 0 && after <= 4 * SECOND, "and at once, as nobody was there all the while: after three days and " + after);
         Phone again = phone();
         again.poorAt = again.now - 2 * DAY;
         check(again.untilNap(DAY - MINUTE) == -1, "the app started anew two days later: not tried again");
-        check(again.untilNap(30 * MINUTE) >= 0, "until the third is over");
+        check(again.untilNap(40 * MINUTE) >= 0, "until the third is over");
         Phone back = phone();
         back.poorAt = back.now + DAY;
-        check(back.untilNap(30 * MINUTE) == WakeNap.SURE_MS, "a clock that was set back makes it no longer");
+        check(back.untilNap(40 * MINUTE) == WakeNap.SOMEBODY_MS, "a clock that was set back makes it no longer");
     }
 
     /** Awake keeps the processor up for 10 minutes from the screen going off. */
@@ -296,15 +304,18 @@ public final class WakeRhythmTest {
         }
         phone.passes(5 * MINUTE);
         phone.look();
-        check(!phone.held, "the first nap begins with the first look behind that hold, 10 minutes after the screen went off");
+        check(phone.held && phone.rhythm.due() == off + WakeNap.SOMEBODY_MS, "behind that hold it is due half an hour after the screen went off, not after the hold");
+        phone.passes(phone.rhythm.due() - phone.now);
+        phone.look();
+        check(!phone.held, "and begins there");
         for (int i = 0; i < 300; i++) phone.still();
         check(!phone.held && !phone.poor, "and none of it counts as the phone's poor sleep: " + phone.log);
         phone.keptUntil = phone.now + 10 * MINUTE;
         phone.passes(phone.rings - phone.now);
         phone.rhythm.rang();
         check(phone.held && phone.ear.open && phone.rings == WakePace.NONE && !phone.awake && !phone.poor, "a step of the PC in a nap ends it at the next alarm");
-        long later = phone.untilNap(30 * MINUTE);
-        check(later >= 10 * MINUTE + WakeNap.SURE_MS - 10 * SECOND && later <= 10 * MINUTE + WakeNap.SURE_MS, "looked at all along, it naps 5 minutes behind the hold: after " + later);
+        long later = phone.untilNap(40 * MINUTE);
+        check(later >= 10 * MINUTE - 10 * SECOND && later <= 10 * MINUTE, "nobody was at the phone, so it naps on as that hold ends: after " + later);
     }
 
     /** The PC works on the dark phone for hours: each step renews the hold before it ends. */
@@ -391,8 +402,8 @@ public final class WakeRhythmTest {
         other.ear = new Ear();
         other.look();
         check(other.held && other.ear.open && other.rings == WakePace.NONE, "another one in the middle of a nap: it begins awake");
-        long later = other.untilNap(30 * MINUTE);
-        check(later >= WakeNap.SURE_MS - 4 * SECOND && later <= WakeNap.SURE_MS + 4 * SECOND, "and naps as late as a first time, " + later);
+        long later = other.untilNap(40 * MINUTE);
+        check(later >= WakeNap.PASSING_MS - 4 * SECOND && later <= WakeNap.PASSING_MS + 4 * SECOND, "and naps once it has heard the room be quiet, " + later);
         phone.rhythm.close();
         check(!phone.awake, "closed");
     }

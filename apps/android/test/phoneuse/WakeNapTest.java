@@ -42,41 +42,45 @@ public final class WakeNapTest {
     private static void mark(byte[] all, int second, int what) { if (second < all.length) all[second] |= (byte) what; }
 
     public static void main(String[] args) {
-        final long sure = WakeNap.SURE_MS, unsure = WakeNap.UNSURE_MS;
+        final long left = WakeNap.SOMEBODY_MS, passing = WakeNap.PASSING_MS;
+        check(left == 30 * 60_000 && passing == 10 * 60_000, "the owner's times (24.12.2026): a button half an hour, a sound or a small movement ten minutes");
         WakeNap nap = new WakeNap(0);
-        check(!nap.naps(sure - 1, true, 0, false) && nap.due(0, false) == sure, "an hour where nobody comes: not before SURE_MS");
-        check(nap.naps(sure, true, 0, false) && nap.due(0, false) == WakeNap.NEVER, "then it naps, and nothing is due by the clock");
-        check(nap.naps(sure + 60_000, true, 0, false), "and goes on");
-        check(!nap.naps(sure + 60_000, true, 1, false), "until an hour begins where somebody calls it");
-        check(nap.due(1, false) == WakeNap.NEVER, "no nap is due there");
+        check(!nap.naps(left - 1, true, 0, false) && nap.due(0, false) == left, "an hour where nobody comes: not before SOMEBODY_MS");
+        check(nap.naps(left, true, 0, false) && nap.naps(left + 60_000, true, 0, false), "then it naps, and goes on");
+        check(!nap.naps(left + 60_000, true, 1, false), "until an hour begins where somebody calls it");
+        check(nap.due(1, true) == WakeNap.NEVER, "no nap is due there, however dark it is");
 
         for (float need : new float[] { WakeHabit.UNKNOWN, WakeHabit.TOUCHED }) { // an hour not known yet, and one where the phone is used
             WakeNap other = new WakeNap(0);
-            check(!other.naps(unsure - 1, true, need, true) && other.due(need, true) == unsure && other.naps(unsure, true, need, true), "it takes longer: " + need);
-            check(!other.naps(unsure + 1, true, need, false) && other.due(need, false) == WakeNap.NEVER, "and light ends it: " + need);
+            check(!other.naps(left - 1, true, need, true) && other.due(need, true) == left && other.naps(left, true, need, true), "in the dark the same: " + need);
+            check(!other.naps(left + 1, true, need, false) && other.due(need, false) == WakeNap.NEVER, "and light ends it: " + need);
         }
 
-        // a passing sound: awake at once, and back after AGAIN_MS; each sound counts anew
+        // something passes: awake at once, and back after PASSING_MS; each sound counts anew
         WakeNap sound = new WakeNap(0);
-        sound.naps(sure, true, 0, false);
-        sound.sound(sure + 1_000);
-        check(!sound.naps(sure + 1_000, true, 0, false), "a sound ends the nap");
-        sound.sound(sure + 90_000);
-        long again = sure + 90_000 + WakeNap.AGAIN_MS;
-        check(!sound.naps(again - 1, true, 0, false) && sound.due(0, false) == again && sound.naps(again, true, 0, false), "nobody at the phone: it goes on soon");
+        sound.naps(left, true, 0, false);
+        sound.passes(left + 1_000);
+        check(!sound.naps(left + 1_000, true, 0, false), "a sound ends the nap");
+        sound.passes(left + 90_000);
+        long again = left + 90_000 + passing;
+        check(!sound.naps(again - 1, true, 0, false) && sound.due(0, false) == again && sound.naps(again, true, 0, false), "nobody at the phone: ten minutes from the last one");
 
-        // somebody at the phone: the whole time again
-        sound.sound(again + 1_000);
+        // somebody at the phone: the whole time again, and a sound behind it takes nothing off
+        sound.passes(again + 1_000);
         sound.stir(again + 2_000);
-        check(!sound.naps(again + 2_000 + sure - 1, true, 0, false) && sound.naps(again + 2_000 + sure, true, 0, false), "a lifted phone takes the whole time");
-        check(!sound.naps(again + 2_000 + sure + 1, false, 0, false), "in use it never naps");
-        check(!sound.naps(again + 3_000 + sure, true, 0, false), "and the time counts from its end");
+        sound.passes(again + 60_000);
+        check(!sound.naps(again + 2_000 + left - 1, true, 0, false) && sound.naps(again + 2_000 + left, true, 0, false), "a lifted phone takes the whole time");
+        sound.stir(again + 3_000);
+        sound.passes(again + left);
+        check(sound.due(0, false) == again + left + passing, "a sound near its end adds its own");
+        check(!sound.naps(again + 2 * left, false, 0, false), "in use it never naps");
+        check(!sound.naps(again + 3 * left - 1, true, 0, false) && sound.naps(again + 3 * left, true, 0, false), "and the time counts from its end");
 
         // sounds before the first nap keep it awake as long as they come
         WakeNap evening = new WakeNap(0);
-        for (long now = 0; now < 4 * unsure; now += 60_000) {
-            evening.sound(now);
-            check(!evening.naps(now + 59_000, true, 0, false), "a room with sound in it");
+        for (long now = 0; now < 3 * left; now += 9 * 60_000) {
+            evening.passes(now);
+            check(!evening.naps(now + passing - 1_000, true, 0, false), "a room with sound in it");
         }
 
         // five weeks; the first one is still learning
@@ -97,11 +101,11 @@ public final class WakeNapTest {
             if ((all[s] & 2) != 0) {
                 if (later) calls[night ? 1 : 0]++;
                 if (later && naps) napped[night ? 1 : 0]++;
-                if (naps) phone.sound(now); // the first call is mostly missed, the second one is heard
+                if (naps) phone.passes(now); // the first call is mostly missed, the second one is heard
                 else phone.stir(now);
                 habit.saw(WakeHabit.CALLED);
             }
-            if ((all[s] & 4) != 0) phone.sound(now);
+            if ((all[s] & 4) != 0) phone.passes(now);
         }
         double nights = 100.0 * asleep[1] / (asleep[0] + asleep[1]), days = 100.0 * awake[1] / (awake[0] + awake[1]);
         System.out.printf(java.util.Locale.ROOT, "WakeNapTest: naps %.1f %% of the nights and %.1f %% of the days; calls in a nap: %d of %d by day, %d of %d by night%n",
