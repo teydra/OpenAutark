@@ -328,7 +328,23 @@ public final class SpokenTurnTest {
         check(f.answer(said("stop")).told().equals("hangUp | say Stopped."), "and stops it");
         f = new Fake(false, true);
         f.speak(1_600).quiet(1_400).answer(thomas()).spoken().told();
-        check(f.speak(SpokenTurn.STOP_MAX_MS - 400).told().isEmpty() && f.speak(600).told().equals("over"), "talk without a pause is the call's own: it listens no longer");
+        check(f.speak(1_800).told().isEmpty() && f.speak(400).told().equals("look") && f.amid, "a television talks on: read in the middle of it, for a \"stopp\" in front of it");
+        check(f.answer(said("more")).fresh == 1 && f.speak(1_800).told().isEmpty() && f.speak(400).told().equals("look"), "none: what comes after it is read the same way");
+        check(f.answer(said("more")).speak(1_600).told().equals("over"), "after STOP_MAX_MS talk without a pause is the call's own: it listens no longer");
+        f = new Fake(false, true);
+        f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(2_200).told();
+        check(f.speak(2_600).answer(said("stop")).told().equals("hangUp | say Stopped.") && f.spoken().told().equals("over"), "\"stopp\", and the television goes on: the call ends");
+        f = new Fake(false, true);
+        f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(2_200).told();
+        check(f.quiet(800).told().isEmpty() && f.answer(said("more")).quiet(200).told().equals("look") && !f.amid, "who stops while that is read is read whole after it");
+        f = new Fake(false, true);
+        f.speak(1_600).quiet(600).speak(200).answer(thomas()).speak(3_200).speak(1_000).answer(thomas()).told();
+        check(f.spoken().speak(1_400).told().isEmpty() && f.speak(800).told().equals("look"), "what was said before the line does not count: a \"stopp\" comes after it");
+        for (Object other : new Object[] { said("other"), said("send", "text", "Build it"), said("call", "conversationId", "c2", "name", "Clara"), said("ask", "action", "call") }) {
+            f = new Fake(false, true);
+            f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(2_200).told();
+            check(f.answer(other).told().isEmpty() && !f.turn.over(), "nothing else that is read there does anything");
+        }
 
         // a stop only the model heard at the end of a longer dictation: it is over, and the dictation is kept
         Object left = said("stop", "text", "Build it. Laisse tomber.");

@@ -9,7 +9,7 @@
 // the person stays quiet for NOTE_MS, and going on speaking goes on with it.
 // A call or a joined meeting starts at once, and the phone says meanwhile whom it understood (Stanislaus, 22.12.2026: "Call X"
 // acts at once); until then it waited for the line and the stop word first. When the line was said the microphone listens on
-// for STOP_MS beside the call: "stopp" hangs up, anything else lets it go on. What the PC is not sure of it asks back, ASKS
+// for STOP_MS beside the call: "stopp" hangs up, also in the middle of talk (STOP_RUN_MS), anything else lets it go on. What the PC is not sure of it asks back, ASKS
 // times at most; when that leads nowhere, the words the question was about stay in the bubble's line and go to nobody.
 // After "I did not understand that." it listens once more (REPLY_MS), so nobody has to say the name again; the second time the turn
 // ends. Anybody may be talking then: the PC first says whether the words go on with that line (`after`), and others end the turn
@@ -133,6 +133,8 @@ final class SpokenTurn {
     static final long STOP_SHOWN_MS = 4_000;
     /** Somebody talks on after the line – perhaps the callee, out of the loudspeaker: from here on the call has the room alone. */
     static final long STOP_MAX_MS = 6_000;
+    /** … and until then it is read after so much of it, without a pause: a "stopp" with a television behind it was never read, and the call went on. */
+    static final long STOP_RUN_MS = 2_000;
     /** In doubt the person is finished sooner: it may be a room in which nobody talks to the phone. */
     static final long DOUBT_END_MS = 10_000;
     /** So long a doubt lasts at most: then what was said is judged also without a pause … */
@@ -278,11 +280,12 @@ final class SpokenTurn {
         long quiet = now - Math.max(spokeAt, since);
         if (!phone.alone()) away = 0; else if (away == 0) away = now;
         if (phase == Phase.STOPPABLE) {
-            boolean more = spokeAt > looked; // said since the line, and not read yet
+            boolean more = spokeAt > looked || amid(); // said since the line, and not read yet
+            if (more && went == 0) went = now;
             if (now - since >= END_MS) close(); // a reading that does not come
             else if (looking) return;
             else if (now - since >= (more ? STOP_MAX_MS : chance)) close();
-            else if (more && quiet >= PAUSE_MS / 2) look(now, spokeAt, false); // was that "stopp"?
+            else if (more && (quiet >= PAUSE_MS / 2 || now - went >= STOP_RUN_MS)) look(now, spokeAt, false); // was that "stopp"?
             return;
         }
         if (early && phase == Phase.LISTENING && (spokeAt > looked || quiet >= PAUSE_MS)) {
@@ -537,6 +540,7 @@ final class SpokenTurn {
         if (phase != Phase.SAYING) return;
         chance = aloud ? STOP_MS : STOP_SHOWN_MS;
         since = looked = now;
+        went = 0;
         stale = looks;
         cuts.clear(); // a question back out of cut-off words was read again after 1.2 s of quiet, as a missing answer
         if (ends) { close(); return; }
