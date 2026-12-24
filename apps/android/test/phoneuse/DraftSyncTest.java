@@ -339,6 +339,8 @@ public final class DraftSyncTest {
         Phone next = Phone.start();
         next.sync.restore(state);
         check(next.sync.destination(B, false) == null && next.sync.destination(A, true) == null, "no target on lock or in B");
+        check(next.sync.offers(A, false) && !next.sync.offers(A, true) && !next.sync.offers(B, false),
+                "files behind Return to draft hold back only the words typed beside that button");
         BubbleNow.Row row = next.sync.destination(A, false);
         check(row.task && row.id.equals("private") && row.title.equals("Review") && row.people, "safe offline recipient");
         check(next.sync.picks(restarted, B, row, false).isEmpty()

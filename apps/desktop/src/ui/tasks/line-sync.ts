@@ -83,8 +83,7 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
 /** Main and pane share the same line. Giving a file must never depend on the field staying mounted. */
 export async function queueLine(text: string, files: Attachment[], sound: PendingLine['sound'], choice?: PhraseChoice): Promise<boolean> {
   if (!sync || (!files.length && !sync.correcting && sessionConfirmed())) return false;
-  await sync.give(text, files, sound, choice);
-  return true;
+  return sync.give(text, files, sound, choice);
 }
 
 /** Before a restart (boot/desktop.ts saveDraftsNow). */

@@ -213,10 +213,13 @@ final class DraftSync {
 
     void park(TodoPost.Item item) { parked.add(pick(item)); }
     boolean parked() { return !parked.isEmpty(); }
+    /** Whether "Return to draft" stands for parked files: only there do they hold typed words back. From the locked phone, in
+     *  another company or after "Hey Autark" the words go alone, and the files stay in their draft. */
+    boolean offers(String active, boolean locked) { return !locked && isFor(active) && parked(); }
 
     /** The original target can be offered even without the PC's list. Never assume that only agents read it. */
     BubbleNow.Row destination(String active, boolean locked) {
-        if (locked || !isFor(active) || !parked()) return null;
+        if (!offers(active, locked)) return null;
         Map<String, Object> first = parked.get(0);
         String id = Json.str(first, "chat"), title = Json.str(first, "title");
         if (id == null || id.isEmpty()) return null; // new task

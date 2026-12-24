@@ -3824,10 +3824,10 @@ final class TodoButton {
 
     /** A neutral route back to the original destination, even without a network or tasks.now. */
     private void offerPicks() {
-        if (locked() || !shared.parked() || !shared.isFor(company())) return;
+        if (!shared.offers(company(), locked())) return;
         strip.addView(quickButton("Return to draft", "Return to draft", () -> {
             String active = company();
-            if (busy || locked() || !shared.parked() || !shared.isFor(active)) return;
+            if (busy || !shared.offers(active, locked())) return;
             BubbleNow.Row row = shared.destination(active, false);
             if (row == null) { backToRows(); return; }
             showingSettings = false;
@@ -4717,7 +4717,7 @@ final class TodoButton {
             }
             attached = true;
         }
-        if (shared.parked() && !attached) { say("Return to the original draft to send."); return; }
+        if (!attached && said == null && shared.offers(company(), dark)) { say("Return to the original draft to send."); return; }
         TodoPost.Page explicit = omitPage ? post.withoutScreenshot() : null;
         if (omitPage && explicit == null) return;
         boolean wasRecording = recording != null;

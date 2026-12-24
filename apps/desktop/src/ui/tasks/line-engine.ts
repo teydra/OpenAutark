@@ -144,8 +144,9 @@ export class LineSync {
     }
   }
 
-  /** Keep the bytes, then the Give, THEN clear the field. No memory-only "queued" on a full device. */
-  async give(text: string, files: Attachment[], sound: PendingLine['sound'], choice = this.d.line.choice.peek()): Promise<void> {
+  /** Keep the bytes, then the Give, THEN clear the field. No memory-only "queued" on a full device: false says the page may
+   *  give the line directly, because the link is open and the PC has its files. */
+  async give(text: string, files: Attachment[], sound: PendingLine['sound'], choice = this.d.line.choice.peek()): Promise<boolean> {
     const line = this.d.line;
     const { picked, dropped } = choice;
     if (!sound.files.length && this.review?.text === text) sound = this.review.sound;
@@ -161,7 +162,11 @@ export class LineSync {
         // necessary restore) its bytes without letting cleanup slip in before the Give.
         const now = this.current();
         await Promise.all(now.attachments.map(source).map((key) => key && saveLocalFile(key)));
-        if (this.stopped || files.some((file) => !line.files.peek().includes(file))) return false;
+        if (this.stopped) return false;
+        if (files.some((file) => !line.files.peek().includes(file))) {
+          pushToast({ title: 'The files changed. Give the task again' });
+          return false;
+        }
         const rest = { text: now.text === text ? '' : now.text, attachments: now.attachments.filter((file) => !files.includes(file)) };
         const next = this.kept(rest, now.text === text ? NO_CHOICE : line.choice.peek());
         await this.d.queue.give(entry, this.review, this.d.box, next);
@@ -176,16 +181,19 @@ export class LineSync {
         });
         return true;
       });
-      if (!committed || this.stopped) return;
+      if (!committed || this.stopped) return true;
       await this.keep();
       if (!this.d.open()) pushToast({ title: 'Waiting for a connection' });
     } catch (error) {
-      if (!this.stopped) toastError(error, 'Task not queued. Keep this page open and try again');
+      if (this.stopped) return true;
+      if (this.d.open() && !files.some((file) => source(file) === file.fileId)) return false;
+      toastError(error, 'Task not queued. Keep this page open and try again');
     } finally {
       this.handingOff = false;
       this.checkQueue = true;
       void this.round();
     }
+    return true;
   }
 
   private localIds(): Set<string> {

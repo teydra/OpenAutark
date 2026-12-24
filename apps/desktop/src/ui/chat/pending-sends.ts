@@ -186,8 +186,11 @@ async function withFiles(line: OutboxLine, ready: () => boolean): Promise<Params
   return paramsOf({ ...line, speech, sentMarks: renameTakes(line.sentMarks, names) }, attachments);
 }
 
+const warned = new Set<string>(); // a refused line comes round again and again: it is told once
 function warnUnsaved(line: OutboxLine): void {
-  if (here(line)) pushToast({ tone: 'error', title: 'This message could not be saved on this device', body: 'Keep this page open until the message is sent.', conversationId: line.conversationId }, 0);
+  if (!here(line) || warned.has(line.id)) return;
+  warned.add(line.id);
+  pushToast({ tone: 'error', title: 'This message could not be saved on this device', body: 'Keep this page open until the message is sent.', conversationId: line.conversationId }, 0);
 }
 
 // A refusal is final even if the storage handoff fails. Keep the line as a recovery copy;

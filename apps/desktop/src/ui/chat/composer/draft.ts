@@ -205,6 +205,8 @@ const saveOf = (conversationId: string, draft: Draft, scope: string): DraftSave 
 export const savedRevisions = (conversationId: string): string[] =>
   [...new Set([latest.get(conversationId)?.revision, seenRevision(conversationId)])].filter((revision) => revision !== undefined);
 
+/** Chats whose picked files this device could not keep: told once, until a save works, not after every pause in typing. */
+const unkept = new Set<string>();
 function persist(conversationId: string): Promise<boolean> {
   timers.delete(conversationId);
   const draft = draftFor(conversationId).value;
@@ -220,7 +222,9 @@ function persist(conversationId: string): Promise<boolean> {
     }).catch(() => false);
     void kept.then((ok) => {
       if (latest.get(conversationId) !== save || !ownSave(save)) return;
-      if (!ok) {
+      if (ok) unkept.delete(conversationId);
+      else if (!unkept.has(conversationId)) {
+        unkept.add(conversationId);
         toastError(new Error('Keep this page open until you send the file.'), 'The draft could not be saved on this device');
       }
       if (rpc.status.peek() === 'open') void sender.run().catch(() => undefined);

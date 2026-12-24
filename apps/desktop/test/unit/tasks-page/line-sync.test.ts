@@ -583,6 +583,42 @@ test('a Give this device cannot store leaves the field and its draft as they wer
   here.crash();
 });
 
+test('online, a device that can store nothing leaves the Give to the page once the PC has its files', async () => {
+  const [here, status] = [side(pc()), rpc.status.peek()];
+  rpc.status.value = 'closed'; // the file's upload has nowhere to go in here
+  here.kv.fails = true; // full, or a browser without storage
+  await here.sync.begin();
+  const file = await stageFile(new File(['X'], 'plan.png', { type: 'image/png' }));
+  here.type('Review'); here.line.files.value = [file];
+  toasts.value = [];
+  const give = () => here.sync.give('Review', here.line.files.peek(), { files: [] });
+  const refused = () => toasts.peek().some((toast) => toast.title === 'Task not queued. Keep this page open and try again');
+  assert.equal(await give(), true, 'its file is still on this device alone: nothing may go yet');
+  assert.ok(refused());
+  toasts.value = [];
+  here.line.files.value = [{ ...file, fileId: 'a', localId: file.fileId } as Attachment];
+  assert.equal(await give(), false, 'the page gives it directly');
+  assert.ok(!refused());
+  assert.equal(here.line.text.peek(), 'Review', 'the page clears the field once the task stands');
+  assert.deepEqual(await new LineOutbox('owner', here.kv).list(), []);
+  here.crash();
+  rpc.status.value = status;
+});
+
+test('a Give whose file was taken out meanwhile says so and keeps the line', async () => {
+  const here = side(pc());
+  await here.sync.begin();
+  here.type('Review'); here.add('a');
+  const files = here.line.files.peek();
+  here.line.files.value = [];
+  toasts.value = [];
+  assert.equal(await here.sync.give('Review', files, { files: [] }), true);
+  assert.deepEqual(toasts.peek().map((toast) => toast.title), ['The files changed. Give the task again']);
+  assert.equal(here.line.text.peek(), 'Review');
+  assert.deepEqual(await new LineOutbox('owner', here.kv).list(), []);
+  here.crash();
+});
+
 test('a Give from a tab with an older copy leaves the draft another tab wrote since', async () => {
   const server = pc(), a = side(server);
   a.online(false);
