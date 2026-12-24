@@ -67,8 +67,9 @@ final class FakeMeeting implements AutoCloseable {
     final AtomicInteger registered = new AtomicInteger(), replaced = new AtomicInteger();
     /** Tunnels opened, and those a phone closed. */
     final AtomicInteger tunnels = new AtomicInteger(), closed = new AtomicInteger();
-    /** The daily total is spent: each tunnel opened from now on is the small one. */
+    /** Each tunnel opened from now on is the small one, and the reason the server gives: the daily total is spent, or 'off' – its tunnels are switched off. */
     volatile boolean small;
+    volatile String why = "quota";
     private final List<Pc> pcs = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, Phone> phones = new ConcurrentHashMap<>();
     private final AtomicInteger tids = new AtomicInteger();
@@ -182,7 +183,7 @@ final class FakeMeeting implements AutoCloseable {
             owners.put(tid, pc);
             FakeMeeting.this.tunnels.incrementAndGet();
             Map<String, Object> opened = Json.map("t", "opened", "ref", frame.get("ref"), "tid", tid);
-            if (small) opened.put("held", "quota");
+            if (small) opened.put("held", why);
             say(opened);
         }
     }

@@ -164,6 +164,12 @@ final class Door {
         return state.waits && left(state) > 0;
     }
 
+    /** True while an answer on this tunnel is not dialed yet and its port is still open. */
+    synchronized boolean portOpen(PeerChannel on) {
+        Asked state = of(on);
+        return !state.open.isEmpty() && nowMs() < state.openUntil;
+    }
+
     // ------------------------------------------------------------------ the small tunnel
 
     /** The page would use the small tunnel up before the question is through: true when Door asked on it and keeps it from the page until then. */

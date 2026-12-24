@@ -2,6 +2,8 @@
 // (08.12.2026: the owner's S23 lost its Wi-Fi for a moment at 01:22, its channel came back over the tunnel and stayed
 // there for the night although home Wi-Fi was back – check() was the only way back to direct). The steps grow from
 // 30 s to a 5 min cap while direct keeps failing; a check() (resume, network change) or a direct channel starts them over.
+// Every `now` is Door.nowMs(): a clock set back would hold the next try for as long. It stands still while the phone sleeps
+// deeply, as the loop's own pause does; the resume after it starts the steps over (check()).
 // Never: dials anything (PhoneConnection.tryDirect does), or closes the tunnel (only a direct channel that passed the
 // handshake replaces it).
 package com.teydralab.autark.android.relay;

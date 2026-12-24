@@ -2,7 +2,8 @@
 // meeting server (FakeMeeting), a pretend runtime behind it that answers `direct.open`, and its port (FakePeer). Asked once and
 // linked with the page told nothing; an empty answer, an older runtime, a silent one; the stop after three questions and what ends
 // it; what an answer may name and how long it counts; the small tunnel kept from the page until the answer is in, its end meanwhile,
-// one time limit for answer and dial, no other device opened beside it, an answer too late for a dial; a port that takes the socket and says nothing; a network that comes after the tunnel; a device
+// one time limit for answer and dial, no other device opened beside it, an answer too late for a dial, that port dialed before another
+// device is opened; a port that takes the socket and says nothing; a network that comes after the tunnel; a device
 // of the company the phone does not pin; who is never asked; and a device with addresses, for which nothing changed.
 // Never: a real phone, Wi-Fi or hotspot (two emulators do that), or the runtime's side of the port.
 package com.teydralab.autark.android.relay;
@@ -40,6 +41,7 @@ public final class DoorTest {
             for (Case one : new Case[] { DoorTest::askedOnceAndLinked, DoorTest::linkEndsAndComesBack, DoorTest::emptyAnswerStops, DoorTest::olderRuntime, DoorTest::outsideIsNotDialed,
                     DoorTest::answerPastItsTime, DoorTest::silentRuntime, DoorTest::silentPort, DoorTest::networkAfterTheTunnel, DoorTest::smallTunnelAsksFirst, DoorTest::smallTunnelLinks,
                     DoorTest::smallTunnelSilent, DoorTest::keptTunnelEnds, DoorTest::smallTunnelOneLimit, DoorTest::smallTunnelBesideSilent, DoorTest::smallTunnelLateAnswer,
+                    DoorTest::smallTunnelLateAnswerBesideSilent,
                     DoorTest::ofTheCompany, DoorTest::whoIsNeverAsked, DoorTest::withAddressesAsBefore }) {
                 Door.answerMs = answer;
                 Door.calmMs = calm;
@@ -77,10 +79,17 @@ public final class DoorTest {
         for (String name : new String[] { "rmnet0", "rmnet_data1", "ccmni0", "tun0", "lo", "dummy0", "p2p-wlan0-0", "v4-rmnet_data0", "wlan" }) check(!Door.ownNet(name), name + " is none");
     }
 
-    /** A clock that is set back would keep the page from its small tunnel for as long: Door reads none that can be set. */
+    /** A clock that is set back would keep the page from its small tunnel, or from the next direct try, for as long: Door and DirectAgain's steps read none that can be set. */
     private static void noWallClock() throws Exception {
-        String door = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/relay/Door.java")), StandardCharsets.UTF_8);
+        String door = source("Door.java");
         check(door.contains("System.nanoTime()") && !door.contains("currentTimeMillis"), "Door measures its times on a clock nobody can set");
+        String loop = source("PhoneConnection.java").replace("directAgain.now()", "").replace("directAgain.reset()", ""); // these two take no time
+        int calls = loop.split("directAgain\\.", -1).length - 1, onDoors = loop.split("directAgain\\.\\w+\\(Door\\.nowMs\\(\\)\\)", -1).length - 1;
+        check(calls > 0 && calls == onDoors, "the steps to the next direct try run on the same clock: " + onDoors + " of " + calls + " calls");
+    }
+
+    private static String source(String file) throws Exception {
+        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/relay", file)), StandardCharsets.UTF_8);
     }
 
     /** One question as the tunnel stands; its answer is dialed, the page moves without hearing of it, the tunnel closes; no address stays or is logged. */
@@ -263,10 +272,11 @@ public final class DoorTest {
         } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
     }
 
-    /** The server's small tunnel: question and answer are through before the page gets it. */
+    /** The server's small tunnel, whatever its reason: question and answer are through before the page gets it. Only the spent daily total is told as one. */
     private static void smallTunnelAsksFirst() throws Exception {
-        try (Try t = new Try()) {
+        for (String why : new String[] { "quota", "off" }) try (Try t = new Try()) {
             t.meeting.small = true;
+            t.meeting.why = why;
             boolean[] upBefore = { false };
             t.answer = call -> {
                 sleep(700);
@@ -276,8 +286,9 @@ public final class DoorTest {
             t.start();
             check(until(t::up), "with an empty answer the page gets the small tunnel");
             check(until(() -> t.pageCalls.size() == 1), "and uses it");
-            check(!upBefore[0], "the page waited until the answer was in");
+            check(!upBefore[0], "the page waited until the answer was in (held: " + why + ")");
             check("direct.open".equals(t.order.get(0)), "the question was the first call on it: " + t.order);
+            check(t.connection.limitUntil() > 0 == "quota".equals(why), "the daily limit is shown for the spent total alone (held: " + why + "): " + t.connection.limitUntil());
             check(t.meeting.tunnels.get() == 1 && t.states.equals(Arrays.asList("false", "true")), "one tunnel, the page heard one start: " + t.states);
         }
     }
@@ -400,6 +411,36 @@ public final class DoorTest {
             check(t.states.equals(Arrays.asList("false", "true")), "the page moved without hearing of it: " + t.states);
         } finally { DirectAgain.steps = new long[] { 150, 150, 150, 150 }; }
     }
+
+    /** The same late answer with another device online that is silent: the port is dialed before that one is opened, whose handshake
+     *  would outlast it. The other gets its turn right after, whether the port answered or was gone. */
+    private static void smallTunnelLateAnswerBesideSilent() throws Exception {
+        DirectAgain.steps = new long[] { 60_000, 60_000, 60_000, 60_000 };
+        for (boolean there : new boolean[] { true, false }) {
+            Door.answerMs = 2_500;
+            FakeMeeting.Pc second = new FakeMeeting.Pc(Crypto.newSeed());
+            second.silent = true;
+            try (Try t = new Try(false, second); FakePeer port = new FakePeer(t.pc.seed)) {
+                t.meeting.small = true;
+                t.meeting.online(second);
+                if (!there) port.close();
+                t.answer = call -> { sleep(1_550); return opened(port.port(), 5_000); };
+                t.start();
+                check(until(t::up), "the page has the small tunnel");
+                long up = System.nanoTime();
+                if (there) {
+                    check(until(t::direct), "the port is dialed while it is open, not after the silent device: " + t.said);
+                    check(port.came.get() == 1 && t.questions() == 1, "one dial, one question: " + port.came + ", " + t.asked);
+                }
+                check(until(() -> t.meeting.tunnels.get() == 2), "then the other device is tried: " + t.meeting.tunnels);
+                long took = (System.nanoTime() - up) / 1_000_000;
+                check(took < 5_000, "at once, not on the connection's next look (" + took + " ms, port there " + there + ")");
+                check(t.order.equals(Arrays.asList("direct.open", "page.call")), "the page had the small tunnel before, and one start: " + t.order);
+            }
+        }
+        DirectAgain.steps = new long[] { 150, 150, 150, 150 };
+    }
+
     /** A device of the company this phone does not pin (it joined through a PC that is off) is asked like a pinned one; over a small
      *  tunnel, when the PC is back before the answer, the tunnel closes and the page starts on the PC. */
     private static void ofTheCompany() throws Exception {
@@ -543,7 +584,9 @@ public final class DoorTest {
         return Json.map("company", company, "device", device, "user", 2, "key", key, "sig", Crypto.b64url(Crypto.sign(companySeed, Crypto.utf8(Proofs.certText(company, device, 2, key)))));
     }
 
-    private static Map<String, Object> opened(int port) { return Json.map("result", Json.map("addresses", Collections.singletonList("http://127.0.0.1:" + port), "forMs", 20_000)); }
+    private static Map<String, Object> opened(int port) { return opened(port, 20_000); }
+
+    private static Map<String, Object> opened(int port, int forMs) { return Json.map("result", Json.map("addresses", Collections.singletonList("http://127.0.0.1:" + port), "forMs", forMs)); }
 
     private static List<int[]> net(String ip, int prefix) { return Collections.singletonList(new int[] { DirectPipe.ipv4("http://" + ip + ":1"), prefix }); }
 

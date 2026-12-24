@@ -425,11 +425,11 @@ public final class PhoneConnection {
                 RelayLink current = link;
                 List<String> order = order();
                 for (PeerChannel gone : links.prune(order)) gone.close();
-                keptBack(order);
+                boolean portFirst = keptBack(order);
                 if (links.used() == null && links.live() > 0) settle(order, current, null); // the page's PC dropped: move now, not after this round's opens
                 String failure = null;
                 for (String fp : links.toOpen(order, current::online, System.currentTimeMillis())) {
-                    if (stopped || door.keeps()) break; // the others open in the round that gives the kept tunnel to the page (keptBack)
+                    if (stopped || portFirst || door.keeps()) break; // the others open in the round that gives the kept tunnel to the page (keptBack), or in the next when a port is dialed first
                     if (links.used() == null) say("Connecting to " + nameOf(fp) + "…", false);
                     try { openChannel(fp, false); }
                     catch (IOException | RuntimeException error) {
@@ -447,8 +447,9 @@ public final class PhoneConnection {
                 Offers asking = offers;
                 if (asking != null) asking.turn(System.currentTimeMillis());
                 upgrade(order, current);
+                if (portFirst) nudge(); // the port is dialed: the others open now
                 long now = System.currentTimeMillis();
-                long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(now), door.waitMs()));
+                long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), Math.min(directAgain.waitMs(Door.nowMs()), door.waitMs()));
                 pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
@@ -607,11 +608,10 @@ public final class PhoneConnection {
         String fp = links.usedPc();
         boolean asks = used != null && asks(fp);
         if (used == null || used.direct() || (!asks && addressesOf(fp).isEmpty())) { directAgain.reset(); return; }
-        long now = System.currentTimeMillis();
-        directAgain.onTunnel(now);
-        boolean due = directAgain.begin(now);
+        directAgain.onTunnel(Door.nowMs());
+        boolean due = directAgain.begin(Door.nowMs());
         if (asks) {
-            if (due) directAgain.failed(now); // the answer comes later: the next step counts from the question
+            if (due) directAgain.failed(Door.nowMs()); // the answer comes later: the next step counts from the question
             if (!door.link(fp, used, due)) return;
             settle(order, current, null); // as in tryDirect: the page's frames move first, then the tunnel closes
             used.close();
@@ -620,15 +620,17 @@ public final class PhoneConnection {
         }
         if (!due) return;
         if (tryDirect(order, current)) directAgain.reset();
-        else directAgain.failed(System.currentTimeMillis());
+        else directAgain.failed(Door.nowMs());
     }
 
     /** Only a device without any address is asked for a port – pinned, or of the company, as a phone that joined through a PC meets
      *  the other phone – and never the one that belongs on this phone. */
     private boolean asks(String fp) { return !errand && !OnThisPhone.belongs(fp) && addressesOf(fp).isEmpty(); }
 
-    /** The small tunnels Door keeps from the page while its question is out: a direct channel takes the place of one, or the page gets it after all. */
-    private void keptBack(List<String> order) {
+    /** The small tunnels Door keeps from the page while its question is out: a direct channel takes the place of one, or the page gets it after all.
+     *  True when the page got one whose answered port is still open: upgrade() dials it in this round, and a silent device opened before that would outlast it. */
+    private boolean keptBack(List<String> order) {
+        boolean portFirst = false;
         for (Map.Entry<String, PeerChannel> one : door.kept().entrySet()) {
             String fp = one.getKey();
             PeerChannel tunnel = one.getValue();
@@ -638,8 +640,9 @@ public final class PhoneConnection {
             door.release(fp);
             if (linked || links.live(fp)) tunnel.close();
             else if (tunnel.isClosed()) links.failed(fp, System.currentTimeMillis(), front);
-            else take(fp, tunnel);
+            else { take(fp, tunnel); portFirst |= door.portOpen(tunnel); }
         }
+        return portFirst;
     }
 
     /** F29: the page's PC, reached through the tunnel, tried directly once; true when a direct channel took its place: the
