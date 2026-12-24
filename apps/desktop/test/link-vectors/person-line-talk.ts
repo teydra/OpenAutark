@@ -164,7 +164,7 @@ const OPEN: Turn = { spend: { messages: 3 } };
 const FAILED: Turn = { spend: { messages: 0, how: 'failed' } };
 
 const RUNS: Run[] = [
-  { name: 'an honest device: a new line, a few messages, one every five seconds for ever', guards: 'cut', steps: [OPEN, { spend: {}, times: 6 }, { after: 5_000, spend: {} }, { after: 5_000, spend: {}, times: 1 }, {}] },
+  { name: 'an honest device: a new line, a few messages, one every five seconds for ever', guards: 'cut', steps: [OPEN, { spend: {}, times: 6 }, ...Array.from({ length: 60 }, (): Turn => ({ after: 5_000, spend: {} })), {}] },
   { name: 'forty messages at once: the next one ends the line, and a minute later it may come again', steps: [{ spend: {}, times: 39 }, { spend: {} }, {}, { after: 59_999 }, { after: 1 }, OPEN] },
   { name: 'what is owed counts: a message of 40 units on top', steps: [{ spend: {}, times: 39 }, { spend: { messages: 41 } }, { after: MINUTE }, { after: 189_999 }, { after: 1 }] },
   { name: 'a new line needs ten units, so that it does not end after the first words', steps: [{ spend: {}, times: 31 }, {}, { after: 5_000 }] },

@@ -30,7 +30,7 @@ export const desk = (): Promise<object[]> => all(
   () => asOld({ name: 'a first word of a later version' }, (side) => side.asks(0, 'K', { v: 2 })),
   () => asOld({ name: 'a first word without a request' }, (side) => side.asks(0, 'K', { bare: true })),
   () => asOld({ name: 'a kind of device this app does not know' }, (side) => side.asks(0, 'K', { kind: 'watch' })),
-  () => asOld({ name: 'a first word with a changed byte', guards: 'stranger' }, (side) => side.asks(0, 'K', { broken: true })),
+  () => asOld({ name: 'a first word with a changed byte' }, (side) => side.asks(0, 'K', { broken: true })),
   () => asOld({ name: 'the person says no: to all of them' }, async (side) => { await side.asks(0, 'K'); await side.asks(100, 'S', { key: 'S', address: LAN }); await side.declines(1_000); }),
   () => asOld({ name: 'digits, and nobody asks' }, (side) => side.enters(0, '47')),
   () => asOld({ name: 'digits that are right for two of them: neither comes in', guards: 'stranger' }, async (side) => { await side.asks(0, 'K'); await side.asks(100, 'S', { key: 'S' }); await side.enters(9_000, '47'); await side.from(9_100, 'K', 'end'); await side.from(9_200, 'S', 'end'); }),

@@ -168,10 +168,15 @@ export const rounds = (): Cases => all(
   () => asNew({ name: 'a restart in the middle: the count goes on', guards: 'stranger', keys: ['K', 'K2', 'K3', 'K4', 'K5'] }, async (side) => {
     for (let i = 0; i < 5; i++) { if (i === 3) await side.restart(i * MIN - 1); await side.start(i * MIN, { number: 'R' }); await wrong(side, i * MIN); }
   }),
-  () => asNew({ name: 'four wrong and one right: it counts from the beginning', guards: 'locked-out', inside: 'R:A A+B', keys: ['K', 'K2', 'K3', 'K4', 'K5', 'K6'] }, async (side) => {
+  () => asNew({ name: 'four wrong and a right one that came to nothing: only the right one is not counted', guards: 'locked-out', inside: 'R:A A+B', keys: ['K', 'K2', 'K3', 'K4', 'K5', 'K6'] }, async (side) => {
     for (let i = 0; i < 4; i++) { await side.start(i * MIN, { number: 'R' }); await wrong(side, i * MIN); }
     await side.start(4 * MIN, { number: 'R' }); await side.finds(4 * MIN + 100, 'A'); await side.finds(4 * MIN + 110, 'B'); await side.from(4 * MIN + 9_000, 'A', { answer: '47' }); await side.from(4 * MIN + 9_100, 'A', {});
     await side.start(5 * MIN, { number: 'R' }); await wrong(side, 5 * MIN);
+  }),
+  () => asNew({ name: 'four wrong, then it came in: the next wrong one is the first again', guards: 'locked-out', keys: ['K', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7'] }, async (side) => {
+    for (let i = 0; i < 4; i++) { await side.start(i * MIN, { number: 'R' }); await wrong(side, i * MIN); }
+    await side.start(4 * MIN, { number: 'R' }); await side.finds(4 * MIN + 100, 'A'); await side.from(4 * MIN + 9_000, 'A', { answer: '47' }); await side.from(4 * MIN + 9_100, 'A', { list: 'whole' });
+    await side.start(5 * MIN, { number: 'R' }); await wrong(side, 5 * MIN); await side.start(6 * MIN, { number: 'R' });
   }),
   () => asNew({ name: 'a request that ran out counts as none', keys: ['K', 'K2', 'K3', 'K4', 'K5', 'K6'] }, async (side) => {
     for (let i = 0; i < 4; i++) { await side.start(i * MIN, { number: 'R' }); await wrong(side, i * MIN); }
