@@ -1,18 +1,20 @@
-// Owns: what an agent's code may touch inside the app: which Java classes it can name, and that no call, constructor or property
-// hands it the app's own files, windows, providers or switches. Every Java object and class the code sees is wrapped here.
-// Never: a right of Android's (that is Android's own question to the person), or the app itself: this runs only in ":code".
+// Owns: what an agent's code may ask of Android in the app's name: which Java classes it can name, and that no call, constructor or
+// property reaches the app's own screens, services, providers or switches. Every Java object and class the code sees is wrapped here.
+// Never: a look at files. Android lets the whole app at them, and there are more ways to a file than one can list; CodeGate has closed
+// them before this class exists. Nor a right of Android's (that is Android's own question to the person).
 package com.teydralab.autark.android.code;
 
+import android.content.ClipData;
 import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.net.Uri;
-import java.io.File;
-import java.io.IOException;
+import android.os.Bundle;
+import android.provider.Settings;
 import java.lang.reflect.Modifier;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -22,7 +24,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Future;
-import java.util.regex.Pattern;
 import org.mozilla.javascript.BaseFunction;
 import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
@@ -46,28 +47,26 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         "org.mozilla", "dalvik", "java.lang.reflect", "java.lang.invoke", "java.lang.Class", "java.lang.ClassLoader", "java.lang.Runtime",
         "java.lang.ProcessBuilder", "java.io.ObjectInputStream", "java.security.KeyStore", "sun.misc.Unsafe", "jdk.internal", "libcore.io.Libcore",
         "libcore.io.Os", "android.system.Os", "android.security", "android.os.Debug", "android.app.ActivityThread", "android.app.AppGlobals",
-        "android.app.Instrumentation", "android.app.AppComponentFactory",
+        "android.app.Instrumentation", "android.app.AppComponentFactory", "android.os.ServiceManager",
     };
     private static final String OWN = "com.teydralab", WEB = "android.webkit.";
     private static final Set<String> WEB_SHOWN = Set.of("android.webkit.MimeTypeMap", "android.webkit.URLUtil");
-    /** Calls that would change the app itself or end it. */
+    /** Calls that would change the app itself, end it, or read or clear what it shows and plans. */
     private static final Set<String> NEVER = Set.of("clearApplicationUserData", "setComponentEnabledSetting", "setComponentEnabledSettings",
-        "setApplicationEnabledSetting", "startInstrumentation", "killProcess", "sendSignal", "revokeSelfPermissionOnKill", "revokeSelfPermissionsOnKill");
+        "setApplicationEnabledSetting", "startInstrumentation", "killProcess", "sendSignal", "revokeSelfPermissionOnKill", "revokeSelfPermissionsOnKill",
+        "getActiveNotifications", "cancelAll");
     private static final Set<String> WRITES = Set.of("insert", "bulkInsert", "update", "delete", "call", "applyBatch",
         "acquireContentProviderClient", "acquireUnstableContentProviderClient");
-    private static final Set<String> SQL = Set.of("execSQL", "rawQuery", "rawQueryWithFactory", "compileStatement", "execPerConnectionSQL");
     /** Java calls that wait for something another callback brings. */
     private static final Set<String> WAITS = Set.of("await", "join", "sleep", "take", "acquire", "tryAcquire", "wait", "invokeAll", "invokeAny");
-    private static final Pattern ATTACH = Pattern.compile("(?i)\\battach\\b"), PATH_END = Pattern.compile("[\\s'\"`;,)]");
-
-    /** Android opens no longer path. */
-    private static final int PATH_MOST = 4096;
+    /** How far a look goes into what a call is given: a list in a Bundle in an Intent and so on. */
+    private static final int DEEPEST = 6;
 
     private final CodeContext context;
     private final CodeAdapters adapters;
     private final CodeScript script;
-    private final String name, home;
-    private final Set<String> roots = new HashSet<>(), providers = new HashSet<>();
+    private final String name;
+    private final Set<String> providers = new HashSet<>();
     private final Map<NativeJavaMethod, Checked> checked = new IdentityHashMap<>();
 
     /** app: the app's own context, only to learn what is the app's. */
@@ -76,12 +75,6 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         this.script = script;
         this.adapters = adapters;
         name = app.getPackageName();
-        home = real(context.home().getPath());
-        for (String root : new String[]{app.getDataDir().getPath(), app.createDeviceProtectedStorageContext().getDataDir().getPath(),
-                "/data/data/" + name, "/data/user/0/" + name, "/data/user_de/0/" + name}) {
-            roots.add(root);
-            roots.add(real(root));
-        }
         try {
             PackageInfo info = app.getPackageManager().getPackageInfo(name, PackageManager.GET_PROVIDERS);
             if (info.providers != null) for (ProviderInfo provider : info.providers)
@@ -111,7 +104,6 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     @Override public Scriptable wrapAsJavaObject(Context cx, Scriptable scope, Object object, TypeInfo type) {
         Object seen = object;
         if (seen instanceof android.content.Context && !(seen instanceof CodeContext) && name.equals(((android.content.Context) seen).getPackageName())) seen = context;
-        if (seen instanceof File || seen instanceof Path || seen instanceof Uri) place(seen);
         TypeInfo kind = type;
         if (seen != null && (seen != object || type.shouldReplace() || seen instanceof List && !List.class.isAssignableFrom(type.asClass())
                 || seen instanceof Map && !Map.class.isAssignableFrom(type.asClass())))
@@ -213,76 +205,59 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
 
     private void check(Class<?> on, String method, Object[] args) {
         if (NEVER.contains(method) || on == System.class && (method.equals("load") || method.equals("loadLibrary"))) throw no("call " + method);
-        if (method.startsWith("put") && (on == android.provider.Settings.Secure.class || on == android.provider.Settings.Global.class))
-            throw no("change the phone's protected settings");
-        for (Object arg : args) look(method, arg, 0);
+        if (method.startsWith("put") && (on == Settings.Secure.class || on == Settings.Global.class)) throw no("change the phone's protected settings");
+        boolean writes = ContentResolver.class.isAssignableFrom(on) && WRITES.contains(method);
+        for (Object arg : args) look(writes, arg, 0);
     }
 
-    private void look(String method, Object given, int depth) {
+    /** writes: the call changes what a provider holds, or could. */
+    private void look(boolean writes, Object given, int depth) {
         Object value = given instanceof Wrapper ? ((Wrapper) given).unwrap() : given;
-        if (value == null || value instanceof Number || value instanceof Boolean) return;
-        if (value instanceof CharSequence) text(method, value.toString());
-        else if (value instanceof File || value instanceof Path) place(value);
-        else if (value instanceof Uri) {
-            place(value);
-            if (WRITES.contains(method) && "settings".equals(((Uri) value).getAuthority())) throw no("change the phone's protected settings");
-        } else if (value instanceof Intent) intent((Intent) value, depth);
+        if (value instanceof CharSequence) text(writes, value.toString());
+        else if (value instanceof Uri) address(writes, (Uri) value);
         else if (value instanceof ComponentName) { if (name.equals(((ComponentName) value).getPackageName())) throw no("start parts of Autark"); }
-        else if (depth < 3 && value instanceof Object[]) for (Object each : (Object[]) value) look(method, each, depth + 1);
-        else if (depth < 3 && value instanceof Collection) for (Object each : (Collection<?>) value) look(method, each, depth + 1);
+        else if (depth >= DEEPEST) return;
+        else if (value instanceof Intent) intent((Intent) value, depth + 1);
+        else if (value instanceof Bundle) for (String key : ((Bundle) value).keySet()) look(writes, ((Bundle) value).get(key), depth + 1);
+        else if (value instanceof ClipData) for (int i = 0; i < ((ClipData) value).getItemCount(); i++) {
+            ClipData.Item item = ((ClipData) value).getItemAt(i);
+            look(writes, item.getUri(), depth + 1);
+            look(writes, item.getIntent(), depth + 1);
+        } else if (value instanceof Object[]) for (Object each : (Object[]) value) look(writes, each, depth + 1);
+        else if (value instanceof Collection) for (Object each : (Collection<?>) value) look(writes, each, depth + 1);
     }
 
-    private void text(String method, String text) {
-        if (text.isEmpty()) return;
-        if (SQL.contains(method) && ATTACH.matcher(text).find()) throw no("attach another database");
-        if (providers.contains(text) || WRITES.contains(method) && text.equals("settings")) throw no("open this provider");
-        if (text.startsWith("file:") || text.startsWith("content:")) place(Uri.parse(text));
-        // Also without its first /: such a path starts at the folder the process runs in.
-        else if (text.length() <= PATH_MOST && text.indexOf('/') >= 0) path(text);
-        for (String root : roots) for (int at = text.indexOf(root); at >= 0; at = text.indexOf(root, at + root.length())) {
-            java.util.regex.Matcher end = PATH_END.matcher(text);
-            path(text.substring(at, end.find(at) ? end.start() : text.length()));
-        }
+    private void text(boolean writes, String text) {
+        if (text.regionMatches(true, 0, "content:", 0, 8)) address(writes, Uri.parse(text));
+        else provider(writes, text);
+    }
+
+    private void address(boolean writes, Uri uri) { if ("content".equalsIgnoreCase(uri.getScheme())) provider(writes, uri.getAuthority()); }
+
+    /** Android reads what stands before the last "@" as the number of a person on this phone. */
+    private void provider(boolean writes, String authority) {
+        if (authority == null) return;
+        String to = authority.substring(authority.lastIndexOf('@') + 1);
+        if (providers.contains(to)) throw no("open this provider");
+        if (writes && to.equals(Settings.AUTHORITY)) throw no("change the phone's protected settings");
     }
 
     /** An Intent may go anywhere but to Autark's own screens, services and receivers. */
     private void intent(Intent intent, int depth) {
         ComponentName to = intent.getComponent();
-        if (to != null ? name.equals(to.getPackageName()) : name.equals(intent.getPackage()) && answered(intent)) throw no("start parts of Autark");
-        if (intent.getData() != null) place(intent.getData());
-        if (intent.getSelector() != null && depth < 3) intent(intent.getSelector(), depth + 1);
+        String action = intent.getAction();
+        if (to != null ? name.equals(to.getPackageName()) : action != null && below(action, OWN) || name.equals(intent.getPackage()) && answered(intent))
+            throw no("start parts of Autark");
+        look(false, intent.getData(), depth);
+        look(false, intent.getClipData(), depth);
+        look(false, intent.getExtras(), depth);
+        look(false, intent.getSelector(), depth);
     }
 
     private boolean answered(Intent intent) {
         PackageManager packages = context.getPackageManager();
         return !packages.queryBroadcastReceivers(intent, 0).isEmpty() || !packages.queryIntentServices(intent, 0).isEmpty()
             || !packages.queryIntentActivities(intent, 0).isEmpty();
-    }
-
-    // ---- The app's own places
-
-    private void place(Object value) {
-        if (!(value instanceof Uri)) { path(value instanceof File ? ((File) value).getPath() : value.toString()); return; }
-        Uri uri = (Uri) value;
-        if ("content".equals(uri.getScheme())) {
-            String authority = uri.getAuthority();
-            if (authority != null && providers.contains(authority.substring(authority.lastIndexOf('@') + 1))) throw no("open this provider");
-        } else if ((uri.getScheme() == null || "file".equals(uri.getScheme())) && uri.getPath() != null) path(uri.getPath());
-    }
-
-    private void path(String path) {
-        if (path.isEmpty() || path.indexOf('\0') >= 0) return; // no file has such a name
-        String real = real(path);
-        if (inside(real, home)) return;
-        for (String root : roots) if (inside(real, root)) throw no("open the app's own files; its own folder is context.getFilesDir()");
-    }
-
-    private static boolean inside(String path, String folder) { return path.equals(folder) || path.startsWith(folder + "/"); }
-
-    /** Where a path really leads, links and ".." followed. */
-    private static String real(String path) {
-        try { return new File(path).getCanonicalPath(); }
-        catch (IOException unreadable) { return new File(path).toPath().toAbsolutePath().normalize().toString(); }
     }
 
     private static RuntimeException no(String what) { return CodeScript.error("An agent's code cannot " + what + "."); }

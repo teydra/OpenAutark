@@ -63,13 +63,14 @@ public final class CodeSetup extends Activity {
         title.setText(TITLE);
         form.addView(title);
         TextView what = new TextView(this);
-        what.setText(WHAT);
+        what.setText(CodeGate.possible() ? WHAT : CodeGate.NEEDS_64);
         what.setPadding(0, px / 2, 0, px / 2);
         form.addView(what);
         boolean on = CodeSwitch.on(this, device);
         Switch toggle = new Switch(this);
         toggle.setText(TITLE + (on ? " on" : " off"));
         toggle.setChecked(on);
+        toggle.setEnabled(CodeGate.possible());
         toggle.setFilterTouchesWhenObscured(true);
         toggle.setOnClickListener(view -> {
             if (toggle.isChecked()) { toggle.setChecked(false); approve(); return; }
@@ -79,7 +80,7 @@ public final class CodeSetup extends Activity {
             if (!saved) status.setText("Could not save Off. Please try again.");
         });
         form.addView(toggle);
-        if (!on) {
+        if (!on && CodeGate.possible()) {
             Button allow = new Button(this);
             allow.setText("Allow code from agents");
             allow.setFilterTouchesWhenObscured(true);

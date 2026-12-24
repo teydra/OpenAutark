@@ -337,6 +337,7 @@ final class CodeScript {
     private static String java(Throwable error) {
         if (error instanceof Problem) return error.getMessage();
         String message = error.getMessage(), name = error.getClass().getSimpleName();
-        return message == null || message.isEmpty() ? name : name + ": " + message;
+        if (message == null || message.isEmpty()) return name;
+        return name + ": " + message + (message.contains("EACCES") ? " (Autark's own files are closed to an agent's code; its own folder is context.getFilesDir().)" : "");
     }
 }

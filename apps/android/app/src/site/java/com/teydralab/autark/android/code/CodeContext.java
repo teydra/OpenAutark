@@ -63,6 +63,9 @@ public final class CodeContext extends ContextWrapper {
 
     File home() { return home; }
 
+    /** How the names of the code's settings begin, among all of the app's. */
+    String settings() { return settings(folder); }
+
     private static String settings(String folder) { return "agent-code-" + folder + "-"; }
     private String named(String name) { return settings(folder) + (name == null ? "null" : name); }
 

@@ -50,7 +50,10 @@ public final class CodeService extends Service {
     private void run(CodeWire.Host app, String folder, String code) {
         host = app;
         Looper.prepare();
-        CodeScript running = new CodeScript(getApplicationContext(), new CodeContext(getApplicationContext(), folder), app);
+        CodeContext own = new CodeContext(getApplicationContext(), folder);
+        String open = CodeGate.shut(getApplicationContext(), own);
+        if (open != null) { app.failed(open, 0); return; }
+        CodeScript running = new CodeScript(getApplicationContext(), own, app);
         script = running;
         app.started();
         running.run(code);

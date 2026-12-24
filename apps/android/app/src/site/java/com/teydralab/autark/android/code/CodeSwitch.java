@@ -9,7 +9,7 @@ import com.teydralab.autark.android.AgentsHere;
 
 final class CodeSwitch {
     static final String FILE = "agent_code";
-    private static final String GRANT = "grant:";
+    private static final String GRANT = "grant:", ASKED = "asked:";
     /** The PC shows it to the agent as it is. */
     static final String OFF = "This phone does not let agents run their own code yet. Its owner turns it on there, in Autark: Settings, Devices, Code from agents. Ask them; do not turn it on for them.";
 
@@ -25,5 +25,17 @@ final class CodeSwitch {
         boolean saved = (on ? change.putLong(GRANT + device, System.currentTimeMillis()) : change.remove(GRANT + device)).commit();
         AgentsHere.tell();
         return saved;
+    }
+
+    /** True once per company: its agents need the switch and the person has not been told yet. */
+    static synchronized boolean asks(Context context, String device) {
+        if (device == null || kept(context).contains(ASKED + device)) return false;
+        return kept(context).edit().putBoolean(ASKED + device, true).commit();
+    }
+
+    /** The company leaves this phone. */
+    static void forget(Context context, String device) {
+        kept(context).edit().remove(GRANT + device).remove(ASKED + device).commit();
+        AgentsHere.tell();
     }
 }

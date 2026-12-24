@@ -34,8 +34,9 @@ public final class AgentCode {
     public static void request(Context context, String device, Map<String, Object> request, PageLink.Reply reply) {
         Context app = context.getApplicationContext();
         if (!available(app)) { reply.error("unavailable", "The Lite edition of the Autark app has no code field; the full one from openautark.com has it."); return; }
+        if (!CodeGate.possible()) { reply.error("unavailable", CodeGate.NEEDS_64); return; }
         if (!CodeSwitch.on(app, device)) {
-            ask(app, device);
+            if (CodeSwitch.asks(app, device)) ask(app, device);
             reply.error("off", CodeSwitch.OFF);
             return;
         }
@@ -60,7 +61,7 @@ public final class AgentCode {
         UpdatePhoneGate.endStep();
     }
 
-    /** Agents wait for the switch: the person can open its page from here. */
+    /** Agents wait for the switch: the person can open its page from here. Told once per company; after that the agent asks in its chat. */
     private static void ask(Context context, String device) {
         PendingIntent open = PendingIntent.getActivity(context, NOTICE, CodeSetup.intent(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -99,7 +100,7 @@ public final class AgentCode {
     public static void off(Context context, String device) {
         if (device == null) return;
         Context app = context.getApplicationContext();
-        CodeSwitch.set(app, device, false);
+        CodeSwitch.forget(app, device);
         end(device);
         CodeContext.forget(app, CodeContext.folder(device));
     }

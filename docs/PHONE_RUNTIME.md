@@ -335,6 +335,25 @@ one with a repository in it, and one that shows no file at any depth and is not 
 there; the hidden ones stay on the phone, and in a repository `git restore .` brings the committed files back. An agent deletes what stayed.
 A clone an agent puts elsewhere in its home folder is not shown.
 
+## An agent's own code in the app
+
+"Code from agents" (Settings › Devices, off at first, in the website's full app alone) needs no Linux. An agent sends a short JavaScript with
+`phone.script`; it runs inside the Autark app with Android's own classes and the app's permissions, and its answer goes back. The person
+allows it once per company with the fingerprint or the phone's lock, and Android asks for each permission itself. The code is in
+`app/src/site/java/…/code/`: `AgentCode` takes the request, `CodeService` runs it in a process of its own (`:code`), one piece at a time, and
+that process ends with it.
+
+**Two walls, because the process has the app's own user number.** To Android it is Autark, so Android keeps nothing of Autark from it.
+- **Files: `native/code/gate.c`, set by `CodeGate` before any code runs.** The kernel hands every call that opens, makes, moves or removes a
+  file to the gate, which judges the file really reached, not how its path is written. Inside the app's data the code has its own folder
+  (`context.getFilesDir()`) and its own settings, nothing else. No list of Java classes is needed for that, and it cannot be taken back while
+  the process lives. Where it does not stand, no code runs. It is 64-bit only, so a phone with a 32-bit Android has no code field.
+- **Android's services: `CodeGuard`.** What Android does in the app's name does not pass through the gate. So each call the code makes is
+  looked at first: Autark's own screens, services and providers are refused, and so are the ways out of the engine (reflection, class loaders).
+  The providers that hold private files refuse that process themselves as well.
+
+Whether a file exists, its size and its times stay visible. The gate's own attacks run with `native/code/test.sh` on both processors.
+
 ## What was measured
 
 Runs 50980135664, 50981129569 and 50983275168, 22 Dec 2026; a range is the lowest and highest of the three. The emulators have 4 processors and 6 GB of
