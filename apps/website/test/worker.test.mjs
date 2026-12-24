@@ -11,53 +11,26 @@ import sums from '../src/data/release-sums.json' with { type: 'json' };
 const rel = { ...release.fallback, sums };
 const req = (path, method, headers) => new Request('https://openautark.com' + path, { method, headers });
 
-test('all live download IDs resolve to the expected public R2 metadata with HEAD, not GET', async () => {
-  for (const [id, { key, name, bytes }] of Object.entries(map)) {
-    const env = {
-      DOWNLOADS: {
-        head: async (chosen) => {
-          assert.equal(chosen, key);
-          return { size: bytes, httpEtag: '"example"' };
-        },
-        get: () => assert.fail('HEAD must not read the file'),
-      },
-    };
-    for (const path of ['/get/' + id, '/get/' + id + '/']) {
-      const r = await worker.fetch(req(path, 'HEAD'), env);
-      assert.equal(r.status, 200);
-      assert.equal(r.headers.get('content-length'), String(bytes));
-      assert.equal(r.headers.get('content-disposition'), `attachment; filename="${name}"`);
-      assert.equal(r.headers.get('etag'), '"example"');
-      assert.equal(r.headers.get('cache-control'), 'no-store');
-      assert.equal(r.body, null);
-    }
-  }
-});
-
-test('missing or wrong-size data returns 503; other URLs go to the asset handler', async () => {
-  for (const head of [null, { size: 2 }]) {
-    const env = { DOWNLOADS: { head: async () => head, get: () => assert.fail('unexpected get') } };
-    assert.equal((await worker.fetch(req('/get/windows', 'HEAD'), env)).status, 503);
-  }
+test('/get/<id> is not a Worker answer: _redirects takes it, and what still arrives here goes to the static site', async () => {
   const asset = new Response('asset');
-  const env = { ASSETS: { fetch: async () => asset } };
-  for (const path of ['/terms/', '/not-found/', '/download/checksums/', '/get/unknown/']) {
-    assert.equal(await worker.fetch(req(path, 'HEAD'), env), asset);
+  const env = { ASSETS: { fetch: async () => asset }, DOWNLOADS: { head: () => assert.fail('no R2'), get: () => assert.fail('no R2') } };
+  for (const path of [...Object.keys(map).flatMap((id) => [`/get/${id}`, `/get/${id}/`]), '/terms/', '/not-found/', '/download/checksums/', '/get/unknown/']) {
+    assert.equal(await worker.fetch(req(path, 'HEAD'), env), asset, path);
   }
 });
 
-test('local mock: if-range validators do not splice two different releases', async () => {
-  const w = handler({ linux: { key: 'rel/t.AppImage', name: 't.AppImage', bytes: 10 } });
+test('local mock: if-range validators do not splice two different files', async () => {
+  const w = handler({ linux: { '1.2.3': { key: 'v1.2.3/t.AppImage', name: 't.AppImage', bytes: 10 } } });
   const calls = [];
   const env = { DOWNLOADS: {
     head: async () => ({ size: 10, httpEtag: '"new"' }),
     get: async (...args) => { calls.push(args); return { body: 'mock' }; },
   } };
-  const ranged = await w.fetch(req('/get/linux/', 'GET', { Range: 'bytes=0-4', 'If-Range': '"new"' }), env);
+  const ranged = await w.fetch(req('/get/linux/v1.2.3/', 'GET', { Range: 'bytes=0-4', 'If-Range': '"new"' }), env);
   assert.equal(ranged.status, 206);
   assert.equal(ranged.headers.get('content-range'), 'bytes 0-4/10');
-  assert.equal((await w.fetch(req('/get/linux/', 'GET', { Range: 'bytes=0-4', 'If-Range': '"old"' }), env)).status, 200);
-  assert.deepEqual(calls, [['rel/t.AppImage', { range: { offset: 0, length: 5 } }], ['rel/t.AppImage']]);
+  assert.equal((await w.fetch(req('/get/linux/v1.2.3/', 'GET', { Range: 'bytes=0-4', 'If-Range': '"old"' }), env)).status, 200);
+  assert.deepEqual(calls, [['v1.2.3/t.AppImage', { range: { offset: 0, length: 5 } }], ['v1.2.3/t.AppImage']]);
 });
 
 test('every object of the release sits under its own version prefix, and the checksum file has the mapped size', () => {
@@ -134,11 +107,11 @@ test('pinned /get/<id>/v<version> URLs serve their own object directly and immut
   }
 });
 
-test('pinned URLs: a full or ranged GET reads the pinned key, a wrong size is 503, an unknown version is 404 without touching R2', async () => {
-  const w = handler({ windows: { key: 'v9.9.9/new.exe', name: 'new.exe', bytes: 20 } }, { windows: { '1.2.3': { key: 'v1.2.3/old.exe', name: 'old.exe', bytes: 10 } } });
+test('pinned URLs: a full or ranged GET reads the pinned key, a missing or wrong-size object is 503, an unknown version is 404 without touching R2', async () => {
+  const w = handler({ windows: { '1.2.3': { key: 'v1.2.3/old.exe', name: 'old.exe', bytes: 10 } } });
   const calls = [];
   const env = { DOWNLOADS: {
-    head: async (key) => (key === 'v1.2.3/old.exe' ? { size: 10, httpEtag: '"old"' } : { size: 20, httpEtag: '"new"' }),
+    head: async (key) => { assert.equal(key, 'v1.2.3/old.exe'); return { size: 10, httpEtag: '"old"' }; },
     get: async (...args) => { calls.push(args); return { body: 'mock' }; },
   } };
   const full = await w.fetch(req('/get/windows/v1.2.3', 'GET'), env);
@@ -149,12 +122,9 @@ test('pinned URLs: a full or ranged GET reads the pinned key, a wrong size is 50
   assert.equal(part.status, 206);
   assert.equal(part.headers.get('content-range'), 'bytes 2-5/10');
   assert.deepEqual(calls, [['v1.2.3/old.exe'], ['v1.2.3/old.exe', { range: { offset: 2, length: 4 } }]]);
-  // The unversioned id still follows the release map, uncached.
-  const current = await w.fetch(req('/get/windows', 'HEAD'), env);
-  assert.equal(current.headers.get('content-length'), '20');
-  assert.equal(current.headers.get('cache-control'), 'no-store');
   const wrong = { DOWNLOADS: { head: async () => ({ size: 11, httpEtag: '"x"' }), get: () => assert.fail('unexpected get') } };
   assert.equal((await w.fetch(req('/get/windows/v1.2.3', 'HEAD'), wrong)).status, 503);
+  assert.equal((await w.fetch(req('/get/windows/v1.2.3', 'HEAD'), { DOWNLOADS: { ...wrong.DOWNLOADS, head: async () => null } })).status, 503, 'missing in R2');
   const none = { DOWNLOADS: { head: () => assert.fail('no R2 for an unknown version'), get: () => assert.fail('no R2 for an unknown version') } };
   for (const path of ['/get/windows/v1.2.4', '/get/windows/v9.9.9', '/get/mac/v1.2.3', '/get/constructor/v1.2.3', '/get/windows/v1.2.34']) {
     const r = await w.fetch(req(path, 'HEAD'), none);
