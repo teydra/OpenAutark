@@ -221,7 +221,7 @@ export function awayText(device: Pick<Device, 'away' | 'status'>, time: (at: num
   if (!away) return '';
   if (away.reason === 'update') return now - away.at < UPDATE_BACK_MS ? `Updating… · since ${time(away.at)}` : `Not back after its update · ${time(away.at)}`;
   if (away.reason === 'session-end') return `Signed out or shut down · ${time(away.at)}`;
-  return `App closed · ${time(away.at)}`;
+  return `${away.rests ? 'Resting' : 'App closed'} · ${time(away.at)}`;
 }
 
 /** When a phone or browser was last in contact: its last sign-in to the PC that answers, or the newest answer over the connection it still holds (`link`). */
@@ -250,7 +250,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
   if (device.outdated) return { dot: 'offline', text: `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link` };
   const away = awayText(device, time, now);
-  if (page.waiting && device.status === 'offline' && device.away?.reason !== 'update') return { dot: 'offline', text: `On, Autark closed${device.away && device.away.reason !== 'session-end' ? ` · ${time(device.away.at)}` : ''}` };
+  if (page.waiting && !device.away?.rests && device.status === 'offline' && device.away?.reason !== 'update') return { dot: 'offline', text: `On, Autark closed${device.away && device.away.reason !== 'session-end' ? ` · ${time(device.away.at)}` : ''}` };
   if (away) return { dot: 'offline', text: away };
   if (device.status === 'online') return connected;
   if (device.status === 'connecting') return { dot: 'connecting', text: 'Connecting…' };

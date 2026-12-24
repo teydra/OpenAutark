@@ -1,18 +1,23 @@
 // 23.12.2026 (12.1.3) the work state (runtime/wakes/work-state.ts), on a real database with the real dispatcher, clock and stop steps:
 // - open: a running turn, a due wake, a queued part, a background command; not a held wake, a paused agent, one whose work
-//   runs on another PC, or a device on which agents may not work (its due time stays);
-// - a device that was removed from the company: nothing open and nothing due, until it is let in again (12.1.6);
+//   runs on another PC, or a device on which agents may not work (its due time stays); a task gone silent, until its owner
+//   was reminded (24.12.2026);
+// - a device that was removed from the company: nothing open and nothing due, until it is let in again (12.1.6); so it is when
+//   the removal comes while the company ends itself to rest, and then nothing starts it again;
 // - work that waits for a usage limit is due when the limit ends;
 // - a stop that cuts a turn leaves open: true, and so does a kill; the next start writes what the database says;
+// - a stop writes a last word once nothing from outside can arrive any more: what came in since the first one (24.12.2026);
 // - new work is written at once, the rest once a moment later, nothing when nothing changed; a failed write is tried again.
 // Owns: these assertions only.
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { companyLaunchMode } from '../../../src/main/launcher-companies.ts';
+import { RunStateMarks, beginLaunch, readNeed, readRunState } from '../../../src/main/launcher.ts';
 import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
-import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
+import { runStopSteps, stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Core } from '../../../src/runtime/compose/services.ts';
 import type { Network } from '../../../src/runtime/compose/network.ts';
 import { Journal, recordShutdownRuns } from '../../../src/runtime/runs/journal.ts';
@@ -20,6 +25,7 @@ import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/r
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
+import { QUIET_MS } from '../../../src/runtime/tasks/ownership.ts';
 import { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
 import { HELD_AT } from '../../../src/runtime/wakes/queue.ts';
 import { WorkStateFile } from '../../../src/runtime/wakes/work-state.ts';
@@ -55,7 +61,7 @@ function world(options: { write?: (file: string, text: string) => Promise<void> 
   const clock = new RuntimeClock(h.services, { timers: new FakeTimers(), nextDue: { report: (at) => work.report(at) } });
   cleanups.push(() => clock.stop(), () => work.stop());
   return {
-    ...h, work, texts, moment: timers,
+    ...h, work, texts, moment: timers, due: clock,
     now: () => h.clock.now(),
     /** The clock's start, then the dispatcher's, as main.ts does. */
     boot: async (dispatcher = true) => { clock.start(); if (dispatcher) h.dispatcher.start(); clock.arm(); await flush(); await work.flush(); },
@@ -67,6 +73,16 @@ function world(options: { write?: (file: string, text: string) => Promise<void> 
 }
 const kept = () => ({ write: async () => {} });
 const word = ({ open, next }: WorkState) => ({ open, next });
+
+test('now() says what holds this moment, before the bundled write does (compose/rest-readiness.ts asks it)', async () => {
+  const w = world();
+  await w.boot();
+  assert.deepEqual(w.work.now(), { open: false, next: null });
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() + 5 * MIN });
+  assert.deepEqual(w.work.now(), { open: false, next: w.now() + 5 * MIN });
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() });
+  assert.equal(w.work.now()?.open, true);
+});
 
 test('the start writes the file; a due wake opens it at once, the turn keeps it open, its end closes it a moment later', async () => {
   const w = world();
@@ -166,6 +182,31 @@ test('this device was removed from the company: nothing open and nothing due, so
   assert.equal('removed' in back, false);
 });
 
+for (const taken of [false, true]) {
+  test(`at rest, "Keep agents running" on: ${taken ? 'removed from the company while it went there, nothing starts it again' : 'its due time starts it'}`, async () => {
+    const w = world(), dir = path.dirname(w.work.file), due = w.now() + 5 * 60 * MIN;
+    writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ preferences: { openAtLogin: true } }));
+    new DevicesRepo(w.db).upsert(pc('dev_here', { self: true, publicKey: 'key_here' }));
+    w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: due });
+    await w.boot(false);
+    if (taken) setRemovedHere(w.db, { key: 'key_here', at: 1, by: 'key_other' }, w.now()); // after the last look: nothing has told the file yet
+    new RunStateMarks(dir, undefined, () => w.now()).quit('rest');
+    const steps = stopSteps({ services: w.services, dispatcher: w.dispatcher, workState: w.work } as unknown as Core, new Proxy({}, { get: () => undefined }) as unknown as Network);
+    await steps[0]!.run(); // the work state
+    const { at: _at, ...said } = await w.read();
+    assert.deepEqual(said, taken ? { v: 1, open: false, next: null, removed: true } : { v: 1, open: false, next: due });
+    assert.equal(readRunState(dir)?.by, 'rest');
+
+    const mode = companyLaunchMode(path.join(dir, 'companies'), dir), before = w.now() - 60 * MIN, now = due + MIN;
+    assert.equal(mode, taken ? 'wake' : 'login');
+    assert.equal(readNeed(dir, w.now(), before)?.at, taken ? undefined : due, 'what the wake helper goes by');
+    for (const [session, bootAt] of [['the same session', before], ['after a restart of the PC', now - MIN]] as const) {
+      assert.equal(beginLaunch({ dataDir: dir, source: 'task', mode, now, bootAt, pid: 1 }).start, !taken, session);
+    }
+    assert.equal(beginLaunch({ dataDir: dir, source: 'person', mode, now, bootAt: before, pid: 1 }).start, true, 'by hand it opens');
+  });
+}
+
 test("the person's emergency stop: what waits is not open until Resume", async () => {
   const w = world();
   const stop = new WorkStop({ services: () => w.services });
@@ -239,6 +280,85 @@ test('a queued part is open while its split runs and its task is not paused; a c
   assert.equal((await w.read()).open, false);
 });
 
+/** An open task of Ada's that nothing will wake: the wake it was given with is gone, as after a turn that failed. */
+function silentTask(w: ReturnType<typeof world>) {
+  const task = w.tasks.create({ title: 'Write the notes', assigneeKind: 'agent', assigneeId: 'ag_a', createdBy: 'human' });
+  w.wakes.cancelTask(task.id);
+  return task;
+}
+
+test('a task gone silent is open until its owner was reminded, because only a running company reminds (tasks/ownership.ts quietPass)', async () => {
+  const w = world();
+  await w.boot(false);
+  const task = silentTask(w);
+  await w.later();
+  assert.deepEqual(word(await w.read()), { open: true, next: null }, 'from the start, not only once it was quiet long enough');
+  w.clock.advance(QUIET_MS);
+  assert.equal(w.work.now()?.open, true);
+  assert.equal(w.ownership.quietPass(), 1);
+  w.wakes.cancelTask(task.id); // the turn it woke ended without a trace
+  w.bus.emit('agent.activity', { active: [] });
+  await w.later();
+  assert.equal((await w.read()).open, false, 'once per quiet stretch: it keeps nobody awake for ever');
+  w.clock.advance(MIN);
+  w.tasks.update(task.id, { title: 'Write the notes again' }, 'human');
+  w.wakes.cancelTask(task.id);
+  await w.later();
+  assert.equal((await w.read()).open, true, 'a new sign: a new quiet stretch');
+});
+
+test('a silent task that something wakes, or that its owner cannot go on with here, is not open', async () => {
+  const w = world();
+  w.org.add(agent('ag_far', 'Far', { deviceId: 'dev_other' }));
+  await w.boot(false);
+  const task = silentTask(w);
+  const open = () => w.work.now()?.open;
+  const set = (patch: object) => { w.tasks.update(task.id, patch as never, 'human'); w.wakes.cancelTask(task.id); };
+  assert.equal(open(), true);
+
+  w.org.setPaused('ag_a', true);
+  assert.equal(open(), false, 'its owner is paused');
+  w.org.setPaused('ag_a', false);
+  const stop = new WorkStop({ services: () => w.services });
+  bindWorkStop(w.services, stop);
+  stop.stop();
+  assert.equal(open(), false, 'agents may not work here');
+  stop.resume();
+  w.wakes.cancelTask(task.id);
+  assert.equal(open(), true);
+
+  set({ at: w.now() + 5 * MIN });
+  assert.equal(open(), false, 'its time wakes it');
+  set({ at: null });
+  assert.equal(open(), true);
+  set({ status: 'waiting', waitingOn: { on: 'who', who: 'human', why: 'which folder' } });
+  assert.equal(open(), false, 'it waits on the person');
+  set({ status: 'open' });
+  const step = w.tasks.create({ title: 'Read them', parentId: task.id, assigneeKind: 'human', assigneeId: 'human', createdBy: 'human' });
+  assert.equal(open(), false, 'an open to-do of it');
+  w.tasks.finish(step.id, { status: 'done', summary: 'Read.' }, 'human');
+  w.wakes.cancelTask(task.id);
+  assert.equal(open(), true);
+
+  w.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', [w.now() + 60 * MIN, task.id]);
+  assert.equal(open(), false, 'a sign from a PC whose clock is ahead: no pass reminds of it, so it keeps nobody awake');
+  w.db.run(`UPDATE tasks SET updated_at = ?, assignee_id = 'ag_far' WHERE id = ?`, [w.now(), task.id]);
+  assert.equal(open(), false, 'its owner works on another PC');
+});
+
+test('the silent tasks are looked at once a moment, not at every line of a burst', async () => {
+  const w = world();
+  let asked = 0;
+  w.services.ownership = { quietAhead: () => { asked++; return false; } } as unknown as typeof w.services.ownership;
+  await w.boot(false);
+  await w.later();
+  asked = 0;
+  for (let i = 0; i < 50; i++) w.bus.emit('agent.activity', { active: [] });
+  assert.equal(asked, 0);
+  await w.later();
+  assert.equal(asked, 1);
+});
+
 test('a stop that cuts a turn leaves open: true, also when the cut turn still reports a normal end', async () => {
   const w = world();
   await w.boot();
@@ -253,6 +373,87 @@ test('a stop that cuts a turn leaves open: true, also when the cut turn still re
   await w.later();
   assert.equal(call.done, true);
   assert.equal((await w.read()).open, true);
+});
+
+/** The stop as main.ts runs it, up to the work state's last word; `meanwhile` happens as the last connection closes. Most services are missing here, so their steps fail. */
+async function ends(w: ReturnType<typeof world>, meanwhile: () => void = () => undefined) {
+  const core = { services: w.services, dispatcher: w.services.dispatcher, workState: w.work, scheduler: w.due, mesh: { close: meanwhile } } as unknown as Core;
+  const steps = stopSteps(core, new Proxy({}, { get: () => undefined }) as unknown as Network);
+  const last = steps.findIndex(({ name }) => name === 'mesh') + 1;
+  await runStopSteps(steps.slice(0, last + 1), w.services.log);
+  return JSON.parse(readFileSync(w.work.file, 'utf8')) as WorkState;
+}
+
+test('what comes in while the company ends itself is in its last word: due work is open, a later time is the next one', async () => {
+  const w = world(), dir = path.dirname(w.work.file);
+  await w.boot();
+  assert.deepEqual(word(await w.read()), { open: false, next: null });
+  new RunStateMarks(dir, undefined, () => w.now()).quit('rest');
+  assert.equal(readNeed(dir, w.now(), w.now() - 60 * MIN), undefined);
+  const said = await ends(w, () => w.wakes.wake({ agentId: 'ag_a', reason: 'message', dueAt: w.now() }));
+  assert.deepEqual(word(said), { open: true, next: null });
+  assert.ok(readNeed(dir, w.now(), w.now() - 60 * MIN), 'the wake helper starts it again');
+
+  const later = world();
+  await later.boot();
+  assert.deepEqual(word(await ends(later, () => later.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: later.now() + 90 * MIN }))), { open: false, next: later.now() + 90 * MIN });
+});
+
+test('the last word adds to the first one and never takes back; without news it writes nothing', async () => {
+  const w = world(kept());
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() + 90 * MIN });
+  await w.boot();
+  const writes = w.texts.length;
+  await w.work.stop();
+  await w.due.stop();
+  await w.work.last(w.due.earliest());
+  assert.equal(w.texts.length, writes);
+
+  const cut = world();
+  await cut.boot(false);
+  const kv = new KvRepo(cut.db);
+  kv.set('shell.background', 'bg_1', { agentId: 'ag_a', command: 'build' }, cut.now());
+  cut.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: cut.now() + 90 * MIN });
+  const said = await ends(cut, () => { kv.delete('shell.background', 'bg_1'); cut.db.run('DELETE FROM wakes'); });
+  assert.deepEqual(word(said), { open: true, next: cut.now() + 90 * MIN });
+});
+
+test('a time that passes while the company ends itself is due work then, and hides no later one', async () => {
+  const w = world();
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', taskId: 'tk_soon', dueAt: w.now() + MIN });
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', taskId: 'tk_later', dueAt: w.now() + 90 * MIN });
+  await w.boot();
+  const later = w.now() + 90 * MIN;
+  assert.deepEqual(word(await ends(w, () => w.clock.advance(2 * MIN))), { open: true, next: later });
+});
+
+test('work that waits for a limit or for the person still waits in the last word, although the dispatcher has forgotten it', async () => {
+  for (const why of ['limit', 'key']) {
+    const w = world(), until = w.now() + 30 * MIN;
+    let held: object | undefined = why === 'limit' ? { why, taskIds: [], until } : { why, taskIds: [], keyRefused: true };
+    w.services.dispatcher = { activity: () => [], heldWork: () => held, stop: () => { held = undefined; } } as unknown as typeof w.services.dispatcher;
+    w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() });
+    await w.boot(false);
+    const said = { open: false, next: why === 'limit' ? until : null };
+    assert.deepEqual(word(await w.read()), said);
+    assert.deepEqual(word(await ends(w)), said, why);
+  }
+});
+
+test('removed from the company while it ends itself: the last word says so', async () => {
+  const w = world();
+  new DevicesRepo(w.db).upsert(pc('dev_here', { self: true, publicKey: 'key_here' }));
+  w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: w.now() + 90 * MIN });
+  await w.boot(false);
+  const { at: _at, ...said } = await ends(w, () => setRemovedHere(w.db, { key: 'key_here', at: 1, by: 'key_other' }, w.now()));
+  assert.deepEqual(said, { v: 1, open: false, next: null, removed: true });
+});
+
+test('a start that failed before the clock ran leaves the file as it was', async () => {
+  const w = world(kept());
+  await w.work.stop();
+  await w.work.last(w.now() + MIN);
+  assert.deepEqual(w.texts, []);
 });
 
 test('a stop of the turns alone (an update that waits) keeps the cut turn open; the next start goes by the database', async () => {

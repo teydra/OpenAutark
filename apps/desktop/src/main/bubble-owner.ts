@@ -78,6 +78,8 @@ export interface BubbleLock {
   readonly owned: boolean;
   /** Another company held it at the last try. */
   readonly held: boolean;
+  /** This process holds it and another company waits, which takes it over when this one ends. macOS: always false, the holder of an flock never hears who waits. */
+  readonly waited: boolean;
   /** Asks the holder to hand the bubble over to this company, or tries at once when it is free (false: owned already, or gone). */
   take(): boolean;
   /** Lets the lock go (the app quits): the next company waiting takes it over; a waiter stops waiting. */
@@ -197,6 +199,7 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
   return {
     get owned() { return owned; },
     get held() { return !owned && ask !== null; },
+    get waited() { return owned && waiters.size > 0; },
     take: () => {
       if (disposed || owned) return false;
       wanted = true;
@@ -310,6 +313,7 @@ function holdFileLock(options: BubbleLockOptions): BubbleLock {
   return {
     get owned() { return fd !== null; },
     get held() { return waiting; },
+    get waited() { return false; },
     take: () => {
       if (disposed || fd !== null) return false;
       askUntil = Date.now() + BUBBLE_TAKE_MS;

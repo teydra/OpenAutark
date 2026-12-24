@@ -131,9 +131,9 @@ namespace AutarkWakeTests
             return B64.Enc(e);
         }
 
-        static string WakeBody(Waker from, string helperFp, string box, long at, string nonce, string extra = "")
+        static string WakeBody(Waker from, string helperFp, string box, long at, string nonce, string extra = "", bool auto = false)
         {
-            string sig = B64.Enc(Ed25519.Sign(from.Seed, Utf8(WakeRules.WakeText(helperFp, box, at.ToString(CultureInfo.InvariantCulture), nonce))));
+            string sig = B64.Enc(Ed25519.Sign(from.Seed, Utf8(WakeRules.WakeText(helperFp, box, at.ToString(CultureInfo.InvariantCulture), nonce, auto))));
             return "{\"op\":\"wake\",\"at\":" + at + ",\"nonce\":\"" + nonce + "\",\"sig\":\"" + sig + "\"" + extra + "}";
         }
 
@@ -149,10 +149,12 @@ namespace AutarkWakeTests
             public WakeFile File;
             public WakeCore Core;
             public string HelperFp;
+            /// What run-state.json says at that moment: whether the company rests.
+            public bool Rests;
             public World()
             {
                 File = WakeRules.Parse(FileText(HelperSeed, Phone));
-                Core = new WakeCore(File, () => Clock, s => { });
+                Core = new WakeCore(File, () => Clock, s => { }, () => Rests);
                 HelperFp = File.Fp;
                 Core.NewSession();
             }
@@ -165,6 +167,18 @@ namespace AutarkWakeTests
             }
 
             public string Valid(out PairCipher cipher, string extra = "") { return Pair(Phone.Fp, WakeBody(Phone, HelperFp, Core.BoxText, Clock, NewNonce(), extra), out cipher); }
+
+            /// A wake that a PC sends by itself: the mark in the body and in the signed text.
+            public string ByItself(out PairCipher cipher) { return Pair(Phone.Fp, WakeBody(Phone, HelperFp, Core.BoxText, Clock, NewNonce(), ",\"auto\":true", true), out cipher); }
+        }
+
+        /// The answer to a frame, opened – "ok", or the code of its refusal ("none" without an answer) –, and whether it starts the app.
+        static string Answer(World w, string frame, PairCipher cipher, out bool woke)
+        {
+            string reply = w.Core.OnFrame(frame, out woke);
+            if (reply == null) return "none";
+            Dictionary<string, object> said = (Dictionary<string, object>)cipher.OpenJson((string)((Dictionary<string, object>)MiniJson.Parse(reply))["c"]);
+            return true.Equals(said["ok"]) ? "ok" : MiniJson.Str((Dictionary<string, object>)said["error"], "code");
         }
 
         static string Drop(World w, string frame)
@@ -505,6 +519,43 @@ namespace AutarkWakeTests
                 w.Clock += 25000;
                 return w.Core.OnFrame(w.Valid(out sender), out woke) != null && woke ? null : "after 30 s a new wake must be taken";
             });
+            Case("core: a wake another PC sends by itself starts a company that rests, and only that one; a person's start works right after", () =>
+            {
+                World w = new World();
+                PairCipher sender;
+                bool woke;
+                string answer = Answer(w, w.ByItself(out sender), sender, out woke);
+                string wrong = Ok(!woke, "closed: nothing starts") ?? Expect(answer, "closed", "closed: said so");
+                if (wrong != null) return wrong;
+                answer = Answer(w, w.Valid(out sender), sender, out woke); // in the same second: the refused one holds nothing up
+                if (!woke || answer != "ok") return "a person's start of a closed company: " + answer;
+                w = new World();
+                w.Rests = true;
+                answer = Answer(w, w.ByItself(out sender), sender, out woke);
+                return Ok(woke, "resting: it starts") ?? Expect(answer, "ok", "resting");
+            });
+            Case("core: whether the company rests is asked at the wake – a rest that a person turned into a quit is closed", () =>
+            {
+                World w = new World();
+                w.Rests = true;
+                PairCipher sender;
+                string frame = w.ByItself(out sender);
+                w.Rests = false; // between the start of the helper and this wake
+                bool woke;
+                string answer = Answer(w, frame, sender, out woke);
+                return Ok(!woke, "nothing starts") ?? Expect(answer, "closed", "said so");
+            });
+            Case("core: the mark is part of the signature – taken out or added on the way, the wake is dropped without an answer", () =>
+            {
+                World w = new World();
+                w.Rests = true;
+                PairCipher sender;
+                string box = w.Core.BoxText;
+                string stripped = Drop(w, w.Pair(w.Phone.Fp, WakeBody(w.Phone, w.HelperFp, box, w.Clock, NewNonce(), "", true), out sender));
+                string added = Drop(w, w.Pair(w.Phone.Fp, WakeBody(w.Phone, w.HelperFp, box, w.Clock, NewNonce(), ",\"auto\":true", false), out sender));
+                return Expect(stripped, null, "taken out") ?? Expect(added, null, "added")
+                    ?? Expect(WakeRules.WakeText("fp", "box", "1", "n", false), "wf-wake-v1|fp|box|1|n", "a person's text as before") ?? Expect(WakeRules.WakeText("fp", "box", "1", "n", true), "wf-wake-v1|fp|box|1|n|auto", "the marked text");
+            });
             Case("core: everything that is no real wake is dropped without any answer", () =>
             {
                 World w = new World();
@@ -595,6 +646,15 @@ namespace AutarkWakeTests
             });
             Case("life: another helper only counts when it lives and is not this process", () =>
                 Ok(!Life.OtherHelper(null, 1, p => true), "no mark") ?? Ok(!Life.OtherHelper(5, 5, p => true), "own mark") ?? Ok(!Life.OtherHelper(6, 5, p => false), "dead") ?? Ok(Life.OtherHelper(6, 5, p => true), "live"));
+            Case("life: it holds the PC awake while the company rests and asked for it, on mains power (unknown counts as mains) – not on battery, not once it no longer rests", () =>
+            {
+                Func<string, int, bool> holds = (run, line) => Life.HoldAwake(run == null ? null : RunStateFile.Parse(run), line);
+                string rest = Run("quit", "rest", Now, ",\"awake\":true");
+                return Ok(holds(rest, 1), "mains") ?? Ok(holds(rest, 255), "unknown") ?? Ok(holds(rest, -1), "Windows did not say") ?? Ok(!holds(rest, 0), "battery")
+                    ?? Ok(!holds(Run("quit", "rest", Now), 1), "a rest that did not ask") ?? Ok(!holds(Run("quit", "rest", Now, ",\"awake\":\"true\""), 1), "a damaged ask")
+                    ?? Ok(!holds(Run("quit", "person", Now), 1), "turned into the person's quit") ?? Ok(!holds(Run("quit", "person", Now, ",\"awake\":true"), 1), "the word is 'rest'")
+                    ?? Ok(!holds(Run("running", "rest", Now, ",\"awake\":true"), 1), "the app runs") ?? Ok(!holds(null, 1), "no file") ?? Ok(!holds("junk", 1), "junk");
+            });
             // ---- when the company is needed: the cases of test/unit/shared/company-need.test.ts, in its order ------------------------
             const long Min = 60000, Boot = Now - 2 * Min; // the PC started two minutes ago
             string killedLong = Run("running", null, Boot - 600 * Min), offLong = Run("quit", "system", Boot - 600 * Min), quitNow = Run("quit", "person", Now - Min);

@@ -47,8 +47,8 @@ export interface StopStep {
 /**
  * Stop order: the work state's last word, the restart pause, the dispatcher (no new turns), then realtime calls and the calendar, sign-ins, timers,
  * watchers, the PC's cleaning, the client-facing servers with the device connections (meeting server, LAN
- * answers) before the peer listener, the mesh, engines and child processes, the file owners of the data
- * folder before its watcher, and the database last.
+ * answers) before the peer listener, the mesh, the work state again (nothing from outside can arrive after these), engines and
+ * child processes, the file owners of the data folder before its watcher, and the database last.
  */
 export function stopSteps(core: Core, network: Network): StopStep[] {
   const s = core.services;
@@ -75,6 +75,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'peer', run: () => network.peer.close() },
     { name: 'http', run: () => network.http.close() },
     { name: 'mesh', run: () => core.mesh.close() },
+    { name: 'work state, last word', run: () => core.workState.last(core.scheduler.earliest()) }, // 24.12.2026: a line that came in since the first one
     { name: 'engines', run: () => core.engines.dispose() },
     { name: 'processes', run: () => core.supervisor.killAll() },
     { name: 'data lifecycle', run: () => s.dataLifecycle?.stop() }, // no retention pass after this

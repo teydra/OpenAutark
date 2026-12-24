@@ -194,21 +194,44 @@ export class TaskOwnership implements OwnershipService {
     } catch (error) { this.s.log?.warn('quiet pass failed', { error: String(error) }); return 0; }
     for (const { id } of rows) {
       try {
-        const task = this.t.repo.get(id);
-        if (!task || isFinished(task.status) || isPaused(task) || task.assigneeKind !== 'agent' || !task.assigneeId) continue;
-        if (!this.active(task.assigneeId) || !this.here(task)) continue;
-        const last = this.lastSign(task);
-        if (now - last < QUIET_MS || (kv.get<number>(QUIET_NS, id) ?? 0) >= last) continue;
-        // a queued wake, or one claimed within the quiet span (its turn may still run); one claimed long ago is a lost turn
-        if (this.willWake(task, now, (w) => w.claimedAt === undefined || now - w.claimedAt < QUIET_MS, (activity) => activity.taskId === id || activity.split !== undefined)) continue;
+        const silent = this.silent(id, now - QUIET_MS, now);
+        if (!silent) continue;
+        const { task, last } = silent;
         kv.set(QUIET_NS, id, last, now);
         const minutes = Math.round((now - last) / 60_000);
-        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, key: `quiet:${id}`, note: `"${excerpt(task.title, 80)}" has been open and quiet for ${minutes} min and nothing will wake me for it: I go on with it, set a wait or a time on it, or close it.` });
+        tell(this.s, task.assigneeId!, { reason: 'retry', taskId: id, key: `quiet:${id}`, note: `"${excerpt(task.title, 80)}" has been open and quiet for ${minutes} min and nothing will wake me for it: I go on with it, set a wait or a time on it, or close it.` });
         this.s.log?.info('quiet pass: woke the owner', { taskId: id, agentId: task.assigneeId, minutes });
         woke++;
       } catch (error) { this.s.log?.warn('quiet pass: a task was skipped', { taskId: id, error: String(error) }); }
     }
     return woke;
+  }
+
+  /**
+   * 24.12.2026: whether the quiet pass still has a task to remind an owner of who `works`, now or once it was quiet long enough.
+   * Only a running company reminds, so this counts as open work (wakes/work-state.ts): a company that ended itself in between
+   * would leave the task lying. Once reminded it counts no longer. Throws when the tasks cannot be read; one bad row is passed over.
+   */
+  quietAhead(works: (agentId: string) => boolean): boolean {
+    const now = this.s.clock.now();
+    const rows = this.s.db.all<{ id: string; agent: string }>(`SELECT id, assignee_id AS agent FROM tasks WHERE assignee_kind = 'agent' AND status = 'open' AND assignee_id IS NOT NULL`);
+    const working = new Map<string, boolean>();
+    return rows.some(({ id, agent }) => {
+      if (!working.has(agent)) working.set(agent, works(agent));
+      try { return working.get(agent)! && this.silent(id, now, now) !== undefined; } catch (error) { this.s.log?.warn('quiet tasks: a task was skipped', { taskId: id, error: String(error) }); return false; }
+    });
+  }
+
+  /** The open agent task here that nothing will wake, whose last sign (`last`) is not after `upTo` and that no quiet pass has reminded of since. */
+  private silent(id: string, upTo: number, now: number): { task: Task; last: number } | undefined {
+    const task = this.t.repo.get(id);
+    if (!task || isFinished(task.status) || isPaused(task) || task.assigneeKind !== 'agent' || !task.assigneeId) return undefined;
+    if (!this.active(task.assigneeId) || !this.here(task)) return undefined;
+    const last = this.lastSign(task);
+    if (last > upTo || (new KvRepo(this.s.db).get<number>(QUIET_NS, id) ?? 0) >= last) return undefined;
+    // a queued wake, or one claimed within the quiet span (its turn may still run); one claimed long ago is a lost turn
+    if (this.willWake(task, now, (w) => w.claimedAt === undefined || now - w.claimedAt < QUIET_MS, (activity) => activity.taskId === id || activity.split !== undefined)) return undefined;
+    return { task, last };
   }
 
   /** The newest sign of work on a task: its change, its last step, the last line in its room. */

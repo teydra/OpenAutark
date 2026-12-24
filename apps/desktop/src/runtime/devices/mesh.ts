@@ -27,7 +27,7 @@ import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
-import { capsTold, helperWaits, sendWake, wakeKey, type Waker } from './wake.ts';
+import { capsTold, helperWaits, sendWake, startResting, wakeKey, type Asked, type Waker } from './wake.ts';
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, kindOf, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
@@ -146,11 +146,11 @@ export class DeviceMesh implements DeviceService {
   setWaker(waker: Waker | undefined): void { this.waker = waker; }
   setPhones(phones: Pick<DeviceService, 'call' | 'online'> | undefined): void { this.phones = phones; } // P8: devices.call reaches a linked phone
   setCompany(company: MeshCompany | undefined): void { this.company = company; } // P5: rows in my hellos, trust by a row
-  /** Before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS). */
-  bye(reason: ByeReason): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason); }
+  bye(reason: ByeReason, rests?: true): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason, rests); } // before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS)
   waiting(deviceId: string): Promise<boolean> { return helperWaits(this.waker, this.mine(deviceId)); } // is a linked own PC on, with only its app closed? wake() starts it (wake.ts)
   wake(deviceId: string): Promise<{ packet: boolean; helper: boolean }> { const record = this.mine(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
   lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.mine(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
+  startResting(deviceId: string): Promise<Asked> { const record = this.mine(deviceId); return startResting(record, this.online(deviceId), () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), this.deps.clock.now(), true)); } // rest-wake.ts: marked, only a resting company starts
   private mine(id: string): DeviceRecord | undefined { const record = this.repo.get(id); return kindOf(this.deps.db, record) === 'ceo' ? record : undefined; } // only this PC's own person's
 
   /** This PC's identity as the connect flow presents it. */
@@ -223,7 +223,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   /** Called once at startup, after the peer listener is up: connects every linked PC. */
-  start(): void { this.updateSelf({ caps: { wakeKey: wakeKey(this.deps.db, this.deps.clock.now()).pub, macs: ownMacs() } }); this.reconnect(); } // 8-L3: my MACs, for a Wake-on-LAN packet while I sleep
+  start(): void { this.updateSelf({ caps: { wakeKey: wakeKey(this.deps.db, this.deps.clock.now()).pub, macs: ownMacs(), restWakes: true } }); this.reconnect(); } // 8-L3: my MACs, for a Wake-on-LAN packet while I sleep
 
   /** Dials every linked PC without a live link (event-driven, never a timer). A live link is the keepalive's to judge. */
   reconnect(): void {
