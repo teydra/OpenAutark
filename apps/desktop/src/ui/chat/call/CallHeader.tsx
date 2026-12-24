@@ -111,7 +111,7 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
     void startOnce(chat.id, () => callTap(chat, live, { answer: answerCall, enter: joinRoom, meeting: (id) => navigate({ view: 'meeting', chat: id }) }))
       .catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };
-  // The floating to-do button's Call opens this chat with its call asked for (lib/router.ts callRequest)
+  // The to-do button's Call, on the PC or in the Android app, opens this chat with its call asked for (lib/router.ts callRequest)
   const asked = callRequest.value === chat.id;
   useEffect(() => {
     if (!asked) return;
