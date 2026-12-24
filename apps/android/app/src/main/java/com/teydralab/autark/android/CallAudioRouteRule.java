@@ -300,13 +300,13 @@ public final class CallAudioRouteRule {
 
         static String key(int stream, int output) { return stream + "@" + output; }
 
-        /** Media plays there only in a call: the ear, and the call side of a classic headset, whose music is on BLUETOOTH_A2DP. */
+        /** The ear and the call side of a classic headset. Its music normally plays on BLUETOOTH_A2DP. */
         static boolean callOnly(int output) { return output == BUILTIN_EARPIECE || output == BLUETOOTH_SCO; }
 
         /**
          * The media level `output` gets back after the call when it read `was` before it. A 0 mutes media on every output: given back to the
-         * ear, it silenced the person's music on the loudspeaker (10.1.8). Where media plays only in a call, an own 0 goes back as 1, which
-         * nobody hears. Read while media was `muted`, the 0 is the whole stream's, and stays.
+         * ear, it silenced the person's music on the loudspeaker (10.1.8). On those two outputs a local 0 goes back as 1; an app holding
+         * SCO for media may hear that step. Read while media was `muted`, the 0 is the whole stream's, and stays.
          */
         static int before(int output, int was, boolean muted) { return was == 0 && !muted && callOnly(output) ? 1 : was; }
 
