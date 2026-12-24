@@ -6,12 +6,17 @@
 // - One piece at a time, small enough that a message never waits long behind it. What has a straight way comes first; over
 //   the tunnel only what the day's share allows (folders/allowance.ts, one count with the synced folders), the smallest and
 //   newest first, every fourth piece for the one that waits longest. A large one waits a day for a straight way before it
-//   takes part in that: only who never has one gets it over the tunnel.
+//   takes part in that: only who never has one gets it over the tunnel. A browser's sign-ins go before every file and wait
+//   no day, because an agent works with them; they count in the share, as they may change every few minutes.
 // - What is here of a file stays, over a dropped link and a restart. A file that only grew sends its new end.
 // - A newer version of the same thing takes the waiting one's place.
 // - A file whose bytes are here goes through its kind's own write again (Kind.arrived, or its line applied once more), which
 //   finds them here; so what wins and what is kept beside is decided when it is put in place, by the one rule there is.
-// - Nothing of it counts as failed. What waits longer than a moment is told per device (waitingOf: Settings and STATUS.md).
+// - Nothing of it counts as failed. What waits longer than a moment is told per device: how many and how much is left in
+//   Settings (waitingOf), their names in STATUS.md (waitingFiles). One that something else than its way holds up (a full
+//   disk) is tried again more and more seldom and told apart, in STATUS.md only.
+// - A file is noted only where something looks after it: while the sync stops there is no lane, so its thing fails as any
+//   other and is asked for again.
 // The rule stands here, the waiting files and their pieces in lane-files.ts.
 // Owns: which file waits and how a kind asks for one. Never: decides who may have a file or which version wins.
 
@@ -21,7 +26,7 @@ import { NoWay } from '../../flow/ways.ts';
 import { pull, pullBytes, type Holder } from '../files/index.ts';
 import { allowanceOf } from '../folders/allowance.ts';
 import type { Wire } from './kinds/kind.ts';
-import { Lane, type Want } from './lane-files.ts';
+import { Lane, type WaitingFile, type Want } from './lane-files.ts';
 import type { DeviceSync } from './pull.ts';
 
 /** Up to this size a file comes with its line on any way, like a message (a home project's never does: thousands of them). */
@@ -44,13 +49,17 @@ export function startLane(sync: DeviceSync): () => void {
   return () => { lane.stop(); lanes.delete(s); lanes.delete(s.db); };
 }
 
-/** How many files wait here for a straight way to `device`, and their bytes (health.ts); undefined: none. */
+/** How many files wait here for a straight way to `device`, and what is left of them (health.ts); undefined: none. */
 export const waitingOf = (db: RuntimeServices['db'], device: string): { files: number; bytes: number } | undefined => lanes.get(db)?.waiting().get(device);
 
-/** Whether `error` says that a file waits: then it is noted here (`wire`: the line to apply again when it came, from `from`). */
+/** The files here that wait for `device`, by name (health.ts). */
+export const waitingFiles = (db: RuntimeServices['db'], device: string): WaitingFile[] => lanes.get(db)?.files(device) ?? [];
+
+/** Whether `error` says that a file waits, and it is noted here (`wire`: the line to apply again when it came, from `from`). Without a lane (the sync stops) nothing holds it: it failed. */
 export function waitsForWay(s: RuntimeServices, error: unknown, wire?: Wire, from?: string): boolean {
-  if (!(error instanceof Waits)) return false;
-  lanes.get(s)?.wait(error.want, wire, from);
+  const lane = lanes.get(s);
+  if (!lane || !(error instanceof Waits)) return false;
+  lane.wait(error.want, wire, from);
   return true;
 }
 

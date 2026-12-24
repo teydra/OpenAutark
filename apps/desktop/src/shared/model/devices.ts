@@ -135,7 +135,7 @@ export interface Device {
   behindSince?: number;
   /** 7-2.4: the route of the live link – straight (direct, WebRTC) or through the meeting server (tunnel). Read with the view, never stored. */
   via?: 'direct' | 'rtc' | 'tunnel';
-  /** 16.1.4: with `via` tunnel, the files from it that wait for a direct link (runtime/devices/sync/lane.ts). Read with the view, never stored. */
+  /** 16.1.4: with `via` tunnel, the files still to come from it and what is left of them (runtime/devices/sync/lane.ts). Read with the view, never stored. */
   waiting?: { files: number; bytes: number };
 }
 

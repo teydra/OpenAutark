@@ -5,7 +5,8 @@
 // a link that moves to a straight way while it runs (a real mesh says so) starts what waits;
 // one with more than 5 MB to come waits a day for a straight way first; one larger than a day's share comes over days; a
 // newer version, a removal and an edit here meet a waiting file as they meet any other; a browser's sign-ins never lie on
-// the disk while they come.
+// the disk while they come, go before every file and wait no day; a sync that stops notes no file nobody looks after; one
+// that something else than its way holds up is tried again more and more seldom, and told apart.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,8 +17,8 @@ import type { Device } from '../../../src/shared/model/devices.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { Piece } from '../../../src/runtime/devices/files/index.ts';
 import { Allowance, allowanceOf } from '../../../src/runtime/devices/folders/allowance.ts';
-import { waitsOf } from '../../../src/runtime/devices/sync/health.ts';
-import { waitingOf } from '../../../src/runtime/devices/sync/lane.ts';
+import { syncHealth, waitsOf } from '../../../src/runtime/devices/sync/health.ts';
+import { waitingFiles, waitingOf } from '../../../src/runtime/devices/sync/lane.ts';
 import { POSITION_NS, type Position } from '../../../src/runtime/devices/sync/position.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { profileHooks } from '../../../src/runtime/browser/sessions.ts';
@@ -53,7 +54,7 @@ async function pair(first: Way = 'tunnel', files: Record<string, Buffer> = {}, p
   for (const [pc, peer] of [[a, 'B'], [b, 'A']] as const) {
     const devices = pc.h.services.devices as unknown as { list(): DeviceRecord[] };
     const list = devices.list;
-    devices.list = () => list().map((record) => (record.id === peer ? { ...record, status: now === 'none' ? 'offline' : 'online', ...(now === 'none' ? {} : { via: now }) } as DeviceRecord : record));
+    devices.list = () => list().map((record) => (record.id === peer ? { ...record, n: (peer === 'A' ? a : b).device.n, status: now === 'none' ? 'offline' : 'online', ...(now === 'none' ? {} : { via: now }) } as DeviceRecord : record));
   }
   const say = () => { for (const [pc, peer] of [[a, 'B'], [b, 'A']] as const) pc.h.bus.emit('device.upserted', pc.h.services.devices!.list().find(({ id }) => id === peer)!); };
   /** The devices reach each other `way` from now on. */
@@ -190,7 +191,7 @@ test('past the day\'s share the small file comes and the large one waits, told a
   reach('direct');
   await until(() => has(b, 'large.bin', large), 'the large file on the straight way');
   await told(b, 0);
-  assert.deepEqual(await share(b, 'waiting'), [], 'nothing is left of it');
+  await until(async () => !(await share(b, 'waiting')).length, 'nothing is left of it');
 });
 
 test('a link that moves to a direct way while it runs starts the waiting file, with nobody gone in between', async () => {
@@ -207,6 +208,7 @@ test('a link that moves to a direct way while it runs starts the waiting file, w
   assert.equal(sum('large.bin'), 0, 'it waits');
   assert.deepEqual(waitsOf(b.h.db, 'A', 'tunnel'), { waiting: { files: 1, bytes: large.length } }, 'the device row says so');
   assert.deepEqual(waitsOf(b.h.db, 'A', 'direct'), {}, 'on a direct link there is nothing to say');
+  assert.deepEqual(syncHealth(b.h.services)[0].waiting, [{ name: `large.bin (home project of ${MARA})`, left: large.length }], 'STATUS.md names it');
   for (const way of said[1]!) reach(way); // exactly what a mesh said, and no more
   await until(() => has(b, 'large.bin', large), 'the file over the direct link');
   await told(b, 0);
@@ -283,6 +285,8 @@ test('a file larger than what a day leaves comes over days, its bytes once', asy
   await calm();
   const first = sum('film.bin');
   assert.ok(first < 4 * MB, `the rest of the share stays for smaller ones: ${first}`);
+  const left = waitingOf(b.h.db, 'A')!.bytes;
+  assert.ok(Math.abs(film.length - first - left) < 1000, `told is what is left of it: ${left}`);
   for (const pc of [a, b]) pc.h.clock.advance(24 * HOUR);
   reach('none');
   reach('tunnel');
@@ -341,4 +345,98 @@ test('a larger data file and a browser\'s sign-ins wait too; the sign-ins never 
   const onB = profile({ cookies: [], origins: [] });
   await profileHooks.get(b.h.services.paths)!.opened(sessionOf(onB));
   assert.deepEqual(onB.state.cookies, onA.state.cookies);
+});
+
+test('a browser\'s sign-ins go before every file and wait no day, yet they count in the day\'s share', async () => {
+  const rig = await pair('none');
+  const { a, b, reach, sum } = rig;
+  reach('none'); // the net too, or the film comes before the sign-ins are there
+  const signIn =(bytes: number) => profileHooks.get(a.h.services.paths)!.closing(sessionOf(profile({ cookies: [cookie('sid', randomBytes(bytes).toString('hex'))], origins: [] })));
+  const film = randomBytes(2 * MB);
+  await put(a.root, 'film.bin', film);
+  await a.changed('film.bin');
+  await signIn(3 * MB); // as hex twice that: past the 5 MB that make a file wait a day
+  rig.gate = async ({ what }) => { if (what === 'film.bin') await until(() => sum('browser') > 0 || new KvRepo(b.h.db).list('sync.lane').length === 2, 'both noted before the second piece'); };
+  reach('tunnel');
+  await until(async () => (await share(b)).includes(`browser-${MARA}.in.bin`), 'the sign-ins on B, although more than 5 MB');
+  await until(() => has(b, 'film.bin', film), 'the film after them');
+  const order = rig.served.map(({ what }) => what).filter((what) => what === 'browser' || what === 'film.bin');
+  assert.ok(order.indexOf('browser') <= 1, `the film gave way after its piece: ${order.join()}`);
+  assert.ok(order.slice(order.indexOf('browser'), order.lastIndexOf('browser')).every((what) => what === 'browser'), `nothing came between: ${order.join()}`);
+
+  allowanceOf(b.h.services).carried('A', NEARLY_ALL);
+  const before = sum('browser');
+  await signIn(MB);
+  await calm();
+  await told(b, 1);
+  assert.equal(sum('browser'), before, 'past the share they wait as well');
+  assert.deepEqual(waitingFiles(b.h.db, 'A').map(({ name }) => name), [`browser sign-ins of ${MARA}`]);
+});
+
+test('a file whose way is lost while the sync stops is asked for again, not noted where nothing holds it', async () => {
+  const rig = await pair('none', {}, false);
+  const { a, b, reach } = rig;
+  const theme = randomBytes(200 * KB).toString('hex');
+  await writeFile(path.join(a.data, 'theme.css'), theme);
+  let stopped = false;
+  rig.gate = async ({ what }) => {
+    if (what !== 'theme.css' || stopped) return;
+    stopped = true;
+    reach('tunnel');
+    b.detach();
+    throw new Error('the link closed');
+  };
+  reach('direct');
+  await until(() => stopped, 'the pull on its way');
+  await calm();
+  b.again();
+  reach('none');
+  reach('tunnel');
+  await until(async () => await readFile(path.join(b.data, 'theme.css'), 'utf8').catch(() => '') === theme, 'the theme, asked for again');
+});
+
+test('a half file goes on although the folder of the waiting ones is gone after a restart', async () => {
+  const film = randomBytes(2 * MB);
+  const rig = await pair('tunnel');
+  const { a, b, reach, sum } = rig;
+  await calm();
+  let cut = false;
+  rig.gate = async (piece) => { if (!cut && piece.at + piece.bytes > MB) { cut = true; reach('none'); } };
+  await put(a.root, 'film.bin', film);
+  await a.changed('film.bin');
+  await until(() => cut, 'the cut');
+  await calm();
+  assert.equal((await share(b, 'waiting')).length, 1, 'its first half is here');
+  b.detach();
+  await rm(path.join(b.data, 'share', 'waiting'), { recursive: true });
+  b.again();
+  reach('tunnel');
+  await until(() => has(b, 'film.bin', film), 'the film on B');
+  assert.ok(sum('film.bin') > film.length, 'from the start again');
+  assert.deepEqual(b.logged.filter((line) => line.includes('waiting file not taken')), []);
+});
+
+test('a file its holder cannot give rests before it is asked for again, and is not said to wait for its way', async () => {
+  const film = randomBytes(600 * KB);
+  const rig = await pair('tunnel');
+  const { a, b, reach } = rig;
+  await calm();
+  let [asked, broken] = [0, true];
+  rig.gate = async ({ what }) => { if (what === 'film.bin' && broken && ++asked) throw new Error('its disk does not answer'); };
+  await put(a.root, 'film.bin', film);
+  await a.changed('film.bin');
+  await until(() => asked > 0, 'the first try');
+  await calm();
+  assert.equal(asked, 1, 'the next try is 30 seconds later');
+  b.h.clock.advance(61_000);
+  assert.deepEqual(waitingFiles(b.h.db, 'A'), [{ name: `film.bin (home project of ${MARA})`, left: film.length, failed: true }]);
+  await new Promise((resolve) => setTimeout(resolve, 1000)); // a count is kept for a second
+  assert.equal(waitingOf(b.h.db, 'A'), undefined, 'Settings count only what waits for its way');
+  reach('direct');
+  await until(() => asked > 1, 'a new way is tried at once');
+  await calm();
+  assert.deepEqual(syncHealth(b.h.services)[0].waiting?.map(({ failed }) => failed), [true], 'on a direct link too');
+  broken = false;
+  reach('tunnel');
+  await until(() => has(b, 'film.bin', film), 'the film when its holder can give it');
 });
