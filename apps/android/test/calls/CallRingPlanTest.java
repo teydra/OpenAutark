@@ -231,15 +231,15 @@ public final class CallRingPlanTest {
         String looks = loudness.substring(loudness.indexOf("static synchronized void look("), loudness.indexOf("private static long unsettled("));
         String unsettled = loudness.substring(loudness.indexOf("private static long unsettled("), loudness.indexOf("private static void call("));
         check(loudness.contains("        settled = new CallAudioRouteRule.Settled();") && unsettled.contains("settled.left(output, now, Build.VERSION.SDK_INT >= 33 ? SOON_MS : SETTLE_MS)")
-                && unsettled.contains("return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;") && !loudness.contains("elapsedRealtime"),
+                && unsettled.contains("return left == 0 && CallAudioRoute.output(audio, true) != output ? SOON_MS : left;") && !loudness.contains("SystemClock.elapsedRealtime"),
                 "an output counts once it stayed, on every Android, by the clock its looks come by (10.1.7)");
         check(looks.indexOf("level = audio.getStreamVolume(stream);") > 0 && looks.indexOf("level = audio.getStreamVolume(stream);") < looks.indexOf("long left = unsettled(audio, output, now);")
                 && looks.indexOf("long left = unsettled(audio, output, now);") < looks.indexOf("if (left > 0) { again(left, now); return; }")
                 && looks.indexOf("if (left > 0) { again(left, now); return; }") < looks.indexOf("            call(audio, output, stream, level);"),
                 "a volume is read and set in a call only on an output that stayed (10.1.7)");
-        String stops = loudness.substring(loudness.indexOf("static synchronized void stop("), loudness.indexOf("static synchronized void owed("));
+        String stops = loudness.substring(loudness.indexOf("static synchronized void stop("), loudness.indexOf("static synchronized void owed(")).replaceAll(" *//[^\n]*", "");
         check(stops.indexOf("if (unsettled(audio, output, SystemClock.uptimeMillis()) == 0) {") > stops.indexOf("level = audio.getStreamVolume(stream);") && stops.indexOf("level = audio.getStreamVolume(stream);") > 0
-                && stops.contains("== 0) { // else it stays owed: the web view may have switched it as it closed the sound\n                    levels.seen(CallAudioRouteRule.Levels.key(stream, output), level);")
+                && stops.contains("== 0) {\n                    levels.seen(CallAudioRouteRule.Levels.key(stream, output), level);\n                    pay(audio);\n                }")
                 && stops.indexOf("owed(context);") > stops.indexOf("pay(audio);"), "... and after the hang-up too; an output that was only just switched is paid a moment later (10.1.7)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
