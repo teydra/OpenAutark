@@ -1,6 +1,6 @@
 // Owns: "Listen for 'Hey Autark'" (task 2.1.29, CEO 16.12.2026: the bubble listens all the time and reacts to "Hey Autark",
 // recognised on the phone) – this phone's switch (off by default, in the bubble's preferences: a company setting would turn
-// on every phone), its rows in the bubble's gear strip and the listener: WakeEar, one
+// on every phone), its row in the bubble's gear strip and the listener: WakeEar, one
 // microphone that stays open, with the app's own small net (WordEar) – no recognizer of the phone, whose one utterance at a
 // time opened and closed the microphone and was deaf in between (CEO 19.12.2026). While the switch is on, the service
 // holds the microphone with its notice and an Off (KeepAlive.hotword); TodoButton runs the listener while the bubble is there
@@ -9,7 +9,7 @@
 // only where that is there and the microphone is allowed (ready), and turning it on asks for what is missing. On the
 // locked phone it listens unless the bubble's one choice for it is Off (BubbleLock, the owner, 23.12.2026; the switch of its own it had,
 // BubbleLock.OLD_EAR, only counts where somebody turned it off): that costs battery day and night, and anybody near the phone can say the words – what they may
-// do there says BubbleLock. Its switches stand in the bubble's gear strip and nowhere else.
+// do there says BubbleLock. Its switch stands in the bubble's gear strip and nowhere else.
 // Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
 // Never: the microphone open while the switch is off, sound that leaves the phone before the net heard the words (then the
@@ -28,9 +28,6 @@ import java.io.InputStream;
 
 public final class Hotword {
     static final String KEY = "hotword";
-    /** Gap b1 G2: the second switch, "Without the words" – any voice starts a take and its first seconds decide whether it was
-     *  meant for me (VoiceStart, WakeCheck with Addressed). Off by default; only while KEY is on. */
-    static final String ALWAYS = "hotword_always";
     /** The words and the moment the net needs to be sure: so much from before it heard them belongs to the take. Review of PR
      *  837: the training words last up to 1.3 s and a hit comes up to 0.5 s after them, so 1.8 s had no room for a slow
      *  "Hey … Autark", whose cut start also weakens the take's text check (WakeCheck). Memory only. */
@@ -53,14 +50,10 @@ public final class Hotword {
 
     private static boolean hasMicrophone(Context context) { return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE); }
 
-    /** "Without the words": on, and the first switch on too. */
-    public static boolean always(Context context) { return on(context) && place(context).getBoolean(ALWAYS, false); }
-
-    /** The gear strip's row for it. */
-    static String alwaysRow(Context context) { return "Without the words: " + (always(context) ? "On" : "Off"); }
-
-    /** Its switch; the listener starts anew with its new ear (TodoButton). */
-    public static void setAlways(Context context, boolean on) { place(context).edit().putBoolean(ALWAYS, on).apply(); }
+    /** Gap b1 G2, "Without the words": any voice starts a take and its first seconds decide whether it was meant for me (VoiceStart,
+     *  WakeCheck with Addressed). Off for everybody since 24.12.2026 (the owner: nobody could tell what the row was for): the row is
+     *  gone, and what an earlier build stored as "hotword_always" counts no more. Should it come back, then under a new key. */
+    static boolean always() { return false; }
 
     /** It listens on the locked phone too: on, and the bubble's choice for that is not Off. */
     static boolean locked(Context context) { return on(context) && BubbleLock.shows(BubbleSettings.choice(place(context)), true); }
@@ -104,7 +97,7 @@ public final class Hotword {
     public static void follow(Context context) { KeepAlive.hotword(context, ready(context)); }
 
     /** Whether any voice starts it now: never on the locked phone, where nobody sees what it does with a television's. */
-    static boolean anyVoice(Context context, boolean locked) { return !locked && always(context); }
+    static boolean anyVoice(Context context, boolean locked) { return !locked && on(context) && always(); }
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words behind SoundGate, and
      *  VoiceGate lets them count only with a voice in them). */
