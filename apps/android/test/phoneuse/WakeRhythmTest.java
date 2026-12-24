@@ -52,7 +52,7 @@ public final class WakeRhythmTest {
 
     private static final class Phone implements WakeRhythm.Phone {
         long now = 1_000_000, ran = 500_000, rings = WakePace.NONE;
-        boolean alone = true, dim = true, awake, sleeps = true, gone;
+        boolean alone = true, dim = true, awake, sleeps = true, gone, poor;
         /** How long after its time an alarm rings. */
         long late = 30;
         /** TodoButton's own hold on the processor: whenever nothing naps. */
@@ -76,6 +76,7 @@ public final class WakeRhythmTest {
         @Override public void main(Runnable then) { then.run(); }
         @Override public void woke() { woke++; look(); }
         @Override public void lost() { gone = true; }
+        @Override public void poor() { poor = true; }
         @Override public void log(String line) { log.add(line); }
 
         void look() { held = !rhythm.follow(ear); }
@@ -110,7 +111,7 @@ public final class WakeRhythmTest {
 
     private static Phone phone() {
         Phone phone = new Phone();
-        phone.rhythm = new WakeRhythm(phone);
+        phone.rhythm = new WakeRhythm(phone, false);
         return phone;
     }
 
@@ -240,7 +241,7 @@ public final class WakeRhythmTest {
         }
         check(phone.held && phone.ear.open && looks > 60 && looks < 200, "a phone that stays up: given up after " + looks + " looks");
         phone.sleeps = true;
-        check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.log.get(0).contains("no more"), "for good, and the log says so: " + phone.log);
+        check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.poor && phone.log.get(0).contains("no more"), "for good, and the log says so: " + phone.log);
     }
 
     private static void lateAlarms() {
@@ -248,7 +249,7 @@ public final class WakeRhythmTest {
         for (int i = 0; i < 300; i++) {
             now.late = i % 6 < 3 ? 9 * SECOND : 30;
             now.still();
-            check(!now.held, "a few late alarms cost no nap");
+            check(!now.held && !now.poor, "a few late alarms cost no nap");
         }
         for (long late : new long[] { 6 * SECOND, 20 * SECOND, 9 * MINUTE }) {
             Phone phone = napping();
@@ -260,7 +261,11 @@ public final class WakeRhythmTest {
             check(phone.now - began <= WakeRhythm.LATE_MS + late + 40 * SECOND, "and soon: after " + (phone.now - began));
             phone.late = 30;
             check(phone.untilNap(5 * 60 * MINUTE) == -1 && phone.log.get(0).contains("too late"), "for good, and the log says so: " + phone.log);
+            check(phone.poor, "and the phone keeps it");
         }
+        Phone again = phone();
+        again.rhythm = new WakeRhythm(again, true);
+        check(again.untilNap(5 * 60 * MINUTE) == -1 && again.rhythm.due() == WakeNap.NEVER, "the app started anew: not tried again");
     }
 
     private static void broken() {
@@ -295,6 +300,12 @@ public final class WakeRhythmTest {
         phone.ear = new Ear();
         phone.look();
         check(phone.held && phone.ear.open, "a new one begins awake");
+        Phone other = napping();
+        other.ear = new Ear();
+        other.look();
+        check(other.held && other.ear.open && other.rings == WakePace.NONE, "another one in the middle of a nap: it begins awake");
+        long later = other.untilNap(30 * MINUTE);
+        check(later >= WakeNap.SURE_MS - 4 * SECOND && later <= WakeNap.SURE_MS + 4 * SECOND, "and naps as late as a first time, " + later);
         phone.rhythm.close();
         check(!phone.awake, "closed");
     }

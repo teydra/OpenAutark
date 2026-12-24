@@ -2,7 +2,8 @@
 // every EVERY_MS Android's exact alarm wakes them for one look (WakeWord.look), and then they rest again. A sound that stands out, or
 // anything WakeNap ends it for, and the listener listens as ever. On the charger it never naps: there is nothing to save. It checks
 // itself: a phone that hardly sleeps between two looks saves nothing and only misses words, and one that rings its alarms late is deaf for
-// longer than a person says it again. Such a phone gives it up until the app starts anew, and its log says so – as it does how each nap went. Pure (WakeRhythmTest); main thread.
+// longer than a person says it again. Such a phone gives it up for some days (WakeDoze), and its log says so – as it does how each nap went.
+// Pure (WakeRhythmTest); main thread.
 // Never: the microphone (WakeEar), the alarm (WakeAlarm), the sensors (WakeSense), or the states of the phone (TodoButton).
 package com.teydralab.autark.android.phoneuse;
 
@@ -31,6 +32,8 @@ final class WakeRhythm {
         void woke();
         /** The nap is over and its microphone cannot be had: as WakeWord's `lost`. */
         void lost();
+        /** It naps no more: to be kept, else each start of the app would be deaf once more to find that out. */
+        void poor();
         void log(String line);
     }
 
@@ -54,8 +57,10 @@ final class WakeRhythm {
     private long heard, began, ran, due, late, behind, looked;
     private int looks;
 
-    WakeRhythm(Phone phone) {
+    /** `poor`: this phone gave it up lately (Phone.poor). */
+    WakeRhythm(Phone phone, boolean poor) {
         this.phone = phone;
+        this.poor = poor;
         this.nap = new WakeNap(phone.now());
         this.heard = phone.now();
     }
@@ -63,7 +68,10 @@ final class WakeRhythm {
     /** Each look of TodoButton.followWake: whether `listens`, the running listener (null: none), naps. Then the processor may sleep. */
     boolean follow(WakeWord listens) {
         long now = phone.now();
-        if (ear != null && ear != listens) over("another listener");
+        if (ear != null && ear != listens) {
+            over("another listener");
+            nap.refused(now); // no sound ended it, so the new one waits as long as for a first nap
+        }
         if (listens == null) {
             nap.stir(now);
             return false;
@@ -117,12 +125,12 @@ final class WakeRhythm {
             return;
         }
         if (now - began >= TRIAL_MS && slept(now) < SLEPT) {
-            poor = true;
+            poor();
             leave("this phone does not sleep between the looks, so it naps no more");
             return;
         }
         if (behind >= LATE_MS) {
-            poor = true;
+            poor();
             leave("this phone wakes it too late, so it naps no more");
             return;
         }
@@ -159,6 +167,11 @@ final class WakeRhythm {
     }
 
     private void next(long now) { phone.ring(due = now + EVERY_MS); }
+
+    private void poor() {
+        poor = true;
+        phone.poor();
+    }
 
     private void still(int look) {
         if (ear == null || !looking || look != looks) return;
