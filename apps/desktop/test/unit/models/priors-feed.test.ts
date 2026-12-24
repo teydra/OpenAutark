@@ -171,6 +171,21 @@ test('13.1.5: the rating may take two minutes: a busy runtime reads it slowly, a
   assert.deepEqual(limits, [120_000]);
 });
 
+test('13.1.5: a slow download that fails after a newer one arrived leaves the newer copy stored', async () => {
+  const db = memoryDb();
+  const time = clock();
+  const log = new MemoryLogger();
+  const priors = Priors.parse(copy('2026-11-01', 90));
+  let fail = (_error: Error): void => undefined;
+  const slow = refreshPriorsFeed({ db, clock: time, log, priors, fetch: () => new Promise((_resolve, reject) => { fail = reject; }) });
+  assert.equal(await refreshPriorsFeed({ db, clock: time, log, priors, fetch: answer(copy('2026-11-14', 97)) }), true);
+  fail(new Error('The operation was aborted due to timeout'));
+  assert.equal(await slow, false);
+  const restarted = Priors.parse(copy('2026-11-01', 90));
+  assert.equal(useStoredCopy(db, restarted), true, 'the next start still finds the newer copy');
+  assert.equal(restarted.data.version, '2026-11-14');
+});
+
 test('without a stored copy the shipped priors are in use', () => {
   const priors = Priors.load(SHIPPED);
   const version = priors.data.version;
