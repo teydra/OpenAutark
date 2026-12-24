@@ -156,6 +156,21 @@
  },
  {
   "lang": "de",
+  "name": "later-lit",
+  "what": "lit: a call for tomorrow, then: no, wait, Clara: a to-do, nobody is called now",
+  "expect": "sent",
+  "parts": [
+   "NAME, ruf Thomas morgen um neun an. Nein, warte, Clara."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Clara|Klara"
+  ],
+  "clear": true,
+  "job": 0
+ },
+ {
+  "lang": "de",
   "name": "note-lit",
   "what": "lit: a note over an unfinished line",
   "expect": "sent",
@@ -543,6 +558,21 @@
    "hour"
   ],
   "to": "clara",
+  "clear": true,
+  "job": 2
+ },
+ {
+  "lang": "en",
+  "name": "later-lit",
+  "what": "lit: a call for tomorrow, then: no, wait, Clara: a to-do, nobody is called now",
+  "expect": "sent",
+  "parts": [
+   "NAME, call Thomas tomorrow at nine. No, wait, Clara."
+  ],
+  "phone": "unlocked",
+  "has": [
+   "Clara|Klara|Clare"
+  ],
   "clear": true,
   "job": 2
  },
