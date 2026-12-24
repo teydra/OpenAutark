@@ -1,11 +1,12 @@
 // What the meeting server's frames may hold, as relay-client.ts reads them: a PC's fingerprint, a direct address, a pairing
-// source tag, the devices found by a code, the answer about a person's number (My ID), the server's day for its budgets, the
+// source tag, the devices found by a code, the answer about a person's number (My ID), the port told with this PC's address, the server's day for its budgets, the
 // plain line for a socket that did not connect, and the limits it keeps.
 // Split out of relay-client.ts (0.3.25, its hard line limit) without a change in behaviour.
 // Owns: these shapes and lines. Never: opens a connection, logs, or trusts a value it did not check.
 
 import { boxSigned } from '../../../shared/link/index.ts';
 import { fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
+import { overIpv6 } from '../net-change.ts';
 import { isKey, longOf, personNumberOf, proofOk, type Verify } from '../../../shared/person/index.ts';
 import type { NumberReply, RelayEntry, RelayPerson } from './relay-shapes.ts';
 
@@ -16,6 +17,12 @@ export const SOURCE_TAG = /^[0-9a-f]{16}$/;
 /** At most 4 http(s) addresses from a presence entry. */
 export function addressesOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && DIRECT.test(item)).slice(0, 4) : [];
+}
+
+/** The port told with the address the server sees `ws` come from: the router's opening over IPv4, over IPv6 this PC's own. */
+export function portTold(ws: unknown, own?: number, outside?: number): { port?: number } {
+  const port = overIpv6(ws) ? own : outside ?? own;
+  return port ? { port } : {};
 }
 
 /** The devices of a `found` answer whose box key their own key signed, at most 4. */

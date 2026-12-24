@@ -73,6 +73,8 @@ export interface TalkingChat {
   holder?: string;
   /** Owner 19.11.2026: this device is in the call beside its holder (calls.start's `joined`). */
   joined?: boolean;
+  /** 7.1.16: joined, and the call has said that its person's sound is here: from then on a row that has this device `quiet` means another one took it. */
+  sounds?: boolean;
   /** Its call has been in the PC's list of running calls. */
   listed?: boolean;
   /** Owner 19.11.2026: the newest person's line of the call, said on any device of it (its seq), and this device's lines on their way. */
@@ -98,11 +100,15 @@ export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): s
   return name ? `${name}: ${reading.text}` : reading.text;
 }
 
-/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 8.1.22: the row may keep it as a `quiet` leg then; that one talks no more. 7.1.7: a phone the call names on another PC now is still in it. */
+/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 8.1.22: the row may keep it as a `quiet` leg then; that one talks no more. 7.1.7: a phone the call names on another PC now is still in it. 7.1.16: joined, it is out too once another device of its person took the sound (`quiet`). */
 export function outOf(chat: TalkingChat, record: CallRecord): boolean {
-  if (chat.joined) return record.endedAt !== undefined;
   const me = { participant: chat.holder!.slice(chat.holder!.indexOf('/') + 1) };
-  return !callDevices(record).some((leg) => !leg.quiet && (callHolder(leg) === chat.holder || samePhone(leg, me)));
+  const mine = callDevices(record).filter((leg) => callHolder(leg) === chat.holder || samePhone(leg, me));
+  const talks = mine.some((leg) => !leg.quiet);
+  if (!chat.joined) return !talks;
+  if (record.endedAt !== undefined) return true;
+  if (talks) chat.sounds = true;
+  return !talks && mine.length > 0 && chat.sounds === true; // a row from before its Join takes nothing away
 }
 
 /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
@@ -120,6 +126,7 @@ export function entered(chat: TalkingChat, call: ResultOf<'calls.start'> | undef
   chat.callId = call?.callId ?? chat.callId;
   chat.holder = call?.holder;
   chat.joined = call?.joined === true;
+  chat.sounds = call?.sound === true;
   if (chat.joined && chat.sentSeq === 0) chat.sentSeq = null;
 }
 

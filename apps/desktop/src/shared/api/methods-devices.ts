@@ -43,7 +43,7 @@ declare module '../api/methods.ts' {
      * Sicher-Runde 19.11.2026: main's own link only, right before a deliberate stop – this PC tells its linked PCs why it goes
      * (device.bye) and, on the person's quit, writes the wake helper's file; `sleeper`: main starts the helper after the stop.
      */
-    'devices.bye': { params: { reason: AwayReason }; result: { ok: true; sleeper: boolean } };
+    'devices.bye': { params: { reason: AwayReason; /** with 'quit': the company stood still and ends itself (main/company-rest.ts) */ rests?: true }; result: { ok: true; sleeper: boolean } };
     /** Wakes my own linked PC whose app is closed: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts). */
     'devices.wake': { params: { id: string }; result: { ok: true; packet?: true; helper?: true } };
     /** Is my own linked PC on, with only its Autark closed? True while its wake helper waits; it starts nothing, and rejects when nobody can tell. */

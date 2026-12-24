@@ -106,7 +106,7 @@ export function softwareLd(rel) {
     description: `${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively on the user's own computer, through the ChatGPT and Claude plans the user already has (via OpenAI Codex and Claude Code). The user chooses one of two modes: Trust AI, where agents work with the user's rights and text steers them, or Secure, where the app asks before every command. Settings, skills and memory are open files.`,
     applicationCategory: 'BusinessApplication',
     applicationSubCategory: 'AI agents',
-    operatingSystem: 'Windows 10, Windows 11, macOS, Linux, Android',
+    operatingSystem: 'Windows 10, Windows 11, macOS, Linux, Android, iOS',
     softwareVersion: w.version,
     datePublished: w.date,
     fileSize: `${w.sizeMb} MB`,
