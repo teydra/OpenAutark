@@ -290,7 +290,11 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const toLog = (text: string) => { try { limit.log?.(redact(text)); } catch { limit.log?.('[output withheld]\n'); } };
   const logged = (index: number, text: string) => {
     const all = open[index] + text;
-    const cut = all.length > LOG_LINE ? all.length : all.lastIndexOf('\n') + 1;
+    let cut = all.length > LOG_LINE ? all.length : all.lastIndexOf('\n') + 1;
+    // 6.1.22: a stored value may stand across the cut, a private key of many lines or one in a very long line: its start waits here
+    // for its rest. More than LOG_LINE of it is no value (shell-output.ts MARGIN).
+    const half = cut ? starts(all.slice(0, cut)) : 0;
+    if (half <= LOG_LINE) cut -= half;
     open[index] = all.slice(cut);
     if (cut) toLog(all.slice(0, cut));
   };
@@ -303,7 +307,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   // Output of a command that has not ended, masked as a timed-out one's is: its end may hold a value cut in two, unless it is silent.
   const sofar = () => {
     if (secretEnv) return WITHHELD;
-    const parts = silent ? ShellOutput.silent(streams, redact, starts, 'running') : streams.map((stream) => stream.stopped(redact, 'running'));
+    const parts = ShellOutput.sofar(streams, redact, starts, 'running', silent);
     return parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n')) || '(none yet)';
   };
   limit.news.open = () => (silent && !done && !secretEnv && !streams.some((stream) => stream.half(starts)) ? streams.map((stream, index) => (open[index] ? stream.atRest(redact, true) ?? WITHHELD : '')).filter(Boolean).join('\n') : '');
@@ -328,7 +332,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   };
   limit.moved = () => {
     if (!done) arm();
-    for (const [index, stream] of streams.entries()) limit.log?.(stream.before(open[index].length, redact)); // what came before its log
+    for (const [index, stream] of streams.entries()) limit.log?.(stream.before(open[index].length, redact, starts)); // what came before its log
   };
   const result = (async (): Promise<ToolOutput> => { try {
     const code = await new Promise<number | null>((resolve, reject) => {
@@ -352,11 +356,12 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
       if (ctx.signal.aborted) abort(); else arm();
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
-    open.forEach((rest) => { if (rest) toLog(rest); });
     const completed = code !== null && !controller.signal.aborted;
+    // Ended from outside, its last line may stop in the middle of a stored value, the rest of it on the other pipe (6.1.22).
+    const half = !completed && (secretEnv || open.some((rest) => rest && starts(rest) > 0));
+    for (const rest of open) if (rest) toLog(half ? `… [its last ${rest.length} characters not shown: they may be part of a secret]\n` : rest);
     const stopped = timedOut && !secretEnv;
-    const parts = stopped && silent ? ShellOutput.silent(streams, redact, starts, 'stopped')
-      : streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
+    const parts = stopped ? ShellOutput.sofar(streams, redact, starts, 'stopped', silent) : streams.map((stream) => stream.safe(completed, redact));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
     const note = timedOut ? `${commandCapNote(limit.seconds, limit.log ? LONGER.background : LONGER.waited, limit.most !== undefined)}\n` : byAndroid ? `${COMMAND_ENDED}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };

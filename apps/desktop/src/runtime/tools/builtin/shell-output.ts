@@ -99,16 +99,16 @@ export class ShellOutput {
   half(starts: Starts): number {
     return starts(this.head === undefined ? this.parts.join('') : this.tail.join('').slice(-EDGE));
   }
-  /** What a silent command wrote, pipe by pipe: with its end (atRest), unless one of its pipes ends in the start of a stored value.
-   *  Then every pipe is cut as while it runs: the rest of that value may stand in the other one. */
-  static silent(streams: ShellOutput[], redact: Redactor, starts: Starts, state: 'stopped' | 'running'): (string | null)[] {
+  /** What a command that has not ended by itself wrote, pipe by pipe: cut (stopped), and of a `silent` one with its end (atRest),
+   *  unless one of its pipes ends in the start of a stored value: the rest of that value may stand in the other one. */
+  static sofar(streams: ShellOutput[], redact: Redactor, starts: Starts, state: 'stopped' | 'running', silent: boolean): (string | null)[] {
     const half = Math.max(...streams.map((stream) => stream.half(starts)));
-    return streams.map((stream) => (half > 0 ? stream.stopped(redact, state, half) : stream.atRest(redact)));
+    return streams.map((stream) => (half > 0 || !silent ? stream.stopped(redact, state, half) : stream.atRest(redact)));
   }
   /** What a log that begins late opens with (2.1.189): all but its last `open` characters, a line not whole yet, masked as a
    *  whole; of a pipe that outgrew WHOLE what `stopped` shows. */
-  before(open: number, redact: Redactor): string {
-    if (this.head !== undefined) return `${this.stopped(redact, 'running') ?? WITHHELD}\n`;
+  before(open: number, redact: Redactor, starts: Starts): string {
+    if (this.head !== undefined) return `${this.stopped(redact, 'running', this.half(starts)) ?? WITHHELD}\n`;
     const whole = this.parts.join('');
     try { return redact(whole.slice(0, whole.length - open)); } catch { return '[output withheld]\n'; }
   }
