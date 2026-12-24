@@ -107,9 +107,18 @@ export const release = {
   },
 };
 
+// The app's pages in the two stores.
+export const stores = {
+  apple: 'https://apps.apple.com/app/id6842164989',
+  microsoft: 'https://apps.microsoft.com/store/detail/XPDC6KN7QFTL32',
+};
+// false: joining a company with its Company ID does not work on the iPhone yet, and the site says so (iphoneCodeNote in
+// data/install.mjs). true, once the released iPhone app can do it: that sentence leaves every page.
+export const IPHONE_COMPANY_ID = false;
+
 // Every platform, in the order the site shows them: PC first, then phone.
 // Each gets its own page at /download/<id>/ with one big button and the install steps (build.mjs).
-// `file` is the release asset behind the button; the iPhone has none (the native app comes through TestFlight).
+// `file` is the release asset behind the button; the iPhone has none (its button opens the App Store).
 export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
   { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: `Universal · Apple silicon + Intel · ${macDownload.label}`, file: macDownload.file, alt: { label: 'ZIP', file: NAMES.files.macZip },
@@ -117,7 +126,7 @@ export const platforms = [
     versionLabel: 'macOS preview', versionNote: 'Apple notarized the app in both the DMG and ZIP.' },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · .deb or AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },
-  { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'Native app · TestFlight · iOS 17 or newer', file: null },
+  { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'App Store · iOS 17 or newer', file: null },
 ];
 export const platformKinds = [{ id: 'pc', label: 'PC' }, { id: 'phone', label: 'Phone' }];
 
@@ -194,6 +203,7 @@ export const pages = [
 ];
 
 // Pages that moved. The old address keeps working: a redirect on Vercel and a small page on any other host.
+// /app/ was the iPhone web app until 17.12.2026; its Home Screen icons still open that address.
 export const movedPages = [{ from: 'safety', to: 'access' }, { from: 'app', to: 'download/iphone' }];
 
 // Pages that are built but stay out of the sitemap and search results (robots noindex).
