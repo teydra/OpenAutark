@@ -3663,7 +3663,7 @@ All commands run in `code/apps/desktop`.
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
 | Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
-| End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e` – 39 files; three real-provider tests skip themselves |
+| End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e`; the real-provider tests (`runtime-real*`) skip themselves. Every night GitHub runs the files on main one by one (`e2e-nightly.yml`, `scripts/e2e-night.mjs`), in Linux with Chrome; a new file joins by lying in `test/e2e` |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |
 | Electron to the newest stable | `npm run electron:latest` (`scripts/electron-latest.mjs`: exact pin + lock + binary; lists the breaking changes of a crossed major); `-- --check` exits 1 when behind – the release kit's first check step `electron-current`, so every release ships the newest stable Electron and its Chromium |

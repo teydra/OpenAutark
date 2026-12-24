@@ -15,7 +15,6 @@ const least = (length: number): number => Math.min(LEAST, Math.ceil(length / 2))
 
 /** The longest end of `text` that `value` begins with, `value` itself not counted (Knuth, Morris, Pratt: no step back in the text). */
 function overlap(text: string, value: string): number {
-  if (!value.includes(text[text.length - 1])) return 0;
   const back = new Int32Array(value.length);
   for (let i = 1, k = 0; i < value.length; i++) {
     while (k > 0 && value[i] !== value[k]) k = back[k - 1];
@@ -37,30 +36,43 @@ function wholeLetters(text: string): string {
   return text.slice(0, end);
 }
 
-/** How many characters at the end of `output` may be the start of one of `values` whose rest is still to come; 0: none. */
-export function unfinishedEnd(output: string, values: Iterable<string>): number {
-  const text = wholeLetters(output);
-  if (!text) return 0;
-  const known = new Map<string, Set<string>>(); // folded → as written, where that ends in a separator
-  let most = 0;
+/** The values as an end is compared with them: folded → as written, where that ends in a separator. */
+export type Known = ReadonlyMap<string, ReadonlySet<string>>;
+/** Made once for many ends: a command's log asks at each piece of its output (6.1.22). */
+export function known(values: Iterable<string>): Known {
+  const all = new Map<string, Set<string>>();
   for (const value of values) {
     const key = folded(value);
     if (!key) continue;
-    const ends = known.get(key) ?? known.set(key, new Set()).get(key)!;
+    const ends = all.get(key) ?? all.set(key, new Set()).get(key)!;
     if (!fold(value[value.length - 1])) ends.add(value);
-    most = Math.max(most, key.length);
   }
+  return all;
+}
+
+/** How many characters at the end of `output` may be the start of one of `values` whose rest is still to come; 0: none. */
+export function unfinishedEnd(output: string, values: Known): number {
+  const text = wholeLetters(output);
+  if (!text) return 0;
   const chars: string[] = []; // the text's end, folded, last character first
   const at: number[] = []; // where each stands in the text
-  for (let i = text.length - 1; i >= 0 && chars.length < most - 1; i--) {
-    const char = fold(text[i]);
-    if (char) { chars.push(char); at.push(i); }
-  }
-  const end = chars.reverse().join('');
+  let next = text.length - 1;
+  const reach = (count: number): string => {
+    for (; next >= 0 && chars.length < count; next--) {
+      const char = fold(text[next]);
+      if (char) { chars.push(char); at.push(next); }
+    }
+    return chars.slice(0, count).reverse().join('');
+  };
+  const last = reach(LEAST);
   let held = 0;
-  for (const [key, ends] of known) {
-    const length = end ? overlap(end, key) : 0;
-    if (length >= least(key.length)) held = Math.max(held, text.length - at[length - 1]);
+  for (const [key, ends] of values) {
+    const few = least(key.length);
+    // An end this value begins with has its last characters in it: that alone rules out nearly every value, however long.
+    if (last.length >= few && key.includes(last.slice(-few))) {
+      const length = overlap(reach(key.length - 1), key);
+      if (length >= few) held = Math.max(held, text.length - at[length - 1]);
+    }
     // All but its last separators, "a.b.c.d." without the last dot: folded that is the whole value.
     for (const value of ends) {
       for (let k = value.length - 1; k > 0 && !fold(value[k]); k--) if (text.endsWith(value.slice(0, k))) held = Math.max(held, k);

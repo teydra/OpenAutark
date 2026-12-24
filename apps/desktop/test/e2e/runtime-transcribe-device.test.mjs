@@ -8,7 +8,8 @@
 // transcribed by the phone's voice.transcribe through exactly one multipart
 // POST /v1/audio/transcriptions (whisper-1, json, "de" from "de-DE", the take as webm, no
 // key) and the phone gets the text (unsure segments went – Umbau Einfachheit); the edited text goes out as speech
-// (meta.via 'voice'); an invalid language hint is refused before anything reaches the server; a take without words comes back
+// (meta.via 'voice'); an invalid language hint is refused before anything reaches the server; a take heard before is
+// answered from its stored text without a second request; a take without words comes back
 // as empty text, not an error (SM9: the page adds nothing and attaches nothing).
 // identity-sync P5/P8: the browser pairing (pwa.link, pwa.exchange) and phone tokens are gone – a phone joins with a code
 // and talks over its link; the phone page's own socket here is the profile's token on loopback
@@ -23,9 +24,12 @@ import { phoneClient, startRuntime } from './lib/runtime-client.mjs';
 
 const SPOKEN = 'Send the offer to Teydra by Friday.';
 
-/** Bytes that start like a MediaRecorder webm take (EBML magic), so the runtime sniffs video/webm. */
-function webmTake() {
-  const take = Buffer.alloc(4096, 0x55);
+/**
+ * Bytes that start like a MediaRecorder webm take (EBML magic), so the runtime sniffs video/webm. A file is its
+ * bytes (files/store.ts: the id is their sha256) and its text is heard once, so another recording needs another `sound`.
+ */
+function webmTake(sound = 0x55) {
+  const take = Buffer.alloc(4096, sound);
   Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]).copy(take, 0);
   return take;
 }
@@ -96,8 +100,10 @@ test('a phone dictates: its take goes through the runtime to the transcription s
   });
 
   let heard;
+  let spokenTake;
   await t.test('the uploaded take is transcribed through the runtime: one request, no key, the text comes back', async () => {
     const take = await phone.call('files.upload', { name: 'Dictation 2026-10-20 09-30.webm', mime: 'audio/webm;codecs=opus', dataBase64: webmTake().toString('base64') });
+    spokenTake = take.id;
     assert.equal(take.mime, 'video/webm', 'sniffed from the bytes (a mime with codecs is only a hint)');
     assert.equal(take.name, 'Dictation 2026-10-20 09-30.webm', 'the name is kept as the page made it');
     heard = await phone.call('voice.transcribe', { fileId: take.id, language: 'de-DE' });
@@ -123,9 +129,15 @@ test('a phone dictates: its take goes through the runtime to the transcription s
     await owner.call('messages.stop', { conversationId: chat.id }).catch(() => undefined); // the fake engine would keep answering
   });
 
+  await t.test('the same take asked again is answered from its stored text, without a second request', async () => {
+    assert.deepEqual(await phone.call('voice.transcribe', { fileId: spokenTake }), { text: SPOKEN });
+    assert.equal(speech.requests.length, 1);
+  });
+
   await t.test('a take without words comes back as empty text, not as a failure to attach', async () => {
     speech.state.silent = true;
-    const take = await phone.call('files.upload', { name: 'Dictation 2026-10-20 09-31.webm', mime: 'audio/webm', dataBase64: webmTake().toString('base64') });
+    const take = await phone.call('files.upload', { name: 'Dictation 2026-10-20 09-31.webm', mime: 'audio/webm', dataBase64: webmTake(0x56).toString('base64') });
+    assert.notEqual(take.id, spokenTake, 'another recording');
     assert.deepEqual(await phone.call('voice.transcribe', { fileId: take.id }), { text: '', by: 'service' });
     assert.equal(speech.requests.length, 2);
   });

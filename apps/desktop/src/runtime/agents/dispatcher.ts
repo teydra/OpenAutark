@@ -28,6 +28,7 @@ import { homeElsewhere } from '../devices/sync/home.ts';
 import { fromEmployer } from '../devices/sync/employee.ts';
 import { noteAway, settleAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat – until it is over (3.1.185)
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
+import { endRemovedJobs, endRemovedWork, removesItself } from './removed.ts'; // 6.1.24
 import { commOnlyHere } from '../devices/comm-only.ts'; // identity-sync P9
 import { RestartGuard, automaticGroup, countRestart, holdRestarts, type RestartLimit } from './restart-guard.ts'; // AF-001
 
@@ -95,6 +96,7 @@ export class DispatcherImpl implements Dispatcher {
     // K4 round 3: quiet lines still open from before the start – every agent not working now picks them up a little later.
     for (const agent of services.org.list()) if (!this.runs.has(agent.id)) this.idle(agent.id, QUIET_DELAY_MS);
     this.lanes.fire(); // B-057: splits that waited for the start (split service reconcile)
+    endRemovedJobs(services);
   }
 
   /** Stops pumping, interrupts running turns (their wakes go back to the queue), waits ≤ 5 s. */
@@ -351,10 +353,25 @@ export class DispatcherImpl implements Dispatcher {
 
   // ------------------------------------------------------------------ events
 
-  /** Un-paused agents get their held wakes. */
+  /** 6.1.24: a removed agent works no further, wherever it was removed. Its running turn ends at once, a call in flight too; the
+   *  one that removes itself ends once no call of it runs. No person stopped its task (`taken`): that goes to its successor. */
+  private endRemoved(agentId: string): void {
+    const services = this.deps.services();
+    const entry = this.runs.get(agentId);
+    const cut = () => {
+      if (!entry || entry.controller.signal.aborted || this.runs.get(agentId) !== entry || services.org.get(agentId)?.archivedAt === undefined) return; // restored meanwhile
+      this.cut(entry, 'I was removed.', true);
+    };
+    if (entry && removesItself(entry.runId)) entry.boundary.at(cut);
+    else cut();
+    endRemovedWork(services, agentId, entry?.finished);
+  }
+
+  /** A removed agent's work ends; un-paused agents get their held wakes. */
   private onAgentChanged(agent: Agent): void {
     if (!this.started) return;
     const id = agent.id;
+    if (agent.archivedAt !== undefined) this.endRemoved(id);
     if (this.held.has(id) && (agent.status !== 'paused' || agent.archivedAt)) {
       this.held.delete(id);
       queueMicrotask(() => { if (!this.pump(id) && !this.runs.has(id)) this.idle(id, QUIET_DELAY_MS); this.lanes.fire(); }); // B-057: its waiting splits too
