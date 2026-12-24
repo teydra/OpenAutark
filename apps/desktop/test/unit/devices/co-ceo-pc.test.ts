@@ -557,10 +557,10 @@ test('a call note that came through another PC first counts as its own PC says i
   }
 });
 
-/** Ordinary messages of the chat, as the person's second PC sends them. */
-const messages = (open: ReturnType<typeof room>, count: number) => Array.from({ length: count }, (_, i) => {
-  const line = open.line(open.leg('stan_two'), {}, `1.2.${i + 1}`);
-  return { ...line, s: { ...line.s, kind: 'text', body: `Message ${i + 1}`, meta: null as unknown as string } };
+/** Ordinary messages of the chat, as the person's second PC sends them, made after the line before; `from`: how many went before. */
+const messages = (open: ReturnType<typeof room>, count: number, from = 0) => Array.from({ length: count }, (_, i) => {
+  const line = open.line(open.leg('stan_two'), {}, `1.2.${from + i + 1}`);
+  return { ...line, s: { ...line.s, kind: 'text' as const, body: `Message ${from + i + 1}`, meta: null as unknown as string } };
 });
 
 test('a call note counts as its own PC says it while another PC\'s answer with it is still being taken: join and leave', async () => {
@@ -582,10 +582,9 @@ test('a call note counts as its own PC says it while another PC\'s answer with i
 test('a call note waits for the word of its own PC however much is written in between', async () => {
   const open = room();
   const leg = open.leg('lena_pc');
-  const many = messages(open, 1100);
   for (const [i, [left, expected]] of ([[false, IN], [true, []]] as const).entries()) {
     const note = open.line(leg, { left });
-    await open.take('stan_two', note, ...many.slice(i * 550, (i + 1) * 550));
+    await open.take('stan_two', note, ...messages(open, 550, i * 550));
     await open.take('lena_pc', note);
     assert.deepEqual(open.legs(), expected, `left: ${left}`);
   }
