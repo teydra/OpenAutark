@@ -311,6 +311,11 @@ export class SecretVault implements SecretService {
     return this.redactor.redact(text);
   }
 
+  unfinished(text: string): number {
+    this.runtimeValues?.refresh();
+    return this.redactor.unfinished(text);
+  }
+
   /**
    * 28.11.2026: from now on the owner tokens of this PC's companies (runtime.json), this runtime's launch token and the wake
    * keys (this DB and wake.json) are masked by redact() like a stored value – with their own mark, never a handle. Call once at start.
@@ -381,7 +386,7 @@ export class SecretVault implements SecretService {
   private teach(id: string, kind: string, stored: string): void {
     this.unreadable.delete(id);
     const forms = redactionOf(kind, stored);
-    if (forms) this.redactor.set(id, forms.value, forms.pattern); else this.redactor.remove(id);
+    if (forms) this.redactor.set(id, forms.value, forms.pattern, forms.seed); else this.redactor.remove(id);
   }
 
   /** The current code of a stored 2FA key; under 3 s left: one wait, then the next window's code. Never logged. */

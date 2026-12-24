@@ -41,7 +41,7 @@ function setup(t: TestContext) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'login'); mkdirSync(home);
   const script = path.join(root, 'cli.mjs'); writeFileSync(script, CLI);
-  const account = { id: 'acc_one', provider: 'claude', auth: 'cli', home, state: 'ok' } as Account;
+  const account = { id: 'acc_one', provider: 'claude', auth: 'cli', home, enabled: true, state: 'ok' } as Account;
   const deps = {
     supervisor: new Supervisor(), finder: { find: async () => ({ command: process.execPath, prefixArgs: [script], path: script }) }, cwd: path.join(root, 'cloud', 'cwd'),
     env: { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', ANTHROPIC_API_KEY: 'not-this-one' },
@@ -119,16 +119,16 @@ test('the environment names this login and no other key or session', () => {
 });
 
 /** A start whose "window" is a program that leaves `said` as the window's last lines, as the real one does. */
-async function start(t: TestContext, said: string | undefined): Promise<{ session: Promise<string>; asked: string[]; dir: string }> {
+async function start(t: TestContext, said: string | undefined, quiet?: boolean, more: { still?: () => boolean; plan?: () => Partial<Account>; terminal?: { platform: 'linux'; access: () => Promise<void> } } = {}): Promise<{ session: Promise<string | undefined>; asked: string[]; dir: string }> {
   const { root, account, deps } = setup(t);
   const asked: string[] = [];
   const supervisor = { spawn: (input: { args: string[]; env: NodeJS.ProcessEnv }) => {
-    asked.push(input.env.WORKFORCE_TERMINAL_ARGS!, input.env.CCR_FORCE_BUNDLE!);
+    asked.push(input.env.WORKFORCE_TERMINAL_ARGS!, input.env.CCR_FORCE_BUNDLE!, input.env.WORKFORCE_TERMINAL_QUIET!);
     const exited = new Promise<number>((resolve) => { setTimeout(() => { if (said !== undefined) writeFileSync(input.env.WORKFORCE_TERMINAL_KEEP!, said); resolve(0); }, 30); });
     return { exited, child: { once() {}, on() {} } };
   } };
-  const channel = new ClaudeChannel({ ...deps, supervisor: supervisor as never, account: () => account, terminal: { platform: 'win32' }, pollMs: 10, startMs: 5_000 });
-  const session = channel.start(machineRow({ name: 'Cloud machine' }), root, hello());
+  const channel = new ClaudeChannel({ ...deps, supervisor: supervisor as never, account: () => ({ ...account, ...more.plan?.() }), ...(more.terminal ? { env: { ...deps.env, PATH: '/usr/bin' } } : {}), terminal: more.terminal ?? { platform: 'win32' }, pollMs: 10, startMs: 5_000 });
+  const session = channel.start(machineRow({ name: 'Cloud machine' }), root, hello(), quiet, more.still);
   return { session, asked, dir: path.join(root, 'cloud') };
 }
 
@@ -140,10 +140,38 @@ test('the session is read from the window the person answered in', async (t) => 
   assert.deepEqual(readdirSync(dir), ['cwd']); // what the window showed does not stay
 });
 
+test('only the window of a start that nobody asked for just now opens small, for twenty seconds', async (t) => {
+  for (const [quiet, ms] of [[undefined, undefined], [false, undefined], [true, '20000']] as const) {
+    const { session, asked } = await start(t, `View: https://claude.ai/code/${SESSION}\n`, quiet);
+    assert.equal(await session, SESSION);
+    assert.equal(asked[2], ms);
+  }
+});
+
 test('a window without a session says why: closed, signed out, or what Claude Code said', async (t) => {
   for (const nothing of [undefined, '']) await assert.rejects((await start(t, nothing)).session, { fault: 'other', why: 'window_closed' });
   await assert.rejects((await start(t, 'Error: Cloud sessions require a claude.ai sign-in.\n')).session, { fault: 'signed_out' });
   await assert.rejects((await start(t, 'Session not started.\n')).session, { fault: 'other', why: 'no_session', message: 'Session not started.' });
+});
+
+test('a start that is not wanted any more, or whose plan was switched off meanwhile, opens no window', async (t) => {
+  const withdrawn = await start(t, `View: https://claude.ai/code/${SESSION}\n`, true, { still: () => false });
+  assert.deepEqual([await withdrawn.session, withdrawn.asked], [undefined, []]);
+  let reads = 0; // on when the start begins, off by the time its window would open
+  const off = await start(t, `View: https://claude.ai/code/${SESSION}\n`, false, { plan: () => ({ enabled: (reads += 1) === 1 }) });
+  await assert.rejects(off.session, { fault: 'other', why: 'setup', message: /switched off in Settings/ });
+  assert.deepEqual(off.asked, []);
+});
+
+test('on Linux too: a start withdrawn, or a plan switched off, while a terminal is looked for opens no window', async (t) => {
+  let on = true;
+  const terminal = { platform: 'linux' as const, access: async () => { on = false; } };
+  const withdrawn = await start(t, undefined, true, { still: () => on, terminal });
+  assert.deepEqual([await withdrawn.session, withdrawn.asked], [undefined, []]);
+  on = true;
+  const off = await start(t, undefined, true, { plan: () => ({ enabled: on }), terminal });
+  await assert.rejects(off.session, { fault: 'other', why: 'setup', message: /switched off in Settings/ });
+  assert.deepEqual(off.asked, []);
 });
 
 test('a machine whose plan is signed out starts no program', async (t) => {

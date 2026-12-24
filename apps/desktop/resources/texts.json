@@ -505,8 +505,8 @@
    ]
   },
   "skills/devices/cloud-machine.md": {
-   "v": 6,
-   "sha256": "5024be9198d136248e781dbfe9d81a0f65ebc86b6a5ddc7c7f15ae7bf80835a5",
+   "v": 10,
+   "sha256": "0c99a5d37b2df4418647a03e2bca39b479fe2641e496f4357331b60f0ded19d6",
    "minApp": "0.3.77",
    "uses": [
     "cloud.job",
@@ -780,10 +780,11 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 8,
-   "sha256": "d1842b9a890e868e79736d9e04cfbbdc12dc4eef89f7b8563831792077048bab",
+   "v": 10,
+   "sha256": "64da1f9e581e21d17ee6d8b4abe42a7de567f4158f3f638faa90accd1e71235f",
    "minApp": "0.3.76",
    "uses": [
+    "browser.open",
     "knowledge.find",
     "knowledge.open",
     "library.publish",
@@ -803,8 +804,8 @@
    ]
   },
   "skills/skills/places.md": {
-   "v": 1,
-   "sha256": "e71fe07d3aa1fb97597c026ac4829fb008a87fe42bfdfdcd0ca2229eb115b8c4",
+   "v": 2,
+   "sha256": "e49121cc34eb5567efe3d909c649ca42295d0fb4e4d7555d9eeba7d88a960df3",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.find"
