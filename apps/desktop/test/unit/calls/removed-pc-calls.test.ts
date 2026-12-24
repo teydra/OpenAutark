@@ -1,14 +1,21 @@
 // 5.1.22 (24.12.2026): a PC that was removed from the company ends every call it is in and starts none (calls/wiring.ts
 // endCallsHere, call-door.ts admit). Before, its voice went on talking – and spending – for a company it is no longer in.
-// Through the real RPC table and the real call parts; the voice is one the test holds.
+// The phone calls it answers end and stop with it (phone-wiring.ts endPhoneCall, admitNow).
+// Through the real RPC table, the real call parts and the real phone port; the voice is one the test holds.
 // Owns: these assertions. Never: a provider, or whether a removal is believed (company/removed-pc.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import WebSocket from 'ws';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import { LAST_TURN, type LiveVoiceEngine, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import { streamPath, voicePath } from '../../../src/shared/model/phone-answer.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { admitNow, phonePortState } from '../../../src/runtime/calls/phone-wiring.ts';
+import { LocalIngress } from '../../../src/runtime/calls/phone/local-ingress.ts';
+import { expectedSignature } from '../../../src/runtime/calls/phone/twilio-signature.ts';
+import { UNAVAILABLE } from '../../../src/runtime/calls/phone/twiml.ts';
 import { callLogOf, createCalls, endCallsHere, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { engineCandidates, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import type { VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -24,6 +31,8 @@ import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 
 const OFFER = 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n';
 const PC = { key: 'device:pc', name: 'desk', kind: 'pc' } as never;
+const LINE = { answer: true, agentId: 'ag_alex', language: 'en', provider: 'twilio', routeId: 'R'.repeat(22), publicUrl: 'https://phone.example.org', accountSid: `AC${'0'.repeat(31)}1`, receivingNumber: '+12025550100', authTokenRef: 'secret://sec_twilio' } as const;
+const TOKEN = 'test-auth-token-not-real';
 
 /** One PC with a voice of its own that has last words to wait for (`drain`), as a live voice does. */
 function setup(t: { after: (fn: () => void) => void }) {
@@ -38,7 +47,8 @@ function setup(t: { after: (fn: () => void) => void }) {
   Object.assign(f.services, {
     accounts: { list: () => [account], get: () => account, apiKey: async () => 'sk-test' },
     catalog: { list: () => [] },
-    settings: { ...f.services.settings, get: () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true } }) },
+    settings: { ...f.services.settings, get: () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true }, calls: { ...settings.calls, phone: LINE } }) },
+    secrets: { list: () => [{ id: 'sec_twilio' }], use: async () => TOKEN, redact: (text: string) => text },
   });
   const s = f.services as RuntimeServices;
   createCalls(s);
@@ -64,7 +74,12 @@ function setup(t: { after: (fn: () => void) => void }) {
     const far: CallRecord = { id: 'call_far', participant: 'device:dev_phone', name: 'Pixel', pc: 'dev_server', startedAt: s.clock.now(), lines: [] };
     f.chats.send({ conversationId: chat.id, body: 'Call from Pixel', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call from Pixel' }, call: far } } as never);
   };
-  return { f, s, elsewhere, owner, chat, records, voices, heard, controls, start, log: callLogOf(s)!, slow: () => { let go!: () => void; opening = new Promise((resolve) => { go = resolve; }); return go; } };
+  /** The company took this PC out: its mark stands. */
+  const remove = () => {
+    new DevicesRepo(f.db).upsert({ id: 'dev_self', name: 'desk', kind: 'pc', role: 'home', fingerprint: 'fp_self', publicKey: 'key-self', addresses: [], caps: {}, status: 'online', self: true } as never);
+    setRemovedHere(f.db, { key: 'key-self', at: 1, by: 'key-other' }, 1);
+  };
+  return { f, s, elsewhere, remove, owner, chat, records, voices, heard, controls, start, log: callLogOf(s)!, slow: () => { let go!: () => void; opening = new Promise((resolve) => { go = resolve; }); return go; } };
 }
 
 test('5.1.22: a removed PC ends its call: the voice closes at once with the reason, without last words or a last turn', async (t) => {
@@ -111,9 +126,8 @@ test('5.1.22: in a call another PC holds only the devices of the removed PC leav
 });
 
 test('5.1.22: while the PC is removed no call starts on it and none is joined; once it is in a company again it can', async (t) => {
-  const { f, owner, chat, records, start, log, elsewhere } = setup(t);
-  new DevicesRepo(f.db).upsert({ id: 'dev_self', name: 'desk', kind: 'pc', role: 'home', fingerprint: 'fp_self', publicKey: 'key-self', addresses: [], caps: {}, status: 'online', self: true } as never);
-  setRemovedHere(f.db, { key: 'key-self', at: 1, by: 'key-other' }, 1);
+  const { f, owner, chat, records, start, log, elsewhere, remove } = setup(t);
+  remove();
   const removed = /This device was removed from the company, so it can make no calls there/;
   await assert.rejects(start(), removed);
   await assert.rejects(owner.call('calls.realtimeOpen', { conversationId: chat.id }), removed);
@@ -125,6 +139,87 @@ test('5.1.22: while the PC is removed no call starts on it and none is joined; o
   await owner.call('calls.start', { conversationId: chat.id, callId: 'call_far' });
   assert.deepEqual(log.here(), ['call_far']);
 });
+
+test('5.1.22: a voice that fails to close keeps no call open, neither its own nor the next one', async (t) => {
+  const { f, s, records, voices, start, log } = setup(t);
+  const other = f.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID, title: 'Second' });
+  const first = await start();
+  const second = log.start(other.id, PC);
+  assert.deepEqual(new Set(log.here()), new Set([first, second]));
+  voices.end = () => { throw new Error('the socket is gone'); };
+  endCallsHere(s, REMOVED_REASON);
+  assert.deepEqual(log.here(), []);
+  assert.ok(records()[0].endedAt !== undefined && log.record(other.id, second)?.endedAt !== undefined);
+});
+
+/** Twilio at the PC's phone port: it asks for the call and opens its stream; the voice's service is asked and does not answer yet. */
+async function phoneLine(t: { after: (fn: () => void) => void }, s: RuntimeServices) {
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = ((url: string, init?: RequestInit) => (String(url).startsWith('http://127.0.0.1:') ? real(url, init) : (asked.push(String(url)), new Promise(() => undefined)))) as typeof fetch;
+  t.after(() => { globalThis.fetch = real; });
+  const port = async () => (await phonePortState(s))!;
+  const at = `127.0.0.1:${(await port()).port}`;
+  const sid = (n: number) => `CA${String(n).repeat(32)}`;
+  const dial = async (n: number): Promise<string> => {
+    const params: Array<[string, string]> = [['AccountSid', LINE.accountSid], ['CallSid', sid(n)], ['From', '+12025550123'], ['To', LINE.receivingNumber]];
+    const path = voicePath(LINE.routeId);
+    return (await fetch(`http://${at}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Twilio-Signature': expectedSignature(TOKEN, `${LINE.publicUrl}${path}`, params) }, body: new URLSearchParams(params).toString() })).text();
+  };
+  const stream = async (n: number, twiml: string) => {
+    const path = streamPath(LINE.routeId, /\/stream\/([A-Za-z0-9_-]+)"/.exec(twiml)![1]);
+    const ws = new WebSocket(`ws://${at}${path}`, { headers: { 'X-Twilio-Signature': expectedSignature(TOKEN, `wss://phone.example.org${path}`, []) } });
+    t.after(() => ws.terminate());
+    const closed = new Promise<void>((resolve) => { ws.once('close', () => resolve()); });
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+    return { closed, begin: () => ws.send(JSON.stringify({ event: 'start', streamSid: 'MZ1', start: { callSid: sid(n), accountSid: LINE.accountSid, streamSid: 'MZ1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000, channels: 1 } } })) };
+  };
+  const until = async (seen: () => boolean) => { for (let i = 0; i < 200 && !seen(); i++) await new Promise((resolve) => setTimeout(resolve, 25)); assert.ok(seen(), 'it came'); };
+  return { asked, port, dial, stream, until };
+}
+
+test('5.1.22: a phone call the PC answers ends with its removal, and the next caller hears that nobody can answer', { timeout: 20_000 }, async (t) => {
+  const { s, remove } = setup(t);
+  const { asked, port, dial, stream, until } = await phoneLine(t, s);
+  assert.deepEqual(admitNow(s), { ok: true, agentId: 'ag_alex' });
+  const line = await stream(1, await dial(1));
+  line.begin();
+  await until(() => asked.length === 1);
+  assert.equal((await port()).busy, true);
+  remove();
+  endCallsHere(s, REMOVED_REASON);
+  await line.closed;
+  await settle();
+  const after = await port();
+  assert.deepEqual([after.busy, after.stats.lastCall?.reason], [false, REMOVED_REASON]);
+  assert.ok((await dial(2)).includes(UNAVAILABLE.en));
+  assert.deepEqual([(await port()).stats.refused, asked.length], [{ removed: 1 }, 1], 'no second voice');
+});
+
+test('5.1.22: a phone call let in just before the removal gets no voice', { timeout: 20_000 }, async (t) => {
+  const { s, remove } = setup(t);
+  const { asked, port, dial, stream } = await phoneLine(t, s);
+  const line = await stream(1, await dial(1));
+  remove();
+  endCallsHere(s, REMOVED_REASON);
+  line.begin();
+  await line.closed;
+  const after = await port();
+  assert.deepEqual([asked, after.busy, after.stats.lastCall], [[], false, undefined]);
+});
+
+test('5.1.22: a phone port that is still opening when the calls stop closes again', async (t) => {
+  const listen = LocalIngress.prototype.listen;
+  const opened: Array<{ ingress: LocalIngress; ready: Promise<void> }> = [];
+  LocalIngress.prototype.listen = function (port) { const ready = listen.call(this, port); opened.push({ ingress: this, ready }); return ready; };
+  t.after(() => { LocalIngress.prototype.listen = listen; });
+  const { s } = setup(t);
+  stopCalls(s);
+  await opened[0].ready;
+  await settle();
+  assert.deepEqual(opened.map((one) => one.ingress.port), [undefined]);
+});
+
 test('5.1.22: the removal itself reaches the calls: PC A takes PC B out, and B\'s call ends', async (t) => {
   const { a, b } = await companyOf(new World({ realNumbers: true }));
   b.org.add(agent('ag_ava', 'Ava'));

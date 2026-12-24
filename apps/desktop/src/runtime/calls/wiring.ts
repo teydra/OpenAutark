@@ -22,7 +22,7 @@ import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
 import { stopOutside, wireOutside } from './outside/wiring.ts';
 import { stopMeetingRelay, wireMeetingRelay } from './relay/relay-wiring.ts';
 import { stopPictures, wirePictures } from './pictures.ts';
-import { stopPhone, wirePhone } from './phone-wiring.ts';
+import { endPhoneCall, stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
@@ -80,13 +80,17 @@ export function endCallsLeftOpen(services: object): number {
 }
 
 /**
- * This device was removed from its company (company/removed.ts): every call it is in ends, with `why` for its voice. The voice
- * goes first, so it takes no silent last turn: that would hand work to an agent that does not run here any more.
+ * This device was removed from its company (company/removed.ts): every call it is in ends, with `why` for its voice, and so does
+ * the phone call it answers. The voice goes first, so it takes no silent last turn: that would hand work to an agent that does
+ * not run here any more. Each end is a step of its own: one that fails keeps no other call open.
  */
 export function endCallsHere(services: RuntimeServices, why: string): void {
+  const end = (what: string, run: () => void) => { try { run(); } catch (error) { services.log.warn('call did not end', { what, error: String(error) }); } };
+  end('phone', () => endPhoneCall(services, why));
   const log = logs.get(services);
   for (const callId of log?.here() ?? []) {
-    try { voiceCallsOf(services)?.end(callId, why); log!.end(callId); } catch (error) { services.log.warn('call did not end', { callId, error: String(error) }); }
+    end(`voice of ${callId}`, () => voiceCallsOf(services)?.end(callId, why));
+    end(callId, () => log!.end(callId));
   }
 }
 
