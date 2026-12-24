@@ -196,3 +196,5 @@ foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'phoneus
 if ($LASTEXITCODE -ne 0) { throw 'Host test ConsentReattachTest failed.' }
 & python (Join-Path $root 'test/phoneuse/share/run.py') --java $runtime --javac $javac
 if ($LASTEXITCODE -ne 0) { throw 'Host test ShareEndsTest failed.' }
+& python (Join-Path $root 'test/code/kept/run.py') --java $runtime --javac $javac
+if ($LASTEXITCODE -ne 0) { throw 'Host test CodeSwitchTest failed.' }
