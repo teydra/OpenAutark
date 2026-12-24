@@ -41,10 +41,11 @@ export class OwnHome {
   async peerPort() { return (await until(() => this.said.findLast((line) => line.peer), Boolean, 'the port for the app’s own link', 30_000)).peer; }
   /** The app closes its pipe: the runtime ends by itself, in order. */
   async end() {
+    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
     const gone = new Promise((resolve) => this.child.once('exit', resolve));
     this.child.stdin.end();
     const code = await Promise.race([gone, sleep(30_000).then(() => 'nothing')]);
-    this.errors += this.stderr(); this.stderr = undefined;
+    this.errors += this.stderr(); this.stderr = () => '';
     if (code !== 0) throw new Error(`the runtime ended with ${code} after its pipe closed`);
   }
   /** What must stand in no log: its key, its door's code, the company's private keys. */

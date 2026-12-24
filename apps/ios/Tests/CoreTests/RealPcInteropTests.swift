@@ -80,6 +80,9 @@ final class RealPcInteropTests: XCTestCase {
         print("AUTARK-INTEROP reached linked-and-written")
 
         guard let restart = env["AUTARK_REAL_RESTART"], let chat = Json.str(ready, "chatId") else { return }
+        eventually(20, "the phone reached the meeting server before restart") {
+            self.harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["relay"] as? Bool == true }
+        }
         let before = statuses.value.count
         XCTAssertTrue(FileManager.default.createFile(atPath: restart, contents: nil))
         eventually(60, "the runtime ended and started again") { self.harnessEvents(log).contains { Json.str($0, "event") == "home-back" } }
@@ -87,7 +90,13 @@ final class RealPcInteropTests: XCTestCase {
         XCTAssertTrue(use.waitLinked(timeoutMs: 20_000), "attached again after the restart")
         _ = try use.request("messages.send", ["conversationId": chat, "body": "Nochmal vom Linux-Telefon", "clientId": "interop-2"], timeoutMs: 20_000)
         eventually(30, "the agent answered the second message") { self.harnessEvents(log).contains { Json.str($0, "event") == "message" && Json.str($0, "author") == "agent" && (Json.str($0, "body") ?? "").contains("Nochmal vom Linux-Telefon") } }
-        XCTAssertTrue(harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["relay"] as? Bool == true }, "the phone's bytes went through the meeting server")
+        let ways = harnessEvents(log).filter { Json.str($0, "event") == "phone-way" }
+        guard ways.contains(where: { $0["afterRestart"] as? Bool == true && $0["relay"] as? Bool == true }),
+              !ways.contains(where: { $0["direct"] as? Bool == true }) else {
+            XCTFail("the phone did not use only the meeting server after restart")
+            return
+        }
+        print("AUTARK-INTEROP reached relay-only-after-restart")
         print("AUTARK-INTEROP reached linked-again-after-restart")
     }
 }

@@ -166,16 +166,21 @@ let restarted = false;
 while (!stopping) {
   if (existsSync(path.join(out, 'stop'))) { await finish('stop file'); break; }
   if (Date.now() > deadline) { await finish('25 minutes are over'); break; }
-  try {
-    if (runtime.phoneId && !restarted && existsSync(path.join(out, 'restart'))) {
-      restarted = true;
+  if (runtime.phoneId && !restarted && existsSync(path.join(out, 'restart'))) {
+    try {
       await runtime.away();
       say('home-away');
       await new Promise((resolve) => setTimeout(resolve, 10_000));
       await runtime.back();
       await atMeetingServer();
+      restarted = true;
       say('home-back');
+    } catch {
+      await finish('phone restart failed');
+      break;
     }
+  }
+  try {
     const now = await owner.call('remote.state');
     for (const request of now.incoming ?? []) {
       if (answered.has(request.id)) continue;
@@ -191,10 +196,14 @@ while (!stopping) {
     const phones = (await owner.call('devices.list')).filter((device) => device.kind === 'phone' && device.id !== runtime.phoneId);
     if (phones.length && !seen.has('phone')) { seen.add('phone'); say('phone-listed', { count: phones.length, names: phones.map((device) => device.name) }); }
     // The way the phone's bytes took, by the runtime's own count (it begins anew with every start): straight, or through the meeting server.
-    for (const phone of (await owner.call('remote.relay')).phones ?? []) {
-      if (phone.deviceId === runtime.phoneId) continue;
-      const way = { now: phone.via ?? 'none', direct: phone.direct > 0, relay: phone.relay > 0, afterRestart: restarted };
-      if (!seen.has(JSON.stringify(way))) { seen.add(JSON.stringify(way)); say('phone-way', way); }
+    if (runtime.phoneId) {
+      try {
+        for (const phone of (await owner.call('remote.relay')).phones ?? []) {
+          if (phone.deviceId === runtime.phoneId) continue;
+          const way = { now: phone.via ?? 'none', direct: phone.direct > 0, relay: phone.relay > 0, afterRestart: restarted };
+          if (!seen.has(JSON.stringify(way))) { seen.add(JSON.stringify(way)); say('phone-way', way); }
+        }
+      } catch { say('poll-error', { error: 'phone route unavailable' }); }
     }
     const messages = await owner.call('messages.list', { conversationId: chat.id, limit: 30 });
     for (const message of messages) {

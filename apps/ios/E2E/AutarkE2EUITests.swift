@@ -135,7 +135,8 @@ final class AutarkE2EUITests: XCTestCase {
         if pc["home"] as? String == "phone" {
             guard require(wait(20) { self.logEvents("phone-way").contains { $0["relay"] as? Bool == true } }, "the iPhone's bytes did not go through the meeting server") else { return }
             print("AUTARK-E2E the iPhone reached the Android phone's company through the meeting server")
-            let pid = status()?["pid"] as? Int ?? 0
+            let pid = try XCTUnwrap(status()?["pid"] as? Int, "no app process before restart")
+            guard require(pid > 0, "no app process before restart") else { return }
             try FileManager.default.removeItem(atPath: statusFile + ".go")
             try FileManager.default.removeItem(atPath: statusFile + ".send")
             try Data().write(to: URL(fileURLWithPath: out + "/restart"), options: .atomic)
@@ -154,7 +155,12 @@ final class AutarkE2EUITests: XCTestCase {
                 guard let state = self.status() else { return false }
                 return state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
             }, "the second message and its Echo are not visible in the chat: \(statusText())") else { return }
-            XCTAssertEqual(status()?["pid"] as? Int ?? 0, pid, "the app was started again in between")
+            let ways = logEvents("phone-way")
+            guard require(ways.contains { $0["afterRestart"] as? Bool == true && $0["relay"] as? Bool == true }
+                          && !ways.contains { $0["direct"] as? Bool == true },
+                          "the iPhone did not use only the meeting server after restart") else { return }
+            print("AUTARK-E2E verified relay only after restart")
+            guard require(status()?["pid"] as? Int == pid, "the app was started again in between") else { return }
             shot("06-telefon-wieder-da.png")
             print("AUTARK-E2E verified the second message after the Android phone's runtime started again: \(statusText())")
         }

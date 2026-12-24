@@ -46,22 +46,27 @@ async function appLink(home) {
  *  `back` end and start its runtime, `secrets` is what must stand in no log, over all its starts. */
 export async function startPhoneHome({ appRoot, relay, name }) {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'autark-phone-home-'));
-  const home = new OwnHome({ appRoot, home: folder, relay, name, args: ['--fake'] });
+  const removeFolder = () => rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  let home;
   const secrets = new Set();
   let link;
   const back = async () => { await home.open(); for (const one of home.secrets()) secrets.add(one); link = await appLink(home); };
   const away = async () => { link.close(); await home.end(); };
   try {
+    home = new OwnHome({ appRoot, home: folder, relay, name, args: ['--fake'] });
     await back();
     await link.call('settings.update', { onboarding: { completed: true, step: 'done' } }); // the first questions are done, as in a company in use
-  } catch (error) { home.kill(); throw error; }
+  } catch (error) {
+    try { home?.kill(); } finally { removeFolder(); }
+    throw error;
+  }
   return {
     dataDir: home.data, port: home.port, token: home.token, phoneId: home.phoneId, away, back,
     client: { call: (method, params) => link.call(method, params) },
     secrets: () => [...secrets],
     async stop() {
       await away().catch(() => home.kill());
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      removeFolder();
     },
   };
 }

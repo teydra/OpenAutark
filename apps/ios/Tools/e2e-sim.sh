@@ -5,6 +5,10 @@
 # It exits with the test's status: no chat or no answer on screen means red.
 # usage: e2e-sim.sh <simulator-udid> <derived-data-dir> <pc-out-dir> <screenshots-dir>   (run in apps/ios)
 UDID=$1; DD=$2; OUT=$3; SHOTS=$4
+if [[ "${AUTARK_E2E_HOME:-pc}" == phone && "${AUTARK_E2E_STORE:-0}" == 1 ]]; then
+  echo "AUTARK-E2E-STATUS failed at config (run phone-home and Store separately)"
+  exit 1
+fi
 mkdir -p "$SHOTS"
 stamp() { echo "[$(date +%H:%M:%S)] $*"; }
 stamp "AUTARK-E2E-STATUS simulator run starts" # the run log is public: nothing of pc.json (Konrad #403)
@@ -74,7 +78,13 @@ xcodebuild test-without-building \
 # Only the test's name and outcome reach the public log (Konrad #403, Felix #217): sed prints its own fixed line from the recognised
 # fields, never an input line; the test's own lines and error texts stay in the file on the runner. Brackets, dot and stars stand in
 # bracket expressions: macOS's sed and GNU sed read them the same way (run 47255149501 showed no Test Case line at all).
-STATUS=${PIPESTATUS[0]}
+STATUS=${PIPESTATUS[0]} LOG_STATUS=${PIPESTATUS[1]}
+if [[ "$STATUS" == 0 && "${AUTARK_E2E_HOME:-pc}" == phone ]]; then
+  if [[ "$LOG_STATUS" != 0 ]] || ! grep -qF "AUTARK-E2E verified the second message after the Android phone's runtime started again:" "$SHOTS/xcodebuild-test.log" 2>/dev/null; then
+    echo "AUTARK-E2E-STATUS failed at phone-home (step did not run)"
+    STATUS=1
+  fi
+fi
 
 # Which steps of the test were reached, and where it stopped: each line below is a fixed label of this table, printed when the
 # test's own fixed text (AutarkE2EUITests.swift, without its status part) is in the log – never a line of the log itself.
@@ -89,6 +99,7 @@ reached paired-chat-visible|AUTARK-E2E input by Simulator WebView DOM
 reached echo-visible (Store run: synthetic photo received before)|AUTARK-E2E verified both visible messages
 reached phone-home (the iPhone came through the meeting server)|AUTARK-E2E the iPhone reached the Android phone's company
 reached phone-home (the page says it is not reachable while it is away)|AUTARK-E2E the page says the Android phone is not reachable
+reached phone-home-again (meeting server only after restart)|AUTARK-E2E verified relay only after restart
 reached phone-home-again (second message and Echo without opening the app anew)|AUTARK-E2E verified the second message after
 reached store-devices-hint|AUTARK-E2E verified the native Devices hint
 store screenshot captured (not part of the function test)|AUTARK-E2E store screenshot captured
@@ -117,6 +128,8 @@ failed at phone-home (its runtime did not start again)|the Android phone's runti
 failed at phone-home-again (second word not ready to send)|the composer does not have the second word ready
 failed at phone-home-again (no second message and Echo)|no second message and Echo after
 failed at phone-home-again (not visible in the chat)|the second message and its Echo are not visible
+failed at phone-home-again (not relay only)|the iPhone did not use only the meeting server after restart
+failed at phone-home (missing app process)|no app process before restart
 failed at phone-home-again (the app was started again)|the app was started again in between
 failed at store devices hint|Devices settings lack the native notification hint
 failed at cold start (PC did not stop)|the PC did not stop

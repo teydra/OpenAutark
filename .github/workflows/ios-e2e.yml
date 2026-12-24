@@ -72,8 +72,8 @@ jobs:
         run: |
           OUT="$RUNNER_TEMP/pc-out"
           swift() { docker run --rm --network host -v "$GITHUB_WORKSPACE/apps/ios:/ios" -v "$OUT:$OUT" -w /ios -e AUTARK_REAL_RELAY -e AUTARK_REAL_CODE -e AUTARK_REAL_LOG -e AUTARK_REAL_RESTART swift:6.4.3-noble swift "$@"; }
-          # The build knows nothing of the run: its errors may be shown. The test's own lines hold codes and IDs: only fixed words of them.
-          swift build --build-tests > "$RUNNER_TEMP/core-build.log" 2>&1 || { grep -E '^/ios/[A-Za-z/]+[.]swift:[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/core-build.log" | head -20; echo "AUTARK-E2E-STATUS core build failed"; exit 1; }
+          # Print only source locations from the build and fixed markers from the test, never error text, codes or IDs.
+          swift build --build-tests > "$RUNNER_TEMP/core-build.log" 2>&1 || { grep -oE '^/ios/[A-Za-z0-9_+/-]+[.]swift:[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/core-build.log" | head -20 || true; echo "AUTARK-E2E-STATUS core build failed"; exit 1; }
           pc() { node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))[process.argv[2]]" "$OUT/pc.json" "$1"; }
           AUTARK_REAL_RELAY=$(pc relay); AUTARK_REAL_CODE=$(pc code); AUTARK_REAL_LOG="$OUT/pc.log"; AUTARK_REAL_RESTART="$OUT/restart"
           export AUTARK_REAL_RELAY AUTARK_REAL_CODE AUTARK_REAL_LOG AUTARK_REAL_RESTART
@@ -186,7 +186,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="$CONDITIONS" \
             > "$RUNNER_TEMP/build.log" 2>&1 || STATUS=$?
-          grep -oE '(Autark|E2E)/[A-Za-z0-9/]+[.]swift:[0-9]+:[0-9]+: error' "$RUNNER_TEMP/build.log" | sort -u | head -20 || true # which line, never its words
+          grep -oE '(Autark|E2E)/[A-Za-z0-9_+/-]+[.]swift:[0-9]+:[0-9]+: error' "$RUNNER_TEMP/build.log" | sort -u | head -20 || true # which line, never its words
           echo "AUTARK-E2E-STATUS build exit $STATUS"
           exit "$STATUS"
 
