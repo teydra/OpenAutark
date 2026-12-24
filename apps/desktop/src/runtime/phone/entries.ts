@@ -3,7 +3,7 @@
 // Owns: that check, the join and the short memory. Never: asks a phone (app-driver.ts, adb.ts), or searches (shortcuts.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { PACKAGE, readIntent } from './adb-shortcuts.ts';
+import { isId, label, PACKAGE, readIntent } from './adb-shortcuts.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpened } from './driver.ts';
 import { NEEDS_SHORTCUTS_APP } from './old-app.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
@@ -12,11 +12,8 @@ export const ENTRIES_KEPT_MS = 120_000;
 const ACTIVITY = /^[\w.$]{1,300}$/;
 
 const rows = (value: unknown, max: number): Array<Record<string, unknown>> => (Array.isArray(value) ? value.slice(0, max).filter((row) => row && typeof row === 'object') : []) as Array<Record<string, unknown>>;
-const label = (value: unknown): string | undefined => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '') || undefined : undefined);
 const named = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && PACKAGE.test(value);
 const isActivity = (value: unknown): value is string => typeof value === 'string' && ACTIVITY.test(value);
-/** A shortcut's id is any text of its app; one with line breaks or without end is no use as an id here. */
-const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300 && !/[\u0000-\u001f\u007f]/.test(value);
 
 /** The Autark app's answer to the step `shortcuts`: only what has the shape, only settings pages that were asked for. */
 export function entriesOf(answer: unknown): PhoneEntries {
@@ -50,6 +47,7 @@ export function openedOf(answer: unknown, asked: string): PhoneOpened {
   if (told.already === true) return { opened, already: true };
   if (told.biometric === true) return { opened, biometric: true };
   if (told.behind === true) return { opened, behind: true };
+  if (told.stateUnknown === true) return { opened, stateUnknown: true };
   return named(told.front) ? { opened, front: told.front } : opened;
 }
 

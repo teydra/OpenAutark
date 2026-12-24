@@ -38,7 +38,7 @@ export class AdbOpen {
       const before = await this.before(device, step);
       const started = await this.startEntry(device, target.shortcut, step);
       if ('refused' in started) throw new WorkforceError('unavailable', started.refused);
-      return target.shortcut.kind === 'place' ? this.after(device, target.shortcut.place, before, step) : this.stayed(device, started.package, target.shortcut.kind === 'settings' ? LOOKS : 1, before, step);
+      return target.shortcut.kind === 'place' ? this.after(device, target.shortcut.place, before, step) : this.stayed(device, started.package, target.shortcut.kind, before, step);
     }
     if (target.app && !target.url && !target.package) throw new WorkforceError('bad_request', OPEN_BY_NAME_ADB);
     if (target.url) {
@@ -106,8 +106,10 @@ export class AdbOpen {
 
   /** After an entry: Android also takes the start of a page that then closes itself (developer options that are off), so it has to be there
    *  at `enough` looks in a row; else the app that is in front instead is named. Between two windows a phone names none for a moment: such
-   *  a look decides nothing, and when the last one was so, the answer says that the screen is not known. */
-  private async stayed(device: string, opened: string, enough: number, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
+   *  a look decides nothing, and when the last one was so, the answer says that the screen is not known. So it does for a page or shortcut
+   *  of the app that was in front already: ADB names the app only, and the page from before looks the same. */
+  private async stayed(device: string, opened: string, kind: PhoneEntry['kind'], before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
+    const enough = kind === 'settings' ? LOOKS : 1;
     let front: string | undefined;
     for (let look = 0, seen = 0; look < LOOKS + seen; look++) {
       if (look) await this.deps.wait(LOOK_MS);
@@ -116,7 +118,9 @@ export class AdbOpen {
       if (now.locked || now.biometric) return this.after(device, opened, before, step);
       front = now.front?.pkg;
       if (front !== undefined) seen = front === opened ? seen + 1 : 0;
-      if (seen === enough) return this.after(device, opened, before, step);
+      if (seen < enough) continue;
+      const told = await this.after(device, opened, before, step);
+      return told === opened && kind !== 'app' && before?.front?.pkg === opened ? { opened, stateUnknown: true } : told;
     }
     return front === undefined ? { opened, stateUnknown: true } : { opened, front };
   }

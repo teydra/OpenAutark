@@ -15,8 +15,9 @@ const STAYS = 5;
 /** While an app comes up in front of the person, their screen names none: so many looks for its name. */
 const FRONT_LOOKS = 8;
 
-/** `refused`: Android has it not on a second screen; `elsewhere`: it came up in front of the person; `front`: the app it led on to. */
-export interface EntryOpened { opened?: string; front?: string; elsewhere?: string; nothing?: string; refused?: string }
+/** `refused`: Android has it not on a second screen; `elsewhere`: it came up in front of the person; `front`: the app it led on to;
+ *  `stateUnknown`: its app shows, but the page that showed before the start does too. */
+export interface EntryOpened { opened?: string; front?: string; stateUnknown?: boolean; elsewhere?: string; nothing?: string; refused?: string }
 
 export interface EntryDeps {
   display: Pick<PhoneDisplay, 'call' | 'id'>;
@@ -42,7 +43,7 @@ export async function openEntry(entry: PhoneEntry, { display, start, adb, state,
       await pause();
     }
   };
-  const top = async (): Promise<string | undefined> => (await display.call<{ package?: string }>('state', {}, { signal: step?.signal })).package;
+  const top = () => display.call<{ package?: string; activity?: string }>('state', {}, { signal: step?.signal });
   const app = appOf(entry);
   // Android may move an app's one window to where it is started: what the person has open stays with them.
   if (app !== undefined && await held() === app) throw new WorkforceError('conflict', `${app} is open in front of the person right now, so it stays with them. I wait until they are done with it, or open it on their screen with screen "main" when they agree.`);
@@ -51,12 +52,21 @@ export async function openEntry(entry: PhoneEntry, { display, start, adb, state,
   if ('refused' in started) return { refused: started.refused };
   let shows: string | undefined;
   const enough = entry.kind === 'settings' ? STAYS : 1;
-  for (let look = 0, seen = 0; look < LOOKS + seen; look++) {
+  // A page of an app that showed already is proven by another activity only: one that closed itself leaves the old one there again.
+  const again = (entry.kind === 'settings' || entry.kind === 'shortcut') && before.package === started.package;
+  for (let look = 0, seen = 0, old = 0; look < LOOKS + seen + old; look++) {
     await pause();
-    shows = await top();
-    seen = shows === started.package ? seen + 1 : 0;
+    const now = await top();
+    shows = now.package;
+    const same = again && now.activity === before.activity;
+    seen = shows === started.package && !same ? seen + 1 : 0;
+    old = shows === started.package && same ? old + 1 : 0;
     if (seen === enough) return { opened: started.package };
+    // Not asked whether it is in front of the person instead: what they opened there meanwhile would draw my steps to their screen.
+    if (old === STAYS) return { opened: started.package, stateUnknown: true };
   }
-  if (await held() === started.package) return { elsewhere: started.package };
-  return shows !== undefined && shows !== before ? { opened: started.package, front: shows } : { nothing: started.package };
+  // A place has no app of its own: the person's home screen in front of them is theirs, not this one gone astray.
+  if (app !== undefined && await held() === started.package) return { elsewhere: started.package };
+  if (shows === started.package) return { opened: started.package, stateUnknown: true }; // it still changed at the last look
+  return shows !== undefined && shows !== before.package ? { opened: started.package, front: shows } : { nothing: started.package };
 }

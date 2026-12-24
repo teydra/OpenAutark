@@ -55,7 +55,7 @@ const BUBBLE = { type: 'boolean', description: "true: the screen as the person s
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
 /** The answer names another app as `front`. */
-const ELSEWHERE = 'The app in "front" shows instead: it led on there, or the page closed itself, as developer options do while they are off.';
+const ELSEWHERE = 'The app in "front" shows instead: it led on there, the page closed itself, as developer options do while they are off, or it is still starting.';
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
 /** A say is a question with ask or with buttons. */
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
