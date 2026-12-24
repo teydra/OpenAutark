@@ -1,6 +1,6 @@
 // 6.1.16: the stop of a cloud job is a row, and that row can fail to be kept (a full disk, a locked database). Until it is kept
 // the job is held here all the same: it never goes out to its machine, whatever happens to the latch meanwhile.
-// Owns: these checks with the real latch, jobs and wake queue (part-world.ts). Never: the Stop itself (stop-all.test.ts).
+// Owns: these checks with the real latch, jobs and wake queue (part-world.ts), and with two machines on one line (line-world.ts). Never: the Stop itself (stop-all.test.ts).
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
@@ -10,6 +10,7 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { record } from '../devices/sync-net.ts';
+import { MIN, TWO, world } from './line-world.ts';
 import { app, jobWakes, tick, type App } from './part-world.ts';
 
 function stage(t: TestContext) {
@@ -102,4 +103,19 @@ test('a job whose stop cannot be kept does not hold up the others, and a running
   await a.end();
   assert.deepEqual([states(a, runs.id, second.id, third.id), ran(a, second.id, third.id)], [['stopped', 'stopped', 'stopped'], [0, 0]]);
   assert.ok(a.machine.sent.some((message) => message.modes.includes('cancel')), 'the machine heard of it');
+});
+
+test('two machines: jobs whose rows cannot be kept go out on neither, and once they can, both machines do what was given later', async (t) => {
+  const w = world(TWO());
+  w.add('cj_a', 'cj_b', 'cj_c', 'cj_d'); await w.clock.run(1_000);
+  assert.deepEqual([w.ran('cj_a'), w.ran('cj_b')], [['cm_one'], ['cm_two']]);
+  const set = w.kv.set.bind(w.kv); let full = true;
+  t.mock.method(w.kv, 'set', (...row: Parameters<typeof set>) => { if (full && ['cj_c', 'cj_d'].includes(row[1])) throw new Error('disk full'); set(...row); });
+  assert.throws(() => w.jobs.stopAll('stopped'), /disk full/);
+  w.add('cj_x', 'cj_y'); await w.clock.run(20 * MIN);
+  assert.deepEqual(w.states(), { cj_a: 'stopped', cj_b: 'stopped', cj_c: 'queued', cj_d: 'queued', cj_x: 'queued', cj_y: 'queued' });
+  assert.deepEqual([w.jobs.works('cm_one'), w.jobs.works('cm_two')], [true, true], 'neither gave up: each tries again');
+  full = false; await w.clock.run(5 * MIN);
+  assert.deepEqual([w.states().cj_c, w.states().cj_d, w.ran('cj_c'), w.ran('cj_d')], ['stopped', 'stopped', [], []]);
+  assert.deepEqual([...w.ran('cj_x'), ...w.ran('cj_y')].sort(), ['cm_one', 'cm_two'], 'side by side');
 });
