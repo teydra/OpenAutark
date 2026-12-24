@@ -1,0 +1,20 @@
+/* The Media tab's views of documents (workspace/file-view, 24.12.2026): the frame they share. Each view's own rules lie in
+   file-view-<name>.css. The view fills the page area and scrolls inside itself; its text follows the chosen text size. */
+.pane-media.kind-view .pane-stage { place-items: stretch; padding: 0; overflow: hidden; }
+.pane-media.kind-view .pane-stage > .spinner, .pane-media.kind-view .pane-stage > .b-media-note, .pane-media.kind-view .pane-stage > .b-media-load { place-self: center; }
+
+.file-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+.file-view > .spinner, .file-view > .file-view-none { margin: auto; }
+.file-view-none { overflow-wrap: anywhere; }
+
+/* A file opened out of another one: back, its name, Save */
+.file-view-inner { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.file-view-inner-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+
+/* A page of words that scrolls (text, Markdown, a mail) */
+.file-view-page { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 16px; }
+.file-view-more { display: block; margin: 14px auto 0; }
+
+.file-view-picture { display: grid; flex: 1 1 auto; place-items: center; min-height: 0; overflow: auto; padding: 12px; }
+.file-view-picture > img, .file-view-picture > video { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-md); }
+.file-view-picture > audio { width: min(100%, 420px); }
