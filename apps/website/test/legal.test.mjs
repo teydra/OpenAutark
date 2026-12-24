@@ -37,7 +37,8 @@ for (const slug of ['terms', 'privacy']) {
       const url = new URL(href, `${site.url}/legal/${slug}/`);
       if (url.host === new URL(site.url).host || url.hostname === 'openautark.com') assert.match(url.pathname, /\/legal\/(terms|privacy)\/$/, href);
       assert.doesNotMatch(href, /download|\/get\/|\/releases|\.apk|\.exe|\.dmg|\.zip|\.deb|appimage/i);
-      assert.doesNotMatch(href, /github(usercontent)?\.com\/teydra|apps\.apple\.com|apps\.microsoft\.com|play\.google\.com/i);
+      assert.doesNotMatch(href, /github(usercontent)?\.com\/teydra/i);
+      assert.doesNotMatch(url.hostname, /(^|\.)(apps\.apple\.com|apps\.microsoft\.com|play\.google\.com)\.?$/i, href);
     }
     assert.doesNotMatch(html, /<header|<script|<button|<form|http-equiv|class="(mnav|nav|ftr)|data-dl|data-reveal/);
   });
@@ -53,8 +54,8 @@ for (const slug of ['terms', 'privacy']) {
 
 test('a link to our own pages, GitHub or a store keeps only its words; terms and privacy lead to their plain copies', () => {
   const a = (href) => plainLinks(`<a href="${href}" rel="noopener">words</a>`);
-  for (const href of ['/', '/access/#data', '/download/', `${site.url}/download/android/`, `${site.url}/get/android`, 'https://github.com/teydra/OpenAutark/releases', 'https://play.google.com/store/apps/details?id=x', 'https://apps.apple.com/app/x']) assert.equal(a(href), 'words', href);
+  for (const href of ['/', '/access/#data', '/download/', `${site.url}/download/android/`, `${site.url}/get/android`, 'https://github.com/teydra/OpenAutark/releases', 'https://play.google.com/store/apps/details?id=x', 'https://apps.apple.com/app/x', 'https://apps.microsoft.com/detail/x']) assert.equal(a(href), 'words', href);
   assert.match(a('/privacy/#calendars'), /href="[^"]*\/legal\/privacy\/#calendars"/);
   assert.match(a(`${site.url}/terms/`), /href="[^"]*\/legal\/terms\/"/);
-  for (const href of ['#rights', 'mailto:official@teydralab.com', 'https://docs.github.com/en/site-policy']) assert.ok(a(href).includes(`href="${href}"`), href);
+  for (const href of ['#rights', 'mailto:official@teydralab.com', 'https://docs.github.com/en/site-policy', 'https://myapps.microsoft.com']) assert.ok(a(href).includes(`href="${href}"`), href);
 });
