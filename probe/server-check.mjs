@@ -76,8 +76,8 @@ const said = (words, more = {}) => ask('calls.said', { words, final: false, plac
 
 if (live > 0) {
   const rows = JSON.parse(readFileSync(process.argv[live + 2] ?? new URL('sets/smoke.json', import.meta.url), 'utf8')).filter((row) => row.words);
-  for (const { words, kind, lang, want, to } of rows) {
-    const from = log().length - 1, start = Date.now(), got = await said(words, kind ? { after: lang === 'de' ? 'Das habe ich nicht verstanden.' : 'I did not understand that.' } : {}), ms = Date.now() - start;
+  for (const { words, kind, lang, want, to, amid } of rows) {
+    const from = log().length - 1, start = Date.now(), got = await said(words, kind ? { after: lang === 'de' ? 'Das habe ich nicht verstanden.' : 'I did not understand that.' } : amid ? { amid: true } : {}), ms = Date.now() - start;
     for (let i = 0; kind && i < 50 && !log().slice(from).some((line) => line.startsWith('AFTER ')); i++) await new Promise((resolve) => setTimeout(resolve, 100)); // the line waits for both answers
     const gate = log().slice(from).filter((line) => line.startsWith('AFTER ')).map((line) => JSON.parse(line.slice(6))).map((one) => `${one.after} ${one.known ? 'names ' + one.known : one.place ? `(${one.place.id} ${one.place.sure})` : ''} ${one.sures.map((s) => s.sure).join('/')} ${one.ms}`);
     const odd = kind === 'request' ? got.kind === 'other' : kind === 'others' ? got.kind !== 'other' : false;
