@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Bytes } from '../../../../src/ui/workspace/file-view/old-office/binary.ts';
 import { parseOld } from '../../../../src/ui/workspace/file-view/old-office/parse.ts';
+import { isLayout } from '../../../../src/ui/workspace/file-view/word/looks.ts';
 import { paragraphsOf, wordsOf, WORD_LIMITS, type Block, type FlowDocument, type Table } from '../../../../src/ui/workspace/file-view/word/model.ts';
 import { blank, num, word } from './old-office-files.ts';
 import { cells, entry, inFont, innerRow, row, ROW_MARK, says, Store, symbol, wordFile, type Line } from './old-word-files.ts';
@@ -124,6 +125,59 @@ test('a cell that goes on below keeps the amounts beside it in their columns', a
     ...row(['', 'Hotel', '80.00'], cells(three, { 0: 0x20 })),
   ]);
   assert.deepEqual(tablesIn(head.blocks)[0].rows.map((one) => !!one.header), [false, false]);
+});
+
+/** The lines each cell shows: top, right, bottom, left, as 'width style colour' or '-'. */
+const linesIn = ({ rows }: Table): string[][] => rows.map((one) => one.cells.map(({ edges }) => (['top', 'right', 'bottom', 'left'] as const)
+  .map((side) => { const line = edges?.[side]; return line ? `${line.width} ${line.style} ${line.colour}` : '-'; }).join(', ')));
+
+test('a table with drawn lines stays a table on a phone, also when a cell is full of text', async () => {
+  const long = 'What was agreed about the garden. '.repeat(8);
+  const two = [0, 3000, 4000];
+  const line = (thick: number, kind: number, ...colour: number[]) => Uint8Array.of(...colour, thick, kind, 0, 0);
+  const thin = line(4, 1, 0, 0, 0, 255);
+  const outer = line(12, 1, 0x20, 0x40, 0x60, 0);
+  const newer = entry(0xd613, 48, outer, outer, outer, outer, thin, thin);
+  const older = entry(0xd605, 24, ...Array.from({ length: 6 }, () => Uint8Array.of(8, 1, 6, 0)));
+  const read = async (...list: Bytes[]) => tablesIn((await open([...row([long, 'In'], cells(two), ...list), ...row(['Total', '40.00'], cells(two), ...list)])).blocks)[0];
+
+  const plain = await read();
+  assert.deepEqual(linesIn(plain).flat(), ['-, -, -, -', '-, -, -, -', '-, -, -, -', '-, -, -, -']);
+  assert.equal(isLayout(plain.rows), true);
+
+  const rim = '1.5 solid #204060';
+  const inner = '0.5 solid #000000';
+  const drawnTable = await read(older, newer);
+  assert.deepEqual(linesIn(drawnTable), [[`${rim}, ${inner}, ${inner}, ${rim}`, `${rim}, ${rim}, ${inner}, ${inner}`], [`${inner}, ${inner}, ${rim}, ${rim}`, `${inner}, ${rim}, ${rim}, ${inner}`]]);
+  assert.equal(isLayout(drawnTable.rows), false);
+  assert.equal(linesIn(await read(older))[0][0], Array(4).fill('1 solid #ff0000').join(', '));
+
+  // one cell for itself: a double line below, and the line on its right taken away
+  const gone = new Uint8Array(8).fill(255);
+  const own = await read(newer, entry(0xd62f, 11, 0, 1, 4, line(4, 3, 0, 0, 0, 255)), entry(0xd62f, 11, 0, 1, 8, gone));
+  assert.equal(linesIn(own)[0][0], `${rim}, -, 2.25 double #000000, ${rim}`);
+  assert.equal(linesIn(own)[0][1], `${rim}, ${rim}, ${inner}, ${inner}`);
+
+  // cut short or for cells that are not there: the lines go, the table stays
+  for (const bad of [entry(0xd613, 5, outer.subarray(0, 5)), entry(0xd62f, 3, 0, 1, 15), entry(0xd62f, 11, 40, 90, 15, outer), entry(0xd620, 7, 0, 2, 15, Uint8Array.of(4, 200, 0, 0))]) {
+    const table = await read(bad);
+    assert.deepEqual(drawn(table)[1], ['0: Total', '1: 40.00']);
+    assert.equal(table.rows.flatMap((one) => one.cells).some((cell) => cell.edges), false);
+  }
+});
+
+test('a merged cell has the lines of all the cells it is made of', async () => {
+  const three = [0, 1000, 2000, 3000];
+  const around = entry(0xd605, 24, ...[16, 8, 24, 8, 4, 4].map((thick) => Uint8Array.of(thick, 1, 1, 0)));
+  const doc = await open([
+    ...row(['Trip', 'Train', '24.75'], cells(three, { 0: 0x60 }), around),
+    ...row(['', 'Sum', ''], cells(three, { 0: 0x20, 2: 1 }), around),
+  ]);
+  const line = (width: number) => `${width} solid #000000`;
+  assert.deepEqual(linesIn(tablesIn(doc.blocks)[0]), [
+    [[2, 0.5, 3, 1].map(line).join(', '), [2, 0.5, 0.5, 0.5].map(line).join(', '), [2, 1, 0.5, 0.5].map(line).join(', ')],
+    [[0.5, 1, 3, 0.5].map(line).join(', ')],
+  ]);
 });
 
 test('a table inside a cell has rows and columns of its own', async () => {
