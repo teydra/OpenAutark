@@ -4,6 +4,8 @@
 //   the proof is looked at (tries.ts).
 // - Two right proofs: one of them guessed, and nobody can say which. Neither is taken.
 // - Two My IDs behind one number: no digits, nobody is taken. A scanned code names its device, so there this cannot happen.
+// - After a scan the digits show only once that device itself said that it holds the request (`here`). Whoever carries the words can
+//   say so too and hold it back; the person would then type the digits against somebody else's request.
 // - Before the one that proved it is taken, all others are asked whether it was removed.
 // Owns: whom it asks, the digits, what ends it. Never: how a device is found (run.ts), the list, what comes after the proof.
 
@@ -18,7 +20,7 @@ import { verify } from '../own.ts';
 import { SealedTalk } from './sealed.ts';
 import { saysOut, TOLD } from './told.ts';
 import type { Tries } from './tries.ts';
-import { CODES, OPEN_MS, OTHERS_MS, VERSION } from './words.ts';
+import { CODES, HERE_MS, OPEN_MS, OTHERS_MS, VERSION } from './words.ts';
 
 export interface First { e: string; c: string; scanned?: true }
 /** Somebody who has the number, checked (relay-wire.ts personIn), and the way to ask one of their devices. */
@@ -59,6 +61,8 @@ export class Request {
   #count = 0;
   #complete = false;
   #shown: number | undefined;
+  /** The scanned device was reached and has not said yet that it holds the request. */
+  #waits = false;
   #counted = false;
   #wrong = false;
   #right: One | undefined;
@@ -113,11 +117,11 @@ export class Request {
       const one: One = { fp: device.fp, pub: device.pub, asked, talk: new SealedTalk(talk, cipher) };
       this.#ones.add(one);
       this.#listen(one);
-      if (this.#shown === undefined && this.#ones.has(one)) {
-        this.#shown = this.#deps.clock.now();
-        this.#deps.timers.clear(this.#timer);
-        this.#timer = this.#deps.timers.set(() => this.#end({ stop: 'late' }, CODES.timeout), OPEN_MS);
-        this.#deps.changed();
+      if (!this.#ones.has(one)) return;
+      if (!this.#code) this.#show();
+      else if (this.#shown === undefined && !this.#waits) {
+        this.#waits = true;
+        this.#time({ stop: 'scan' }, HERE_MS);
       }
     } catch (error) {
       const { code, wait } = ((error as { details?: unknown } | null)?.details ?? {}) as { code?: unknown; wait?: unknown };
@@ -129,10 +133,24 @@ export class Request {
     }
   }
 
+  /** The digits, from now on for five minutes. */
+  #show(): void {
+    if (this.#shown !== undefined || this.#right || this.#over) return;
+    this.#shown = this.#deps.clock.now();
+    this.#time({ stop: 'late' }, OPEN_MS);
+    this.#deps.changed();
+  }
+
+  #time(stop: Stop, ms: number): void {
+    this.#deps.timers.clear(this.#timer);
+    this.#timer = this.#deps.timers.set(() => this.#end(stop, CODES.timeout), ms);
+  }
+
   #listen(one: One): void {
     one.talk.hear({
       word: async (word) => {
-        if (word.t === 'answer') await this.#check(one, word.answer);
+        if (word.t === 'here') this.#show(); // a typed number shows them already
+        else if (word.t === 'answer') await this.#check(one, word.answer);
         else if (word.t === 'gone' && this.#right && this.#right !== one && !one.told) {
           one.told = true;
           if (Array.isArray(word.list) && word.list.length) this.#told.push(word.list);
@@ -200,7 +218,7 @@ export class Request {
     if (this.#over || this.#right || !this.#complete || this.#asking || this.#ones.size) return;
     const said = (...codes: string[]) => codes.some((code) => this.#refusals.has(code));
     if (said('blocked', 'rate_limited')) this.#end({ stop: 'busy', again: this.#deps.clock.now() + (this.#wait ?? 60) * 1_000 }, CODES.cancelled);
-    else this.#end({ stop: said(CODES.full) ? 'full' : said(CODES.oldApp) ? 'old-app' : said(CODES.timeout, CODES.noMatch) ? 'late' : 'nobody' }, CODES.cancelled);
+    else this.#end({ stop: said(CODES.full) ? 'full' : said(CODES.oldApp) ? 'old-app' : said(CODES.timeout, CODES.noMatch) ? 'late' : this.#code && this.#refusals.size ? 'scan' : 'nobody' }, CODES.cancelled);
   }
 
   #end(outcome: Right | Stop, code: string): void {
