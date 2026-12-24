@@ -6,6 +6,7 @@
 // Owns: that hand-over. Never: sends a message or reads the page beyond its picture.
 
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
+import { chatUploadGuard, recordKey } from '../chat/composer/record-take.ts';
 import { base64Bytes } from '../lib/base64.ts';
 import { uploadFile } from '../lib/files.ts';
 import { bridge } from '../lib/platform.ts';
@@ -16,17 +17,26 @@ import { browserPages } from './pages.ts';
 
 const jpeg = (dataUrl: string): Blob => new Blob([base64Bytes(dataUrl.slice(dataUrl.indexOf(',') + 1))], { type: 'image/jpeg' });
 
+/** Whose message field it is, asked before the first await; the check it gives refuses once another person is here: their field takes nothing of this. */
+function fieldOf(chatId: string): () => void {
+  const author = recordKey(chatId);
+  return () => { if (recordKey(chatId) !== author) throw new Error('The active user changed. Nothing was added to the message.'); };
+}
+
 /** The page of tab `id` into the open chat's message field. */
 export async function sendPageToChat(id: string): Promise<void> {
   const page = browserPages.peek().find((item) => item.id === id);
   const chatId = shownConversationId.peek();
   if (!page?.url) return;
   if (!chatId) { pushToast({ title: 'Open a chat to send the page to', tone: 'info' }); return; }
+  const stillTheirs = fieldOf(chatId);
   let attachment;
   try {
+    const beforeCall = chatUploadGuard(chatId);
     const shot = await bridge!.workspaceBrowser!.capture(id);
-    attachment = await uploadFile(jpeg(shot.dataUrl), `${hostOf(page.url) || 'page'}.jpg`, { conversationId: chatId });
+    attachment = await uploadFile(jpeg(shot.dataUrl), `${hostOf(page.url) || 'page'}.jpg`, { conversationId: chatId, beforeCall });
   } catch { /* the address alone */ }
+  stillTheirs();
   const draft = draftFor(chatId).peek();
   updateDraft(chatId, { text: withLine(draft.text, page.url), attachments: attachment ? [...draft.attachments, attachment] : draft.attachments });
   focusComposer();
@@ -49,7 +59,9 @@ export function focusComposer(): void {
 
 /** A picture into the message field of chat `chatId`, with the page's address when it has one. */
 export async function putIntoDraft(chatId: string, picture: Blob, name: string, address?: string): Promise<void> {
-  const attachment = await uploadFile(picture, name, { conversationId: chatId });
+  const stillTheirs = fieldOf(chatId);
+  const attachment = await uploadFile(picture, name, { conversationId: chatId, beforeCall: chatUploadGuard(chatId) });
+  stillTheirs();
   const draft = draftFor(chatId).peek();
   updateDraft(chatId, { text: address ? withLine(draft.text, address) : draft.text, attachments: [...draft.attachments, attachment] });
   focusComposer();

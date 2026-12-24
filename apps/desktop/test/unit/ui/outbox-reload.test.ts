@@ -1,7 +1,8 @@
 // A reload with chat lines waiting (src/ui/chat/pending-sends.ts startChatOutbox, review of Schlank 26.11.2026) against a
 // small in-memory IndexedDB: the lines the page before left show again as 'sending' in their chats' lists, go to the PC at the
-// next connect under their own ids, oldest first, and leave the device's store. A line of the older shape does not say who
-// wrote it: it stays in the store untouched, neither shown nor sent as anybody's (16.1.20). The draft save no PC answered (its
+// next connect under their own ids, oldest first, and leave the device's store. A line of an older version does not say who
+// wrote it; when this device's copy is unreadable too (old-sends.ts), it stays in the store untouched, neither shown nor sent as
+// anybody's (16.1.20). The draft save no PC answered (its
 // emptying at Send went down with the link, composer/draft.ts startDraftSaves) is the field again and reaches the PC with the connect – so one tap cannot send the line a second time, and nothing compares saved
 // drafts with waiting lines any more (Einfach-Runde 29.11.2026); any other draft stays.
 // Owns: these assertions. Never: a real runtime or a real IndexedDB (rpc.call, rpc.on and rpc.onOpen are fakes).

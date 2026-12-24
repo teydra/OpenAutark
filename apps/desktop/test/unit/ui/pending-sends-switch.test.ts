@@ -2,7 +2,8 @@
 // A line sent offline is neither shown nor sent while somebody else is at the page, whatever it carries, and goes once when its
 // author is back; nothing goes before the link has said whose it is; a switch while recordings go up stops the next one; a
 // refusal that comes after its author left stays a refusal, past failed writes and a reload, and gives them the message back;
-// a line that names no author stays on the disk, for nobody to see or send.
+// a line that names no author, on a device that kept nothing about who was here (old-sends.ts), stays on the disk, for nobody to
+// see or send.
 // Owns: these assertions. Never: a real runtime (rpc.call, rpc.on and rpc.onOpen are fakes; page storage is a map).
 
 import { test } from 'node:test';
@@ -223,7 +224,7 @@ for (const [who, drafts] of [[owner, 'owner-draft:'], [person('per_a'), 'person-
   });
 }
 
-test('a line that names no author stays on the disk as it was, neither shown nor sent, whoever is here', async () => {
+test('a line whose author nothing on the device tells stays on the disk as it was, neither shown nor sent, whoever is here', async () => {
   for (const who of [owner, person('per_a'), person('per_b')]) {
     await arrive(who);
     await open();

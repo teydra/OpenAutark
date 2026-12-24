@@ -22,6 +22,7 @@ import { RpcError } from './rpc-error.ts';
 export const session = signal<SessionInfo | null>(null);
 
 // A cached session can keep controls visible offline, but cannot negotiate new wire parameters.
+// What this link answered: it holds until the link closes or answers anew, also while a pull-down asks again.
 export const negotiated = signal<SessionInfo | null>(null);
 let connection = 0;
 /** A cached identity still owns its local fields. It says nothing about a new socket's permissions. */
@@ -49,15 +50,20 @@ function isSessionInfo(value: unknown): value is SessionInfo {
  * Asks the runtime who this connection is. An answer that is not a session – an error answer too – sets the conservative
  * default (null); a call the connection lost ('unavailable') keeps the last answer and rejects (store.loadAll then records
  * the error and keeps its data).
+ * Asked again on the same link (a pull-down), `negotiated` stays until the answer: the runtime fixes a link's identity when it
+ * opens, and the answer may wait behind an upload that needs to know whose link this is. An ask that failed ends it.
  */
 export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>, accept?: (answer: SessionInfo | null) => boolean): Promise<SessionInfo | null> {
   const link = connection;
-  negotiated.value = null;
+  const before = negotiated.peek();
   let info: unknown;
   try {
     info = await call('session.info');
   } catch (error) {
-    if (!(error instanceof RpcError) || error.code === 'unavailable') throw error;
+    if (!(error instanceof RpcError) || error.code === 'unavailable') {
+      if (link === connection && negotiated.peek() === before) negotiated.value = null; // never a newer link's or ask's answer
+      throw error;
+    }
     info = null;
   }
   const answer = isSessionInfo(info) ? info : null;

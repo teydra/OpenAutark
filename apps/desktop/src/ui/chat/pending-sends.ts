@@ -6,6 +6,7 @@
 // - A refusal is final: the line leaves and its text, files, secrets and reply go back into the field with the reason
 //   (Draft.notSent).
 // - A held dictation piece (lib/take-store.ts) is uploaded before each try.
+// - A line of an earlier version gets its author at page start (old-sends.ts); one that nobody can be named for stays on the disk.
 // The entry IS the sent Draft (composer/draft.ts) with id, time and what goes out added, so a refusal gives the very fields back.
 // A line still being transcribed shows from memory only (meta.pending 'transcribing') until it is sent.
 // Owns: the chat outbox entries, their delivery and the unsent lines' place in the lists. Never: renders (MessageItem.tsx),
@@ -27,6 +28,7 @@ import { joinMarks } from './composer/draft-marks.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { keepTake, renameTakes } from './composer/draft-takes.ts';
 import { noteSavedKeys } from './message-keys.ts';
+import { claimOldLines, isLine, upgrade, type EarlierLine } from './old-sends.ts';
 
 /** A line as the outbox keeps it until a PC has it: the sent Draft, and what goes to the PC. */
 export interface OutboxLine extends Draft {
@@ -54,16 +56,12 @@ export interface OutboxLine extends Draft {
   held?: Record<string, Blob>;
 }
 
-// Old chat rows (both shapes) without an author stay intact on disk. Neither the chat nor the
-// current connection tells us whose words they were; don't claim, show, deliver or settle them.
-const valid = (value: unknown): value is OutboxLine => {
-  const line = value as Partial<OutboxLine> | null;
-  return !!line && typeof line.id === 'string' && typeof line.conversationId === 'string' && typeof line.at === 'number'
-    && typeof line.recordKey === 'string' && !!line.recordKey && typeof line.body === 'string'
-    && typeof line.text === 'string' && Array.isArray(line.attachments);
-};
+// A line that names no author is nobody's here: neither the chat nor the connection says whose words it holds.
+const valid = (value: unknown): value is OutboxLine | EarlierLine => isLine(value) && typeof value.recordKey === 'string' && !!value.recordKey;
 
-const box = new Outbox<OutboxLine>({ prefix: 'chat:', key: (line) => line.id, at: (line) => line.at, valid });
+const box = new Outbox<OutboxLine | EarlierLine>({ prefix: 'chat:', key: (line) => line.id, at: (line) => line.at, valid });
+/** Every line the outbox holds, oldest first. */
+const keptLines = async (): Promise<OutboxLine[]> => (await box.list()).map(upgrade);
 /** The ids of the lines the outbox holds and no stored message has replaced yet (their event and their answer both come: one settles). */
 const waiting = new Set<string>();
 /** Scoped lines must disappear from the list when their author leaves, even while a send is pending. */
@@ -348,9 +346,9 @@ async function refuse(line: OutboxLine, reason: string): Promise<Delivered> {
  * their order). Only this author's, and only once the connection has said it is theirs. A refused line goes back into the field,
  * which needs no connection, and comes last: one that cannot be saved there yet holds up nothing.
  */
-const delivery = box.delivery(tryLine, {
+const delivery = box.delivery((line) => tryLine(upgrade(line)), {
   list: async () => {
-    const lines = (await box.list()).filter(ours);
+    const lines = (await keptLines()).filter(ours);
     return [...(authorConnected() ? lines.filter((line) => !line.refused) : []), ...lines.filter((line) => line.refused)];
   },
 });
@@ -405,6 +403,7 @@ let started = false;
 export function startChatOutbox(): void {
   if (started) return;
   started = true;
+  void box.run(claimOldLines); // storage calls run in line: done before anything lists the lines
   delivery.start();
   startDraftSaves();
   const round = () => { void flush().catch(() => undefined); };
@@ -412,7 +411,7 @@ export function startChatOutbox(): void {
     if (!waiting.has(message.id)) return;
     void box.get(message.id).then((line) => {
       if (!line) waiting.delete(message.id);
-      else if (line.conversationId === message.conversationId) settle(line, message);
+      else if (line.conversationId === message.conversationId) settle(upgrade(line), message);
     });
   });
   // Another person at this page: the lines of the one before leave the lists (and stay kept), their own stand there again.
@@ -427,7 +426,7 @@ export function startChatOutbox(): void {
     if (refused) round(); // back into the field, also without a connection
   });
   negotiated.subscribe((info) => { if (info && scoped.size) round(); }); // the link opens before it says whose it is
-  void box.list().then((lines) => {
+  void keptLines().then((lines) => {
     for (const line of lines) {
       if (scoped.has(line.id)) continue; // sent since the page started
       scoped.set(line.id, line);
