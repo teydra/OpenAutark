@@ -66,7 +66,7 @@ function pc(id: 'dev_a' | 'dev_b', time: Time) {
   const services = h.services as RuntimeServices;
   const calls = createCalls(services, { timers: time.timers as never });
   const rpc = new RpcServer({ services: () => services, extras: () => ({}) as never, log: services.log });
-  const links = new PhoneLinks({ rpc, scope: () => ({ kind: 'device', deviceId: PHONE, secure: true }) as never, bus: h.bus, log: services.log, timers: time.timers as never });
+  const links = new PhoneLinks({ rpc, scope: () => ({ kind: 'device', deviceId: PHONE, secure: true }) as never, gone: () => false, bus: h.bus, log: services.log, timers: time.timers as never });
   return { id, h, services, log: calls.log, rings: calls.rings, rpc, links };
 }
 

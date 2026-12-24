@@ -196,8 +196,9 @@ test('Companies: folded at the bottom of Devices, one tap adds one, on the PC an
     await say({ t: 'offers', list: list.slice(1) });
     await row('Northlight Studio').getByRole('button', { name: 'Open' }).waitFor({ timeout: 5000 });
     await row(LONG).getByRole('button', { name: 'Add to this device' }).tap();
-    await say({ t: 'offerAdded', key: 'wine', asking: true });
+    await say({ t: 'offerAdded', key: 'wine', asking: true, digits: '0472' });
     await row(LONG).getByText('Press Accept on one of your devices that is in').waitFor({ timeout: 5000 });
+    await row(LONG).getByText('It shows the same code: 0472').waitFor({ timeout: 5000 });
     assert.equal(await sideways(), false);
     await shoot('phone-3-added', field);
     await page.locator('#settings-this-phone').scrollIntoViewIfNeeded();

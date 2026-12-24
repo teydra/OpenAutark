@@ -30,7 +30,7 @@ function rig() {
   const registry = new Registry({ services: () => services });
   services.tools = registry;
   const ran: Array<{ name: string; args: Args }> = [];
-  const real = [...builtinTools(), ...deviceTools({ computer: stub, browser: stub, phone: stub, link: stub })];
+  const real = [...builtinTools(), ...deviceTools({ computer: stub, browser: stub, phone: stub, link: stub, removal: stub })];
   for (const tool of real) {
     // The definition as it is, only the work and what asks the app around it are out: names, fields, shape and schema stay.
     const { describe: _describe, worksWhen: _worksWhen, modes: _modes, ...rest } = tool;
