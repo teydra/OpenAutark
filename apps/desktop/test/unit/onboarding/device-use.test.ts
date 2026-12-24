@@ -46,13 +46,15 @@ test('Trust AI: the first reply reaches the Manager with a private brief; the sa
   clock.advance(3 * 86_400_000); // older than the ordinary chat delta window
   const first = reply('Yes. The studio PC is yours. We share the laptop after five. Stay out of the family folder.');
   assert.ok(first.text.includes(greeting.body), 'the actual question goes with a late reply');
-  assert.match(first.text, /profile\.deviceUse/);
+  assert.match(first.setupBrief ?? '', /profile\.deviceUse/);
+  assert.doesNotMatch(first.text, /profile\.deviceUse|Autark setup,/);
   assert.match(prompt().stable, /## Who uses which devices\nNot settled yet\./);
   assert.equal(messages().length, 3);
   for (const line of messages()) assert.doesNotMatch(line.body, /profile\.deviceUse/);
 
   settings.update({ profile: { deviceUse: note } });
   const next = reply('Please check the studio schedule.', first.lastSeq);
+  assert.equal(next.setupBrief, undefined);
   assert.doesNotMatch(next.text, /profile\.deviceUse/);
   for (const agent of [manager, colleague]) {
     const { stable } = prompt(agent);
@@ -74,6 +76,7 @@ test('Secure: the first reply gets no Trust setup brief and an existing device n
   assert.ok(!settings.get().onboarding.deviceSetup);
   const first = reply('Please check the studio schedule.');
   const { stable, volatile } = prompt();
+  assert.equal(first.setupBrief, undefined);
   const seen = [greeting.body, first.text, stable, volatile].join('\n');
   assert.doesNotMatch(seen, /profile\.deviceUse|## Who uses which devices/);
   assert.ok(!seen.includes(note));
