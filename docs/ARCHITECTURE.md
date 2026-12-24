@@ -2239,7 +2239,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   connection" (≥ 300 ms round trip), `devices.list` gives the AI `link`, `linkQuality(deviceId)` is there for calls.
   **Pages notice silence** (`ui/lib/rpc.ts`, `shared/api/protocol.ts` `SILENT_MS` 60 s): the PC sends each page socket
   a beat `{}` with every keepalive tick (after its Hello; old pages and the CLI pass over it); 60 s without any frame
-  while no call waits for its answer → the page reconnects and reloads everything; views load through `ui/lib/use-load.ts`
+  while no call waits for its answer → the page reconnects and reloads everything. A call without an answer for 4 s sends a
+  probe, and 3 s without the probe's answer do the same; a fresh socket's PC has those 3 s to name its version. Each time
+  the page gives up an open socket that way, or after a silent minute with a call open, these waits
+  (`ui/lib/line-waits.ts`) double, up to 16 times (64 s and 48 s), and they are back once everything asked
+  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through. Views load through `ui/lib/use-load.ts`
   (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
   devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
   signal every view reads, read with its first holder and after every reconnect, kept current by its events.
