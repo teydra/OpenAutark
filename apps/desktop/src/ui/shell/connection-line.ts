@@ -190,15 +190,15 @@ export const connectionStartLabel = computed(() => `${START} Autark on ${pcName(
 /**
  * What a list says instead of its empty words ("Nothing for you here", "No agents yet") while no data was ever shown –
  * neither a live load nor this device's copy (pwa/device-copy.ts): an empty list then would claim an empty company.
- * Null once data is shown.
+ * '' while it simply loads: the lists show the loader (shell/NotLoaded.tsx). Null once data is shown.
  */
 export function unloadedText(facts: Pick<ConnectionFacts, 'loaded' | 'status' | 'down' | 'pc' | 'desktop'>): string | null {
   if (facts.loaded) return null;
-  if (facts.desktop || facts.status === 'open' || !facts.down) return 'Loading…';
+  if (facts.desktop || facts.status === 'open' || !facts.down) return '';
   return `Waiting for ${facts.pc || 'your PC'}…`;
 }
 
-/** unloadedText for the lists (tasks/TasksPage.tsx, team/TeamNav.tsx), or null once data is shown. */
+/** unloadedText for the lists (NotLoaded.tsx), or null once data is shown. */
 export const notLoaded = computed(() => (loaded.value ? null : unloadedText(connectionFacts({ status: rpc.status.value, loaded: false, loadError: loadError.value }))));
 
 /** The one quiet toast for what did not go out while the connection was away (lib/toasts.ts unsent), or null. */

@@ -56,8 +56,7 @@
 .run-items { margin: 0 0 12px 30px; padding: 0 0 0 12px; border-left: 1px solid var(--line); list-style: none; }
 .run-items > .empty-state { padding: 8px 0; }
 /* D5 step lines (run-items.tsx): one 24 px line each – a fixed 16 px icon slot (a spinner while the call
-   runs), the verb, the target with an ellipsis; red when it failed; a thought is muted and shimmers while
-   it is written. Nothing on the line changes size between running and done. */
+   runs), the verb, the target with an ellipsis; red when it failed; a thought is muted. Nothing on the line changes size between running and done. */
 .run-item { padding: 0; font-size: calc(13px * var(--ui-text, 1)); }
 .run-item-head { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; min-height: 24px; padding: 0 4px; border-radius: 6px; color: var(--text); line-height: 1.4; text-align: left; }
 .run-item-head:hover, .run-item-head[aria-expanded=true] { background: var(--hover); }
@@ -71,12 +70,6 @@
 .run-item.failed .run-item-icon .icon { opacity: 1; }
 .run-item:is(.reasoning, .answer, .more, .system) :is(.run-item-verb, .run-item-target) { color: var(--muted); }
 .run-item.approval.failed .run-item-verb { color: var(--danger); }
-.run-item.reasoning.live .run-item-head :is(.run-item-verb, .run-item-target) {
-  background: var(--shimmer-text) 0 0 / 250% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent; animation: wf-shimmer 1.8s linear infinite;
-}
-@keyframes wf-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .run-item.reasoning.live .run-item-head :is(.run-item-verb, .run-item-target) { animation: none; background: none; color: var(--muted); } }
 .run-thought { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; overflow-wrap: anywhere; }
 .run-thought > strong { display: block; margin: 4px 0 2px; color: var(--text); font-weight: 600; }
 .run-thought > p { margin: 0 0 6px; white-space: pre-wrap; }

@@ -111,9 +111,6 @@
   --fade-to-surface: linear-gradient(to right, transparent, var(--surface));
 
   --fade-above: linear-gradient(transparent, var(--surface)); /* over a pinned foot bar's edge: content scrolling under it fades out (first-run.css) */
-  /* the moving highlight of live text (a working caption, a thought being written – chat.css, team.css): a
-     text-clipped background, sized 250 % wide and slid by @keyframes wf-shimmer (team.css) */
-  --shimmer-text: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
 
   /* sizes */
   --rail-w: 56px;

@@ -34,8 +34,9 @@ export function Button(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { va
   );
 }
 
-export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 'small' | 'normal'; pressed?: boolean; iconSize?: number }) {
-  const { icon, label, size = 'normal', pressed, iconSize, class: className, ...rest } = props;
+/** `busy` puts the loader in the icon's place, at its size; the button stays pressable (Reload while a page loads). */
+export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 'small' | 'normal'; pressed?: boolean; iconSize?: number; busy?: boolean }) {
+  const { icon, label, size = 'normal', pressed, iconSize = size === 'small' ? 16 : 20, busy, class: className, ...rest } = props;
   return (
     <button
       type="button"
@@ -44,8 +45,9 @@ export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & 
       aria-label={label}
       title={rest.title ?? label}
       aria-pressed={pressed === undefined ? undefined : pressed}
+      aria-busy={busy || undefined}
     >
-      <Icon name={icon} size={iconSize ?? (size === 'small' ? 16 : 20)} />
+      {busy ? <Spinner size={iconSize} label="" /> : <Icon name={icon} size={iconSize} />}
     </button>
   );
 }
@@ -64,13 +66,16 @@ export function Chip(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon
 
 /**
  * The one sign for "this is loading", at every size: the Autark A drawn by its own dot (owner 24.12.2026). Without a size
- * it is a page's own loader. Shapes and markup are shared/brand/loader.ts, the movement styles/loader.css. `label` is what
- * a screen reader says; '' where the text beside it already says it.
+ * it is a page's own loader; `inline` stands in a line of text and leaves the line's height alone. Shapes and markup are
+ * shared/brand/loader.ts, the movement styles/loader.css. `label` is what a screen reader says; '' where the text beside it
+ * already says it.
  */
-export function Spinner(props: { size?: number; label?: string }) {
-  const size = props.size ?? 28;
+export function Spinner(props: { size?: number; label?: string; inline?: boolean }) {
+  const size = props.size ?? (props.inline ? 14 : 28);
+  const label = props.label ?? 'Loading';
   return (
-    <span class="spinner" style={{ width: `${size}px`, height: `${size}px` }} role="status" aria-label={props.label ?? 'Loading'}
+    <span class={`spinner${props.inline ? ' in-line' : ''}`} style={{ width: `${size}px`, height: `${size}px` }}
+      {...(label ? { role: 'status', 'aria-label': label } : { 'aria-hidden': true })}
       dangerouslySetInnerHTML={{ __html: loaderMarkup(size) }} />
   );
 }
