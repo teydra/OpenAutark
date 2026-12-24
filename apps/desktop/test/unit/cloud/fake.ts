@@ -5,9 +5,10 @@
 
 import { createHash } from 'node:crypto';
 import type { CloudJob, CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
 import { CloudError, type MachineChannel } from '../../../src/runtime/cloud/channel.ts';
 import type { Transcript } from '../../../src/runtime/cloud/claude/transcript.ts';
-import type { JobFiles } from '../../../src/runtime/cloud/jobs.ts';
+import type { JobFiles } from '../../../src/runtime/cloud/files.ts';
 import type { CloudClock } from '../../../src/runtime/cloud/machines.ts';
 import type { Marker } from '../../../src/runtime/cloud/marker.ts';
 
@@ -153,5 +154,7 @@ export class FakeFiles implements JobFiles {
 
 export const quiet = { warn: () => {} };
 export const offline = () => new CloudError('offline', 'getaddrinfo ENOTFOUND api.anthropic.com');
+/** The plan the machines run on, signed in and free. */
+export const planRow = (more: Partial<Account> = {}): Account => ({ id: 'acc_one', provider: 'claude', auth: 'cli', enabled: true, state: 'ok', ...more } as Account);
 export const machineRow = (more: Partial<CloudMachine> = {}): CloudMachine => ({ id: 'cm_one', name: 'Cloud machine', account: 'acc_one', session: 'session_fake', key: 'fake-key', startedAt: T0, state: 'ready', since: T0, ...more });
 export const jobRow = (id: string, more: Partial<CloudJob> = {}): CloudJob => ({ id, machine: 'cm_one', name: id, agentId: 'ag_one', taskId: 'task_one', at: T0, minutes: 30, script: 'echo done\n', state: 'queued', files: [], results: [], ...more });
