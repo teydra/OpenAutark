@@ -7,8 +7,8 @@ import type { CloudMachineView } from '../model/cloud-machine.ts';
 declare module '../api/methods.ts' {
   interface Methods {
     'cloud.list': { params: void; result: CloudMachineView[] };
-    /** Opens Claude Code in a window on this PC, where the person answers its questions; a machine that is there stays as it is, a failed one starts anew. */
-    'cloud.start': { params: void; result: CloudMachineView };
+    /** Opens Claude Code in a window on this PC, where the person answers its questions: the first machine, or the one named. One that is there stays as it is, a failed one starts anew. */
+    'cloud.start': { params: { id?: string } | void; result: CloudMachineView };
     /** Looks at the machine once, now. */
     'cloud.check': { params: { id: string }; result: CloudMachineView };
     'cloud.rename': { params: { id: string; name: string }; result: CloudMachineView };

@@ -272,8 +272,8 @@ const problemText = (error: unknown): string => (error instanceof SearchProblem 
 /** One search: the provider the person stored a key for, then the keyless pages. `by` answered; `note`: what failed before it. */
 export interface WebAnswer { results: SearchResult[]; by: string; note?: string }
 
-/** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). */
-export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal): Promise<WebAnswer> {
+/** Searches the web for `query`; throws 'unavailable' with every source's reason when none answers (or the caller's stop). `strays: false`: the pages that mix in what nobody asked for (KEYLESS) are not asked. */
+export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, doFetch: SearchFetch, query: string, limit: number, signal: AbortSignal, { strays = true }: { strays?: boolean } = {}): Promise<WebAnswer> {
   const notes: string[] = [];
   let provider: Provider | undefined;
   try { provider = configuredProvider(ctx.services.secrets.list()); } catch { provider = undefined; }
@@ -292,7 +292,7 @@ export async function searchWeb(ctx: Pick<ToolContext, 'services' | 'agent'>, do
       return viaProvider(doFetch, used, key, query, limit, limited);
     }));
   }
-  for (const source of KEYLESS) {
+  for (const source of KEYLESS.filter((each) => strays || !each.strays)) {
     ways.push(noted(source.name, (error) => `${source.name}: ${problemText(error)}`, (limited) => viaPage(doFetch, source, query, limit, limited)));
   }
   try {

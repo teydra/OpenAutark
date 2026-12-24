@@ -1,9 +1,8 @@
 // Releasing the native sessions of splits (B-057 S2): a split's session is bound under its own thread `split:<id>`
 // (agents/sessions.ts engine_sessions rows of the parent agent). Once the split ended for good (runner.ts – done, failed
 // after its last attempt, stopped) or its group is gathered or stopped, nothing resumes it (its result is read from the
-// run journal): its rows are removed through SessionStore.remove, which records each ref as superseded, and the session sweep
-// (agents/session-sweep.ts – a split's thread needs no successor turn) deletes the Codex thread or Claude transcript at
-// the provider later, like any session the app replaced. Each removed binding is also handed to `released`, so its
+// run journal): its rows are removed, and the session sweep (agents/session-sweep.ts) deletes the Codex thread or Claude
+// transcript they named a day later, like any session nothing is bound to any more. Each removed binding is also handed to `released`, so its
 // engine can unload it from a shared process right away (a Codex app-server keeps every forked thread in memory until
 // thread/unsubscribe – SplitCore.release). A lane that ends after that saves its binding again, so the runner releases
 // a split once more when its late end arrives; the boot recovery releases what a crash left behind.
