@@ -6,14 +6,22 @@
 // Owns: that choice and who hears a take's blocks. Never: opens or stops the recorder's stream, keeps sound, or changes the
 // source of a running take (one that began before the call stays on its stream).
 
-import { openMicrophone } from '../../lib/microphone.ts';
-import type { Microphone, SampleListener } from '../../lib/microphone.ts';
+import { openMicrophone, recordingPlain } from '../../lib/microphone.ts';
+import type { Microphone, MicrophoneOptions, SampleListener } from '../../lib/microphone.ts';
 import { nativeDictationMic, openPhoneMix } from '../../lib/phone-audio.ts';
 import { callVoiceHere } from '../../lib/shell-state.ts';
 
 /** Whether an audio take starting now records from the Android app's own microphone. */
 export function appMicrophoneInCall(): boolean {
   return callVoiceHere.peek() && nativeDictationMic();
+}
+
+/**
+ * How a take opens its stream (`plain`): with the processing, as ever, while no call's voice runs here; beside a call as
+ * recordingPlain says. An audio take on the app's own microphone only shares the call's stream.
+ */
+export function takePlain(audio: boolean): MicrophoneOptions['plain'] {
+  return callVoiceHere.peek() && !(audio && nativeDictationMic()) ? recordingPlain() : false;
 }
 
 /** Who hears the blocks of a take on the app's microphone besides its recorder, by the take's stream. */

@@ -168,13 +168,14 @@ test('the live words hear what the take gets, and the stream itself once no such
   assert.equal(processors.length, 1);
 });
 
-test('beside the app\'s microphone the take\'s stream only shares the call\'s; without a call it opens without processing', async () => {
+test('beside the app\'s microphone the take\'s stream only shares the call\'s; a video beside a call opens without processing, a take without a call as ever', async () => {
   await openStream('audio', 'any', undefined);
   callVoiceHere.value = true;
   await openStream('audio', 'any', undefined);
-  await openStream('video', 'any', undefined); // a video records its stream: it asks as without a call
+  await openStream('video', 'any', undefined); // a video records its stream
   const none = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-  assert.deepEqual(asked, [none, { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, none]);
+  const all = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  assert.deepEqual(asked, [all, all, none]);
 });
 
 test('the page keeps whether a call\'s voice runs here (source level)', () => {

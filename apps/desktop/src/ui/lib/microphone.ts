@@ -47,8 +47,8 @@ export interface MicrophoneOptions {
 }
 
 /**
- * How a recording opens the microphone (`plain`): it takes in everything that can be heard, the voice of a call running on this
- * device too (1.1.49, 23.12.2026: a take recorded in a call on the phone was silent). The echo canceller takes out
+ * How a recording made beside a running call opens the microphone (`plain`): it takes in the voice of that call too
+ * (1.1.49, 23.12.2026: a take recorded in a call on the phone was silent). The echo canceller takes out
  * exactly that, as the device's own sound. On Android any of the three makes the WebView record as a call, so all stay off; a
  * PC keeps noise suppression and gain control, which a quiet laptop microphone needs. An iPhone's page has one microphone
  * for all its streams, so there the recording leaves it as the call has it.

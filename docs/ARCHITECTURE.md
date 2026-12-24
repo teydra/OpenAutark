@@ -2815,9 +2815,10 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`ui/blocks/ui/live-words.ts`: the recorder's own stream – `microphone.ts` option `stream` – feeds a second Dictation
   whose pieces of 1.5–3.5 s go to `voice.transcribe` `live`, about 1–4 s behind). The `record` widget shows the same
   line, and its teleprompter follows the speaker when it carries a script (`prompter.ts` `followScript`, `prompterPace`;
-  the heard word coloured through the CSS Custom Highlight API, so nothing moves). A take, audio or video, takes in what can
-  be heard, a call running on the same device too: it opens its microphone without the echo canceller, on Android without
-  any processing (`microphone.ts` `recordingPlain`; an iPhone's page has one microphone, which stays as the call has it).
+  the heard word coloured through the CSS Custom Highlight API, so nothing moves). A take, audio or video, that starts
+  while a call's voice runs in this window hears that call too: it opens its microphone without the echo canceller, on Android
+  without any processing (`microphone.ts` `recordingPlain`; an iPhone's page has one microphone, which stays as the call has it).
+  Without a call it opens with the processing (`take-microphone.ts` `takePlain`).
   An audio take that starts in the Android app while a call's voice runs there (`shell-state.ts` `callVoiceHere`) records from
   the app's own microphone, as dictation does (`take-microphone.ts` `openTakeMicrophone`; the live words hear the same blocks
   through `hearTake`); its stream stays open beside it and is the fallback. The app's microphone has one taker at a time: a

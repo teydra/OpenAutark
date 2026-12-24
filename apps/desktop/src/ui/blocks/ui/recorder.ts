@@ -24,7 +24,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { microphoneConstraints } from '../../../shared/voice/capture.ts';
-import { openMicrophone, recordingPlain } from '../../lib/microphone.ts';
+import { openMicrophone } from '../../lib/microphone.ts';
 import { bridge, platform } from '../../lib/platform.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { dropTake as dropStored, loadTake, saveTake } from '../../pwa/idb.ts';
@@ -34,7 +34,7 @@ import type { CaptureMode } from './media-devices.ts';
 import { openMediaStream } from './media-stream.ts';
 import { PcmRecorder } from './pcm-recorder.ts';
 import type { TakeRecorder } from './pcm-recorder.ts';
-import { appMicrophoneInCall } from './take-microphone.ts';
+import { takePlain } from './take-microphone.ts';
 
 export type RecordMode = 'audio' | 'video' | 'screen';
 export type RecorderState = 'idle' | 'preparing' | 'ready' | 'recording' | 'recorded' | 'error';
@@ -84,11 +84,10 @@ export async function armMedia(kinds: CaptureMode[]): Promise<void> {
 }
 
 /**
- * The stream a take records. `plain`: how the microphone opens – as a recording's, unless the caller wants the voice alone. An
- * audio take in a call in the Android app records from the app's own microphone (take-microphone.ts), so its stream only shares
- * the call's.
+ * The stream a take records. `plain`: how the microphone opens – beside a running call so that the call is heard too
+ * (take-microphone.ts), else as ever; a caller that wants the voice alone passes false.
  */
-export async function openStream(mode: RecordMode, camera: string, device: string | undefined, plain = mode === 'audio' && appMicrophoneInCall() ? false : recordingPlain()): Promise<MediaStream> {
+export async function openStream(mode: RecordMode, camera: string, device: string | undefined, plain = takePlain(mode === 'audio')): Promise<MediaStream> {
   if (mode === 'audio') { // the app's one microphone (it arms the gate itself); a missing chosen device falls back to the default
     const audio = (value: MediaStreamConstraints) => openMicrophone(undefined, { plain, constraints: typeof value.audio === 'object' ? value.audio : undefined }).then((mic) => mic.stream);
     return openMediaStream(audio, { audio: deviceConstraint(device) });
@@ -100,7 +99,7 @@ export async function openStream(mode: RecordMode, camera: string, device: strin
     const facingMode = camera === 'back' ? 'environment' : camera === 'front' ? 'user' : undefined;
     const pick = device ? deviceConstraint(device) : facingMode ? { facingMode } : {};
     const mic = rememberedDevice('audio');
-    return open({ audio: microphoneConstraints(plain, deviceConstraint(mic)), video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    return open({ audio: plain ? microphoneConstraints(plain, deviceConstraint(mic)) : mic ? deviceConstraint(mic) : true, video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } } });
   }
   // Not the preload's capture.screen(): a PNG screenshot (shared/api/desktop.ts) cannot feed a recorder.
   return navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
