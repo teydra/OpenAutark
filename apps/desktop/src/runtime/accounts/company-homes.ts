@@ -38,12 +38,14 @@ export function otherCompanies(app: CompanyApp): string[] {
   if (!info) return [];
   // The UI list omits absent folders and swallows enumeration errors. A
   // secondary company can be between renames with only its marker visible.
+  // Where the file system ignores case, 'Company-4' starts as company-4 (main/companies.ts startingCompany): it counts too.
   const folders = [info.first];
   for (const entry of readdirSync(info.dir, { withFileTypes: true })) {
     if (entry.name.endsWith(REPLACING)) throw new Error('A company is being replaced');
-    if (isCompanyId(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())) folders.push(path.join(info.dir, entry.name));
+    if (isCompanyId(entry.name.toLowerCase()) && (entry.isDirectory() || entry.isSymbolicLink())) folders.push(path.join(info.dir, entry.name));
   }
-  return folders.filter((folder) => path.resolve(folder) !== path.resolve(app.dataDir));
+  const own = homeKey(app.dataDir); // however it is spelled
+  return folders.filter((folder) => homeKey(folder) !== own);
 }
 
 /** The homes (homeKey; defaultKey: a sign-in found on this PC, also one copied from there) a company's CLI accounts run in.

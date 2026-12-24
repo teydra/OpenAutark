@@ -104,3 +104,38 @@ test('over budget: the end is the newest output, however small the reads', () =>
   assert.ok(shown.endsWith('line 49999\n'));
   assert.ok(shown.includes('line 49000\n'), 'the end holds the last lines');
 });
+
+// 6.1.14: the end of a silent command shows, but silence does not prove its last word whole – a program that writes in blocks
+// keeps the rest of it to itself.
+test('at rest: a question or a prompt shows to its end; a last word or a private key that may be half does not', () => {
+  const rest = (text: string, line = false) => { const capture = new ShellOutput(); capture.append(text); return capture.atRest(marked, line); };
+  for (const end of ['Overwrite? (y/n) ', 'Overwrite? (y/n)', 'Continue [Y/n]', 'Password:', 'node>', 'all done\n', '100 %\n...', `Use ${value}`]) assert.equal(rest(`one\n${end}`), marked(`one\n${end}`));
+  const half = value.slice(0, 22);
+  assert.equal(rest(`one\nUse ${half}`), 'one\nUse \n… [its last 22 characters not shown: they may be part of a secret]');
+  assert.equal(rest('one\ntwo? (y/n)', true), 'two? (y/n)');
+  assert.equal(rest(`one\nUse ${half}`, true), 'Use \n… [its last 22 characters not shown: they may be part of a secret]');
+  const pem = `${['-----BEGIN', 'PRIVATE KEY-----'].join(' ')}\n${'QUJD\n'.repeat(3)}`;
+  assert.match(rest(`one\n${pem}`)!, /^one\n\n… \[its last \d+ characters not shown/);
+  assert.equal(rest(''), '');
+  const failing = new ShellOutput();
+  failing.append('Overwrite? ');
+  assert.equal(failing.atRest(() => { throw new Error('fixture redactor failed'); }), null);
+});
+
+test('at rest over budget: the margin at the inner edge holds, and the end shows', () => {
+  const capture = new ShellOutput();
+  capture.append('c'.repeat(600 * 1024));
+  const end = ' Overwrite? (y/n)';
+  capture.append(value + 'd'.repeat(EDGE - 12 - end.length) + end); // the end begins 12 characters before the value's end
+  const shown = capture.atRest(marked)!;
+  assert.ok(shown.endsWith(`d${end}`));
+  assert.ok(!shown.includes(value.slice(-12)) && !shown.includes(value.slice(0, 11)), 'neither part of the value');
+});
+
+test('at rest: a very long last word takes no time', () => {
+  const capture = new ShellOutput();
+  capture.append('x'.repeat(500 * 1024));
+  const begun = performance.now();
+  capture.atRest((text) => text);
+  assert.ok(performance.now() - begun < 1_000);
+});
