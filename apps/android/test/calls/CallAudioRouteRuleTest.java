@@ -222,7 +222,8 @@ public final class CallAudioRouteRuleTest {
         check(three > 60 * 300_000, "... and three times only (until 24.12.2026) lose more than half of such a call" + all);
         CallAudioRouteRule.ModeKeeper keeper = new CallAudioRouteRule.ModeKeeper();
         check(!keeper.gone(3) && !keeper.gone(2) && !keeper.gone(1) && keeper.mends() == 0, "a call, a phone call, a ring: somebody has the mode, nothing is taken");
-        check(keeper.gone(0) && keeper.tells() && keeper.gone(0) && keeper.gone(0) && keeper.tells() && keeper.gone(0) && !keeper.tells() && keeper.gone(0) && keeper.mends() == 5, "put back each time, told three times, counted always");
+        check(keeper.gone(0) && keeper.tells(false) && keeper.gone(0) && keeper.gone(0) && keeper.tells(false) && keeper.gone(0) && !keeper.tells(false) && keeper.gone(0) && keeper.mends() == 5, "put back each time, told three times, counted always");
+        check(keeper.strayed(true) && keeper.tells(true) && !keeper.tells(false) && keeper.mends() == 6, "a route put back after them is told all the same");
     }
 
     /**
@@ -306,6 +307,10 @@ public final class CallAudioRouteRuleTest {
             check(keeper.strayed("bluetooth", "earpiece", all, 706_000 + i * 10_000L), "one that connected each time comes back each time");
             keeper.sent(false, 706_000 + i * 10_000L);
             keeper.strayed("bluetooth", "bluetooth", all, 708_000 + i * 10_000L);
+        }
+        for (int api = 26; api <= 37; api++) {
+            check(CallAudioRouteRule.ours(1, api) && !CallAudioRouteRule.ours(-2, api), "Android " + api + ": the route is this call's with the focus, and another app's while that has the sound");
+            check(CallAudioRouteRule.ours(-1, api) == (api >= 31), "Android " + api + ": a focus that is gone may be the web view's; below 12 the speaker switch is the whole phone's, so nothing is touched");
         }
         CallAudioRouteRule.ModeKeeper told = new CallAudioRouteRule.ModeKeeper();
         check(!told.strayed(false) && told.mends() == 0 && told.strayed(true) && told.mends() == 1 && told.gone(0) && told.mends() == 2, "a route put back counts beside the mode");

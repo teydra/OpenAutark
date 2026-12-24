@@ -229,7 +229,8 @@ final class CallAudioRoute {
                 keeper = new CallAudioRouteRule.RouteKeeper();
                 long now = SystemClock.elapsedRealtime();
                 boolean chosen = changed && now - chosenAt < CHOICE_MS;
-                if (!chosen) { plan = new CallAudioRouteRule.Plan(); wanted = null; }
+                if (chosen) keeper.sent(true, chosenAt); // a headset chosen a moment ago is still connecting
+                else { plan = new CallAudioRouteRule.Plan(); wanted = null; }
                 String start = plan.begin(types(withoutWatch(devices(audio))), now);
                 if (start != null && !chosen) go(audio, start, true);
             }
@@ -247,6 +248,14 @@ final class CallAudioRoute {
             List<String> routes = available(audio);
             if (CallAudioRouteRule.lost(wanted, current(audio, routes), routes)) go(audio, wanted, false);
         } catch (RuntimeException ignored) { /* the audio service went */ }
+    }
+
+    /** The call mode alone, when nobody has it: whether the route goes back too is strayed's to say (a headset may be connecting). */
+    static synchronized void mode(Context context) {
+        AudioManager audio = audio(context);
+        if (audio == null || !started) return;
+        try { audio.setMode(AudioManager.MODE_IN_COMMUNICATION); }
+        catch (RuntimeException ignored) { /* the audio service went */ }
     }
 
     /** True when the running call left its route and mend is to send it back. Telecom's route is Telecom's, a phone call's the phone's. */

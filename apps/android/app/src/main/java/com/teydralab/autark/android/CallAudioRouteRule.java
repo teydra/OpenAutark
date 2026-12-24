@@ -343,34 +343,35 @@ public final class CallAudioRouteRule {
      */
     static final class ModeKeeper {
         static final long TAKEN_MS = 6_000, LOOK_MS = 4_000, SOON_MS = 300;
-        /** So many of them get a line of their own in the log; a long call may have hundreds. */
+        /** So many of each kind get a line of their own in the log; a long call may have hundreds. */
         private static final int TOLD = 3;
-        private int mends;
+        private int modes, routes;
 
         /** What a look found: true when nobody has the phone's sound mode, and the call sets its own again. */
         boolean gone(int mode) {
             if (mode != 0) return false;
-            mends++;
+            modes++;
             return true;
         }
 
-        /** The same for the route (RouteKeeper): counted and told with the mode's. */
+        /** The same for the route (RouteKeeper). */
         boolean strayed(boolean route) {
-            if (route) mends++;
+            if (route) routes++;
             return route;
         }
 
-        boolean tells() { return mends <= TOLD; }
+        boolean tells(boolean route) { return (route ? routes : modes) <= TOLD; }
 
-        int mends() { return mends; }
+        /** How often either was put back, or tried. */
+        int mends() { return modes + routes; }
     }
 
     /**
      * The route for as long as the call lasts. The web view asks for a route of its own each time it opens the page's microphone – a
      * headset, else the loudspeaker – and takes back every request of this app when it closes the last one (Chromium's
      * CommunicationDeviceSelector; recorded on Android 16 and 17, 24.12.2026: the voice went from the ear to the loudspeaker and stayed
-     * there, with the call mode in order). It asks only then, never because the route changed, so putting it back is no quarrel; should
-     * something ask each time, it is put back ASKS times between two looks and no more. Bluetooth takes a while to connect, and until
+     * there, with the call mode in order), and again when a device comes or goes meanwhile. It never asks because the route changed, so
+     * putting it back is no quarrel; should something ask each time, it is put back ASKS times between two looks and no more. Bluetooth takes a while to connect, and until
      * then the phone names another device: it is asked for again only SCO_MS later, and one that refuses ASKS times in a row is left.
      */
     static final class RouteKeeper {
@@ -398,6 +399,15 @@ public final class CallAudioRouteRule {
             return true;
         }
     }
+
+    /**
+     * Whether the call may send its route back by itself, by what Android last said about the focus (AudioManager.AUDIOFOCUS_*). An app
+     * that takes the sound for a while (-2) is a call of its own or the like: its route is its own. Below Android 12 the speaker switch is
+     * one for the whole phone, and somebody's private call would go to the loudspeaker with it, so there the focus has to be this call's.
+     * From 12 on each app has a request of its own, and a focus that is gone (-1) may as well be the web view's: it takes it from this app
+     * when the page plays the voice again (recorded 24.12.2026).
+     */
+    static boolean ours(int focus, int api) { return focus > 0 || api >= 31 && focus != -2; }
 
     /** True when the call left the route it was sent to although the phone still has it (null: nobody sent it anywhere). */
     public static boolean lost(String wanted, String current, Collection<String> available) {
