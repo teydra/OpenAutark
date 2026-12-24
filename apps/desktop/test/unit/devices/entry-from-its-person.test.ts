@@ -230,7 +230,7 @@ test('lists: whose a device is goes by the person\'s record, not by the number t
 });
 
 test('sync: a phone that left, then paired by another person at their PC, is theirs, and nobody brings it back as the first one\'s', async () => {
-  const phone = entry(9, LENA, 'lena_phone', { kind: 'phone' });
+  const phone = entry(9, LENA, 'lena_phone', { kind: 'phone', addedAt: 101 }); // it leaves at 105: after its pairing, before the next one
   const now = entry(10, MAX, 'max_now', { kind: 'phone', key: phone.key });
   for (const early of [false, true]) {
     const at = pc(STANS);
