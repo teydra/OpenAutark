@@ -353,16 +353,24 @@ still) # still <train|choose> [coughvid]: still sounds without the words (still.
   else
     printf '%s\n' 'breath 2' 'hiss 1.5' 'handling 1.5' 'room 1' 'cough 1' 'event 1' | xargs -P 4 -L 1 bash -c 'set -e; go plain still.py choose "$W/pools" "$W/sound" "$1" "$2" "$W/out"' _
   fi; lap made; du -sh out/*; ls -la out/* ;;
-quiet) # quiet <artifact of still choose> [<name>=<artifact of train>...]: wrong hits an hour on still sounds, of the net in the app on main and of others, by the app's own Java on main
+quiet) # quiet <artifact of still choose> [<name>=<artifact of train>...] [tops:<artifacts of limits or measure, + between>]: wrong hits an hour on still sounds, of the net in the app on main and of others, by the app's own Java on main. With tops: each of the others also as INT8, <name>.8, at the sizes that choice found for it (the names have to be the same)
   space; venv plain numpy scipy; shift; fetch "$1" given; shift; mkdir -p nets scores main
   git -C "$REPO" fetch -q origin main; git -C "$REPO" archive FETCH_HEAD apps/android/app/src/main apps/android/hotword/Ear.java | tar -x -C main
   # main's Ear.java still calls words() as it was before WakeCheck became an object; the scores do not use it
   sed -i 's/WakeCheck\.words(first,/new WakeCheck().words(first,/' main/apps/android/hotword/Ear.java
-  javac -encoding UTF-8 -d classes -sourcepath main/apps/android/app/src/main/java main/apps/android/hotword/Ear.java
+  java=main/apps/android/app/src/main/java; own=com/teydralab/autark/android/phoneuse
+  javac -encoding UTF-8 -d classes -sourcepath "$java" main/apps/android/hotword/Ear.java
+  python3 -I "$HERE/eight.py" "$java/$own/WordEar.java" "$W/eight/$own/WordEar.java"
+  javac -encoding UTF-8 -d classes8 -sourcepath "eight:$java" main/apps/android/hotword/Ear.java
   cp main/apps/android/app/src/main/res/raw/hey_autark.bin nets/today.bin; sha256sum nets/today.bin
-  for pair in "$@"; do fetch "${pair#*=}" "trained/${pair%%=*}"; cp "trained/${pair%%=*}/hey_autark.bin" "nets/${pair%%=*}.bin"; done
+  tops=; for pair in "$@"; do case $pair in tops:*) tops=${pair#tops:} ;; *) fetch "${pair#*=}" "trained/${pair%%=*}"; cp "trained/${pair%%=*}/hey_autark.bin" "nets/${pair%%=*}.bin" ;; esac; done
+  if [ -n "$tops" ]; then
+    for a in ${tops//+/ }; do fetch "$a" "before/$a"; cp "before/$a"/*.tops nets/; done
+    for d in trained/*/; do n=$(basename "$d"); [ -s "nets/$n.8.tops" ] || { echo "$tops: no INT8 sizes for $n"; exit 1; }; cp "nets/$n.bin" "nets/$n.8.bin"; done
+  fi
   for n in nets/*.bin; do n=$(basename "$n" .bin); mkdir -p "scores/$n"; for f in given/raw/*.raw; do echo "$n $(basename "$f" .raw)"; done; done |
-    xargs -P 4 -L 1 bash -c 'set -e; java -Xmx1g -cp "$W/classes" com.teydralab.autark.android.phoneuse.Ear scores "$W/nets/$1.bin" "$W/given/raw/$2.raw" 0.3 > "$W/scores/$1/$2.tsv"' _; lap listened
+    xargs -P 4 -L 1 bash -c 'set -e; how=(-cp "$W/classes"); case $1 in *.8) how=(-cp "$W/classes8" "-Dtops=$W/nets/$1.tops") ;; esac
+      java -Xmx1g "${how[@]}" com.teydralab.autark.android.phoneuse.Ear scores "$W/nets/$1.bin" "$W/given/raw/$2.raw" 0.3 > "$W/scores/$1/$2.tsv"' _; lap listened
   go plain still.py count "$W/scores" "$W/given/raw" | tee out/count.txt; cp -r scores out/ ;;
 *) echo "no stage $1"; exit 2 ;;
 esac
