@@ -21,7 +21,7 @@ export interface SettingsPage {
   maker?: string;
   /** Opening it already does something, such as a dialog that changes a setting, instead of only showing a page. */
   acts?: true;
-  /** Exported, but it asks for a permission: adb's shell has it, an ordinary app does not. Only pages that show something. */
+  /** Exported, but it asks for a permission: adb's shell has it, an ordinary app does not. Only pages that show something; the two that pair a device also switch Bluetooth on. */
   shell?: true;
 }
 export const SETTINGS_PAGES: readonly SettingsPage[] = [
@@ -198,8 +198,8 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { action: 'android.intent.action.MANAGE_APP_PERMISSIONS', title: 'Permissions of an app', words: ['Berechtigungen einer App', 'app permissions', 'App-Berechtigungen'], needs: 'package', shell: true },
   { action: 'android.intent.action.REVIEW_PERMISSION_HISTORY', title: 'Permission history', words: ['Berechtigungsverlauf', 'permission timeline'], minSdk: 34, shell: true },
   { action: 'android.settings.WIFI_SCANNING_SETTINGS', title: 'Wi-Fi scanning', words: ['WLAN-Suche'], minSdk: 33, shell: true },
-  { action: 'android.settings.BLUETOOTH_PAIRING_SETTINGS', title: 'Pair new Bluetooth device', words: ['Neues Gerät koppeln', 'Bluetooth pairing', 'Bluetooth-Kopplung'], minSdk: 33, shell: true },
-  { action: 'android.settings.HEARING_DEVICES_PAIRING_SETTINGS', title: 'Pair new hearing device', words: ['Neues Hörgerät koppeln'], minSdk: 36, shell: true },
+  { action: 'android.settings.BLUETOOTH_PAIRING_SETTINGS', title: 'Pair new Bluetooth device', words: ['Neues Gerät koppeln', 'Bluetooth pairing', 'Bluetooth-Kopplung'], minSdk: 33, acts: true, shell: true },
+  { action: 'android.settings.HEARING_DEVICES_PAIRING_SETTINGS', title: 'Pair new hearing device', words: ['Neues Hörgerät koppeln'], minSdk: 36, acts: true, shell: true },
   { action: 'com.android.settings.PREVIOUSLY_CONNECTED_DEVICE', title: 'Saved Bluetooth devices', words: ['Gespeicherte Geräte', 'previously connected devices', 'Zuvor verbundene Geräte'], minSdk: 36, shell: true },
   { action: 'com.android.settings.WIFI_DIALOG', title: 'Add Wi-Fi network', words: ['WLAN hinzufügen', 'Netzwerk hinzufügen', 'hidden network', 'Verstecktes WLAN'], minSdk: 29, shell: true },
 

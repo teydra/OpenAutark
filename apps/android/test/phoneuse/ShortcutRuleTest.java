@@ -73,18 +73,23 @@ public final class ShortcutRuleTest {
         check(ShortcutRule.none("no action; at all", false).contains("for that action "), "words that are no action are not repeated");
     }
 
+    /** A shortcut of the maps app itself, with an address or extras of its own. */
+    private static boolean shortcut(String action, ShortcutRule.Target target) { return ShortcutRule.shortcut(action, "com.example.maps", target, true); }
+
     private static void shortcuts() {
-        check(ShortcutRule.shortcut("android.intent.action.VIEW", app(true, true, null, false)), "an exported target");
-        check(ShortcutRule.shortcut("android.intent.action.VIEW", app(true, true, "", false)), "an empty permission is none");
-        check(!ShortcutRule.shortcut("android.intent.action.VIEW", app(false, true, null, false)), "only its own app may start it");
-        check(!ShortcutRule.shortcut("android.intent.action.VIEW", app(true, false, null, false)), "switched off");
-        check(!ShortcutRule.shortcut("android.intent.action.VIEW", app(true, true, "android.permission.CAMERA", true)), "Autark's own rights are not lent to another app's shortcut");
-        check(!ShortcutRule.shortcut("android.intent.action.VIEW", system("android")), "Android's chooser is no page");
+        check(shortcut("android.intent.action.VIEW", app(true, true, null, false)), "an exported target");
+        check(shortcut("android.intent.action.VIEW", app(true, true, "", false)), "an empty permission is none");
+        check(!shortcut("android.intent.action.VIEW", app(false, true, null, false)), "only its own app may start it");
+        check(!shortcut("android.intent.action.VIEW", app(true, false, null, false)), "switched off");
+        check(!shortcut("android.intent.action.VIEW", app(true, true, "android.permission.CAMERA", true)), "Autark's own rights are not lent to another app's shortcut");
+        check(!ShortcutRule.shortcut("android.intent.action.VIEW", "com.example.maps", system("android"), false), "Android's chooser is no page");
+        check(ShortcutRule.shortcut("android.intent.action.VIEW", "com.example.chat", app(true, true, null, false), false), "into another app: it just opens");
+        check(!ShortcutRule.shortcut("android.intent.action.VIEW", "com.example.chat", app(true, true, null, false), true), "nothing is handed to another app in Autark's name");
         for (String call : new String[] { "android.intent.action.CALL", "android.intent.action.CALL_PRIVILEGED", "android.intent.action.CALL_EMERGENCY", "com.example.VIDEO_CALL", "com.example.action.call", "CALL" }) {
-            check(!ShortcutRule.shortcut(call, app(true, true, null, false)), call + " places a call");
+            check(!shortcut(call, app(true, true, null, false)), call + " places a call");
         }
         for (String page : new String[] { "android.intent.action.DIAL", "com.android.phone.action.RECENT_CALLS", "com.example.RECALL", "android.intent.action.CALL_BUTTON" }) {
-            check(ShortcutRule.shortcut(page, app(true, true, null, false)), page + " only opens a page");
+            check(shortcut(page, app(true, true, null, false)), page + " only opens a page");
         }
     }
 
@@ -136,8 +141,11 @@ public final class ShortcutRuleTest {
         String read = use.substring(use.indexOf("\"state\".equals(op) || \"status\""), use.indexOf("UseState.Refusal refused = state.step(step)"));
         check(read.contains("\"shortcuts\".equals(op) ||") && read.contains("return () -> Shortcuts.list(this, args.get(\"actions\"))"), "the list only reads: no bubble, no hold on the screen");
         check(use.contains("shortcut == null ? null : Shortcuts.find(this, shortcut)"), "an open looks the entry up again");
+        check(use.contains("\"stateUnknown\", before.equals(entry.pkg)"), "Settings before, Settings again after: whether the page came up is not known, and the answer says so");
         String list = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Shortcuts.java");
         check(list.contains("ShortcutRule.words(one.getValue().intent.toUri(Intent.URI_INTENT_SCHEME))"), "the PC gets every shortcut's intent in the words it takes");
+        for (String part : new String[] { "getData()", "getType()", "getExtras()", "getClipData()" }) check(list.contains("last." + part + " != null"), "what a shortcut carries is asked whole: " + part);
+        check(list.contains("ShortcutRule.shortcut(last.getAction(), icon.packageName,"), "and whose shortcut it is");
         check(!list.contains("startActivity") && !list.contains("parseUri") && !list.contains("getIntent"), "the entry is built here, from no words of the PC");
         String manifest = source("app/src/main/AndroidManifest.xml");
         String queries = manifest.substring(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));

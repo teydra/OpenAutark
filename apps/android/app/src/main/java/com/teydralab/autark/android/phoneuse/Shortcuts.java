@@ -231,7 +231,8 @@ final class Shortcuts {
                 } else if (type == XmlPullParser.END_TAG && depth == 2 && id != null && last != null && !label.isEmpty() && !out.containsKey(id)) {
                     ActivityInfo target = target(pm, last);
                     // Rights Autark holds are not lent to another app's shortcut (ShortcutRule.shortcut): `held` stays out.
-                    if (target != null && ShortcutRule.shortcut(last.getAction(), new ShortcutRule.Target(target.packageName, system(target), target.exported, target.isEnabled(), target.permission, false))) {
+                    boolean carries = last.getData() != null || last.getType() != null || last.getExtras() != null || last.getClipData() != null;
+                    if (target != null && ShortcutRule.shortcut(last.getAction(), icon.packageName, new ShortcutRule.Target(target.packageName, system(target), target.exported, target.isEnabled(), target.permission, false), carries)) {
                         out.put(id, new Declared(label, last.setClassName(target.packageName, target.name)));
                     }
                 }

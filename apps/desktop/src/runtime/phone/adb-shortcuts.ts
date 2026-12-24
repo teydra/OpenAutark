@@ -35,11 +35,14 @@ const shared = (questions: string[]): string[] => {
   return Array.from({ length: each && Math.ceil(questions.length / each) }, (_, shell) => [...questions.slice(shell * each, (shell + 1) * each), 'true'].join('\n'));
 };
 
+/** What one app says about its shortcuts: only the lines parseShortcuts reads, so no other line of its answer can pass for a MARK. */
+const dump = (pkg: string): string => `echo "${MARK}${pkg}"; cmd shortcut get-shortcuts ${pkg} 2>/dev/null | grep -E '^ *(ShortcutInfo \\{|shortLabel=|longLabel=|intents=)'`;
+
 /** The questions behind the list. The commands of one array are asked side by side, and their answers joined in its order. */
 export const LIST = {
   apps: `${LAUNCHER}; true`,
   settings: (): string[] => shared(SETTINGS_PAGES.flatMap(({ action, needs, takes }) => (needs || takes ? [ask(action, 'android'), ask(action)] : [ask(action)]))),
-  shortcuts: (apps: PhoneEntries['apps']): string[] => shared([...new Set(apps.map((app) => app.package))].map((pkg) => `echo "${MARK}${pkg}"; cmd shortcut get-shortcuts ${pkg} 2>/dev/null | grep -E '^ *(ShortcutInfo \\{|shortLabel=|longLabel=|intents=)'`)),
+  shortcuts: (apps: PhoneEntries['apps']): string[] => shared([...new Set(apps.map((app) => app.package))].map(dump)),
   /** Where the shortcuts lead: is it open to others? */
   targets: (shortcuts: Shortcut[]): string[] => shared([...new Set(shortcuts.map((item) => item.target))].map((target) => query(target, `-n ${shQuote(target)}`))),
 };
@@ -91,7 +94,7 @@ export function parseSettings(out: string): PhoneEntries['settings'] {
   const pages = parsePages(out);
   return SETTINGS_PAGES.flatMap(({ action, needs, takes }) => {
     const page = pages.find((item) => item.action === action && item.data) ?? pages.find((item) => item.action === action);
-    return page ? [{ action, package: page.package, activity: page.activity, ...(needs ? { app: 'needs' as const } : takes ? { app: 'takes' as const } : {}) }] : [];
+    return page ? [{ action, package: page.package, activity: page.activity, ...(needs ? { app: 'needs' as const } : takes && page.data ? { app: 'takes' as const } : {}) }] : [];
   });
 }
 
@@ -144,10 +147,15 @@ export function openShortcuts(shortcuts: Shortcut[], said: string): Shortcut[] {
   return shortcuts.filter((item) => open.has(item.target));
 }
 
+/** A name as an app gave it, in one line of a length a person reads; undefined: there is none. */
+export const label = (value: unknown): string | undefined => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '') || undefined : undefined);
+/** A shortcut's id is any text of its app; one with line breaks or without end is no use as an id here. */
+export const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300 && !/[\u0000-\u001f\u007f]/.test(value);
+
 /** The answers as one list; `shortcuts` undefined: they could not be read. A shortcut's own start stays here: it is read again when it opens. */
 export function listOf(apps: PhoneEntries['apps'], settings: string, shortcuts: Shortcut[] | undefined): PhoneEntries {
   return {
-    apps, settings: parseSettings(settings), shortcuts: (shortcuts ?? []).map((item) => ({ package: item.package, id: item.id, label: item.label })),
+    apps, settings: parseSettings(settings), shortcuts: (shortcuts ?? []).filter((item) => isId(item.id)).map((item) => ({ package: item.package, id: item.id, label: label(item.label) ?? item.id })),
     ...(shortcuts === undefined ? { cut: true as const } : {}),
   };
 }
@@ -211,8 +219,8 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
   if (!PACKAGE.test(entry.package)) throw new WorkforceError('bad_request', 'This is no app package.');
   const told = entry.intent === undefined ? undefined : ownIntent(entry.intent, entry.package);
   if (told !== undefined) return start([shQuote(told)], entry.package);
-  const now = parseShortcuts(await run(`echo "${MARK}${entry.package}"; cmd shortcut get-shortcuts ${entry.package}; true`)).find((item) => item.id === entry.id);
-  if (now) return start(now.start, entry.package);
+  const now = parseShortcuts(await run(`${dump(entry.package)}; true`)).find((item) => item.package === entry.package && item.id === entry.id);
+  if (now && openShortcuts([now], await run(LIST.targets([now]).join('\n'))).length) return start(now.start, entry.package);
   if (display !== undefined) return { refused: 'Android tells ADB too little about this shortcut to start it on a second screen.' };
   throw new WorkforceError('not_found', 'The app no longer offers this shortcut. phone.shortcuts lists what it has now.');
 }

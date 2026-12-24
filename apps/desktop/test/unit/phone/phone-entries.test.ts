@@ -10,7 +10,7 @@ import { AdbOpen } from '../../../src/runtime/phone/adb-open.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneState } from '../../../src/runtime/phone/driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
-import { entriesOf, ENTRIES_KEPT_MS, entryMemory, joinEntries, readBoth } from '../../../src/runtime/phone/entries.ts';
+import { entriesOf, ENTRIES_KEPT_MS, entryMemory, joinEntries, openedOf, readBoth } from '../../../src/runtime/phone/entries.ts';
 import { NEEDS_SHORTCUTS_APP } from '../../../src/runtime/phone/old-app.ts';
 import { SETTINGS_PAGES } from '../../../src/runtime/phone/settings-pages.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
@@ -92,6 +92,29 @@ test('a shortcut\'s intent is taken only inside its own app, without a call and 
   const other = 'component=org.example.other';
   assert.deepEqual(readIntent(uri(`action=x;${other}/.New;`)), { uri: uri(`action=x;${other}/.New;`), package: 'org.example.other' });
   for (const bad of [uri('action=x;'), uri(`action=x;${other}/.VoiceCall;`), uri(`action=x;scheme=tel;${other}/.New;`, '123'), uri('action=x;component=other/.New;'), uri(`action=x;${other};`)]) assert.equal(readIntent(bad), undefined, bad);
+});
+
+test('an app\'s shortcut is checked again as it starts: it is that app\'s own, by package and id, and its page is open to others still', async () => {
+  const OTHER = 'org.example.other';
+  // An app's name for its shortcut is any text, also one of several lines.
+  const said = ['Shortcuts: [', `    ShortcutInfo {id=own, flags=0x1 [Dyn], packageName=${OTHER},`, '      shortLabel=a', `@ ${CHAT}`, '    ShortcutInfo {id=own, flags=0x1 [Dyn]', `      intents=[${starts(`act=x cmp=${CHAT}/.Compose`)}]`,
+    '    ShortcutInfo {id=own, flags=0x1 [Dyn]', '      z, resId=0[null]', `      intents=[${starts(`act=x cmp=${OTHER}/.Own`)}]`, ']', 'Success'];
+  const phone = (own = activity(`${OTHER}.Own`, { pkg: OTHER }), filters = true) => async (command: string): Promise<string> => {
+    if (!command.includes('get-shortcuts')) return [...command.matchAll(/echo '@ ([^']+)'/g)].map(([, asked]) => `@ ${asked}\n${asked === `${OTHER}/.Own` ? own : PAGES[asked] ?? ''}`).join('\n');
+    assert.match(command, /\| grep -E '\^ \*\(ShortcutInfo/, 'the same lines as for the list');
+    return [`@ ${OTHER}`, ...said.filter((line) => !filters || /^ *(ShortcutInfo \{|shortLabel=|longLabel=|intents=)/.test(line))].join('\n');
+  };
+  const entry: PhoneEntry = { kind: 'shortcut', package: OTHER, id: 'own' };
+  assert.deepEqual(await startOf(entry, phone()), { command: `am start -a 'x' -n '${OTHER}/.Own' 2>&1 || true`, package: OTHER });
+  await assert.rejects(startOf(entry, phone(undefined, false)), { code: 'not_found' }, 'one of another package is not it, whatever its id');
+  for (const closed of ['', activity(`${OTHER}.Own`, { pkg: OTHER, exported: false }), activity(`${OTHER}.Own`, { pkg: OTHER, permission: 'a.b.OWN' })]) await assert.rejects(startOf(entry, phone(closed)), { code: 'not_found' });
+  assert.ok('refused' in await startOf(entry, phone(''), 7));
+});
+
+test('names and ids over ADB are cut like the Autark app\'s own answer', () => {
+  const item = (id: string, name: string) => ({ package: CHAT, id, label: name, target: `${CHAT}/.Main`, start: [] });
+  const { shortcuts } = listOf([], '', [item('long', `New\t chat ${'x'.repeat(500)}`), item('blank', '  '), item('y'.repeat(301), 'Endless'), item('a\tb', 'Control')]);
+  assert.deepEqual(shortcuts, [{ package: CHAT, id: 'long', label: `New chat ${'x'.repeat(111)}` }, { package: CHAT, id: 'blank', label: 'blank' }]);
 });
 
 test('over ADB the phone is asked for all three and nothing is started; shortcuts that could not be read leave the rest', async () => {
@@ -221,6 +244,18 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   assert.deepEqual(await opened(home, page, none, page), { answer: SETTINGS, waits: 3 });
   assert.deepEqual(await opened(home, page, none), { answer: unknown, waits: 3 }, 'not proven to stay');
   assert.deepEqual(await opened(none), { answer: unknown, waits: 2 }, 'a phone that never says what is in front');
+  // The app was in front already, and ADB names no more than the app: the page from before looks the same as the new one.
+  assert.deepEqual(await opened(page, page, home, page), { answer: unknown, waits: 4 }, 'it came up and closed itself, and the page from before shows again');
+  assert.deepEqual(await start({ kind: 'shortcut', package: CHAT, id: 'new_chat' }, [{ front: { pkg: CHAT } }]), { answer: { opened: CHAT, stateUnknown: true }, waits: 0 });
+  assert.deepEqual(await start({ kind: 'app', package: SETTINGS, activity: 'a.B' }, [page]), { answer: SETTINGS, waits: 0 }, 'the app itself is what was asked for');
+  assert.deepEqual(await opened({ ...page, locked: true }), { answer: { opened: SETTINGS, behind: true }, waits: 0 });
+  assert.deepEqual(await opened(page, home), { answer: instead, waits: 2 }, 'the app is gone');
+});
+
+test('the Autark app\'s answer to an open: what it says about the screen reaches the tool', () => {
+  assert.equal(openedOf({ opened: SETTINGS, stateUnknown: false, biometric: false }, 'x'), SETTINGS);
+  assert.deepEqual(openedOf({ opened: SETTINGS, stateUnknown: true, biometric: false }, 'x'), { opened: SETTINGS, stateUnknown: true }, 'Settings before, Settings again after');
+  assert.deepEqual(openedOf({ opened: SETTINGS, front: 'org.example.home' }, 'x'), { opened: SETTINGS, front: 'org.example.home' });
 });
 
 const ANSWER = {
