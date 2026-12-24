@@ -62,6 +62,9 @@ test("the model's answer counts when it holds together", () => {
   assert.equal(answer({ order: 'task', to: '' }), undefined);
   assert.equal(answer({ order: 'send' }), undefined);
   assert.equal(answer({ order: 'send', to: '' }), undefined, 'a named recipient is not the selected field');
+  const toAnna = 'Send it to Anna.';
+  assert.equal(closingOf(JSON.stringify({ order: 'send', words: toAnna, to: '', sure: 0.99 }),
+    { words: 'Buy milk. ' + toAnna, chats: [placeOf('c-meyer'), placeOf('c-maier')] }), undefined);
   const words = 'Send to tasks.';
   const task = { ...ask, words: `${TEXT} ${words}` };
   assert.deepEqual(closingOf(JSON.stringify({ order: 'task', words, to: '', sure: 0.9 }), task), { order: 'task', words, sure: 0.9 });
@@ -106,6 +109,11 @@ test('"send it to Thomas" goes to his chat, "call Thomas" rings him and the text
 test('a confident closing answer cannot separate an order from a quote, refusal or time', async () => {
   for (const [lead, order, end] of [
     ['She said,', 'call', 'Call Thomas.'],
+    ['She said: “', 'call', 'Call Thomas.”'],
+    ['She wrote: "', 'send', 'Send it."'],
+    ['Auf dem Knopf steht „', 'task', 'Send to task.“'],
+    ['The label reads', 'call', 'call Thomas.'],
+    ['', 'call', 'Appelle Thomas à neuf heures.'],
     ['He told me', 'call', 'please call Thomas.'],
     ['She wrote:', 'task', 'Send it to tasks.'],
     ["Don't", 'send', 'send it.'],
@@ -120,6 +128,19 @@ test('a confident closing answer cannot separate an order from a quote, refusal 
       assert.deepEqual(got, { kind: 'request', text: words }, words);
     }
   }
+});
+
+test('a weak reading cannot turn a refusal or a label into a call, even without punctuation', async () => {
+  for (const words of ['Please don’t call Thomas', 'The label reads call Thomas', 'She said: “Call Thomas.”']) {
+    const got = await said({ words, final: true }, deaf, says('call', { place: placeOf('c-thomas') }));
+    assert.deepEqual(got, { kind: 'request', text: words }, words);
+  }
+});
+
+test('the time of a longer call is checked on the actual order, not guessed from its prefix', async () => {
+  const end = 'Appelle Thomas à neuf heures.', words = 'Buy milk. ' + end;
+  const got = await said({ words, final: true }, hears('call', end, 'c-thomas'), says('task', { at: NOW + 60_000 }));
+  assert.deepEqual(got, { kind: 'request', text: words });
 });
 
 test('a chat key without its name in the order cannot start a call or take the text', async () => {

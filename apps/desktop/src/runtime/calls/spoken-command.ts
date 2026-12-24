@@ -39,11 +39,11 @@ import type { NameDeps } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
-import { closes, type AskClosing, type Closing } from './spoken-closing.ts';
+import { closes, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -284,7 +284,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!plain(text).some((word) => !FILLER.has(word)) && !(draft && words.trim() === end.words && (end.order === 'send' || end.order === 'task'))) return undefined;
     // The model can cut after "she said" or "don't". Keep that context even when checking only
     // the last words, and never let the shortcut for a bare name turn a reported call into a call.
-    const lead = pieces(text).at(-1) ?? '';
+    const lead = pieces(text).findLast((part) => plain(part).length > 0) ?? '';
+    if (/["'“”„«»‹›「『‘]\s*$/u.test(text) || reportedEnding(words)) return undefined;
     if (saysSo(lead) || pieces(end.words).some((part) => saysSo(part) || saidFirst(plain(part)))) return undefined;
     if (/(?:^| )(?:do not|don t|dont|never|not|nicht|niemals)(?: please| bitte)?$/u.test(plain(lead).join(' ')) ||
         /(?:^| )(?:not|don t|dont|never|nicht|niemals)(?: |$)/u.test(plain(end.words).join(' '))) return undefined;
@@ -298,10 +299,24 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const { order: want, place, sure } = end;
     if (!place || (!input.places && want === 'tell')) return undefined;
     // A key the model picked is not evidence that the order actually named that chat.
-    if (!heardNames(plain(end.words), all).some((hit) => hit.target.id === place.id)) return undefined;
+    const tail = plain(end.words);
+    const namedAt = heardNames(tail, all).find((hit) => hit.target.id === place.id);
+    if (!namedAt) return undefined;
     const target = all.find((one) => one.id === place.id);
     if (!target || (want === 'call' && uncalled(target, all, end.words))) return undefined;
-    const named = await commandOf(s, { words: end.words, final: true, places: input.places }, chats, running, async () => ({ want, place, sure }));
+    let checked: SpokenReading = { want, place, sure };
+    // A short call contains only its verb, name and filler. Extra words can be a time in any
+    // language: never let an invented reading bypass the independent time check in spoken-model.
+    if (want === 'call' && tail.some((word, i) => (i < namedAt.from || i >= namedAt.from + namedAt.count)
+        && !FILLER.has(word) && !asksToRing([word]))) {
+      if (clock() >= by || (reading?.want === 'task' && reading.at !== undefined)) return undefined;
+      // The time model sometimes calls these immediate even on a second reading.
+      if (tail.some((word) => /^(?:heures?|uur|uhr|saat|oclock)$/.test(word))) return undefined;
+      const direct = await read(end.words, true);
+      if (clock() >= by || direct?.want !== 'call' || direct.place?.id !== place.id || direct.sure < VERY_SURE || direct.at !== undefined) return undefined;
+      checked = direct;
+    }
+    const named = await commandOf(s, { words: end.words, final: true, places: input.places }, chats, running, async () => checked, undefined, by);
     if (named.kind === 'ask' && input.places) return { ...named, text };
     if (want === 'call' && (named.kind === 'call' || named.kind === 'join') && named.conversationId === place.id) return { ...named, text };
     return want === 'tell' && named.kind === 'note' && named.to?.id === place.id ? going({ kind: 'send', text, to: named.to }) : undefined;
@@ -345,7 +360,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   // A weaker guess at the end of a dictation must not turn a quoted order into a real call or a post.
   if (checking && reading && !reading.back && (reading.want === 'call' || reading.want === 'join' || reading.want === 'tell')) {
     const target = all.find((one) => one.id === reading.place?.id);
-    if (target && orderIn(words, target).before) return rest;
+    if (reportedEnding(words) || (target && orderIn(words, target).before)) return rest;
   }
   if (!reading) { // no model: what the lists know, and nothing guessed
     if (notes(words)) return { kind: 'note', text: words };

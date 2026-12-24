@@ -11,7 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { createEngineRunner } from '../decision/engine-runner.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides } from '../engines/lean-codex.ts';
 import type { SpokenPlace } from './spoken-reading.ts';
-import { VERY_SURE } from './spoken-whom.ts';
+import { heardNames, VERY_SURE } from './spoken-whom.ts';
 import { asksToRing, COMMAND_WORDS, FILLER, plain } from './spoken-words.ts';
 
 /** send: as it stands. task: to the person's tasks. tell: to a chat. call: that chat is rung, and the text stays. */
@@ -34,6 +34,16 @@ export interface ClosingAsk {
   by: number;
 }
 export type AskClosing = (ask: ClosingAsk) => Promise<Closing | undefined>;
+
+/** The recognizer can omit both the quotes and the sentence break: "the label reads call Thomas". */
+export function reportedEnding(text: string): boolean {
+  const words = plain(text);
+  const at = words.findLastIndex((word) => asksToRing([word]) || sends(word));
+  if (at < 0) return false;
+  const before = words.slice(0, at).join(' ');
+  return /(?:^| )(?:do not|don t|dont|never|not|nicht|niemals|label reads|button reads|it reads|it says|beschriftung lautet|da steht)(?: please| bitte)?$/u.test(before)
+    || /["“”„«»‹›「『‘]/u.test(text) && /["“”«»‹›」』’][.!?\s]*$/u.test(text);
+}
 
 /** Scripts that write without spaces between the words. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
@@ -137,7 +147,8 @@ export function closingOf(answer: string, { words, chats, draft }: Pick<ClosingA
   if (order === 'send' || order === 'task') {
     // A conflicting destination in the answer is no permission to post to the selected chat.
     if (said.to !== '' || (order === 'task' ? !clues.some(tasks) : !clues.some(sends) || clues.some(tasks))) return undefined;
-    if (chats.some((chat) => {
+    // A first name alone can mean several chats. Do not silently use the selected field instead.
+    if (heardNames(clues, chats).length || chats.some((chat) => {
       const name = plain(chat.name);
       return name.length && clues.some((_, at) => name.every((word, i) => word === clues[at + i]));
     })) return undefined;
