@@ -4,12 +4,10 @@
 //                 hold the channel): no Hello, no token, objects in and out; a device's call to this phone (the sync's
 //                 window, pwa/units.ts) is answered by what `serve` registered
 //   browser     – WebSocket to `/ws`, first frame is a Hello with the device token
-// Re-subscribes topics, rejects pending calls on disconnect. A socket the
-// runtime closes on purpose (4401: token refused, this device is no longer paired, 4403: this device
-// was removed) is remembered in `refused` until the runtime answers again, so the app can say so
-// instead of showing "offline"; a later 4401 for a token the runtime revoked stays 4403, also
-// after a reload (lib/refusal.ts). A PC that does not know this phone's token at all closes with 4404 (runtime/http/ws.ts),
-// kept in `refused` like 4401.
+// Re-subscribes topics, rejects pending calls on disconnect. A socket the runtime closes on purpose (4401: token refused, this
+// device is no longer paired, 4403: this device was removed) is remembered in `refused` until the runtime answers again, so the app
+// can say so instead of showing "offline"; a later 4401 for a token the runtime revoked stays 4403, also after a reload
+// (lib/refusal.ts). A PC that does not know this phone's token at all closes with 4404 (runtime/http/ws.ts), kept in `refused` like 4401.
 // Reconnecting (owner 27.11.2026: "when the link drops for a moment it simply reconnects fast by itself"; the one waiting
 // rule, shared/flow/again.ts – Einfach-Runde 29.11.2026): after a close the first attempt goes out at once, then
 // retryDelay's steps – PACE.front (0.5 s doubling to 2 s) while the page is in front, PACE.page (0.5 s doubling to 10 s)
@@ -35,8 +33,7 @@
 // OUTDATED_RETRY_MS. `turnedAway` counts the sockets that opened and were sent off – refused by their PC (4401/4403/4404)
 // or found too old – so the phone app can move the page to the company's next PC (pwa/native.ts reportRefusals).
 // Owns: framing, request ids, the event fan-out, connection status, the reconnect steps and the socket's liveness checks.
-// Never: holds app state (see store.ts) or retries calls itself (callers decide; effects
-// must never be blindly repeated).
+// Never: holds app state (see store.ts) or retries calls itself (callers decide; effects must never be blindly repeated).
 
 import { signal } from '@preact/signals';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
