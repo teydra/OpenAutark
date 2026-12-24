@@ -27,9 +27,9 @@ const mic = { close() { return undefined; } };
 /** A page whose retry of file `id` answers through `heard[id]` (other files: 'replace'), the microphone through `opening`. */
 function page(id: string, heard: Record<string, Promise<{ text: string }>> = {}, opening?: Promise<typeof mic>) {
   const key = `local:${id}`;
+  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never; // first: a draft belongs to whoever is here
   updateDraft(key, { text: 'keep', attachments: [] });
   toasts.value = [];
-  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
   let feed = () => undefined as unknown;
   const deps: DictationDeps = {
     now: () => 0, problem: () => undefined,

@@ -24,9 +24,9 @@ const gate = <T>() => Promise.withResolvers<T>();
 /** A page whose microphone opens through `open(call)` (call = 1, 2, …); `closed` counts closed microphones. */
 function page(id: string, open: (call: number) => Promise<{ close(): void }>) {
   const key = `local:${id}`;
+  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never; // first: a draft belongs to whoever is here
   updateDraft(key, { text: 'keep' });
   toasts.value = [];
-  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
   let opens = 0;
   let closed = 0;
   const deps: DictationDeps = {
