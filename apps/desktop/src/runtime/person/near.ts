@@ -5,20 +5,26 @@
 // both (HMAC with the long form of the My ID as its key), and the device it came from is found by trying the few it may be.
 // That check only keeps the network quiet. It is no proof: whoever knows the number can look its root up at the server.
 // It listens only where the firewall asks nobody (calls/relay/firewall.ts), and only to addresses of this network.
+// A new device that has the number asks on the same port and the same listener, with words of its own (join/near-ask.ts).
 // Owns: the question, the answer, the listener. Never: whom a line is kept with (links.ts), the network of a company
 // (devices/discovery.ts).
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { createServer, type Server } from 'node:http';
+import { networkInterfaces } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Clock } from '../contracts.ts';
 import { wrapWs, type SocketLike } from '../devices/channel.ts';
 import { broadcastAddresses, lanSource, type UdpSocket } from '../devices/discovery.ts';
 import type { Timers } from '../devices/mesh.ts';
+import type { Talk } from '../devices/rendezvous/talk.ts';
 import { loopbackOnly } from '../root/test-network.ts';
+import { ASK_PATH, hearAsker, hereFor, mayAsk } from './join/near-ask.ts';
+import type { First } from './join/request.ts';
 import type { Way } from './links.ts';
+import { MOST } from './whom.ts';
 
 export const NEAR_PORT = 47_814;
 const MAX_MESSAGE = 512;
@@ -27,8 +33,12 @@ const DIAL_MS = 5_000;
 /** A question can get lost, so it goes out twice. */
 const AGAIN_MS = 1_000;
 /** Lines that have not proved anything yet, and questions looked at per second: more than a home has, too few to keep a PC busy. */
-const MAX_OPEN = 32;
-const MAX_ASKED = 50;
+export const MAX_OPEN = 32;
+export const MAX_ASKED = 50;
+/** New devices on a connection at once. How many of them may ask is the desk's (join/desk.ts). */
+const MAX_NEW = 8;
+/** Addresses a scanned code names. */
+const MAX_PLACES = 3;
 
 export interface NearDeps {
   clock: Clock;
@@ -47,8 +57,11 @@ export interface NearHear {
   self: string;
   /** Fingerprints of the devices it keeps in touch with. */
   known(): string[];
-  incoming(wire: SocketLike): void;
+  /** True once the other side proved a known key: from then on the line takes no place of those that have proved nothing. */
+  incoming(wire: SocketLike): Promise<boolean>;
   found(): void;
+  /** New devices that ask to join: the number they must know, what this device says of itself, and one request. */
+  asks?: { number(): string | undefined; me(): Promise<object | undefined>; knock(asked: First & { talk: Talk }, address: string): void };
 }
 
 type Kind = 'q' | 'a';
@@ -78,6 +91,7 @@ export class Near {
   #long = '';
   #nonce = '';
   #open = 0;
+  #new = 0;
   #second = 0;
   #asked = 0;
   #again: ReturnType<Timers['set']> | undefined;
@@ -101,6 +115,14 @@ export class Near {
     });
   };
 
+  /** Where this PC listens now, for the code a new device scans. */
+  places(): string[] {
+    if (!this.#port || this.#stopped) return [];
+    const bind = this.#deps.bind ?? (loopbackOnly() ? '127.0.0.1' : undefined);
+    const own = bind ? [bind] : Object.values(networkInterfaces()).flatMap((list) => (list ?? []).filter(({ family, internal }) => family === 'IPv4' && !internal).map(({ address }) => address));
+    return own.filter((address) => lanSource({ address, port: this.#port })).slice(0, MAX_PLACES).map((address) => `${address}:${this.#port}`);
+  }
+
   /** This PC woke, or its network is another one. */
   refresh(): void {
     this.#where.clear();
@@ -119,11 +141,20 @@ export class Near {
     http.on('upgrade', (request, socket, head) => {
       const from = { address: request.socket.remoteAddress ?? '', port: request.socket.remotePort ?? 0 };
       if (request.headers.origin !== undefined || !lanSource(from) || this.#open >= MAX_OPEN) { socket.destroy(); return; } // a web page always says its origin
+      const { asks } = this.#hear;
+      const isNew = request.url?.startsWith(`${ASK_PATH}?`) === true;
+      if (isNew && (!asks || this.#new >= MAX_NEW || !mayAsk(request.url, asks.number()))) { socket.destroy(); return; }
+      let held = true;
+      const free = () => { if (held) { held = false; this.#open--; } };
       this.#open++;
-      socket.once('close', () => { this.#open--; });
-      wss.handleUpgrade(request, socket, head, (ws) => this.#hear.incoming(wrapWs(ws)));
+      if (isNew) this.#new++;
+      socket.once('close', () => { free(); if (isNew) this.#new--; });
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        if (isNew && asks) hearAsker(wrapWs(ws), asks.me(), this.#deps.timers, (asked) => asks.knock(asked, from.address));
+        else void this.#hear.incoming(wrapWs(ws)).then((proved) => { if (proved) free(); });
+      });
     });
-    http.maxConnections = MAX_OPEN * 2;
+    http.maxConnections = MAX_OPEN * 2 + MOST; // and one line for each device it keeps in touch with
     http.headersTimeout = DIAL_MS;
     await new Promise<void>((resolve, reject) => { http.once('error', reject); http.listen({ port: 0, host: bind ?? '0.0.0.0' }, resolve); });
     http.on('error', () => this.#shut());
@@ -161,6 +192,8 @@ export class Near {
   #told(message: Buffer, remote: { address: string; port: number }): void {
     if (this.#stopped || !lanSource(remote) || !this.#room()) return;
     const line = told(message);
+    const here = !line && this.#hear.asks && message.length <= MAX_MESSAGE ? hereFor(message, () => this.#hear.asks?.number(), this.#port) : undefined;
+    if (here) try { this.#answers?.send(here, remote.port, remote.address, () => undefined); } catch { /* the network is gone */ }
     if (!line || (line.t === 'a' && line.n !== this.#nonce)) return;
     const from = this.#hear.known().find((fp) => same(tagOf(this.#long, line, fp), line.m));
     if (!from) return; // not one of this person's, or one this device does not know yet

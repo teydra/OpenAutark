@@ -29,7 +29,7 @@ For AI crawlers the build writes `llms.txt`, `llms-full.txt`, `facts.json`, `rob
 
 ## Download links
 
-On openautark.com the Cloudflare Worker streams the checked-in release map's R2 objects at stable `/get/<id>` URLs. The build returns the matching download copy and checksums from source. Staging instructions are in [worker/README.md](worker/README.md).
+On openautark.com the stable `/get/<id>` URLs redirect to the reviewed files of the checked-in release map in their GitHub release. The build writes the redirects, the matching download copy and the checksums from source. How to change the version is in [worker/README.md](worker/README.md).
 
 ## Hosting
 

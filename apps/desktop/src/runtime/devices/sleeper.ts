@@ -3,7 +3,8 @@
 // without window, runtime or database: one outbound WebSocket to the meeting server under the helper's own key
 // (wake-sign.ts; findable, pinning nobody), and one message it takes: a sealed 'pair' request carrying a wake signed by
 // one of my own linked PCs, fresh and once (checkWake). Then it answers, starts the app (in the background) and ends;
-// anything else is refused. It ends too when the server hands its key to another helper (close 4009) or the app starts
+// anything else is refused. A wake a PC sent by itself (`auto`) starts the app only while the company rests (deps.rests); else the
+// helper answers that it was closed and waits on. It ends too when the server hands its key to another helper (close 4009) or the app starts
 // by itself (run-state.json), and quietly once its company is gone (deps.gone, 21.12.2026: a removed company's folder came back).
 // Reconnects by shared/flow/again.ts (PACE.link); 60 s without a server ping ends the socket;
 // the server's text beat is echoed. Box key and seal: shared/link.
@@ -13,9 +14,10 @@
 import type { KeyObject } from 'node:crypto';
 import { importPrivate, signEd25519, b64url } from './keys.ts';
 import { PAIR_INFO, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from '../../shared/link/index.ts';
-import { checkWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
+import { byItself, checkWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
+import { WAKE_CLOSED } from '../../shared/model/wake.ts';
 
 /** The part of a `ws` WebSocket the helper uses. */
 export interface SleeperSocket {
@@ -36,6 +38,8 @@ export interface SleeperDeps {
   exit(): void;
   /** Its company is gone (sleeper-life.ts companyGone): looked at before each connection and wait and at each server ping, then it ends. */
   gone?(): boolean;
+  /** Its company rests (sleeper-life.ts resting): asked anew at each wake a PC sent by itself; missing = it does not. */
+  rests?(): boolean;
   /** The meeting server took the connection of the last `socket` (sleeper-main.ts keeps its address). */
   ready?(): void;
   now?(): number;
@@ -46,6 +50,8 @@ export interface SleeperDeps {
 /** After the answer to a wake: the socket gets this long to send it before the helper ends. */
 const FLUSH_MS = 1_000;
 export const REFUSED = { ok: false, error: { code: 'forbidden', message: 'This PC wakes only for its own linked devices.' } };
+/** The answer to a wake a PC sent by itself while the company does not rest. */
+export const CLOSED = { ok: false, error: { code: WAKE_CLOSED, message: 'Autark was closed there, so only a person starts it.' } };
 
 const realTimers = {
   set: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -125,15 +131,16 @@ export class Sleeper {
     }
   }
 
-  /** A sealed request: a wake from one of my own PCs starts the app; anything else is refused. */
+  /** A sealed request: a wake from one of my own PCs starts the app, one it sent by itself only a resting company's; anything else is refused. */
   private async pair(ws: SleeperSocket, frame: Record<string, unknown>): Promise<void> {
     const ref = frame.ref;
     const box = await this.box;
     const cipher = await fromSender(box, frame.e, PAIR_INFO);
     const body = cipher ? await openJson(cipher, frame.c) : undefined;
     if (!cipher || body === undefined) { send(ws, { t: 'pairReply', ref, error: 'stale' }); return; }
-    const woken = !this.ended && checkWake(body, frame.from, this.deps.file.pins, { wakeFp: this.fp, box: box.pub }, (this.deps.now ?? Date.now)(), this.seen);
-    send(ws, { t: 'pairReply', ref, c: await sealJson(cipher, woken ? { ok: true } : REFUSED) });
+    const mine = !this.ended && checkWake(body, frame.from, this.deps.file.pins, { wakeFp: this.fp, box: box.pub }, (this.deps.now ?? Date.now)(), this.seen);
+    const woken = mine && (!byItself(body) || this.deps.rests?.() === true);
+    send(ws, { t: 'pairReply', ref, c: await sealJson(cipher, woken ? { ok: true } : mine ? CLOSED : REFUSED) });
     if (!woken) return;
     this.deps.log?.('woken by a linked PC: starting the app');
     this.deps.startApp();

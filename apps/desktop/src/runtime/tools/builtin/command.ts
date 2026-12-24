@@ -45,7 +45,7 @@ import { safeRedact } from '../outputs.ts';
 import { startsWork } from '../work-task.ts';
 import { commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
 import { tied } from './command-turn.ts';
-import { ShellOutput, logCut, WITHHELD } from './shell-output.ts';
+import { ShellOutput, logCut, logEnd, maskAfter, openKey, WITHHELD } from './shell-output.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -279,19 +279,24 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const abort = () => { if (!done) { controller.abort(); finish(null); } };
   const streams = [new ShellOutput(), new ShellOutput()];
   const secretEnv = handlesIn(Object.values(input.env ?? {})).length > 0; // a value of its env cut at the end could show
-  const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
+  const vault = (value: string) => maskKeyShapes(ctx.services.secrets.redact(value));
+  const redact = (value: string) => vault(mask(value));
   // Whether a stored value begins at the end of what came (6.1.14); 1, so the end stays out, where nobody can tell.
   const starts = (raw: string) => { try { return ctx.services.secrets.unfinished?.(raw) ?? 1; } catch { return 1; } };
   // Bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (shell-output.ts).
   // Round 18: a background command's log gets whole lines, each masked as the result is, before it is written.
-  const open = ['', ''];
-  const toLog = (text: string) => { try { limit.log?.(redact(text)); } catch { limit.log?.('[output withheld]\n'); } };
+  const open = ['', ''], had = ['', '']; // had: the raw end of each pipe's log, for the labels that stand there
+  const toLog = (index: number, text: string) => {
+    let own = ''; // the env's values are masked part by part: a short one withholds the part it shows in, never a later one
+    try { own = mask(text); limit.log?.(maskAfter(had[index], own, vault)); } catch { limit.log?.('[output withheld]\n'); }
+    had[index] = logEnd(had[index], own);
+  };
   const logged = (index: number, text: string) => {
     if (!limit.log) return; // moved works out what is open once there is one
     const all = open[index] + text;
     const cut = logCut(all, redact, starts);
     open[index] = all.slice(cut);
-    if (cut) toLog(all.slice(0, cut));
+    if (cut) toLog(index, all.slice(0, cut));
   };
   let watch: Watched | undefined;
   let silent = false; // by the watch's judgement, never because somebody asks; its next output ends it
@@ -329,7 +334,8 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     if (!done) arm();
     for (const [index, stream] of streams.entries()) {
       open[index] = stream.waits(redact, starts);
-      limit.log?.(stream.before(open[index].length, redact, starts)); // what came before its log
+      limit.log?.(stream.before(open[index].length, redact)); // what came before its log
+      had[index] = stream.lead(open[index].length, mask);
     }
   };
   const result = (async (): Promise<ToolOutput> => { try {
@@ -356,8 +362,8 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     const completed = code !== null && !controller.signal.aborted;
     // Ended from outside, its last line may stop in the middle of a stored value, the rest of it on the other pipe (6.1.22).
-    const half = !completed && (secretEnv || open.some((rest) => rest && starts(rest) > 0));
-    for (const rest of open) if (rest) toLog(half ? `… [its last ${rest.length} characters not shown: they may be part of a secret]\n` : rest);
+    const half = !completed && (secretEnv || open.some((rest) => rest && (starts(rest) > 0 || openKey(rest) > 0)));
+    for (const [index, rest] of open.entries()) if (rest) toLog(index, half ? `… [its last ${rest.length} characters not shown: they may be part of a secret]\n` : rest);
     const stopped = timedOut && !secretEnv;
     const parts = stopped ? ShellOutput.sofar(streams, redact, starts, 'stopped', silent) : streams.map((stream) => stream.safe(completed, redact));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));

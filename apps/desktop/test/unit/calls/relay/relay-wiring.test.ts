@@ -10,7 +10,7 @@ import { HUMAN_ID } from '../../../../src/shared/ids.ts';
 import { callRecord } from '../../../../src/shared/model/call.ts';
 import type { MediaRelayAnswer, MediaRelayLogin } from '../../../../src/shared/model/media-relay.ts';
 import { CallLog, writeCallRow } from '../../../../src/runtime/calls/call-log.ts';
-import { relayLogin, stopMeetingRelay, wireMeetingRelay } from '../../../../src/runtime/calls/relay/relay-wiring.ts';
+import { keepRelayShut, relayLogin, stopMeetingRelay, wireMeetingRelay } from '../../../../src/runtime/calls/relay/relay-wiring.ts';
 import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
 import { setRemovedHere } from '../../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../../src/runtime/devices/repo.ts';
@@ -94,4 +94,11 @@ test('switched off, or no network for linked PCs: the meeting server\'s login, a
   }
   const { s } = setup(t, { peer: 'off' });
   await assert.rejects(relayLogin(s, 'pc', undefined, () => Promise.reject(new Error('it has none'))), /No relay for this call/);
+});
+
+test('a process that runs with --peer off or self relays nothing, though the setting still says lan', { timeout: 30_000 }, async (t) => {
+  const { s, server, times } = setup(t);
+  keepRelayShut(s);
+  assert.deepEqual(await relayLogin(s, 'pc', undefined, server), SERVER);
+  assert.equal(times(), 1);
 });

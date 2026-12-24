@@ -87,6 +87,7 @@ export interface CallRecord extends CallLineMeta {
   endedAt?: number;
   /** The agent that hung up (its voice did, or tool call.leave): the call ended on purpose. */
   hungUp?: string;
+  /** 2.1.217: nobody hung up – the connection of the last device in it stayed away, so the call ended. */ lost?: true;
   lines: CallLine[];
   /** B-081: an agent's call – it rang until `until`; answeredAt when a device took it, declined when the person said no. */
   ring?: CallRing;
@@ -385,13 +386,13 @@ declare module '../api/methods.ts' {
      * Opens this device's call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or
      * the connection. B-081: a callId takes that call – answers a ring (say: the agent's opening line, also posted in the
      * chat), takes the person's own call from their other device (3.1.182: one audio leg per person) or joins it beside
-     * another person's devices. holder: this device as the call names it (callHolder form); joined: it is in beside the holder; own (7.1.14): the person's sound is on another device of theirs, so this one stays quiet.
+     * another person's devices. holder: this device as the call names it (callHolder form); joined: it is in beside the holder; own (7.1.14): the person's sound is on another device of theirs, so this one stays quiet; sound (7.1.16): joined, and the row says the person's sound is here.
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
       params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean; /** 21.1.69: answering a ring – only on the PC that rang: another PC refuses it (conflict, details.rang = that PC) while the PC that rang is reachable. Absent: answered here. */ there?: boolean; /** 7.1.9: this device's stay in the call – a new id for each Join, the same one until its hang-up; an older PC refuses it (bad_request). */ stay?: string };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
-      result: { callId: string; holder: string; say?: string; joined?: true; own?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
+      result: { callId: string; holder: string; say?: string; joined?: true; own?: true; sound?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
     'calls.end': { params: { callId: string; /** The stay that is over (calls.start); a newer one stays in. */ stay?: string; /** Nobody hung up (7.1.13): this device's start failed, so it goes out as one whose connection closed; other people's call goes on. */ dropped?: true }; result: { ok: true } };

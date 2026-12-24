@@ -398,14 +398,14 @@ public final class PairScreens {
 
     private static boolean scanned(String text) {
         String id = ConnectionAddress.scanned(text);
-        if (id == null) { status("This QR code is not an Autark pairing code."); return false; }
+        if (id == null) { status(ConnectionAddress.refused(text, "This QR code is not an Autark pairing code.")); return false; }
         go(id);
         return true;
     }
 
     private static void picked(String text) {
         String id = text == null ? null : ConnectionAddress.scanned(text);
-        if (id == null) { status(text == null ? "No QR code found in this picture." : "This picture's QR code is not an Autark pairing code."); return; }
+        if (id == null) { status(text == null ? "No QR code found in this picture." : ConnectionAddress.refused(text, "This picture's QR code is not an Autark pairing code.")); return; }
         go(id);
     }
 

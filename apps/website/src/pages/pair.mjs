@@ -4,9 +4,10 @@
 // because without App Links (/.well-known/assetlinks.json at the host root) the scan lands here. On an iPhone the Camera
 // opens this page in Safari: it says to type the code in the Autark app (Copy).
 // Never: pairing itself; that happens in the Android app or the iPhone app.
-import { site } from '../config.mjs';
+import { site, stores } from '../config.mjs';
 import { page, pageHero, platformRows, abs } from '../layout.mjs';
 import { icon } from '../icons.mjs';
+import { iphoneCodeNote } from '../data/install.mjs';
 
 // applicationId in apps/android/app/build.gradle (release build).
 const ANDROID_PACKAGE = 'com.teydralab.autark.android';
@@ -33,9 +34,9 @@ ${pageHero({
         <a class="btn btn--ink btn--sm" data-pair-open data-package="${ANDROID_PACKAGE}" data-fallback="${abs('download/android')}" hidden>${icon('android')}<span>Open in ${site.name}</span></a>
         <button class="btn btn--ghost btn--sm" type="button" data-pair-copy hidden>${icon('check')}<span>Copy</span></button>
       </div>
-      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open the ${site.name} app, tap <em>Join</em> and enter this code.</p>
+      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open the ${site.name} app, tap <em>Enter a code instead</em> and type this code.${iphoneCodeNote && ` ${iphoneCodeNote}`}</p>
     </div>
-    <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: the app comes through TestFlight.</p>
+    <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: get it on the <a href="${stores.apple}" rel="noopener">App Store</a>.</p>
     ${platformRows(root)}
   </div>
 </section>`,

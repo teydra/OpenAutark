@@ -22,6 +22,8 @@ export const PACE = {
   page: { first: 500, max: 10_000 },
   /** A link between devices or to the meeting server. */
   link: { first: 1_000, max: 30_000 },
+  /** A straight way to a PC whose link runs over the meeting server (runtime/devices/mesh-direct.ts): fast at first, then next to nothing. */
+  direct: { first: 1_000, max: 5 * 60_000 },
   /** A phone whose page sleeps and says itself when it wakes (sync link-retry.ts): only a safety round, its wake signal links at once. */
   asleep: { first: 5 * 60_000, max: 15 * 60_000 },
   /** Something a person made (a chat line, a report, a recording) waiting for its receiver. */
