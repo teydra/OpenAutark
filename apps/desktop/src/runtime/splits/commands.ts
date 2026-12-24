@@ -376,6 +376,7 @@ export class PartCommands {
     for (const row of this.rows()) {
       if (!row.cloud || row.note !== undefined) continue;
       const job = jobs.get(row.id);
+      if (job?.notice) continue; // its stop is still to be told, with the reason (cloud/jobs.ts say)
       const open = job !== undefined && OPEN_JOB.has(job.state);
       if (job && (open ? !job.stopping : !job.told)) continue;
       this.ended(row.splitId, row.id, job ? jobNote(job)
