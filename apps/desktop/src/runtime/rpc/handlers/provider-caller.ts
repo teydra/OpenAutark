@@ -7,7 +7,7 @@
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import type { DetectionReport } from '../../../shared/model/providers.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { isPersonScope } from '../../security/rpc-guard.ts';
+import { isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
 import { input, notFound, optBool, text } from '../params.ts';
 import { ownWord } from '../own-word.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -40,8 +40,8 @@ function ownOffers({ scope, services }: Caller): boolean {
   return me === undefined || theirs === undefined || me === theirs; // no number yet: this PC's own phone (devices/phones/scope.ts)
 }
 
-/** This PC's user themselves, in the window or on a phone of theirs: whose plans these are. No agent or script in any mode, no other user's phone. */
-export const plansOwner = (ctx: Caller): boolean => isPersonScope(ctx.scope) && ownOffers(ctx);
+/** This PC's user themselves, in the window or on a phone of theirs: whose plans these are. No agent or script in any mode, no other user's phone, and not the phone app on another screen than the phone's own (an agent may be tapping there). */
+export const plansOwner = (ctx: Caller): boolean => isPersonClick(ctx.scope) && ownOffers(ctx);
 
 /** The report as this caller sees it: the offers name the person's plans and other companies, so only the person gets them, no agent or script. */
 export function offersFor(ctx: Caller, report: DetectionReport): DetectionReport {
@@ -63,7 +63,7 @@ export function registerPlanPcs(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     // Not personOnly: a PC another member's device wrote into the list asks here too, so no agent answers in any mode
-    if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person says which PCs are theirs, in Autark\'s window or on their phone.');
+    if (!isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person says which PCs are theirs, in Autark\'s window or on their phone.');
     offersOnly(ctx);
     const o = input(params);
     const mine = optBool(o, 'mine');

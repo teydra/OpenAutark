@@ -133,6 +133,7 @@ const AGENT_WF: ClientScope = { kind: 'owner', person: true, agentId: 'agt_felix
 const MAIN: ClientScope = { kind: 'owner', main: true };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true };
 const PHONE_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001' };
+const PHONE_ASIDE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true, aside: true }; // the phone app on an agent's second screen
 const MCP: ClientScope = { kind: 'agent', agentId: 'agt_felix000001', runId: 'run_1' };
 
 function handlers(mode?: 'trust' | 'secure', more: object = {}) {
@@ -255,13 +256,13 @@ test('a plan of the person\'s other PC is used by the person alone, and only the
     const uses = async (scope: ClientScope): Promise<void> => assert.deepEqual(await call('accounts.useFound', { key }, scope), { id: 'acc_x' });
     for (const scope of [WINDOW, PHONE]) await uses(scope);
     assert.deepEqual(log, [`use ${key}`, `use ${key}`]);
-    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.useFound', { key }, scope));
+    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN, PHONE_ASIDE]) await forbidden(call('accounts.useFound', { key }, scope));
     assert.equal(log.length, 2, mode);
   }
   const report = { clis: [], envKeys: [], found: [CODEX], notMine: [{ device: 'dev_laptop000001', name: 'Laptop' }] } as unknown as DetectionReport;
   const seen = (scope: ClientScope): DetectionReport => offersFor({ scope, services: {} as RuntimeServices }, report);
   assert.deepEqual([seen(WINDOW), seen(PHONE)], [report, report]);
-  for (const scope of [OWNER, MAIN, AGENT_WF, MCP]) assert.deepEqual(seen(scope), { clis: [], envKeys: [], found: [] });
+  for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_ASIDE]) assert.deepEqual(seen(scope), { clis: [], envKeys: [], found: [] });
 });
 
 test('Use says for whom, and Remove takes a plan from all the person\'s companies only by their own click: an agent\'s, a script\'s or another CEO\'s stays in this company (23.12.2026)', async () => {
@@ -280,7 +281,7 @@ test('Use says for whom, and Remove takes a plan from all the person\'s companie
       await removes(scope, { everywhere: true }, 'remove acc_x everywhere');
       await removes(scope, {}, 'remove acc_x');
     }
-    for (const scope of [OWNER, MAIN, AGENT_WF, CEO_PHONE]) await removes(scope, { everywhere: true }, 'remove acc_x');
+    for (const scope of [OWNER, MAIN, AGENT_WF, CEO_PHONE, PHONE_ASIDE]) await removes(scope, { everywhere: true }, 'remove acc_x');
   }
 });
 
@@ -423,7 +424,7 @@ test('"It is mine" about another PC opens this PC\'s plans to it: only the perso
     const { call, log } = handlers(mode);
     assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, WINDOW), { ok: true });
     assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: false }, PHONE), { ok: true });
-    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, scope));
+    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN, PHONE_ASIDE]) await forbidden(call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, scope));
     assert.deepEqual(log, ['planPc dev_desk00000001 true', 'planPc dev_desk00000001 false'], mode);
     await assert.rejects(call('accounts.planPc', { device: 'dev_desk00000001' }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
   }

@@ -268,7 +268,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const key = text(o, 'key', { max: 300 });
     // Another PC makes that plan by the person's word, which its answer to this one rests on: no agent gives it in any mode
-    if (key.startsWith('device:') && !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
+    if (key.startsWith('device:') && !isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
     return ctx.services.accounts.useFound?.(key, optBool(o, 'everyone') === true) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
