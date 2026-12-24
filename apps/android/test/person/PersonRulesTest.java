@@ -83,6 +83,14 @@ public final class PersonRulesTest {
         for (int again = 0; again < 2; again++) check(Keys.isKey(noPoint) && !Keys.signedBy(all, noPoint, "a text", sig), "a key that is no point, asked again too");
         for (int i = 0; i < 2_100; i++) check(Keys.signedBy(all, pub("one of many " + i), "a text", sig) && Keys.ORDINARY.size() <= 2_000, "the keys it remembers do not pile up");
         check(Keys.signedBy(LIBRARY, a, "a text", sig), "a key it had forgotten");
+        // { byte, value, 1 inside }: 32 bytes that only begin like the neutral point, as the PC's own arithmetic answers them.
+        int[][] almost = { { 0, 0, 0 }, { 0, 1, 1 }, { 0, 2, 0 }, { 1, 1, 1 }, { 1, 2, 0 }, { 2, 1, 0 }, { 15, 1, 0 }, { 15, 2, 1 }, { 30, 1, 0 }, { 30, 3, 1 }, { 31, 1, 0 } };
+        for (int[] one : almost) {
+            byte[] point = new byte[32];
+            point[0] = 1;
+            point[one[0]] = (byte) one[1];
+            equal(one[2] == 1, Signatures.inMainGroup(point), "byte " + one[0] + " is " + one[1] + ": in the main group");
+        }
     }
 
     /** The signature with this number as its second half. */
