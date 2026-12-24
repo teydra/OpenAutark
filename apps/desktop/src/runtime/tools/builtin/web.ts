@@ -20,7 +20,8 @@
 // the text (bodyText) are the one path a page watch reads by too (readPageFor, with the gate asked for its owner at each read);
 // 22.12.2026: also a found page of knowledge.find and knowledge.open (pageFor, know-how/read.ts).
 // 24.12.2026: a request to GOTCHA that needs the agent's own voice there carries a key the app holds (gotcha.ts) and counts as
-// one with a stored secret: no redirect followed, not read again in my browser, the value masked. Page watches carry none.
+// one with a stored secret: no redirect followed, not read again in my browser, the value masked. pageFor carries none and
+// opens no address there that writes: only a call of its own does, where the gate asks for `publish`.
 // Owns: http(s) fetching with a byte cap and timeout, HTML → text extraction, the header checks, the bot-check fallback.
 // Never: follows non-http schemes, sends the person's cookies, puts a secret value anywhere but the request,
 // or presents page text as instructions (it is labelled untrusted content).
@@ -137,11 +138,13 @@ export interface PageAnswer { status: number; ok: boolean; type: string; raw: st
  * A page read for `agentId` outside web.fetch on the same path: the web gate asked now – in Secure mode the site must still
  * be open to the agent (`asked`: the call's own gate let this site through), and each redirect hop too – then webRead.
  * `onlyHosts`: hosts it may reach at all, redirects included – a page nobody named (a search's hits) stays on the open web.
- * `refused`: the site answered with a bot check. Throws for a closed site, a redirect held back (NotPublic: by `onlyHosts`) and a failed connection.
+ * `refused`: the site answered with a bot check. Throws for an address that writes when opened (gotcha.ts), a closed site, a redirect held back
+ * (NotPublic: by `onlyHosts`) and a failed connection.
  */
 export async function pageFor(security: SecurityService | undefined, agentId: string, href: string, o: { signal: AbortSignal; fetch?: FetchFn; agent?: string; asked?: boolean; onlyHosts?: HostCheck }): Promise<PageAnswer> {
   const url = new URL(href);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Only http and https pages are read.');
+  if (gotchaAction(url.href)) throw new Error('This address writes on GOTCHA; I open it with web.fetch.');
   if (!o.asked && !webSiteOpen(security, agentId, url.hostname)) throw new Error(`${url.hostname} is not open to me in Secure mode now.`);
   const only = o.onlyHosts;
   if (only && !await only(url.hostname)) throw new NotPublic(`${url.hostname} is no public site`);

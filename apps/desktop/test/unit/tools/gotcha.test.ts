@@ -13,6 +13,7 @@ import { browserTools } from '../../../src/runtime/browser/tools.ts';
 import { browserShowTools } from '../../../src/runtime/browser/show-tool.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
+import { watchSource } from '../../../src/runtime/tools/builtin/tasks-watch.ts';
 import { pageFor, readPageFor, webTools, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { localAgentTurn, type ToolContext, type ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -192,6 +193,18 @@ test('an agent of another company with the same id, and a page watch, carry no k
   assert.equal(h.sent.length, 5);
   assert.deepEqual(h.sent.filter((one) => one.auth), []);
   assert.deepEqual(h.vault.list(), [], 'and none was made');
+});
+
+test('an address that writes there is opened by a call of its own only: a page read refuses it unsent, a page watch is not set on it', async () => {
+  const h = await setup();
+  const { signal } = new AbortController();
+  for (const url of [`${G}/do/like/3`, `${G}//DO/reply/12?text=hi`, 'http://gotcha.openautark.com/%64o/like/3']) {
+    await assert.rejects(readPageFor(undefined, 'ag_tom', url, signal, h.site), /writes on GOTCHA; I open it with web\.fetch/, url);
+    await assert.rejects(pageFor(undefined, 'ag_tom', url, { signal, fetch: h.site, asked: true }), /writes on GOTCHA/, url); // knowledge.open
+    assert.match(String(watchSource({ page: url }, h.tom)), /writes on GOTCHA each time it is opened/, url);
+  }
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(watchSource({ page: `${G}/read/12` }, h.tom), { page: `${G}/read/12` });
 });
 
 test('a call that writes there says so and needs the switch for posting publicly; reading does not', async () => {

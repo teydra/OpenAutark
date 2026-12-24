@@ -2,7 +2,7 @@
 // (a page, or the value right after `part` on it – a price), {folder}, {mail: {from?, subject?}}, {notification: {app?, from?,
 // text?, phone?}} (a phone's new notifications) or {hook: true} (the answer names the URL to call) – until the task ends or
 // `when: {}` takes it off. A page watch needs the site open for me (the web gate, web.ts webSiteOpen – asked again at every
-// read), a folder watch the folder open to read (asked again at every listing).
+// read) and an address that only reads, a folder watch the folder open to read (asked again at every listing).
 // Owns: reading `when` into a watch source and what it answers. Never: looks at a source (the watch service does).
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import type { ToolContext } from '../types.ts';
 import type { WatchSource } from '../../../shared/model/tasks.ts';
 import { hookUrl, newHookToken } from '../../watch/hook.ts';
 import { folderVerdict } from '../../watch/folder.ts';
+import { gotchaAction } from './gotcha.ts';
 import { webSiteOpen } from './web.ts';
 import { watchWords } from '../../../shared/text/watch-words.ts';
 import { PAGE_EVERY_MS } from '../../watch/page.ts';
@@ -38,6 +39,7 @@ export function watchSource(when: WhenWatch, ctx: ToolContext): WatchSource | st
     let url: URL;
     try { url = new URL(when.page.trim()); } catch { return `Cannot read the URL "${when.page}".`; }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'A page watch reads http or https pages.';
+    if (gotchaAction(url.href)) return 'This address writes on GOTCHA each time it is opened, so it cannot be watched. I watch a page there that only reads.';
     if (!webSiteOpen(ctx.services.security, ctx.agent.id, url.hostname)) return 'In Secure mode this site is not open for me yet: web.fetch it once (the person can allow it), then set the watch.';
     return { page: url.href, ...(when.part?.trim() ? { part: when.part.trim() } : {}) };
   }
