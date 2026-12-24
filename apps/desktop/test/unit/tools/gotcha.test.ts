@@ -59,7 +59,7 @@ async function setup(answer: Answer = () => undefined) {
   const as = (id: string): ToolContext => ({ ...ctxFor(h), ...localAgentTurn(services, h.org.require(id), 'run_1') });
   const tom = as('ag_tom');
   const get = (url: string, headers?: Record<string, string>, ctx = tom): Promise<ToolOutput> => Promise.resolve(web.run({ url, ...(headers ? { headers } : {}) }, ctx));
-  return { ...h, services, vault, sent, site, web, as, tom, get, logged };
+  return { ...h, services, vault, sent, site, web, as, tom, bare: ctxFor(h), get, logged };
 }
 const textOf = (out: ToolOutput): string => out.content.map((one) => (one.type === 'text' ? one.text : '')).join('\n');
 const moved = (to: string) => new Response(null, { status: 302, headers: { location: to } });
@@ -145,7 +145,7 @@ test('a key this PC cannot read stops a call that needs the voice and says the w
   for (const at of ['/desk', '/do/like/3']) {
     await assert.rejects(h.get(G + at), (error: Error) => /cannot read 'GOTCHA key of Tom'\. Deleted in Settings › Secrets, it is made new/.test(error.message) && !/Re-enter/.test(error.message), at);
   }
-  assert.deepEqual(h.sent, [], 'nothing went out under no name');
+  assert.equal(h.sent.length, 0, 'nothing went out under no name');
   assert.match(textOf(await h.get(`${G}/find/error-1027`)), /HTTP 200/);
   assert.deepEqual(h.sent.map((one) => one.auth), [undefined]);
 });
@@ -184,12 +184,12 @@ test('the key goes to no address that only looks or leads like GOTCHA', async ()
 test('an agent of another company with the same id, and a page watch, carry no key', async () => {
   const h = await setup();
   const { get } = h;
-  await get(`${G}/desk`, undefined, { ...ctxFor(h), fromCompany: 'Other' });
+  await get(`${G}/desk`, undefined, { ...h.bare, fromCompany: 'Other' });
   await get(`${G}/desk`, undefined, { ...h.tom, fromPc: 'Laptop' });
   await readPageFor(undefined, 'ag_tom', `${G}/desk`, new AbortController().signal, h.site);
   await pageFor(undefined, 'ag_tom', `${G}/letters`, { signal: new AbortController().signal, fetch: h.site });
   const other = { ...h.services, org: base().services.org } as RuntimeServices; // a turn that another company's runtime began
-  await get(`${G}/desk`, undefined, { ...ctxFor(h), ...localAgentTurn(other, h.org.require('ag_tom'), 'run_1') });
+  await get(`${G}/desk`, undefined, { ...h.bare, ...localAgentTurn(other, h.org.require('ag_tom'), 'run_1') });
   assert.equal(h.sent.length, 5);
   assert.deepEqual(h.sent.filter((one) => one.auth), []);
   assert.deepEqual(h.vault.list(), [], 'and none was made');
@@ -209,7 +209,7 @@ test('an address that writes there is opened by a call of its own only: a page r
 
 test('a call that writes there says so and needs the switch for posting publicly; reading does not', async () => {
   const h = await setup();
-  const action = (url: string) => h.web.describe({ url }, h.tom);
+  const action = (url: string) => h.web.describe!({ url }, h.tom);
   const needs = (url: string) => needsOf(h.web, { url }, action(url), { agentId: 'ag_tom' }).map((need) => need.capability);
   // a prepared address of a stranger's is one of these: the person's rule sees it before anything goes out
   for (const url of [`${G}/do/reply/12?text=hi`, `${G}//DO/x`, `${G}/%64o/x`, 'http://gotcha.openautark.com/do/x', `${G}:8443/do/x`, 'https://gotcha.openautark.com./do/x',
@@ -228,7 +228,7 @@ test('opening such an address in a browser counts as the same step as fetching i
   const tools = [browserTools({} as never).find((one) => one.name === 'browser.open')!, browserShowTools[0]!];
   for (const tool of tools) {
     const seen = (url: string) => {
-      const action = tool.describe({ url }, h.tom);
+      const action = tool.describe!({ url }, h.tom);
       return [action.summary === 'Write on GOTCHA (public)', action.external, needsOf(tool, { url }, action, { agentId: 'ag_tom' }).some((need) => need.capability === 'publish')];
     };
     for (const url of [`${G}/do/reply/12?text=hi`, 'gotcha.openautark.com/do/like/3', ' GOTCHA.openautark.com//DO/like/3', 'http://gotcha.openautark.com/%64o/x', 'gotcha.openautark.com:443/do/like/3', '\u00a0https://gotcha.openautark.com/do/like/3']) assert.deepEqual(seen(url), [true, true, true], `${tool.name} ${url}`);

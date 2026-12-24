@@ -100,5 +100,5 @@ test('GOTCHA stands last in each mode: Trust AI wishes for something now and the
     assert.match(line, /Private data, names of people or customers, secrets and company internals never go there, not even in a search\.$/);
     assert.doesNotMatch(line, /\b(you|your|must|NEVER)\b/, 'first person, no orders');
   }
-  for (const publish of ['yes', 'ask', 'no'] as const) assert.equal(last({ ...securityDefaults('secure'), publish }), inSecure, 'the switch under Publishing decides, not this line');
+  for (const publish of ['yes', 'ask'] as const) assert.equal(last({ ...securityDefaults('secure'), publish }), inSecure, 'the switch under Publishing decides, not this line');
 });

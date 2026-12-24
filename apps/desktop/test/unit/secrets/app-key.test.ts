@@ -133,7 +133,7 @@ test('no agent finds, exports or deletes one, by its id or with all the others; 
   const { vault, services, ctx, db } = await setup(t);
   Object.assign(services, { host, clock: new ManualClock() });
   await vault.save({ id: 'sec_shop', label: 'GOTCHA shop token', kind: 'token', value: 'shop-token-value' });
-  const run = async (name: string, args: object) => JSON.stringify(await secretTools.find((tool) => tool.name === name)!.run(args, ctx));
+  const run = async (name: string, args: Record<string, unknown>) => JSON.stringify(await secretTools.find((tool) => tool.name === name)!.run(args, ctx));
 
   const listed = await run('secrets.list', { query: 'gotcha' });
   assert.match(listed, /sec_shop/);
