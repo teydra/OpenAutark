@@ -130,7 +130,7 @@ export function startDesktopBridge(): void {
       document.addEventListener('visibilitychange', shown);
       return () => document.removeEventListener('visibilitychange', shown);
     };
-    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held);
+    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held, voice.starting);
     onNative('voice.stop', stopAllVoice);
     startSignInBack(); // 2.1.110: a plan sign-in confirmed in the phone's browser, and one still open after a reload
     // 21.12.2026: nothing follows the Android app's "Count my use anonymously" any more – it covers only the phone's own
