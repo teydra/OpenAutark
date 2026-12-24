@@ -153,7 +153,7 @@ const openTool = (out: Outside): ToolDef => defineTool<{ id: string; file?: stri
 });
 
 export function findToolsWith(deps: Partial<Outside> = {}): ToolDef[] {
-  const out: Outside = { fetch: deps.fetch ?? ((url, init) => fetch(url, init)), addresses: deps.addresses ?? addressesOf };
+  const out: Outside = { fetch: deps.fetch ?? ((url, init) => fetch(url, init)), addresses: deps.addresses ?? addressesOf, pause: deps.pause };
   return [findTool(out), openTool(out)];
 }
 
