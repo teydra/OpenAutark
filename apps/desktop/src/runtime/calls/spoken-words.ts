@@ -86,6 +86,22 @@ export const calling = (word: string): boolean => [RINGING, RUNG, COL, RUF].some
 export const ringsMe = (said: readonly string[]): boolean => said.some((word, n) => calling(word)
   && (/^(me|mich|us|uns)$/.test(said.slice(n + 1).find((next) => !SOON.has(next)) ?? '') || (/^(mich|uns)$/.test(said[n - 1] ?? '') && said[n - 2] !== 'fur')));
 
+/** A piece that ends with who says something, and to whom: "She said to me.", "Gestern habe ich dem Handy gesagt." – not "Clara said yes." */
+const SAYS = /(^| )(said|says|told|tells|shouted|yelled|asked|gesagt|gemeint|sagte?|meinte?|fragte|dij[oe]|dice|(a|ai|ont) dit|detto|powiedzia[lł]\p{L}*|mowi\p{L}*|soyledi\p{L}*|dedi\p{L}*|zei|zegt|gezegd|disse|falou)( (to|zu|al?|au|alla|do|tegen|ao|para|the|my|our)( \p{L}+){1,2}| (me|us|him|her|them|mir|uns|ihm|ihr|er|sie))?$/u;
+/** … said to the phone itself, or a way of speaking: "I told you, call Thomas.", "Wie gesagt, ruf Thomas an.", "I said, call Thomas!" */
+const SAYS_NOW = /\b(you|dir|euch|te|ti|t|ci|sana|as|like|wie|schon|doch|already|kurz|besser|anders|ehrlich) |^(i( just)? said|ich sagte|(ich )?habe?( ich)? gesagt)$/u;
+/** A piece that says who said it, and what comes next is told: "She said to me." */
+export const saysSo = (words: string): boolean => SAYS.test(words) && !SAYS_NOW.test(words);
+/** Somebody who rang, in the past: "Gestern habe ich Thomas angerufen". In English only with more of the tale, because a recognizer writes "I called Thomas" for an order too. */
+export const RANG = /\b(yesterday|earlier|ago|last|already|this morning)\b.* (called|phoned|rang)\b|\b(called|phoned|rang) .*\b(yesterday|earlier|ago|last|already|this morning|told|said|asked)\b|\b(hab|habe|hat|haben|hatten?) .*angerufen\b|\brief (ich|er|sie|wir|es)\b/u;
+/** Another time than now, right beside the name: "Call Thomas at nine.", "Ruf Thomas morgen an." – not "Call Thomas about the tiles for tomorrow." … */
+const HOUR = '(\\d+|half|halb|noon|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins?|zwei|drei|vier|funf|sechs|sieben|acht|neun|zehn|elf|zwolf)';
+const LATER = new RegExp(`^(tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|(at|um|gegen|around|by) ${HOUR}|in (an?|einer?|${HOUR}) \\w+|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald|after|nach) \\w+)\\b`);
+/** … and what may stand between the two. */
+const AGAIN = /^(back|again|please|bitte|mal|doch|dann|then|zuruck|wieder|nochmal|kurz|eben)$/;
+/** The words behind a name, or ahead of it, begin with another time than now. */
+export const later = (words: readonly string[]): boolean => LATER.test(words.filter((word) => !AGAIN.test(word)).join(' '));
+
 /** Some word asks to ring somebody, to join them or to talk to them, however it is put. */
 export const asksToRing = (said: readonly string[]): boolean => said.some((word) => calling(word) || RINGS.has(word) || TALK.has(word) || REACHES.test(word));
 

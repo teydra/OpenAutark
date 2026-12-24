@@ -6,7 +6,7 @@
 
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { asksToRing, calling, FILLER, lastSentence, MEETING, pieces, plain, RINGS, ringsMe, rung, soundOf, tellsAt, tellsBehind, verb } from './spoken-words.ts';
+import { asksToRing, calling, FILLER, lastSentence, later, MEETING, pieces, plain, RANG, RINGS, ringsMe, rung, saysSo, soundOf, tellsAt, tellsBehind, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -51,17 +51,6 @@ const WITH = /^(with|mit)$/;
 const NO_MATTER = /\b((no|kein) problem\w*|no (worries|doubt|rush|hurry|hay (problema|prisa))|keine (frage|sorge|eile|hektik)|eilt (ja )?nicht|pas de presse|pas de (probleme|souci)|nie ma (problemu|sprawy)|(why|warum|wieso|pourquoi|perche|por ?que|dlaczego) (not|nicht|pas|non?|nie|nao)|(you|i) know)\b/g;
 /** Gives it up or asks for somebody else, and no "no" is said: "Okay, lass es.", "Wrong person." */
 const GIVES_UP = /\b(forget|vergiss|never mind|hold on|lass (es|das|mal|gut|stecken)|leave it|laisse tomber|olvidalo|dejalo|wrong|falsch\w*|(someone|somebody|jemand) (else|ander\w*)|neither|nobody|no one|none|niemand\w*|keine[nrs]?|weder)\b/;
-/** A piece that ends with who says something, and to whom: "She said to me.", "Gestern habe ich dem Handy gesagt." – not "Clara said yes." */
-const SAYS = /(^| )(said|says|told|tells|shouted|yelled|asked|gesagt|gemeint|sagte?|meinte?|fragte|dij[oe]|dice|(a|ai|ont) dit|detto|powiedzia[lł]\p{L}*|mowi\p{L}*|soyledi\p{L}*|dedi\p{L}*|zei|zegt|gezegd|disse|falou)( (to|zu|al?|au|alla|do|tegen|ao|para|the|my|our)( \p{L}+){1,2}| (me|us|him|her|them|mir|uns|ihm|ihr|er|sie))?$/u;
-/** … said to the phone itself, or a way of speaking: "I told you, call Thomas.", "Wie gesagt, ruf Thomas an.", "I said, call Thomas!" */
-const SAYS_NOW = /\b(you|dir|euch|te|ti|t|ci|sana|as|like|wie|schon|doch|already|kurz|besser|anders|ehrlich) |^(i( just)? said|ich sagte|(ich )?habe?( ich)? gesagt)$/u;
-/** Somebody who rang, in the past: "Gestern habe ich Thomas angerufen". In English only with more of the tale, because a recognizer writes "I called Thomas" for an order too. */
-const RANG = /\b(yesterday|earlier|ago|last|already|this morning)\b.* (called|phoned|rang)\b|\b(called|phoned|rang) .*\b(yesterday|earlier|ago|last|already|this morning|told|said|asked)\b|\b(hab|habe|hat|haben|hatten?) .*angerufen\b|\brief (ich|er|sie|wir|es)\b/u;
-/** Another time than now, right beside the name: "Call Thomas at nine.", "Ruf Thomas morgen an." – not "Call Thomas about the tiles for tomorrow." … */
-const HOUR = '(\\d+|half|halb|noon|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins?|zwei|drei|vier|funf|sechs|sieben|acht|neun|zehn|elf|zwolf)';
-const LATER = new RegExp(`^(tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|(at|um|gegen|around|by) ${HOUR}|in (an?|einer?|${HOUR}) \\w+|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald|after|nach) \\w+)\\b`);
-/** … and what may stand between the two. */
-const AGAIN = /^(back|again|please|bitte|mal|doch|dann|then|zuruck|wieder|nochmal|kurz|eben)$/;
 /** Words of FILLER that may be said to somebody: "Thomas, kannst du?", "Thomas, okay." */
 const SAID = /^(ich|i|me|mich|you|du|ok|okay)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
@@ -179,12 +168,11 @@ function toldAt(target: CallTarget, all: readonly CallTarget[], parts: readonly 
     const names = heardNames(part, all), mine = names.filter((hit) => hit.target === target);
     return names.length ? mine.some((hit) => rung(part, hit.from, hit.count)) : starts(part, part.findIndex(calling));
   };
-  const says = (words: string) => SAYS.test(words) && !SAYS_NOW.test(words);
   let from = -1;
   for (const [n, part] of parts.entries()) {
     const ring = rings(part);
     if (!ring && !(starts(part, tellsAt(part)) && heardNames(part, [target]).length)) continue;
-    if (!says(parts[n - 1]?.join(' ') ?? '') && !(ring && RANG.test(part.join(' ')))) return -1;
+    if (!saysSo(parts[n - 1]?.join(' ') ?? '') && !(ring && RANG.test(part.join(' ')))) return -1;
     if (from < 0) from = n;
   }
   return from;
@@ -199,7 +187,7 @@ export function uncalled(target: CallTarget, all: readonly CallTarget[], text: s
   const said = plain(text), [hit] = heardNames(said, [target]), parts = pieces(text).map(plain);
   const orders = parts.flatMap((part) => heardNames(part, [target]).filter((one) => rung(part, one.from, one.count)).map((one) => ({ part, ...one }))); // also "Uf Thomas an."
   if (toldAt(target, all, parts) >= 0 || (!orders.length && parts.some(ringsMe) && parts.every((part) => ringsMe(part) || !part.some(calling)))) return true;
-  if (orders.length && orders.every(({ part, from, count }) => LATER.test(part.slice(from + count).filter((word) => !AGAIN.test(word)).join(' ')) || LATER.test(part.slice(0, from).filter((word) => !small(word) && !calling(word)).join(' ')))) return true;
+  if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
   return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
 }
 
