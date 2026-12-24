@@ -61,7 +61,7 @@ test('a window and a member\'s PC get logins for their own devices; the end of t
   const port = Number(own.servers[0].urls[0].split(':')[2].split('?')[0]);
   assert.equal(await listens(port), true);
 
-  assert.deepEqual(method.kinds, ['ceo', 'employee', 'employer'], 'linked PCs of this company, nobody else');
+  assert.deepEqual(method.kinds, ['ceo', 'coceo', 'employee', 'employer'], 'linked PCs of this company, another CEO\'s too, nobody else');
   const ask = { op: 'login', conversationId: chat.id, callId };
   const ben = await method.serve!({ ...ask, leg: 'dev_ben/device:pc' }, 'dev_ben') as MediaRelayAnswer;
   assert.ok(ben.servers[0].username && ben.servers[0].username !== own.servers[0].username);

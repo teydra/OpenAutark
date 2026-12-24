@@ -27,6 +27,8 @@ export function stayed<T extends Stays>(record: T, who: string, stay: string | u
 }
 
 export const isOver = (record: Stays | undefined, stay: string | undefined): boolean => stay !== undefined && record?.out?.includes(stay) === true;
+/** A leave that names the `next` stay of its device is no hang-up of the person while that one is not over: the device moved. */
+export const movedOn = (record: Stays, { next }: Pick<CallJoin, 'next'>): boolean => next !== undefined && !isOver(record, next);
 export const over = <T extends Stays>(record: T, stay: string): T => (isOver(record, stay) ? record : { ...record, out: [...(record.out ?? []), stay].slice(-OUT) });
 
 /** The row the holder leaves: its `stay` is over (none: its connection closed), its leg `who` belongs to none any more. */

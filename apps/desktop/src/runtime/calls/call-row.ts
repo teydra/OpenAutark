@@ -141,8 +141,8 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
   if (typeof details?.callId !== 'string' || typeof device?.participant !== 'string' || typeof device.name !== 'string') return undefined;
   const asked = details.handoff as Partial<AudioHandoff> | null | undefined; // the sound is never read from a note's device: the row's holder writes it
   const from = typeof asked?.from === 'string' ? asked.from.slice(0, 200) : undefined;
-  const recording = notedRecording(details.recording);
-  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}), ...(device.signs === true ? { signs: true } : {}), ...stayIn(device.stay) } };
+  const recording = notedRecording(details.recording), stay = stayIn(device.stay), next = details.left === true && stay.stay ? stayIn(device.next).stay : undefined;
+  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}), ...(device.signs === true ? { signs: true } : {}), ...stay, ...(next ? { next } : {}) } };
 }
 
 /**
@@ -153,7 +153,7 @@ export function notedDevice(message: Message): { callId: string; device: CallJoi
 export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff; recording?: RecordingNote }, also: readonly CallJoin[] = []): CallRecord {
   if (noted.recording) return recordingNoted(record, noted.device, noted.recording);
   const who = callHolder(noted.device), person = noted.device.personId;
-  const { stay, ...device } = noted.device;
+  const { stay, next: _next, ...device } = noted.device; // where it goes on is the note's word (heard-notes.ts row), never the row's
   if (noted.left && stay) { const told = hungUp(record, [device, ...also], stay); return withoutDevices(told.record, told.out.map(callHolder)); }
   if (noted.left) return withoutDevices(record, [who, ...also.map(callHolder)]);
   if (isOver(record, stay)) return record; // it hung up before its join came here

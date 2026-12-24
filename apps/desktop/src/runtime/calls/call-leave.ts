@@ -25,6 +25,8 @@ export interface LeaveWays {
   out(callId: string, device: CallDevice): void;
   /** A device of this PC as a call names it (callHolder form). */
   who(deviceKey: string): string;
+  /** The stay by which a device of this PC is in the call now. */
+  stay(callId: string, deviceKey: string): string | undefined;
 }
 
 /** A device beside the holder leaves, alone. A device not in the call: forbidden. */
@@ -91,7 +93,13 @@ export function lateRow(ways: LeaveWays, message: Message, heard: Gone, held: (c
   const pc = thisPc(ways.s), given = (record: CallRecord | undefined) => (record && !held(record.id) && callState(record, ways.s.clock.now()) === 'running' ? handedLate(ways, record, heard) : undefined);
   const record = callRecord(message);
   if (!pc || !record || callState(record, ways.s.clock.now()) !== 'running') return;
-  if (!given(record)) { for (const leg of leftovers(record, heard)) ways.left(message.conversationId, record.id, { ...leg, pc }, true); return; }
+  if (!given(record)) {
+    for (const leg of leftovers(record, heard)) {
+      const next = ways.stay(record.id, leg.participant.slice('device:'.length)); // it moved here: nobody hung up
+      ways.left(message.conversationId, record.id, { ...leg, pc, ...(next && next !== leg.stay ? { next } : {}) }, true);
+    }
+    return;
+  }
   queueMicrotask(() => { const device = given(ways.record(message.conversationId, record.id)); if (device) takeUp(record.id, device); });
 }
 

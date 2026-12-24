@@ -413,10 +413,10 @@ test('the file a closed PC waits with names only the person\'s own devices, and 
 function call(d: ReturnType<typeof desk>, chat: string) {
   const core = new DeviceSync(d.services, d.numbers, [...numberKinds(d.services, d.numbers), ...rowKinds(d.services)], { pokeMs: 0 });
   let lines = 0;
-  /** What a device says of the call, as the line its PC sends; each is made a second after the one before. */
-  const line = (device: CallJoin, more: { left?: boolean; recording?: { id: string; startedAt?: number } } = {}, id = `2.3.${++lines}`) => {
+  /** What a device says of the call, as the line its PC sends; each is made a second after the one before. `left` is a hang-up, with `hungUp: false` a lost link. */
+  const line = (device: CallJoin, more: { left?: boolean; hungUp?: boolean; recording?: { id: string; startedAt?: number } } = {}, id = `2.3.${++lines}`) => {
     const left = Boolean(more.left), at = d.clock.now() + lines * 1000;
-    const note = more.recording ? recordingNote(chat, open, device, more.recording) : deviceNote(chat, open, device, left, left);
+    const note = more.recording ? recordingNote(chat, open, device, more.recording) : deviceNote(chat, open, device, left, more.hungUp ?? left);
     const like = d.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [row])!;
     return { k: 'messages', id, l: 5, at, by: device.pc!, s: { ...like, id, author_id: note.authorId, author_kind: note.authorKind, kind: note.kind, body: note.body, silent: 1, meta: JSON.stringify(note.meta), created_at: at } };
   };
@@ -704,11 +704,11 @@ test('an employee\'s join or leave told to the person\'s other PC, while the cal
   const max = { ...c.leg('max_pc'), personId: `user:${LENA}` };
   await c.synced(max, false, 'lena_pc');
   assert.deepEqual(c.legs(), [], 'another CEO\'s PC speaks for no employee');
-  await c.synced(max, false, 'stan_two');
+  await c.take('stan_two', { ...c.line(max, {}, '1.2.1'), by: 'stan_two' });
   assert.deepEqual(c.now().joined?.map((one) => [one.pc, one.personId]), [['max_pc', `user:${MAX}`]], 'whose leg it is says the PC\'s own record');
   await c.synced(max, true, 'lena_pc');
   assert.deepEqual(c.legs(), ['max_pc/device:pc']);
-  await c.synced(max, true, 'stan_two');
+  await c.take('stan_two', { ...c.line(max, { left: true }, '1.2.2'), by: 'stan_two' });
   assert.deepEqual([c.legs(), c.now().endedAt], [[], undefined], 'he hung up, the call goes on');
 });
 
@@ -793,6 +793,102 @@ test('a hang-up ends a call between two people when it comes from one of them in
   c.note('lena_pc');
   c.note('lena_pc', { left: true, hungUp: true });
   assert.notEqual(c.now().endedAt, undefined);
+});
+
+/** A call between Stan and Lena, who has a second PC: her phone is in it by that one. `phone`: it on a PC, by a stay; `next`: the stay it is in by now. */
+async function twoIn() {
+  const d = desk();
+  d.repo.upsert(record('lena_two'));
+  d.numbers.put({ list: 'devices', entry: entry(5, LENA, 'lena_two') });
+  whose(d.db, { lena_two: LENA });
+  d.org.add(agent('ag_tom', 'ag_tom'));
+  const chat = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' }).id;
+  d.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_lena', 'human', 1)", [chat]);
+  const c = call(d, chat);
+  const phone = (pc: string, stay?: string, next?: string): CallJoin => ({ ...c.leg(pc, 'dev_phone'), ...(stay ? { stay } : {}), ...(next ? { next } : {}) });
+  await c.take('lena_two', c.line(phone('lena_two', 'stay_1'), {}, '2.5.1'));
+  assert.deepEqual(c.legs(), ['lena_two/device:dev_phone']);
+  return { c, phone };
+}
+
+test('a phone that moved to the person\'s other PC stays in the call of two, also when the end of its earlier stay comes before its join', async () => {
+  const { c, phone } = await twoIn();
+  const join = c.line(phone('lena_pc', 'stay_2')), moved = c.line(phone('lena_pc', 'stay_1', 'stay_2'), { left: true });
+  await c.take('lena_pc', moved);
+  assert.deepEqual([c.legs(), c.now().endedAt], [['lena_pc/device:dev_phone'], undefined], 'in by the stay it goes on with');
+  await c.take('lena_pc', join);
+  assert.deepEqual([c.legs(), c.now().endedAt], [['lena_pc/device:dev_phone'], undefined], 'the join told late');
+  assert.equal(JSON.stringify(c.now()).includes('"next"'), false, 'the row keeps nothing of it');
+  await c.take('lena_pc', c.line(phone('lena_pc', 'stay_2'), { left: true }));
+  assert.deepEqual([c.legs(), c.now().endedAt !== undefined], [[], true], 'then she hangs up');
+});
+
+test('a phone that moved and hung up, all told late: the call of two ends', async () => {
+  for (const first of ['moved', 'hungUp'] as const) {
+    const { c, phone } = await twoIn();
+    const join = c.line(phone('lena_pc', 'stay_2'));
+    const told = { moved: c.line(phone('lena_pc', 'stay_1', 'stay_2'), { left: true }), hungUp: c.line(phone('lena_pc', 'stay_2'), { left: true }) };
+    await c.take('lena_pc', told[first]);
+    assert.equal(c.now().endedAt, undefined, first);
+    await c.take('lena_pc', told[first === 'moved' ? 'hungUp' : 'moved']);
+    assert.deepEqual([c.legs(), c.now().endedAt !== undefined], [[], true], first);
+    await c.take('lena_pc', join);
+    assert.deepEqual(c.legs(), [], 'the late join joins nobody');
+  }
+});
+
+test('a hang-up that names no next stay ends the call of two as before', async () => {
+  const { c, phone } = await twoIn();
+  await c.take('lena_pc', c.line(phone('lena_pc', 'stay_1'), { left: true }));
+  assert.deepEqual([c.legs(), c.now().endedAt !== undefined], [[], true]);
+});
+
+test('a phone that moved and then lost its link is not in the call by the late word of its move, and nobody hung up', async () => {
+  const { c, phone } = await twoIn();
+  const moved = c.line(phone('lena_pc', 'stay_1', 'stay_2'), { left: true }), dropped = c.line(phone('lena_pc'), { left: true, hungUp: false });
+  await c.take('lena_pc', dropped);
+  await c.take('lena_pc', moved);
+  assert.deepEqual([c.legs(), c.now().endedAt], [[], undefined]);
+});
+
+test('a link that dropped counts also after the end of an earlier stay was told once more', async () => {
+  const { c } = threeIn();
+  const phone = (stay?: string): CallJoin => ({ ...c.leg('lena_pc', 'dev_phone'), ...(stay ? { stay } : {}) });
+  await c.take('lena_pc', c.line(phone('stay_2')));
+  const dropped = c.line(phone(), { left: true, hungUp: false }), again = c.line(phone('stay_1'), { left: true });
+  await c.take('lena_pc', again);
+  assert.deepEqual(c.legs(), ['lena_pc/device:dev_phone'], 'only the stay before is over');
+  await c.take('lena_pc', dropped);
+  assert.deepEqual(c.legs(), [], 'the drop');
+});
+
+test('my other PC speaks for an employee only in what it wrote itself, never in what it passes on', async () => {
+  const { c } = threeIn();
+  const max = c.leg('max_pc');
+  c.note('max_pc');
+  await c.take('stan_two', { ...c.line(max, { left: true }, '2.3.90'), by: 'lena_pc' });
+  assert.deepEqual(c.legs(), ['max_pc/device:pc'], 'written on another CEO\'s PC');
+  await c.take('stan_two', { ...c.line(max, { left: true }, 'msg_old_1'), by: 'stan_two' });
+  assert.deepEqual(c.legs(), ['max_pc/device:pc'], 'nobody knows where it was written');
+  await c.take('stan_two', { ...c.line(max, { left: true }, '1.2.90'), by: 'stan_two' });
+  assert.deepEqual(c.legs(), [], 'written on my other PC');
+  await c.take('stan_two', c.line(c.leg('stan_two')));
+  assert.deepEqual(c.legs(), [], 'a join of my own PC that another CEO\'s PC wrote');
+  await c.take('stan_two', c.line(c.leg('stan_two'), {}, '1.2.91'));
+  assert.deepEqual(c.legs(), ['stan_two/device:pc']);
+});
+
+test('a hang-up another PC brought first, while the call was held elsewhere, counts when the right PC brings it', async () => {
+  const { c } = threeIn();
+  const max = { ...c.leg('max_pc'), stay: 'stay_1' };
+  c.note('max_pc', { device: max });
+  const leave = { ...c.line(max, { left: true }, '1.2.90'), by: 'stan_two' };
+  c.away();
+  await c.take('lena_pc', leave);
+  c.back();
+  assert.ok(c.legs().includes('max_pc/device:pc'), 'another CEO\'s PC speaks for no employee');
+  await c.take('stan_two', leave);
+  assert.equal(c.legs().includes('max_pc/device:pc'), false);
 });
 
 test('a call goes on at a PC whose person takes part in it, never at another', () => {
