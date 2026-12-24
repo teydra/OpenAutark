@@ -341,13 +341,13 @@ public final class SpokenTurnTest {
         // the PC does not answer: nothing acts; at a pause it goes on, at the end the words stay
         f = new Fake(false, true);
         check(f.speak(1_600).quiet(1_400).answer(null).told().equals("look"), "no answer at a pause: on");
-        check(f.quiet(SpokenTurn.END_MS).answer(null).told().startsWith("look last | say Autark does not answer.") && f.spoken().told().equals("over kept:"), "none at the end: it says so and the words are kept");
+        check(f.quiet(SpokenTurn.END_MS).answer(null).told().startsWith("look last | say Autark does not answer. Your words are kept for the bubble.") && f.spoken().told().equals("over kept:"), "none at the end: it says so and the words are kept");
 
         // … also on a locked phone where nobody could even check for "Hey Autark": the PC was away for both, and nobody loses words unknowingly
         f = new Fake(true, true);
         f.sure = false;
         f.speak(1_600).quiet(1_400).answer(null).quiet(SpokenTurn.END_MS).told();
-        check(f.answer(null).told().equals("say Autark antwortet nicht. Deine Worte warten in der Blase.") && f.spoken().told().equals("over kept:"), "locked and unchecked: the words wait, and it says where");
+        check(f.answer(null).told().equals("say Autark antwortet nicht. Deine Worte sind für die Blase aufgehoben.") && f.spoken().told().equals("over kept:"), "locked and unchecked: the words wait, and it says where");
         f = new Fake(true, false);
         f.sure = false;
         f.speak(1_600).quiet(1_400).answer(null).quiet(SpokenTurn.END_MS).told();

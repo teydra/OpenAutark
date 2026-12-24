@@ -396,7 +396,7 @@ final class SpokenTurn {
             if (action != null && !read.isEmpty()) miss(); // no answer to the question back
             else if (read.isEmpty()) {
                 unsure |= talked;
-                finish(!locked ? null : keeps() ? line("Autark does not answer. Your words wait in the bubble.", "Autark antwortet nicht. Deine Worte warten in der Blase.")
+                finish(!locked ? null : keeps() ? line("Autark does not answer. Your words are kept for the bubble.", "Autark antwortet nicht. Deine Worte sind für die Blase aufgehoben.")
                     : line("Autark does not answer.", "Autark antwortet nicht."), "");
             }
             else if (text.isEmpty()) miss();

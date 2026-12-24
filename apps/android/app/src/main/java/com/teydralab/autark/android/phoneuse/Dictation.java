@@ -14,7 +14,8 @@
 // 19.12.2026 (owner: long dictations without a limit, and none is lost): every piece is on the phone's disk before anybody
 // hears it (HeldAudio.take), so a take may run for hours; at its end what still waits becomes recordings of the draft
 // (BubbleSound.pack). leave() – the window, the link or the app's call took the take away – keeps all of it for the owner's
-// next look (HeldAudio.left); only a Forget cancels.
+// next look (HeldAudio.left); only a Forget cancels. A take of the locked phone (later, task 8.1.28) that ends with no PC there is not
+// the draft's yet: it waits on the disk for its words (waits, LaterTake).
 // 28.11.2026 (task_ce8270pp): a take may record from MixedMic instead – the microphone with the phone's sound – the rest
 // is the same.
 // 19.12.2026 (review of PR 837): a take that "Hey Autark" started (called) has its first seconds heard once more on their
@@ -87,6 +88,7 @@ final class Dictation {
     private volatile String firstSaid;
     private final HeldAudio held;
     private final BubbleSound sound;
+    private final UseLink link;
     private final HeldAudio.Hearer hearer;
     /** A hearing is queued and not begun: it takes every piece there is, so a dead link never queues one wait per piece. */
     private final AtomicBoolean queued = new AtomicBoolean();
@@ -95,6 +97,7 @@ final class Dictation {
     private volatile boolean cancelled;
     private volatile List<BubbleSound.Kept> kept = new ArrayList<>();
     private volatile BubbleSound.Kept spoken;
+    private volatile boolean waits;
     /** A piece of this take was written by the PC's small model for want of a better way: said once, with the words. */
     private volatile boolean smallModel;
     private final Context context;
@@ -111,6 +114,7 @@ final class Dictation {
         this.context = context;
         this.held = HeldAudio.take(takes, System.currentTimeMillis());
         this.sound = sound;
+        this.link = link;
         this.done = done;
         this.full = full;
         this.hearer = hearer(link, language, () -> smallModel = true);
@@ -126,6 +130,13 @@ final class Dictation {
 
     /** The sound of the words, when all of them were heard: it goes along where they go (2.1.114; read in done), else null. */
     BubbleSound.Kept spoken() { return spoken; }
+
+    /** Said to the locked phone of `company`: when nobody can hear all of it, or its PC is not there, the take waits for that PC with
+     *  its words (waits). null: it goes the usual way after all – somebody tapped Send, and the recording goes along. */
+    void later(String company) { held.later(company); }
+
+    /** Nothing came back because the take waits on the disk for its PC (read in done). */
+    boolean waits() { return waits; }
 
     /** The owner has the words (a worker thread, once they are on the disk): the take's own copy goes. */
     void taken() { held.taken(); }
@@ -283,6 +294,13 @@ final class Dictation {
         run(() -> {
             take.rest();
             held.hear(hearer, held.words());
+            if ((!held.isEmpty() || link != null && !link.reachable()) && held.waits()) {
+                waits = true;
+                main.post(() -> { if (!cancelled) done.heard("", null); });
+                work.shutdown();
+                return;
+            }
+            held.later(null);
             String line = null;
             if (!held.isEmpty()) {
                 try { kept = sound.pack(held, System.currentTimeMillis()); }
