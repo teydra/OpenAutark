@@ -55,7 +55,8 @@ const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoini
 export function readMyId(value: unknown): MyId | undefined {
   const row = fields(value);
   const is = IS.find((known) => known === row?.is);
-  if (!row || !is) return undefined;
+  if (!row || !is || !Array.isArray(row.devices) || !Array.isArray(row.news)) return undefined;
+  if (row.number !== undefined && row.number !== null && !nine(row.number)) return undefined; // half an answer would empty the menu
   return kept<MyId>({
     is, number: nine(row.number), waits: row.waits === 'offline' || row.waits === 'soon' ? row.waits : undefined,
     devices: each(row.devices, device), companies: count(row.companies) ?? 0, outBy: text(row.outBy), asking: asking(fields(row.asking)),

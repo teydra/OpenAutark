@@ -99,7 +99,10 @@ test('the phone app’s answers: only the known fields, and nothing a request ca
   });
   assert.doesNotMatch(JSON.stringify(read), /code 48/);
   for (const bad of [undefined, null, 'in', [], {}, { is: 'open' }]) assert.equal(readMyId(bad), undefined);
-  assert.equal(readMyId({ is: 'in', number: '12345678' })?.number, undefined, 'eight digits are no number');
+  const whole = { is: 'in', number: '482913076', companies: 1, devices: [], news: [] };
+  assert.equal(readMyId(whole)?.number, '482913076');
+  assert.equal(readMyId({ ...whole, number: null })?.is, 'in', 'no number yet');
+  for (const half of [{ number: '12345678' }, { number: 482913076 }, { devices: 'none' }, { news: undefined }]) assert.equal(readMyId({ ...whole, ...half }), undefined, 'half an answer is none: what stood there stays');
 });
 
 test('an answer that has not its shape is no answer: least of all a yes', () => {

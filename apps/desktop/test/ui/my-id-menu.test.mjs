@@ -512,7 +512,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.waitForFunction(() => window.myIdCalls.some(({ method }) => method === 'myId.cancel'), undefined, { timeout: 5000 });
     await put({ joining: { digits: '48', until: Date.now() + 300_000 } });
     await page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
-    await page.mouse.click(5, viewportOf(page).height - 5); // … a press beside the menu does not
+    await page.mouse.click(5, phone ? 5 : viewportOf(page).height - 5); // … a press beside the menu does not (a phone's stands at the bottom)
     await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
     assert.equal((await calls('cancel')).length, 1);
     await open();
