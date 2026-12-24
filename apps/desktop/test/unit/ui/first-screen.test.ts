@@ -283,6 +283,29 @@ for (const when of ['before', 'after'] as const) {
   });
 }
 
+test('a removal after the lookup updates the list as well as the lines, also at the next start', async (t) => {
+  const store = new Store();
+  fill(store);
+  const { open, usedBefore, says } = phone(t, store, 'ch_1');
+  await usedBefore();
+  store.hold('after');
+  const { page, whole } = open();
+  await store.lookedUp;
+  await says(page,
+    ['messages', lineId('ch_1', 99), null],
+    ['messages', lineId('ch_1', 98), lineRow('ch_1', 98, 'now the newest')]);
+  store.release();
+  await whole;
+  assert.equal(bodies('ch_1').at(-1), 'now the newest');
+  assert.equal(chatOf('ch_1')?.unread, 1, 'only the edited line is still unread');
+  assert.equal(chatOf('ch_1')?.lastMessageAt, timeOf(98));
+  await page.leave();
+  store.hold();
+  assert.equal(await open().stands(), true);
+  assert.equal(chatOf('ch_1')?.last?.body, 'now the newest');
+  assert.equal(chatOf('ch_1')?.unread, 1);
+});
+
 test('the "New messages" divider stands before the same line when the history takes its place', async (t) => {
   const store = new Store();
   fill(store);

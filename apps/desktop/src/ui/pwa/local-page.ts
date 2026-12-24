@@ -134,13 +134,14 @@ export class LocalPage {
     try {
       batch(() => {
         try { whole.place(); } finally {
+          // A change that came after the lookup may change the newest line or the unread count. Listen before replaying it.
+          this.stops.push(onListChange((id) => this.touch(id)));
           this.ready = true;
           try { this.apply(this.early.splice(0)); } finally { storeRead.value = true; }
         }
       });
     } catch (error) { console.warn('[local] the whole store did not take its place', error); } // the page goes on: later changes and the first screen's rows hang on what follows
     for (const held of [this.shownChats, this.shownTasks, this.shownLines, this.brought]) held.clear();
-    this.stops.push(onListChange((id) => this.touch(id)));
     // Whose device this is decides whether read marks reach it (a person's phone gets none): every summary again when that turns out otherwise.
     this.stops.push(effect(() => {
       const marks = session.value?.kind !== 'person';
