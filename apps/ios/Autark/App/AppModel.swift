@@ -176,6 +176,7 @@ final class AppModel: ObservableObject {
         if started { return } // the scene's onAppear after an intent already started it (or a second appearance)
         started = true
         watchNetwork()
+        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 25) { TempLeftovers.sweep() } // after the first page (24.12.2026)
         func argument(_ name: String) -> String? {
             guard let at = arguments.firstIndex(of: name), at + 1 < arguments.count else { return nil }
             return arguments[at + 1]
