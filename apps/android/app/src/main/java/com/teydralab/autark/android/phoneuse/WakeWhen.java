@@ -1,7 +1,9 @@
 // Owns: whether "Hey Autark" listens now, and if not, why (task 2.1.99, Stanislaus 22.12.2026: "wenn die Bubble zu ist, dann ist
 // Hey Autark auch nicht da. Das soll auch nicht so sein" – "zu" is its text field, he said on 23.12.2026): with the switch on it
 // listens while the bubble is there – open, only the round one or tucked in, whether or not it is drawn just now, any app in
-// front, Autark's own too, the app swiped away – and on the locked or dark phone with that switch and a PC that can be reached.
+// front, Autark's own too, the app swiped away – and on the locked or dark phone with that switch, whether or not a PC can be
+// reached (task 8.1.28, the owner on 24.12.2026: with the display off and no internet it did nothing): without one the phone takes
+// down what he says and keeps it (LaterTake).
 // Once the person put the bubble away, it rests until the bubble is back. Each reason has its line for the phone's log (state and reason, never speech) and what
 // the notice says meanwhile, so a deaf phone never says that it listens. Pure (WakeWhenTest).
 // Never: the microphone, the switches, or when a lost microphone is tried again (WakePace).
@@ -15,7 +17,8 @@ enum WakeWhen {
     /** Dropped on the red x or pushed back into the app's icon by the person; a bubble that only is not drawn just now is there. */
     HIDDEN("the bubble is put away", "“Hey Autark” rests while the bubble is put away"),
     LOCKED("the phone is locked and its switch for that is off", "“Hey Autark” rests until you unlock the phone"),
-    AWAY("the phone is locked and no PC is reached", "“Hey Autark” waits for your PC"),
+    /** Locked and no PC: it listens all the same, and what is said waits on the phone until a PC can read it. */
+    ALONE("listening, and what is said is kept until a PC is reached", "Listening for “Hey Autark” · no connection, your words are kept"),
     /** A call, a dictation, a recording: it comes back by itself, and that voice shows on its own. */
     BUSY("the microphone is in use", "Listening for “Hey Autark”"),
     /** The listener is open, but Android gives another app the sound (MicWatch.others) and this one silence until that ends. */
@@ -35,19 +38,20 @@ enum WakeWhen {
         if (!linked) return UNLINKED;
         if (hidden) return HIDDEN;
         if (dark && !darkToo) return LOCKED;
-        if (dark && !reached) return AWAY;
-        return busy ? BUSY : LISTENS;
+        return busy ? BUSY : dark && !reached ? ALONE : LISTENS;
     }
 
     /** With what became of it: it may listen, but no listener runs (its microphone went, or could not be had). */
-    WakeWhen heard(boolean runs) { return this == LISTENS && !runs ? LOST : this; }
+    WakeWhen heard(boolean runs) { return listens() && !runs ? LOST : this; }
+
+    private boolean listens() { return this == LISTENS || this == ALONE; }
 
     /** The phone's state lets it listen, whoever has the microphone at the moment. */
-    boolean may() { return this == LISTENS || this == BUSY || this == TAKEN || this == LOST; }
+    boolean may() { return listens() || this == BUSY || this == TAKEN || this == LOST; }
 
     /** The log's line, one per change. */
     String line(boolean dark, boolean front, boolean bubble) {
-        return (this == LISTENS ? "" : "not listening: ") + log + " (" + (dark ? "locked or dark" : front ? "Autark in front" : "open")
+        return (listens() ? "" : "not listening: ") + log + " (" + (dark ? "locked or dark" : front ? "Autark in front" : "open")
                 + (bubble ? ", bubble out)" : ", no bubble)");
     }
 }

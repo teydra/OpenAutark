@@ -35,7 +35,7 @@ export function hungUpBy(s: RuntimeServices, call: Pick<CallLiveState, 'callId' 
 export function voiceLeaves(d: VoiceLeavesDeps, held: Held): void {
   const { callId } = held, s = d.services(), hub = d.hub?.(), state = hub?.state(callId);
   const ends = !held.seat && !held.mouth && justTheTwo(s, { conversationId: held.conversationId, people: state?.people ?? [] });
-  quiet(() => s.log.info('call voice hangs up', { callId, engine: held.engine, ends: held.seat ? 'seat' : ends ? 'call' : 'voice' }), undefined);
+  quiet(() => s.log.info('call voice hangs up', { callId, engine: held.engine, ends: held.seat ? 'seat' : ends ? 'call' : 'voice', mic: held.levels?.map((one) => one.peak).join(' '), micLoudMs: held.loudAt === undefined ? undefined : s.clock.now() - held.loudAt }), undefined);
   if (held.seat) { held.seat.goodbye(); return; }
   if (ends) { hungUpBy(s, held, held.agentId); d.endCall(callId); return; }
   // a room's voice speaks for its lead, who may only be listening there (live/start-scope.ts)

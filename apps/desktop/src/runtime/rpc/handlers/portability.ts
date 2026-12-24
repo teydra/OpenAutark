@@ -1,4 +1,4 @@
-// RPC handlers: the installation's backup/restore (a copy of the data folder, put back at the next start).
+// RPC handlers: the installation's backup/restore (a copy of the data folder, opened again as a new company).
 // Duplicating an agent is the skill page team/duplicate, not a method.
 // Owns: param checks. Backup/restore take paths on this PC
 // (absolute so they never resolve against the runtime's cwd) – the owner and, since 16.11.2026, the owner's own phone on
@@ -28,7 +28,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('system.restore', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'stages a backup; it replaces the data on the next start (applyPendingRestore). Owner scope.',
+    description: 'opens a backup as a new company beside this one, which stays as it is; its agents wait until the person presses Start there. Owner scope.',
     properties: { path: { type: ['string', 'null'], maxLength: 4096 } },
     additionalProperties: false,
   } }, (params, ctx) => {

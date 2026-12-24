@@ -8,7 +8,7 @@ import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
 import { CloudMachines } from '../../../src/runtime/cloud/machines.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
-import type { Account } from '../../../src/shared/model/providers.ts';
+import { switchedOff, type Account } from '../../../src/shared/model/providers.ts';
 import { memoryDb } from '../store/helpers.ts';
 import { FakeClock, FakeFiles, FakeMachine, jobRow, machineRow, planRow, quiet, T0, type Plan } from './fake.ts';
 
@@ -43,9 +43,9 @@ interface Start { id: string; quiet: boolean; account: string; ready: () => void
 
 /** This PC with `rows` as its machines. */
 export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })], more: { plan?: (job: string) => Plan } = {}) {
-  const kv = new KvRepo(memoryDb()); const clock = new SideBySide();
+  const db = memoryDb(); const kv = new KvRepo(db); const clock = new SideBySide();
   const there = new Map<string, FakeMachine>(); const every: Array<[string, FakeMachine]> = [];
-  const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
+  const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const freed: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
   const files = new FakeFiles();
   let windows = 0; let most = 0;
   let stopper = new AbortController(); // a new one after the Resume, as agents/work-stop.ts does
@@ -53,6 +53,8 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
   const on: { stopped: boolean; dies: boolean; plan: Account | undefined } = {
     get stopped() { return stopper.signal.aborted; }, set stopped(now) { if (now) stopper.abort(); else stopper = new AbortController(); }, dies: false, plan: planRow(),
   };
+  /** Plans other than on.plan that are switched off in Settings. */
+  const off = new Set<string>();
   /** What happens while a machine's folder is packed. */
   const packing: { then?: () => void } = {};
   const put = (id: string): FakeMachine => {
@@ -81,18 +83,19 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
     const parts: { jobs?: CloudJobs; further?: FurtherMachines } = {};
     const machines = new CloudMachines({
       kv, channel, clock, log: quiet, bundle: async () => { packing.then?.(); return '/bundle'; }, account: () => 'acc_other',
+      off: (id) => off.has(id) || (on.plan?.id === id && switchedOff(on.plan)),
       changed: (id) => { parts.further?.look(); if (!machines.get(id)) parts.jobs?.drop(id); parts.jobs?.poke(id); parts.jobs?.spread(); },
     });
     const jobs = new CloudJobs({
-      kv, channel, machines, files, clean: (text) => text, clock, log: quiet,
-      wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
+      kv, channel, machines, files, clean: (text) => text, whole: (act) => { db.tx(act); }, clock, log: quiet,
+      wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, unheld: (job) => { freed.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
     });
     const further = new FurtherMachines({ kv, machines, jobs, clock, time: String, account: () => on.plan, stopSignal: () => stopper.signal, log: { info: (_message, fields) => { letGo.push(fields); } } });
     Object.assign(parts, { jobs, further });
     return { machines, jobs, further };
   };
   const w = {
-    kv, clock, starts, wakes, held, told, letGo, on, packing, at, ...app(), most: () => most,
+    kv, clock, starts, wakes, held, freed, told, letGo, on, packing, at, ...app(), most: () => most,
     add: (...ids: string[]) => { for (const id of ids) w.jobs.add(jobRow(id, { at: clock.at })); },
     /** An agent's cloud.run with machine: "new": the name of the machine it gets, or why it gets none. */
     ask: (id: string): string => {
@@ -103,10 +106,15 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
       return name;
     },
     remove: (id: string) => { w.machines.remove(id); },
+    /** The person switches a plan on or off in Settings. */
+    turn: (id: string, to: 'on' | 'off') => {
+      if (id === on.plan?.id) on.plan = planRow({ enabled: to === 'on' }); else if (to === 'off') off.add(id); else off.delete(id);
+      w.machines.accountChanged({ id, state: 'ok' });
+    },
     /** From here on every read of a job's file waits for the test, one entry each. */
     reads: () => {
-      const all: Array<{ done: () => void; fail: (error: Error) => void }> = [];
-      files.kept = () => new Promise((resolve, reject) => { all.push({ done: () => resolve(Buffer.from('x')), fail: reject }); });
+      const all: Array<{ done: (bytes?: Buffer) => void; fail: (error: Error) => void }> = [];
+      files.kept = () => new Promise((resolve, reject) => { all.push({ done: (bytes = Buffer.from('x')) => resolve(bytes), fail: reject }); });
       return all;
     },
     restart: () => { w.further.close(); w.jobs.close(); w.machines.close(); Object.assign(w, app()); w.machines.recover(); w.jobs.recover(); w.further.look(); },

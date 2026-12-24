@@ -21,8 +21,8 @@ import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
 
 /** One company to add; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this device earlier, `adding`: this PC has been adding it for so many ms. */
 export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number }
-/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept (the phone app asked), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
-export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking' } | { at: 'window' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
+/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept (the phone app asked; `digits`: what the other device shows beside its Accept), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
+export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking'; digits?: string } | { at: 'window' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
 type Steps = ReadonlyMap<string, OfferStep>;
 
 /** The rows (undefined until the first answer), why the last look failed, and the taps. */
@@ -100,7 +100,10 @@ export function takeAdded(msg: Record<string, unknown>): void {
   if (!key) return;
   const on = text(msg.on, 80);
   if (msg.ok === true) step(key, { at: 'in', id: text(msg.id, 64) });
-  else if (msg.asking === true) step(key, { at: 'asking' });
+  else if (msg.asking === true) {
+    const digits = text(msg.digits, 8); // an older app says none
+    step(key, { at: 'asking', ...(/^\d{4}$/.test(digits) ? { digits } : {}) });
+  }
   else if (msg.off === true && on) {
     step(key, undefined);
     offerRows.value = offerRows.peek()?.map((row) => (row.key === key ? { ...row, on, off: true } : row));
@@ -190,7 +193,7 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
     if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return 'Adding it to this device…';
     return phone() ? 'Still adding it. It can take a few minutes.' : 'Still adding it. This device is busy, so it can take a few minutes.';
   }
-  if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.`;
+  if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.${now.digits ? ` It shows the same code: ${now.digits}` : ''}`;
   if (now?.at === 'window') return 'Go on in the window that just opened. If you closed it, you can start again here.';
   if (now?.at === 'in') return 'Added to this device';
   if (row.off) return `${row.on} is offline. Turn it on to add ${row.name}.`;

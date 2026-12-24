@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { give, giveBack } from '../../../src/runtime/company/give.ts';
+import { give } from '../../../src/runtime/company/give.ts';
 import { deviceKey, leftWith, noteGift } from '../../../src/runtime/devices/sync/kinds/assigned.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { quiet, World } from '../devices/switch-rig.ts';
@@ -55,7 +55,8 @@ for (const asked of [false, true]) {
     assert.doesNotMatch(told(), /Only for the founder/, 'it never left the notebook');
     assert.equal(tower.h.tasks.get(mine.id), undefined);
     assert.equal(tower.h.tasks.get(shared.id)?.title, 'For everyone', 'the rest arrives once they agree');
-    giveBack(tower.deps, first);
+    notebook.deps.people.save({ id: ANNA, role: 'member' }, 'human'); // a CEO's own PC is given away by their devices only
+    give(notebook.deps, { devices: [first], to: 'human' });
     await quiet(world);
     assert.equal(tower.h.tasks.get(mine.id)?.title, 'Only for the founder', 'it arrives when the PC is the founder\'s again');
   });

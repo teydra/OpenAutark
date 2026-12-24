@@ -1,6 +1,6 @@
 // The proof that agents get a screen of their own on a phone without a PC (docs/PHONE_RUNTIME.md, stage 8): the company lives on the phone
 // alone, its person has switched on Full access there, and an agent opens an app, reads, taps and types in it on a second screen, while
-// the person writes in an app of theirs, and while the phone lies locked and dark.
+// the person writes in an app of theirs, and while the phone lies locked and dark. Then the same with Autark's own app (own-app.mjs).
 // What it goes through: the company as own.mjs makes it (own-phone.mjs), adbd without root, the person's PIN, finger and Full access
 // (person.mjs), adb fetched by the first app an agent opens, the agent's work twice, and who else on the phone could reach that adb.
 // A turn counts only when each of its steps gave what it should and the app itself wrote down the taps and the words, on another display than
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { arg, proof, until } from './company.mjs';
 import { APP, look, shell } from './emulator-page.mjs';
 import { PRIVATE } from './emulator-phone.mjs';
+import { ownHold, ownParts, ownPlan, SECOND } from './own-app.mjs';
 import { need, OnAndroid, seconds } from './own-phone.mjs';
 import { AGENTS, asAnotherApp, Person } from './person.mjs';
 import { clip, sleep, standIn } from './stand-in.mjs';
@@ -29,7 +30,6 @@ const { log, fact, step, cleanup, run } = proof(out);
 
 // ---- the agent's work -------------------------------------------------------------------------------------------------------
 
-const SECOND = /\\?"screen\\?":\s*\\?"second/; // a tool's answer may come as text in text
 const typed = (tag) => `written-by-the-agent-${tag}`;
 /** The middle of the line that `what` fits in the list of what is on the screen: `class "text" (description) #id (actions) @x,y`. */
 const at = (tree, what) => { const [, x, y] = /@(\d+),(\d+)/.exec(String(tree).split(/\\n|\n/).find((line) => what.test(line)) ?? '') ?? []; return { x: Number(x), y: Number(y) }; };
@@ -39,7 +39,9 @@ const counted = (tree) => Number(/Count (\d+)/.exec(String(tree))?.[1]);
  *  tap are taken from what was read. */
 const plan = ({ tag, device }, _tools, results) => {
   const call = (name, args, gives = /./) => ({ tool: /tools.?.?call$/, args: { name, args: { ...args, device } }, gives });
-  const act = (args) => call('phone.act', args);
+  const act = (args, gives) => call('phone.act', args, gives);
+  const own = ownPlan({ tag, results, call, act });
+  if (own) return own;
   if (tag.startsWith('open')) return [call('phone.open', { package: AGENTS }, /\\?"screen\\?":/)];
   const first = results[1], button = at(first, /Count \d/), field = at(first, /field hint|EditText/);
   return [
@@ -54,7 +56,7 @@ const plan = ({ tag, device }, _tools, results) => {
 // ---- the way ----------------------------------------------------------------------------------------------------------------
 
 async function main() {
-  const model = await standIn({ plan, log, hold: (_tag, done) => (done ? sleep(1500) : undefined) }); // a model thinks between its steps, and an app draws meanwhile
+  const model = await standIn({ plan, log, hold: (tag, done) => ownHold(tag, done) ?? (done ? sleep(1500) : undefined) }); // a model thinks between its steps, and an app draws meanwhile
   cleanup.push(() => model.close());
   const own = new OnAndroid({ apk, out, log, fact }), { phone } = own;
   cleanup.push(() => own.close());
@@ -66,7 +68,7 @@ async function main() {
   const turn = async (tag) => {
     const messages = () => own.call('messages.list', { conversationId: own.chat, limit: 50 });
     const before = new Set((await messages()).map((message) => message.id));
-    await own.call('messages.send', { conversationId: own.chat, body: `Work in the app "Probe agent" on this phone. CHAT=${own.chat} WORKDIR=${own.dir} TAG=${tag} DEVICE=${screen}` });
+    await own.call('messages.send', { conversationId: own.chat, body: `Work in an app on this phone. CHAT=${own.chat} WORKDIR=${own.dir} TAG=${tag} DEVICE=${screen}` });
     const answer = (list) => Array.isArray(list) && list.findLast((message) => message.authorId === manager && message.state === 'final' && !before.has(message.id) && /^(?:DONE|FAILED|STOPPED)/.test(message.body ?? ''));
     const said = answer(await until(messages, answer, `the Manager’s answer about ${tag}`, 300_000, 1000)).body;
     need(/^DONE after/.test(said), `no finished turn: ${clip(said, 500)}`);
@@ -169,6 +171,8 @@ async function main() {
     const programs = await look(`ps -A -o USER,ARGS | grep -E '[a]db( |$)' | grep "^$(stat -c %U /data/data/${APP})"`);
     fact(`adb listens in a folder of the app's own (mode 700, another app gets "${clip(others.split('\n')[0], 160)}"), on no port (${now}); its programs: ${clip(programs.replace(/\s+/g, ' '), 300) || 'none seen'}`);
   });
+
+  await ownParts({ part, own, person, turn, model, fact, out });
 }
 
 await run(main, 60);

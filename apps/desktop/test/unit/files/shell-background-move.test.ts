@@ -42,7 +42,7 @@ function fixture(t: TestContext) {
   const wakes: string[] = [];
   const ctx = (id: string, extra: object) => ({
     agent: { id, name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {},
-    services: { paths: { workspace: process.cwd(), data }, secrets: { redact: (value: string) => value.replaceAll('hunter2', '[secret]') }, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) } }, ...extra,
+    services: { paths: { workspace: process.cwd(), data }, secrets: { redact: (value: string) => value.replaceAll('hunter2', '[secret]'), unfinished: () => 0 }, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) } }, ...extra,
   }) as unknown as ToolContext;
   const run = (args: Record<string, unknown>, id = 'ag_ada', extra = {}) => tool.run(args as never, ctx(id, extra)) as Promise<ToolOutput>;
   const pass = async (ms: number) => { t.mock.timers.tick(ms); await flush(); };

@@ -1,6 +1,6 @@
 // Settings › Devices on the phone › "Agents on this phone" (22.12.2026, 2.1.101; the website's full Android app only): the one
 // place that answers "may agents work on this phone?" – the switch, and beneath it, while it is on, what belongs to it: its screen
-// and apps, full access, shared files, agents that run on it (PhonePcRow.tsx). Off, only a Linux that is still on the phone stays, to remove it.
+// and apps, full access, shared files, code from agents, agents that run on it (PhonePcRow.tsx). Off, only a Linux that is still on the phone stays, to remove it.
 // While nobody has decided and nothing is set up it is off and an agent may ask for it on the phone; "Don’t ask" ends that, at the switch and, while the screen was never agreed to, at its row.
 // Owns: the group's rows. Never: words (lib/agents-phone.ts), or a row where the app has no such switch (the Lite app).
 
@@ -30,7 +30,16 @@ function FullAccessRow() {
   ) : null;
 }
 
-export function PhoneAgentsGroup(props: { ceo: boolean }) {
+/** The app's own page where the person lets this company's agents run code of their own inside the app. */
+function AgentCodeRow() {
+  return /\bAutarkAgentCode\/1\b/.test(navigator.userAgent) ? (
+    <Row label="Code from agents">
+      <button type="button" class="button ghost small" onClick={() => { location.href = 'autark-app:agent-code'; }}>Manage</button>
+    </Row>
+  ) : null;
+}
+
+export function PhoneAgentsGroup() {
   const state = usePhoneAgents();
   const pc = usePhonePc();
   const runs = pc?.on === true;
@@ -55,7 +64,8 @@ export function PhoneAgentsGroup(props: { ceo: boolean }) {
       )}
       {state.on && <FullAccessRow />}
       {state.on && <SharedFilesRow />}
-      <PhonePcRow ceo={props.ceo} allowed={state.on} />
+      {state.on && <AgentCodeRow />}
+      <PhonePcRow allowed={state.on} />
     </Group>
   );
 }

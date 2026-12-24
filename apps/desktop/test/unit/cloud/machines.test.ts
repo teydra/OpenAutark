@@ -20,7 +20,7 @@ function world(channel: Partial<MachineChannel> = {}, more: { account?: string |
   const clock = new FakeClock(); const kv = new KvRepo(memoryDb());
   const calls: string[] = []; const keys: string[] = []; const warned: unknown[] = [];
   const machines = new CloudMachines({
-    kv, clock, changed: () => {}, account: () => (more.account === null ? undefined : more.account ?? 'acc_one'),
+    kv, clock, changed: () => {}, account: () => (more.account === null ? undefined : more.account ?? 'acc_one'), off: () => false,
     bundle: async (key) => { keys.push(key); return '/data/cloud/repo'; },
     channel: {
       start: async (...args) => { calls.push('start'); return channel.start ? channel.start(...args) : 'session_new'; },

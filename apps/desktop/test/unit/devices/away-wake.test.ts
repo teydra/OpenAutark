@@ -17,7 +17,7 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25519, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { PAIR_INFO, helloText, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
 import { Sleeper, type SleeperSocket } from '../../../src/runtime/devices/sleeper.ts';
-import { sendWake, wakeFileFor, wakeKey, writeWakeFile, type Waker } from '../../../src/runtime/devices/wake.ts';
+import { helperWaits, sendWake, wakeFileFor, wakeKey, writeWakeFile, type Waker } from '../../../src/runtime/devices/wake.ts';
 import { checkWake, parseWakeFile, signWake, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { idOf, linkedPair, settle, statusOf } from './mesh-nodes.ts';
@@ -157,6 +157,8 @@ test('Wake from a linked own PC: found under the helper\'s key, checked, the app
     request: async (_fp, _box, body) => helper.request(b.identity.fingerprint, body),
   };
   b.mesh.setWaker(waker);
+  assert.equal(await b.mesh.waiting(idOf(a)), true, 'on, with only its app closed');
+  assert.equal(helper.started.length, 0, 'the question starts nothing');
   await b.mesh.wake(idOf(a));
   assert.equal(helper.started.length, 1, 'the app starts');
   assert.equal(helper.exited(), 0, 'the answer goes out first');
@@ -224,11 +226,35 @@ test('sendWake: only my own linked PC with a wake key, through a meeting server,
   await assert.rejects(sendWake(undefined, repo.get('dev_nobody'), sign, 1), notFound);
   const own = await linkedPair();
   const record = new DevicesRepo(own.b.db).get(idOf(own.a))!;
-  await assert.rejects(sendWake(undefined, record, sign, 1), (error: unknown) => unavailable(error) && /cannot be woken yet/.test((error as Error).message));
+  await assert.rejects(sendWake(undefined, record, sign, 1), (error: unknown) => unavailable(error) && /cannot be started from here yet/.test((error as Error).message));
   const withKey = { ...record, caps: { wakeKey: wakeKey(own.a.db).pub } };
   await assert.rejects(sendWake(undefined, withKey, sign, 1), (error: unknown) => unavailable(error) && /meeting server/.test((error as Error).message));
   const nobody: Waker = { find: async () => [], request: async () => ({ ok: true }) };
-  await assert.rejects(sendWake(nobody, withKey, sign, 1), (error: unknown) => unavailable(error) && /not waiting/.test((error as Error).message));
+  await assert.rejects(sendWake(nobody, withKey, sign, 1), (error: unknown) => unavailable(error) && /does not answer/.test((error as Error).message));
   const refusing: Waker = { find: async () => [{ fp: wakeFpOf(withKey.caps.wakeKey), pub: withKey.caps.wakeKey, box: b64url(randomBytes(32)) }], request: async () => ({ ok: false }) };
-  await assert.rejects(sendWake(refusing, withKey, sign, 1), (error: unknown) => unavailable(error) && /did not take/.test((error as Error).message));
+  await assert.rejects(sendWake(refusing, withKey, sign, 1), (error: unknown) => unavailable(error) && /did not accept/.test((error as Error).message));
+});
+
+test('helperWaits: the same PCs as a wake; true or false from the meeting server, an error when nobody can tell, never a request', async () => {
+  const code = (expected: string) => (error: unknown) => error instanceof WorkforceError && error.code === expected;
+  const { a, b } = await linkedPair({ personOfTower: 'pe_1' });
+  let requests = 0;
+  const waker = (find: Waker['find']): Waker => ({ find, request: async () => { requests++; return { ok: true }; } });
+  await assert.rejects(helperWaits(waker(async () => []), new DevicesRepo(a.db).get(idOf(b))), code('not_found'), 'an employee\'s PC');
+  await assert.rejects(helperWaits(waker(async () => []), undefined), code('not_found'));
+  const own = await linkedPair();
+  const record = new DevicesRepo(own.b.db).get(idOf(own.a))!;
+  await assert.rejects(helperWaits(waker(async () => []), record), code('unavailable'), 'an Autark without a wake key');
+  const withKey = { ...record, caps: { wakeKey: wakeKey(own.a.db).pub } };
+  await assert.rejects(helperWaits(undefined, withKey), code('unavailable'), 'no meeting server');
+  const entry = { fp: wakeFpOf(withKey.caps.wakeKey), pub: withKey.caps.wakeKey, box: b64url(randomBytes(32)) };
+  assert.equal(await helperWaits(waker(async () => [entry]), withKey), true);
+  assert.equal(await helperWaits(waker(async () => []), withKey), false);
+  assert.equal(await helperWaits(waker(async () => [{ ...entry, pub: 'another key' }]), withKey), false, 'an entry under another key is not its helper');
+  // The timer below keeps the process alive: AbortSignal.timeout alone does not.
+  const alive = setTimeout(() => undefined, 5_000);
+  const silent = waker((_id, signal) => new Promise((_resolve, reject) => { signal?.addEventListener('abort', () => reject(new WorkforceError('timeout', 'no answer'))); }));
+  await assert.rejects(helperWaits(silent, withKey, 20), code('timeout'), 'a silent meeting server does not hold the view');
+  clearTimeout(alive);
+  assert.equal(requests, 0);
 });

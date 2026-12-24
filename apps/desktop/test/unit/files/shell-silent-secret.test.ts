@@ -110,7 +110,7 @@ test('a long value: all of its half is left out, also of a pipe that outgrew its
     out.append(long.slice(0, 2_000));
     err.append('Continue? ');
     assert.equal(out.half(starts), 2_000);
-    const [shown, other] = ShellOutput.silent([out, err], redact, starts, 'running');
+    const [shown, other] = ShellOutput.sofar([out, err], redact, starts, 'running', true);
     assert.ok(!shown!.includes('k0k1') && !shown!.includes('k100'), String(before));
     assert.match(shown!, /its last 16000 characters not shown yet\]$/);
     assert.match(other!, /^\n… \[still running: its last 10 characters not shown yet\]$/);

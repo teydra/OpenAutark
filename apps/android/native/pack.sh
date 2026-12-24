@@ -22,6 +22,12 @@ for abi in arm64-v8a x86_64; do
   mkdir "$to/jniLibs/$abi"
   for name in libproot.so libproot-loader.so; do cp "$proot/$abi/$name" "$to/jniLibs/$abi/"; done
 done
+# The gate around an agent's code (code/CodeGate). Without it the app runs no code, so a 32-bit phone has none.
+for pair in arm64-v8a:aarch64-linux-android26 x86_64:x86_64-linux-android26; do
+  "$clang" --target="${pair##*:}" -std=gnu11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden -ffile-prefix-map="$android=." -shared \
+    -Wl,--build-id=none,-soname,libcodegate.so,-z,max-page-size=16384,-z,defs,-z,relro,-z,now \
+    "$android/native/code/gate.c" "$android/native/code/jni.c" -o "$to/jniLibs/${pair%%:*}/libcodegate.so"
+done
 # Android installs an APK with native libraries only on a processor it finds a folder for. With the 64-bit ones alone, a 32-bit phone that
 # runs Autark today could never update again. This library is empty and nothing loads it; there the switch says it needs a 64-bit phone.
 for pair in armeabi-v7a:armv7a-linux-androideabi26 x86:i686-linux-android26; do

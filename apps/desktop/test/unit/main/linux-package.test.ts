@@ -183,7 +183,7 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
   assert.equal(readFileSync(file, 'utf8'), edited);
   assert.equal(calls.length, 0);
 
-  await applyLauncher(true, { ...deps, executable: APPIMAGE });
+  await applyLauncher('login', { ...deps, executable: APPIMAGE });
   calls.length = 0;
   await followPackage({ ...deps, executable: APPIMAGE }, APPIMAGE);
   assert.equal(calls.length, 0, 'no package: nothing to follow');
@@ -194,6 +194,11 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
   calls.length = 0;
   await followPackage(deps, APPIMAGE);
   assert.equal(calls.length, 0, 'a second time: already the package');
+
+  await applyLauncher('wake', { ...deps, executable: APPIMAGE }); // 12.1.3: "Wake while closed" alone – units, no entry
+  await followPackage(deps, APPIMAGE);
+  assert.match(readFileSync(path.join(configHome, 'systemd', 'user', 'autark-launcher.service'), 'utf8'), /sh "\/opt\/Autark\/autark" --background --launcher$/m);
+  assert.ok(!existsSync(file), 'and still no autostart entry');
 });
 
 const script = readFileSync(new URL('../../../../../scripts/install-linux.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
