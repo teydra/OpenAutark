@@ -51,11 +51,12 @@ export async function deleteStale(files: FileOps, home: string, ref: string, sta
 /** Deletes every session of `cwd`, a folder no person and no agent works in, that was last written before `before`. A name that
  *  Claude Code had to shorten may stand for another folder too, so nothing goes there. What is held open now goes the next time. */
 export async function deleteLeft(files: FileOps, home: string, cwd: string, before: number): Promise<void> {
+  if (!path.isAbsolute(cwd)) return; // an empty one would mean the folder Autark itself runs in
   const own = [cwd, real(cwd)].map((dir) => projectFolder(dir).toLowerCase()).filter((name) => name.length <= NAME_MAX);
   const projects = path.join(home, 'projects');
   for (const folder of await files.folders(projects)) {
     if (!own.includes(folder.toLowerCase())) continue;
-    for (const name of (await files.files(path.join(projects, folder))).filter((one) => one.endsWith('.jsonl'))) {
+    for (const name of (await files.files(path.join(projects, folder))).filter((one) => one.endsWith('.jsonl') && SESSION_ID.test(one.slice(0, -'.jsonl'.length)))) {
       const file = path.join(projects, folder, name);
       const at = await files.changedAt(file);
       if (at === undefined || at >= before) continue;

@@ -110,7 +110,7 @@ test('no signed line in two minutes: failed, and it says so; nothing is asked an
   const calls = w.calls.length;
   await w.settled();
   assert.equal(w.calls.length, calls);
-  assert.equal(machineText(w.machines.views([])[0], clockText), 'Not reachable: No answer after 2 minutes. Check again looks once more; Try again starts a new one.');
+  assert.equal(machineText(w.machines.views([])[0], clockText), 'Not reachable: No answer after 2 minutes. Autark asks again by itself while a job waits; Check again asks now. Try again starts a new one.');
 });
 
 test('a second start does not open a second window; a failed machine starts anew under its name with a new key', async () => {

@@ -110,12 +110,12 @@ test('the plan a machine runs on: signed in, of this PC\'s Claude Code, one with
 test('STATUS.md says how the machine stands, and devices.list keeps it apart from the devices', async (t) => {
   const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ state: 'failed', why: 'no_answer', since: now }), now));
   const line = () => statusLines(statusFacts(f.services)).filter((one) => one.part === 'Cloud machine').map((one) => `${one.word}: ${one.reason}`);
-  assert.deepEqual(line(), ['needs you: Cloud machine: Not reachable: No answer after 2 minutes. Check again looks once more; Try again starts a new one.']);
+  assert.deepEqual(line(), ['needs you: Cloud machine: Not reachable: No answer after 2 minutes. Autark asks again by itself while a job waits; Check again asks now. Try again starts a new one.']);
   const self = { id: 'dev_self', name: 'Tower', kind: 'pc', self: true, status: 'online', caps: {} };
   const ctx = { agent: { id: 'ag_one' }, signal: new AbortController().signal, services: Object.assign(Object.create(f.services), { devices: { self: () => self, list: () => [self] } }) } as unknown as ToolContext;
   const out = (await devicesList().run({}, ctx)).structured as { devices: Array<{ name: string }>; cloud: unknown; cloudNote: string };
   assert.deepEqual(out.devices.map((one) => one.name), ['Tower'], 'no device');
-  assert.deepEqual(out.cloud, [{ name: 'Cloud machine', state: 'failed', why: 'No answer after 2 minutes. Check again looks once more; Try again starts a new one.' }], 'and no number that a tool could take');
+  assert.deepEqual(out.cloud, [{ name: 'Cloud machine', state: 'failed', why: 'No answer after 2 minutes. Autark asks again by itself while a job waits; Check again asks now. Try again starts a new one.' }], 'and no number that a tool could take');
   assert.match(out.cloudNote, /is no device/);
 });
 

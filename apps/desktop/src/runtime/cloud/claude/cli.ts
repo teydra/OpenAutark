@@ -28,7 +28,7 @@ export interface CloudCliDeps {
 
 /** Measured: 4 to 17 s a call, 10 s for a message of 7.4 MB. */
 const CALL_MS = 120_000;
-/** Shows the model's name and nothing else: 13 s for a whole look, 2 MB read (24.12.2026). "/cost" stood here, and since Claude Code
+/** Shows the model's name and nothing else: 13 s for a whole look, 2 MB read (24.12.2026), and 2.1.345 and 2.1.354 answer it alike. "/cost" stood here, and since Claude Code
  *  2.1.358 that first reads every session saved under the plan: 3.6 GB and 80 s a look, so machines that were fine counted as not reachable. */
 const LOOK = '/model';
 /** Older than any look that still runs: its copy is left over, for a look that was cut off never named it. */

@@ -238,16 +238,19 @@ test('Claude Code: the project folder is compared without case, and a long one b
 
 test('Claude Code: of a folder only our own calls run in, every old session goes; nothing by a shortened name, and what is held stops no other', async () => {
   const long = `/w/${'a'.repeat(250)}`;
+  const [A, B, YOUNG] = ['a', 'b', 'c'].map((one) => `${one.repeat(8)}-0000-4000-8000-000000000000.jsonl`);
   const at = async (folder: string, cwd: string, held = '') => {
     const gone: string[] = [];
-    const changed: Record<string, number> = { 'a.jsonl': 1, 'b.jsonl': 1, 'young.jsonl': 2 };
-    const files = { ...nodeFiles, folders: async () => [folder], files: async () => [...Object.keys(changed), 'note.txt'], changedAt: async (f: string) => changed[path.basename(f)], rmDir: async () => {}, rm: async (f: string) => { if (path.basename(f) === held) throw new Error('EBUSY'); gone.push(path.basename(f)); } };
+    const changed: Record<string, number> = { [A]: 1, [B]: 1, [YOUNG]: 2, 'mine.jsonl': 1, 'note.txt': 1 };
+    const files = { ...nodeFiles, folders: async () => [folder], files: async () => Object.keys(changed), changedAt: async (f: string) => changed[path.basename(f)], rmDir: async () => {}, rm: async (f: string) => { if (path.basename(f) === held) throw new Error('EBUSY'); gone.push(path.basename(f)); } };
     await deleteLeft(files, '/home', cwd, 2);
     return gone;
   };
-  assert.deepEqual(await at('c--Work-Co', 'C:\\Work\\Co'), ['a.jsonl', 'b.jsonl']);
-  assert.deepEqual(await at('c--Work-Co', 'C:\\Work\\Co', 'a.jsonl'), ['b.jsonl']);
-  assert.deepEqual(await at('c--Work-Co-2', 'C:\\Work\\Co'), []);
+  const co = path.resolve('/Work/Co'); const own = folderName(co); // C:\Work\Co on Windows
+  assert.deepEqual(await at(own, co), [A, B]);
+  assert.deepEqual(await at(own, co, A), [B]);
+  assert.deepEqual(await at(`${own}-2`, co), []);
+  assert.deepEqual([await at(folderName(process.cwd()), ''), await at(own, 'Work/Co')], [[], []], 'an empty or relative folder is none');
   assert.deepEqual(await at(`${folderName(long).slice(0, 200)}-1x2y3z`, long), []);
 });
 

@@ -81,10 +81,11 @@ test('2.1.256: copies that looks cut off left behind go with the next look, also
     writeFileSync(path.join(folder, `${name}.jsonl`), 'a copy');
     const at = new Date(Date.now() - minutes * 60_000); utimesSync(path.join(folder, `${name}.jsonl`), at, at);
   };
-  put(own, 'old', 30); put(own, 'now', 5); put(other, 'old', 600); // another look may still write one of five minutes ago
+  const [old, now] = ['1', '2'].map((one) => `${one.repeat(8)}-0000-4000-8000-000000000000`);
+  put(own, old, 30); put(own, now, 5); put(other, old, 600); // another look may still write one of five minutes ago
   writeFileSync(path.join(home, 'fault.txt'), 'connect ECONNREFUSED 127.0.0.1:9');
   await assert.rejects(readText(deps, account, 'cloud:cm_1', SESSION), { fault: 'offline', why: undefined });
-  assert.deepEqual([readdirSync(own).sort(), readdirSync(other).sort()], [['now', 'now.jsonl'], ['old', 'old.jsonl']]);
+  assert.deepEqual([readdirSync(own).sort(), readdirSync(other).sort()], [[now, `${now}.jsonl`], [old, `${old}.jsonl`]]);
 });
 
 test('a call that takes longer than its two minutes says that this PC was slow, not that the machine is gone', async (t) => {

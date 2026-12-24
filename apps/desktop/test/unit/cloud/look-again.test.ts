@@ -112,6 +112,21 @@ test('a machine whose own loop ends without a word is asked too; after the close
   assert.equal(asked.length, 1);
 });
 
+test('closed while a look is still under way, it plans none after it', async () => {
+  const { clock } = world();
+  let asked = 0; let answer = () => {};
+  const again = new LookAgain({
+    clock, machines: { list: () => [lost('cm_two')], check: (id) => { asked += 1; return new Promise((resolve) => { answer = () => resolve(lost(id)); }); } },
+    jobs: { open: () => [jobRow('cj_a')], line: { waits: () => true } as never, works: () => false },
+  });
+  again.plan();
+  await clock.run(MIN);
+  again.close();
+  answer();
+  await clock.run(2 * HOUR);
+  assert.equal(asked, 1);
+});
+
 test('after a restart of Autark it is asked at once, without any change', async () => {
   const w = world([row('cm_one'), lost('cm_two')], long);
   const two = watched(w, 'cm_two');
