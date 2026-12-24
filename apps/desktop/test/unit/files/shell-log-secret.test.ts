@@ -20,12 +20,13 @@ const NOTE = /… \[its last \d+ characters not shown: they may be part of a sec
 const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, stored: Record<string, string> = { word: WORD, many: MANY }) {
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const redactor = new Redactor();
-  redactor.set('word', WORD);
-  redactor.set('many', MANY);
+  for (const [id, value] of Object.entries(stored)) redactor.set(id, value);
+  let broken = false;
+  const asked = <T>(act: () => T): T => { if (broken) throw new Error('no secrets now'); return act(); };
   const child = Object.assign(new EventEmitter(), { pid: 100, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
   const shell: ShellSpawn = (_command, options) => {
     options.signal?.addEventListener('abort', () => child.emit('close', null), { once: true });
@@ -33,7 +34,7 @@ function fixture(t: TestContext) {
   };
   const ctx = {
     agent: { id: 'ag_ada', name: 'Ada' }, runId: 'run_1', mode: 'coding', signal: new AbortController().signal, status() {},
-    services: { secrets: { redact: (text: string) => redactor.redact(text), unfinished: (text: string) => redactor.unfinished(text) } },
+    services: { secrets: { redact: (text: string) => asked(() => redactor.redact(text)), unfinished: (text: string) => asked(() => redactor.unfinished(text)) } },
   } as unknown as ToolContext;
   let written = '';
   const log = (part: string) => { written += part; };
@@ -43,13 +44,14 @@ function fixture(t: TestContext) {
     err: (text: string) => child.stderr.emit('data', text),
     ends: () => child.emit('close', 0),
     written: () => written,
+    breaks: (now: boolean) => { broken = now; },
     start: (extra: Record<string, unknown>) => runCommand(shell, ctx, { ...input, ...extra }),
     log,
   };
 }
 /** Started in the background; its end is awaited through `done`, so that starting it does not wait for it. */
-async function begun(t: TestContext) {
-  const f = fixture(t);
+async function begun(t: TestContext, stored?: Record<string, string>) {
+  const f = fixture(t, stored);
   const done = f.start({ timeoutSeconds: 1200, log: f.log, news: new News() });
   await flush();
   return { ...f, done };
@@ -91,6 +93,17 @@ test('a value across the cut of a very long line', LIMIT, async (t) => {
   assert.equal(f.written(), `${long} secret://word y\n`);
   f.ends();
   await f.done;
+});
+
+test('a very long line that comes in two pieces, cut after the first letters of a value', LIMIT, async (t) => {
+  for (const at of [1, 2, 3]) {
+    const f = await begun(t);
+    f.out(`${'x'.repeat(70_000)} ${WORD.slice(0, at)}`);
+    f.out(`${WORD.slice(at)} y\n`);
+    assert.equal(f.written(), `${'x'.repeat(70_000)} secret://word y\n`, `cut after ${at}`);
+    f.ends();
+    await f.done;
+  }
 });
 
 test('ended from outside in the middle of a value: a note, and on the other pipe as well', LIMIT, async (t) => {
@@ -163,4 +176,84 @@ test('asked at every piece of a long output, with many values stored: it takes n
   assert.equal(redactor.unfinished('compiled one more file of many\n'), 31, 'a value stored since counts');
   redactor.remove('late');
   assert.equal(redactor.unfinished('compiled one more file of many\n'), 0, 'a removed one no longer');
+});
+
+// The review of 24.12.2026: the cut in front of a possible start went through a whole value that ends like one, and wrote both halves.
+const ENDS_LIKE_A_START: [name: string, value: string, stored: Record<string, string>][] = [
+  ['as another begins', 'Quartz-Meadow-91-Lantern-key', { a: 'Quartz-Meadow-91-Lantern-key', b: 'key-Harbor-55-Violet' }],
+  ['as it begins itself', 'sunRiverStonesun', { a: 'sunRiverStonesun' }],
+  ['as a CVC begins', 'Harbor-Violet-7712', { a: 'Harbor-Violet-7712', cvc: '127' }],
+  ['a PIN known by its label', 'PIN: 4912', { pin: '4912', cvc: '127' }],
+];
+for (const [name, value, stored] of ENDS_LIKE_A_START) {
+  const told = (text: string) => { const r = new Redactor(); for (const [id, one] of Object.entries(stored)) r.set(id, one); return r.redact(text); };
+  const clear = (log: string) => log.includes(value) || log.replace(/\s/g, '').includes(value.slice(0, 7).replace(/\s/g, ''));
+
+  test(`a whole value that ends like a start, ${name}: masked in the log, also in a line over 64 KiB`, LIMIT, async (t) => {
+    assert.ok(!told(value).includes(value), 'the redactor knows it whole');
+    for (const lead of ['token ', `${'x'.repeat(70_000)} `]) {
+      const f = await begun(t, stored);
+      f.out(`${lead}${value}\n`);
+      assert.ok(!clear(f.written()), f.written().slice(-60));
+      f.out('done\n');
+      assert.equal(f.written(), told(`${lead}${value}\ndone\n`));
+      f.ends();
+      await f.done;
+    }
+  });
+
+  test(`a whole value that ends like a start, ${name}: then a Stop, or the move to the background`, LIMIT, async (t) => {
+    const s = await begun(t, stored);
+    s.out(`step 1\ntoken ${value}\n`);
+    t.mock.timers.tick(1_200_000);
+    await s.done;
+    assert.ok(s.written().startsWith('step 1\n'));
+    assert.match(s.written(), NOTE);
+    assert.ok(!clear(s.written()), s.written());
+    const m = fixture(t, stored);
+    const first = m.start({ timeoutSeconds: 3600, soft: true });
+    await flush();
+    m.out(`step 1\ntoken ${value}\n`);
+    t.mock.timers.tick(600_000);
+    const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
+    one.move(1200, m.log);
+    assert.ok(!clear(m.written()), m.written());
+    m.out('done\n');
+    m.ends();
+    await one.done;
+    assert.equal(m.written(), told(`step 1\ntoken ${value}\ndone\n`));
+  });
+}
+
+test('many whole values in a row, each ending like a start, in one very long line: none in clear, and the log goes on', LIMIT, async (t) => {
+  const f = await begun(t, { a: 'sunRiverStonesun' });
+  for (let i = 0; i < 6; i++) f.out(`${'x'.repeat(30_000)} ${'sunRiverStonesun '.repeat(20)}`);
+  assert.ok(f.written().length > 100_000, `${f.written().length}`);
+  f.out('done\n');
+  assert.doesNotMatch(f.written(), /River/);
+  assert.equal(f.written(), `${`${'x'.repeat(30_000)} ${'secret://a '.repeat(20)}`.repeat(6)}done\n`);
+  f.ends();
+  await f.done;
+});
+
+test('a line that only ends like a stored value comes whole with the next output, not cut in its last number', LIMIT, async (t) => {
+  const f = await begun(t, { cvc: '127' });
+  f.out('step 1\nTests passed: 312\n');
+  assert.equal(f.written(), 'step 1\n');
+  f.out('done\n');
+  assert.equal(f.written(), 'step 1\nTests passed: 312\ndone\n');
+  f.ends();
+  await f.done;
+});
+
+test('nothing can be masked for a moment: it waits, and nothing of it comes in clear', LIMIT, async (t) => {
+  const f = await begun(t, { a: 'sunRiverStonesun' });
+  f.breaks(true);
+  f.out('step 1\ntoken sunRiverStonesun\n');
+  assert.equal(f.written(), '');
+  f.breaks(false);
+  f.out('done\n');
+  assert.equal(f.written(), 'step 1\ntoken secret://a\ndone\n');
+  f.ends();
+  await f.done;
 });

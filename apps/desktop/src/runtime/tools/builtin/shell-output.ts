@@ -124,3 +124,25 @@ export class ShellOutput {
     return safe === null ? WITHHELD : ShellOutput.cap(safe);
   }
 }
+
+/** A log gets whole lines; one longer than this as it comes. */
+const LOG_LINE = 64 * 1024;
+/** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). Each part of a log is
+ *  masked alone, so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in
+ *  a very long line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds,
+ *  and goes back from there, in growing steps, until the two parts say what the whole says. */
+export function logCut(all: string, redact: Redactor, starts: Starts): number {
+  const long = all.length > LOG_LINE;
+  const end = long ? all.length : all.lastIndexOf('\n') + 1;
+  const half = (end && starts(all.slice(0, end))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
+  if (!half) return end;
+  try {
+    const whole = redact(all.slice(0, end));
+    for (let at = end - half, step = 1; at > 0; step *= 2) {
+      const cut = all.lastIndexOf('\n', at - 1) + 1 || (long ? at : 0);
+      if (!cut || redact(all.slice(0, cut)) + redact(all.slice(cut, end)) === whole) return cut;
+      at = cut - step;
+    }
+  } catch { /* nothing can be masked now: it waits, and the log says at the command's end that it was withheld */ }
+  return 0;
+}

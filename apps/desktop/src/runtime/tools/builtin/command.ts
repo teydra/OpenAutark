@@ -45,7 +45,7 @@ import { safeRedact } from '../outputs.ts';
 import { startsWork } from '../work-task.ts';
 import { commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
 import { tied } from './command-turn.ts';
-import { ShellOutput, WITHHELD } from './shell-output.ts';
+import { ShellOutput, logCut, WITHHELD } from './shell-output.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -55,8 +55,6 @@ export const DEFAULT_BACKGROUND_SECONDS = 3600;
 export const MAX_BACKGROUND_SECONDS = 24 * 3600;
 /** What a longer job takes, in the note of one its limit ended. */
 const LONGER = { background: `a larger timeoutSeconds (up to ${MAX_BACKGROUND_SECONDS})`, waited: `a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or background: true (up to ${MAX_BACKGROUND_SECONDS})` };
-/** A background log line longer than this is written in parts (each masked as a whole). */
-const LOG_LINE = 64 * 1024;
 
 /** The `env` argument of a command tool. */
 export const ENV_SCHEMA = Object.freeze({
@@ -290,11 +288,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const toLog = (text: string) => { try { limit.log?.(redact(text)); } catch { limit.log?.('[output withheld]\n'); } };
   const logged = (index: number, text: string) => {
     const all = open[index] + text;
-    let cut = all.length > LOG_LINE ? all.length : all.lastIndexOf('\n') + 1;
-    // 6.1.22: a stored value may stand across the cut, a private key of many lines or one in a very long line: its start waits here
-    // for its rest. More than LOG_LINE of it is no value (shell-output.ts MARGIN).
-    const half = cut ? starts(all.slice(0, cut)) : 0;
-    if (half <= LOG_LINE) cut -= half;
+    const cut = logCut(all, redact, starts);
     open[index] = all.slice(cut);
     if (cut) toLog(all.slice(0, cut));
   };
