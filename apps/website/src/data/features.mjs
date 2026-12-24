@@ -133,7 +133,7 @@ export const groups = [
       { id: 'computer', icon: 'pc', title: 'Computer use', status: 'available',
         text: 'On Windows agents prefer real UI automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only.' },
       { id: 'android', icon: 'phone', title: 'Your Android phone', status: 'available',
-        text: 'Over ADB, by wireless debugging or USB: read the screen, tap, swipe and type on your own phone.' },
+        text: 'Read the screen, tap, swipe and type on your own phone, once you allow it: over ADB (wireless debugging or USB), or through the whole version of the Android app.' },
       { id: 'apps', icon: 'plug', title: 'Connected apps', status: 'available',
         text: 'MCP servers in one file, connectors/mcp.json, in the same format Claude Code and Cursor use. Agents find a server and write the entry themselves; the tools appear within a second.' },
       { id: 'apps-page', icon: 'plug', title: 'A page for your apps', status: 'next',
