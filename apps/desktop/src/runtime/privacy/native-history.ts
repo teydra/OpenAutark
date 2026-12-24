@@ -1,5 +1,5 @@
 // Provider-side histories of native sessions: the person's "Delete histories" on a Claude Code account
-// (Settings › Models, AccountRow menu). The CLI has no per-session delete; `claude purge --all --yes` removes all
+// (Settings › Models, AccountRow menu). The CLI has no per-session delete (sessions nothing resumes any more go one by one, agents/session-sweep.ts); `claude purge --all --yes` removes all
 // transcripts of a config home – only for this app's isolated homes (Paths.accounts/… or <data>/accounts/…, never ~/.claude or a
 // detected login), only while no turn of that account runs; the account's Claude sessions are renewed right
 // before it and the engine holds the account during the purge (ClaudeEngine.purgeHistories). 16.11.2026: a home is the
@@ -33,6 +33,12 @@ const inside = (child: string, parent: string) => {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
 
+/** Whether the account's home is one this app made on this PC: never a detected login, ~/.claude or another device's. The place alone
+ * does not tell: a detected Codex login runs in a home below the roots, with a copy of the person's login (accounts/cli-homes.ts found). */
+export function ownHome(account: Account, roots: readonly string[]): boolean {
+  return !account.detected && !account.deviceId && account.home !== undefined && roots.some((root) => inside(account.home!, root));
+}
+
 export class NativeHistory {
   private readonly d: NativeHistoryDeps;
 
@@ -62,7 +68,7 @@ export class NativeHistory {
   private purgeable(): Account[] {
     let accounts: Account[] = [];
     try { accounts = this.d.accounts(); } catch { return []; }
-    return accounts.filter((account) => account.provider === 'claude' && !account.detected && !account.deviceId && account.home !== undefined && this.d.accountsRoots.some((root) => inside(account.home!, root)));
+    return accounts.filter((account) => account.provider === 'claude' && ownHome(account, this.d.accountsRoots));
   }
 
   private running(accountId: string): boolean {

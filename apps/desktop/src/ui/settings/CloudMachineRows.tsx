@@ -1,7 +1,8 @@
-// Settings › Devices › Cloud machine (2.1.107): one Linux machine in Claude's cloud that agents give whole jobs to. Start opens
+// Settings › Devices › Cloud machine (2.1.107): Linux machines in Claude's cloud that agents give whole jobs to. Start opens
 // Claude Code in a window of this PC, where the person answers its own two questions (trust and upload of the small folder
 // Autark wrote); the row then says how the machine stands, in the one sentence per state of shared/text/cloud-text.ts. Its
-// "…" menu: Check again, Rename, Open in Claude, Remove. A phone sees the row of its PC and starts none.
+// "…" menu: Check again, Rename, Open in Claude, Remove; each acts on the machine it stands at. A further one an
+// agent started (6.1.12) is a row like the first. A phone sees the rows of its PC and starts none.
 // Owns: these rows. Never: a state of its own – what the runtime's list says stands (settings-lists.ts cloudList).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -37,7 +38,7 @@ function MachineRow(props: { machine: CloudMachineView }) {
     if (name.trim() && name.trim() !== machine.name) void inline.run(() => rpc.call('cloud.rename', { id: machine.id, name: name.trim() }));
   };
   const remove = () => inline.ask({
-    title: `Remove ${machine.name}?`, body: `${CLOUD_TEXT.remove}${machine.jobs.length ? ' Its open job ends as failed.' : ''}`, yes: 'Remove',
+    title: `Remove ${machine.name}?`, body: `${CLOUD_TEXT.remove}${machine.jobs.length ? ` Its open ${machine.jobs.length === 1 ? 'job ends' : 'jobs end'} as failed.` : ''}`, yes: 'Remove',
     run: () => rpc.call('cloud.remove', { id: machine.id }),
   });
   const sections = (): MenuSection[] => [{ items: [
@@ -54,7 +55,7 @@ function MachineRow(props: { machine: CloudMachineView }) {
   return (
     <Row class="device-row" label={label} hint={machine.state === 'starting' ? CLOUD_TEXT.starting : machineText(machine, listTime)} reserve={2} menu={sections} inline={inline}>
       {machine.state === 'failed' && platform === 'desktop' && can('cloud.start') && (
-        <ActionButton label="Try again" variant="ghost" busy={inline.busy} onClick={() => void inline.run(() => rpc.call('cloud.start'))} />
+        <ActionButton label="Try again" variant="ghost" busy={inline.busy} onClick={() => void inline.run(() => rpc.call('cloud.start', { id: machine.id }))} />
       )}
       {machine.state === 'signed_out' && <ActionButton label="Sign in" variant="ghost" onClick={() => navigate({ view: 'settings', section: 'models' })} />}
       <button type="button" class="button ghost small device-more" aria-label={`More for ${machine.name}`} aria-haspopup="menu" title="More"
