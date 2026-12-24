@@ -2,6 +2,12 @@ import socket, sys, time
 import numpy as np
 sys.path.insert(0, 'probe')
 from cable import Cable, RATE, STEP
+import inspect, re
+# the cable has a door of its own: run 8 lost every lit case because server.mjs had taken 8125 for the phone's own hearing
+own = inspect.signature(Cable.__init__).parameters['port'].default
+taken = {int(one) for one in re.findall(r'\.listen\((\d+)', open('probe/server.mjs', encoding='utf8').read())}
+phone = open('apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/CableMic.java', encoding='utf8').read()
+assert taken and own not in taken and f'"10.0.2.2", {own})' in phone, (own, taken)
 c = Cable(port=8199)
 assert c.play(np.full(RATE * 2, 5000.))[1], 'nobody there must be a fault'
 s = socket.create_connection(('127.0.0.1', 8199)); s.settimeout(.2)

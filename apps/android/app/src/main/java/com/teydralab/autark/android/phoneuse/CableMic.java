@@ -26,7 +26,7 @@ final class CableMic implements LiveMic.Recorder {
     private void fill() {
         try (Socket mine = new Socket()) {
             socket = mine;
-            mine.connect(new InetSocketAddress("10.0.2.2", 8125), 3000);
+            mine.connect(new InetSocketAddress("10.0.2.2", 8126), 3000);
             InputStream from = mine.getInputStream();
             byte[] bytes = new byte[1280];
             int have = 0;

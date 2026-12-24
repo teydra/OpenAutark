@@ -8,7 +8,7 @@ AHEAD = 0.3  # seconds of quiet before a clip
 
 
 class Cable:
-    def __init__(self, port=8125, noise=12, seed=3):
+    def __init__(self, port=8126, noise=12, seed=3):
         self.noise, self.dice, self.lock = noise, np.random.default_rng(seed), threading.Lock()
         self.plugs, self.clip, self.at, self.over = [], None, 0, threading.Event()
         self.plugged, self.unheard = 0, 0  # phones that ever came; packets of the clip with nobody there
