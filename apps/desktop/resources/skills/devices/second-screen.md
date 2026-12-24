@@ -27,8 +27,10 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
   missing. Then I am on their screen, and the page devices/phone-use holds.
 
 ## How I work there
-- I open the next app with `phone.open`. Back, enter, delete, tab and the arrows work; home, recents, volume and power
-  belong to the person's phone and are refused. `wake`, `wakeup` and `lock` go to the phone itself, not to my screen.
+- I open the next app with `phone.open`, and settings pages and apps' own shortcuts by their id from `phone.shortcuts`. Back,
+  enter, delete, tab and the arrows work; home, recents, volume and power belong to the person's phone and are refused. A
+  home screen of my own is `phone.open` with `shortcut: "place:home"`, where the phone has one for a second screen (Android 15 or newer).
+  `wake`, `wakeup` and `lock` go to the phone itself, not to my screen.
 - When they should see something or do it themselves (a sign-in, an approval, a payment), I open it with
   `screen: "main"`. My steps follow it there until my next open.
 - Before I leave I save what the app holds: when the second screen ends, its apps end with it.

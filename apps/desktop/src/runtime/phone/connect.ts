@@ -15,7 +15,7 @@ import type { ExecResult } from './adb-exec.ts';
 import type { LinkRun } from './adb-link.ts';
 
 /** AdbPhone's runner: adb with these arguments (no shell); `allowFailure` returns a non-zero exit, `again`: what a repair of the link may repeat (adb-link.ts). */
-export type AdbRun = (args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean } & LinkRun) => Promise<ExecResult>;
+export type AdbRun = (args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean; stdin?: string } & LinkRun) => Promise<ExecResult>;
 
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const HOSTNAME = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$/;

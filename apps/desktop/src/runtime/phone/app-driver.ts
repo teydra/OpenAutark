@@ -30,9 +30,11 @@ import { realTimers } from '../flow/timers.ts';
 import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import { isShow } from './adb-args.ts';
-import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, tooOldFor, tooOldForShow } from './old-app.ts';
+import { entriesOf, forApp, openedOf } from './entries.ts';
+import { SETTINGS_PAGES } from './settings-pages.ts';
+import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
-import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneEntries, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
 import { recordingOf } from './recording-of.ts';
 export { recordingOf } from './recording-of.ts';
@@ -76,7 +78,7 @@ interface Attached { model?: string; screen?: { width: number; height: number };
 interface Step { deviceId: string; job?: string; drops: number; acts: boolean; files?: boolean }
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
-const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat', 'notifications']);
+const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat', 'notifications', 'shortcuts']);
 
 /** Appended where the PC refuses before anything left for the phone. */
 const NOT_SENT = 'The step was not sent.';
@@ -244,13 +246,14 @@ export class AppPhones implements PhoneDriver {
 
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const url = target.url ? phoneLink(target.url) : undefined;
-    const args = { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown; already?: unknown; biometric?: unknown; behind?: unknown } | undefined;
-    const opened = typeof result?.opened === 'string' ? result.opened : (url ?? target.package ?? target.app ?? '');
-    if (result?.already === true) return { opened, already: true };
-    if (result?.biometric === true) return { opened, biometric: true };
-    if (result?.behind === true) return { opened, behind: true };
-    return opened;
+    if (target.shortcut?.kind === 'place') { await this.key(serial, target.shortcut.place, step); return { opened: target.shortcut.place }; }
+    const args = target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
+    return openedOf(await this.ask(this.pick(serial), 'open', args, step), url ?? target.package ?? target.app ?? '');
+  }
+
+  /** What the app can start on its phone: it is asked for every settings page there is, and answers with those it has. */
+  async entries(serial?: string, step?: PhoneStepOptions): Promise<PhoneEntries> {
+    return entriesOf(await this.ask(this.pick(serial), 'shortcuts', { actions: SETTINGS_PAGES.map((page) => page.action) }, { signal: step?.signal, job: step?.job }).catch(tooOldFor('shortcuts', NEEDS_SHORTCUTS_APP)));
   }
 
   /** My line in the bubble (until the next one or the job's end); with `buttons` a question – the tapped label ('yes'

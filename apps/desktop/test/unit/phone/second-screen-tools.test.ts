@@ -10,6 +10,7 @@ import path from 'node:path';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { personStep, phoneStep } from '../../../src/runtime/phone/step.ts';
 import { darkOf } from '../../../src/runtime/phone/dark.ts';
+import { SHORTCUTS_SINCE } from '../../../src/runtime/phone/old-app.ts';
 import type { PhoneOpenTarget, PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
@@ -50,10 +51,11 @@ test('phone.open names the agent\'s place, and its answer says where the app ope
   assert.match(JSON.stringify(await old.tool('phone.open').run({ package: 'com.maps' }, old.ctx)), /needs Android 14/);
 });
 
-test('only screen "main" asks a linked PC for a newer version; every other open reaches older ones as before', (t) => {
+test('only screen "main" and a shortcut ask a linked PC for a newer version; every other open reaches older ones as before', (t) => {
   const open = rig(t, true).tool('phone.open');
   assert.deepEqual(open.wire!({ package: 'com.maps' }), { name: 'phone.open', args: { package: 'com.maps' } });
   assert.equal(open.wire!({ package: 'com.maps', screen: 'main' })!.since, '0.3.76-beta.1');
+  assert.equal(open.wire!({ shortcut: 'place:home', screen: 'main' })!.since, SHORTCUTS_SINCE);
 });
 
 test('a phone that is kept dark still shows the second screen, and no picture of its own', async (t) => {
