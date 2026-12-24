@@ -142,7 +142,7 @@ test('taken out by a PC that joined while it was off: it hears it from the one i
   await level(a, c);
   const by = a.dev.company.state.removals()[0]!;
   assert.equal(by.by, key(c));
-  assert.deepEqual(Object.keys(said(a, b)!), ['removed'], 'nothing but the removal');
+  assert.deepEqual(Object.keys(said(a, b)!), ['removed', 'words'], 'nothing but the removal and whose word it was before Alpha\'s: the removed one may know that PC to be out itself');
   const lists = () => [b.dev.numbers.devices({ withRemoved: true }), b.dev.company.state.rows(), b.repo.list({ includeRevoked: true })];
   const before = lists();
   const row = a.dev.company.state.rows().find((entry) => entry.device.key === key(c))!;
@@ -152,6 +152,35 @@ test('taken out by a PC that joined while it was off: it hears it from the one i
   b.dev.off = false;
   await dials(b, a);
   assert.deepEqual(out(b), { key: key(b), at: by.at, by: key(a) });
+});
+
+test('taken out by a PC that was out itself by then: a PC that has not heard that yet refuses the dial, and it is not believed', async () => {
+  const { world, a, b, halted } = await two();
+  const c = await makePc(world, 'Gamma', 'http://10.0.0.3:47812');
+  const r = await makePc(world, 'Rho', 'http://10.0.0.4:47812');
+  for (const pc of [c, r]) await join(pc, a);
+  await level(a, b, c, r);
+  for (const [one, other] of [[a, c], [b, c], [a, r], [b, r]] as const) if (one.dev.mesh.online(id(other))) await apart(one, other);
+  runs(r);
+  for (const pc of [a, b, c, r]) pc.clock.advance(3_600_000);
+  await remove(a, r);
+  await level(a, b);
+  assert.notEqual(b.dev.numbers.deviceByKey(key(r))?.removedAt, undefined, 'Beta knows that Rho is out');
+  assert.deepEqual([out(r), c.dev.numbers.deviceByKey(key(r))?.removedAt], [undefined, undefined], 'Rho and Gamma do not');
+  for (const pc of [a, b, c, r]) pc.clock.advance(3_600_000);
+  await remove(r, b);
+  await level(c, r);
+  const text = said(c, b) as { removed: Removal; words?: unknown[] };
+  assert.equal(text.removed.by, key(c), 'Gamma says it in its own name');
+  assert.ok(Buffer.byteLength(JSON.stringify(text)) < 2048, 'well within what a refusal holds (shared/link/refusal.ts)');
+  assert.equal(await texts(b).hear(text), false, 'it was Rho\'s word first');
+  // Rho's own word, with an early time beside it that only another device could vouch for
+  const [own] = r.dev.company.state.removals().filter((one) => one.key === key(b));
+  const { addedAt } = b.dev.numbers.deviceByKey(key(b))!;
+  assert.equal(own?.by, key(r));
+  assert.equal(await texts(b).hear({ removed: own, words: [{ key: key(b), at: own!.at, heard: addedAt + 1 }] }), false);
+  assert.equal(await dials(b, c), false);
+  assert.deepEqual([out(b), halted], [undefined, []]);
 });
 
 test('taken out by a PC whose clock runs behind: it is believed all the same, and an old removal still is not', async () => {
