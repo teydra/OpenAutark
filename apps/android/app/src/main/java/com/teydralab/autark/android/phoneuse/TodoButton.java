@@ -465,7 +465,6 @@ final class TodoButton {
         }
         if (Hotword.KEY.equals(key) || lock) main.post(this::followWake);
         if (HIDDEN.equals(key) && !preferences.getBoolean(HIDDEN, false)) main.post(() -> { if (root == null) sync(); }); // "Hey Autark" turned on brings it back (Hotword.flip)
-        if (Hotword.ALWAYS.equals(key)) main.post(() -> { if (!wakeTake) stopWake(); followWake(); }); // b1 G2: its other ear
         if (key != null && key.startsWith("target.")) main.post(this::refreshHead); // a call chat opened in the app or picked here
     };
     /** task_244tjyzf (BubbleTarget): the recipient the head shows – its chat id, its title (null while unknown), whether the
@@ -2794,25 +2793,18 @@ final class TodoButton {
         else quick.addView(quickRow(PhoneAudioText.row(false), null, false));
         if (!Hotword.available(service)) return;
         quick.addView(quickRow(Hotword.row(service), this::toggleHotword, true));
-        if (Hotword.on(service)) quick.addView(quickRow(Hotword.alwaysRow(service), this::toggleAlways, true));
     }
 
-    /** The "Hey Autark" row: on or off; on without the microphone right, Android asks for it. */
+    /** The "Hey Autark" row: on or off, on the locked phone too (the owner, 24.12.2026: somebody else doing it does no harm). On
+     *  without the microphone right, Android asks for it, and it can do that only on the unlocked phone. */
     private void toggleHotword() {
-        if (locked()) { say(UNLOCK); return; }
+        if (locked() && !Mic.allowed(service)) { say(UNLOCK); return; }
         boolean ask = Hotword.toggle(service);
         renderQuick();
         if (!ask) return; // no explaining sentence (Stanislaus, 20.12.2026)
         withMic(() -> {
             try { Hotword.follow(service); } catch (RuntimeException refused) { /* the app's next front sets it */ }
         });
-    }
-
-    /** "Without the words" (Hotword.always). */
-    private void toggleAlways() {
-        if (locked()) { say(UNLOCK); return; }
-        Hotword.setAlways(service, !Hotword.always(service));
-        renderQuick();
     }
 
     private static final String UNLOCK = "Unlock the phone to change this.";
@@ -2831,9 +2823,8 @@ final class TodoButton {
         });
     }
 
-    /** The phone-audio row: on or off for the next dictation take (the app's Settings show the same switch); on says what it means. */
+    /** The phone-audio row: on or off for the next dictation take (the app's Settings show the same switch), on the locked phone too. */
     private void togglePhoneAudio() {
-        if (locked()) { say(UNLOCK); return; }
         boolean on = !PhoneAudio.on(service);
         PhoneAudio.set(service, on);
         renderQuick(); // no explaining sentence (Stanislaus, 20.12.2026); the app's Settings say what it means
@@ -4211,6 +4202,8 @@ final class TodoButton {
         int start = field != null ? field.getSelectionStart() : draftStart, end = field != null ? field.getSelectionEnd() : draftCaret;
         endTyping();
         if (said != null || !PhoneAudio.on(service)) { startDictation(link, null, null, said); return; }
+        // on the locked phone Android's question would wait behind the lock screen and the take with it: without a kept yes, the microphone alone
+        if (locked() && !ProjectionKeep.parked()) { startDictation(link, null, PhoneAudioText.LOCKED, null); return; }
         // 28.11.2026 "Include phone audio": Android asks for this take first (the panel folds to the dot meanwhile, as for a photo)
         collapse();
         draftStart = start;

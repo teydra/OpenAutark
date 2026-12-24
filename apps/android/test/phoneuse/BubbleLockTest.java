@@ -62,9 +62,14 @@ public final class BubbleLockTest {
         check(!settings.contains("BubbleSettings.open"), "the gear strip opens no dialog");
         check(settings.contains("this::cycleLock"), "the lock row changes in place");
         String cycle = button.substring(button.indexOf("private void cycleLock()"));
-        check(settings.contains("this::toggleHotword") && settings.contains("this::toggleAlways"), "the two switches of Hey Autark stand beside it");
-        for (String one : new String[] { "toggleHotword", "toggleAlways", "togglePhoneAudio" })
-            check(button.contains("private void " + one + "() {\n        if (locked()) { say(UNLOCK); return; }"), one + ": only on the unlocked phone");
+        check(settings.contains("this::toggleHotword") && settings.contains("this::togglePhoneAudio"), "the switches of Hey Autark and of phone audio stand beside it");
+        // the owner, 24.12.2026: these two switch on the locked phone as well; the choice for the lock screen itself does not
+        check(cycle.startsWith("private void cycleLock() {\n        if (locked()) { say(UNLOCK); return; }"), "the lock screen's own choice: only on the unlocked phone");
+        check(button.contains("private void toggleHotword() {\n        if (locked() && !Mic.allowed(service)) { say(UNLOCK); return; }\n        boolean ask = Hotword.toggle(service);"), "Hey Autark switches there too, unless Android has to ask for the microphone first");
+        check(button.contains("private void togglePhoneAudio() {\n        boolean on = !PhoneAudio.on(service);"), "phone audio switches there too");
+        String take = button.substring(button.indexOf("private void dictate(MicSource said) {"));
+        int alone = take.indexOf("if (locked() && !ProjectionKeep.parked()) { startDictation(link, null, PhoneAudioText.LOCKED, null); return; }");
+        check(alone > 0 && alone < take.indexOf("PhoneAudioAsk.ask("), "and a take there does not wait for a question behind the lock screen");
         // a locked phone shows nothing of an agent, and no picture of its owner's
         check(button.contains("if (!readable) return;\n        UseLink link") && button.contains("private void renderNow() {\n        if (!quickReadable) return;"), "no message, name or count is even asked for");
         check(button.contains("if (on && !BubbleLock.readable(locked()))") && button.contains("locked() ? \"✓ Sent.\" : BubbleChat.sentLine("), "no list of chats, and no name in what it says");
