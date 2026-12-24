@@ -66,7 +66,8 @@
 // dragged (FCMWUW6A); pushed back onto the app's header icon the dot parks (bubble.park); the send button stays where it is
 // when the panel grows (keepSend). A long take holds the screen while its last word is at most two minutes old; a send and a call go on with the screen dark.
 // A take and a recording stand on the disk while they run (HeldAudio, BubbleSound): after a crash, a close or a hearing that failed they
-// come back into the draft (recoverTakes), and they go only with Forget or once the outbox has them.
+// come back into the draft (recoverTakes), and they go only with Forget or once the outbox has them. What was said after "Hey Autark" to
+// the locked phone while no PC was there comes into the draft as words once it is (hearLater, LaterTake).
 // The draft is the same unsent line as the Tasks page's on the PC (T123, 19.12.2026; DraftSync, syncDraft): its words and
 // recordings meet there within about a second, a Send on one side clears both, and a hold works beside a filled draft. While the
 // phone is locked nothing of it is shown anew or sent.
@@ -337,6 +338,7 @@ final class TodoButton {
     private final BubbleSound sound;
     private final File takes;
     private final Runnable recover = this::recoverTakes;
+    private final Runnable later = this::hearLater;
     /**
      * Einfach-Runde 2 point 26 (30.11.2026; owner 29.11.: "geht nicht, nicht connected", the recording gone; 20.11.: six
      * recordings arrived after 14 hours): a Send is an entry in the durable outbox (Outbox, the app's own files) and the dot
@@ -620,7 +622,7 @@ final class TodoButton {
             if (audio != null) audio.unregisterAudioRecordingCallback(recordings);
             if (modeOver != null) modeOver.run();
             main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close();
-            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
+            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(later); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
         });
     }
 
@@ -3740,9 +3742,9 @@ final class TodoButton {
     // ------------------------------------------------------------------ "Hey Autark"
 
     /** Hotword: the listener runs while the switch is on and the person has not put the bubble away (HIDDEN – not whether it is
-     *  drawn just now), whatever is on the screen, and while the phone is locked or dark if the person switched that on too – then only while the PC can be reached: it reads what was said, and calls, meetings and agents
-     *  are there, so a dark phone alone could do nothing (WakeWhen names what keeps it from listening). Each state it reads calls it when it
-     *  changes; between those events WakeLook says when to look again: every 2 s while the phone is in use or something goes on, hardly
+     *  drawn just now), whatever is on the screen, and while the phone is locked or dark if the person switched that on too – also with no
+     *  PC in reach: what is said then is kept and becomes words of the draft once one is there (hearLater; WakeWhen names what keeps it
+     *  from listening). Each state it reads calls it when it changes; between those events WakeLook says when to look again: every 2 s while the phone is in use or something goes on, hardly
      *  ever on a dark phone where nothing happens. A state added here needs its event, or that phone stays deaf until the rare look. Each
      *  change is one line in the phone's log, and the notice says it too. */
     private void followWake() {
@@ -3777,12 +3779,13 @@ final class TodoButton {
         if (wakeLook.rare() && wake != null) wakeTally(wake, "still listening");
         long now = SystemClock.elapsedRealtime();
         boolean would = on && darkToo && pc != null && state != WakeWhen.HIDDEN, hold = wakePace.awake(now, reached) && would;
-        wakeAlarm.at(wakePace.rings(now, would));
+        wakeAlarm.at(wakePace.rings(now, would && !gives && state != WakeWhen.BUSY)); // an open microphone keeps the processor on: the link tries by itself
         boolean opening = wake != null && !wake.sounds() && !wake.mute(); // it gives sound soon, turns mute or is lost
         long next = wakeLook.next(now, on || summoned && root != null, inUse() || news || calling || opening || wakeTake || micBusy(), wakePace.due(now));
         main.removeCallbacks(wakeCheck); // a listener that ended above asked for a look of its own
         if (next != WakeLook.NONE) main.postDelayed(wakeCheck, next);
         if (hold) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();
+        hearLater(); // the PC is back, or the phone unlocked
     }
 
     /** The PC of the locked phone has been away for long and the alarm rang (main thread): one try to reach it, the processor on until it is
@@ -3954,7 +3957,8 @@ final class TodoButton {
         stopWake();
         UseLink link = UseLink.linked();
         if (!guarded()) dictate(said);
-        else if (said != null && link != null && link.reachable()) startDictation(link, null, null, said);
+        // with no PC only for the words: any voice needs its check of the first seconds
+        else if (said != null && link != null && (!wakeAny || link.reachable())) startDictation(link, null, null, said);
         if (said != null && dictation == null) said.stop(); // no take came of it (no link, no microphone)
         if (dictation == null) wakeGone();
     }
@@ -4210,6 +4214,7 @@ final class TodoButton {
         boolean dark = guarded(), talks = said != null && !Hotword.anyVoice(service, dark); // a voice without the words only dictates
         if (said != null) mine[0].called(talks ? this::keepAwake : () -> { WakeLine.woke(service); keepAwake(); }, () -> wakeWrong(mine[0]), !talks);
         if (talks) mine[0].patient();
+        if (talks && dark && !wakeAny) mine[0].later(link.origin());
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
         wakeWords = said != null ? mine[0] : null;
@@ -4263,6 +4268,13 @@ final class TodoButton {
         transcribing = false;
         keepAwake();
         if (mic != null) { mic.clearColorFilter(); mic.setAlpha(1f); }
+        if (take.waits()) { // said to the locked phone with no PC there: nothing of it acts any more, its words come into the line later
+            darkTake = wakeWords = null;
+            dropSend();
+            say("Your words are kept until your PC is back.");
+            oneMoreLater();
+            return;
+        }
         if (take == darkTake && sendAfter == null) { // nobody sent it: an entry of its own, not in what stands in the line already
             darkTake = wakeWords = null;
             say(problem);
@@ -4320,7 +4332,7 @@ final class TodoButton {
     /**
      * Recordings of the draft (BubbleSound: they stand on the disk) become chips in the strip and go along with the next Send
      * as sound Autark hears: the attach menu's audio and what nobody heard of a dictation (no plan login, no link; Einfach-Runde
-     * 2 point 26: no second hearing loop). They are the person's words, so no limit of the attach menu refuses one. True when
+     * 2 point 26: no second hearing loop; only what the locked phone took down alone is heard later, hearLater). They are the person's words, so no limit of the attach menu refuses one. True when
      * one is new.
      */
     private boolean attach(List<BubbleSound.Kept> recordings) {
@@ -4395,6 +4407,78 @@ final class TodoButton {
         try { draftWork.execute(find); } catch (RuntimeException shutDown) { /* the service went off: the next start finds them */ }
     }
 
+    private boolean laterWaits = true, laterRuns, laterHeard, laterSounds; // a take may wait, one is being heard, all are heard and wait for the line, recordings came of them
+    private int laterTries;
+    private long laterAt;
+    private String laterFor = "";
+
+    /** One more take waits for the PC. */
+    private void oneMoreLater() {
+        laterWaits = true;
+        laterHeard = false;
+        hearLater();
+    }
+
+    /** What was said to the locked phone while no PC was there (LaterTake): once it is, the words are heard, also while the phone is still
+     *  locked, and stand at the end of the line as soon as the person can see it – not while they type or something records. They only
+     *  stand there: no turn reads them, so nothing is called, sent or stopped by what was asked hours ago. Every look comes by
+     *  (followWake), so an unlock, a link and a start each find them. */
+    private void hearLater() {
+        main.removeCallbacks(later);
+        UseLink link = UseLink.linked();
+        if (closed || link == null || !link.reachable()) return;
+        String company = link.origin();
+        if (!company.equals(laterFor)) { laterFor = company; laterWaits = true; laterHeard = false; laterTries = 0; laterAt = 0; }
+        if (!laterWaits || laterRuns) return;
+        long wait = laterAt - SystemClock.elapsedRealtime();
+        if (wait > 0) { main.postDelayed(later, wait); return; }
+        if (laterHeard && !landsNow()) { if (!guarded()) main.postDelayed(later, RECOVER_MS); return; }
+        laterRuns = true;
+        int epoch = draftEpoch;
+        HeldAudio.Hearer hearer = Dictation.hearer(link, language(), () -> { });
+        LaterTake.Pack give = laterTries < LaterTake.TRIES ? null : (take) -> sound.pack(take, System.currentTimeMillis());
+        Thread hears = new Thread(() -> {
+            LaterTake.Round round = LaterTake.hear(takes, company, hearer, give);
+            main.post(() -> laterRound(round, company, epoch));
+        }, "autark-later-take");
+        hears.setDaemon(true);
+        hears.start();
+    }
+
+    /** Whether the line can take words now that nobody waits for. */
+    private boolean landsNow() { return !guarded() && !typing && !takeRuns(); }
+
+    private void laterRound(LaterTake.Round round, String company, int epoch) {
+        laterRuns = false;
+        laterSounds |= round.packed;
+        UseLink link = UseLink.linked();
+        if (closed || epoch != draftEpoch || link == null || !company.equals(link.origin())) { round.leave(); hearLater(); return; }
+        if (!round.waits) { laterTries = 0; laterAt = 0; }
+        else if (link.reachable()) laterAt = SystemClock.elapsedRealtime() + LaterTake.pause(laterTries++); // it was there and did not hear
+        boolean lands = landsNow(), there = !round.takes.isEmpty() || laterSounds;
+        laterHeard = !round.waits;
+        laterWaits = round.waits || there && !lands;
+        if (there && lands) landLater(round); else round.leave();
+        if (!round.takes.isEmpty() || round.waits) android.util.Log.i("autark", "Hey Autark: " + round.takes.size() + " kept without a PC heard, "
+                + (lands ? "in the bubble's line" : "they wait for the unlocked phone") + (round.waits ? ", more waits" : ""));
+        hearLater();
+    }
+
+    private void landLater(LaterTake.Round round) {
+        if (!round.words.isEmpty()) {
+            String line = currentText();
+            BubbleCaret.Edit put = BubbleCaret.insert(line, line.length(), line.length(), round.words);
+            setText(put.text, put.start);
+        }
+        if (laterSounds) attach(sound.list());
+        laterSounds = false;
+        syncDraft();
+        for (HeldAudio take : round.takes) afterDraft(take::taken);
+        if (place.getBoolean(HIDDEN, false) && !draftEmpty()) summoned = true;
+        if (summoned && root == null) sync();
+        say("What you said without your PC is here.");
+    }
+
     /** A kept recording needs no line: its chip stands in the strip (Stanislaus, 20.12.2026: no explaining texts). */
     private String heldLine() {
         return null;
@@ -4405,7 +4489,8 @@ final class TodoButton {
         boolean unmeant = unmeant();
         endCallTake();
         endTalk();
-        if (dictation != null) { if (unmeant) dictation.cancel(); else dictation.leave(recover); }
+        Runnable left = dictation == darkTake ? () -> { recoverTakes(); oneMoreLater(); } : recover;
+        if (dictation != null) { if (unmeant) dictation.cancel(); else dictation.leave(left); }
         dictation = null;
         transcribing = false;
         keepAwake();
@@ -4481,6 +4566,7 @@ final class TodoButton {
             sendMarks = marks;
             sendAfter = picture;
             if (talk != null) talk.meant();
+            dictation.later(null); // sent by hand now: what nobody can hear goes along as a recording
             finishDictation();
         } else {
             submit(text, picture, to, toPlace, marks, placed ? said.at : 0);

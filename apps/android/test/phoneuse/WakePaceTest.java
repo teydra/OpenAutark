@@ -153,7 +153,7 @@ public final class WakePaceTest {
         check(rings == 2_000 + WakePace.ASK_MS, "it went: one alarm");
         asks.awake(4_000, false);
         check(asks.rings(4_000, true) == rings && asks.rings(rings + 60_000, true) == rings, "each look leaves it its time, a late one too");
-        check(asks.rings(4_000, false) == WakePace.NONE, "the switch off, unlocked or no company: no alarm");
+        check(asks.rings(4_000, false) == WakePace.NONE, "the switch off, unlocked, no company or an open microphone, which keeps the processor on: no alarm");
         rings = asks.rings(5_000, true);
         check(rings == 5_000 + WakePace.ASK_MS, "and a new one after that");
         check(!asks.awake(rings, false) && asks.due(rings) == Long.MAX_VALUE, "until it rings the phone sleeps");

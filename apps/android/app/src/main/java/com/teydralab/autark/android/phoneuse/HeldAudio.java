@@ -8,9 +8,11 @@
 // said. words.txt names the last piece its words hold, so a piece is never both words and sound. What still waits at the
 // take's end becomes recordings of the bubble's draft (BubbleSound.pack). 2.1.114 (owner 20.12.2026: the sound goes to the AI
 // with a task, too): a heard piece's sound stays in the take's folder until its owner has the words, so the whole take can go
-// along with them (BubbleSound.whole) – up to BubbleSound.PART_MS; a longer one goes as words alone. Pure Java and thread-safe (the microphone's
+// along with them (BubbleSound.whole) – up to BubbleSound.PART_MS; a longer one goes as words alone. A take of the locked phone names the
+// company it is for in its folder (later.txt, task 8.1.28): while that stands there it is no recording of the draft, it waits for the PC
+// (later(), LaterTake). Pure Java and thread-safe (the microphone's
 // thread adds, the take's worker hears); pinned by test/phoneuse/HeldAudioTest.java.
-// Never: drops a piece that was not heard, hears two at once, or hands a running take to left().
+// Never: drops a piece that was not heard, hears two at once, or hands a running take to left() or later().
 package com.teydralab.autark.android.phoneuse;
 
 import java.io.File;
@@ -26,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 final class HeldAudio {
     /** One piece's words ("" when it held none), or Unheard when nobody could hear it now. `before`: the words before it. */
@@ -51,6 +54,7 @@ final class HeldAudio {
     /** The folder under the app's files the takes live in, one folder each. */
     static final String FOLDER = "bubble-take";
     private static final String WORDS = "words.txt";
+    private static final String LATER = "later.txt";
     /** Pieces in memory because the phone takes no file: from here on the take is full (about eight minutes). */
     static final int MEMORY_MAX = 8;
     /** With less room than this left on the phone, a take may hold only WAITING_SMALL of sound nobody has heard. */
@@ -58,6 +62,8 @@ final class HeldAudio {
     static final long WAITING_SMALL = 16L * 1024 * 1024;
     /** The takes of this process that run or are being recovered: left() passes them over. */
     private static final Map<String, HeldAudio> LIVE = new HashMap<>();
+    /** One search or Forget at a time: a take found while its folder goes would write it anew. */
+    private static final Object FINDS = new Object();
 
     private final File folder; // null: in memory only
     private final List<Piece> pieces = new ArrayList<>();
@@ -68,6 +74,8 @@ final class HeldAudio {
     private int heardTo;
     private String words = "";
     private boolean closed;
+    /** The company whose PC the take waits for when nobody hears it now; null: it comes back into the draft as it is (left). */
+    private String company;
     /** One hearing at a time (two calls never hear the same piece twice). */
     private final Object hearing = new Object();
 
@@ -87,13 +95,20 @@ final class HeldAudio {
     }
 
     /** The takes under `root` nobody runs any more, oldest first, each with its words and the pieces they do not hold. */
-    static List<HeldAudio> left(File root) {
+    static List<HeldAudio> left(File root) { synchronized (FINDS) { return found(root, null); } }
+
+    /** Those that wait for this company's PC (LaterTake), found the same way. */
+    static List<HeldAudio> later(File root, String company) { synchronized (FINDS) { return found(root, Objects.requireNonNull(company)); } }
+
+    private static List<HeldAudio> found(File root, String company) {
         List<HeldAudio> out = new ArrayList<>();
         File[] folders = root.listFiles(File::isDirectory);
         if (folders == null) return out;
         Arrays.sort(folders);
         for (File folder : folders) {
+            if (!Objects.equals(company, waitsFor(folder))) continue;
             HeldAudio take = new HeldAudio(folder);
+            take.company = company;
             synchronized (LIVE) { if (LIVE.putIfAbsent(folder.getPath(), take) != null) continue; }
             take.load();
             if (take.isEmpty() && take.words.isEmpty()) take.drop(); else out.add(take);
@@ -101,14 +116,57 @@ final class HeldAudio {
         return out;
     }
 
+    /** The company a take's folder names; null: none, "": it cannot be read now, and then it is nobody's. */
+    private static String waitsFor(File folder) {
+        File mark = new File(folder, LATER);
+        if (!mark.exists()) return null;
+        try { return new String(Files.readAllBytes(mark.toPath()), StandardCharsets.UTF_8); }
+        catch (IOException | RuntimeException unread) { return ""; }
+    }
+
+    /** The take is one of the locked phone: its folder says so from its first piece on, so a crash in the middle of it leaves it to
+     *  later() as well. null: it is the draft's after all. */
+    synchronized void later(String company) {
+        if (closed) return;
+        this.company = company;
+        mark();
+    }
+
+    private void mark() {
+        if (folder == null) return;
+        File mark = new File(folder, LATER);
+        if (company == null) { mark.delete(); return; }
+        if (!folder.isDirectory() || mark.exists()) return;
+        try { commit(mark, company.getBytes(StandardCharsets.UTF_8)); } catch (IOException | RuntimeException noRoom) { /* waits() says so */ }
+    }
+
+    /** The take is over and waits for the PC (later): all of it is on the disk, and this one lets go of it. False: it is not such a take,
+     *  nothing was said in it, or the phone takes no file – then it goes on as any other. */
+    synchronized boolean waits() {
+        if (closed || folder == null || company == null || pieces.isEmpty() && words.isEmpty()) return false;
+        for (int at = 0; at < pieces.size(); at++) {
+            Piece piece = pieces.get(at);
+            if (piece.wav == null) continue;
+            File file = write(piece.number, piece.wav);
+            if (file == null) return false;
+            pieces.set(at, new Piece(piece.number, null, file, piece.bytes));
+        }
+        mark();
+        if (!company.equals(waitsFor(folder))) return false;
+        leave();
+        return true;
+    }
+
     /** Every take under `root` goes (Forget), also one that runs or is being left: nothing of it reaches another company. */
     static void wipe(File root) {
-        List<HeldAudio> running = new ArrayList<>();
-        synchronized (LIVE) { for (HeldAudio take : LIVE.values()) if (root.equals(take.folder.getParentFile())) running.add(take); }
-        for (HeldAudio take : running) take.drop();
-        File[] folders = root.listFiles(File::isDirectory);
-        if (folders != null) for (File folder : folders) delete(folder);
-        root.delete();
+        synchronized (FINDS) {
+            List<HeldAudio> running = new ArrayList<>();
+            synchronized (LIVE) { for (HeldAudio take : LIVE.values()) if (root.equals(take.folder.getParentFile())) running.add(take); }
+            for (HeldAudio take : running) take.drop();
+            File[] folders = root.listFiles(File::isDirectory);
+            if (folders != null) for (File folder : folders) delete(folder);
+            root.delete();
+        }
     }
 
     private synchronized void load() {
@@ -136,6 +194,7 @@ final class HeldAudio {
         int number = ++last;
         File file = folder == null ? null : write(number, wav);
         pieces.add(file != null ? new Piece(number, null, file, wav.length) : new Piece(number, wav, null, wav.length));
+        if (company != null) mark();
     }
 
     private File write(int number, byte[] wav) {
