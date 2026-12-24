@@ -13,6 +13,8 @@
 // question is held to the same: "Anna Meyer" still names both, "the second one" or "the one who does the taxes" names one. And a
 // name in it counts by itself only when nothing else was said: "not Thomas" has his name in it too (review of PR 977, 23.12.2026).
 // "Call whom?" – "tell Clara I am late" is no answer but a new wish, and is read as one: Clara is told, her phone does not ring.
+// A name that nobody said, or that a "no" stands behind, rings only when the model is very sure of it, or is asked back (unheard). Of an
+// order that was taken back nothing is kept as a dictation, neither its reason: "Call Thomas. It is about the offer. No, wait, Clara."
 // Something to pass on or to note, and a short thing to do, need no end word: the phone sends them once it stays quiet
 // (SpokenTurn.NOTE_MS). A longer request waits for the end word, and talk that was not meant for the phone is only kept there.
 // A task is never asked back by its title: a locked phone would show it to anybody. Unsure, it goes without a place, and the
@@ -34,7 +36,7 @@ import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, plain, RINGS, soundOf, STOP_WORDS, stops, verb } from './spoken-words.ts';
+import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, soundOf, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -110,10 +112,14 @@ const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'nam
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
 const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
 const YES = /^(ja|jo|yes|yeah|yep|genau|richtig|right|correct|sure|ok|okay)$/;
-const NO = /^(nein|ne|no|nope)$/;
+const NO = /^(nein|nee?|no|nope)$/;
+/** What is said ahead of a "no" that takes something back: "ach nein", "wait, no". */
+const AH = /^(a+h*|ach|a?h+m*|eh|oh|uh|u+m|na|well|sorry|und|and|aber|but|oder|or|wait|warte|moment)$/;
 const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is', 'es', 'ist', 'mean', 'meine', 'meinte']);
 /** After "Call whom?" these are a wish of their own. */
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']);
+/** A piece of the words (pieces) that ends its sentence. */
+const ENDS = /[.!?…\n]\s*$/u;
 const clipped = (words: string, most = START_CHARS + END_CHARS): string => (words.length <= most ? words : `${words.slice(0, START_CHARS)} … ${words.slice(-END_CHARS)}`);
 
 /** A task with everybody who reads its room: not only who it is for. What cannot be looked up counts as read by others, so a locked phone does not write there. Undefined: the task went while the model read, so its words go without a place, to the team's router. */
@@ -123,6 +129,38 @@ function readBy({ chats, tasks, db }: S, place: SpokenPlace): SpokenPlace | unde
     if (!tasks.get(place.id)) return undefined;
     return place.people || othersRead({ chats, tasks, db }, place.id) ? { ...place, people: true } : place;
   } catch { return { ...place, people: true }; }
+}
+
+/**
+ * Why a call the model read rings nobody yet. Nobody said that name: "Hejoter kalla." was read as a call to Thomas, sure 0.55, and he was
+ * called (24.12.2026). Or a "no" stands behind the last place it was heard, and who was named then was not understood: "Call Thomas. …
+ * No, way klarer." A "no" takes something back where its piece begins or ends with it, or right behind the name; "there is no hurry" does not.
+ * The same holds without a "no" where the name stands only in a call that was taken back and another one behind it.
+ * And a "no" corrects a tale as well: "Yesterday I called Thomas. … No, wait, it was Clara." was read as a call to Clara, 9 of 10 times. So a name
+ * that only stands behind one, with another ahead of it and no verb of calling, counts where an order was taken back (`back`), else it is asked.
+ * Undefined: nothing speaks against the call. Else who else it may have been, the likelier ones first.
+ */
+function unheard(target: CallTarget, all: readonly CallTarget[], text: string, { sure, back }: Pick<SpokenReading, 'sure' | 'back'>): CallTarget[] | undefined {
+  const own = pieces(text), parts = own.map(plain);
+  const no = (part: readonly string[]) => NO.test(part.find((word) => !AH.test(word)) ?? '') || NO.test(part.at(-1) ?? '');
+  const name = (part: readonly string[]) => heardNames(part, [target])[0];
+  const at = parts.findLastIndex((part) => name(part));
+  if (at < 0) return sure >= VERY_SURE || name(plain(text)) ? undefined : [];
+  let rest = parts[at];
+  for (let hit = name(rest); hit; hit = name(rest)) rest = rest.slice(hit.from + hit.count);
+  const behind = [rest, ...parts.slice(at + 1)];
+  const from = behind.findIndex(no);
+  if (from >= 0) return heardNames(behind.slice(from).flat(), all).map((hit) => hit.target);
+  if (back) {
+    const others = back.some((one) => one.at === parts.length - at) ? heardNames(behind.flat(), all).map((hit) => hit.target) : [];
+    return others.length ? others : undefined;
+  }
+  let start = at; // of the sentence that names them
+  while (start > 0 && !ENDS.test(own[start - 1])) start--;
+  const sentence = parts.slice(start, at + 1);
+  const names = heardNames(sentence.flat(), [target]).map((hit) => hit.from);
+  const ahead = sentence.some(no) && !verb(sentence.flat(), names) ? heardNames(parts.slice(0, start).flat(), all.filter((one) => one !== target)) : [];
+  return ahead.length ? [target, ...ahead.map((hit) => hit.target)] : undefined;
 }
 
 /** Those that `said` may mean as well as `picked`: a name that sounds the same, or the same first name when no more of it was said. */
@@ -148,6 +186,20 @@ function orderIn(text: string, target: CallTarget, amid = false): { before: stri
   const around = (to: number, from: number) => ({ before: sentences.slice(0, to).join('').trim(), after: sentences.slice(from).join('').trim() });
   if (at >= 0) return around(at, at + 1);
   return amid && naming >= 0 ? around(naming + 1, naming + 1) : { before: lastSentence(text).before, after: '' }; // which one says "him" nobody can tell there: all of it stays
+}
+
+/** The pieces taken back, without the end of a sentence that stands before the order itself: "The tiles come on Monday, and the plumber needs the plan. Call Thomas. No, Clara." lost its second half once in five times, and a lost dictation is worse than a stray one. The order is the first piece that names somebody. */
+function fromOrder(own: readonly string[], back: NonNullable<SpokenReading['back']>, all: readonly CallTarget[]): NonNullable<SpokenReading['back']> {
+  const order = own.findIndex((piece, n) => back.some((one) => one.at === own.length - n) && heardNames(plain(piece), all).length > 0);
+  let kept = back;
+  for (let n = 1; n < order; n++) if (!ENDS.test(own[n - 1]) && !kept.some((one) => one.at === own.length - n + 1)) kept = kept.filter((one) => one.at !== own.length - n);
+  return kept;
+}
+
+/** `part` without what belongs to a call that was taken back. `behind`: so many pieces stand from its start to the end of all words; the reading counts from there, because a bent name may be gone from their start. */
+function untaken(part: readonly string[], behind: number, back: NonNullable<SpokenReading['back']>): string {
+  const flat = (words: string) => plain(words).join(' ');
+  return part.filter((piece, n) => !back.some((one) => one.at === behind - n && flat(one.text).endsWith(flat(piece)))).join('').replace(/[\s,;:]+$/u, '');
 }
 
 /** What the words ask for (see the header). `model` reads them; without one only what is sure as it stands counts. */
@@ -215,13 +267,30 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   if (!whole.length) return rest;
   const short = whole.length <= COMMAND_WORDS;
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
+  /** What was dictated around the order and stays. Of a call that was taken back nothing does; what came before that one does, however short it is – only a single word that leads into the order is what was made of our name ("Hey, all, I called Thomas."). */
+  const keptOf = (text: string, reading: SpokenReading, target?: CallTarget): string => {
+    const { before, after } = target ? orderIn(text, target, input.amid) : { before: lastSentence(text).before, after: '' };
+    if (!reading.back) return short || after ? (plain(before).length >= KEEP_WORDS ? `${before} ${after}`.trim() : '') : before ? `${before} ${after}`.trim() : text;
+    const own = pieces(text), behind = pieces(after), back = fromOrder(own, reading.back, all);
+    const named = target ? own.findLastIndex((piece) => heardNames(plain(piece), [target]).length > 0) : 0;
+    const ahead = untaken(before || after ? pieces(before) : own.slice(0, Math.max(0, named)), own.length, back);
+    const words = plain(ahead).filter((word) => !FILLER.has(word)).length;
+    return words > 1 || (words && ENDS.test(ahead)) ? `${ahead} ${untaken(behind, behind.length, back)}`.trim() : '';
+  };
   /** The call the model is sure of – unless nobody can hear which of two was meant. */
-  const callOf = (target: CallTarget, want: SpokenReading['want'], text: string): SpokenCommand => {
-    const { before, after } = orderIn(text, target, input.amid);
-    const kept = short || after ? (plain(before).length >= KEEP_WORDS ? `${before} ${after}`.trim() : '') : before ? `${before} ${after}`.trim() : text;
+  const callOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand => {
+    const kept = keptOf(text, reading, target), { want } = reading;
     const others = alike(target, all, plain(text));
     if (others.length && kept && !input.places) return rest; // an older phone would not give the dictation back with its answer
     return others.length ? ask(kindOf(target, want), [target, ...others], kept) : act(kindOf(target, want), target, kept);
+  };
+  /** The question back about a call that must not start as it was read (unheard); undefined when it may. While somebody still speaks, and in a longer dictation, it is no question either. */
+  const whomOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand | undefined => {
+    const others = unheard(target, all, text, reading);
+    if (!others) return undefined;
+    const kept = reading.back ? keptOf(text, reading, target) : '';
+    if (input.amid || !(short || reading.back) || (kept && !input.places)) return rest;
+    return ask(kindOf(target, reading.want), [...new Set([...others, target]), ...(others.length || !reading.second ? [] : [reading.second])], kept);
   };
   /** Words on their way, with the place and the time the model is sure of. */
   const placed = <K extends 'send' | 'note'>(kind: K, text: string, reading?: SpokenReading) => {
@@ -242,9 +311,9 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const reading = await read(sent, true);
     const own = unnamed(reading);
     if (own !== words) return without(own, reading);
-    const calls = short && reading && (reading.want === 'call' || reading.want === 'join') && reading.sure >= SURE;
+    const calls = reading && (short || reading.back) && (reading.want === 'call' || reading.want === 'join') && reading.sure >= SURE;
     const target = calls ? all.find((one) => one.id === reading.place?.id) : undefined;
-    return target && reading ? callOf(target, reading.want, sent) : placed('send', sent, reading);
+    return target && reading ? whomOf(target, reading, sent) ?? callOf(target, reading, sent) : placed('send', sent, reading);
   }
 
   const last = plain(lastSentence(words).last).slice(-COMMAND_WORDS);
@@ -281,10 +350,12 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     case 'call':
     case 'join': {
       const target = all.find((one) => one.id === reading.place?.id);
-      if (target && (short && !input.amid ? sure : reading.sure >= VERY_SURE)) return callOf(target, reading.want, words);
-      if (!short || input.amid) return rest; // in a longer dictation a call that is not very sure is a part of it
-      if (target) return ask(kindOf(target, reading.want), [target, ...(reading.second ? [reading.second] : [])]);
-      return ask(reading.want, reading.want === 'join' ? (now.length ? now : meetings) : hits.map((hit) => hit.target)); // whom?
+      if (target && (short && !input.amid ? sure : reading.sure >= VERY_SURE)) return whomOf(target, reading, words) ?? callOf(target, reading, words);
+      if (input.amid || !(short || reading.back)) return rest; // in a longer dictation a call that is not very sure is a part of it
+      const kept = reading.back ? keptOf(words, reading, target) : '';
+      if (kept && !input.places) return rest;
+      if (target) return ask(kindOf(target, reading.want), [target, ...(reading.second ? [reading.second] : [])], kept);
+      return ask(reading.want, reading.want === 'join' ? (now.length ? now : meetings) : hits.map((hit) => hit.target), kept); // whom?
     }
     case 'tell': {
       if (!input.places || !reading.place) return placed('note', words, reading); // the words name who it is for, and the router reads them
@@ -342,6 +413,9 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
     // of those it was asked about, the words must not name several still; anyone else as with a first wish
     const still = heardNames(said, among).map((hit) => hit.target);
     const others = !target ? [] : !among.includes(target) ? alike(target, all, said) : still.length > 1 ? still.filter((one) => one !== target) : [];
+    // one of those it was asked about need not be named ("the second one"); anybody else, and a name with a "no" behind it, is asked about once more
+    const whom = target && unheard(target, all, input.words, { sure: among.includes(target) ? 1 : reading.sure, back: [] });
+    if (target && whom) return ask(instead ? kindOf(target) : action, [...whom, target], about);
     if (target && !others.length) return instead ? act(kindOf(target), target, about) : done(target);
     if (target && (instead || !among.length)) return ask(instead ? kindOf(target) : action, [target, ...others], about);
     if (reading.want === 'stop') return { kind: 'stop' };
