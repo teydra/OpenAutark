@@ -23,11 +23,14 @@ const isForum = (url: string): boolean => {
 const OWN_NAME = 1.2;
 const OWN_NAME_LEAST = 4;
 
-/** How often a page says the name of its own site, when that is much: whoever writes "supergrow" twenty times on supergrow.ai has it to sell. A word of the question counts for nothing: remote.com on remote work. */
+/** The part before a country's ending that is no name: co.uk, com.au, or.at. */
+const SECOND_LEVEL = /^(?:co|com|org|net|edu|ac|gov|gv|or|ne)$/;
+
+/** How often a page says the name of its own site, when that is much: whoever writes "supergrow" twenty times on supergrow.ai has it to sell. A word of the question counts for nothing: remote.com on remote work. Nor does GitHub's: its pages are written by those who use it. */
 function ownName({ url, asked = '', page, known, stars }: Found): number {
   const parts = new URL(url).hostname.split('.');
-  const name = (parts.at(parts.length > 2 && parts.at(-1)!.length === 2 && parts.at(-2)!.length <= 3 ? -3 : -2) ?? '').replaceAll('-', '');
-  if (!page || known || stars !== undefined || name.length < OWN_NAME_LEAST || isForum(url)) return 0;
+  const name = (parts.at(parts.length > 2 && parts.at(-1)!.length === 2 && SECOND_LEVEL.test(parts.at(-2)!) ? -3 : -2) ?? '').replaceAll('-', '');
+  if (!page || known || stars !== undefined || name.length < OWN_NAME_LEAST || name === 'github' || isForum(url)) return 0;
   const says = (text: string): number => text.toLowerCase().replace(/[\s-]/g, '').split(name).length - 1;
   const times = says(asked) ? 0 : says(page.text);
   return times >= OWN_NAME_LEAST && times / (Math.max(1_500, page.text.length) / 1_000) > OWN_NAME ? times : 0;

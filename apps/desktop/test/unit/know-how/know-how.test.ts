@@ -188,6 +188,9 @@ test('the order: open source before a page that speaks mostly of itself; for who
   assert.deepEqual(among(['https://www.red-gate.com/simple-talk/databases/a', 'https://lecoursgratuit.com/questions-entretien-embauche/', 'https://haus.example/a?back=/forum/', 'https://www.ycombinator.com/library/a']), [],
     'an everyday word inside a name, and what stands behind the question mark, make no forum');
   assert.equal(whoSpeaks(found('https://blog.sap.com/a', { page: page('This blog on a blog. '.repeat(40)) })), '', 'the name is the site\'s, not the word before it');
+  const named = (url: string, name: string) => whoSpeaks(found(url, { page: page(`${name} says so. `.repeat(40)) }));
+  assert.deepEqual([named('https://news.example.at/a', 'News'), named('https://news.orf.at/a', 'News'), named('https://blog.dhl.de/a', 'Blog'), named('https://shop.seller.co.uk/a', 'Seller'), named('https://github.com/a/b/issues/27896', 'GitHub')],
+    ['', '', '', 'says its own name 40 times', ''], 'nor before a short name with a country\'s ending; an issue on GitHub is no advert for GitHub');
   const closed = { shut: true, page: undefined };
   assert.deepEqual(at(toldList([
     [found('https://seller.example.org/1'), found('https://www.reddit.com/r/a/2', closed), found('https://forum.example.org/3'), found('https://closedforum.example.org/forum/4', closed)],
@@ -210,6 +213,13 @@ test('a hit and its redirects never reach this PC or its network; a search that 
     'https://one.example/a': article('Only one'),
   });
   assert.match(textOf(await findToolsWith(thin)[0].run({ query: QUERY, wrong: WRONG, public: true }, context())), /1\. Only one[\s\S]*Missing here: "recurring wall crack[^\n]*" found little \(DuckDuckGo: a bot check[^\n]*may find more/);
+  const four = ['one', 'two', 'three', 'four'];
+  const many = web({
+    'https://html.duckduckgo.com/*': () => new Response('anomaly-modal', { status: 202 }),
+    'https://www.bing.com/*': four.map((each) => `<li class="b_algo"><h2><a href="https://${each}.example/a">Recurring wall crack repair: causes ${each}</a></h2><p>painting mistakes</p></li>`).join(''),
+    ...Object.fromEntries(four.map((each) => [`https://${each}.example/a`, article(each)])),
+  });
+  assert.match(textOf(await findToolsWith(many)[0].run({ query: QUERY, wrong: WRONG, public: true }, context())), /\n4\. [\s\S]*Missing here: "recurring wall crack[^\n]*" was answered by a weaker search page \(DuckDuckGo: a bot check/, 'a full list from the second choice says so too');
   const down = await findToolsWith({ ...web({}), fetch: async () => { throw new Error('offline'); } })[0].run({ query: QUERY, wrong: WRONG, public: true }, context());
   assert.equal(down.isError, true);
   assert.match(textOf(down), /^Nobody outside answered: /);

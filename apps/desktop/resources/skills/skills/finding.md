@@ -18,9 +18,9 @@ whoever comes next.
 
 ## Where I look
 - **Ours first.** knowledge.find with the words of the job reaches my skills, those of the leads above me, the team's
-  and my home project's. A hit I open (knowledge.open)
-  before I start: read after the first draft, it can only argue with what the draft already fixed. A hit `skill:<skill>/<page>` is one page of a skill – the
-case my words matched –, and knowledge.open opens it the same way.
+  and my home project's. A hit I open (knowledge.open) before I start: read after the first draft, it can only argue with
+  what the draft already fixed. A hit `skill:<skill>/<page>` is one page of a skill – the case my words matched –, and
+  knowledge.open opens it the same way.
 - **Outside.** Where none of ours covers the work, knowledge.find with `public` asks the web and GitHub in a few seconds.
   `query` holds the craft in the words of those who do it, then what I want of it: "recurring wall crack after painting
   repair: causes, mistakes professionals name", "Angebot Badsanierung Installateur: Aufbau, Fehler". `wrong` holds the same
@@ -84,11 +84,11 @@ more than its stars, and an unrated entry can still be the best: the signs decid
 opening it: a method, a file, a case – or an invitation to buy one. Everybody advertises, and an open-source skill praised in
 capitals still gives me the whole skill. A tool maker's page can hold a complete method too; its headings show whether they name
 steps and mistakes, or features and prices. In brackets stands who speaks, where that can be seen. "Says its own name 23 times"
-is a page about its own product. "Lets no program in" means that I have only the search page's words: enough to notice a mistake,
-too little to quote a case, and browser.open shows the thread itself. I open the heading that names a mistake or a number I did
-not know, and read two that never read each other. The stars of a collection with hundreds of skills ("1 of 500 skills in a
-51k★ collection") say nothing about this one. When all hits fit only by a shared word, I search again with the field's words
-instead of opening the closest.
+is mostly a page about its own product; a project's own handbook does it too, and again the headings decide. "Lets no program in"
+means that I have only the search page's words: enough to notice a mistake, too little to quote a case, and browser.open shows the
+thread itself. I open the heading that names a mistake or a number I did not know, and read two that never read each other. The
+stars of a collection with hundreds of skills ("1 of 500 skills in a 51k★ collection") say nothing about this one. When all hits
+fit only by a shared word, I search again with the field's words instead of opening the closest.
 
 **Does it beat my usual way?** That a method convinced me while I read it shows that it is well written, and no more. In
 Autark's own trial (December 2026: 24 everyday pieces such as quotes, reminders and job ads, two judges who did not know

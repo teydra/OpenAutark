@@ -777,8 +777,8 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 9,
-   "sha256": "b2d0eb4827e23d22ef30049684ebc58cc028991c5adc29f259ea08455964d884",
+   "v": 10,
+   "sha256": "64da1f9e581e21d17ee6d8b4abe42a7de567f4158f3f638faa90accd1e71235f",
    "minApp": "0.3.76",
    "uses": [
     "browser.open",
