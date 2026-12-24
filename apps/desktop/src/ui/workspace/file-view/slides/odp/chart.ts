@@ -79,6 +79,9 @@ export function chartOf(root: El): Chart | null {
   let form: Chart['form'] = all.every((one) => !kindOf(one) || kindOf(one) === kind) ? FORMS[kind] ?? 'words' : 'words';
   if (form === 'column' && rule('chart:vertical') === 'true') form = 'bar';
 
+  const axes = kidsOf(plot, 'axis').filter((one) => get(one, 'chart:dimension') === 'y');
+  if (axes.length > 1) form = 'words';
+  const percentages = new Set(kidsOf(kid(root, 'automatic-styles'), 'percentage-style').map((one) => get(one, 'style:name')));
   let slices: string[] = [];
   const series = all.map((one, at): Chart['series'][number] => {
     const cells = cellsOf(get(one, 'chart:values-cell-range-address'), grid) ?? grid.slice(1).map((row) => row[at + 1] ?? { text: '', value: null });
@@ -93,21 +96,20 @@ export function chartOf(root: El): Chart | null {
       slices = cells.map((_cell, i) => own[i] ?? colorAt(i));
     }
     const name = cellsOf(get(one, 'chart:label-cell-address'), grid)?.[0]?.text ?? grid[0]?.[at + 1]?.text ?? '';
-    return { name, color, values: cells.map((cell) => cell.value) };
+    const attached = get(one, 'chart:attached-axis');
+    const axis = attached ? axes.find((item) => get(item, 'chart:name') === attached) : axes.length === 1 ? axes[0] : undefined;
+    const format = get(chainOf(axis)[0], 'style:data-style-name');
+    return { name, color, values: cells.map((cell) => cell.value), percent: format !== undefined && percentages.has(format) };
   });
   if (!series.some((one) => one.values.some((value) => value !== null))) return null;
   if (form === 'pie') series.length = 1;
 
-  const axes = kidsOf(plot, 'axis');
   const named = cellsOf(get(find(plot, 'categories'), 'table:cell-range-address'), grid);
   const labels = (named ?? grid.slice(1).map((row) => row[0] ?? { text: '', value: null })).map((cell) => cell.text);
   const longest = Math.max(...series.map((one) => one.values.length));
   while (labels.length < longest) labels.push(String(labels.length + 1));
-  const upright = axes.find((one) => get(one, 'chart:dimension') === 'y');
-  const format = get(styles.chain('chart', get(upright, 'chart:style-name'))[0], 'style:data-style-name');
   return {
     form, title: wordsOf(kid(chart, 'title')).replace(/\s+/g, ' ').trim().slice(0, 300), labels, series, slices,
     stacked: rule('chart:percentage') === 'true' ? 'full' : rule('chart:stacked') === 'true' ? 'yes' : 'no',
-    percent: format !== undefined && kidsOf(kid(root, 'automatic-styles'), 'percentage-style').some((one) => get(one, 'style:name') === format),
   };
 }

@@ -45,6 +45,12 @@ export function slice(cx: number, cy: number, r: number, inner: number, from: nu
 
 export const round = (value: number): number => (Number.isFinite(value) ? Math.round(value * 100) / 100 : 0);
 
+/** A table cell uses the unit of its own series, never that of a neighbouring column. */
+export function chartCell(series: Chart['series'][number], at: number): string {
+  const value = series.values[at];
+  return typeof value === 'number' ? said(value, series.percent) : '';
+}
+
 /** A number for a person, short enough for a scale. */
 export function said(value: number, percent: boolean): string {
   if (percent) return `${Number((value * 100).toFixed(1)).toLocaleString()}%`;

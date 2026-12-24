@@ -19,13 +19,24 @@ const FORMS: Record<string, Chart['form']> = {
 /** A day as the file counts it, readable. */
 const dayOf = (serial: number): string => { const day = new Date(Math.round((serial - 25_569) * 86_400_000)); return Number.isNaN(day.getTime()) ? String(serial) : day.toISOString().slice(0, 10); };
 
+function cacheOf(holder: El | undefined): El | undefined {
+  const ref = holder?.kids[0];
+  return /Cache$|Lit$/.test(ref?.name ?? '') ? ref : ref?.kids.find((one) => /Cache$/.test(one.name));
+}
+
+/** A General axis leaves the unit to the series. A quoted or escaped % is just a label. */
+function percentOf(axis: El | undefined, holder: El | undefined): boolean {
+  const format = get(kid(axis, 'numFmt'), 'formatCode')?.trim();
+  const code = !format || /^General$/i.test(format) ? wordsOf(kid(cacheOf(holder), 'formatCode')) : format;
+  return code.length <= 1_000 && code.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '').includes('%');
+}
+
 /** The kept values below c:cat, c:val and their like, each at its place. */
 function kept(holder: El | undefined, most: number): (string | undefined)[] {
-  const ref = holder?.kids[0];
-  const cache = /Cache$|Lit$/.test(ref?.name ?? '') ? ref : ref?.kids.find((one) => /Cache$/.test(one.name));
+  const cache = cacheOf(holder);
   if (!cache) return [];
   const format = wordsOf(kid(cache, 'formatCode'));
-  const dates = /[dy]/i.test(format.replace(/"[^"]*"|\[[^\]]*\]/g, '')) && /Cache$|Lit$/.test(cache.name) && cache.name.startsWith('num');
+  const dates = format.length <= 1_000 && /[dy]/i.test(format.replace(/"[^"]*"|\[[^\]]*\]/g, '')) && /Cache$|Lit$/.test(cache.name) && cache.name.startsWith('num');
   const out: (string | undefined)[] = [];
   // Labels in several levels: the innermost stands first.
   for (const pt of kidsOf(cache.name === 'multiLvlStrCache' ? kid(cache, 'lvl') : cache, 'pt')) {
@@ -59,11 +70,11 @@ function newerChart(root: El, look: Look): Chart | null {
     const points = (dim: El | undefined): string[] => kidsOf(kid(dim, 'lvl'), 'pt').slice(0, POINTS).map((pt) => wordsOf(pt).slice(0, 300));
     const said = points(kid(data, 'strDim'));
     if (said.length > labels.length) labels = said;
-    series.push({ name: names.get(get(data, 'id') ?? '') ?? '', color: colorAt(series.length, look), values: points(kid(data, 'numDim')).map(plain) });
+    series.push({ name: names.get(get(data, 'id') ?? '') ?? '', color: colorAt(series.length, look), values: points(kid(data, 'numDim')).map(plain), percent: false });
   }
   if (!series.some((one) => one.values.length)) return null;
   while (labels.length < Math.max(...series.map((one) => one.values.length))) labels.push(String(labels.length + 1));
-  return { form: 'words', stacked: 'no', title: wordsOf(find(kid(chart, 'title'), 'rich')).trim().slice(0, 300), labels, series, slices: [], percent: false };
+  return { form: 'words', stacked: 'no', title: wordsOf(find(kid(chart, 'title'), 'rich')).trim().slice(0, 300), labels, series, slices: [] };
 }
 
 export function chartOf(root: El, look: Look): Chart | null {
@@ -73,7 +84,10 @@ export function chartOf(root: El, look: Look): Chart | null {
   const kinds = plot?.kids.filter((one) => one.name.endsWith('Chart')) ?? [];
   const first = kinds[0];
   if (!first) return null;
-  const alike = kinds.every((one) => one.name === first.name);
+  // A chart group names its axes by ID; their order in plotArea says nothing about which series they measure.
+  const axes = kidsOf(plot, 'valAx');
+  const byId = new Map(axes.map((axis) => [get(kid(axis, 'axId'), 'val'), axis]));
+  const alike = axes.length <= 1 && kinds.every((one) => one.name === first.name);
   let form = alike ? FORMS[first.name] ?? 'words' : 'words';
   if (form === 'column' && get(kid(first, 'barDir'), 'val') === 'bar') form = 'bar';
   const grouping = get(kid(first, 'grouping'), 'val');
@@ -81,20 +95,31 @@ export function chartOf(root: El, look: Look): Chart | null {
   const series: Chart['series'] = [];
   let labels: string[] = [];
   let slices: string[] = [];
-  for (const ser of kinds.flatMap((one) => kidsOf(one, 'ser')).slice(0, SERIES)) {
-    const at = series.length;
-    const names = kept(kid(ser, 'cat') ?? kid(ser, 'xVal'), POINTS);
-    const values = kept(kid(ser, 'val') ?? kid(ser, 'yVal'), POINTS);
-    // The kept values may count dates, never themselves be one.
-    const numbers = Array.from({ length: values.length }, (_one, i) => plain(values[i]));
-    if (names.length > labels.length) labels = Array.from({ length: names.length }, (_one, i) => names[i] ?? '');
-    const name = kept(kid(ser, 'tx'), 1)[0] ?? wordsOf(down(ser, 'tx', 'v'));
-    series.push({ name, color: colorIn(kid(ser, 'spPr'), look) ?? colorAt(at, look), values: numbers });
-    if (!at) {
-      const own = new Map(kidsOf(ser, 'dPt').map((one) => [num(kid(one, 'idx'), 'val') ?? -1, colorIn(kid(one, 'spPr'), look)]));
-      slices = numbers.map((_one, i) => own.get(i) ?? colorAt(i, look));
+  const groups = new Set<string>();
+  for (const kind of kinds) {
+    const ids = kidsOf(kind, 'axId').map((id) => get(id, 'val') ?? '');
+    groups.add(ids.join(','));
+    // Scatter and bubble charts have two value axes: x first, then y. Only yVal is in the values column.
+    const linked = (kind.name === 'scatterChart' || kind.name === 'bubbleChart' ? ids.slice(1) : ids)
+      .map((id) => byId.get(id)).filter((axis) => axis !== undefined);
+    const axis = linked.length === 1 ? linked[0] : !ids.length && kinds.length === 1 && axes.length === 1 ? axes[0] : undefined;
+    for (const ser of kidsOf(kind, 'ser').slice(0, SERIES - series.length)) {
+      const at = series.length;
+      const names = kept(kid(ser, 'cat') ?? kid(ser, 'xVal'), POINTS);
+      const holder = kid(ser, 'val') ?? kid(ser, 'yVal');
+      const values = kept(holder, POINTS);
+      // The kept values may count dates, never themselves be one.
+      const numbers = Array.from({ length: values.length }, (_one, i) => plain(values[i]));
+      if (names.length > labels.length) labels = Array.from({ length: names.length }, (_one, i) => names[i] ?? '');
+      const name = kept(kid(ser, 'tx'), 1)[0] ?? wordsOf(down(ser, 'tx', 'v'));
+      series.push({ name, color: colorIn(kid(ser, 'spPr'), look) ?? colorAt(at, look), values: numbers, percent: percentOf(axis, holder) });
+      if (!at) {
+        const own = new Map(kidsOf(ser, 'dPt').map((one) => [num(kid(one, 'idx'), 'val') ?? -1, colorIn(kid(one, 'spPr'), look)]));
+        slices = numbers.map((_one, i) => own.get(i) ?? colorAt(i, look));
+      }
     }
   }
+  if (groups.size > 1 || series.some((one) => one.percent !== series[0]!.percent)) form = 'words';
   if (!series.some((one) => one.values.some((value) => value !== null))) return null;
   const longest = Math.max(...series.map((one) => one.values.length));
   while (labels.length < longest) labels.push(String(labels.length + 1));
@@ -103,11 +128,8 @@ export function chartOf(root: El, look: Look): Chart | null {
   const heading = kid(chart, 'title');
   const said = wordsOf(down(heading, 'tx', 'rich')).trim() || kept(kid(heading, 'tx'), 1)[0] || '';
   const title = said || (heading && series.length === 1 && get(kid(chart, 'autoTitleDeleted'), 'val') !== '1' ? series[0]!.name : '');
-  const axis = kid(plot, 'valAx');
-  const format = get(kid(axis, 'numFmt'), 'formatCode') ?? '';
   return {
     form, title: title.slice(0, 300), labels, series, slices,
     stacked: grouping === 'percentStacked' ? 'full' : grouping === 'stacked' ? 'yes' : 'no',
-    percent: format.includes('%') || (/General|^$/.test(format) && wordsOf(find(down(first, 'ser', 'val'), 'formatCode')).includes('%')),
   };
 }

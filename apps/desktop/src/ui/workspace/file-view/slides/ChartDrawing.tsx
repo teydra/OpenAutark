@@ -3,7 +3,7 @@
 // Owns: that drawing. Never: reads the file, or lays out a slide.
 
 import type { ComponentChildren } from 'preact';
-import { labelStep, round, said, slice, spansOf, stepsOf } from './chart-plan.ts';
+import { chartCell, labelStep, round, said, slice, spansOf, stepsOf } from './chart-plan.ts';
 import { colorCss, px } from './looks.ts';
 import type { Chart, Run } from './model.ts';
 
@@ -69,7 +69,8 @@ function Axes({ chart, w, h, size }: { chart: Chart; w: number; h: number; size:
   for (const row of spans) for (const [from, to] of row) { least = Math.min(least, from, to); most = Math.max(most, from, to); }
   const steps = full ? [0, 25, 50, 75, 100].concat(least < 0 ? [-50, -100] : []).sort((a, b) => a - b) : stepsOf(least, most);
   const [low, high] = [steps[0]!, steps[steps.length - 1]!];
-  const word = (value: number): string => (full ? `${value}%` : said(value, chart.percent));
+  const percent = chart.series.every((one) => one.percent);
+  const word = (value: number): string => (full ? `${value}%` : said(value, percent));
 
   const longest = (words: string[]): number => words.reduce((most, one) => Math.max(most, one.length), 0) * size * 0.58;
   const left = Math.min(w * 0.35, (flat ? longest(chart.labels) : longest(steps.map(word))) + size * 0.8);
@@ -136,7 +137,7 @@ function Numbers({ chart, title }: { chart: Chart; title: string }) {
       <table class="slides-chart-table">
         {chart.series.some((one) => one.name) && <thead><tr><th />{chart.series.map((one, at) => <th key={at}>{one.name}</th>)}</tr></thead>}
         <tbody>
-          {chart.labels.map((label, at) => <tr key={at}><th>{label}</th>{chart.series.map((one, place) => { const value = one.values[at]; return <td key={place}>{typeof value === 'number' ? said(value, chart.percent) : ''}</td>; })}</tr>)}
+          {chart.labels.map((label, at) => <tr key={at}><th>{label}</th>{chart.series.map((one, place) => <td key={place}>{chartCell(one, at)}</td>)}</tr>)}
         </tbody>
       </table>
     </>

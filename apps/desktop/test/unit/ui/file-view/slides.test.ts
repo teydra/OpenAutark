@@ -5,12 +5,16 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { labelStep, slice, spansOf, stepsOf } from '../../../../src/ui/workspace/file-view/slides/chart-plan.ts';
+import { chartCell, labelStep, slice, spansOf, stepsOf } from '../../../../src/ui/workspace/file-view/slides/chart-plan.ts';
 import { backgroundOf, colorCss, nextFit, pictureStyle, px } from '../../../../src/ui/workspace/file-view/slides/looks.ts';
 import { deckOf, plainSlide, SLIDE_LIMITS, type Chart, type Paragraph, type Shape, type Slide } from '../../../../src/ui/workspace/file-view/slides/model.ts';
+import { chartOf as odpChart } from '../../../../src/ui/workspace/file-view/slides/odp/chart.ts';
 import { parseDeck } from '../../../../src/ui/workspace/file-view/slides/parse.ts';
 import { shelfOf } from '../../../../src/ui/workspace/file-view/slides/pictures.ts';
+import { chartOf as pptxChart } from '../../../../src/ui/workspace/file-view/slides/pptx/chart.ts';
+import { mapOf, themeOf } from '../../../../src/ui/workspace/file-view/slides/pptx/look.ts';
 import { listWidth } from '../../../../src/ui/workspace/file-view/slides/sizes.ts';
+import { treeOf } from '../../../../src/ui/workspace/file-view/slides/tree.ts';
 import { zip } from '../../files/office-fixture.ts';
 import { BLANK, color, deck, files, holder, p, picture, r, shape, solid } from './slides-files.ts';
 
@@ -156,6 +160,38 @@ test('Shapes, turned text, groups and lists keep their look', async () => {
   assert.ok(!links[3]!.underline, 'and does not look like one');
 });
 
+test('Two PowerPoint lines on different scales become a table: 25% beside 80 orders, not 8,000%', () => {
+  const look = { theme: themeOf(undefined, new Map()), map: mapOf(undefined) };
+  const line = (axis: number, value: number, format = 'General') => `<c:lineChart><c:ser>
+    <c:val><c:numRef><c:numCache><c:formatCode>${format}</c:formatCode><c:pt idx="0"><c:v>${value}</c:v></c:pt></c:numCache></c:numRef></c:val>
+    </c:ser><c:axId val="1"/><c:axId val="${axis}"/></c:lineChart>`;
+  const axis = (id: number, format: string) => `<c:valAx><c:axId val="${id}"/><c:numFmt formatCode="${format}"/></c:valAx>`;
+  const read = (xml: string) => {
+    const chart = pptxChart(treeOf(`<c:chartSpace><c:chart><c:plotArea>${xml}</c:plotArea></c:chart></c:chartSpace>`).root, look);
+    assert.ok(chart);
+    return [chart.form, ...chart.series.map((series) => chartCell(series, 0))];
+  };
+  const lines = line(2, 0.25) + line(3, 80);
+  assert.deepEqual(read(lines + axis(2, '0%') + axis(3, '0')), ['words', '25%', '80']);
+  assert.deepEqual(read(lines + axis(3, '0') + axis(2, '0%')), ['words', '25%', '80']);
+  assert.deepEqual(read(line(2, 0.25, '0%') + line(3, 80) + axis(2, 'General')), ['words', '25%', '80']);
+  assert.deepEqual(read(lines + axis(2, '0%')), ['words', '25%', '80'], 'an unknown axis cannot borrow a unit');
+  assert.deepEqual(read(line(2, 0.25) + axis(2, '0%')), ['line', '25%']);
+  assert.deepEqual(read(line(2, 80) + axis(2, '0&quot;%&quot;')), ['line', '80']);
+});
+
+test('OpenDocument series use the value axis they name', () => {
+  const chart = odpChart(treeOf(`<office:document-content><office:automatic-styles>
+    <number:percentage-style style:name="P"/><style:style style:name="rate" style:family="chart" style:data-style-name="P"/>
+    </office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:line"><chart:plot-area>
+    <chart:axis chart:dimension="y" chart:name="left" chart:style-name="rate"/><chart:axis chart:dimension="y" chart:name="right"/>
+    <chart:series chart:attached-axis="right"/><chart:series chart:attached-axis="left"/></chart:plot-area>
+    <table:table><table:table-row/><table:table-row><table:table-cell/><table:table-cell office:value="80"/><table:table-cell office:value="0.25"/></table:table-row></table:table>
+    </chart:chart></office:chart></office:body></office:document-content>`).root);
+  assert.equal(chart?.form, 'words');
+  assert.deepEqual(chart?.series.map((series) => chartCell(series, 0)), ['80', '25%']);
+});
+
 test('Charts and drawn steps keep their words and numbers; a hidden slide is marked', async () => {
   const all = await open('Everything.pptx');
   const found = charts(await all.slide(4));
@@ -269,7 +305,7 @@ test('Small helpers: styles, steps of a scale, bars and widths', () => {
   const steps = stepsOf(0, 58);
   assert.ok(steps[0] === 0 && steps.at(-1)! >= 58 && steps.length < 12);
   assert.ok(stepsOf(-3, -3).length > 0 && stepsOf(0, 0).length > 0);
-  const chart: Chart = { form: 'column', stacked: 'yes', title: '', labels: ['a', 'b'], slices: [], percent: false, series: [{ name: 'x', color: '#000000', values: [1, 2] }, { name: 'y', color: '#111111', values: [3, null] }] };
+  const chart: Chart = { form: 'column', stacked: 'yes', title: '', labels: ['a', 'b'], slices: [], series: [{ name: 'x', color: '#000000', values: [1, 2], percent: false }, { name: 'y', color: '#111111', values: [3, null], percent: false }] };
   assert.ok(spansOf(chart));
   assert.doesNotMatch(slice(50, 50, 40, 0, 0, 1), /NaN/);
   assert.ok(labelStep(60, 300, 40) > 1);

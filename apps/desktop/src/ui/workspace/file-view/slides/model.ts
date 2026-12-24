@@ -117,10 +117,10 @@ export interface Chart {
   stacked: 'no' | 'yes' | 'full';
   title: string;
   labels: string[];
-  series: { name: string; color: string; values: (number | null)[] }[];
+  /** A second value axis may count orders where the first shows a percentage. */
+  series: { name: string; color: string; values: (number | null)[]; percent: boolean }[];
   /** A pie's slices, in the order of the labels. */
   slices: string[];
-  percent: boolean;
 }
 
 interface Placed { box: Box; alt?: string }
