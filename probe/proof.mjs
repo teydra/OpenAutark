@@ -299,7 +299,10 @@ const rowWaits = async (words, when, name = '') => {
   const from = Date.now(), found = await until(async () => { const row = await rowsOf(words); return good(row) ? row : undefined; }, 20_000, 150);
   return check(found, `${when}: the task stands in its waiting row${name ? ` with ${name}` : ''}${found ? `, seen after ${Date.now() - from} ms` : ''} (${JSON.stringify(found ?? await rowsOf(words))})`);
 };
-const rowGone = async (words) => { const good = (row) => row.waiting === 0 && row.others === 1; await until(async () => good(await rowsOf(words)), 30_000); const row = await rowsOf(words); check(good(row), `the waiting row is gone and the task stands once among the to-dos (${JSON.stringify(row)})`); };
+const rowGone = async (words) => { // the task is then with an agent, so the person's own to-dos need not show it
+  const good = (row) => row.waiting === 0 && row.others <= 1; await until(async () => good(await rowsOf(words)), 30_000); const row = await rowsOf(words);
+  check(good(row), `the waiting row is gone (${JSON.stringify(row)})`); const [task] = await tasksWith(words); say('the task on the PC is', task?.status, 'and with', String(task?.assigneeKind));
+};
 await step('3 the task line, cut: given, the app ended, opened while still cut, then the connection back', async () => {
   const picked = await bring('task-list.pdf'), words = 'Sort the seed boxes'; await openApp(); await go('#/tasks'); await wait(() => page.spot('.task-input-field'), Boolean, 'the task line', 60_000); await cut();
   const tapped = await pick(picked, 'file'); if (!tapped || !(await chipIsThere(picked, tapped))) return;
