@@ -75,6 +75,7 @@ final class PersonLooksTests: XCTestCase {
     func testBelowAWrongStepNothingIsLookedAt() throws {
         let held = listOf("R:A A+B"), below = row("below", 199)
         let adds = below.map { addLine(R, W, $0) }, removals = below.map { removeLine(R, $0, [person("nobody").key]) }
+        let given: [JSONObject] = adds + removals + [removeLine(R, W, [A.key]), wrong(addLine(R, B, W), "yes")]
         let (got, looks) = try takes(held, given)
         XCTAssertEqual(got.list, held)
         XCTAssertEqual(got.refused, 1)
