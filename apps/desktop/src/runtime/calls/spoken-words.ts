@@ -135,7 +135,7 @@ export const later = (words: readonly string[]): boolean => LATER.test(words.fil
 export function timePieces(text: string): string[] {
   const parts: string[] = [];
   for (const piece of pieces(text.replace(/(?<=\d)[:：](?=\d)/gu, ' '))) {
-    if (/,\s*$/.test(parts.at(-1) ?? '') && later(plain(piece)) && plain(piece).length <= 2) parts[parts.length - 1] += piece;
+    if (/,\s*$/.test(parts.at(-1) ?? '') && later(plain(piece))) parts[parts.length - 1] += piece;
     else parts.push(piece);
   }
   return parts;

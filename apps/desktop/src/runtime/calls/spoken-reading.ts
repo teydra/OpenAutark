@@ -326,8 +326,9 @@ export function withLater(reading: SpokenReading, answer: string | undefined, as
   const timed = taken.length
     ? taken.some((piece, n) => n >= order && clock.every((word) => piece.includes(word)) && (n === order || alone(piece)))
     : besideName(clock, reading, ask);
-  // Keep the target for the quote check in uncalled: a reported order is not a request to schedule it either.
-  if (!timed || pieces(ask.words).some((part) => saysSo(part) || saidFirst(plain(part)))) return reading;
+  if (!timed) return reading;
+  // A reported order is not a request to schedule it. Keep the name to ask back, never ring now on a timed call.
+  if (pieces(ask.words).some((part) => saysSo(part) || saidFirst(plain(part)))) return { ...reading, sure: 0 };
   const { back: _back, place: _place, second: _second, ...rest } = reading;
   return withTime({ ...rest, want: 'task' }, answer, ask);
 }
