@@ -24,7 +24,7 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import type { Numbers } from '../../../numbers/types.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { Guard, ROOTS, bumpVv, homePeers, inside, isAgentId, look, readPiece, walk, type Vv } from '../../files/index.ts';
+import { Guard, ROOTS, bumpVv, homePeers, inside, isAgentId, look, pieceAsk, readPiece, walk, type Vv } from '../../files/index.ts';
 import { Folders, type Folder } from './home-folder.ts';
 import { complete, firstVv, seenOf, stateOf, type Entry, type FileState, type Take } from './home-take.ts';
 import { registerHome } from './homes.ts';
@@ -121,7 +121,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
       added: (rel) => changed('home', `${folder.agentId}:${rel}`),
       label: (n) => folders.label(n),
       holders: () => [...new Set([...(from ? [from] : []), ...homePeers(s, folder.agentId).filter((peer) => s.devices.online(peer))])],
-      get: (peer, rel, offset) => s.devices.call(peer, 'sync.file', { op: 'home', agentId: folder.agentId, rel, offset }),
+      get: (peer, rel, offset, ask) => s.devices.call(peer, 'sync.file', { op: 'home', agentId: folder.agentId, rel, offset, ...ask }),
       alive: () => folders.alive(folder),
       first,
       sibling: siblingOf(folder),
@@ -266,7 +266,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
       if (!homePeers(s, agentId).includes(from)) throw new WorkforceError('forbidden', 'A home project travels only between the devices its agent is at home on.');
       const folder = folders.current(agentId);
       const file = folder && typeof p.rel === 'string' && typeof p.offset === 'number' ? inside(folder.root, p.rel, HOME) : undefined;
-      const piece = file && await new Guard(folder!.root, HOME).ok(p.rel as string) ? await readPiece(file, p.offset as number) : undefined; // never through a link
+      const piece = file && await new Guard(folder!.root, HOME).ok(p.rel as string) ? await readPiece(file, p.offset as number, pieceAsk(p)) : undefined; // never through a link
       if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
       return piece;
     },

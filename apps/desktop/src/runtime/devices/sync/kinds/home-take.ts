@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { lstat, mkdir, rename, rm, utimes } from 'node:fs/promises';
 import path from 'node:path';
-import { Guard, ROOTS, bumpVv, copyName, decide, dominates, inside, joinVv, look, pull, putInPlace, tempBeside, type Seen, type Vv } from '../../files/index.ts';
+import { Guard, ROOTS, bumpVv, copyName, decide, dominates, inside, joinVv, look, pull, putInPlace, tempBeside, type PieceAsk, type Seen, type Vv } from '../../files/index.ts';
 import type { Folder } from './home-folder.ts';
 
 const HOME = ROOTS.home;
@@ -45,7 +45,7 @@ export interface Take {
   /** The devices that may hold a file, the sender first. */
   holders(): string[];
   /** One piece of `rel` from `peer`. */
-  get(peer: string, rel: string, offset: number): Promise<unknown>;
+  get(peer: string, rel: string, offset: number, ask: PieceAsk): Promise<unknown>;
   alive(): boolean;
   /** A fresh folder's first version vector of a file found there (firstVv). */
   first(rel: string, sha: string): Vv;
@@ -117,7 +117,7 @@ async function place(t: Take, rel: string, theirs: FileState, mine: FileState, b
   await mkdir(path.dirname(file), { recursive: true });
   await pull({
     sha: theirs.sha, size: theirs.size || undefined,
-    holders: t.holders().map((peer) => ({ name: peer, get: (offset) => t.get(peer, rel, offset) })),
+    holders: t.holders().map((peer) => ({ name: peer, get: (offset, ask) => t.get(peer, rel, offset, ask) })),
     temp: () => tempBeside(file, HOME.part),
     place: async (temp) => {
       await unchanged();

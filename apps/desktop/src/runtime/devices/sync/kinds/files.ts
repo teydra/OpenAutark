@@ -25,7 +25,7 @@ import { WorkforceError } from '../../../../shared/errors.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
 import { DevicesRepo } from '../../repo.ts';
-import { Guard, MAX_FILES, ROOTS, look, pull, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Seen } from '../../files/index.ts';
+import { Guard, MAX_FILES, ROOTS, look, pieceAsk, pull, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Seen } from '../../files/index.ts';
 import { blobPiece } from '../blobs.ts';
 import { linkOf } from '../home.ts';
 import { homePiece } from './homes.ts';
@@ -162,7 +162,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     try {
       await pull({
         sha,
-        holders: holders.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'get', rel, offset }) })),
+        holders: holders.map((peer) => ({ name: peer, get: (offset, ask) => s.devices.call(peer, 'sync.file', { op: 'get', rel, offset, ...ask }) })),
         temp: () => tempBeside(file, DATA.part),
         place: (temp) => {
           if (kv.get<Seen>(NS, rel)?.sha === sha) return false; // an overlapping pull put it in place
@@ -234,13 +234,13 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
  */
 export async function servePiece(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
   if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files come only from the CEO\'s own PCs.');
-  const p = (params ?? {}) as { op?: unknown; rel?: unknown; id?: unknown; offset?: unknown };
-  if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p as Record<string, unknown>, from);
+  const p = (params ?? {}) as Record<string, unknown>;
+  if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p, from);
   if (typeof p.offset !== 'number' || !(p.op === 'get' && typeof p.rel === 'string') && !(p.op === 'blob' && typeof p.id === 'string')) {
     throw new WorkforceError('bad_request', 'Unknown file sync request.');
   }
   if (p.op === 'blob') {
-    const piece = await blobPiece(s, p.id as string, p.offset);
+    const piece = await blobPiece(s, p.id as string, p.offset, pieceAsk(p));
     if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
     return piece;
   }
@@ -253,7 +253,7 @@ export async function servePiece(s: RuntimeServices, params: unknown, from: stri
     try { bytes = readFileSync(file, 'utf8'); } catch { bytes = null; }
     if (bytes === null || !securityTopics(s).isAccepted(rel, bytes)) throw new WorkforceError('not_found', 'That file is not here.'); // REVIEW-2 12: only the accepted text goes out
   }
-  const piece = file ? await readPiece(file, p.offset) : undefined;
+  const piece = file ? await readPiece(file, p.offset, pieceAsk(p)) : undefined;
   if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
   return piece;
 }

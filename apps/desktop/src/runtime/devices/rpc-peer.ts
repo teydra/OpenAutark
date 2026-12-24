@@ -14,7 +14,7 @@
 // run twice).
 
 import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
-import { pendingCalls } from '../../shared/flow/pending.ts';
+import { pendingCalls, type RequestId } from '../../shared/flow/pending.ts';
 import { realTimers } from '../flow/timers.ts';
 import type { SecureChannel } from './channel.ts';
 import { trafficKind, type CountFrame, type TrafficKind } from './link-traffic.ts';
@@ -22,12 +22,12 @@ import { trafficKind, type CountFrame, type TrafficKind } from './link-traffic.t
 export type PeerHandler = (params: unknown, fromDeviceId: string, signal: AbortSignal) => Promise<unknown>;
 
 interface Frame {
-  id?: number;
+  id?: RequestId;
   method?: string;
   params?: unknown;
   result?: unknown;
   error?: WorkforceErrorData;
-  cancel?: number; // id of a request the caller aborted
+  cancel?: RequestId; // id of a request the caller aborted
 }
 
 /** Refused before the request left this PC. */

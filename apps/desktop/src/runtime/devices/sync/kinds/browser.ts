@@ -26,7 +26,7 @@ import { WorkforceError } from '../../../../shared/errors.ts';
 import type { ContextLike, StorageStateLike } from '../../../browser/page.ts';
 import { profileHooks, type Session } from '../../../browser/sessions.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceOf, pullBytes, putIn, removals, without, writeWhole, type SharedState } from '../../files/index.ts';
+import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceAsk, pieceOf, pullBytes, putIn, removals, without, writeWhole, type SharedState } from '../../files/index.ts';
 import { hashOf } from '../feed.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
@@ -195,7 +195,7 @@ export function browserKind(s: RuntimeServices): Kind {
         if (!text) throw new WorkforceError('not_found', 'That state is not here.');
         served = { key, bytes: Buffer.from(text, 'utf8'), at: Date.now() };
       }
-      return pieceOf(served.bytes, p.offset);
+      return pieceOf(served.bytes, p.offset, pieceAsk(p));
     },
     now: async (agentId) => { // a leave: the open profile's state now
       const session = open.get(agentId);
@@ -215,7 +215,7 @@ export function browserKind(s: RuntimeServices): Kind {
       return held.d !== String(state.d ?? '') ? 'kept' : undefined;
     }
     const holders = [...new Set([ctx.from.id, ...homePeers(s, agentId).filter((peer) => s.devices.online(peer))])];
-    const bytes = await pullBytes({ sha, size, max: MAX_STATE, holders: holders.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'browser', agentId, sha, offset }) })) });
+    const bytes = await pullBytes({ sha, size, max: MAX_STATE, holders: holders.map((peer) => ({ name: peer, get: (offset, ask) => s.devices.call(peer, 'sync.file', { op: 'browser', agentId, sha, offset, ...ask }) })) });
     let incoming: unknown;
     try { incoming = JSON.parse(bytes.toString('utf8')); } catch { incoming = undefined; }
     if (!isState(incoming)) throw new Error('that is no browser state');
