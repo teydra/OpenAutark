@@ -1,13 +1,15 @@
 // The gate around an agent's code (docs/PHONE_RUNTIME.md): it stands in the process ":code" before any code runs there.
 // Owns: which files that process can open, change, move or remove, whichever Java class asks: the code's own folder and settings, and
 // whatever Android lets the app reach outside its data; nothing else inside the app's data. The kernel hands each such call to
-// caught() below (seccomp), which judges the file really reached, never the text of a path, and makes the call itself.
+// caught() below (seccomp), which judges the file really reached, never the text of a path, and makes the call itself. What was open
+// before the gate stood is judged by the same measure once it does (looked_through).
 // Never: a way back (a filter stays until the process ends), a run without the gate (gate_close says why it does not stand, and
 // CodeService then runs nothing), memory from the heap, or a C library call that sets errno: a signal handler may not.
 // Left open on purpose: whether a file exists, its size and its times (stat). Android's own services are CodeGuard's part.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -17,7 +19,9 @@
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -265,25 +269,33 @@ static long named(long number, int from, const char *path, long more, long last)
     return result;
 }
 
-static long connected(int socket, const void *address, socklen_t length) {
+/** connect and bind: a socket's address may be a file, there already (connect) or made by the call (bind). */
+static long addressed(long number, int socket, const void *address, socklen_t length) {
     union { struct sockaddr any; struct sockaddr_un file; char room[sizeof(struct sockaddr_storage)]; } copy;
-    char text[PATH_MAX];
-    if (!address || length > sizeof copy || length < sizeof(sa_family_t)) return CALL(__NR_connect, socket, 0, 0, 0);
+    char text[PATH_MAX], link[32], *name = NULL;
+    if (!address || length > sizeof copy || length < sizeof(sa_family_t)) return CALL(number, socket, 0, 0, 0);
     memset(&copy, 0, sizeof copy);
     memcpy(&copy, address, length);
     size_t before_path = offsetof(struct sockaddr_un, sun_path);
-    if (copy.any.sa_family != AF_UNIX || length <= before_path || !copy.file.sun_path[0]) return CALL(__NR_connect, socket, &copy, length, 0);
+    if (copy.any.sa_family != AF_UNIX || length <= before_path || !copy.file.sun_path[0]) return CALL(number, socket, &copy, length, 0);
+    if (length > sizeof copy.file) return -EINVAL;
     char path[sizeof copy.file.sun_path + 1];
-    memcpy(path, copy.file.sun_path, sizeof copy.file.sun_path);
-    path[length - before_path < sizeof path ? length - before_path : sizeof path - 1] = 0;
-    long file = own_file(AT_FDCWD, path, 0, 1, text);
-    if (file < 0) return file;
-    char link[32];
-    by_handle(link, file);
-    size_t size = strlen(link) + 1;
-    memcpy(copy.file.sun_path, link, size);
-    long result = CALL(__NR_connect, socket, &copy, before_path + size, 0);
-    shut(file);
+    memcpy(path, copy.file.sun_path, length - before_path);
+    path[length - before_path] = 0;
+    long handle = number == __NR_bind ? own_parent(AT_FDCWD, path, &name) : own_file(AT_FDCWD, path, 0, 1, text);
+    if (handle < 0) return handle;
+    size_t size = strlen(by_handle(link, handle)), more = name ? strlen(name) + 1 : 0;
+    long result = -ENAMETOOLONG;
+    if (size + more < sizeof copy.file.sun_path) {
+        memcpy(copy.file.sun_path, link, size);
+        if (name) {
+            copy.file.sun_path[size] = '/';
+            memcpy(copy.file.sun_path + size + 1, name, more - 1);
+        }
+        copy.file.sun_path[size + more] = 0;
+        result = CALL(number, socket, &copy, before_path + size + more + 1, 0);
+    }
+    shut(handle);
     return result;
 }
 
@@ -310,8 +322,14 @@ static long answer(long number, const long *a) {
         case __NR_unlinkat: return named(number, (int) a[0], (const char *) a[1], a[2], 0);
         case __NR_renameat: return moved((int) a[0], (const char *) a[1], (int) a[2], (const char *) a[3], 0);
         case __NR_renameat2: return moved((int) a[0], (const char *) a[1], (int) a[2], (const char *) a[3], (unsigned) a[4]);
-        case __NR_connect: return connected((int) a[0], (const void *) a[1], (socklen_t) a[2]);
+        case __NR_connect:
+        case __NR_bind: return addressed(number, (int) a[0], (const void *) a[1], (socklen_t) a[2]);
         case __NR_mmap: return mapped(a);
+        case __NR_inotify_add_watch: // a watch tells the names of the files in a folder
+            file = own_file(AT_FDCWD, (const char *) a[1], (a[2] & IN_DONT_FOLLOW) ? O_NOFOLLOW : 0, 0, text);
+            if (file < 0) return file;
+            result = CALL(number, a[0], by_handle(link, file), a[2] & ~(long) IN_DONT_FOLLOW, 0);
+            break;
         case __NR_truncate:
             file = own_file(AT_FDCWD, (const char *) a[0], 0, 1, text);
             if (file < 0) return file;
@@ -365,23 +383,28 @@ static void caught(int signal, siginfo_t *info, void *raw) {
 
 static long set_filter(void) {
     static const int judged[] = {
-        __NR_openat, __NR_mkdirat, __NR_mknodat, __NR_unlinkat, __NR_renameat, __NR_renameat2, __NR_connect, __NR_truncate, __NR_fchmodat,
-        __NR_utimensat,
+        __NR_openat, __NR_mkdirat, __NR_mknodat, __NR_unlinkat, __NR_renameat, __NR_renameat2, __NR_connect, __NR_bind, __NR_truncate,
+        __NR_fchmodat, __NR_utimensat, __NR_inotify_add_watch,
     };
     static const int refused[] = {
         __NR_symlinkat, __NR_linkat, __NR_execve, __NR_execveat, __NR_ptrace, __NR_process_vm_readv, __NR_process_vm_writev, __NR_tkill,
+        __NR_fchownat, __NR_setxattr, __NR_lsetxattr, __NR_removexattr, __NR_lremovexattr,
+#ifdef __x86_64__
+        __NR_chown, __NR_lchown,
+#endif
     };
     // Whoever asks for one of these gets the answer of an older kernel and takes the way above.
     static const int unknown[] = {
         424 /* pidfd_send_signal */, 425 /* io_uring_setup */, 428 /* open_tree */, 434 /* pidfd_open */, 437 /* openat2 */,
-        438 /* pidfd_getfd */, 452 /* fchmodat2 */,
+        438 /* pidfd_getfd */, 452 /* fchmodat2 */, 463 /* setxattrat */, 466 /* removexattrat */, 467 /* open_tree_attr */,
+        469 /* file_setattr */,
 #ifdef __x86_64__
         __NR_open, __NR_creat, __NR_unlink, __NR_rmdir, __NR_rename, __NR_mkdir, __NR_mknod, __NR_link, __NR_symlink, __NR_chmod, __NR_utime,
         __NR_utimes, __NR_futimesat,
 #endif
     };
     static const int signals[] = {__NR_kill, __NR_tgkill, __NR_rt_sigqueueinfo, __NR_rt_tgsigqueueinfo};
-    struct sock_filter rules[160];
+    struct sock_filter rules[192]; // about 140 are used
     unsigned short count = 0;
     uint64_t back = (uint64_t) (uintptr_t) gate_return;
 
@@ -429,6 +452,28 @@ static int learn(const char *path, struct place *place) {
     return 1;
 }
 
+/**
+ * Every handle that was open before the gate stood. One that the code could not open now leads to /dev/null from here on: its number
+ * stays taken, so whoever owns it can still close it. Pipes, sockets and shared memory have no path and stay. 0: not all were seen.
+ */
+static int looked_through(void) {
+    char text[PATH_MAX], *name, *end;
+    int nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
+    DIR *list = nothing < 0 ? NULL : opendir("/proc/self/fd");
+    int all = list != NULL;
+    while (all) {
+        errno = 0;
+        struct dirent *entry = readdir(list);
+        if (!entry) { all = errno == 0; break; }
+        long handle = strtol(entry->d_name, &end, 10);
+        if (end == entry->d_name || *end) continue; // "." and ".."
+        if (path_of(handle, text, &name) && !file_allowed(handle, 0, text)) all = dup3(nothing, (int) handle, O_CLOEXEC) >= 0;
+    }
+    if (list) closedir(list);
+    if (nothing >= 0) close(nothing);
+    return all;
+}
+
 const char *gate_close(const char *own, const char *settings, const char *settings_prefix, const char *const *app, int count) {
     if (count < 1 || count > GATE_ROOTS) return "the app's folders are not known";
     prefix_length = strlen(settings_prefix);
@@ -449,6 +494,7 @@ const char *gate_close(const char *own, const char *settings, const char *settin
     closing = 0;
     if (set < 0) return "the system-call filter was refused";
     if (set > 0) return "a thread did not take the system-call filter";
+    if (!looked_through()) return "the open files could not be looked through";
 
     // Believed only once it was seen to hold.
     int open_app = openat(AT_FDCWD, app[0], O_RDONLY | O_DIRECTORY | O_CLOEXEC);

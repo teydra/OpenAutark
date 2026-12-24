@@ -49,6 +49,8 @@ public final class CodeService extends Service {
 
     private void run(CodeWire.Host app, String folder, String code) {
         host = app;
+        // The engine finds its regular expressions by the thread's loader, and a thread begun by a call from another process has the system's.
+        Thread.currentThread().setContextClassLoader(CodeService.class.getClassLoader());
         Looper.prepare();
         CodeContext own = new CodeContext(getApplicationContext(), folder);
         String open = CodeGate.shut(getApplicationContext(), own);

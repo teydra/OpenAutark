@@ -345,11 +345,13 @@ that process ends with it.
 
 **Two walls, because the process has the app's own user number.** To Android it is Autark, so Android keeps nothing of Autark from it.
 - **Files: `native/code/gate.c`, set by `CodeGate` before any code runs.** The kernel hands every call that opens, makes, moves or removes a
-  file to the gate, which judges the file really reached, not how its path is written. Inside the app's data the code has its own folder
+  file to the gate, which judges the file really reached, not how its path is written. The same holds for a socket's name, for a watch on
+  a folder and for what the process already had open. Inside the app's data the code has its own folder
   (`context.getFilesDir()`) and its own settings, nothing else. No list of Java classes is needed for that, and it cannot be taken back while
   the process lives. Where it does not stand, no code runs. It is 64-bit only, so a phone with a 32-bit Android has no code field.
 - **Android's services: `CodeGuard`.** What Android does in the app's name does not pass through the gate. So each call the code makes is
   looked at first: Autark's own screens, services and providers are refused, and so are the ways out of the engine (reflection, class loaders).
+  An Intent is looked at again after each change, because Android's builders keep the very one they were given.
   The providers that hold private files refuse that process themselves as well.
 
 Whether a file exists, its size and its times stay visible. The gate's own attacks run with `native/code/test.sh` on both processors.

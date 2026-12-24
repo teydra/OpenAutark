@@ -9,6 +9,12 @@ package com.teydralab.autark.android.code;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -28,7 +34,7 @@ import org.mozilla.javascript.ScriptableObject;
 import org.mozilla.javascript.SerializableCallable;
 import org.mozilla.javascript.Undefined;
 import org.mozilla.javascript.WrappedException;
-import org.mozilla.javascript.lc.type.TypeInfo;
+import org.mozilla.javascript.Wrapper;
 
 final class CodeScript {
     /** The code's own name in an error's position. Its first line is line 1. */
@@ -103,7 +109,12 @@ final class CodeScript {
             if (cx == main) return super.doTopCall(callable, cx, within, self, args);
             if (over) return Undefined.instance;
             try {
-                Object result = super.doTopCall(callable, cx, within, self, args);
+                List<?> items = oneByOne(self, args);
+                Callable called = items == null ? callable : (c, s, me, all) -> {
+                    for (Object item : items) callable.call(c, s, me, new Object[]{guard.received(c, scope, item)});
+                    return Undefined.instance;
+                };
+                Object result = super.doTopCall(called, cx, within, self, args);
                 cx.processMicrotasks();
                 return result;
             } catch (Throwable wrong) {
@@ -282,6 +293,26 @@ final class CodeScript {
 
     // ---- Callbacks
 
+    /**
+     * Newer Androids hand some callbacks a list by a second method of the same name, which an app need not write: Java's own version of
+     * it calls the first method for each item (LocationListener.onLocationChanged since Android 12). A function stands for both methods,
+     * so it gets the items the same way. The items, or null where the call is to go through as it is.
+     */
+    private static List<?> oneByOne(Scriptable self, Object[] args) {
+        Object given = args.length == 1 && args[0] instanceof Wrapper ? ((Wrapper) args[0]).unwrap() : null;
+        Object listener = self instanceof Wrapper ? ((Wrapper) self).unwrap() : null;
+        if (!(given instanceof List) || listener == null || !Proxy.isProxyClass(listener.getClass())) return null;
+        String name = null;
+        Set<String> single = new HashSet<>();
+        for (Class<?> type : listener.getClass().getInterfaces()) for (Method method : type.getMethods()) {
+            if (method.getParameterCount() != 1) continue;
+            if (!method.getParameterTypes()[0].isAssignableFrom(List.class)) { if (Modifier.isAbstract(method.getModifiers())) single.add(method.getName()); }
+            else if (name == null && method.isDefault()) name = method.getName();
+            else return null; // a list this interface asks for by itself
+        }
+        return single.contains(name) ? (List<?>) given : null;
+    }
+
     /** Calls a method of the code's object from an adapter, if the object has it. */
     void invoke(Scriptable object, String name, Object... args) {
         engine.call(cx -> {
@@ -289,7 +320,8 @@ final class CodeScript {
             Object member = ScriptableObject.getProperty(object, name);
             if (!(member instanceof Function)) return null;
             Object[] given = new Object[args.length];
-            for (int i = 0; i < args.length; i++) given[i] = guard.wrap(cx, scope, args[i], TypeInfo.NONE);
+            try { for (int i = 0; i < args.length; i++) given[i] = guard.received(cx, scope, args[i]); }
+            catch (RuntimeException wrong) { fail(wrong); return null; }
             return ((Function) member).call(cx, scope, object, given);
         });
     }

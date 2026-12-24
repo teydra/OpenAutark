@@ -12,6 +12,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.net.Uri;
+import android.os.BadParcelableException;
 import android.os.Bundle;
 import android.provider.Settings;
 import java.lang.reflect.Modifier;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 import org.mozilla.javascript.BaseFunction;
 import org.mozilla.javascript.ClassShutter;
 import org.mozilla.javascript.Context;
@@ -54,7 +56,10 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     /** Calls that would change the app itself, end it, or read or clear what it shows and plans. */
     private static final Set<String> NEVER = Set.of("clearApplicationUserData", "setComponentEnabledSetting", "setComponentEnabledSettings",
         "setApplicationEnabledSetting", "startInstrumentation", "killProcess", "sendSignal", "revokeSelfPermissionOnKill", "revokeSelfPermissionsOnKill",
-        "getActiveNotifications", "cancelAll");
+        "getActiveNotifications", "cancelAll", "getAppTasks", "fromFd", "adoptFd", "setInt$");
+    /** The same as the engine offers them without a call: a getter is a property too. */
+    private static final Set<String> NEVER_READ = NEVER.stream().filter(call -> call.startsWith("get"))
+        .map(call -> Character.toLowerCase(call.charAt(3)) + call.substring(4)).collect(Collectors.toSet());
     private static final Set<String> WRITES = Set.of("insert", "bulkInsert", "update", "delete", "call", "applyBatch",
         "acquireContentProviderClient", "acquireUnstableContentProviderClient");
     /** Java calls that wait for something another callback brings. */
@@ -103,6 +108,7 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
 
     @Override public Scriptable wrapAsJavaObject(Context cx, Scriptable scope, Object object, TypeInfo type) {
         Object seen = object;
+        if (seen instanceof Intent) intent((Intent) seen, 0);
         if (seen instanceof android.content.Context && !(seen instanceof CodeContext) && name.equals(((android.content.Context) seen).getPackageName())) seen = context;
         TypeInfo kind = type;
         if (seen != null && (seen != object || type.shouldReplace() || seen instanceof List && !List.class.isAssignableFrom(type.asClass())
@@ -115,6 +121,22 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     }
 
     @Override public Scriptable wrapJavaClass(Context cx, Scriptable scope, Class<?> type) { return new GuardedClass(scope, type); }
+
+    /** What Android hands to a callback. A broadcast sent to Autark by name arrives like any other, only without that name. */
+    Object received(Context cx, Scriptable scope, Object object) {
+        Object given = object;
+        if (object instanceof Intent) {
+            Intent copy = new Intent((Intent) object);
+            copy.setSelector(null);
+            given = copy.setComponent(null).setPackage(null);
+        }
+        return wrap(cx, scope, given, TypeInfo.NONE);
+    }
+
+    private static String asked(String member) {
+        if (NEVER_READ.contains(member)) throw no("read " + member);
+        return member;
+    }
 
     /** A Java method goes to the code only together with the look at what it is called with. */
     private Object member(Scriptable of, String called, Object value) {
@@ -133,19 +155,31 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
     private final class Checked extends BaseFunction {
         private final transient NativeJavaMethod method;
         private final transient Class<?> on;
+        private final transient boolean ofIntent;
 
         Checked(Scriptable of, NativeJavaMethod method) {
             super(ScriptableObject.getTopLevelScope(of), ScriptableObject.getFunctionPrototype(of));
             this.method = method;
-            on = type(((Wrapper) of).unwrap());
+            Object holder = ((Wrapper) of).unwrap();
+            on = type(holder);
+            ofIntent = holder instanceof Intent;
         }
 
         @Override public Object call(Context cx, Scriptable scope, Scriptable self, Object[] args) {
             String called = getFunctionName();
             check(on, called, args);
+            if (ofIntent) return onIntent(cx, scope, self, args);
             boolean waits = WAITS.contains(called) || called.equals("get") && Future.class.isAssignableFrom(on)
                 || called.equals("poll") && BlockingQueue.class.isAssignableFrom(on);
             return waits ? script.open(() -> method.call(cx, scope, self, args)) : method.call(cx, scope, self, args);
+        }
+
+        /** The engine would look for the Intent along self's prototypes, which the code can choose: here it is self or nothing. */
+        private Object onIntent(Context cx, Scriptable scope, Scriptable self, Object[] args) {
+            Object intent = self instanceof Wrapper ? ((Wrapper) self).unwrap() : null;
+            if (!(intent instanceof Intent)) throw CodeScript.error("Call " + getFunctionName() + " on the Intent itself.");
+            try { return method.call(cx, scope, self, args); }
+            finally { changed((Intent) intent); }
         }
 
         @Override public String getFunctionName() {
@@ -159,23 +193,27 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
 
     private final class Guarded extends NativeJavaObject {
         Guarded(Scriptable scope, Object object, TypeInfo type) { super(scope, object, type); }
-        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(member, start)); }
-        @Override public void put(String member, Scriptable start, Object value) { set(javaObject, member, value); super.put(member, start, value); }
+        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(asked(member), start)); }
+        @Override public void put(String member, Scriptable start, Object value) {
+            set(javaObject, member, value);
+            try { super.put(member, start, value); }
+            finally { if (javaObject instanceof Intent) changed((Intent) javaObject); }
+        }
     }
 
     private final class GuardedList extends NativeJavaList {
         GuardedList(Scriptable scope, Object object, TypeInfo type) { super(scope, object, type); }
-        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(member, start)); }
+        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(asked(member), start)); }
     }
 
     private final class GuardedMap extends NativeJavaMap {
         GuardedMap(Scriptable scope, Object object, TypeInfo type) { super(scope, object, type); }
-        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(member, start)); }
+        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(asked(member), start)); }
     }
 
     private final class GuardedClass extends NativeJavaClass {
         GuardedClass(Scriptable scope, Class<?> type) { super(scope, type); }
-        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(member, start)); }
+        @Override public Object get(String member, Scriptable start) { return member(this, member, super.get(asked(member), start)); }
         @Override public void put(String member, Scriptable start, Object value) { set(javaObject, member, value); super.put(member, start, value); }
 
         @Override public Scriptable construct(Context cx, Scriptable scope, Object[] args) {
@@ -207,18 +245,25 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         if (NEVER.contains(method) || on == System.class && (method.equals("load") || method.equals("loadLibrary"))) throw no("call " + method);
         if (method.startsWith("put") && (on == Settings.Secure.class || on == Settings.Global.class)) throw no("change the phone's protected settings");
         boolean writes = ContentResolver.class.isAssignableFrom(on) && WRITES.contains(method);
+        // The engine makes a text of any object, and asks it for that text only after this look.
+        if (writes && args.length > 0 && !(bare(args[0]) instanceof CharSequence) && !(bare(args[0]) instanceof Uri))
+            throw no("name a provider by anything but a text or a Uri");
         for (Object arg : args) look(writes, arg, 0);
     }
 
+    private static Object bare(Object given) { return given instanceof Wrapper ? ((Wrapper) given).unwrap() : given; }
+
     /** writes: the call changes what a provider holds, or could. */
     private void look(boolean writes, Object given, int depth) {
-        Object value = given instanceof Wrapper ? ((Wrapper) given).unwrap() : given;
+        Object value = bare(given);
         if (value instanceof CharSequence) text(writes, value.toString());
         else if (value instanceof Uri) address(writes, (Uri) value);
         else if (value instanceof ComponentName) { if (name.equals(((ComponentName) value).getPackageName())) throw no("start parts of Autark"); }
         else if (depth >= DEEPEST) return;
         else if (value instanceof Intent) intent((Intent) value, depth + 1);
-        else if (value instanceof Bundle) for (String key : ((Bundle) value).keySet()) look(writes, ((Bundle) value).get(key), depth + 1);
+        else if (value instanceof Bundle) try {
+            for (String key : ((Bundle) value).keySet()) look(writes, ((Bundle) value).get(key), depth + 1);
+        } catch (BadParcelableException foreign) { /* another app's own class: Autark cannot read it either */ }
         else if (value instanceof ClipData) for (int i = 0; i < ((ClipData) value).getItemCount(); i++) {
             ClipData.Item item = ((ClipData) value).getItemAt(i);
             look(writes, item.getUri(), depth + 1);
@@ -232,7 +277,11 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         else provider(writes, text);
     }
 
-    private void address(boolean writes, Uri uri) { if ("content".equalsIgnoreCase(uri.getScheme())) provider(writes, uri.getAuthority()); }
+    /** A Uri without a scheme is a bare name, where a call takes it as a text. */
+    private void address(boolean writes, Uri uri) {
+        if (uri.getScheme() == null) provider(writes, uri.toString());
+        else if ("content".equalsIgnoreCase(uri.getScheme())) provider(writes, uri.getAuthority());
+    }
 
     /** Android reads what stands before the last "@" as the number of a person on this phone. */
     private void provider(boolean writes, String authority) {
@@ -252,6 +301,19 @@ final class CodeGuard extends WrapFactory implements ClassShutter {
         look(false, intent.getClipData(), depth);
         look(false, intent.getExtras(), depth);
         look(false, intent.getSelector(), depth);
+    }
+
+    /** Android's builders keep the very Intent they were given while the code goes on changing it. So no Intent the code has ever points
+     *  at Autark: each change is looked at once it is made, and one that led there leaves the Intent empty. */
+    private void changed(Intent intent) {
+        try { intent(intent, 0); }
+        catch (RuntimeException refused) {
+            boolean early = intent.getAction() == null && intent.getComponent() == null && name.equals(intent.getPackage());
+            intent.setSelector(null);
+            intent.setClipData(null);
+            intent.setComponent(null).setPackage(null).setAction(null).setData(null).replaceExtras((Bundle) null);
+            throw early ? CodeScript.error("Give an Intent its action first and Autark's own package after it.") : refused;
+        }
     }
 
     private boolean answered(Intent intent) {
