@@ -68,8 +68,12 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
   // Upgrade a pre-scope PWA draft only with the cached identity it belonged to, never on a new pairing.
   const legacy = !sessionConfirmed() ? box(person ? `taskdraft:${person}:` : 'taskdraft:') : undefined;
   // A late reading of the queue before a new pairing never shows in the new one. A refused line is shown by the field.
-  const seen = (entries: PendingLine[]) => { if (pickedScope() === scope) waitingLines.value = entries.filter((entry) => !entry.refused); };
-  return new LineSync({
+  const seen = (entries: PendingLine[]) => {
+    if (sync !== own || pickedScope() !== scope) return;
+    const waiting = entries.filter((entry) => !entry.refused);
+    if (waiting.length || waitingLines.peek().length) waitingLines.value = waiting;
+  };
+  const own: LineSync = new LineSync({
     line, localOnly, queue: new LineOutbox(scope, undefined, seen),
     box: new LineDrafts(`taskdraft:${encodeURIComponent(scope)}:`),
     ...(legacy ? { legacy } : {}),
@@ -80,12 +84,15 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
     gone: (files) => pushToast({ title: 'No longer on your PC', body: files.map((file) => file.name || 'File').join(', '), tone: 'error' }, 10_000),
     tooBig: (what) => pushToast({ title: 'Not saved on your PC', body: what === 'words' ? `More than ${DRAFT_TEXT_MAX.toLocaleString('en')} characters` : `More than ${DRAFT_FILES_MAX} files`, tone: 'error' }, 10_000),
   });
+  return own;
 }
 
-/** Main and pane share the same line. Giving a file must never depend on the field staying mounted. */
-export async function queueLine(text: string, files: Attachment[], sound: PendingLine['sound'], choice?: PhraseChoice): Promise<boolean> {
-  if (!sync || (!files.length && !sync.correcting && sessionConfirmed())) return false;
-  return sync.give(text, files, sound, choice);
+/** Main and pane share the same line. Giving a file must never depend on the field staying mounted. Words alone go straight to the PC (false)
+ *  while the link is open; when that try gets no answer they come here with its `id`, so the PC adds them once. */
+export async function queueLine(text: string, files: Attachment[], sound: PendingLine['sound'], choice?: PhraseChoice, id?: string): Promise<boolean> {
+  const direct = id === undefined && !files.length && sessionConfirmed() && rpc.status.peek() === 'open';
+  if (!sync || (direct && !sync.correcting)) return false;
+  return sync.give(text, files, sound, choice, id);
 }
 
 /** Before a restart (boot/desktop.ts saveDraftsNow). */

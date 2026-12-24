@@ -13,7 +13,7 @@ Object.assign(globalThis, { indexedDB: {} });
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { loadSession, session } = await import('../../../src/ui/lib/session.ts');
-const { saveLocalFile, stageFile } = await import('../../../src/ui/lib/local-files.ts');
+const { holdChip, stageFile } = await import('../../../src/ui/lib/local-files.ts');
 const { ownFiles, pickedScope, withPickedLock } = await import('../../../src/ui/lib/local-file-store.ts');
 const { toAttachment } = await import('../../../src/ui/lib/files.ts');
 const disk = new Map<string, unknown>();
@@ -59,7 +59,7 @@ function open(chatId: string, answer: Promise<File[]>, desktop = false) {
   let addPhotos!: Field['addPhotos'];
   const nothing = () => {};
   const names = {
-    session, pickedScope, stageFile, saveLocalFile, toAttachment, draftFor, updateDraft, flushDraft,
+    session, pickedScope, stageFile, holdChip, toAttachment, draftFor, updateDraft, flushDraft,
     pickFiles: () => answer,
     requestClipPicture: async () => (await answer)[0],
     bridge: desktop ? { files: { pick: async () => (await answer).map((file) => ({ id: 'd'.repeat(64), name: file.name, mime: file.type, size: file.size })) } } : null,

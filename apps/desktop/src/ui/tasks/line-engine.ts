@@ -18,7 +18,7 @@ import { dropLocalFile, saveLocalFile } from '../lib/local-files.ts';
 import type { Outbox } from '../lib/outbox.ts';
 import { RpcError } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { deliver, source, uploaded, type PendingLine } from './line-delivery.ts';
+import { deliver, source, storable, uploaded, type PendingLine } from './line-delivery.ts';
 import { DraftRetry, type KeptLine, type LineDrafts } from './line-drafts.ts';
 import type { LineOutbox } from './line-outbox.ts';
 import type { Line } from './page-state.ts';
@@ -145,12 +145,11 @@ export class LineSync {
   }
 
   /** Keep the bytes, then the Give, THEN clear the field. No memory-only "queued" on a full device: false says the page may
-   *  give the line directly, because the link is open and the PC has its files. */
-  async give(text: string, files: Attachment[], sound: PendingLine['sound'], choice = this.d.line.choice.peek()): Promise<boolean> {
+   *  give the line directly, because the link is open and the PC has its files. `id`: a direct try that got no answer had it. */
+  async give(text: string, files: Attachment[], sound: PendingLine['sound'], choice = this.d.line.choice.peek(), id = this.d.id()): Promise<boolean> {
     const line = this.d.line;
     const { picked, dropped } = choice;
     if (!sound.files.length && this.review?.text === text) sound = this.review.sound;
-    const id = this.d.id();
     const entry: PendingLine = { at: Date.now(), id, text, attachments: files, picked, dropped: [...dropped], sound };
     this.handingOff = true;
     try {
@@ -244,15 +243,16 @@ export class LineSync {
           if (this.stopped) return;
           const body = this.current();
           const choice = this.d.line.choice.peek();
-          await Promise.all(body.attachments.map(source).map((id) => id && saveLocalFile(id)));
+          const { held, lost } = await storable(body);
           if (this.stopped || this.unwritten) return;
           if (this.review) {
             // A refused job being corrected keeps its own slot. Never merge it with an incoming PC draft.
-            const next = same(body, EMPTY) ? undefined : { ...this.review, ...body, picked: choice.picked, dropped: [...choice.dropped] };
+            const next = same(body, EMPTY) ? undefined : { ...this.review, ...held, picked: choice.picked, dropped: [...choice.dropped] };
             this.review = await this.d.queue.correct(this.review, next);
           } else {
-            await this.d.box.write(this.kept(body, choice));
+            await this.d.box.write(this.kept(held, choice));
           }
+          if (lost) throw new Error('A file is only in memory.'); // told and tried again below
           this.storage.reset();
           if (!this.unwritten) await this.release(this.copies).catch(() => undefined);
         }).catch(() => { if (!this.stopped) this.storage.failed(() => void this.keep()); });

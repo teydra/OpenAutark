@@ -11,7 +11,7 @@ export function WaitingRows() {
   const says = rpc.status.value === 'open' ? 'Sending…' : 'Waiting for a connection, then it goes out by itself';
   return (
     <ul class="todo-rows" aria-label="Not sent yet">
-      {waitingLines.value.map(({ id, text, attachments }) => {
+      {waitingLines.value.map(({ id, text, attachments }, at) => {
         const files = attachments.map((file) => file.name || 'File').join(', ');
         return (
           <li key={id} class="todo-row waiting">
@@ -20,7 +20,7 @@ export function WaitingRows() {
               <span class="todo-title">{text.trim() || files}</span>
               <span class="todo-meta">
                 {text.trim() && files && <span class="todo-only"><Icon name="paperclip" size={12} />{files}</span>}
-                <span role="status">{says}</span>
+                <span role={at ? undefined : 'status'}>{says}</span> {/* read out once, not for every row */}
               </span>
             </div>
           </li>

@@ -20,6 +20,8 @@ export interface DraftSave {
   secrets?: string[];
   /** Draft.returnedIds. */
   returnedIds?: string[];
+  /** The names of its files this device could not keep: they are not among `attachments` here. */
+  lost?: string[];
 }
 
 export function valid(value: unknown): value is DraftSave {
@@ -62,7 +64,8 @@ export async function dropSave(save: DraftSave): Promise<void> {
   await pageStorage?.remove(address(save));
 }
 
-export async function writeSave(save: DraftSave): Promise<boolean> {
+/** True once storage holds all of it. The `lost` files (no bytes stored) are left out: they cost the draft neither its words nor its other files. */
+export async function writeSave(save: DraftSave, lost: readonly Attachment[] = []): Promise<boolean> {
   if (!pageStorage) return false;
   const previous = seen.get(base(save));
   save.slot = previous?.slot;
@@ -71,7 +74,8 @@ export async function writeSave(save: DraftSave): Promise<boolean> {
     save.slot = newId('up');
   }
   save.revision ??= newId('up');
-  await pageStorage.set(address(save), save);
+  await pageStorage.set(address(save), !lost.length ? save
+    : { ...save, attachments: save.attachments.filter((file) => !lost.includes(file)), lost: lost.map((file) => file.name) });
   remember(save);
   // An older version kept a plain draft at this unscoped address. A subsequent
   // edit (including a clear) must not let it return after the scoped save retires.
@@ -80,7 +84,7 @@ export async function writeSave(save: DraftSave): Promise<boolean> {
     const old = await pageStorage.get(key);
     if (valid(old) && !old.scope && !hasPicks(old) && old.at <= save.at) await pageStorage.remove(key);
   }
-  return true;
+  return !lost.length;
 }
 
 /** Never replace a newer draft with a late acknowledgement, even one from this page. */
@@ -88,7 +92,7 @@ export async function finishSave(save: DraftSave): Promise<void> {
   if (!pageStorage) return;
   const current = await pageStorage.get(address(save));
   if (!valid(current) || current.revision !== save.revision) return;
-  if (save.synced) await pageStorage.set(address(save), save);
+  if (save.synced) await pageStorage.set(address(save), { ...current, synced: true }); // what is stored: it can lack a file (writeSave)
   else {
     await pageStorage.remove(address(save));
     if (seen.get(base(save)) === save) seen.delete(base(save));

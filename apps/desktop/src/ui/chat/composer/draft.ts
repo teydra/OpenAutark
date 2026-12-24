@@ -46,7 +46,7 @@ export interface Draft {
   replyTo?: string;
   /** B-082: unsure places and dictated parts of `text` as spans – in memory only, never saved. */
   marks?: TextMarks;
-  /** 3.1.185: why the last Send was refused, in plain words – shown above the field until the next Send or a dismiss; in memory only, like `replyTo`. */
+  /** 3.1.185: why the last Send was refused, or which file a restart cost, in plain words – shown above the field until the next Send or a dismiss; in memory only, like `replyTo`. */
   notSent?: string;
   /** The refused lines whose content already stands in this draft (chat/pending-sends.ts): kept on this device only, never sent. */
   returnedIds?: string[];
@@ -216,14 +216,15 @@ function persist(conversationId: string): Promise<boolean> {
   if (hasPicks(save)) {
     // Don't publish a dangling chip or overwrite a newer draft if copying a large file took time.
     const kept = withPickedLock(async () => {
-      for (const file of save.attachments) await saveLocalFile(file.fileId);
+      const lost: Attachment[] = [];
+      for (const file of save.attachments) await saveLocalFile(file.fileId).catch(() => lost.push(file));
       if (latest.get(conversationId) !== save || !ownSave(save)) return false;
-      return writeSave(save);
+      return writeSave(save, lost);
     }).catch(() => false);
     void kept.then((ok) => {
       if (latest.get(conversationId) !== save || !ownSave(save)) return;
       if (ok) unkept.delete(conversationId);
-      else if (!unkept.has(conversationId)) {
+      else if (!unkept.has(conversationId) && draftFor(conversationId).peek().attachments === save.attachments) { // not once Send took them: the line says it
         unkept.add(conversationId);
         toastError(new Error('Keep this page open until you send the file.'), 'The draft could not be saved on this device');
       }
@@ -316,7 +317,8 @@ async function restoreSaves(): Promise<void> {
     if (!ownSave(save) || changed()) continue;
     latest.set(id, save);
     remember(save);
-    const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [], ...(save.returnedIds?.length ? { returnedIds: save.returnedIds } : {}) };
+    const draft: Draft = { text: save.text, attachments: save.attachments, level: 'normal', secrets: save.secrets ?? [], ...(save.returnedIds?.length ? { returnedIds: save.returnedIds } : {}),
+      ...(save.lost?.length ? { notSent: `Not kept on this device: ${save.lost.join(', ')}. Please add it again.` } : {}) };
     const entry = map.get(id);
     untouched.delete(id);
     if (entry) entry.value = { ...draft, ...(entry.peek().replyTo ? { replyTo: entry.peek().replyTo } : {}) };

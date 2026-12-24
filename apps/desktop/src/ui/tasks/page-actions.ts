@@ -14,7 +14,7 @@ import { newId } from '../../shared/ids.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import { pickedScope } from '../lib/local-file-store.ts';
 import { isLocalFile } from '../lib/local-files.ts';
-import { rpc } from '../lib/rpc.ts';
+import { RpcError, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { dropTask, putTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
@@ -31,9 +31,19 @@ export async function act(call: () => Promise<TaskView>, failed: string): Promis
   return view;
 }
 
-/** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: nothing stood. */
-export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = [], marks?: TextMarks): Promise<AddLineResult | undefined> {
-  return attempt(() => postLine(newId('up'), text, choice, files, marks), 'Could not add it');
+/** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: nothing stood.
+ *  A lost answer says nothing about the PC: `wait` may take the line under the same id, then it answers 'waits'. */
+export async function sendLine(
+  text: string, choice: PhraseChoice, files: readonly Attachment[] = [], marks?: TextMarks, wait?: (id: string) => Promise<boolean>,
+): Promise<AddLineResult | 'waits' | undefined> {
+  const id = newId('up');
+  return attempt<AddLineResult | 'waits'>(async () => {
+    try { return await postLine(id, text, choice, files, marks); }
+    catch (error) {
+      if (error instanceof RpcError && error.code === 'unavailable' && await wait?.(id)) return 'waits';
+      throw error;
+    }
+  }, 'Could not add it');
 }
 
 /** A retry uses the very same id (also after a restart). The outbox needs the error, not a toast. */

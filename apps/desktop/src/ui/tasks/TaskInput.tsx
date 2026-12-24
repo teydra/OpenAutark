@@ -81,8 +81,10 @@ export function TaskInput(props: { scope: PageScope }) {
     if (owner !== activeLineSync()) return false;
     if (await queueLine(given0, files0, sound, choice0)) { setGiven(''); return true; }
     if (owner !== activeLineSync()) return false;
-    const sent = await sendLine(given0, choice0, [...files0, ...sound.files], sound.marks);
+    const sent = await sendLine(given0, choice0, [...files0, ...sound.files], sound.marks,
+      async (id) => owner === activeLineSync() && queueLine(given0, files0, sound, choice0, id));
     if (owner !== activeLineSync()) return false;
+    if (sent === 'waits') { setGiven(''); return true; }
     if (owner && (!sent || sent.failed.length) && (line.text.peek() !== given0 || line.files.peek() !== files0)) {
       // The pane already holds another task. Even a failed text row would steal its files as the first row.
       await owner.park(given0, choice0, sent?.failed ?? [given0]);
