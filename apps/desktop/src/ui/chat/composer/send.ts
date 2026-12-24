@@ -47,12 +47,13 @@ export function sendDraft(send: DraftSend): Promise<boolean> {
   const sentMarks = renameTakes(fitting, names);
   const marks = renameTakes(saved.marks, names); // a refused line comes back with its takes
   const recordings = recordingsOf(saved.attachments);
+  const recordingScope = recordings.length ? { recordings, recordKey: recordKey(conversationId) } : {};
   const kept = emptyForSend(conversationId);
   return queueLine({
     ...saved, ...(marks ? { marks } : {}), attachments: [...saved.attachments, ...files],
     id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level,
     ...(speech ? { speech: { ...speech, from: spokenFrom(speech.recording ? 'voice' : 'field') } } : {}),
     ...(sentMarks ? { sentMarks } : {}), ...(held ? { held } : {}),
-    ...(recordings.length ? { recordings, recordKey: recordKey(conversationId) } : {}),
+    ...recordingScope,
   }, kept);
 }

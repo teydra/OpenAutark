@@ -126,11 +126,12 @@ export function attachTake(conversationId: string, take: TakeToAttach, options: 
     return pending.job.then(next, next);
   }
   const job = (async () => {
+    const transport: UploadRpc = options.via ?? rpc;
     const via: UploadRpc = {
       call(method, params) {
         checkSession();
         if (!options.via && !draftConnected()) throw new Error('Connect to attach the recording.');
-        return (options.via ?? rpc).call(method, params);
+        return transport.call(method, params);
       },
     };
     const mime = take.mime.split(';')[0].trim() || take.blob.type.split(';')[0].trim() || 'application/octet-stream';
