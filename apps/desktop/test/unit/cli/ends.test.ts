@@ -10,18 +10,23 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fakeRuntime, TOKEN } from './fake-runtime.ts';
 import { LAUNCH_TOKEN, fixture } from '../http/fixture.ts';
 
 const WF = fileURLToPath(new URL('../../../src/runtime/wf-cli/wf.ts', import.meta.url));
 const LOUD = ['--import', `data:text/javascript,${encodeURIComponent('process.exit = () => process.reallyExit(99);')}`];
 
 /** `stdin` stays open unless it is given: a shell that never closes it must not hold wf. */
-async function wf(args: string[], stdin?: string) {
+async function wf(args: string[], stdin?: string, afterPipeClosed?: () => void) {
   const env = { ...process.env };
   for (const name of Object.keys(env)) if (name.startsWith('AUTARK_')) delete env[name]; // an agent's shell may run this test
   const child = spawn(process.execPath, [...LOUD, WF, ...args], { env, windowsHide: true, timeout: 60_000 });
   let [out, err] = ['', ''];
   child.stdout.setEncoding('utf8').on('data', (text: string) => { out += text; });
+  if (afterPipeClosed) child.stdout.once('data', () => {
+    child.stdout.once('close', afterPipeClosed);
+    child.stdout.destroy();
+  });
   child.stderr.setEncoding('utf8').on('data', (text: string) => { err += text; });
   child.stdin.on('error', () => undefined);
   if (stdin !== undefined) child.stdin.end(stdin);
@@ -53,4 +58,23 @@ test('wf that asked a runtime ends by itself once the answer is out, with a stdi
     assert.equal(asked.code, 0, asked.err);
     assert.deepEqual(JSON.parse(asked.out), { method: 'chats.list', scope: 'owner' });
   }
+});
+
+test('wf events | head -1: losing stdout ends a live subscription quietly without process.exit', { timeout: 90_000 }, async (t) => {
+  const runtime = await fakeRuntime({
+    'events.subscribe': (_params, fake) => {
+      fake.push('task.upserted', { id: 'first' }, 'tasks');
+      return { ok: true };
+    },
+  });
+  t.after(() => runtime.stop());
+  const dir = folder(t);
+  writeFileSync(path.join(dir, 'runtime.json'), JSON.stringify({ port: runtime.port, token: TOKEN, pid: process.pid }));
+  const result = await wf(['--data', dir, 'events', 'tasks', '--json'], undefined, () => {
+    // The next write hits EPIPE. Neither the runtime nor stdin closes to help wf exit.
+    runtime.push('task.upserted', { id: 'second' }, 'tasks');
+  });
+  assert.equal(result.code, 0, result.err);
+  assert.equal(result.err, '');
+  assert.deepEqual(JSON.parse(result.out).data, { id: 'first' });
 });

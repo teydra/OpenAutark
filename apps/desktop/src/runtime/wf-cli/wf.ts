@@ -40,15 +40,20 @@ function end(code: number): void {
 const interrupt = new AbortController();
 let interrupts = 0;
 process.on('SIGINT', () => {
-  if (++interrupts > 1) end(130); // a second Ctrl+C does not wait
+  if (++interrupts > 1) process.exit(130); // a second Ctrl+C does not wait
   interrupt.abort();
 });
 // `wf events … | head -1`: a closed pipe ends the client quietly.
-process.stdout.on('error', (error: NodeJS.ErrnoException) => { if (error.code === 'EPIPE') end(0); });
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') return;
+  end(0); // before abort: an interrupted command would otherwise report 130
+  interrupt.abort(); // stop live subscriptions and call audio now, not at the fallback
+  process.stdin.destroy();
+});
 
 const code = await runCli(process.argv.slice(2), {
   stdout: (text) => { process.stdout.write(text); },
-  stderr: (text) => { process.stderr.write(text); },
+  stderr: (text) => { if (!ending) process.stderr.write(text); },
   stdin: readStdin,
   env: nodeDiscoverEnv(),
   interrupt: interrupt.signal,
