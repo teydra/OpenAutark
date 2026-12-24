@@ -36,9 +36,9 @@ public final class NetListTest {
         same("[" + rest + "]", NetList.json(up, known, "wlan0"), "Wi-Fi ended and its address still stands there: not told, and not taken for a hotspot");
 
         up.clear(); known.clear();
-        for (String name : new String[] { "wlan1", "swlan0", "ap0", "softap0", "rmnet_data1", "wlan", "p2p-wlan0-0", "dummy0" }) up.put(name, Collections.singletonList("10.0.0.1/24"));
+        for (String name : new String[] { "wlan1", "swlan0", "ap0", "softap0", "ap_br_wlan1", "ap_br_swlan0", "ap_br_softap0", "rmnet_data1", "wlan", "ap_br_", "p2p-wlan0-0", "dummy0" }) up.put(name, Collections.singletonList("10.0.0.1/24"));
         String kinds = NetList.json(up, known, null).replaceAll("\\{\"name\":\"([^\"]+)\",\"kind\":\"([a-z]+)\",\"addresses\":\\[\"10.0.0.1/24\"\\]\\}", "$1 $2");
-        same("[wlan1 hotspot,swlan0 hotspot,ap0 hotspot,softap0 hotspot,rmnet_data1 other,wlan other,p2p-wlan0-0 other,dummy0 other]", kinds, "a hotspot by its name; a private address alone makes none");
+        same("[wlan1 hotspot,swlan0 hotspot,ap0 hotspot,softap0 hotspot,ap_br_wlan1 hotspot,ap_br_swlan0 hotspot,ap_br_softap0 hotspot,rmnet_data1 other,wlan other,ap_br_ other,p2p-wlan0-0 other,dummy0 other]", kinds, "a hotspot by its name; a private address alone makes none");
 
         up.clear();
         up.put("a\",\"kind\":\"wifi", Collections.singletonList("10.0.0.1/24"));
@@ -50,6 +50,12 @@ public final class NetListTest {
         InetAddress local = java.net.Inet6Address.getByAddress(null, new byte[] { (byte) 0xfe, (byte) 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, 7);
         check(local.getHostAddress().contains("%"), "Java hangs the interface on it: " + local.getHostAddress());
         same("fe80:0:0:0:0:0:0:1", NetList.text(local), "and this takes it off");
+
+        Map<String, List<String>> read = NetList.each(Collections.enumeration(Arrays.asList("rmnet_data0", "wlan0", "swlan0")), (name, found) -> {
+            if (name.equals("wlan0")) throw new java.net.SocketException("No such device");
+            found.put(name, Collections.singletonList("10.0.0.1/24"));
+        });
+        same("[rmnet_data0, swlan0]", read.keySet().toString(), "an interface that leaves while it is read is skipped, the others are told");
 
         Map<String, List<String>> here = NetList.up(); // of the computer this runs on
         check(here != null, "the interfaces here can be read");
