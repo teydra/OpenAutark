@@ -278,6 +278,11 @@ test('everything counts once: an answer, typed digits, an end; and a closed requ
   const open = await closing.answer('47');
   closing.close();
   await assert.rejects(open.finish(end), over, 'closed between the digits and the end');
+  const stopped = requestOf(typed);
+  const asking = stopped.to(typed.oldKey);
+  await Promise.resolve();
+  stopped.close();
+  await assert.rejects(asking, over, 'closed on the new device while the ask is calculated');
   const shut = (await hear(typed, late.ask))!;
   shut.close();
   await assert.rejects(shut.answer('47'), over);

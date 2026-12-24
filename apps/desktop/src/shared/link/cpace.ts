@@ -1,5 +1,5 @@
 // CPace, the published way for two sides to turn a short secret into a strong key without giving it away: one try is one
-// guess, and what goes over the line is no help to anybody who guesses at home. This is draft-irtf-cfrg-cpace-21 (22 April
+// guess, and what goes over the line is no help to anybody who guesses at home. This is draft-irtf-cfrg-cpace-21 (23 April
 // 2026, the newest one on 23 December 2026, not yet an RFC) in the suite CPACE-X25519-SHA512, with a first and a second
 // side ("initiator" and "responder") and the key confirmation of its section 10.4. The names are the draft's. The digits
 // of a joining device are proven on top of it (digit-proof.ts). Bytes: test/link-vectors/proof-v1.json, with the draft's vectors.

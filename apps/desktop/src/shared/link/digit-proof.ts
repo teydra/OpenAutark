@@ -123,6 +123,7 @@ export class DigitRequest {
     let scalar: Ephemeral | undefined = await this.#fresh.x25519();
     const y = await start(own.digits, own.scanned, pair, request, scalar);
     const mark = own.scanned && b64url(await markOf(own.scanned, pair, request, y));
+    if (!this.#open) throw new Error('this request is over');
     return {
       ask: { key: own.key, request: b64url(request), y: b64url(y), ...(mark ? { mark } : {}) },
       check: (answer) => this.#inTurn(async () => {
