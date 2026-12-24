@@ -438,8 +438,8 @@ public final class TodoTest {
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java").contains("view.setId(R.id.autark_ai_bar);"));
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
-        // A panel that goes takes its typing with it, and is no longer the one the spoken words opened (wakePanel).
-        check(button.contains("if (next != Look.PANEL) {\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
+        // A panel that goes takes its typing with it, holds no spoken draft (micDraft), and is no longer the one the spoken words opened (wakePanel).
+        check(button.contains("if (next != Look.PANEL) {\n            micDraft = null;\n            wakePanel = false;\n            endTyping();\n            BubbleTyping.end(host);"));
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
         check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));
