@@ -1,0 +1,19 @@
+name: Sleep rhythm probe (throwaway)
+on:
+  push:
+    branches: ['ci/sleep-quick-*']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 2 }
+      - run: |
+          echo "tested sources: $(git rev-parse HEAD^)"
+          cd apps/android
+          mkdir -p /tmp/out
+          "$JAVA_HOME_17_X64/bin/javac" -nowarn -sourcepath app/src/main/java -implicit:class -d /tmp/out probe/GateProbe.java
+          "$JAVA_HOME_17_X64/bin/java" -cp /tmp/out com.teydralab.autark.android.phoneuse.GateProbe .
