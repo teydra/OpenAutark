@@ -35,7 +35,8 @@
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
 // {on:false}, {remove:true}, {get:'claude'|'codex'} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
-// answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged.
+// answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged. On an agents' screen
+// (AgentScreen) a runtime that is another company's stays as it is.
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
 // answered 'beta' {on} – so the page knows that this app follows it.
 // 28.11.2026 (task_ce8270pp, "Include phone audio"): 'phoneAudio' {on?} sets the phone's switch (phoneuse/PhoneAudio) and
@@ -308,6 +309,12 @@ final class NativePort {
     private void sendAgents() {
         java.util.Map<String, Object> agentsHere = AgentsHere.state(activity);
         if (agentsHere != null) send(new JSONObject(agentsHere));
+    }
+
+    /** This phone's runtime is the shown company's, or nobody's yet. */
+    private boolean phonePcHere() {
+        java.util.Map<String, Object> now = PhonePc.state(activity, listener.company());
+        return now != null && Boolean.TRUE.equals(now.get("here"));
     }
 
     /** 22.12.2026: "Run agents on this phone" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
@@ -649,6 +656,7 @@ final class NativePort {
                 sendAgents();
                 break;
             case "phonePc":
+                if (AgentScreen.sign(activity) != null && !in.optBoolean("licences") && !in.optBoolean("on") && !phonePcHere()) { sendPhonePc(); break; }
                 if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity); }
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);
                 else if (in.has("get")) PhonePc.get(text(in, "get"));
@@ -702,6 +710,7 @@ final class NativePort {
         Object frame = message.get("f");
         if (frame instanceof java.util.Map) {
             @SuppressWarnings("unchecked") java.util.Map<String, Object> map = (java.util.Map<String, Object>) frame;
+            if (AgentScreen.aside(activity)) map.put("aside", true); else map.remove("aside"); // where a tap was made is the app's to say, never the page's
             target.fromPage(map);
         }
     }

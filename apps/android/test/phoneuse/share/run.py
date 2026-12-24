@@ -67,6 +67,7 @@ stubs = {
             public Builder setShowWhen(boolean on) { return this; }
             public Builder setWhen(long at) { return this; }
             public Builder setUsesChronometer(boolean on) { return this; }
+            public Builder setSortKey(String key) { return this; }
             public Builder setVisibility(int to) { return this; }
             public Builder setCategory(String to) { return this; }
             public Builder setOnlyAlertOnce(boolean on) { return this; }

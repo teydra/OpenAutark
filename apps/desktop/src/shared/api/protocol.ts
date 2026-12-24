@@ -35,6 +35,8 @@ export interface RpcRequest {
   id: number;
   method: string;
   params?: unknown;
+  /** Set by the phone's app itself, never by its page: the page was on another display than the phone's own when it called (ClientScope side). */
+  aside?: true;
 }
 
 export interface RpcResponse {
@@ -93,8 +95,10 @@ export type ClientScope =
    * PWA / phone of the owner: every paired device is the owner's, all the same (Einfach-Runde 2: no narrower tokens).
    * `secure` is set by the transport: true for loopback (incl. the local `tailscale serve` https proxy) and tailnet peers
    * that reached this PC's tailnet address; absent or false on plain LAN http.
+   * `aside` (23.12.2026) – this one call came from the app on another display than the phone's own, for example an agent's
+   * second screen (docs/PHONE_SECOND_SCREEN.md): all the device may do, but no click for paid use (security/person-click.ts), and a chat shown there is not read by the person (rpc/handlers/chats.ts).
    */
-  | { kind: 'device'; deviceId: string; secure?: boolean }
+  | { kind: 'device'; deviceId: string; secure?: boolean; aside?: true }
   | { kind: 'peer'; deviceId: string } // linked PC runtime
   | { kind: 'agent'; agentId: string; runId: string } // MCP lease of a running agent
   /**
@@ -103,7 +107,7 @@ export type ClientScope =
    * methods; absent = 'member'). identity-sync P8: a phone's link carries no token – its scope comes from its row (runtime/devices/phones);
    * `tokenId` then is absent and the device row's life decides (people/service.ts isLive).
    */
-  | { kind: 'person'; personId: string; deviceId: string; tokenId?: string; secure?: boolean; role?: 'member' | 'ceo' };
+  | { kind: 'person'; personId: string; deviceId: string; tokenId?: string; secure?: boolean; role?: 'member' | 'ceo'; aside?: true };
 
 /** First frame on a WebSocket connection. */
 export interface Hello {

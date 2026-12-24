@@ -9,14 +9,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
 import { parseAdbState, parseFrontApp } from '../../../src/runtime/phone/adb-state.ts';
-import type { PhoneDriver, PhoneOpenTarget, PhoneState, PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
+import type { PhoneDriver, PhoneEntry, PhoneOpenTarget, PhoneState, PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
 import type { PhoneAdbLink } from '../../../src/runtime/phone/drivers.ts';
 import { pressedLine } from '../../../src/runtime/phone/lock-words.ts';
-import { KEEP_OUT, secondScreens } from '../../../src/runtime/phone/second-screen.ts';
+import { companySign, secondScreens } from '../../../src/runtime/phone/second-screen.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { fakeSpawn, testSupervisor, tick, type FakeChild } from '../engines/fakes.ts';
-import { DEVICES, fakeAdb, out } from './fakes.ts';
+import { DEVICES, fakeAdb, out, utf8 } from './fakes.ts';
 
 const RESOURCES = new URL('../../../resources/phone-display/', import.meta.url);
 const JAR = fileURLToPath(new URL('autark-display.jar', RESOURCES));
@@ -27,20 +27,22 @@ const NODE = (text: string) => `<hierarchy><node text="${text}" class="android.w
 type Told = Record<string, unknown>;
 
 /** The layer over a pretend phone: `person` collects what reached the screen the person holds, `helpers` the pretend helper processes. */
-function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: string, request: Told) => Told | undefined; state?: Partial<PhoneState>; pkg?: string } = {}) {
+function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: string, request: Told) => Told | undefined; state?: Partial<PhoneState> | (() => Partial<PhoneState>); pkg?: string; start?: { package: string } | { refused: string }; trust?: boolean; sign?: string } = {}) {
   const person: string[] = [];
   const helpers: FakeChild[] = [];
   const waits: Array<{ fn: () => void; ms: number }> = [];
-  const listeners: Array<(run: { id: string; status: string }) => void> = [];
+  const listeners: Array<{ event: string; hear: (told?: { id: string; status: string }) => void }> = [];
+  const mode = { trust: options.trust ?? true };
   const at = { now: 0 };
+  const entries: unknown[] = [];
   let starts = 0;
   const note = (what: string) => { person.push(what); };
   const phones = {
     adbLink: async () => (options.link ?? (() => ({ adb: PIXEL, shown: 'phone_1' })))(),
-    open: async (_serial: string | undefined, target: PhoneOpenTarget) => { note(`open ${target.package ?? target.app ?? target.url}`); return target.package ?? 'com.front'; },
+    open: async (_serial: string | undefined, target: PhoneOpenTarget) => { note(`open ${target.package ?? target.app ?? target.url ?? target.shortcut?.kind}`); return target.package ?? 'com.front'; },
     screenshot: async () => { note('screenshot'); return { serial: PIXEL, data: Buffer.alloc(1), mime: 'image/png', width: 1, height: 1, scale: 1, screen: { width: 1, height: 1 } }; },
     uiTree: async () => { note('tree'); return { serial: PIXEL, text: 'the person\'s screen', count: 1, truncated: false }; },
-    state: async (_serial?: string, _step?: unknown, aside?: boolean) => { if (!aside) note('state'); return { serial: PIXEL, interactive: true, locked: false, biometric: false, ...options.state }; },
+    state: async (_serial?: string, _step?: unknown, aside?: boolean) => { if (!aside) note('state'); return { serial: PIXEL, interactive: true, locked: false, biometric: false, ...(typeof options.state === 'function' ? options.state() : options.state) }; },
     appFor: async (_serial: string | undefined, target?: { app?: string; package?: string }) => target?.package ? { pkg: target.package, name: 'Maps' }
       : { pkg: target?.app ? options.pkg ?? `name:${target.app}` : 'com.front' },
     tap: async () => note('tap'), swipe: async () => note('swipe'), type: async () => note('type'),
@@ -67,17 +69,19 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
       starts++;
       const sdk = options.sdk ?? 34;
       return sdk < 34 ? { sdk } : { sdk, lease: supervisor.spawn({ command: 'adb', args: [], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'] }) };
-    } },
-    bus: { on: (_event: string, listener: never) => { listeners.push(listener); return () => undefined; } } as never,
-    timers: { set: (fn, ms) => { const wait = { fn, ms }; waits.push(wait); return wait; }, clear: (handle) => { const i = waits.indexOf(handle as never); if (i >= 0) waits.splice(i, 1); } },
+    }, startEntry: async (serial, entry, _step, display) => { entries.push([serial, entry, display]); return options.start ?? { package: 'com.maps' }; } },
+    bus: { on: (event: string, hear: never) => { listeners.push({ event, hear }); return () => undefined; } } as never,
+    trust: () => mode.trust, sign: () => 'sign' in options ? options.sign : '0123456789abcdef',
+    timers: { set: (fn, ms) => { if (ms === 250) setImmediate(fn); const wait = { fn, ms }; waits.push(wait); return wait; }, clear: (handle) => { const i = waits.indexOf(handle as never); if (i >= 0) waits.splice(i, 1); } },
   });
   const asked = (helper = helpers.at(-1)!) => (helper.lines as Told[]).map((line) => String(line.op));
   return {
-    phone: screens.phone, stop: screens.stop, person, helpers, asked, at, log,
-    starts: () => starts,
+    phone: screens.phone, stop: screens.stop, person, helpers, asked, at, log, mode,
+    starts: () => starts, entries,
     waits: () => waits.map((item) => item.ms),
     idle: () => { const wait = waits.find((item) => item.ms === 10 * 60_000); assert.ok(wait, 'an open second screen waits for its idle end'); wait.fn(); },
-    run: (id: string, status: string) => { for (const listener of listeners) listener({ id, status }); },
+    run: (id: string, status: string) => { for (const { event, hear } of listeners) if (event === 'run.upserted') hear({ id, status }); },
+    settings: () => { for (const { event, hear } of listeners) if (event === 'settings.updated') hear(); },
   };
 }
 
@@ -105,7 +109,7 @@ test('an app opens on the agent\'s own screen, and every later step goes there: 
   assert.deepEqual(h.person, []);
   assert.deepEqual(h.asked(), ['start', 'open', 'tap', 'swipe', 'type', 'key', 'tree', 'shot', 'state']);
   const [start, , tap, , type, key] = h.helpers[0].lines as Told[];
-  assert.deepEqual(start.keepOut, KEEP_OUT);
+  assert.equal(start.sign, '0123456789abcdef', 'the screen carries whose agent it is');
   assert.match((start.notice as { title: string }).title, /^Clara works on a second screen$/);
   assert.deepEqual([tap.x, tap.y, type.text, key.code], [540, 200, 'Grüße 😀', 4]);
 });
@@ -269,13 +273,88 @@ test('the person\'s switches hold there too: a phone whose use is off takes no s
   assert.deepEqual(h.asked(), ['start', 'open']);
 });
 
-test('Autark\'s own app and a call stay on the screen the person holds', async () => {
+const OWN_APP = 'com.teydralab.autark.android';
+type Opened = { opened: string; screen: string; why?: string };
+
+test('a call stays on the screen the person holds', async () => {
   const h = rig();
-  for (const target of [{ package: KEEP_OUT[0] }, { url: 'tel:123' }]) assert.equal((await h.phone.open(undefined, target, CLARA) as { screen: string }).screen, 'main');
+  assert.equal((await h.phone.open(undefined, { url: 'tel:123' }, CLARA) as Opened).screen, 'main');
   assert.equal(h.starts(), 0);
-  // The package says itself which app it is; the phone refuses the same once more (keepOut in its start).
   const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { build: { asarUnpack: string[] } };
   assert.ok(pkg.build.asarUnpack.includes('resources/phone-display/*.jar'), 'adb reads the helper as a file of its own');
+});
+
+test('Trust AI: Autark\'s own app opens and is used on the second screen like any other', async () => {
+  const h = rig();
+  for (const target of [{ package: OWN_APP }, { package: `${OWN_APP}.preview` }]) {
+    assert.deepEqual(await h.phone.open(undefined, target, CLARA), { opened: target.package, screen: 'second' });
+  }
+  await h.phone.tap(undefined, 5, 5, CLARA);
+  await h.phone.uiTree(undefined, CLARA);
+  assert.deepEqual([h.asked(), h.person], [['start', 'open', 'open', 'tap', 'tree'], []]);
+});
+
+test('an Autark app from before that is not opened there: in front of the person, with what it needs', async () => {
+  const h = rig({ sign: undefined, answer: (op, request) => op === 'open' && request.package === OWN_APP ? { update: OWN_APP } : undefined });
+  const opened = await h.phone.open(undefined, { package: OWN_APP }, CLARA) as Opened;
+  assert.equal(opened.screen, 'main');
+  assert.match(opened.why!, /needs its update first/);
+  assert.equal('sign' in (h.helpers[0].lines as Told[])[0], false, 'no company key yet: the screen names none');
+  assert.equal(h.helpers[0].stdin.writableEnded, true, 'a screen made for nothing goes again');
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as Opened).screen, 'second', 'everything else goes on');
+});
+
+test('Secure mode: no second screen for any app; it opens in front of the person with the reason, and the phone is asked for nothing', async () => {
+  let links = 0;
+  const h = rig({ trust: false, link: () => { links++; return { adb: PIXEL, shown: 'phone_1' }; } });
+  for (const target of [{ package: 'com.maps' }, { package: OWN_APP }, { app: 'Maps' }, { url: 'https://example.com' }]) {
+    const opened = await h.phone.open(undefined, target, CLARA) as Opened;
+    assert.equal(opened.screen, 'main');
+    assert.match(opened.why!, /^In Secure mode an agent works only on the screen the person holds/);
+  }
+  assert.equal(await h.phone.open(undefined, { package: 'com.maps', screen: 'main' }, CLARA), 'com.maps', 'asked for: nothing to explain');
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.person, ['open com.maps', `open ${OWN_APP}`, 'open Maps', 'open https://example.com', 'open com.maps', 'tap']);
+  assert.deepEqual([h.starts(), links], [0, 0], 'no helper, and no ADB link opened for one');
+});
+
+test('switched to Secure mode while a second screen is open: it closes at once, and the next step that acts is refused', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: OWN_APP }, CLARA);
+  h.settings(); // some other setting
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true);
+  h.mode.trust = false;
+  h.settings();
+  assert.equal(h.helpers[0].stdin.writableEnded, true, 'not only at the next step');
+  await assert.rejects(h.phone.tap(undefined, 1, 1, CLARA), refused('conflict', /is in Secure mode now.*Nothing was sent/));
+  await assert.rejects(h.phone.uiTree(undefined, CLARA), refused('conflict', /is in Secure mode now/));
+  assert.deepEqual(h.person, [], 'nothing slid over to the person\'s screen');
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as Opened).screen, 'main');
+  h.mode.trust = true;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as Opened).screen, 'second', 'back in Trust AI it is there again');
+});
+
+test('the mode is asked at every step, also when nobody told of the change', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  h.mode.trust = false;
+  await assert.rejects(h.phone.type(undefined, 'yes', CLARA), refused('conflict', /is in Secure mode now.*Nothing was sent/));
+  assert.deepEqual([h.asked(), h.helpers[0].stdin.writableEnded, h.person], [['start', 'open'], true, []]);
+});
+
+test('switched to Secure mode while the second screen starts: it never opens', async () => {
+  let switched = false;
+  const h = rig({ answer: (op) => { if (op === 'start' && !switched) { switched = true; h.mode.trust = false; } return undefined; } });
+  const opened = await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as Opened;
+  assert.match(opened.why!, /^In Secure mode/);
+  assert.deepEqual([h.asked(), h.helpers[0].stdin.writableEnded, h.person], [['start'], true, ['open com.maps']]);
+  h.mode.trust = true;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as Opened).screen, 'second', 'the phone did nothing wrong: no rest');
+});
+
+test('a company\'s sign on the second screen is the one the Autark app works out (CompaniesTest.java)', () => {
+  assert.equal(companySign('pub-of-a-company'), 'b2988384a4b8baf9');
+  assert.notEqual(companySign('pub-of-another'), companySign('pub-of-a-company'));
 });
 
 test('screen "main" is the person\'s screen until the next open on the second one; idle there ends nothing the steps need', async () => {
@@ -314,6 +393,154 @@ test('an app that goes to the person\'s screen while the phone is locked is refu
   await assert.rejects(alone.phone.open(undefined, { package: 'com.stray' }, CLARA), refused('unavailable', /locked/));
   assert.equal(alone.helpers[0].stdin.writableEnded, true, 'a screen made for it goes again');
   assert.deepEqual(alone.person, []);
+});
+
+// phone.shortcuts: ADB starts an entry on that screen by its number; the helper beside it says what shows there then.
+const BLUETOOTH: PhoneEntry = { kind: 'settings', action: 'android.settings.BLUETOOTH_SETTINGS', page: 'com.android.settings' };
+
+test('an entry of the phone\'s list opens on the second screen, and the helper\'s look says what shows there', async () => {
+  let shows = 'com.maps';
+  const h = rig({ start: { package: 'com.android.settings' }, answer: (op) => op === 'state' ? { package: shows, activity: 'Main' } : undefined });
+  const opening = h.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA);
+  while (!h.entries.length) await tick();
+  shows = 'com.android.settings';
+  assert.deepEqual(await opening, { opened: 'com.android.settings', screen: 'second' });
+  assert.deepEqual(h.entries, [[PIXEL, BLUETOOTH, 7]], 'the display the helper made');
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.person, [], 'the steps after it go there too');
+
+  // The home screen has no window of its own there before, so the phone's launcher is what must show.
+  const home = rig({ start: { package: 'com.launcher' }, answer: (op) => op === 'state' ? { package: 'com.launcher' } : undefined });
+  assert.deepEqual(await home.phone.open(undefined, { shortcut: { kind: 'place', place: 'home' } }, CLARA), { opened: 'com.launcher', screen: 'second' });
+
+  // A page may hand over to another app's.
+  let asked = 0;
+  const on = rig({ start: { package: 'com.android.settings' }, answer: (op) => op === 'state' ? { package: asked++ ? 'com.maker.battery' : 'com.maps' } : undefined });
+  assert.deepEqual(await on.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA), { opened: 'com.android.settings', front: 'com.maker.battery', screen: 'second' });
+});
+
+test('a settings page on the second screen that comes up and closes itself is not called open', async () => {
+  // The first answer is the look before the start.
+  const open = (shortcut: PhoneEntry, ...shown: Array<string | undefined>) => {
+    let look = 0;
+    const h = rig({ start: { package: 'com.android.settings' }, answer: (op) => op === 'state' ? { package: shown[Math.min(look++, shown.length - 1)] } : undefined });
+    return h.phone.open(undefined, { shortcut }, CLARA).then((answer) => ({ answer, looks: look }));
+  };
+  const [maps, page] = ['com.maps', 'com.android.settings'];
+  await assert.rejects(open(BLUETOOTH, maps, page, page, page, maps), refused('unavailable', /com\.android\.settings opened no window/));
+  await assert.rejects(open(BLUETOOTH, maps, page, undefined), refused('unavailable', /com\.android\.settings opened no window/), 'a small window is all that is left: the helper names no app');
+  assert.deepEqual(await open(BLUETOOTH, maps, page), { answer: { opened: page, screen: 'second' }, looks: 6 });
+  assert.deepEqual(await open(BLUETOOTH, ...Array<string>(20).fill(maps), page), { answer: { opened: page, screen: 'second' }, looks: 25 }, 'one that comes up at the last look gets its time too');
+  assert.deepEqual(await open({ kind: 'app', package: page, activity: 'a.B' }, maps, page), { answer: { opened: page, screen: 'second' }, looks: 2 }, 'an app does not close itself');
+});
+
+test('a page of an app that shows already is open only when another page of it shows: one that closed itself leaves the old one there', async () => {
+  // The first answer is the look before the start; each names the page of the settings that shows.
+  const open = async (shortcut: PhoneEntry, ...pages: string[]) => {
+    let look = 0;
+    const h = rig({ start: { package: 'com.android.settings' }, answer: (op) => op === 'state' ? { package: 'com.android.settings', activity: pages[Math.min(look++, pages.length - 1)] } : undefined });
+    const answer = await h.phone.open(undefined, { shortcut }, CLARA);
+    await h.phone.tap(undefined, 1, 1, CLARA);
+    assert.deepEqual(h.person, [], 'the steps after it stay on the second screen');
+    return { answer, looks: look };
+  };
+  const opened = { opened: 'com.android.settings', screen: 'second' };
+  const unknown = { opened: 'com.android.settings', stateUnknown: true, screen: 'second' };
+  const page: PhoneEntry = { kind: 'settings', action: 'android.settings.APPLICATION_DEVELOPMENT_SETTINGS', page: 'com.android.settings' };
+  assert.deepEqual(await open(page, 'Bluetooth', 'Developer', 'Bluetooth'), { answer: unknown, looks: 7 }, 'it came up and closed itself');
+  assert.deepEqual(await open(page, 'Bluetooth'), { answer: unknown, looks: 6 }, 'nothing new came up');
+  assert.deepEqual(await open(page, 'Bluetooth', 'Bluetooth', 'Developer'), { answer: opened, looks: 7 }, 'another page, and it stays');
+  const shortcut: PhoneEntry = { kind: 'shortcut', package: 'com.android.settings', id: 'x' };
+  assert.deepEqual(await open(shortcut, 'Bluetooth'), { answer: unknown, looks: 6 });
+  assert.deepEqual(await open(shortcut, 'Bluetooth', 'Bluetooth', 'Battery'), { answer: opened, looks: 3 });
+  assert.deepEqual(await open({ kind: 'app', package: 'com.android.settings', activity: 'a.B' }, 'Bluetooth'), { answer: opened, looks: 2 }, 'the app itself is what was asked for');
+});
+
+test('a home screen that never shows on the second screen is refused: the person\'s own in front of them is not it gone astray', async () => {
+  let started = false;
+  const h = rig({ start: { package: 'com.launcher' }, state: () => ({ front: { pkg: 'com.launcher' } }), answer: (op) => op === 'state' ? { package: 'com.maps', activity: 'Main' } : undefined });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await assert.rejects(h.phone.open(undefined, { shortcut: { kind: 'place', place: 'home' } }, CLARA), refused('unavailable', /com\.launcher opened no window on the second screen/));
+  started = h.entries.length === 1;
+  assert.ok(started, 'it was started');
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.person, [], 'no tap of the agent lands on the person\'s home screen');
+});
+
+test('while the person\'s screen names no app yet, it is asked again before their app is started beside it', async () => {
+  const open = async (...states: Array<Partial<PhoneState>>) => {
+    let look = 0;
+    const h = rig({ start: { package: 'com.android.settings' }, state: () => states[Math.min(look++, states.length - 1)], answer: (op) => op === 'state' ? { package: 'com.android.settings' } : undefined });
+    const said = await h.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA).then((answer) => (answer as { screen: string }).screen, (error: Error) => error.message);
+    return { said, looks: look, started: h.entries.length };
+  };
+  const theirs = { front: { pkg: 'com.android.settings' } };
+  const held = await open({}, {}, theirs);
+  assert.match(held.said, /open in front of the person right now, so it stays with them/);
+  assert.deepEqual([held.looks, held.started], [3, 0], 'nothing was started');
+  assert.deepEqual(await open({}, { front: { pkg: 'com.maps' } }, theirs), { said: 'second', looks: 2, started: 1 });
+  assert.deepEqual(await open({}), { said: 'second', looks: 8, started: 1 }, 'a phone that never says it: the entry gets a window of its own');
+  assert.deepEqual(await open({ locked: true }), { said: 'second', looks: 1, started: 1 }, 'behind a lock screen nobody has it open');
+});
+
+test('an entry that cannot be on the second screen opens in front of the person, and the answer says why', async () => {
+  const h = rig({ start: { refused: 'Android did not start it on a second screen (no).' } });
+  assert.deepEqual(await h.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA), { opened: 'com.front', screen: 'main', why: 'Android did not start it on a second screen (no).' });
+  assert.equal(h.helpers[0].stdin.writableEnded, true, 'a screen made for it goes again');
+  assert.deepEqual(h.person, ['open settings']);
+
+  const home = rig({ start: { refused: 'This phone\'s home screen has no version for a second screen.' } });
+  await assert.rejects(home.phone.open(undefined, { shortcut: { kind: 'place', place: 'home' } }, CLARA), refused('unavailable', /no version for a second screen\. phone\.open with screen "main"/));
+  assert.equal(home.helpers[0].stdin.writableEnded, true);
+  assert.deepEqual(home.person, [], 'the person is not sent to their home screen for it');
+
+  const own = rig();
+  for (const shortcut of [{ kind: 'place', place: 'notifications' }, { kind: 'shortcut', package: OWN_APP, id: 'new' }, { kind: 'shortcut', package: `${OWN_APP}.preview`, id: 'new' }] as PhoneEntry[]) {
+    const opened = await own.phone.open(undefined, { shortcut }, CLARA) as { screen: string; why: string };
+    assert.equal(opened.screen, 'main');
+    assert.match(opened.why, /the phone's own screen|the person's screen only/);
+  }
+  const old = await rig({ sdk: 33 }).phone.open(undefined, { shortcut: BLUETOOTH }, CLARA) as { why: string };
+  assert.match(old.why, /needs Android 14/);
+  assert.equal(own.starts(), 0);
+});
+
+test('Autark\'s own app as an entry of the list goes through the helper, which knows an app too old for that screen', async () => {
+  const own: PhoneEntry = { kind: 'app', package: OWN_APP, activity: `${OWN_APP}.Main` };
+  const h = rig();
+  assert.deepEqual(await h.phone.open(undefined, { shortcut: own }, CLARA), { opened: OWN_APP, screen: 'second' });
+  assert.deepEqual([h.asked(), h.entries], [['start', 'open'], []], 'not started past it over ADB');
+  const old = rig({ answer: (op) => op === 'open' ? { update: OWN_APP } : undefined });
+  const opened = await old.phone.open(undefined, { shortcut: own }, CLARA) as Opened;
+  assert.equal(opened.screen, 'main');
+  assert.match(opened.why!, /needs its update first/);
+  assert.deepEqual([old.person, old.entries], [['open app'], []]);
+});
+
+test('Secure mode: an entry opens in front of the person with the reason, and nothing starts for a second screen', async () => {
+  const h = rig({ trust: false });
+  for (const shortcut of [BLUETOOTH, { kind: 'app', package: 'com.maps', activity: 'com.maps.Main' }, { kind: 'shortcut', package: 'com.maps', id: 'home' }, { kind: 'place', place: 'home' }] as PhoneEntry[]) {
+    const opened = await h.phone.open(undefined, { shortcut }, CLARA) as Opened;
+    assert.equal(opened.screen, 'main');
+    assert.match(opened.why!, /^In Secure mode an agent works only on the screen the person holds/);
+  }
+  assert.deepEqual([h.person, h.entries, h.starts()], [['open settings', 'open app', 'open shortcut', 'open place'], [], 0]);
+});
+
+test('an entry of an app the person has open stays theirs; one that shows nowhere is no success', async () => {
+  const state: Partial<PhoneState> = { front: { pkg: 'com.android.settings' } };
+  const h = rig({ state, start: { package: 'com.android.settings' } });
+  await assert.rejects(h.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA), refused('conflict', /com\.android\.settings is open in front of the person/));
+  assert.deepEqual(h.entries, [], 'nothing was started');
+  state.front = { pkg: 'com.front' };
+  await assert.rejects(h.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA), refused('unavailable', /com\.android\.settings opened no window on the second screen/));
+  assert.deepEqual(h.person, []);
+
+  const stray = rig({ state, start: { package: 'com.android.settings' } });
+  const opening = stray.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA);
+  while (!stray.entries.length) await tick();
+  state.front = { pkg: 'com.android.settings' };
+  assert.deepEqual(await opening, { opened: 'com.android.settings', screen: 'main', why: 'This app put itself on the person\'s screen.' });
 });
 
 test('a name the phone cannot place: in front of the person when they look, and never on a locked phone', async () => {
@@ -414,7 +641,7 @@ function adbWithHelper(sdk: number, there: () => number) {
   const fake = fakeSpawn();
   const exec = async (_command: string, args: string[]): Promise<ExecResult> => {
     calls.push(args.join(' '));
-    if (args[0] === 'devices') return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' };
+    if (args[0] === 'devices') return { code: 0, stdout: utf8(DEVICES), stderr: '' };
     if (args.some((arg) => arg.includes('ro.build.version.sdk'))) return { code: 0, ...out(`${sdk}\n${there() || ''}\n`), stderr: '' } as ExecResult;
     return { code: 0, stdout: new Uint8Array(), stderr: '' };
   };

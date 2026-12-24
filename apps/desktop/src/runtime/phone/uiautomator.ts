@@ -31,7 +31,13 @@ export interface PhoneDevice {
   model?: string;
   product?: string;
   transport?: string;
+  /** Which count of adb's connections `transport` belongs to: it starts over when the link was repaired (adb-link.ts). */
+  link?: string;
+  /** Does adb reach this phone now (phone.status)? `repairing`: its link is on its way back. */
+  adb?: AdbReach;
 }
+
+export type AdbReach = 'up' | 'repairing' | 'off';
 
 function unescapeXml(value: string): string {
   return value

@@ -36,6 +36,9 @@
 // its yes (no PC reached, or none kept it in time) the company goes here all the same and LeaveJob tells a PC later –
 // deleting here never depends on a PC. A PC's {t:'left'} (this phone's person left on another device) forgets the company
 // here too, without asking a PC; the PC hears that once the journal holds it.
+// 23.12.2026: on a screen an agent works on (AgentScreen) the app is that agent's company alone, from a fresh page, and takes
+// nothing that is the person's: no pairing, no switch, their bubble, notices and calls as if it were closed. Back on their own
+// screen (screenMoved), or with the agents' screen gone (backBehind), it is the company and the place they chose again.
 // Never: needs a VPN or a reachable PC address, reads the UI's storage, or runs agents.
 package com.teydralab.autark.android;
 
@@ -134,9 +137,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The task whose pair link was followed last (ConnectionAddress.follows), kept in the prefs 'pairing'. */
     private static final String LINK_TASK = "linkTask";
     private Intent sent; // the last one that came in while the app was open: a person just opened it
-    private boolean started; // start() has opened the company or the pairing
+    private boolean started; // start() has opened the company or the pairing (what an earlier Forget owed is done)
+    /** The person's place while the app is on an agents' screen. */
+    private String ownPlace;
+    private final Runnable moved = this::screenMoved;
+    /** An intent can come before Android has taken the app from an agents' screen to the person's, or from theirs to an agents'. */
+    private static final long MOVE_MS = 400;
+    private boolean moving; // such an intent came a moment ago: it waits in `arrivals` until the app is where it belongs (settled)
+    private final Runnable settled = () -> { moving = false; screenMoved(); optional(this::keepLink); };
     /** What the app was opened with goes to arrive when the screen can take it. Without a WebView, or with one too old, it waits here, in the saved state for the next start, and a pair link on the disk too (WaitingLink). */
-    private final Arrivals<Intent> arrivals = new Arrivals<>(() -> started && !WebViewScreen.on(content), this::arrive);
+    private final Arrivals<Intent> arrivals = new Arrivals<>(() -> started && !moving && !WebViewScreen.on(content) && java.util.Objects.equals(AgentScreen.sign(this), companies.screen()), this::arrive);
     private static final String UNHANDLED = "unhandled", SINCE = "since", SENT = "sent", PAGE = "page";
     private final Runnable look = this::lookAgain;
 
@@ -172,6 +182,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
         companies = CompanyLink.companies(this, preferences);
+        companies.screen(AgentScreen.sign(this));
         port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
         offers = new CompanyOffers(this, companies, port, () -> link == null ? null : link.connection, this::sendCompanies);
         content = new FrameLayout(this);
@@ -190,7 +201,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PairScreens.own(adding -> PhonePc.offer(this, adding), () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
-        pendingRoute = state == null ? null : PhoneRoutes.place(state.getString("route"));
+        pendingRoute = state == null || !java.util.Objects.equals(state.getString("company"), companies.currentId()) ? null : PhoneRoutes.place(state.getString("route"));
         // task_7h78g0xj: a Forget the ended process left half done ends now; page storage it could not prove empty is wiped
         // before any company opens (never an origin a paired company uses).
         ForgetJournal owed = journal(this);
@@ -204,10 +215,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         List<String> wipes = owed.due(live, forgettingOrigin);
         boolean paged = state != null && state.getBoolean(PAGE); // the company's page was open before Android made this screen anew
         Runnable proceed = () -> {
+            started = true;
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showPair(null, false);
-            started = true;
             boolean brought = arrivals.pass();
             if (!brought && !paged && !WebViewScreen.on(content)) followWaiting(); // never over a call, a notice's place, a share or the page a person was in: it waits on the disk for the next start
             forgetNote();
@@ -229,16 +240,59 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // whose pair link it is only the screen says, and that can still change: an agent's never opens on the person's
+        if (port != null && (companies.screen() != null || AgentScreen.sign(this) != null || ConnectionAddress.fromLink(intent.getDataString()) != null)) {
+            moving = true;
+            keys.removeCallbacks(settled);
+            keys.postDelayed(settled, MOVE_MS);
+        }
         if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return; // the app's icon brings nothing and takes nothing away
         sent = intent;
         arrivals.came(intent, SystemClock.elapsedRealtime());
     }
 
+    /** The app may be on another screen than before (AgentScreen): its company opens there on a new page, so nothing of the one
+     *  before is left to see or to go back to. A Forget or a Delete… that runs ends first, with nothing to see meanwhile. */
+    private void screenMoved() {
+        if (port == null) return;
+        keys.removeCallbacks(moved);
+        String sign = AgentScreen.sign(this);
+        if (java.util.Objects.equals(sign, companies.screen())) { content.setVisibility(View.VISIBLE); arrivals.pass(); return; }
+        if (!started) { companies.screen(sign); return; } // the start goes on with it
+        if (forgetting != null || deleting != null) { content.setVisibility(View.INVISIBLE); keys.postDelayed(moved, 300); return; }
+        if (companies.screen() == null) {
+            ownPlace = setup ? null : PhoneRoutes.place(web.getUrl());
+            String code = PairScreens.held(this);
+            if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis()); // back on their screen it opens again (followWaiting)
+        }
+        companies.screen(sign);
+        if (pairing != null) { pairing.cancel(); pairing = null; }
+        parked = false;
+        joined = null;
+        pendingShare = null;
+        hideSharedFilesPrompt();
+        PairScreens.stop();
+        PhoneUseCard.close();
+        FeedbackForm.close(this);
+        leaveWeb();
+        freshWeb();
+        pendingRoute = sign == null ? ownPlace : null;
+        content.setVisibility(View.VISIBLE);
+        PhoneConnection.Paired paired = companies.current();
+        if (paired != null) open(paired); else showPair(null, false);
+        if (!WebViewScreen.on(content)) followWaiting();
+        if (paused) { web.onPause(); if (link != null) link.connection.front(false); } else inSight();
+        arrivals.pass(); // what brought the app here
+    }
+
+    /** The app is on an agents' screen or may be on its way to one: a pair link that waits is not known to be the person's. */
+    private boolean unsure() { return moving || AgentScreen.sign(this) != null; }
+
     /** A pair link that cannot be followed yet waits on the disk too: the WebView's update ends this process, and the saved state with it. */
     private void keepLink() {
         Intent waits = arrivals.last();
         String code = waits == null ? null : ConnectionAddress.fromLink(waits.getDataString());
-        if (code == null) return;
+        if (code == null || unsure()) return; // an agents' screen never pairs
         SharedPreferences pairing = getSharedPreferences("pairing", MODE_PRIVATE); // without a WebView start() stopped before its own
         if (ConnectionAddress.follows(waits == sent, getTaskId(), pairing.getInt(LINK_TASK, -1), CompanyLink.companies(this, pairing).size() > 0))
             CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());
@@ -246,6 +300,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The link that waited through the update, when the app was opened with nothing else. */
     private void followWaiting() {
+        if (companies.screen() != null) return; // the person's own screen follows it (screenMoved)
         String code = CompanyLink.waitingLink(this).take(System.currentTimeMillis());
         if (code != null) follow(code);
     }
@@ -259,6 +314,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap; `came`: when (Arrivals). True when it brought one of them. */
     private boolean arrive(Intent intent, long came) {
         String linked = ConnectionAddress.fromLink(intent.getDataString());
+        if (linked != null && companies.screen() != null) { // an agents' screen never pairs, and a later start in this task does not follow it either
+            preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+            linked = null;
+        }
         boolean followed = linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0);
         if (followed) follow(linked);
         boolean own = OwnIntent.take(this, intent);
@@ -418,7 +477,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         linkStatus(link.pcName() != null);
         PhoneWeb.admit(origin, gate);
         loadPage();
-        optional(() -> AppNotices.askOnce(this, preferences));
+        if (companies.screen() == null) optional(() -> AppNotices.askOnce(this, preferences));
         optional(this::offerFullScreenCalls);
     }
 
@@ -467,10 +526,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         open(companies.current());
     }
 
-    /** The pairing levels; adding: Back on the first level returns to the current company. */
+    /** The pairing levels; adding: Back on the first level returns to the current company. An agents' screen never pairs. */
     private void showPair(String code, boolean adding) {
         if (tooOld()) return;
         leaveWeb();
+        if (companies.screen() != null) { PairScreens.stop(); AgentScreen.closed(this, content); return; }
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
         parked = false;
         joined = null;
@@ -602,6 +662,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  goes behind the one that is. */
     private void deleteHere(String id) {
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
+        if (!companies.shows(id)) return; // an agents' screen takes away its own company only
         String name = companies.nameOf(id);
         LeaveWishes wishes = CompanyLink.wishes(this);
         if (!OfferRows.keep(companies, wishes, id, System.currentTimeMillis())) { told(leaveNotKept(name)); return; }
@@ -764,6 +825,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void reopen() {
         PhoneConnection.Paired next = companies.current();
         if (next != null) { open(next); return; }
+        if (companies.screen() != null && companies.size() > 0) { showPair(null, false); return; } // the person's companies stay as they are
         KeepAlive.stop(this);
         preferences.edit().remove("gate").apply();
         if (parked && joined == null) unpark(); else showPair(null, false);
@@ -824,7 +886,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** What a Forget could not confirm, said once on this screen (it waits in the journal while none can show it). */
     private void forgetNote() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || companies.screen() != null) return; // it waits for the person's own screen
         ForgetJournal owed = journal(this);
         String note = owed.takeNote();
         if (note == null) return;
@@ -911,22 +973,26 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void rendererGone(WebView view) {
         if (view != web) return;
         String place = PhoneRoutes.place(view.getUrl());
-        port.dispose();
-        freshWebView();
-        pageUp = false;
+        freshWeb();
         if (setup) return;
         pendingRoute = place;
         PhoneConnection.Paired paired = companies.current();
         if (paired != null) open(paired); else showPair(null, false);
     }
 
+    private void freshWeb() {
+        port.dispose();
+        freshWebView();
+        pageUp = false;
+    }
+
     /** task_244tjyzf: a chat opened on this phone's page becomes the bubble's target for this company (BubbleTarget; the
-     *  bubble's head shows it). Its title is looked up by the bubble; the PC's own last chat never moves it. */
+     *  bubble's head shows it). Its title is looked up by the bubble; neither the PC's own last chat nor an agent's moves it. */
     @Override public void visited(String url) {
         if (setup) return;
         if (parked && feedbackLeft.visited(url, web.copyBackForwardList().getCurrentIndex())) keys.post(this::feedbackClosed);
         String chat = com.teydralab.autark.android.phoneuse.BubbleTarget.openedChat(url);
-        PhoneConnection.Paired paired = chat == null || companies == null ? null : companies.current();
+        PhoneConnection.Paired paired = chat == null || companies == null || companies.screen() != null ? null : companies.current();
         String key = paired == null ? null : com.teydralab.autark.android.phoneuse.BubbleTarget.idKey(paired.deviceId);
         if (key == null) return;
         SharedPreferences bubble = getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, MODE_PRIVATE);
@@ -939,7 +1005,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void switchCompany(String id) { if (deleting == null && !id.equals(companies.currentId())) switchTo(id); } // a Delete… waits for its PC first
 
-    @Override public void addCompany() { if (parked && joined == null) unpark(); else showPair(null, true); }
+    @Override public void addCompany() {
+        if (companies.screen() != null) told("Another company is added on the phone's own screen.");
+        else if (parked && joined == null) unpark();
+        else showPair(null, true);
+    }
 
     @Override public void forget() { confirmForget(); }
 
@@ -954,6 +1024,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  Without either it goes here all the same (leaveAlone), and the wish – on the disk before anything else – waits for a PC. */
     @Override public void leave(String id, boolean all) {
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
+        if (!companies.shows(id)) return; // an agents' screen takes away its own company only
         if (!all && !PhonePc.isOwn(this, id)) { deleteHere(id); return; }
         if (!id.equals(companies.currentId())) switchTo(id);
         if (!id.equals(companies.currentId())) return; // the switch did not happen
@@ -1188,7 +1259,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     public static boolean callsBehind() {
         MainActivity here = current;
         return here != null && !here.isFinishing() && !here.isDestroyed() && here.paused && here.web != null && here.pageUp && !here.setup && !here.parked
-                && here.pairing == null && Mic.allowed(here);
+                && here.pairing == null && Mic.allowed(here) && here.companies.screen() == null;
     }
 
     /** Hung up on the dot while the app was still coming up for the call: the person is back where they were (2.1.115). Main thread only. */
@@ -1262,6 +1333,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onResume();
         optional(() -> UsageCount.resumed(this)); // owner 25.11.2026: the app in front is "in use" – the anonymous usage count (usage/UsageCount)
         optional(() -> FeedbackSend.resumed(this)); // a report the app's own form could not send yet
+        if (port != null) screenMoved();
         if (port != null || viewless) resumed();
     }
     /** No WebView, and the app is in front: is there one now? The person comes back from the store or the settings, or Google Play was only replacing it. */
@@ -1271,6 +1343,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // the package first: with none, there() holds the main thread for a second (Android waits for one)
         if (WebView.getCurrentWebViewPackage() != null && WebViewScreen.there(this)) recreate(); else keys.postDelayed(look, 3000);
     }
+    @Override public void onConfigurationChanged(android.content.res.Configuration now) { super.onConfigurationChanged(now); screenMoved(); }
+
+    /** The app is in front: the person sees it, or on an agents' screen they do not – then their bubble, notices and rings go on as with the app closed. */
+    private void inSight() {
+        boolean seen = companies.screen() == null;
+        optional(() -> { if (seen) com.teydralab.autark.android.phoneuse.UseService.appFront(true); else com.teydralab.autark.android.phoneuse.UseService.appFront(false); }); // the resting to-do button hides (DotDodge)
+        AppNotices.resumed(seen);
+        if (seen) optional(() -> AppNotices.clear(this));
+    }
+
     private void resumed() {
         optional(this::keepLink);
         if (viewless) { paused = false; lookAgain(); return; }
@@ -1278,10 +1360,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         paused = false;
         keys.removeCallbacks(asleep);
         awake.asleep(); // seen by the person from here
-        optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(true)); // the resting to-do button hides (DotDodge)
-        AppNotices.resumed(true);
+        inSight();
         optional(() -> CallSound.mend("back", false)); // a running call: the app the person was in may have taken its sound
-        optional(() -> AppNotices.clear(this));
         showIncomingCall();
         optional(this::offerFullScreenCalls);
         optional(() -> LeaveJob.front(this, true));
@@ -1293,7 +1373,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
         optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed (or the full build after the upgrade): the request goes
-        optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
+        if (companies.screen() == null) optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
         optional(() -> UpdateCheck.start(this, updates));
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
@@ -1301,11 +1381,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
-        if (place != null) out.putString("route", place);
-        out.putBoolean(PAGE, web != null && !setup && !WebViewScreen.on(content));
+        String place = web == null || setup || companies.screen() != null ? null : PhoneRoutes.place(web.getUrl()); // an agent's place is not the person's
+        if (place != null) { out.putString("route", place); out.putString("company", companies.currentId()); }
+        out.putBoolean(PAGE, web != null && !setup && companies.screen() == null && !WebViewScreen.on(content));
         Intent waits = arrivals.last();
         if (waits == null || waits.hasExtra(CallSession.EXTRA_ACCEPT)) return; // a call is over by the next start; while it rings, its notice stays
+        if (unsure() && ConnectionAddress.fromLink(waits.getDataString()) != null) return; // the next start may be on the person's screen
         out.putParcelable(UNHANDLED, waits);
         out.putLong(SINCE, arrivals.since()); // a call to a chat that waited too long opens the chat alone (toPage)
         out.putBoolean(SENT, waits == sent);
@@ -1345,6 +1426,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!focused) volumeStep(volume.reset());
+        else screenMoved();
         if (focused) optional(() -> SelfUpdate.maybeShowConfirm(this));
     }
 
@@ -1358,10 +1440,19 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (port != null) port.dispose();
         if (chrome != null) chrome.dispose();
         if (web != null) { content.removeAllViews(); web.destroy(); }
+        if (companies != null && companies.screen() != null) MAIN.post(MainActivity::backBehind);
         super.onDestroy();
     }
+
+    /** The app ended with an agents' screen: the link goes back to the company the person chose. */
+    private static void backBehind() {
+        if (current != null || forgetting != null || deleting != null || app == null) return;
+        if (link != null && !link.company.equals(CompanyLink.companies(app).currentId())) { CallNotice.clear(app); link.stop(app); link = null; }
+        if (link == null) linkBehind(app);
+    }
+
     private void offerFullScreenCalls() {
-        if (!setup && link != null && inFront()) CallPermission.offer(this, preferences);
+        if (!setup && link != null && companies.screen() == null && inFront()) CallPermission.offer(this, preferences);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
