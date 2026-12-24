@@ -15,7 +15,8 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
-import { placeable } from '../../company/rules.ts';
+import { addedInTime, endedByOther, noteBrought } from '../../company/heard.ts';
+import { liveDevice, placeable } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
 import { current } from '../../numbers/lists.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -68,7 +69,8 @@ async function listsFor(core: DeviceSync, id: string): Promise<Lists & { earlier
     const wire = await wireOf(core, line);
     if (wire && mayHave(core.s, wire, self, peer)) assigned.push(shapeOut(core.s, wire, self, peer));
   }
-  const { users, devices } = listsOf(core);
+  const { users, devices: all } = listsOf(core);
+  const devices = all.filter((device) => device.removedAt === undefined || !endedByOther(core.s.db, core.numbers, device.key, self?.device.key)); // told signed only
   const now = new Set(current(devices).values());
   const isEarlier = (device: DeviceEntry): boolean => device.kind === 'phone' && Boolean(device.key) && !now.has(device);
   return { users, devices: devices.filter((device) => !isEarlier(device)), earlier: devices.filter(isEarlier), assigned };
@@ -78,8 +80,11 @@ async function listsFor(core: DeviceSync, id: string): Promise<Lists & { earlier
 async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): Promise<void> {
   const sender = core.peer(id);
   if (!sender) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
+  const at = core.s.clock.now();
   const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry) && !endOfEarlier(core.numbers, entry));
-  renumber(core, core.numbers.take({ users: lists.users, devices }));
+  const fresh = devices.filter((entry) => entry.key && !liveDevice(core.numbers, entry.key));
+  renumber(core, core.numbers.take({ users: lists.users, devices }, (entry) => addedInTime(core.s.db, core.numbers, entry, at)));
+  for (const { key } of fresh) if (liveDevice(core.numbers, key)) noteBrought(core.s.db, core.numbers, key, [sender.device.key], at);
   const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
   const peer = core.peer(id); // asked again: the merge can move its number
   if (peer && Array.isArray(assigned)) await core.apply(assigned.filter((wire) => (wire as Wire | null)?.k === ASSIGNED), peer, false);

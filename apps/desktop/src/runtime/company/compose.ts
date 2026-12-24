@@ -72,7 +72,7 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     rows: () => company.state.rows(),
     admit: async (rows, key, claimedId) => {
       const numbers = s.numbers;
-      return numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers, log: s.log }, rows, key, claimedId, 'pc') : false;
+      return numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers, log: s.log, clock: s.clock }, rows, key, claimedId, 'pc') : false;
     },
     refusal: (key, app) => removed.refusal(key, app),
     refused: (said) => removed.hear(said).catch((error: unknown) => { s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) }); return false; }),

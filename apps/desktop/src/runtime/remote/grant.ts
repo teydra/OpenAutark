@@ -78,7 +78,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
     addresses: device.key === holder.pub ? holder.addresses : Array.isArray(device.addresses) ? device.addresses.filter((item): item is string => typeof item === 'string') : [],
   })), deps.log);
   deps.company.state.keepRow(row);
-  for (const removal of (Array.isArray(grant.removed) ? grant.removed : []).slice(0, 256)) await deps.company.state.takeRemoval(numbers, removal);
+  for (const removal of (Array.isArray(grant.removed) ? grant.removed : []).slice(0, 256)) await deps.company.state.takeRemoval(numbers, removal, { all: true });
   const terms = termsRecord(grant.terms);
   const mine = numbers.user(me.user)?.ref;
   if (terms && mine) deps.terms?.(mine, terms);
