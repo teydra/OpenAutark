@@ -32,19 +32,27 @@ start() {
 # activities at the answer, activities now, seconds since, background seconds left while one ran, activities an earlier start had left (then
 # their states). Whether the activity really went is what the next start of the app finds: the last line of the first one can be from just
 # before. A third start is the control: the second one's activity runs on, so this one has to find it.
+# Shortcuts, not Maps: Maps asks for the location, and that question would lie over the next start.
+# Behind another app iOS gives Autark its lowest priority, and on a busy Mac it then got no processor time for up to 27 s (24 Dec 2026). An
+# activity that stayed after such a gap says nothing about the watch: 2, and the round runs again. One that stayed although Autark had its turns: 1.
 behind() {
-  xcrun simctl privacy "$UDID" grant location com.apple.Maps || true # its question would lie over the next start
-  xcrun simctl terminate "$UDID" com.apple.Maps 2>/dev/null || true
-  xcrun simctl install "$UDID" "$DD/Build/Products/Debug-iphonesimulator/Autark.app" || return 1
-  start app:com.apple.Maps "$OUT/behind.json" || { echo "error: no answer to the open of Maps"; return 1; }
+  local over=com.apple.shortcuts
+  xcrun simctl terminate "$UDID" "$over" 2>/dev/null || true
+  start "app:$over" "$OUT/behind.json" || { echo "error: no answer to the open of Shortcuts"; return 1; }
   cat "$OUT/behind.json"; echo
-  grep -q '"away":true' "$OUT/behind.json" || { echo "error: Maps did not open"; return 1; }
-  sleep 45 # iOS gives about 30
-  local before now seconds left rest found states control
+  grep -q '"away":true' "$OUT/behind.json" || { echo "error: Shortcuts did not open"; return 1; }
+  local before now seconds left rest found states control gap
+  : > "$OUT/behind.turns"
+  for _ in $(seq 45); do # iOS gives about 30
+    read -r _ _ seconds rest < "$OUT/behind.json.live" || true
+    echo "$seconds" >> "$OUT/behind.turns"
+    sleep 1
+  done
   read -r before now seconds left rest < "$OUT/behind.json.live" || true
-  echo "BEHIND the last line of the start behind Maps: before=$before now=$now seconds=$seconds left=$left"
-  xcrun simctl io "$UDID" screenshot "$OUT/behind-maps.png" > /dev/null 2>&1 || true
-  xcrun simctl terminate "$UDID" com.apple.Maps 2>/dev/null || true
+  gap="$(awk '$1 - last > gap { gap = $1 - last } { last = $1 } END { printf "%.1f", gap }' "$OUT/behind.turns")"
+  echo "BEHIND the last line of the start behind Shortcuts: before=$before now=$now seconds=$seconds left=$left, longest time without a turn $gap s"
+  xcrun simctl io "$UDID" screenshot "$OUT/behind-shortcuts.png" > /dev/null 2>&1 || true
+  xcrun simctl terminate "$UDID" "$over" 2>/dev/null || true
   start app:net.whatsapp.WhatsApp "$OUT/next.json" keep || { echo "error: no answer from the next start"; return 1; }
   read -r _ _ _ _ found states < "$OUT/next.json.live" || true
   echo "BEHIND the next start found $found on the Lock Screen ${states:-}"
@@ -52,13 +60,16 @@ behind() {
   read -r _ _ _ _ control states < "$OUT/control.json.live" || true
   echo "BEHIND the control start found $control on the Lock Screen ${states:-}"
   if [ "${control:-0}" -lt 1 ]; then echo "error: the control found none though one ran, so this check says nothing"; return 1; fi
-  local bad=0
-  if [ "$before" != 1 ]; then echo "error: $before activities ran when Maps opened, not 1"; bad=1; fi
-  if awk "BEGIN { exit !($left > 9000) }"; then echo "error: iOS set no limit for Autark behind Maps, so this check says nothing"; return 1; fi
-  if [ "$found" != 0 ]; then echo "error: the activity was still on the Lock Screen after iOS had suspended Autark"; bad=1; fi
-  if ! awk "BEGIN { exit !($seconds >= 15) }"; then echo "error: it was over after $seconds s; the PC's done comes 15 s after the last step"; bad=1; fi
+  if [ "$before" != 1 ]; then echo "error: $before activities ran when Shortcuts opened, not 1"; return 1; fi
+  if awk "BEGIN { exit !($left > 9000) }"; then echo "error: iOS set no limit for Autark behind Shortcuts, so this check says nothing"; return 1; fi
+  if [ "$found" != 0 ]; then
+    # More than 8 s left in the last line: Autark had no turn any more in the time iOS still gave it.
+    if awk "BEGIN { exit !($gap > 6 || ($now > 0 && $left > 8)) }"; then echo "the activity stayed, but Autark had no turn to end it"; return 2; fi
+    echo "error: the activity was still on the Lock Screen after iOS had suspended Autark"
+    return 1
+  fi
+  if ! awk "BEGIN { exit !($seconds >= 15) }"; then echo "error: it was over after $seconds s; the PC's done comes 15 s after the last step"; return 1; fi
   if ! awk "BEGIN { exit !($left > 5) }"; then echo "::warning::only $left s were left when the activity went"; fi
-  return "$bad"
 }
 
 xcrun simctl boot "$UDID" 2>/dev/null || true
@@ -73,7 +84,23 @@ TEST_RUNNER_AUTARK_QUICK_OPEN_DIR="$OUT" xcodebuild test-without-building \
   CODE_SIGNING_ALLOWED=NO > "$OUT/test.log" 2>&1 || rc=$?
 grep -aE "^QUICK-OPEN |Test Case .*(passed|failed|skipped)|Test skipped - |error: |Executed [0-9]+ test|TEST EXECUTE" "$OUT/test.log" || tail -60 "$OUT/test.log"
 grep -aE "Test Case .*failed" "$OUT/test.log" | sed 's/^/::warning::/' || true # also when the second round was green
-behind || rc=1
-if [ -n "$KEEP" ]; then mkdir -p "$KEEP"; cp "$OUT"/*.png "$OUT"/test.log "$KEEP"/ || true; fi
+since="$(date '+%Y-%m-%d %H:%M:%S')"
+xcrun simctl install "$UDID" "$DD/Build/Products/Debug-iphonesimulator/Autark.app" || rc=1
+said=2
+for round in 1 2 3; do
+  said=0
+  behind || said=$?
+  if [ "$said" != 2 ]; then break; fi
+  echo "::warning::round $round of the check behind another app says nothing: this Mac gave Autark no turn"
+done
+if [ "$said" = 2 ]; then echo "error: no round of the check behind another app said anything"; fi
+if [ "$said" != 0 ]; then
+  rc=1
+  # What iOS did with Autark meanwhile: background time given and taken back, suspended, ended.
+  xcrun simctl spawn "$UDID" log show --start "$since" --style compact --info \
+    --predicate 'process == "runningboardd" AND eventMessage CONTAINS "com.teydralab.autark"' > "$OUT/ios.log" 2>&1 || true
+  grep -aiE 'autark-live|suspend|terminat|expir|exited|darwin role' "$OUT/ios.log" | cut -c1-300 | tail -40 | sed 's/^/IOS /' || true
+fi
+if [ -n "$KEEP" ]; then mkdir -p "$KEEP"; cp "$OUT"/*.png "$OUT"/*.log "$KEEP"/ || true; fi
 xcrun simctl shutdown "$UDID" || true
 exit "$rc"
