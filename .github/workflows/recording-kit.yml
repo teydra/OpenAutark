@@ -58,6 +58,16 @@ jobs:
           name: phonepc-logs-${{ matrix.app }}
           path: ${{ runner.temp }}/logs
           retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: # only what one listens to, and its words
+          name: recordings-${{ matrix.app }}
+          path: |
+            ${{ runner.temp }}/logs/*.wav
+            ${{ runner.temp }}/logs/*.m4a
+            ${{ runner.temp }}/logs/words.txt
+            ${{ runner.temp }}/logs/summary.txt
+          retention-days: 14
 
   rehearsal:
     runs-on: ubuntu-24.04
@@ -104,4 +114,14 @@ jobs:
         with:
           name: phonepc-logs-rehearsal
           path: ${{ runner.temp }}/logs
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: # only what one listens to, and its words
+          name: recordings-rehearsal
+          path: |
+            ${{ runner.temp }}/logs/*.wav
+            ${{ runner.temp }}/logs/*.m4a
+            ${{ runner.temp }}/logs/words.txt
+            ${{ runner.temp }}/logs/summary.txt
           retention-days: 14

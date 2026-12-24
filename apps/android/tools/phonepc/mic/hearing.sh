@@ -39,15 +39,29 @@ start)
   grep -iE 'audio|microphone' "$RUNNER_TEMP/emulator.log" | sort | uniq -c | head -8 || true
   adb="$ANDROID_HOME/platform-tools/adb"; probe=com.autark.probe.mic/.Mic; here="$(dirname "$0")"; files=/sdcard/Android/data/com.autark.probe.mic/files
   sleep 15
-  "$RUNNER_TEMP/v/bin/python" -I "$here/bigger-buffer.py" "$adb" emulator-5554; "$adb" shell 'getprop | grep tinyalsa'
-  "$adb" shell "su 0 pkill -f 'hardware.[a]udio'; su 0 pkill audioserver" || true
-  sleep 8
+  # sound before everything else on this machine: a sound thread that waits for its turn is what kills the card
+  for one in $(pgrep -f 'qemu-system|pulseaudio'); do sudo renice -n -10 -p $(ls "/proc/$one/task") >/dev/null 2>&1 || true; done
+  # what the old way of writing one byte does to a file, on a copy: size before, size after
+  "$adb" shell "su 0 sh -c 'cd /data/local/tmp; cat /dev/__properties__/u:object_r:vendor_default_prop:s0 >t; stat -c %s t; printf 8 | dd of=t bs=1 seek=572 conv=notrunc 2>/dev/null; stat -c %s t; rm t'" || true
+  buffer() { # size multiplier, count: 16 ms times the first is the buffer; the driver starts anew with it
+    local got=0
+    "$RUNNER_TEMP/v/bin/python" -I "$here/bigger-buffer.py" "$adb" emulator-5554 "$1" "$2" || got=$?
+    "$adb" shell "am force-stop com.autark.probe.mic; su 0 pkill -f 'hardware.[a]udio'; su 0 pkill audioserver" || true
+    sleep 8; return "$got"
+  }
+  holds() { # the small app opens the card until it lives, and keeps it
+    "$adb" logcat -c; "$adb" shell "am start -n $probe --ez hold true" >/dev/null
+    timeout "$1" bash -c 'until "$0" logcat -d -s MICPROBE:I | grep HOLDS; do sleep 2; done' "$adb"
+  }
   PATH="$JAVA_HOME_17_X64/bin:$PATH" bash "$here/build.sh" "$RUNNER_TEMP/mic.apk"
   "$adb" install -r -g "$RUNNER_TEMP/mic.apk" >/dev/null
   setsid nohup "$RUNNER_TEMP/v/bin/python" "$here/bridge.py" emulator-5554 >"$RUNNER_TEMP/bridge.log" 2>&1 &
   timeout 120 bash -c 'until grep -q ready "$0"; do sleep 1; done' "$RUNNER_TEMP/bridge.log" || { cat "$RUNNER_TEMP/bridge.log"; exit 1; }
-  "$adb" logcat -c; "$adb" shell "am start -n $probe --ez hold true" >/dev/null
-  timeout 240 bash -c 'until "$0" logcat -d -s MICPROBE:I | grep HOLDS; do sleep 2; done' "$adb" || { echo 'THE CARD NEVER CAME ALIVE'; "$adb" logcat -d | grep -E 'MICPROBE|AndroidRuntime|pcm_' | tail -60; exit 1; }
+  if buffer 8 8 && holds 150; then echo 'THE BUFFER IS 128 ms'; else
+    "$adb" logcat -d | grep -E 'MICPROBE|pcm_' | tail -20 || true
+    echo 'THE BUFFER STAYS AT 32 ms'; buffer 2 4 || true
+    holds 240 || { echo 'THE CARD NEVER CAME ALIVE'; "$adb" logcat -d | grep -E 'MICPROBE|AndroidRuntime|pcm_' | tail -60; exit 1; }
+  fi
   "$adb" shell 'su 0 cat /proc/asound/card0/pcm*c/sub0/hw_params' || true # what the card's buffer really is
   sleep 4
   trial() { # name: what a plain recorder and a page hear in 10 s
