@@ -26,10 +26,10 @@ const PC = { key: 'pc', name: 'office' };
 const pcRecord = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name: id.slice(4), kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
 
 /** One PC (`self`) with the chat Momo is in, and the PCs it links to; `sent` collects what goes over the mesh. */
-function setup(self: string, profile: string, linked: DeviceRecord[]) {
+function setup(self: string, profile: string, linked: DeviceRecord[], room = false) {
   const h = harness();
   h.org.add(agent('ag_jonas', 'Jonas'));
-  const chat = h.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID, lead: 'ag_jonas' });
+  const chat = h.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID, lead: 'ag_jonas', ...(room ? { settings: { room: true as const } } : {}) });
   h.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_momo', 'human', 1)", [chat.id]);
   const repo = new DevicesRepo(h.db);
   repo.upsert(pcRecord(self, { self: true }));
@@ -150,4 +150,23 @@ test('a targeted seat returns pickup, hangup or decline to the caller without sy
   rings.decline('call_no', device);
   await deliver('declined');
   assert.ok(ceo.record('call_no').ring?.declined);
+});
+
+test('7.1.9: another person\'s PC holds the call: the hang-up told to it stands in the row, a late join of that stay from the phone owner\'s second PC does not count, and that PC lets its leg go', async () => {
+  const phone = (pc: string) => ({ participant: 'device:dev_phone', name: 'Phone', pc, person: 'Momo', stay: 's1' });
+  const ceo = setup('dev_ceo', 'Dominik', [pcRecord('dev_momo', { personId: 'per_momo' }), pcRecord('dev_tab', { personId: 'per_momo' })], true); // a room: its call goes on without Momo
+  const id = ceo.log.start(ceo.chat.id, PC);
+  const note = (pc: string, more: object) => servePeer(ceo.s, { op: 'note', conversationId: ceo.chat.id, callId: id, device: phone(pc), ...more }, pc, LIVE);
+  note('dev_momo', { left: false });
+  assert.equal(ceo.record(id).joined?.length, 1);
+  note('dev_momo', { left: true, hungUp: true });
+  note('dev_tab', { left: false });
+  assert.deepEqual([ceo.record(id).joined ?? [], ceo.record(id).out], [[], ['s1']]);
+
+  const tab = setup('dev_tab', 'Momo', [pcRecord('dev_ceo', { joinedAs: 'employee' } as Partial<DeviceRecord>)]);
+  const row = tab.chats.send({ conversationId: tab.chat.id, body: 'Call from office', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call from office' }, call: { ...ceo.record(id), out: undefined } } });
+  tab.log.joinDevice(tab.chat.id, id, { key: 'dev_phone', name: 'Phone', stay: 's1' });
+  assert.equal(tab.log.live(tab.chat.id, id, 'dev_phone'), true);
+  writeCallRow(tab.s, row.id, () => ceo.record(id)); // the CEO's write arrives
+  assert.equal(tab.log.live(tab.chat.id, id, 'dev_phone'), false);
 });
