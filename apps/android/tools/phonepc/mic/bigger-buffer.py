@@ -28,7 +28,7 @@ def put(member, data):
 
 
 def reads():
-    return {name: subprocess.run([*adb, 'shell', f'getprop {name.decode()}'], capture_output=True, check=True).stdout.strip() for name in WANTED}
+    return {name: root(f'getprop {name.decode()}').encode() for name in WANTED}  # as root: Android gives the plain shell an empty answer for these
 
 
 print('before:', reads(), flush=True)

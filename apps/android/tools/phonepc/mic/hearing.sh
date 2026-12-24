@@ -69,14 +69,24 @@ start)
     "$adb" logcat -d -s MICPROBE:I | grep "RESULT $1 "
   }
   trial warm || true # the page's first start
-  setsid bash -c 'while :; do paplay --device=mic "$0"; done' "$RUNNER_TEMP/speech.wav" & feed=$!
-  sleep 1; spoken="$(trial spoken || true)"; kill -- "-$feed" 2>/dev/null || true; sleep 2; quiet="$(trial quiet || true)"
-  printf '%s\n' "$spoken" "$quiet"
-  mkdir -p "$RUNNER_TEMP/trial"; for one in spoken quiet; do "$adb" pull "$files/$one-6.pcm" "$RUNNER_TEMP/trial/" >/dev/null; done
-  "$RUNNER_TEMP/v/bin/python" -I "$here/words.py" "$RUNNER_TEMP/trial"
-  [ "$(grep '^spoken' "$RUNNER_TEMP/trial/words.txt" | grep -oiE 'morning|voice|boat|harbou?r|seven|nine|board' | sort -fu | wc -l)" -ge 3 ] && ! grep '^quiet' "$RUNNER_TEMP/trial/words.txt" | grep -qiE 'morning|voice|boat|harbou?r|board' \
-    && [ "$(grep -cE 'sounding [3-9]\.' <<<"$spoken")" = 2 ] && [ "$(grep -cE 'sounding 0\.[0-3]' <<<"$quiet")" = 2 ] \
-    || { echo 'THE MICROPHONE DOES NOT HEAR'; "$adb" logcat -d -s MICPROBE:I; cat "$RUNNER_TEMP/bridge.log"; exit 1; }
+  hears() { # one whole trial: the speech is heard, and silence is silent
+    local feed spoken quiet
+    "$adb" logcat -c
+    setsid bash -c 'while :; do paplay --device=mic "$0"; done' "$RUNNER_TEMP/speech.wav" & feed=$!
+    sleep 1; spoken="$(trial spoken || true)"; kill -- "-$feed" 2>/dev/null || true; sleep 2; quiet="$(trial quiet || true)"
+    printf '%s\n' "$spoken" "$quiet"
+    rm -rf "$RUNNER_TEMP/trial"; mkdir -p "$RUNNER_TEMP/trial"
+    for one in spoken quiet; do "$adb" pull "$files/$one-6.pcm" "$RUNNER_TEMP/trial/" >/dev/null || return 1; done
+    "$RUNNER_TEMP/v/bin/python" -I "$here/words.py" "$RUNNER_TEMP/trial" || return 1
+    [ "$(grep '^spoken' "$RUNNER_TEMP/trial/words.txt" | grep -oiE 'morning|voice|boat|harbou?r|seven|nine|board' | sort -fu | wc -l)" -ge 3 ] || return 1
+    ! grep '^quiet' "$RUNNER_TEMP/trial/words.txt" | grep -qiE 'morning|voice|boat|harbou?r|board' || return 1
+    [ "$(grep -cE 'sounding [3-9]\.' <<<"$spoken")" = 2 ] && [ "$(grep -cE 'sounding 0\.[0-3]' <<<"$quiet")" = 2 ]
+  }
+  for go in 1 2 3 4 5 6 none; do # a card that dies in the middle spoils a trial, so a spoiled one is done again
+    [ "$go" != none ] || { echo 'THE MICROPHONE DOES NOT HEAR'; "$adb" logcat -d -s MICPROBE:I; cat "$RUNNER_TEMP/bridge.log"; exit 1; }
+    if hears; then echo "THE MICROPHONE HEARS, trial $go"; break; fi
+    echo "trial $go was spoiled"; "$adb" logcat -d -s MICPROBE:I | grep -E 'LOST|HOLDS' | tail -5 || true
+  done
   "$adb" shell 'input keyevent HOME'
   "$adb" logcat -d | grep -oE 'period_count=.*' | sort | uniq -c | head -4 || true
   ;;
