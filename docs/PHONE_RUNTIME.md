@@ -112,8 +112,13 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   was used it is gone, and the person taps once more.
 - **An employee's phone** joins as that member's device and gets what a member's PC gets: the member's own things, no stored secrets of
   the company. The CEO's phone PC is a PC of the CEO and gets what those get, stored model keys among them.
-- **No open port.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and nobody
-  can join the company through it.
+- **No port that stays open.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and
+  nobody can join the company through it.
+- **The phone's networks.** Android hides them from the Linux, so the app tells them: `{"nets":[{"name","kind","addresses","gateway"}]}`
+  right after the key, with `{"reconnect":true}` when the network, its name servers or an IPv4 address changed, alone when only an IPv6
+  address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
+  needs the list right now asks for it. An address that left ends the connections that hung on it at once (with an empty list
+  nobody can tell, and the keepalive ends them); one that came changes nothing (`NetList`, `devices/phone-nets.ts`, `devices/net-change.ts`). `os.networkInterfaces()` stays empty there. No address is logged.
 - **Where the keys lie.** What the runtime stores encrypted (API keys, sign-ins, the company's private key) opens with one key of 32
   bytes. It lies closed with Android's Keystore in `no_backup/phonepc-key/box`, beside the Linux and outside Android's backup
   (`KeyBox`, `KeyLock`). At each start the app opens it and hands it to the runtime as the first line of its stdin (`--key-in`), so no
@@ -187,6 +192,10 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
 - **On the second screen** `am start --display` starts it, and the helper then says what shows there. The home screen is the version the
   phone's own launcher has for second screens (SECONDARY_HOME), from Android 15 on: Android 14 brings it up in front of the person, so there
   it is refused. Anything else that cannot be there opens in front of the person, and `why` says why.
+- **On an iPhone** the list is the app's own (`apps/ios` `Core/QuickOpen.swift`, checked in `iphone-entries.ts`), because iOS gives an app no
+  list of what is installed: known apps by the links their owners publish, and the settings pages for which Apple has a public call.
+  `App-Prefs:` links are private and cost apps their review, so no other page is offered. A universal link opens the app or nothing, never
+  the browser. iOS opens something for an app only while that app is in front; Autark is behind afterwards, which the answer says as `away`.
 
 ## A company that lives only on the phone
 
@@ -205,8 +214,8 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
                   the pairing a typed Company ID would have made; relay/OnThisPhone says where its PC is
 ```
 
-- **Nobody else can get in this way.** The listener is on 127.0.0.1 only and names no address to anyone, and it talks only to devices of the
-  company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
+- **Nobody else can get in this way.** The listener that stays is on 127.0.0.1 only and names no address to anyone, and it talks only to
+  devices of the company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
 - **Without the internet.** A PC that runs on this phone counts as online while it runs, whatever the meeting server says or when it cannot
   be reached. The page opens; what then still needs a network is the model.
 - **Off and on.** "Stop" in Android's notice ends it, also over a restart of the phone, and opening the app again starts it.
@@ -782,6 +791,10 @@ anywhere else in the Linux.
 - on Android 16, what starts a call (`calls.mjs`): an address opens its chat and no more, with the app open, with the app ended and in the
   page itself; the bubble's Call starts one with the page behind it and without a page, and the app opened again from Recents starts none;
   a ring accepted in its notice runs, and one whose chat alone is opened rings on to its end. Whether a call runs is read on the PC. The emulator has no sound, so nobody hears one here;
+- on Android 16, an agent's own code (`code.mjs`): "Code from agents" is off at first and only the person turns it on, with the PIN or a
+  finger. Then code reads a made-up position and pictures, Android asks for each permission itself, an endless loop and a stopped turn end
+  it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
+  screens, services, providers or notifications is refused (`code-attacks.mjs`);
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 

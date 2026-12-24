@@ -68,6 +68,7 @@ export function stopOf(stop: JoinStop, phone: boolean, when?: string): Stop {
     case 'nobody': return { line: 'No device answers under this number. Open Autark on your other device.', next: 'again', button: 'Try again' };
     case 'full': return { line: scan('Other devices are asking right now. Scan the QR code, or try again in 5 minutes.', 'Other devices are asking right now. Put both devices on the same Wi-Fi, or try again in 5 minutes.'), next: 'again', button: 'Try again' };
     case 'rest': return { line: scan('Scan the QR code on your other device.', 'Another device keeps answering for this My ID. On your other device choose “Use another My ID”, then type the new number here.'), next: 'type' };
+    case 'scan': return { line: scan('Scan the code again.', 'Your other device did not answer. Type its My ID again.'), next: 'type' };
     case 'offline': return { line: scan('Connect to the internet first, or scan the QR code on your other device.', 'Connect to the internet first.'), next: 'again', button: 'Try again' };
     case 'busy': return { line: when ? `Too many tries right now. Try again at ${when}.` : 'There were too many tries. You can try again now.', next: 'again', button: 'Try again' };
     case 'old-app': return { line: 'Update Autark on the other device.', next: 'again', button: 'Try again' };
@@ -95,7 +96,9 @@ export function enteredLine(no: Extract<MyIdEntered, { no: string }>['no'], kind
     case 'two': return 'Tap New numbers on the new device.';
     case 'none': return 'No device is asking any more. Tap New numbers on the new device.';
     case 'full': return tooMany(kind);
-    case 'scan': return kind === 'pc' ? wrong : 'That did not match. Open the QR code here and scan it with the new device.';
+    case 'scan': return kind === 'pc' // after three wrong entries, or while digits count for a scan alone
+      ? 'That did not work. Tap New numbers on the new device. If it fails again, wait 5 minutes.'
+      : 'Open the QR code here and scan it with the new device.';
   }
 }
 export const tooMany = (kind: MyIdAsking['kind']): string => (kind === 'pc'

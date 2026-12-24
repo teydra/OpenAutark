@@ -290,8 +290,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 7,
-   "sha256": "d9ec03848cdaadb69b2ebb146cad25c19152fca7c8f83de714754c3f77b9899f",
+   "v": 8,
+   "sha256": "9dc6662aaa8a41ddded1a327d43159a6f5470717e922731ec8fd3b02a5e2cef7",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -468,8 +468,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 8,
-   "sha256": "00a6dc029fc4861d40831031b425435c0cdde1705950358b01d13523d5b4bdcb",
+   "v": 10,
+   "sha256": "c193f95109718bab8a9a3a0dc2b2ea9d845209c4f216e20982f79c028d11ef1c",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -546,14 +546,16 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 7,
-   "sha256": "a2ba8372b36b3821e83d21b5bac8c7a627fa6e065d88affbfade40bfcba286d8",
+   "v": 8,
+   "sha256": "2002d74f9d264635c73c454197c86518453c1881a764075e030a6e8ef8c6ed2d",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.remove",
     "devices.requests",
     "knowledge.open",
+    "phone.open",
+    "phone.shortcuts",
     "phone.status"
    ]
   },

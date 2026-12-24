@@ -67,6 +67,7 @@ export function fakeExtras(): RpcExtras & { policyStore: Map<string, ModelPolicy
       info: () => ({ version: '0.2.0', platform: 'test', arch: 'x64', dataDir: '/data', deviceId: 'dev_self', deviceName: 'Test PC', packaged: false, startedAt: 0 }),
       resources: () => ({ freeMemoryMb: 1, totalMemoryMb: 8, cpuCount: 4, heavySlots: 1, heavyInUse: 0, queued: 0, processes: [] }),
       restartReadiness: () => ({ ready: true, reasons: [], personBusy: false }), personTyped: () => {},
+      restReadiness: () => ({ busy: [], next: null, mark: '', awake: false }),
       prepareRestart: async () => {},
     },
     pwa: {

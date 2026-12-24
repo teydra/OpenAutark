@@ -25,8 +25,8 @@ export const CONTROLS = [
   { name: 'shell-on-code-mode', ...shellOn, envelope: 'code mode' },
   { name: 'shell-on-direct', ...shellOn, envelope: 'direct' },
   { name: 'output-unmasked', file: 'src/runtime/tools/builtin/command.ts',
-    find: 'const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));',
-    put: 'const redact = (value: string) => value;',
+    // Only the head of the line: the live check runs a branch's counter-proofs against main, where the masking may read otherwise.
+    find: 'const redact = (value: string) => ', put: 'const redact = (value: string) => value || ',
     reason: 'managed tool roundtrip with masked output not observed', seen: (failed) => failed.last?.facts?.output?.raw === true },
   { name: 'unmarked-ref-trusted', file: SESSIONS, find: 'if (!store) return false;', put: 'if (!store) return true;',
     reason: 'untrusted native ref must not reach provider' },

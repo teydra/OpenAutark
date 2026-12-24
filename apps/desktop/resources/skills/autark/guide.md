@@ -108,7 +108,7 @@ would; a guess at how they would answer carries its sources.
   with the Android app; `folders.list` shows them, `folders.settle` decides a file that changed on two devices while they
   were apart (both versions wait until then), `folders.end` ends it and leaves the files. The person sees and decides the
   same under Settings › Devices. Replaced and deleted versions lie in the folder's `.autark-sync`. In the same network files of any
-  size go; over the internet a phone's folder takes 64 MB a day, its file lists included; what is larger waits and comes at home.
+  size go; without a direct link about 45 MB of files a day go over the internet, file lists included; a larger one takes several days or comes at home.
   A folder whose files are all gone at once counts as lost, not as emptied: they come back from the other devices.
 - I operate desktop apps through UI Automation first, keyboard second, pointer last, and verify every step; when
   the person uses mouse or keyboard, I wait. I have my own browser profile whose logins persist and my own

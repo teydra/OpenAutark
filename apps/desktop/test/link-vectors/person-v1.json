@@ -3067,6 +3067,40 @@
     "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKF",
     "sig": "Od8TNFf8thWHMHeIRkVeORNeTcF2poNMPkacOgNtEGcoIieXhZDWnRKzPpX0k1Fm_mE-UMPrb1EwKSie3btaDg"
    }
+  },
+  {
+   "why": "R in a second spelling: add",
+   "entry": {
+    "t": "add",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlB",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "key": "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc",
+    "join": "CUHBBKJuFYQdItZPBYoj1A",
+    "yes": "pZWtLYrXp45ON2k7BfdZu-xiMcsb8Gn1v1vnTMf-cx1keSdx55Z0-FtYNGY-OS55HkBHzdds8648A5jDxobDBg",
+    "sig": "8-VC-w7yIw92ABYrXPBouU268KLwhUG1V2wNKMaaywHh-rjPbDCBHNo7xIpXSl-BGX5w-L20FprFaxchDbWBBg"
+   }
+  },
+  {
+   "why": "R in a second spelling: remove",
+   "entry": {
+    "t": "remove",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlB",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "out": [
+     "yZJBo2T1s7GFjZRnzGB6Z3cYUsEXV5A7sQWF3xfanNc"
+    ],
+    "stay": [],
+    "sig": "PTjaf-bRqWTh4_3OTcunTdSn5qztFn8Ocz81zQtFAlR6DqAHJUCGddmTQ8m4q7Ogwn9k3f3hrvkbUcc8F47HBg"
+   }
+  },
+  {
+   "why": "R in a second spelling: leave",
+   "entry": {
+    "t": "leave",
+    "root": "BcaVlCwXOhBJzlFBHGpC03hSE_ztSHm9SWOAYOzAZlB",
+    "by": "pqrjR1NOZpOcCIsCrFEtgC2CdvLodPFIdVX65lInVKE",
+    "sig": "TVnidiDVDji9gPE-r7gdfNzrNs5KlS1XzxknY-ajuYcGe_JcJRQH5Omk4J-jzNgs_ca2RSMuR82ECxbNS0pADg"
+   }
   }
  ],
  "spelling": {
