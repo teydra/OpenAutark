@@ -28,7 +28,7 @@ export class Records {
   private more() { check(this.next() === 0x3c && this.data.length); }
 
   private take(count: number): Bytes {
-    if (this.pos === this.data.length) this.more();
+    if (count && this.pos === this.data.length) this.more(); // an empty text can end its record
     const out = part(this.data, this.pos, count);
     this.pos += count;
     return out;

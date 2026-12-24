@@ -11,7 +11,7 @@ import { parseOld } from '../../../../src/ui/workspace/file-view/old-office/pars
 import { pageOf } from '../../../../src/ui/workspace/file-view/mail/page.ts';
 import { paragraphsOf, wordsOf } from '../../../../src/ui/workspace/file-view/word/model.ts';
 import { CannotShow } from '../../../../src/ui/workspace/file-view/view-file.ts';
-import { blank, documentFile, files, folder, message, slides, workbook } from './old-office-files.ts';
+import { blank, documentFile, files, folder, message, slides, tableFile, workbook } from './old-office-files.ts';
 import { budget } from './sheet-files.ts';
 
 const parse = (bytes: Uint8Array<ArrayBuffer>, name = 'wrong.doc') => parseOld(bytes, { name, mime: '', blob: new Blob([bytes]) });
@@ -37,6 +37,8 @@ test('older Book uses local letters and no Unicode flag', async () => {
   const table = await page.book.sheets[0].table();
   assert.equal(table.rows[0]?.cells[0].text, 'Büro 1');
   assert.equal(table.rows[3]?.cells[0].text, 'Paid');
+  // an empty text ends its record; the cells after it are still there
+  assert.deepEqual(table.rows[4]?.cells.filter((cell) => cell.text).map((cell) => [cell.col, cell.text.replace(',', '.')]), [[1, '24.75'], [3, '24.75']]);
 });
 
 test('Word pieces out of file order, direct style, heading, table, saved field result and note', async () => {
@@ -52,6 +54,23 @@ test('Word pieces out of file order, direct style, heading, table, saved field r
   assert(lines.at(-1)?.inlines.some((item) => item.kind === 'text' && item.link === 'https://example.org/trip'));
   assert(lines.at(-1)?.inlines.some((item) => item.kind === 'note' && item.note === 0));
   assert.match([...paragraphsOf(notes[0].blocks)].map(wordsOf).join(''), /bring your pass/);
+});
+
+test('a table cell keeps all its paragraphs, and the table stays whole', async () => {
+  const page = await parse(tableFile([
+    ['Before\r'], ['One\r', 'cell'], ['two\x07', 'cell'], ['Three\r', 'cell'], ['four\x07', 'cell'], ['\x07', 'row'],
+    ['Five\x07', 'cell'], ['Six\x07', 'cell'], ['\x07', 'row'], ['After\r'],
+  ]));
+  assert(page.kind === 'word');
+  const { blocks } = page.doc;
+  assert.deepEqual(blocks.map((block) => block.kind), ['paragraph', 'table', 'paragraph']);
+  assert(blocks[1].kind === 'table');
+  assert.deepEqual(blocks[1].rows.map((row) => row.cells.map((cell) => [...paragraphsOf(cell.blocks)].map(wordsOf))), [[['One', 'two'], ['Three', 'four']], [['Five'], ['Six']]]);
+  assert.deepEqual([...paragraphsOf(blocks)].map(wordsOf), ['Before', 'One', 'two', 'Three', 'four', 'Five', 'Six', 'After']);
+  // a table the file breaks off loses no words
+  const torn = await parse(tableFile([['One\x07', 'cell'], ['Two\r', 'cell']]));
+  assert(torn.kind === 'word');
+  assert.deepEqual([...paragraphsOf(torn.doc.blocks)].map(wordsOf).filter(Boolean), ['One', 'Two']);
 });
 
 test('the list orders slides, the newest edit supplies text inside each drawing', async () => {
@@ -97,6 +116,21 @@ test('a different program saved the .xls export', async () => {
     assert(page.kind === 'sheet');
     assert((await page.book.sheets[0].table()).rows.length > 1);
   }
+});
+
+test('the XML of Office 2003 says what it is; a web page packed like a mail opens as its page', async () => {
+  const head = '<?xml version="1.0"?>\n';
+  const table = `${' '.repeat(5000)}<Table><Row/></Table>`;
+  for (const [name, text] of [
+    ['a.xls', `${head}<?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet">${table}</Workbook>`],
+    ['b.xls', `${head}<ss:Workbook xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${table}</ss:Workbook>`],
+    ['c.doc', `${head}<w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml"><w:body/></w:wordDocument>`],
+  ]) await assert.rejects(parse(new TextEncoder().encode(text), name), /old XML format/);
+  const packedPage = ['Subject: Exported', 'MIME-Version: 1.0', 'Content-Type: multipart/related; boundary="x"', '', '--x',
+    'Content-Type: text/html; charset=UTF-8', '', '<html><body><h1>Packing list</h1></body></html>', '--x--', ''].join('\r\n');
+  const page = await parse(new TextEncoder().encode(packedPage), 'Export.doc');
+  assert(page.kind === 'mail');
+  assert.match(page.mail.html ?? '', /Packing list/);
 });
 
 test('damaged or protected files give one plain reason before drawing', async () => {

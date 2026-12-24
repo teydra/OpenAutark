@@ -1,11 +1,12 @@
 // An attachment's suffix is a hint, not its format. Old Office containers identify themselves by
-// their streams. Many exports labelled .xls are really a web page, delimited text or a new workbook.
+// their streams. Many exports labelled .xls are really a web page, delimited text or a new workbook, and
+// many labelled .doc a web page packed like a mail (MHTML: what Confluence and Word's "single file" write).
 // Owns: picking a reader for an old Office attachment. Never: guesses a password or sends a file away.
 
 import type { Mail } from '../mail/model.ts';
 import type { Workbook } from '../sheet/model.ts';
 import type { Deck } from '../slides/model.ts';
-import { extOf, textOf, viewByBytes, type ViewFile } from '../view-file.ts';
+import { CannotShow, extOf, textOf, viewByBytes, type ViewFile } from '../view-file.ts';
 import type { FlowDocument } from '../word/model.ts';
 import { bad, locked, type Bytes } from './binary.ts';
 import { compound, stream } from './cfb.ts';
@@ -40,7 +41,12 @@ export async function parseOld(bytes: Bytes, file: ViewFile): Promise<Page> {
     return { kind: 'word', doc: await (await import('../word/parse.ts')).parseWord(bytes, file) };
   }
   if (packed && /^(ppt|pps|pot)$/.test(ext)) return { kind: 'slides', deck: await (await import('../slides/parse.ts')).parseDeck(bytes) };
-  if (kind === 'text' && /<(?:!doctype\s+html|html|head|body|table|tr)\b/i.test(textOf(head, true) ?? '')) return { kind: 'html' };
+  const start = kind === 'text' ? textOf(head, true) ?? '' : '';
+  if (/progid="(?:Excel\.Sheet|Word\.Document)"|<(?:\w+:)?(?:Workbook|wordDocument)[\s>]/.test(start)) throw new CannotShow('It was saved in an old XML format.');
+  if (!/^\s*</.test(start) && /^MIME-Version:/im.test(start)) {
+    return { kind: 'mail', mail: (await import('../mail/parse-mail.ts')).parseMail(bytes, file.name + '.mht') };
+  }
+  if (/<(?:!doctype\s+html|html|head|body|table|tr)\b/i.test(start)) return { kind: 'html' };
   if ((packed || kind === 'text') && (ext === 'xls' || ext === 'xlt')) {
     return { kind: 'sheet', book: await (await import('../sheet/parse.ts')).parseWorkbook(bytes, file) };
   }

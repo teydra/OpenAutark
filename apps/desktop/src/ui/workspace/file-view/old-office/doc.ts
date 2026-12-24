@@ -2,7 +2,7 @@
 // separator, not the instruction (which might name a file outside the document).
 // Owns: stories, paragraphs, simple table rows and footnote references. Never: runs a field.
 
-import { addText, newDocument, paragraph, safeLink, WORD_LIMITS, type Block, type FlowDocument, type Row } from '../word/model.ts';
+import { addText, newDocument, paragraph, safeLink, WORD_LIMITS, type Block, type FlowDocument, type Paragraph, type Row } from '../word/model.ts';
 import { check, large, locked, u16, u32, type Bytes } from './binary.ts';
 import { stream, type Storage } from './cfb.ts';
 import { field, pieces, type Range } from './pieces.ts';
@@ -22,6 +22,7 @@ function read(story: Story, start: number, end: number): Block[] {
   const blocks: Block[] = [];
   let line = paragraph();
   let row: Row = { cells: [] };
+  let held: Paragraph[] = []; // a cell's paragraphs before its last one, which the cell mark ends
   let run = 0;
   let hi = ranges.length;
   while (run < hi) {
@@ -31,15 +32,18 @@ function read(story: Story, start: number, end: number): Block[] {
   }
   function finish(cell: boolean, rowEnd?: boolean) {
     if (++story.blocks > WORD_LIMITS.blocks) { doc.cut = true; return; }
-    if (!cell && !row.cells.length) blocks.push(line);
+    if (!cell && rowEnd === false) held.push(line);
+    else if (!cell && !row.cells.length) { for (const one of held) blocks.push(one); held = []; blocks.push(line); }
     else if ((rowEnd ?? (!line.inlines.length && row.cells.length)) || !cell || row.cells.length >= WORD_LIMITS.columns) {
       const last = blocks.at(-1);
       const table = last?.kind === 'table' ? last : { kind: 'table' as const, widths: [], rows: [] as Row[] };
       if (last !== table) blocks.push(table);
       table.rows.push(row);
       row = { cells: [] };
+      for (const one of held) blocks.push(one);
+      held = [];
       if (line.inlines.length) blocks.push(line);
-    } else row.cells.push({ across: 1, down: 1, blocks: [line] });
+    } else { row.cells.push({ across: 1, down: 1, blocks: [...held, line] }); held = []; }
     line = paragraph();
   }
   const fields: { from: number; hidden: boolean; link?: string }[] = [];
@@ -73,7 +77,7 @@ function read(story: Story, start: number, end: number): Block[] {
       if (code === 7 || code === 13 || code === 12) {
         line.level = level;
         finish(code === 7, rowEnd);
-        if (code === 12) blocks.push({ kind: 'page' });
+        if (code === 12 && rowEnd !== false) blocks.push({ kind: 'page' });
       } else if (code === 1 || code === 8) story.pictures = true;
       else if (code === 2) {
         const note = story.notes.get(cp);
@@ -84,7 +88,7 @@ function read(story: Story, start: number, end: number): Block[] {
     }
     cp++;
   }
-  if (line.inlines.length || row.cells.length) finish(false);
+  if (line.inlines.length || row.cells.length || held.length) finish(false);
   return blocks;
 }
 

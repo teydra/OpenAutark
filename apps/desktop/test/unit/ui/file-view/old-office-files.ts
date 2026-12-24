@@ -37,7 +37,9 @@ export function workbook(biff5 = false): Bytes {
     record(0x27e, cell(2, 0, 1), num((45285 << 2) + 2)),
     record(0x203, cell(2, 1), value), record(6, cell(2, 2), value, blank(8)),
     record(6, cell(3, 0), blank(6), word(65535), blank(8)),
-    record(0x207, biff5 ? join(word(4), latin('Paid')) : string('Paid')), end);
+    record(0x207, biff5 ? join(word(4), latin('Paid')) : string('Paid')),
+    biff5 ? join(record(0x204, cell(4, 0), word(0)), record(0x203, cell(4, 1), value),
+      record(6, cell(4, 2), blank(6), word(65535), blank(8)), record(0x207, word(0)), record(0x203, cell(4, 3), value)) : blank(0), end);
   const tab2 = join(bof(16), record(0x203, cell(0, 0), value), end);
   const globals = (begin: number) => join(bof(5), tab(begin, 'Reise', 0), tab(begin + tab1.length, 'Old', 1),
     record(0xe0, blank(20)), record(0xe0, word(0), word(166), blank(16)),
@@ -77,6 +79,34 @@ export function documentFile(encrypted = false): Bytes {
     main[at + 511] = 1;
     main.set(page === 6 ? Uint8Array.of(7, 0x35, 8, 1, 0x43, 0x4a, 36, 0) : Uint8Array.of(0, 1, 1, 0), at + 200);
   }
+  return packed(folder({ WordDocument: main, '1Table': table }));
+}
+
+/** Paragraphs as Word marks them: 'cell' inside a table, 'row' the mark that ends a row. */
+export function tableFile(lines: [text: string, place?: 'cell' | 'row'][]): Bytes {
+  const text = lines.map(([one]) => one).join('');
+  const list = join(num(0), num(text.length), word(0), num(0x40000000 + 2048 * 2), word(0));
+  const main = blank(4096);
+  main.set(join(word(0xa5ec), word(0xc1)));
+  main.set(word(0x200), 10);
+  main.set(num(text.length), 76);
+  main.set(latin(text), 2048);
+  const clx = join(Uint8Array.of(2), num(list.length), list);
+  const table = join(clx, num(2048), num(2048 + text.length), num(7));
+  main.set(join(num(0), num(clx.length)), 154 + 8 * 33);
+  main.set(join(num(clx.length), num(12)), 154 + 8 * 13);
+  const page = blank(512);
+  page.set(Uint8Array.of(3, 0, 0, 0x16, 0x24, 1), 400);
+  page.set(Uint8Array.of(5, 0, 0, 0x16, 0x24, 1, 0x17, 0x24, 1, 0), 420);
+  let at = 2048;
+  lines.forEach(([one, place], i) => {
+    page.set(num(at), i * 4);
+    page[4 * (lines.length + 1) + 13 * i] = place === 'cell' ? 200 : place === 'row' ? 210 : 0;
+    at += one.length;
+  });
+  page.set(num(at), lines.length * 4);
+  page[511] = lines.length;
+  main.set(page, 7 * 512);
   return packed(folder({ WordDocument: main, '1Table': table }));
 }
 
