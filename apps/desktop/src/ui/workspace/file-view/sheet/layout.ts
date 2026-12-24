@@ -1,6 +1,7 @@
 // Where everything of a sheet stands (24.12.2026), worked out once so that scrolling through 100,000 rows only looks numbers up.
 // A width comes from the file; a column without one gets the width its words need, and a number is never cut: half of an amount
-// is a wrong amount. Letters are measured roughly, by kind, because asking the page for a million texts would freeze a phone.
+// is a wrong amount. Letters are measured roughly, by kind, because asking the page for a million texts would freeze a phone; how
+// much wider the page's own font is, it is asked once, with a few numbers (widerThan).
 // Everything counts in the sheet's own pixels: the text size and the zoom multiply them later, all by the same number.
 // Owns: columns' and rows' places, what covers what, how far a long text runs on. Never: draws, or touches the page.
 
@@ -29,6 +30,8 @@ export interface Layout {
   hidden: { rows: number; columns: number };
   /** The merged cells that lie over a row. */
   mergesAt(row: number): readonly Merge[];
+  /** How many times wider than assumed here this page's letters are. */
+  wide: number;
 }
 
 /** How wide a text is at 13 px: digits a little too wide rather than too narrow, a long one by its longest line. */
@@ -49,10 +52,14 @@ function roughWidth(text: string): number {
   return Math.max(widest, line);
 }
 
+/** How many times wider the page writes numbers than assumed here, never less than once. `measure`: a text's width at 13 px. */
+export const widerThan = (measure: (text: string) => number): number =>
+  Math.max(1, ...['0123456789', '-22,662.65', '2026-01-28', '+43 660 1234567'].map((text) => measure(text) / roughWidth(text)));
+
 /** The width a cell needs for its text in one line, with the room beside it. */
-export function needs(cell: Cell): number {
+export function needs(cell: Cell, wide: number): number {
   const { look } = cell;
-  return roughWidth(cell.text) * (look?.scale ?? 1) * (look?.bold ? 1.08 : 1) + 2 * SIDE + 2 + (look?.indent ?? 0) * INDENT;
+  return roughWidth(cell.text) * wide * (look?.scale ?? 1) * (look?.bold ? 1.08 : 1) + 2 * SIDE + 2 + (look?.indent ?? 0) * INDENT;
 }
 
 const over = (merge: Merge, col: number): boolean => col >= merge.col && col < merge.col + merge.cols;
@@ -78,8 +85,8 @@ function mergeIndex(merges: Merge[]): (row: number) => readonly Merge[] {
   };
 }
 
-/** `everything`: hidden rows and columns get their place too. */
-export async function layoutOf(table: Table, everything = false): Promise<Layout> {
+/** `everything`: hidden rows and columns get their place too. `wide`: widerThan's answer for the page. */
+export async function layoutOf(table: Table, everything = false, wide = 1): Promise<Layout> {
   const breathe = breather();
   const mergesAt = mergeIndex(table.merges);
   const count = table.width;
@@ -93,8 +100,8 @@ export async function layoutOf(table: Table, everything = false): Promise<Layout
     const title = count > 1 && row.cells.filter((cell) => cell.text).length === 1; // a line above the table runs on over it
     for (const cell of row.cells) {
       if (!cell.text || cell.look?.turn || mergeOver(merges, cell.col)) continue;
-      if (cell.kind === 'number') numbers[cell.col] = Math.max(numbers[cell.col], Math.min(NUMBER_MAX, needs(cell)));
-      else if (at < 5_000 && !title && !table.columns[cell.col]?.width) wishes[cell.col] = Math.max(wishes[cell.col], Math.min(WISH_MAX, needs(cell)));
+      if (cell.kind === 'number') numbers[cell.col] = Math.max(numbers[cell.col], Math.min(NUMBER_MAX * wide, needs(cell, wide)));
+      else if (at < 5_000 && !title && !table.columns[cell.col]?.width) wishes[cell.col] = Math.max(wishes[cell.col], Math.min(WISH_MAX, needs(cell, wide)));
     }
   }
 
@@ -125,27 +132,27 @@ export async function layoutOf(table: Table, everything = false): Promise<Layout
         if (!merge) last = cell;
         if (row.fixed || (merge && merge.rows > 1)) continue;
         const room = edges[merge ? merge.col + merge.cols : cell.col + 1] - edges[cell.col];
-        height = Math.max(height, Math.min(ROW_MAX, tallness(cell, room)));
+        height = Math.max(height, Math.min(ROW_MAX, tallness(cell, room, wide)));
       }
-      if (last && last.kind === 'text' && !last.look?.wrap && !last.look?.turn && last.look?.align !== 'right') end = Math.max(end, edges[last.col] + needs(last));
+      if (last && last.kind === 'text' && !last.look?.wrap && !last.look?.turn && last.look?.align !== 'right') end = Math.max(end, edges[last.col] + needs(last, wide));
     }
     top[at + 1] = top[at] + height;
     if (height > 0) shown.push(at);
   }
   for (let spare = 0; spare < SPARE_MAX && edges[edges.length - 1] < end; spare++) edges.push(edges[edges.length - 1] + COLUMN);
-  return { left: Float64Array.from(edges), top, rows: Uint32Array.from(shown), hidden: { rows: hiddenRows, columns: hiddenColumns }, mergesAt };
+  return { left: Float64Array.from(edges), top, rows: Uint32Array.from(shown), hidden: { rows: hiddenRows, columns: hiddenColumns }, mergesAt, wide };
 }
 
 /** The height a cell's text needs in a column `room` wide; 0 when any row is high enough. */
-function tallness(cell: Cell, room: number): number {
+function tallness(cell: Cell, room: number, wide: number): number {
   const { look } = cell;
   const scale = look?.scale ?? 1;
-  if (look?.turn) return Math.min(200, needs(cell));
+  if (look?.turn) return Math.min(200, needs(cell, wide));
   if (!look?.wrap) return scale > 1 ? LINE * scale + 2 : 0;
   const line = Math.max(20, room - 2 * SIDE - (look.indent ?? 0) * INDENT);
   let lines = 0;
   // words break earlier than letters would fill the line
-  for (const part of cell.text.split('\n')) lines += Math.max(1, Math.ceil((roughWidth(part) * scale * (look.bold ? 1.08 : 1) * (part.includes(' ') ? 1.08 : 1)) / line));
+  for (const part of cell.text.split('\n')) lines += Math.max(1, Math.ceil((roughWidth(part) * wide * scale * (look.bold ? 1.08 : 1) * (part.includes(' ') ? 1.08 : 1)) / line));
   return lines > 1 || scale > 1 ? lines * LINE * scale + 3 : 0;
 }
 
@@ -190,7 +197,7 @@ export function reachOf(cells: Cell[], place: number, layout: Layout, merges: re
   let from = col;
   let to = col + 1;
   if (cell.kind !== 'text' || look?.wrap || look?.turn) return [from, to];
-  const missing = needs(cell) * 1.05 - (left[to] - left[from]);
+  const missing = needs(cell, layout.wide) * 1.05 - (left[to] - left[from]);
   if (missing <= 0) return [from, to];
   let before = -1;
   let after = left.length - 1;

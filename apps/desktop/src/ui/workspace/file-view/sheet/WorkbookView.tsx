@@ -9,7 +9,7 @@ import { Icon, Spinner } from '../../../lib/ui.tsx';
 import { whyNot } from '../Parsed.tsx';
 import type { Paper } from './colours.ts';
 import { Grid, type Tapped } from './Grid.tsx';
-import { hiddenLine, layoutOf, type Layout } from './layout.ts';
+import { hiddenLine, layoutOf, widerThan, type Layout } from './layout.ts';
 import { columnName, type Table, type Workbook } from './model.ts';
 import { painter } from './paint.ts';
 import { cellAt } from './tidy.ts';
@@ -18,6 +18,16 @@ import { cellAt } from './tidy.ts';
 function shownColour(css: string, usual: string): string {
   const parts = /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(css)?.slice(1, 4);
   return parts ? `#${parts.map((part) => Number(part).toString(16).padStart(2, '0')).join('')}` : usual;
+}
+
+/** Asks the page itself how wide it writes numbers: a phone brings its own font. Ten times the size, so that no pixel is rounded away. */
+function lettersOf(root: HTMLElement): number {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-size:130px;font-variant-numeric:tabular-nums';
+  root.append(probe);
+  const wide = widerThan((text) => { probe.textContent = text; return probe.offsetWidth / 10; });
+  probe.remove();
+  return wide;
 }
 
 interface Drawn { index: number; all: boolean; table?: Table; layout?: Layout; failed?: string }
@@ -41,7 +51,7 @@ export function WorkbookView({ book }: { book: Workbook }) {
     let alive = true;
     (async () => {
       const table = await book.sheets[index].table();
-      const layout = await layoutOf(table, all);
+      const layout = await layoutOf(table, all, root.current ? lettersOf(root.current) : 1);
       if (alive) setDrawn({ index, all, table, layout });
     })().catch((error: unknown) => {
       console.error('[file-view] sheet', error);

@@ -6,7 +6,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { colour, contrast, fillOn, inkOn, readable, type Paper } from '../../../../src/ui/workspace/file-view/sheet/colours.ts';
 import { readCsv, separatorOf } from '../../../../src/ui/workspace/file-view/sheet/csv.ts';
-import { frozenWithin, hiddenLine, layoutOf, reachOf, rowPlaceAt } from '../../../../src/ui/workspace/file-view/sheet/layout.ts';
+import { frozenWithin, hiddenLine, layoutOf, needs, reachOf, rowPlaceAt, widerThan } from '../../../../src/ui/workspace/file-view/sheet/layout.ts';
 import { cutNote, SHEET_LIMITS, wideNote, type Cell, type Table, type Workbook } from '../../../../src/ui/workspace/file-view/sheet/model.ts';
 import { parseWorkbook } from '../../../../src/ui/workspace/file-view/sheet/parse.ts';
 import { CannotShow } from '../../../../src/ui/workspace/file-view/view-file.ts';
@@ -288,6 +288,16 @@ test('widths, hidden parts, frozen parts and text that runs on', async () => {
   assert.ok(places.top[5] - places.top[4] > 50, 'a wrapped text makes its row high');
   const list = await layoutOf(await (await readCsv(members())).sheets[0].table());
   assert.ok(width(list, 2) > 90, 'a column without a width fits its words');
+
+  // a page whose digits are wider than assumed gives numbers more room, and one with narrow digits none less
+  const digits = (each: number) => widerThan((text) => text.length * each);
+  assert.equal(digits(4), 1);
+  const wider = await layoutOf(table, false, digits(9.5));
+  assert.ok(wider.wide > 1.2);
+  for (const cell of table.rows.flatMap((row) => row?.cells ?? [])) {
+    if (cell.kind === 'number' && !table.columns[cell.col]?.hidden) assert.ok(width(wider, cell.col) >= needs(cell, wider.wide), `${cell.text} fits`);
+  }
+  assert.ok(wider.left[7] > layout.left[7]);
 
   assert.equal(hiddenLine(3, 1, 1), '3 rows, 1 column and 1 sheet are hidden');
   assert.equal(hiddenLine(1, 0, 0), '1 row is hidden');
