@@ -32,8 +32,9 @@ export interface RelayState {
   error?: string;
   /** Linked PCs that are online at the server right now (both PCs pinned each other). */
   peersOnline: number;
-  /** 18.11.2026: the server's fallback tunnel is not available today – its daily byte budget is used up ('quota') or
-   * the operator switched tunnels off ('off'). Meeting and direct links go on. */
+  /** 18.11.2026: the server's fallback tunnel is not available today – the daily bytes of all its users together are used
+   * up ('quota'; a device past its own budget only gets slower, 23.12.2026) or the operator switched tunnels off ('off').
+   * Meeting and direct links go on. */
   held?: 'quota' | 'off';
   /** Linked PCs whose current link runs through a tunnel there (the last fallback). */
   relayed: string[];

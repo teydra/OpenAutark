@@ -13,6 +13,7 @@ import path from 'node:path';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { broadcastAddresses } from '../devices/discovery.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
@@ -20,9 +21,11 @@ import { bindingFile, bound } from '../root/person.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import { alone, othersOf } from './alone.ts';
 import { besideIn, personIn, sayBeside } from './beside.ts';
-import { Near, type NearDeps } from './near.ts';
+import { nearFor } from './join/near-ask.ts';
+import { Near, NEAR_PORT, type NearDeps } from './near.ts';
 import type { Card } from './notes.ts';
 import { MyIdService, type MyIdDeps } from './service.ts';
+import { addMine } from './join-tool.ts';
 import { removeMine } from './remove-tool.ts';
 import { personStore } from './index.ts';
 
@@ -106,10 +109,11 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     if (!store) return;
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
     s.myId = new MyIdService({
-      store, clock: s.clock, timers, log: s.log, company, card, changed,
+      store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed,
       alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
       companies: () => mine().length,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
+      nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
       relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },
     });
     watched = store.notes;
@@ -117,7 +121,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     void s.myId.start();
   };
 
-  s.tools.register(removeMine());
+  for (const tool of [addMine(), removeMine()]) s.tools.register(tool);
   say();
   follow();
   const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices)];

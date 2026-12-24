@@ -4,7 +4,8 @@
 // (index.ts, before desktop.ts is even loaded). Who started this process (`LaunchSource`):
 //   * 'person' – the person, an update relaunch (the install helper's `--updated` start, updates/install-helper.ts,
 //     carries no `--launcher`, so the 10 minutes after an update quit never hold it back), the macOS/Linux sign-in
-//     item: always starts, counts an unexpected end and lifts the crash-loop cap;
+//     item (on Linux not for a company this PC was taken out of: launcher-companies.ts ordinaryLaunchMode): always starts,
+//     counts an unexpected end and lifts the crash-loop cap;
 //   * 'task' – the Windows task (launcher-windows.ts; `--launcher`): it fires at sign-in, after a crash or
 //     hang of the app's executable (Application log events 1000/1002, 30 s later) and at the next due work
 //     the person's last quit wrote – and cannot say which, so the state decides;
@@ -19,7 +20,9 @@
 //   * an update install → not while its installer may run (10 minutes); the session ended (shutdown,
 //     restart, log-off, Fast Startup: session-end.ts) or a 'running' state from before this boot → start;
 //   * quit by the person → it stays quit (closing has to close): only a Windows task start from 5 minutes after the
-//     quit on, or when the quit was before this boot (a sign-in), starts it; a macOS/Linux unit start never does.
+//     quit on, or when the quit was before this boot (a sign-in), starts it; a macOS/Linux unit start never does;
+//   * it ended itself to rest (company-rest.ts): in the same session only when it is needed now (company-need.ts), whatever the
+//     mode; a rest from before this boot is a sign-in like any other. A quit that comes while it ends to rest counts instead.
 // A Windows task start that goes on writes nothing and hands over (`handoff`): index.ts starts the app again detached
 // as an ordinary 'person' start, so the app never runs as the task's instance (re-registering the task cannot end it,
 // IgnoreNew never swallows a crash event). The boot journal (runtime/repair/journal.ts) is not touched.
@@ -42,6 +45,7 @@ import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, UPD
 
 export const LAUNCHER_FLAG = '--launcher';
 export const BACKGROUND_FLAG = '--background';
+export const SIGN_IN_FLAG = '--sign-in'; // the Linux autostart entry's start
 export const RESTARTED_FLAG = '--restarted'; // a Windows task start after an unexpected close handed over (its notice)
 export const CAP_ENDS = 3;
 export const CAP_WINDOW_MS = 30 * 60_000;
@@ -68,7 +72,7 @@ export interface LaunchInput {
   now: number;
   bootAt: number; // when this system booted (a 'running' state from before it ended with the system; a quit before it: a task start is a sign-in)
   pid: number;
-  need?: Need | null; // 'wake' mode only: what company-need.ts says (null: nothing needs it)
+  need?: Need | null; // 'wake' mode, and a company at rest: what company-need.ts says (null: nothing needs it)
   byHand?: boolean; // the person opened it on this PC (no --background, no --launcher): the unexpected ends in a row are over
 }
 
@@ -120,7 +124,7 @@ function decide(input: LaunchInput): LaunchDecision {
   }
   if (previous.state === 'running') return { start: true, reason: 'resume', write: running }; // ended with the system before this boot
   if (updating) return { start: false, reason: 'updating' };
-  if (previous.by === 'update' || previous.by === 'system') return { start: true, reason: 'resume', write: running };
+  if (previous.by === 'update' || previous.by === 'system' || previous.by === 'rest') return { start: true, reason: 'resume', write: running };
   if (input.source === 'task' && (now - previous.at >= QUIT_SETTLE_MS || previous.at < input.bootAt)) return { start: true, reason: 'signin', write: running };
   return { start: false, reason: 'quit' };
 }
@@ -199,7 +203,8 @@ export function writeRunState(dataDir: string, state: RunState, log?: (line: str
 export function beginLaunch(input: Omit<LaunchInput, 'previous' | 'need' | 'bootAt'> & { dataDir: string; bootAt: SessionStart; mode?: LaunchMode }): LaunchDecision {
   const previous = readRunState(input.dataDir);
   const bootAt = sessionSince(input.bootAt, previous?.at);
-  const need = input.mode === 'wake' ? readNeed(input.dataDir, input.now, bootAt) ?? null : undefined;
+  const resting = previous?.state === 'quit' && previous.by === 'rest' && previous.at >= bootAt;
+  const need = input.mode === 'wake' || resting ? readNeed(input.dataDir, input.now, bootAt) ?? null : undefined;
   const decision = decideLaunch({ ...input, previous, bootAt, ...(need === undefined ? {} : { need }) });
   if (decision.write) writeRunState(input.dataDir, decision.write);
   return decision;
@@ -214,13 +219,14 @@ export function clearFails(dataDir: string, pid: number, log?: (line: string) =>
 
 /**
  * The quit marks of one process: the first deliberate quit wins (an ending session's 'system' is
- * not turned into 'person' by the quit that follows it; an update's quit stays 'update').
+ * not turned into 'person' by the quit that follows it; an update's quit stays 'update'). Only a rest, which nobody
+ * asked for, gives way to the first quit after it (shutdown.ts).
  */
 export class RunStateMarks {
   private readonly dataDir: string;
   private readonly log?: (line: string) => void;
   private readonly now: () => number;
-  private first: QuitBy | undefined;
+  private mark: QuitBy | undefined;
 
   constructor(dataDir: string, log?: (line: string) => void, now: () => number = Date.now) {
     this.dataDir = dataDir;
@@ -228,15 +234,15 @@ export class RunStateMarks {
     this.now = now;
   }
 
-  /** The first quit mark of this process (none yet: undefined). */
+  /** The quit mark of this process (none yet: undefined). */
   get by(): QuitBy | undefined {
-    return this.first;
+    return this.mark;
   }
 
-  quit(by: QuitBy): void {
-    if (this.first) return;
-    this.first = by;
+  quit(by: QuitBy, awake = false): void {
+    if (this.mark && (this.mark !== 'rest' || by === 'rest')) return;
+    this.mark = by;
     const previous = readRunState(this.dataDir);
-    writeRunState(this.dataDir, { state: 'quit', by, at: this.now(), ...(previous?.ends?.length ? { ends: previous.ends } : {}) }, this.log);
+    writeRunState(this.dataDir, { state: 'quit', by, at: this.now(), ...(awake ? { awake: true as const } : {}), ...(previous?.ends?.length ? { ends: previous.ends } : {}) }, this.log);
   }
 }

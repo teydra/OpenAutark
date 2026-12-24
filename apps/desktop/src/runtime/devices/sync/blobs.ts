@@ -1,7 +1,7 @@
 // The root `blobs` of the one file engine (devices/files/roots.ts): stored files (attachments, avatars:
 // <blobs>/ab/cd/<sha256>) between the CEO's own PCs. Their `files` rows travel as rows (tables.ts), the bytes when they
 // are first needed – a reader that finds a blob missing awaits needBlob(), and the engine pulls it by its sha (op 'blob'
-// of 'sync.file', files.ts) into <blobs>/tmp (mode 0600; a crash leaves it to the blob clean-up), checks the hash and
+// of 'sync.file', files.ts) into <blobs>/tmp (mode 0600; the next pull goes on with what one that broke off left; the blob clean-up takes the rest), checks the hash and
 // the one writer puts it in place – content-addressed, so two holders never differ. B-080: every CEO PC is a holder, the
 // online ones asked first – devices.call dials one without a live link (a flapping link's gap no longer ends the pull).
 // One pull per blob at a time; false when no CEO PC had it. B-080 F4 (live: 9 of 10 recordings of 05.11. never got their
@@ -10,11 +10,10 @@
 // Owns: these pulls and the pieces this PC serves. Never: serves a blob without its files row, asks a PC that is no
 // 'ceo' link, passes a request on to a third PC, or logs content.
 
-import { randomUUID } from 'node:crypto';
 import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
-import { ROOTS, pull, putInPlace, readPiece, type Piece } from '../files/index.ts';
+import { ROOTS, pull, putInPlace, readPiece, type Piece, type PieceAsk } from '../files/index.ts';
 import { errorText } from '../basics.ts';
 
 const BLOBS = ROOTS.blobs;
@@ -32,9 +31,9 @@ export function onArrival(files: RuntimeServices['files'], listener: (id: string
 }
 
 /** A piece of a blob this PC has (its files row and its bytes); undefined: not here. */
-export async function blobPiece(s: Pick<RuntimeServices, 'files'>, id: string, offset: number): Promise<Piece | undefined> {
+export async function blobPiece(s: Pick<RuntimeServices, 'files'>, id: string, offset: number, ask?: PieceAsk): Promise<Piece | undefined> {
   if (!BLOBS.carries(id) || !s.files.get(id)) return undefined;
-  return readPiece(s.files.path(id), offset);
+  return readPiece(s.files.path(id), offset, ask);
 }
 
 /** Makes sure the bytes of stored file `id` are here: true when they are (now). */
@@ -57,8 +56,8 @@ async function take(s: BlobServices, id: string, file: string): Promise<boolean>
     await mkdir(path.join(s.paths.blobs, 'tmp'), { recursive: true });
     return await pull({
       sha: id,
-      holders: peers.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'blob', id, offset }) })),
-      temp: () => path.join(s.paths.blobs, 'tmp', `${randomUUID()}${BLOBS.part}`),
+      holders: peers.map((peer) => ({ name: peer, get: (offset, ask) => s.devices.call(peer, 'sync.file', { op: 'blob', id, offset, ...ask }) })),
+      part: path.join(s.paths.blobs, 'tmp', `${id}${BLOBS.part}`), // a link that drops: the next pull goes on from there
       place: async (temp) => {
         await mkdir(path.dirname(file), { recursive: true });
         await putInPlace(temp, file);

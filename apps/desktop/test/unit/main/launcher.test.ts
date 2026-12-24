@@ -6,7 +6,7 @@
 // or after a quit before this boot (a sign-in; a crash while closing stays quit) and 30 minutes after a cap,
 // and hands every start that goes on over (no write: the detached ordinary start decides again – same
 // result); the files (run-state.json written atomically, next-due.json read, damaged files mean "start")
-// and the quit marks (the first one wins).
+// and the quit marks (the first one wins); a company that ended itself to rest starts only when it is needed.
 // Owns: these assertions only. Never: Electron, the real clock or the OS scheduler.
 
 import { test, after } from 'node:test';
@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   CAP_WINDOW_MS, NOTICES, QUIT_SETTLE_MS, RunStateMarks, beginLaunch, clearFails, decideLaunch, launchSource, readNextDue, readRunState,
-  quitBy, writeRunState, type LaunchInput,
+  quitBy, writeRunState, type LaunchInput, type LaunchMode,
 } from '../../../src/main/launcher.ts';
 import { needOf } from '../../../src/shared/model/company-need.ts';
 import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
@@ -190,6 +190,61 @@ test('12.1.3: after 30 minutes of running the row is over, and a quit writes non
   assert.deepEqual(readRunState(dir), { state: 'quit', by: 'person', at: NOW + MIN });
   clearFails(dir, 5);
   assert.equal(readRunState(dir)?.state, 'quit', 'a quit stays a quit');
+});
+
+test('a company at rest: a launcher start in the same session starts it only when it is needed, whatever the mode', () => {
+  const dir = path.join(tmp, 'rest');
+  const word = (open: boolean, next: number | null = null) => writeFileSync(path.join(dir, 'work-state.json'), JSON.stringify({ v: 1, at: NOW - 60 * MIN, open, next }));
+  const rest: RunState = { state: 'quit', by: 'rest', at: NOW - 60 * MIN };
+  const begin = (source: LaunchInput['source'], mode?: LaunchMode) => beginLaunch({ dataDir: dir, source, now: NOW, bootAt: BOOT, pid: 11, ...(mode ? { mode } : {}) });
+  for (const mode of ['login', 'wake', undefined] as const) for (const source of ['unit', 'task'] as const) {
+    writeRunState(dir, rest);
+    word(false);
+    assert.deepEqual(begin(source, mode), { start: false, reason: 'unneeded' }, `${source} ${mode}: nothing to do`);
+    word(false, NOW + 90 * MIN);
+    assert.deepEqual(begin(source, mode), { start: false, reason: 'unneeded' }, `${source} ${mode}: not due yet`);
+    assert.deepEqual(readRunState(dir), rest, 'it goes on resting');
+    word(true);
+    const open = begin(source, mode);
+    assert.deepEqual([open.start, open.reason], [true, 'needed'], `${source} ${mode}: open work`);
+    writeRunState(dir, rest);
+    word(false, NOW - MIN);
+    const due = begin(source, mode);
+    assert.deepEqual([due.start, due.reason], [true, 'needed'], `${source} ${mode}: its time is due`);
+  }
+  writeRunState(dir, rest);
+  word(false);
+  assert.equal(begin('person').reason, 'start', 'the person opens it');
+  writeRunState(dir, { ...rest, at: BOOT - MIN });
+  assert.equal(begin('unit', 'login').reason, 'resume', 'a rest from before this boot is a sign-in like any other');
+});
+
+test('the mark of a rest: whether the wake helper keeps the PC awake for it stands beside it', () => {
+  const dir = path.join(tmp, 'rest-mark');
+  writeRunState(dir, { state: 'running', at: NOW - MIN, pid: 5 });
+  new RunStateMarks(dir, undefined, () => NOW).quit('rest', true);
+  assert.deepEqual(readRunState(dir), { state: 'quit', by: 'rest', at: NOW, awake: true });
+  new RunStateMarks(dir, undefined, () => NOW).quit('rest');
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'run-state.json'), 'utf8')), { state: 'quit', by: 'rest', at: NOW });
+});
+
+test('a rest is the only mark a later quit replaces: the company stays closed as that quit says', () => {
+  const dir = path.join(tmp, 'rest-taken');
+  for (const by of ['person', 'system', 'update'] as const) {
+    writeRunState(dir, { state: 'running', at: NOW - MIN, pid: 5, ends: [NOW - 2 * MIN] });
+    let at = NOW;
+    const marks = new RunStateMarks(dir, undefined, () => at);
+    marks.quit('rest', true);
+    at += MIN;
+    marks.quit('rest');
+    assert.deepEqual(readRunState(dir), { state: 'quit', by: 'rest', at: NOW, awake: true, ends: [NOW - 2 * MIN] }, 'one rest, one mark');
+    marks.quit(by);
+    assert.equal(marks.by, by);
+    assert.deepEqual(readRunState(dir), { state: 'quit', by, at: NOW + MIN, ends: [NOW - 2 * MIN] }, `${by}: nothing of the rest is left`);
+    at += MIN;
+    for (const later of ['person', 'rest', 'system'] as const) marks.quit(later, true);
+    assert.deepEqual([marks.by, readRunState(dir)?.at], [by, NOW + MIN], 'from there on the first quit wins, as ever');
+  }
 });
 
 test('25.4.26: a quit while another company\'s update installs is the update\'s, not the person\'s', () => {

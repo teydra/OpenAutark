@@ -22,6 +22,7 @@ import { isHumanActor } from '../../../shared/model/people.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
 import { membership } from '../../people/access.ts';
+import { saidHere } from '../../person/said.ts';
 import { asideScope } from '../../security/person-click.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { chatNeed } from '../../security/rpc-needs.ts';
@@ -142,7 +143,7 @@ export function register(table: HandlerTable): void {
     const members = who.person ? personNewChat(ctx, who.person, o) : { agentIds: ids(o, 'agentIds', 50), spaceId: optId(o, 'spaceId'), people: optIds(o, 'people', 50) }; // chat/create.ts checks each person
     const conversation = chats.create({ title: optText(o, 'title', { max: 120, allowEmpty: true }), ...members, createdBy: who.id, ...(room ? { settings: { room: true as const, ...(link ? { outsideLink: link } : {}) } } : {}) });
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
-    if (first?.trim()) chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human', readOn: readerDevice(ctx) });
+    if (first?.trim()) saidHere(ctx.services, ctx.scope, chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human', readOn: readerDevice(ctx) }));
     rememberConversation(ctx, conversation.id);
     if (!first?.trim() && isPersonScope(ctx.scope)) offerMoment(ctx.services); // a new, still empty chat: a quiet moment for one offer (3.1.176)
     const made = chats.get(conversation.id) ?? conversation;

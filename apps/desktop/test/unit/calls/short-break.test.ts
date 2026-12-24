@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
 import { stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { PHONE, live, settle, talking } from './two-pcs.ts';
 
@@ -81,15 +82,26 @@ test('live voice, a break of 5 s: the leg stays up while the page is on B, and t
   assert.equal(p.holder(p.a, p.callId), `dev_a/device:${PHONE}`);
 });
 
-test('live voice, A\'s channel stays away: the leg ends after 30 s though its sound still runs', async (t) => {
+test('live voice, A\'s channel stays away: the leg ends after 30 s though its sound still runs, and the person hears why (2.1.217)', async (t) => {
   const p = await live();
   t.after(p.stop);
   await p.phone.break(p.a);
   await p.time.to(29);
   assert.deepEqual([p.ends, p.peer.closed], [[], false]);
   await p.time.to(35);
-  assert.deepEqual([p.running(p.a), p.peer.closed, p.ends.length], [[], true, 1]);
-  t.diagnostic(`ends: ${JSON.stringify(p.ends)}`);
+  assert.deepEqual([p.running(p.a), p.peer.closed, p.ends], [[], true, [CALL_LOST]]);
+  assert.deepEqual([p.record(p.a, p.callId).lost, p.record(p.b, p.callId).lost], [true, true]);
+});
+
+test('live voice, the call is ended on A while the phone cannot reach A: the voice ends and nothing is said to be lost (2.1.217)', async (t) => {
+  const p = await live();
+  t.after(p.stop);
+  await p.phone.break(p.a);
+  await p.time.to(5);
+  p.a.log.end(p.callId, PHONE);
+  await p.time.to(35);
+  assert.deepEqual([p.running(p.a), p.running(p.b), p.peer.closed, p.ends], [[], [], true, [undefined]]);
+  assert.equal(p.record(p.b, p.callId).lost, undefined);
 });
 
 test('live voice, hung up on B while A is away: the call is over on both', async (t) => {

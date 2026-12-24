@@ -188,7 +188,7 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
   await followPackage({ ...deps, executable: APPIMAGE }, APPIMAGE);
   assert.equal(calls.length, 0, 'no package: nothing to follow');
   await followPackage(deps, APPIMAGE);
-  assert.match(readFileSync(file, 'utf8'), /^Exec="\/opt\/Autark\/autark" --background$/m);
+  assert.match(readFileSync(file, 'utf8'), /^Exec="\/opt\/Autark\/autark" --background --sign-in$/m);
   assert.match(readFileSync(path.join(configHome, 'systemd', 'user', 'autark-launcher.service'), 'utf8'), /^ExecStart=\/bin\/sh -c .* sh "\/opt\/Autark\/autark" --background --launcher$/m);
   assert.ok(calls.includes('systemctl --user daemon-reload'));
   calls.length = 0;
@@ -202,6 +202,20 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
 });
 
 const script = readFileSync(new URL('../../../../../scripts/install-linux.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+test('scripts/install-linux.sh loads each file through the website link that leads to it, and its checksum from the same site', async () => {
+  const { fileRoutes }: { fileRoutes(): { from: string; to: string }[] } = await import(new URL('../../../../website/src/file-links.mjs', import.meta.url).href);
+  const to = new Map(fileRoutes().map((route) => [`https://openautark.com${route.from}`, route.to]));
+  for (const name of ['install_deb', 'install_appimage']) {
+    const body = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(script)?.[0] ?? assert.fail(`the installer has no ${name}()`);
+    const base = /^ {2}local base=(\S+)$/m.exec(body)?.[1], asset = /^ {2}local asset=(\S+)$/m.exec(body)?.[1];
+    const [file, sums, ...more] = [...body.matchAll(/^ {2}fetch "\$base\/([a-z-]+)"/gm)].map((found) => to.get(`${base}/${found[1]}`));
+    assert.match(file ?? '', new RegExp(`^https://github\\.com/teydra/OpenAutark/releases/download/v[\\d.]+/${asset}$`), name);
+    assert.match(sums ?? '', /SHA256SUMS\.txt$/, name);
+    assert.deepEqual(more, [], name);
+    assert.doesNotMatch(body, /releases\/latest/, name);
+  }
+});
 
 test('installerEntry is what scripts/install-linux.sh writes', () => {
   const heredoc = /cat >"\$entry" <<EOF\n([\s\S]*?\n)EOF\n/.exec(script)?.[1];

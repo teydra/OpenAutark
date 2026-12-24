@@ -6,7 +6,7 @@
 // travels through the browser itself: read from the agent's open profile right before it closes and at a leave
 // (browser/sessions.ts profileHooks, homes.ts homesNow) and kept here sealed with this device's keychain
 // (<data>/share/browser-<agent>.bin: what this profile last held – the base of the next comparison). A state that comes
-// is pulled into memory by its sha through the one file engine (files/engine.ts pullBytes; pieces by 'sync.file' op
+// is pulled into memory by its sha through the one file engine (sync/lane.ts bringBytes; pieces by 'sync.file' op
 // 'browser', served only to the agent's homes) and – the kind's write, the cookie merge hook – put into the profile at
 // once when it is open, else kept sealed beside it (….in.bin, one waiting state: a second one joins it) and put in before
 // the agent's next page here (files/cookies.ts putIn: what I changed here since stays, a sign-out travels and does not
@@ -26,8 +26,9 @@ import { WorkforceError } from '../../../../shared/errors.ts';
 import type { ContextLike, StorageStateLike } from '../../../browser/page.ts';
 import { profileHooks, type Session } from '../../../browser/sessions.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceOf, pullBytes, putIn, removals, without, writeWhole, type SharedState } from '../../files/index.ts';
+import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceAsk, pieceOf, putIn, removals, without, writeWhole, type SharedState } from '../../files/index.ts';
 import { hashOf } from '../feed.ts';
+import { bringBytes } from '../lane.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 import { keyedQueue } from '../../../../shared/serial.ts';
@@ -195,7 +196,7 @@ export function browserKind(s: RuntimeServices): Kind {
         if (!text) throw new WorkforceError('not_found', 'That state is not here.');
         served = { key, bytes: Buffer.from(text, 'utf8'), at: Date.now() };
       }
-      return pieceOf(served.bytes, p.offset);
+      return pieceOf(served.bytes, p.offset, pieceAsk(p));
     },
     now: async (agentId) => { // a leave: the open profile's state now
       const session = open.get(agentId);
@@ -214,8 +215,8 @@ export function browserKind(s: RuntimeServices): Kind {
       keep(agentId, { ...known, unit: known.in ? 'in' : 'base' });
       return held.d !== String(state.d ?? '') ? 'kept' : undefined;
     }
-    const holders = [...new Set([ctx.from.id, ...homePeers(s, agentId).filter((peer) => s.devices.online(peer))])];
-    const bytes = await pullBytes({ sha, size, max: MAX_STATE, holders: holders.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'browser', agentId, sha, offset }) })) });
+    const peers = [...new Set([ctx.from.id, ...homePeers(s, agentId).filter((peer) => s.devices.online(peer))])];
+    const bytes = await bringBytes(s, { kind: 'browser', id: agentId, sha, size, ask: { op: 'browser', agentId, sha }, peers, sealed: true }, MAX_STATE);
     let incoming: unknown;
     try { incoming = JSON.parse(bytes.toString('utf8')); } catch { incoming = undefined; }
     if (!isState(incoming)) throw new Error('that is no browser state');
