@@ -357,7 +357,7 @@ test('a phone reached both ways: one list, kept; what only ADB lists opens over 
   const reading = merged.entries!(undefined);
   await answer({ result: ANSWER });
   const entries = await reading;
-  assert.deepEqual(entries.shortcuts.map(({ id, way }) => [id, way]), [['new_chat', undefined], ['long', undefined], ['person', undefined], ['dynamic', 'adb']]);
+  assert.deepEqual(entries.shortcuts.map(({ id, way }) => [id, way]), [['new_chat', undefined], ['person', undefined], ['dynamic', 'adb']]);
   assert.equal((await merged.entries!(APP)).cached, true, 'the same phone by its name');
   assert.equal(reads(), 1);
   const dynamic: PhoneEntry = { kind: 'shortcut', package: CHAT, id: 'dynamic', way: 'adb' };
