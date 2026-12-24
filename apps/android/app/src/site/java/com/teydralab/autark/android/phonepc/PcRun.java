@@ -39,8 +39,8 @@ final class PcRun {
         void clean();
         /** The phone is in another network: the Linux asks its name servers from now on. */
         void newNames() throws IOException;
-        /** This phone's networks as NetList's text, which its Linux cannot see itself; null: not to be read now. May take seconds. `gone`: the interface of a network that just ended, or null. */
-        String nets(String gone);
+        /** This phone's networks, which its Linux cannot see itself; null: not to be read now. May take seconds. */
+        EndedNets.Reading nets();
     }
 
     interface Watcher {
@@ -145,8 +145,9 @@ final class PcRun {
     private int peer, hangs; // run()'s thread only
     private long alive, limit; // the last sign of life, and how long until the next one; no limit: nobody waits for one
     private boolean hung;
-    /** One list after another, so the last one the runtime hears is the last one read. */
+    /** One list after another, so the last one the runtime hears is the last one read; `ended` is touched only under it. */
     private final Object reading = new Object();
+    private final EndedNets ended = new EndedNets();
 
     /** What shared/company/invite.ts makes; anything else would only be a line of its own in the runtime's stdin. */
     private static final Pattern CODE = Pattern.compile("AJ1-\\d{9}-[A-Za-z0-9_-]{43}");
@@ -383,7 +384,7 @@ final class PcRun {
         synchronized (this) { online = true; notifyAll(); if (process == null) return; } // the setup reads the name servers itself, and live() tells the networks
         beside("phonepc-network", () -> { synchronized (reading) {
             try { machine.newNames(); } catch (IOException e) { watcher.log("the new network's name servers could not be written", e); }
-            String nets = machine.nets(gone);
+            String nets = list(gone);
             tell("{\"reconnect\":true" + (nets == null ? "" : ",\"nets\":" + nets) + "}");
         } });
     }
@@ -391,9 +392,14 @@ final class PcRun {
     /** The phone's addresses changed in a way that breaks no connection by itself, or its last network ended (`gone`: that one's interface). */
     void nets(String gone) {
         beside("phonepc-nets", () -> { synchronized (reading) {
-            String nets = machine.nets(gone);
+            String nets = list(gone);
             if (nets != null) tell("{\"nets\":" + nets + "}");
         } });
+    }
+
+    private String list(String gone) {
+        EndedNets.Reading now = machine.nets();
+        return now == null ? null : ended.json(now, gone);
     }
 
     /** This phone's app wants its place in the company the runtime holds itself (OwnCompany makes the line); grant() brings the answer. */

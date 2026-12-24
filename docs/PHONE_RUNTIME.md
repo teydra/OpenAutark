@@ -117,6 +117,9 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
   needs the list right now asks for it. An address that left ends the connections that hung on it at once (with an empty list
   nobody can tell, and the keepalive ends them); one that came changes nothing (`NetList`, `devices/phone-nets.ts`, `devices/net-change.ts`). `os.networkInterfaces()` stays empty there. No address is logged.
+  A Wi-Fi that ended may leave its address on the interface for a while, and by the interface's name that would be a hotspot. So the app
+  leaves an address out that one of Android's networks had, until Android names a network there again or the address was gone once
+  (`EndedNets`); a hotspot on the same interface has another address and is listed.
 - **A port for seconds.** A phone of the company that is linked over the meeting server may ask for a direct way (`direct.open`, with the
   networks it is in). The runtime then opens one random port on its own Wi-Fi, cable or hotspot IPv4 address in one of those networks, for
   20 seconds at most and for that phone's key alone, and closes it once the two are linked; the link stays. It serves the upgrade on

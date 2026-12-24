@@ -364,6 +364,6 @@ public final class PhonePc {
             });
         }
         @Override public void newNames() throws IOException { linux().refreshNames(); }
-        @Override public String nets(String gone) { return AndroidPhone.nets(app, gone); }
+        @Override public EndedNets.Reading nets() { return AndroidPhone.nets(app); }
     }
 }

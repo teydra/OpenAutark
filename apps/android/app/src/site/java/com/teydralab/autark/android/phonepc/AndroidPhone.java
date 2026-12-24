@@ -42,10 +42,10 @@ final class AndroidPhone implements LinuxHome.Phone {
     }
     private ConnectivityManager net() { return context.getSystemService(ConnectivityManager.class); }
 
-    /** NetList's text for now, or null when it could not be read. `gone`: as there. May take seconds. */
-    static String nets(Context context, String gone) {
+    /** The networks as they are now, or null when they could not be read. May take seconds. */
+    static EndedNets.Reading nets(Context context) {
         Map<String, List<String>> up = NetList.up();
-        try { return up == null ? null : NetList.json(up, known(context.getSystemService(ConnectivityManager.class)), gone); } // Android is asked second: a network that ends meanwhile is no longer named
+        try { return up == null ? null : new EndedNets.Reading(up, known(context.getSystemService(ConnectivityManager.class))); } // Android is asked second: a network that ends meanwhile is no longer named
         catch (RuntimeException refused) { return null; }
     }
 
