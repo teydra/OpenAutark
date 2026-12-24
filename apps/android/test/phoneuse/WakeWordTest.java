@@ -311,12 +311,13 @@ public final class WakeWordTest {
                 "another app has the sound: the notice says that and not \"Listening\"");
         check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
                 "locked or unlocked meanwhile: the listener starts anew with that state's limit");
-        check(follow.contains("boolean hold = wakePace.holds(now, reached, opening || state == WakeWhen.BUSY) && would;") && follow.contains("if (hold && !naps) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();")
+        check(follow.contains("boolean gap = opening || state == WakeWhen.BUSY || wake == null && wakePace.soon(now);") && follow.contains("boolean hold = wakePace.holds(now, reached, gap) && would;") && follow.contains("if (hold && !naps) stayAwake(next + 2 * WakeLook.CHECK_MS); else letSleep();")
                 && button.contains("wakeAwake.acquire(limit);") && part(button, "    private void letSleep() {", "\n    }").contains("wakeAwake.release();"),
-                "the dark phone's processor stays on only while it listens with its PC there or tries to reach it, and without one from a take's microphone until the listener's is open again, which then keeps it on (neither with the bubble put away), by a time limit that outlasts the next look");
+                "the dark phone's processor stays on only while it listens with its PC there or tries to reach it, and without one from a take's microphone, or a lost one, until the listener's is open again, which then keeps it on (neither with the bubble put away), by a time limit that outlasts the next look");
         check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeDoze.java").replace("\r", "").contains("if (on) held.acquire(HELD_MS);\n        else if (held.isHeld()) held.release();")
                 && button.contains("if (doze.naps()) stayAwake(2 * WakeLook.CHECK_MS);"),
                 "in a nap each short look holds the processor itself, by a time limit, and words heard in it hand it to the bubble");
+        check(part(button, "    private boolean wakeIdle() {", "\n    }").contains("|| wakeTake || laterRuns ||"), "words kept without a PC are being heard: no nap, which would take the processor from them");
         check(follow.contains("doze.follow(wake, on && state.may(), !dark)")
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeDoze.java").contains("if (on) hour(); else learn(-1);"),
                 "a nap learns no hour while the switch is off or the bubble is put away, whoever uses the phone then");
