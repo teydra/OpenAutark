@@ -31,7 +31,7 @@ function closed(patch: Partial<CompanyRestDeps> = {}) {
     ...patch,
   } as CompanyRestDeps;
   const ask = deps.ask;
-  deps.ask = () => { count.asked++; return ask(); };
+  deps.ask = (still) => { count.asked++; return ask(still); };
   const watch = watchRest(deps);
   return {
     deps, rests, lines, count, watch, armed: () => armed,
@@ -135,6 +135,18 @@ test('a runtime that is busy or does not answer keeps the company up', async () 
   assert.deepEqual(once.rests, [], 'one missing answer starts the time again');
   await once.looks(20);
   assert.deepEqual(once.rests, [false]);
+});
+
+test('the runtime hears whether the last look found nothing, its own reasons in main included', async () => {
+  let bubble = true;
+  const told: boolean[] = [];
+  const c = closed({ bubble: () => bubble, ask: async (still) => { told.push(still); return quiet; } });
+  await c.looks(3);
+  bubble = false;
+  await c.looks(2);
+  bubble = true;
+  await c.looks(2);
+  assert.deepEqual(told, [false, false, false, false, true, true, false]);
 });
 
 test('what opens while the runtime answers still counts', async () => {

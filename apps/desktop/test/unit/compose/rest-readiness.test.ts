@@ -71,7 +71,7 @@ function stillCompany(t: TestContext) {
     used: () => from.isUsed, browserOpen: () => from.hasBrowser, peerHeld: () => from.held, typedAt: () => from.typed,
     remote: { state: () => from.state, invites: () => from.open },
   };
-  const read = () => restReadiness(from as unknown as RestSources);
+  const read = (still = false) => restReadiness(from as unknown as RestSources, still);
   return {
     f, s, kv, repo, from, held, online, device, read, busy: () => [...read().busy],
     now: () => f.clock.now(),
@@ -181,6 +181,24 @@ test('a request to allow something keeps it awake until it is answered, a day at
   assert.deepEqual(c.busy(), ['approval']);
   c.s.security.answer(c.s.security.requests()[0]!.id, 'decline');
   assert.ok(!c.busy().includes('approval'), 'answered');
+});
+
+test('on the way to a rest an older request ends here, and its to-do for the other PCs too', async (t) => {
+  const c = stillCompany(t);
+  await askToRun(c);
+  const { todoId } = c.s.security.requests()[0]!;
+  const waiting = () => c.s.security.requests().length;
+  c.f.clock.set(c.now() + GRANT_MS + 1);
+  const { busy, mark } = c.read();
+  assert.deepEqual([busy, waiting()], [[], 1], 'a first look only looks');
+  c.from.isUsed = true;
+  assert.deepEqual([c.read(true).busy, waiting()], [['client'], 1], 'something keeps the company up: it can still be answered');
+  c.from.isUsed = false;
+  assert.deepEqual([c.read(true).busy, waiting()], [['approval'], 0]);
+  assert.equal(c.f.tasks.get(todoId!)?.status, 'dropped');
+  const after = c.read(true);
+  assert.deepEqual(after.busy, []);
+  assert.notEqual(after.mark, mark, 'the still time starts again');
 });
 
 test('open work and the next due time come from the work state; none to be had is no stillness', (t) => {

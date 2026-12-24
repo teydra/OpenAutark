@@ -56,7 +56,7 @@ export interface Methods {
   /** Added for the desktop updater (package B): may the app restart now without losing work? */
   'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[]; personBusy: boolean } };
   /** Main only: what keeps this company awake (runtime/compose/rest-readiness.ts); `awake`: "Keep this PC awake" is on. */
-  'system.restReadiness': { params: void; result: { busy: readonly string[]; next: number | null; mark: string; awake: boolean } };
+  'system.restReadiness': { params: { still?: boolean } | void; result: { busy: readonly string[]; next: number | null; mark: string; awake: boolean } };
   /**
    * Added for the desktop updater (package B): pause new wakes, checkpoint runs, flush WAL before
    * quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the

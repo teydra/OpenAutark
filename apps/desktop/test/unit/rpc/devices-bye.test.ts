@@ -70,7 +70,12 @@ test('a company that ends itself to rest: its goodbye says so, no other end does
   await main.call('devices.bye', { reason: 'update', rests: true });
   assert.deepEqual(byes, [['quit', true], ['quit'], ['update']]);
   assert.equal((await main.request('devices.bye', { reason: 'quit', rests: 'yes' })).error?.code, 'bad_request');
-  assert.deepEqual(await main.call('system.restReadiness', {}), { busy: [], next: null, mark: '', awake: false });
+  const asked: unknown[] = [];
+  const answer = { busy: [], next: null, mark: '', awake: false };
+  f.extras.system.restReadiness = (still) => { asked.push(still); return answer; };
+  assert.deepEqual(await main.call('system.restReadiness', { still: true }), answer);
+  await main.call('system.restReadiness', {});
+  assert.deepEqual(asked, [true, false]);
   assert.equal((await new TestClient(f.server, OWNER).request('system.restReadiness', {})).error?.code, 'forbidden');
 });
 

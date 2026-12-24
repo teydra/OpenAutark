@@ -153,7 +153,8 @@ function nightWork(s: RuntimeServices, next: number | null, now: number): boolea
   return night !== undefined && next < night.to;
 }
 
-export function restReadiness(from: RestSources): RestReadiness {
+/** `still`: main's last look found nothing either, neither here nor among its own reasons – so this company is on its way to a rest. */
+export function restReadiness(from: RestSources, still = false): RestReadiness {
   const { s } = from;
   const now = s.clock.now();
   const busy = new Set<string>();
@@ -166,6 +167,9 @@ export function restReadiness(from: RestSources): RestReadiness {
   const next = word?.next ?? null;
   for (const [name, check] of CHECKS) if (ask(() => check(from, now), false)) busy.add(name);
   if (ask(() => nightWork(s, next, now), false)) busy.add('night');
+  // A request older than that day ends now, as the next start would end it: its other PCs still hear so ('sync' waits for them),
+  // and none of them goes on offering an answer that nobody here takes any more
+  if (still && !busy.size && ask(() => s.security.requests().length > 0 && (s.security.reconcile?.() ?? 0) > 0, false)) busy.add('approval');
   const mark = ask(() => pulse(s, from.typedAt()), '');
   return { busy: [...busy], next, mark, awake: ask(() => s.settings.get().preferences.keepPcAwake === true, true) };
 }

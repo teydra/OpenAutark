@@ -39,8 +39,8 @@ export interface CompanyRestDeps extends TimerHooks {
   appImage: boolean;
   /** An update is being looked for, loaded or installed on this PC. */
   updating(): boolean;
-  /** system.restReadiness; it may fail. */
-  ask(): Promise<RestFacts & { awake: boolean }>;
+  /** system.restReadiness; it may fail. `still`: the last look found nothing that keeps the company awake. */
+  ask(still: boolean): Promise<RestFacts & { awake: boolean }>;
   /** shutdown.ts: ends the company; false = something else goes first. */
   rest(awake: boolean): boolean;
   log(line: string): void;
@@ -81,7 +81,7 @@ export function watchRest(deps: CompanyRestDeps): { look(): Promise<void>; stop(
 
   async function look(): Promise<void> {
     if (mainReasons(deps).includes('window')) { still = undefined; return; } // the usual case: nothing to ask, nothing to log
-    const answer = await deps.ask().catch(() => undefined);
+    const answer = await deps.ask(still !== undefined).catch(() => undefined);
     const held = !answer?.awake || await (holds ??= deps.holds().catch(() => false));
     if (ended) return;
     const own = mainReasons(deps); // read after the answer: nothing lies between them and the end

@@ -179,9 +179,9 @@ export function register(table: HandlerTable): void {
   });
   table.add('system.resources', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.extras.system.resources());
   table.add('system.restartReadiness', { agent: 'open', secure: true, params: { type: 'object', description: 'may the app restart now without losing work?', properties: {} } }, (_params, ctx) => ctx.extras.system.restartReadiness());
-  table.add('system.restReadiness', { agent: 'setup', secure: true, params: { type: 'object', description: 'what keeps this company awake while its window is closed (main/company-rest.ts); main asks it for itself', properties: {} } }, (_params, ctx) => {
+  table.add('system.restReadiness', { agent: 'setup', secure: true, params: { type: 'object', description: 'what keeps this company awake while its window is closed (main/company-rest.ts); main asks it for itself; `still`: at its last look nothing kept it awake', properties: { still: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
     if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', "system.restReadiness is the desktop app's own question before a still company ends itself.");
-    return ctx.extras.system.restReadiness();
+    return ctx.extras.system.restReadiness(input(params).still === true);
   });
   table.add('system.prepareRestart', { agent: 'setup', secure: true, params: {
     type: 'object',
