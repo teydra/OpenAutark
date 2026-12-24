@@ -25,6 +25,8 @@ public final class PersonRulesTest {
     private static final String NOBODY = "nothing changes";
 
     public static void main(String[] args) {
+        spellings();
+        shapes();
         tooManyDevices();
         tooManyRemovals();
         finishedLists();
@@ -43,6 +45,73 @@ public final class PersonRulesTest {
         numbers();
         aLibraryThatThrows();
         System.out.println("PersonRulesTest: " + People.assertions + " assertions");
+    }
+
+    // ------------------------------------------------------------------ what is an entry
+
+    private static void spellings() {
+        for (int i = 0; i < 30; i++) {
+            String key = pub("person " + i), sig = People.sign("person " + i, "a text");
+            check(Keys.isKey(key) && Keys.isSig(sig), "a key and a signature");
+            for (String no : new String[] { key + "A", key.substring(1), otherwise(key), key + "=" }) check(!Keys.isKey(no), "no key: " + no.length());
+            for (String no : new String[] { sig + "A", sig + "AA", sig.substring(1), otherwise(sig), sig + "==" }) check(!Keys.isSig(no), "no signature: " + no.length());
+        }
+    }
+
+    /** Signed by everybody who has to, over the very text they hold, and still no entries. */
+    private static void shapes() {
+        String r = pub("R"), a = pub("A"), b = pub("B"), c = pub("C");
+        List<String> none = Collections.emptyList(), many = many(202);
+        for (Object good : new Object[] { opened("R", r, "A", a), added("B", b), removed(pubs("BC"), none), removed(pubs("B"), pubs("C")), removed(many.subList(0, 201), none) }) check(holds(good), "as they should be");
+        Map<String, Object> open = People.open("R", "A"), add = People.add("R", "A", "B");
+        Object[][] bad = {
+                { "R in a second spelling", opened("R", otherwise(r), "A", a) }, { "the first device in a second spelling", opened("R", r, "A", otherwise(a)) }, { "R as its own first device", opened("R", r, "R", r) },
+                { "the yes for the first device in a second spelling", with(open, "yes", otherwise((String) open.get("yes"))) }, { "without the word of the first device", with(open, "sig", People.sign("X", Entry.firstText(r, a))) },
+                { "a new device in a second spelling", added("B", otherwise(b)) }, { "R comes in as a device", added("R", r) }, { "a device lets itself in", added("A", a) },
+                { "the yes for a new device in a second spelling", with(add, "yes", otherwise((String) add.get("yes"))) },
+                { "a key twice in out", removed(Arrays.asList(b, b), none) }, { "a key twice in stay", removed(Arrays.asList(b), Arrays.asList(c, c)) },
+                { "a key in a second spelling in out", removed(Arrays.asList(otherwise(b)), none) }, { "a key in a second spelling in stay", removed(Arrays.asList(b), Arrays.asList(otherwise(c))) },
+                { "a word that is no key in out", removed(Arrays.asList("A"), none) }, { "a word that is no key in stay", removed(Arrays.asList(b), Arrays.asList("A")) },
+                { "stay not sorted", removed(pubs("X"), reversed(pubs("BC"))) }, { "the signer stays", removed(pubs("B"), pubs("A")) },
+                { "more keys out than a list can name", removed(many, none) }, { "more keys in both than a list can name", removed(many.subList(0, 150), many.subList(150, 202)) },
+        };
+        for (Object[] one : bad) check(!holds(one[1]), one[0] + ": no entry");
+        List<Object> endless = new java.util.AbstractList<Object>() {
+            @Override public int size() { return 202; }
+            @Override public Object get(int i) { throw new AssertionError("a list that is too long is refused before its keys are looked at"); }
+        };
+        check(!holds(with(removed(pubs("B"), none), "out", endless)) && !holds(with(removed(pubs("B"), none), "stay", endless)), "too long");
+    }
+
+    private static boolean holds(Object value) { return Entry.ok(value, LIBRARY) != null; }
+    private static Map<String, Object> with(Map<String, Object> entry, String field, Object value) { Map<String, Object> other = new HashMap<>(entry); other.put(field, value); return other; }
+    private static List<String> reversed(List<String> keys) { List<String> other = new ArrayList<>(keys); Collections.reverse(other); return other; }
+
+    /** The same bytes with another last letter: its lowest bit is one of the unused ones. */
+    private static String otherwise(String text) {
+        String letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        return text.substring(0, text.length() - 1) + letters.charAt(letters.indexOf(text.charAt(text.length() - 1)) + 1);
+    }
+
+    private static List<String> many(int n) {
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < n; i++) keys.add(pub("made up " + i));
+        Collections.sort(keys);
+        return keys;
+    }
+
+    /** The first device `key` of `root`, both as they are spelled here, signed by the two names. */
+    private static Map<String, Object> opened(String r, String root, String first, String key) {
+        return Json.map("t", "open", "root", root, "key", key, "yes", People.sign(r, Entry.openText(root, key)), "sig", People.sign(first, Entry.firstText(root, key)));
+    }
+
+    private static Map<String, Object> added(String next, String key) {
+        String join = People.joinOf("A B"), r = pub("R"), a = pub("A");
+        return Json.map("t", "add", "root", r, "by", a, "key", key, "join", join, "yes", People.sign("A", Entry.addText(r, a, key, join)), "sig", People.sign(next, Entry.joinText(r, a, key, join)));
+    }
+
+    private static Map<String, Object> removed(List<String> out, List<String> stay) {
+        return Json.map("t", "remove", "root", pub("R"), "by", pub("A"), "out", out, "stay", stay, "sig", People.sign("A", Entry.removeText(pub("R"), pub("A"), out, stay)));
     }
 
     // ------------------------------------------------------------------ the limits
@@ -146,7 +215,7 @@ public final class PersonRulesTest {
         List<Entry> stored = People.checked(maps(list));
         equal(maps(list), maps(DeviceList.restored(stored)), "a list read back is that list");
         check(DeviceList.restored(Collections.emptyList()) == null, "nothing");
-        check(DeviceList.restored(stored.subList(1, 5)) == null, "without its beginning");
+        check(DeviceList.restored(stored.subList(1, 5)) == null && DeviceList.restored(stored.subList(1, 3)) == null, "without its beginning");
         check(DeviceList.restored(Arrays.asList(stored.get(1), stored.get(0), stored.get(2))) == null, "not begun with it");
         check(DeviceList.restored(Arrays.asList(stored.get(0), stored.get(2), stored.get(3))) == null, "without the entry that let a signer in");
         for (Object wrong : new Object[] { said("A+B").get(0), People.open("R", "X"), People.add("R2", "A", "Y"), People.add("R", "B", "A"), People.leave("R", "X") }) {
@@ -164,6 +233,7 @@ public final class PersonRulesTest {
         check(more(held, said("A+B R:A")) == held && more(held, new ArrayList<>()) == held, "the same list when there is nothing new");
         check(more(held, said("X+Y X-A X!")) == held, "nor by a stranger");
         equal("AC", names(more(held, said("A-B"))), "a new one");
+        equal("A", names(more(more(held, said("A-B")), said("B-C"))), "a removal that comes after the one of its signer counts all the same");
         equal(before, maps(held).toString(), "and the old one is as it was");
         Map<String, Object> again = People.add("R", "A", "B");
         again.put("sig", People.sign("X", "x"));
@@ -217,7 +287,9 @@ public final class PersonRulesTest {
         check(first(said("A+B"), "R", "B", "A") == null, "no beginning");
         list.add(People.open("R", "T"));
         check(first(list, "R", "B", "A") == null, "two beginnings");
-        list.set(list.size() - 1, People.open("R2", "T"));
+        Collections.rotate(list, 1);
+        check(first(list, "R", "B", "A") == null, "whichever comes first");
+        list.set(0, People.open("R2", "T"));
         equal("AB", names(first(list, "R", "B", "A")), "another person's beginning is none");
         check(first(said("R:A A+D D+B A-D/B"), "R", "B", "D") == null, "the one that let it in is out");
     }
@@ -281,6 +353,7 @@ public final class PersonRulesTest {
         equal(said("B-D").get(0), Taking.noticeFor(listOf(said("R:A A+B A+C A+D C-D A-C B-D")), pub("D")).removal.map(), "by one that is still there");
         equal(said("B-D").get(0), Taking.noticeFor(listOf(said("R:A A+B A+C C+D A-C B-D")), pub("D")).removal.map(), "that names the device");
         equal(said("C-D").get(0), Taking.noticeFor(listOf(said("R:A A+C A+D C-D A-C")), pub("D")).removal.map(), "else the one there is");
+        for (String two : new String[] { "B-D A-D", "A-D B-D" }) equal(said(two).get(0), Taking.noticeFor(listOf(said("R:A A+B A+D " + two)), pub("D")).removal.map(), "of two that say the same, the first");
     }
 
     // ------------------------------------------------------------------ what the person presses
@@ -308,6 +381,8 @@ public final class PersonRulesTest {
         DeviceList list = listOf(said("R:A A+B B+C A+D"));
         String[][] senseless = { { "A", "A", "" }, { "A", "X", "" }, { "X", "A", "" }, { "A", "B", "B" }, { "A", "B", "A" }, { "A", "B", "X" } };
         for (String[] one : senseless) check(Taking.removalOf(list, pub(one[0]), pub(one[1]), pubs(one[2])) == null, String.join(" ", one) + ": not signed");
+        equal("D<A", falls(list, "B", "A"), "it asks about nobody below the one that removes");
+        equal("C<B D<B", falls(listOf(said("R:A A+B B+C C+D B+D")), "A", "B"), "let in by the nearest one");
         DeviceList done = more(list, said("A-BC"));
         check(Taking.removalOf(done, pub("A"), pub("B"), pubs("")) == null, "nothing is left to do");
         check(Taking.removalOf(done, pub("B"), pub("A"), pubs("")) == null, "a device that is out signs nothing");
@@ -315,6 +390,12 @@ public final class PersonRulesTest {
         check(Taking.removalOf(more(list, said("A-B/C")), pub("A"), pub("B"), pubs("")) != null, "and one whose device stayed below it");
         check(Taking.removalOf(more(list, said("D-B")), pub("A"), pub("C"), pubs("")) != null, "one that fell with another can be named itself");
         equal(pubs("C"), Taking.removalOf(list, pub("A"), pub("B"), Arrays.asList(pub("C"), pub("C"))).stay, "a tick twice is one tick");
+    }
+
+    private static String falls(DeviceList held, String me, String target) {
+        List<String> each = new ArrayList<>();
+        for (Taking.Falls one : Taking.fallsWith(held, pub(me), pub(target))) each.add(People.name(one.key) + "<" + People.name(one.by));
+        return String.join(" ", each);
     }
 
     // ------------------------------------------------------------------ the proof for the meeting server
@@ -351,6 +432,11 @@ public final class PersonRulesTest {
                 check(PersonProof.ok(proof(pub("R"), steps), pub("B"), LIBRARY) == null, "step " + step + ", " + field + " is " + other);
             }
         }
+        // Every signature fits the text with the second spelling, which the server refuses.
+        String r = otherwise(pub("R")), a = otherwise(pub("A")), value = People.joinOf("A B");
+        check(PersonProof.ok(proof(r, Json.map("pub", pub("B"), "sig", People.sign("R", Entry.openText(r, pub("B"))))), pub("B"), LIBRARY) == null, "R in a second spelling: no proof");
+        check(PersonProof.ok(proof(pub("R"), Json.map("pub", a, "sig", People.sign("R", Entry.openText(pub("R"), a))),
+                Json.map("pub", pub("B"), "sig", People.sign("A", Entry.addText(pub("R"), a, pub("B"), value)), "join", value)), pub("B"), LIBRARY) == null, "a step in a second spelling: no proof");
         // The server takes a shorter join value than a list does, and both leave out what they do not know.
         for (String join : new String[] { "x", "x".repeat(64) }) check(PersonProof.ok(proof(pub("R"), two.get(0), joined(join)), pub("B"), LIBRARY) != null, "a join value of " + join.length());
         for (String join : new String[] { "", "x".repeat(65), "x y", "x|y", "x=", "x\n", "é" }) check(PersonProof.ok(proof(pub("R"), two.get(0), joined(join)), pub("B"), LIBRARY) == null, "signed, but no join value: " + join);
@@ -367,12 +453,17 @@ public final class PersonRulesTest {
             String number = PersonProof.numberOf(PersonProof.longOf(pub("person " + i)));
             for (int end = 0; end < 10; end++) equal(number.equals(number.substring(0, 8) + end), PersonProof.isNumber(number.substring(0, 8) + end), "one last digit fits");
             check(!Crypto.codeOk(number), "an older kind of ID never looks like it");
+            for (int end = 0; end < 10; end++) check(!PersonProof.isNumber(arabic(number.substring(0, 8)) + end) && !PersonProof.isNumber(arabic(number.substring(0, 8) + end)), "digits of another script");
         }
         String good = PersonProof.numberOf(PersonProof.longOf(pub("R")));
         check(PersonProof.isNumber(good), "nine digits");
+        for (String digits : new String[] { null, "", good.substring(1), good + "0", good + "\n", good.substring(0, 8) + "x", good.substring(0, 8) + arabic(good.substring(8)) }) check(!PersonProof.isNumber(digits), "no number");
+    }
+
+    private static String arabic(String digits) {
         StringBuilder other = new StringBuilder();
-        for (char digit : good.toCharArray()) other.append((char) (digit - '0' + 0x0660));
-        for (String digits : new String[] { null, "", good.substring(1), good + "0", good + "\n", good.substring(0, 8) + "x", other.toString(), good.substring(0, 8) + other.charAt(8) }) check(!PersonProof.isNumber(digits), "no number");
+        for (char digit : digits.toCharArray()) other.append((char) (digit - '0' + 0x0660));
+        return other.toString();
     }
 
     /** A library that throws says no; it never stops the app, and never lets anybody in. */

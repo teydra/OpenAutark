@@ -183,7 +183,7 @@ public final class DeviceList {
         Set<String> known = ids();
         Set<Entry> news = new LinkedHashSet<>();
         for (Entry entry : given) {
-            if (!entry.root.equals(open.root) || entry.kind == Entry.Kind.OPEN || letsIn(entry, open.key)) continue;
+            if (!entry.root.equals(open.root) || letsIn(entry, open.key)) continue; // a second `open` has no signer, so it stays out below
             if (known.add(entry.id())) news.add(entry);
         }
         List<Entry> all = new ArrayList<>(entries);
@@ -212,7 +212,7 @@ public final class DeviceList {
         Entry open = list.open();
         Set<String> ever = reached(open.key, list.letIn()).keySet();
         for (Entry entry : list.entries.subList(1, entries.size())) {
-            if (!entry.root.equals(open.root) || entry.kind == Entry.Kind.OPEN || !ever.contains(entry.by) || letsIn(entry, open.key)) return null;
+            if (!entry.root.equals(open.root) || !ever.contains(entry.by) || letsIn(entry, open.key)) return null; // a second `open` has no signer
         }
         return list;
     }

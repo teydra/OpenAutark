@@ -178,7 +178,7 @@ public final class Taking {
         Object chain = ((Map<?, ?>) notice).get("chain");
         if (!isList(chain, Entry.MAX_DEVICES)) return null;
         Entry removal = Entry.ok(((Map<?, ?>) notice).get("removal"), verify);
-        if (removal == null || removal.kind != Entry.Kind.REMOVE) return null;
+        if (removal == null) return null; // an entry of another kind puts nobody out: `effectOf` below
         Read way = new Read(chain, verify, held.ids());
         if (way.refused > 0) return null;
         for (Entry entry : way.entries) if (entry.kind != Entry.Kind.ADD) return null; // another `open` is another person
