@@ -122,7 +122,7 @@ def recordings(since=0):
         rows = sorted(EVENTS)
     out, live = [], {}
     for at, kind, riid in rows:
-        if kind == 'start' and riid not in live:
+        if kind in ('start', 'update') and riid not in live:  # an update without a start is one, too
             live[riid] = len(out); out.append([at, None])
         elif kind in ('stop', 'release') and riid in live:
             out[live.pop(riid)][1] = at
@@ -342,19 +342,35 @@ def said(name, path, seconds=4.0, at=None):
     return began, ended, line
 
 
+def deaf():
+    """No voice was heard even by a phone that listens all the time: the rig is deaf, not the nap."""
+    note('RIG DEAF ' + os.environ.get('RIG', ''))
+    for kind in ('source-outputs', 'clients'):
+        note(kind + ': ' + subprocess.run(['pactl', 'list', 'short', kind], capture_output=True, text=True).stdout.strip())
+    note('\n'.join(ours(0)[-20:])); note('\n'.join(monitor()))
+    os._exit(3)
+
+
 def control(takes):
     """The same voices to a phone that listens all the time: what is missed here is the net's, not the nap's."""
     out = {}
     for take in takes:
         path, long = words(take)
-        out[take] = bool(said(f'control, voice {take} ({long:.2f} s), full listening', path)[2])
+        began, _, line = said(f'control, voice {take} ({long:.2f} s), full listening', path)
+        out[take] = bool(line)
         time.sleep(14)
+        for text in ours(began - 0.3):
+            note('      ' + text[:230])
+        if len(out) == 3 and not any(out.values()):
+            deaf()
     keep(control=out)
+    if not any(out.values()):
+        deaf()
 
 
 # ---------------------------------------------------------------- the jobs
 def quiet_night():
-    control([0, 1])
+    control([0, 1, 2])
     sh('input keyevent 224'); time.sleep(3)
     still = lock()
     begin = rested('first nap', still)
@@ -550,7 +566,9 @@ try:
     time.sleep(6)
     text = poll()
     open(OUT + '/audio.txt', 'w').write(text[text.find('RecordActivityMonitor'):][:12000])
-    note(f'room {np.median([r for _, r in HEARD[-200:]]):.0f} RMS; recordings {recordings()}')
+    note(f'rig {os.environ.get("RIG")}, room {np.median([r for _, r in HEARD[-200:]]):.0f} RMS; recordings {recordings()}')
+    if JOB in ('B1', 'B2'):
+        control([0, 1, 2]); sh('input keyevent 224'); time.sleep(3); still = lock()
     {'A': quiet_night, 'B1': lambda: noise_and_clicks(still), 'B2': lambda: somebody(still),
      'C1': lambda: offsets(still, [0.0, 1.0, 2.0, 3.0, 4.0], 0), 'C2': lambda: offsets(still, [0.5, 1.5, 2.5, 3.5, 4.5], 0)}[JOB]()
 finally:

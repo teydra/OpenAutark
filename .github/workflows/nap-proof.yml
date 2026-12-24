@@ -12,80 +12,74 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    outputs:
-      jobs: ${{ steps.which.outputs.jobs }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - id: which
-        run: echo "jobs=$(cat probe/jobs.json)" >> "$GITHUB_OUTPUT"
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # probe/apk-run.txt names a run that already built this very app; without it the app is built here
-          if [ -s probe/apk-run.txt ] && gh run download "$(cat probe/apk-run.txt)" -R "$GITHUB_REPOSITORY" -n apk; then ls -l app.apk; exit 0; fi
+      - run: |
+          # probe/apk-run.txt names a run that already built this very app
+          [ -s probe/apk-run.txt ] && exit 0
           export JAVA_HOME="$JAVA_HOME_17_X64"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
-          cd apps/android && { for i in 1 2 3 4 5; do bash gradlew --no-daemon -q :app:assembleSiteDebug && break; sleep 60; done; }
+          cd apps/android && { for i in 1 2 3; do bash gradlew --no-daemon -q :app:assembleSiteDebug > /tmp/build.txt 2>&1 && break; cat /tmp/build.txt; grep -q 'compilation error' /tmp/build.txt && exit 1; sleep 45; done; }
           cp $(find app/build/outputs/apk/site/debug -name '*.apk' | head -1) "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: apk, path: app.apk, retention-days: 3 }
+        with: { name: apk, path: app.apk, retention-days: 3, if-no-files-found: ignore }
   nap:
-    needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
-        job: ${{ fromJSON(needs.build.outputs.jobs) }}
+        job: [C1, A, B2, B1, C2]
     env:
       API: '36'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { name: apk }
       - name: KVM and sound
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pulseaudio pulseaudio-utils xvfb libpulse0 libpulse-mainloop-glib0 libxkbfile1 libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libgl1 libegl1 libsm6 libice6 >/dev/null
           pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=room; pactl set-default-source room.monitor; pactl set-default-sink room
-          python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy onnxruntime piper-tts
+          # room: what the phone hears; away: where its own sounds go
+          pactl load-module module-null-sink sink_name=room; pactl load-module module-null-sink sink_name=away
+          pactl set-default-source room.monitor; pactl set-default-sink away
+          python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy onnxruntime piper-tts grpcio grpcio-tools
           mkdir -p out ~/voice
           for f in onnx onnx.json; do curl -sfL -o ~/voice/v.$f "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/vctk/medium/en_GB-vctk-medium.$f"; done; ls -l ~/voice
-          mkdir -p /tmp/scrcpy; curl -sfL https://github.com/Genymobile/scrcpy/releases/download/v3.3.1/scrcpy-linux-x86_64-v3.3.1.tar.gz | tar xz --strip-components=1 -C /tmp/scrcpy; ls /tmp/scrcpy
-      - name: Emulator
+          mkdir -p /tmp/scrcpy; curl -sfL https://github.com/Genymobile/scrcpy/releases/download/v3.3.1/scrcpy-linux-x86_64-v3.3.1.tar.gz | tar xz --strip-components=1 -C /tmp/scrcpy
+      - name: Phone
         run: |
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdkmanager --list 2>/dev/null | grep -oE "system-images;android-$API;google_apis[a-z0-9_]*;x86_64" | sort -u | tee images.txt
           image=''; for kind in google_apis google_apis_ps16k google_apis_playstore google_apis_playstore_ps16k; do grep -q ";$kind;" images.txt && { image="system-images;android-$API;$kind;x86_64"; break; }; done
-          echo "IMAGE $image"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           yes | sdkmanager --install "$image" emulator platform-tools >/dev/null
           echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
           printf 'hw.keyboard=yes\nhw.audioInput=yes\nhw.sensors.light=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
-          QEMU_AUDIO_DRV=pa nohup emulator -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -allow-host-audio -no-boot-anim -memory 4096 -cores 4 > emulator.log 2>&1 &
-          timeout 600 adb wait-for-device || { tail -60 emulator.log; exit 1; }
-          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
-          sleep 20; adb shell getprop ro.build.fingerprint
+      - name: The app
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # it is built beside this job; a build that failed ends the wait
+          run=$(cat probe/apk-run.txt 2>/dev/null || echo "$GITHUB_RUN_ID")
+          until gh run download "$run" -R "$GITHUB_REPOSITORY" -n apk 2>/dev/null; do
+            gh run view "$run" -R "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select(.name == "build") | .conclusion' | grep -qE 'failure|cancelled' && { echo 'no app was built'; exit 1; }
+            sleep 15
+          done
+          ls -l app.apk; sha256sum app.apk
       - name: Nap begins
         timeout-minutes: 20
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH" pkg=com.teydralab.autark.android.preview
-          adb logcat -G 8M
-          for i in $(seq 1 60); do adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
-          adb install -g app.apk
-          adb shell dumpsys deviceidle whitelist +$pkg
-          adb shell svc power stayon false; adb shell settings put system screen_off_timeout 1800000
-          adb shell locksettings set-pin 1234; adb shell settings put secure lock_screen_lock_after_timeout 0
-          nohup ~/v/bin/python probe/nap.py "${{ matrix.job }}" ~/voice out > nap.log 2>&1 &
+          nohup bash probe/run.sh "${{ matrix.job }}" ~/voice out > nap.log 2>&1 &
           echo $! > nap.pid
-          for i in $(seq 1 54); do sleep 10; kill -0 "$(cat nap.pid)" 2>/dev/null || break; done; cp nap.log out/early.log; cat nap.log
+          for i in $(seq 1 66); do sleep 10; kill -0 "$(cat nap.pid)" 2>/dev/null || break; done; cp nap.log out/early.log; cat nap.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'early-${{ matrix.job }}', path: out, retention-days: 3 }
       - name: Nap to its end
-        timeout-minutes: 50
+        timeout-minutes: 55
         run: |
           while kill -0 "$(cat nap.pid)" 2>/dev/null; do sleep 5; done
           cat nap.log; grep -q '^.*RESULT ' nap.log
