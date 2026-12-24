@@ -556,6 +556,8 @@ final class FakeRelay: WebSocketConnector {
     var frameSides: [FakePcFrames] { lock.lock(); defer { lock.unlock() }; return frameSidesStore }
     /// The PCs phoneUse.attach answers on every new channel (rows as myPcs lists them).
     var attachPcs = [JSONObject]()
+    /// Why every tunnel is only a small one ("quota"); nil: full tunnels. Set before the phone connects.
+    var held: String?
     /// Devices (fingerprints) whose tunnel the meeting server refuses to open while they stay online; how often each was asked.
     var failOpenTo: Set<String> { get { lock.lock(); defer { lock.unlock() }; return failing } set { lock.lock(); failing = newValue; lock.unlock() } }
     private var failing = Set<String>()
@@ -702,7 +704,9 @@ final class FakeRelay: WebSocketConnector {
             frames.attachPcs = attachPcs
             lock.lock(); tunnels[tid] = (socket, end, tid); peersStore.append(peer); frameSidesStore.append(frames); lock.unlock()
             pc.onPeer?(peer, frames)
-            socket.deliver(["t": "opened", "ref": ref ?? NSNull(), "tid": tid] as JSONObject)
+            var opened: JSONObject = ["t": "opened", "ref": ref ?? NSNull(), "tid": tid]
+            if let held = held { opened["held"] = held }
+            socket.deliver(opened)
         case "close":
             let tid = Json.num(frame, "tid", -1)
             lock.lock(); let t = tunnels.removeValue(forKey: tid); lock.unlock()

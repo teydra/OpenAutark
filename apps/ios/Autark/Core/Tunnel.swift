@@ -18,6 +18,7 @@ public final class Tunnel: LinkPipe {
 
     public let tid: Int
     let peer: String
+    public let small: Bool
     private let link: TunnelLink
     private let sendKey: Bytes
     private let receiveKey: Bytes
@@ -29,8 +30,8 @@ public final class Tunnel: LinkPipe {
     private weak var listener: PipeListener?
     private var closedFlag = false
 
-    public init(tid: Int, peer: String, link: TunnelLink, sendKey: Bytes, receiveKey: Bytes) {
-        self.tid = tid; self.peer = peer; self.link = link; self.sendKey = sendKey; self.receiveKey = receiveKey
+    public init(tid: Int, peer: String, link: TunnelLink, sendKey: Bytes, receiveKey: Bytes, small: Bool = false) {
+        self.tid = tid; self.peer = peer; self.link = link; self.sendKey = sendKey; self.receiveKey = receiveKey; self.small = small
     }
 
     public func listen(_ listener: PipeListener) { state.lock(); self.listener = listener; state.unlock() }

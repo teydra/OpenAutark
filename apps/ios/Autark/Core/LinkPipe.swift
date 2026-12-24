@@ -18,6 +18,8 @@ public protocol LinkPipe: AnyObject {
     func close()
     /// True for a socket straight to the PC, false for a tunnel through the meeting server.
     var direct: Bool { get }
+    /// True for a tunnel the meeting server gives only as a small one (a few messages a minute, the frames of both sides counted).
+    var small: Bool { get }
     /// Pings now and ends the pipe when nothing answers within RelayLink.probeMs (a tunnel's server link is probed itself).
     func probe()
     /// Ends (by a probe) a pipe silent for a while (a tunnel's server link has its own check).
@@ -25,6 +27,7 @@ public protocol LinkPipe: AnyObject {
 }
 
 public extension LinkPipe {
+    var small: Bool { false }
     func probe() {}
     func checkAlive() {}
 }

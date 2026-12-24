@@ -10,7 +10,7 @@ final class DirectAgainTests: XCTestCase {
     private let hosted = "192.168.1.20:47812"
 
     private func start(_ r: DirectRig, steps: [Int64]) throws -> (PhoneConnection, Locked<[String]>) {
-        try r.start { PhoneConnection(paired: $0, connector: $1, again: DirectAgain(steps: steps), status: $2) }
+        try r.start { PhoneConnection(paired: $0, connector: $1, again: DirectAgain(steps: steps), door: Door(), status: $2) }
     }
 
     func testTheStepsBetweenTwoTries() {

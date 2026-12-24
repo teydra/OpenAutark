@@ -12,9 +12,9 @@
 // this connection lives. A better way to the same device never cuts the page: its frames move to the new way (the device answers on
 // its newest channel) and the old one closes. A phone paired before P5 asks for its certificate once (Enrol); onEnrolled hears the
 // pairing that gives. The direct way: a channel goes straight to the PC whenever one of its addresses answers (Route races them and
-// falls back to the tunnel, the same pinned handshake either way); while the page's PC is reached through the tunnel, the direct way
-// is tried again on DirectAgain's steps, after check() at once. Those are the only two ways – no WebRTC on phones (identity-sync §6
-// answer 4). wakePc() sends a closed PC's wake over the same meeting-server link (Wake).
+// falls back to the tunnel, the same pinned handshake either way); a page on the tunnel tries it again on DirectAgain's steps, after
+// check() at once, and asks a device that has no address (another phone) for a port (Door). Those are the only two ways – no WebRTC on
+// phones (identity-sync §6 answer 4). wakePc() sends a closed PC's wake over the same meeting-server link (Wake).
 // onLeft hears that this phone's person left the company on all their devices: from a pinned
 // PC its bare word, from any other device of the company only a leave a pinned PC signed for this phone's key (Proofs.leaves); a closed
 // link never means that. startQuiet() is a connection without entrance and page (LeaveTeller). Ported from relay/PhoneConnection.java.
@@ -56,6 +56,8 @@ public final class PhoneConnection: RelayEvents {
     private var probeNow = false
     /// When a page on the tunnel tries its PC directly again.
     private let directAgain: DirectAgain
+    /// Asks a device without an address for a port (another phone that holds Autark).
+    private let door: Door
     private var linkedHandler: (() -> Void)?
     private var enrolledHandler: ((Paired) -> Void)?
     private var leftHandler: ((_ answer: () -> Void) -> Void)?
@@ -71,20 +73,23 @@ public final class PhoneConnection: RelayEvents {
     private var limitSeen: Int64 = 0
 
     public convenience init(paired: Paired, connector: WebSocketConnector, status: @escaping StatusHandler) {
-        self.init(paired: paired, connector: connector, again: DirectAgain(), status: status)
+        self.init(paired: paired, connector: connector, again: DirectAgain(), door: Door(), status: status)
     }
 
-    /// With the steps to the direct way given (tests shorten them).
-    init(paired: Paired, connector: WebSocketConnector, again: DirectAgain, status: @escaping StatusHandler) {
+    /// With the steps to the direct way and the door given (tests shorten them).
+    init(paired: Paired, connector: WebSocketConnector, again: DirectAgain, door: Door, status: @escaping StatusHandler) {
         self.directAgain = again
+        self.door = door
         self.pairedValue = paired
         self.seed = Crypto.fromB64url(paired.seed) ?? Bytes(repeating: 0, count: 32)
         let channels = PcLinks<PeerChannel>(closed: { $0.isClosed })
         self.links = channels
-        self.pageLink = PageLink(channels: { channels.usedChannel() })
+        let frames = PageLink(channels: { channels.usedChannel() })
+        self.pageLink = frames
         self.enrol = Enrol(seed: seed)
         self.connector = connector
         self.status = status
+        door.connect(calls: { channel, method, params, answer in frames.appCall(method, params, on: channel, answer) }, wake: { [weak self] in self?.nudge() })
     }
 
     /// Opens the local entrance (127.0.0.1:`port` – the company's port never changes, a taken one is an error; 0: any free one) with
@@ -261,7 +266,7 @@ public final class PhoneConnection: RelayEvents {
                 for gone in links.prune(pinned: wanted) { gone.close() }
                 if links.usedChannel() == nil && links.live() > 0 { settle(wanted, current, nil) } // the page's device dropped: move now
                 var failure: String? = nil
-                for fp in links.toOpen(order: wanted, online: { current.online($0) }, now: Clock.nowMs()) {
+                for fp in links.toOpen(order: wanted.filter { !door.keeps($0) }, online: { current.online($0) }, now: Clock.nowMs()) {
                     if isStopped { break }
                     if links.usedChannel() == nil { say("Connecting to \(nameOf(fp))…", false) }
                     do { try openChannel(fp) } catch {
@@ -271,13 +276,13 @@ public final class PhoneConnection: RelayEvents {
                         failure = (error as? AutarkError)?.message ?? error.localizedDescription
                         continue
                     }
-                    if links.usedChannel() == nil { settle(wanted, current, nil) } // the first channel up takes the page now
+                    if links.usedChannel() == nil { settle(wanted, current, nil); askForPort(due: false) } // the first channel up takes the page now
                 }
                 settle(wanted, current, failure)
                 if let enrolled = update({ enrol.apply($0) }) { state.guarded { enrolledHandler }?(enrolled) } // P5: a re-enrolment's answer
                 if !isStopped { upgrade(wanted, current) }
                 let now = Clock.nowMs()
-                pause(Int(min(PhoneConnection.checkMs, links.nextRetry(now: now), directAgain.waitMs(now))))
+                pause(Int(min(PhoneConnection.checkMs, links.nextRetry(now: now), directAgain.waitMs(now), door.waitMs(now))))
                 current.checkAlive()
                 for open in links.all() { open.checkAlive() }
             } catch {
@@ -337,19 +342,34 @@ public final class PhoneConnection: RelayEvents {
 
     private func addressesOf(_ fp: String) -> [String] { paired.pcs.first(where: { $0.fingerprint == fp })?.addresses ?? [] }
 
-    /// A page on the tunnel tries the direct way again when a step is due; nothing is planned while it has the direct way or no page is up.
+    /// A page on the tunnel tries the direct way when a step is due: at the device's addresses, or at the port it was asked for (Door).
+    /// Nothing is planned while the page has the direct way or no page is up.
     private func upgrade(_ wanted: [String], _ current: RelayLink) {
-        guard let fp = links.usedPc(), let used = links.usedChannel(), !used.direct, !addressesOf(fp).isEmpty else { return directAgain.reset() }
+        for (fp, tunnel) in door.through() { // a small tunnel kept until its question was over: the direct way, else the page takes it
+            if tunnel.isClosed { links.failed(fp, now: Clock.nowMs(), front: isFront) }
+            else if !tryDirect(fp, at: door.open(tunnel), instead: tunnel, wanted, current) { take(fp, tunnel, nil); settle(wanted, current, nil) }
+        }
+        guard let fp = links.usedPc(), let used = links.usedChannel(), !used.direct else { return directAgain.reset() }
+        let known = addressesOf(fp)
         let now = Clock.nowMs()
         directAgain.onTunnel(now)
-        guard directAgain.begin(now) else { return }
-        if tryDirect(fp, instead: used, wanted, current) { directAgain.reset() } else { directAgain.failed(Clock.nowMs()) }
+        let due = directAgain.begin(now)
+        if tryDirect(fp, at: known.isEmpty ? door.open(used) : due ? known : [], instead: used, wanted, current) { return directAgain.reset() }
+        askForPort(due: due)
+        if due { directAgain.failed(Clock.nowMs()) }
     }
 
-    /// The page's PC, reached through the tunnel `used`, dialed at its addresses: a direct channel takes the page's frames (the device
-    /// answers on its newest channel) before the tunnel closes – the page hears nothing. False: it stays on the tunnel.
-    private func tryDirect(_ fp: String, instead used: PeerChannel, _ wanted: [String], _ current: RelayLink) -> Bool {
-        do { try openChannel(fp, directOnly: true) } catch { return false }
+    /// A page on the tunnel to a device without an address asks it for a port: a new tunnel at once, later when a step is `due`.
+    private func askForPort(due: Bool) {
+        if let fp = links.usedPc(), let used = links.usedChannel(), !used.direct, addressesOf(fp).isEmpty { door.ask(used, due: due) }
+    }
+
+    /// The device `fp`, reached through the tunnel `used`, dialed at these addresses: a direct channel takes the page's frames (the
+    /// device answers on its newest channel) before the tunnel closes – the page hears nothing. False: it stays on the tunnel.
+    private func tryDirect(_ fp: String, at addresses: [String], instead used: PeerChannel, _ wanted: [String], _ current: RelayLink) -> Bool {
+        if addresses.isEmpty { return false }
+        do { try openChannel(fp, at: addresses) } catch { return false }
+        if addressesOf(fp).isEmpty { door.linked() }
         settle(wanted, current, nil)
         used.close()
         return true
@@ -366,62 +386,45 @@ public final class PhoneConnection: RelayEvents {
         state.lock(); link = next; state.unlock()
     }
 
-    /// The listener of one channel attempt: enrolment answers to Enrol, everything else to the page's frames. A listener per attempt:
-    /// a late `closed` of a refused direct socket never reaches the channel that replaces it; frames that arrive before the channel is
-    /// known wait for it.
-    private final class ChannelListener: PeerListener {
-        weak var owner: PhoneConnection?
-        let fp: String
-        private let lock = NSLock()
-        private var channelValue: PeerChannel?
-        private var early = [JSONObject]()
-        init(owner: PhoneConnection, fp: String) { self.owner = owner; self.fp = fp }
-
-        func bind(_ channel: PeerChannel) {
-            lock.lock(); channelValue = channel; let waiting = early; early = []; lock.unlock()
-            for held in waiting { self.message(held) }
-        }
-
-        func message(_ message: JSONObject) {
-            lock.lock()
-            guard let channel = channelValue else { early.append(message); lock.unlock(); return }
-            lock.unlock()
-            guard let owner = owner else { return }
-            if owner.enrol.heard(channel, message) { owner.nudge(); return }
-            if owner.heardLeft(channel, fp, message) { return }
-            owner.pageLink.fromPc(channel, message)
-        }
-
-        func closed() {
-            lock.lock(); let channel = channelValue; lock.unlock()
-            guard let owner = owner, let current = channel else { return }
-            owner.links.ended(fp, current, now: Clock.nowMs()) // one that dies within 5 s of opening waits (PcLinks)
-            owner.pageLink.channelClosed(current)
-            owner.nudge()
-        }
+    /// What the device `fp` sent on `channel`: enrolment answers go to Enrol, everything else to the page's frames.
+    private func heard(_ channel: PeerChannel, _ fp: String, _ message: JSONObject) {
+        if enrol.heard(channel, message) { nudge(); return }
+        if !heardLeft(channel, fp, message) { pageLink.fromPc(channel, message) }
     }
 
-    /// A channel to `fp`: straight to one of its addresses when one answers, else (unless `directOnly`) through the meeting server.
-    private func openChannel(_ fp: String, directOnly: Bool = false) throws {
+    private func ended(_ channel: PeerChannel, _ fp: String) {
+        links.ended(fp, channel, now: Clock.nowMs()) // one that dies within 5 s of opening waits (PcLinks)
+        pageLink.channelClosed(channel)
+        nudge()
+    }
+
+    /// A channel to `fp`: straight to one of its addresses when one answers, else through the meeting server; `direct`: at these only.
+    private func openChannel(_ fp: String, at direct: [String]? = nil) throws {
         guard let pcPub = keyOf(fp) else { throw AutarkError("That device is not one of the company's.") }
         let relay = currentLink()
-        let tunnel: Route.Opener? = directOnly ? nil : {
+        let tunnel: Route.Opener? = direct != nil ? nil : {
             guard let relay = relay else { throw AutarkError("The meeting server is not connected.") }
             return try relay.open(fp)
         }
         let info = paired
         var made: ChannelListener?
-        let next = try Route.open(direct: DirectPipe.openers(addressesOf(fp), connector: connector), windowMs: Route.directMs, tunnel: tunnel) { pipe in
-            let attempt = ChannelListener(owner: self, fp: fp)
+        let next = try Route.open(direct: DirectPipe.openers(direct ?? addressesOf(fp), connector: connector), windowMs: Route.directMs, tunnel: tunnel) { pipe in
+            let attempt = ChannelListener(heard: { [weak self] in self?.heard($0, fp, $1) }, ended: { [weak self] in self?.ended($0, fp) })
             let channel = try PeerChannel.connect(tunnel: pipe, seed: seed, deviceId: info.deviceId, pcPublicKey: pcPub, listener: attempt, row: info.company?.row)
             made = attempt
             return channel
         }
         if next.isClosed { made?.bind(next); throw AutarkError("\(nameOf(fp)) closed the connection.") } // what it said last is heard; then its backoff, never a tight loop
         if next.peerProtocol < PeerHandshake.linkProtocol { next.close(); throw AutarkError("Update Autark on \(nameOf(fp)) – it is older than this app.") }
-        condition.lock(); links.put(fp, next); condition.unlock()
-        made?.bind(next)
-        if next.isClosed { pageLink.channelClosed(next) } else { enrol.opened(next, member: info.company != nil) }
+        if next.small, links.usedChannel() == nil, addressesOf(fp).isEmpty, door.keep(fp, next) { made?.bind(next); return } // the question goes first
+        take(fp, next, made)
+    }
+
+    /// `channel` serves `fp` from now on.
+    private func take(_ fp: String, _ channel: PeerChannel, _ listener: ChannelListener?) {
+        condition.lock(); links.put(fp, channel); condition.unlock()
+        listener?.bind(channel)
+        if channel.isClosed { pageLink.channelClosed(channel) } else { enrol.opened(channel, member: paired.company != nil) }
     }
 
     private func pause(_ ms: Int) {
@@ -441,4 +444,3 @@ public final class PhoneConnection: RelayEvents {
         status(text, connected)
     }
 }
-

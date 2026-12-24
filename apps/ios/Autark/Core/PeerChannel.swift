@@ -77,6 +77,8 @@ public final class PeerChannel: PipeListener {
 
     /// True while this channel runs straight to the PC (not through the meeting server).
     public var direct: Bool { tunnel.direct }
+    /// Only a few messages a minute get through (LinkPipe.small).
+    var small: Bool { tunnel.small }
 
     /// Pings the PC now over a direct socket (nothing for a tunnel: its server link is probed itself).
     public func probe() { tunnel.probe() }
