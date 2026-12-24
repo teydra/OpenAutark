@@ -16,7 +16,7 @@
 import WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayStatus } from './relay-shapes.ts';
+import type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayPerson, RelayStatus } from './relay-shapes.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { realTimers } from '../../flow/timers.ts';
@@ -25,7 +25,7 @@ import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
 import { proxied } from '../../http/env-proxy.ts';
-import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, entriesIn, numberIn, socketError, today } from './relay-wire.ts';
+import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, entriesIn, numberIn, personIn, socketError, today } from './relay-wire.ts';
 
 export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
@@ -155,6 +155,7 @@ export class RelayClient {
   async find(code: string, signal?: AbortSignal): Promise<RelayEntry[]> {
     return entriesIn(await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal));
   }
+  async findPerson(digits: string, signal?: AbortSignal): Promise<RelayPerson | undefined> { return personIn(await this.ask({ t: 'find', id: digits }, 'found', OPEN_TIMEOUT_MS, signal), digits); } // My ID: every device named, checked
   /** My ID (23.12.2026): `take` = "I take this number", `have` = "I have it, I am set up"; `person` shows that this device was let
    * in (shared/person/proof.ts). */
   async number(command: 'take' | 'have', person: object): Promise<NumberReply> {
