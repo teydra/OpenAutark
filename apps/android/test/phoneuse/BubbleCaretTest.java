@@ -39,6 +39,9 @@ public final class BubbleCaretTest {
         check(button.contains("overWords.setOnLongClickListener") && button.contains("openEditor(((TextView) v).getOffsetForPosition(down.x, down.y))")
                 && button.contains("activity.holdOnOpen(field, held)") && typing.contains("editor.performLongClick(x, y);"),
                 "a hold on the stand-in reaches the real editor at the word held");
+        check(typing.contains("if (hasWindowFocus()) focusEditor();") && typing.contains("if (at >= 0) hold(editor, at);")
+                && !typing.substring(typing.indexOf("void holdOnOpen("), typing.indexOf("private void hold(")).contains("whenFocused("),
+                "the clipboard timeout must not consume a hold before the window takes focus");
         check(!typing.contains("LengthFilter") && !button.contains("LengthFilter"), "no phone length cap");
         check(button.contains("field.setSelection(BubbleCaret.at(caret, field.length()))"), "programmatic edits clamp to actual length");
         check(button.contains("field.getSelectionStart(), field.getSelectionEnd()")

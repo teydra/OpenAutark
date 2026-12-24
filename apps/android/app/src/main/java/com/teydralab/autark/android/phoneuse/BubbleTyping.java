@@ -59,6 +59,7 @@ public final class BubbleTyping extends Activity {
     private static Panel waiting;
     private static BubbleTyping open;
     private EditText focusOnOpen;
+    private int heldOffset = -1;
     private final java.util.ArrayList<Runnable> onFocus = new java.util.ArrayList<>();
     private Panel owner;
     private int[] corner = new int[4];
@@ -216,31 +217,35 @@ public final class BubbleTyping extends Activity {
     }
 
     /** The reply line opens for immediate typing. The task panel waits for a tap. */
-    void focusOnOpen(EditText editor) { focusOnOpen = editor; }
+    void focusOnOpen(EditText editor) {
+        focusOnOpen = editor;
+        if (hasWindowFocus()) focusEditor();
+    }
 
     /** Hand a hold in the stand-in to Android's editor. It needs the down position to choose the word or show
      *  insertion actions. Only this view sees the gesture; no touch goes to the app behind it. */
     void holdOnOpen(EditText editor, int offset) {
-        int at = Math.min(offset, editor.length());
-        editor.setSelection(at);
-        whenFocused(() -> editor.post(() -> {
-            if (open != this || !editor.hasWindowFocus() || !editor.isEnabled() || editor.getSelectionEnd() != at) return;
-            android.text.Layout layout = editor.getLayout();
-            if (layout == null) return;
-            int row = layout.getLineForOffset(at);
-            float x = editor.getTotalPaddingLeft() + layout.getPrimaryHorizontal(at) - editor.getScrollX();
-            float y = editor.getTotalPaddingTop() + (layout.getLineTop(row) + layout.getLineBottom(row)) / 2f - editor.getScrollY();
-            long now = SystemClock.uptimeMillis();
-            MotionEvent touch = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
-            try {
-                touch.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-                editor.dispatchTouchEvent(touch);
-                editor.cancelLongPress();
-                editor.performLongClick(x, y);
-                touch.setAction(MotionEvent.ACTION_UP);
-                editor.dispatchTouchEvent(touch);
-            } finally { touch.recycle(); }
-        }));
+        heldOffset = Math.min(offset, editor.length());
+        editor.setSelection(heldOffset);
+    }
+
+    private void hold(EditText editor, int at) {
+        if (!editor.isEnabled() || editor.getSelectionStart() != at || editor.getSelectionEnd() != at) return;
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null) return;
+        int row = layout.getLineForOffset(at);
+        float x = editor.getTotalPaddingLeft() + layout.getPrimaryHorizontal(at) - editor.getScrollX();
+        float y = editor.getTotalPaddingTop() + (layout.getLineTop(row) + layout.getLineBottom(row)) / 2f - editor.getScrollY();
+        long now = SystemClock.uptimeMillis();
+        MotionEvent touch = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+        try {
+            touch.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            editor.dispatchTouchEvent(touch);
+            editor.cancelLongPress();
+            editor.performLongClick(x, y);
+            touch.setAction(MotionEvent.ACTION_UP);
+            editor.dispatchTouchEvent(touch);
+        } finally { touch.recycle(); }
     }
 
     /** Android shows the clipboard only to the window with the focus, which a new window gets a moment later (or, on some
@@ -259,13 +264,24 @@ public final class BubbleTyping extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) focusCame();
-        if (!focused || focusOnOpen == null) return;
+        if (focused) {
+            focusCame();
+            focusEditor();
+        }
+    }
+
+    /** The clipboard can time out. A hold, like the keyboard, must wait for actual window focus. */
+    private void focusEditor() {
         EditText editor = focusOnOpen;
+        if (editor == null) return;
+        int at = heldOffset;
+        heldOffset = -1;
         focusOnOpen = null;
         editor.requestFocus();
         editor.post(() -> {
-            if (open == this && editor.hasWindowFocus()) getSystemService(InputMethodManager.class).showSoftInput(editor, 0);
+            if (open != this || !editor.hasWindowFocus()) return;
+            if (at >= 0) hold(editor, at);
+            getSystemService(InputMethodManager.class).showSoftInput(editor, 0);
         });
     }
 
