@@ -12,7 +12,8 @@
 // Models: the CLI's own list from the status probe (`initialize`, cached 5 min per account, see
 // models.ts) with the context windows `result.modelUsage` reported in this account's turns; the
 // last good list when a probe does not answer (and an error, so the catalog keeps its listing,
-// when there is none yet); CLAUDE_MODELS when the CLI is missing or cannot list models. A 1M
+// when there is none yet); CLAUDE_MODELS when the CLI is missing or cannot list models. A newer model Autark knows and the CLI
+// does not name is listed once the account answered on it (tries.ts, 24.12.2026). A 1M
 // variant's catalog id `<id>-1m` runs as `--model <id>[1m]` (cliModel).
 //
 // Agent turns run with `--permission-mode bypassPermissions`: Claude Code never asks before its own tools. B-085: an agent turn's env names its agent (AUTARK_AGENT, wf-shim.ts asAgent).
@@ -59,9 +60,11 @@ import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, En
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable, ExecutableFinder } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
+import { newerLimits } from '../../accounts/limits.ts';
 import { ClaudeStatus } from './status.ts';
 import type { ClaudeStreamParser } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
+import { ClaudeTries, type TriesHost } from './tries.ts';
 import { ERR, HUB_SERVER, contextText, earlierText, fileLine, sameFolder, declinedError, standingText, unheardLine } from '../shared.ts';
 import { ClaudeForks } from './forks.ts';
 import { claudeHistory } from './history.ts';
@@ -109,6 +112,8 @@ export interface ClaudeEngineDeps {
   managed?: ManagedPathStore;
   /** 2.1.101: this runtime runs in a phone, where Claude Code refuses `bypassPermissions` (permissions.ts openTurn). */
   onPhone?: boolean;
+  /** 24.12.2026: models newer than the CLI names are asked for on the account (tries.ts); without it (test profile, demo) never. */
+  tries?: TriesHost;
 }
 
 /** A result the CLI marked as an error. B-059 #184: the API overloaded or unreachable is an outage of the account (provider-outage.ts). */
@@ -122,6 +127,7 @@ export class ClaudeEngine implements Engine {
   private readonly now: () => number;
   private readonly uuid: () => string;
   private readonly status: ClaudeStatus;
+  private readonly tries?: ClaudeTries; // newer models than the CLI names (tries.ts)
   private readonly windows = new Map<string, Map<string, number>>(); // account id → model → window from modelUsage
   private readonly noEffort = new Set<string>(); // models the CLI lists without effort support (no --effort)
   private readonly folders = new Map<string, string>(); // session id → the folder its turns ran in (this process)
@@ -140,6 +146,7 @@ export class ClaudeEngine implements Engine {
     this.uuid = deps.uuid ?? (() => crypto.randomUUID());
     this.forks = new ClaudeForks({ files: this.files, uuid: this.uuid });
     this.status = new ClaudeStatus({ supervisor: deps.supervisor, tempDir: deps.tempDir, now: this.now, env: deps.env, graceMs: deps.graceMs });
+    if (deps.tries) this.tries = new ClaudeTries({ ...deps.tries, supervisor: deps.supervisor, tempDir: deps.tempDir, now: this.now, graceMs: deps.graceMs ?? CLAUDE_EXIT_GRACE_MS, envFor: (account) => this.status.envFor(account) });
     this.kept = new ClaudeKept({ supervisor: deps.supervisor, graceMs: deps.graceMs ?? CLAUDE_EXIT_GRACE_MS, now: this.now });
     this.trust = new ManagedSessions({ engine: this, store: deps.managed, locate: (account, ref) => this.transcriptOf(account, ref) });
     this.turns = new ClaudeTurns({ supervisor: deps.supervisor, graceMs: deps.graceMs, lateLineMs: deps.lateLineMs, now: this.now, uuid: this.uuid, noEffort: this.noEffort, purging: this.purging, lifecycle: deps.lifecycle });
@@ -151,7 +158,9 @@ export class ClaudeEngine implements Engine {
     // No answer and no earlier list: the static list would drop the CLI's own models (1M variants,
     // legacy ids) and add ones the plan may lack – the catalog keeps its previous listing instead.
     if (probe?.failed && !probe.init) throw new Error('Claude Code did not answer the model list.');
-    const models = claudeModels(probe?.init, this.windows.get(account.id));
+    const windows = this.windows.get(account.id);
+    const named = claudeModels(probe?.init, windows);
+    const models = exe && probe && !probe.failed && this.tries ? this.tries.extend(exe, { ...account, limits: newerLimits(account.limits, probe.usage.limits) }, named, windows) : named;
     for (const m of models) {
       if (m.efforts.length) this.noEffort.delete(m.model);
       else this.noEffort.add(m.model);
@@ -344,6 +353,7 @@ export class ClaudeEngine implements Engine {
    */
   async cliChanged(): Promise<void> {
     this.status.forget();
+    this.tries?.forget();
     this.kept.closeIdle(0);
   }
 

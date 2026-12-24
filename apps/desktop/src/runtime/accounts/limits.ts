@@ -298,3 +298,9 @@ export function mergeLimits(previous: AccountLimits | undefined, next: AccountLi
   const overageUntil = next.overageUntil ?? (partial && (previous.overageUntil ?? 0) > next.readAt ? previous.overageUntil : undefined);
   return { windows: [...byName.values()], readAt: next.readAt, ...(observed.size ? { accountWideReadAt: Object.fromEntries(observed) } : {}), ...(next.stale ? { stale: true } : {}), ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
 }
+
+/** What is known now of an account whose stored limits and a separate reading (a probe's, minutes old when it was cached) are both
+ *  at hand: a reading older than the stored limits says nothing new, so it never takes back what a turn reported since. */
+export function newerLimits(stored: AccountLimits | undefined, reading: AccountLimits | undefined): AccountLimits | undefined {
+  return !reading || (stored && stored.readAt > reading.readAt) ? stored : mergeLimits(stored, reading);
+}
