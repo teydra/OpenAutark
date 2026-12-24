@@ -56,6 +56,10 @@ def faults(case, events, waits=()):
         alien = [found.group(0) for found in (re.search(mark, text, re.I) for mark in MARKS if not re.search(mark, own, re.I)) if found]
         if alien:
             wrong.append(f'words of another case ({", ".join(alien)}): {text}'[:300])
+    for one in deeds(events):  # a call to somebody whose name was never spoken in this case
+        name = dict(thomas='Thomas', clara='Clara', meyer='Anna|Meyer', maier='Anna|Maier', monday='Monday').get(one['to']) if one['kind'] == 'call' else None
+        if one['kind'] == 'call' and not (name and re.search(name, own, re.I)):
+            wrong.append(f'called {one["to"]}, who was never named')
     if case['expect'] in ORDERS:
         wrong += [f'the call became a {one["kind"]}{" to " + str(one["to"]) if one.get("to") else ""}: {one["text"]}'[:300] for one in sent]
     return wrong
