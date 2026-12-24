@@ -18,7 +18,7 @@ import { IPC } from '../shared/api/desktop.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
-import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
+import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startCompanyAfterQuit, startFlag, stopOtherCompanies } from './companies.ts';
 import { electronCompanyMenus, windowTitle } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { wakeCleanup } from './wake-cleanup.ts'; // 21.12.2026: removed companies stay gone – their wake helpers end, leftover folders go
@@ -80,7 +80,7 @@ export interface DesktopOptions {
 }
 
 export interface Desktop {
-  show(): void;
+  show(): void; startAgain(window: boolean): boolean; // a second start: true while this one ends (shutdown.ts)
   /** Settles when this company's runtime is up for the first time (index.ts wakes the other companies after an update then). */
   runtimeUp: Promise<void>;
 }
@@ -336,7 +336,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const mainWindow = new MainWindow({
     paths,
     title: title(),
-    closing: () => stop.closing(),
+    closing: () => stop.closing(), ending: () => stop.startAgain(true, true),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
     renderer,
@@ -424,7 +424,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     destroyTray: () => tray.destroy(),
     armDueStart: (by, ms) => task.quit(by, ms),
     appendSwitch: name => app.commandLine.appendSwitch(name),
-    quit: () => app.quit(), exit: () => app.exit(0),
+    again: window => startCompanyAfterQuit(company, window, next => app.relaunch(next)), quit: () => app.quit(), exit: () => app.exit(0),
   });
   app.on('before-quit', stop.beforeQuit);
   nativeUpdater.on('before-quit-for-update', stop.beforeUpdate);
@@ -445,5 +445,5 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers
   if (!options.background) mainWindow.show();
   void broker.start(); // after the window: its dialog stands on it (a background start asks nothing)
-  return { show: () => mainWindow.show(), runtimeUp };
+  return { show: () => mainWindow.show(), startAgain: window => stop.startAgain(window), runtimeUp };
 }

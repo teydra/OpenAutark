@@ -5,7 +5,8 @@
 // already under way goes first. 24.12.2026: a quit that comes while a rest is ending takes that one drain over: from then on
 // the run state, the goodbye and what follows are the quit's. And a rest never ends without its comeback: the wake helper
 // starts and the due start is written whatever failed or took long before, the runtime's stop and the due start each with
-// a time limit of their own.
+// a time limit of their own. A start that comes while a rest or a person's quit is ending would find this process still there
+// and end itself, so the company starts anew once this one has ended, with a window when a person asked; a later quit takes that off.
 import type { QuitBy } from '../shared/model/launch.ts';
 import { quitBy, type RunStateMarks } from './launcher.ts';
 import { sleeperAtQuit } from './sleeper.ts';
@@ -29,6 +30,8 @@ interface DesktopStop extends TimerHooks {
   destroyTray(): void;
   armDueStart(by: QuitBy, ms: number): Promise<void>;
   appendSwitch(name: string): void;
+  /** Starts the company again once this process has ended. */
+  again(window: boolean): void;
   quit(): void;
   exit(): void;
   log: { line(line: string): void; lineNow(line: string): void; close(): void };
@@ -40,6 +43,17 @@ export function desktopStop(deps: DesktopStop) {
   let finished = false;
   /** While a rest is ending and its runtime still runs: says the goodbye anew for the quit that took it over. */
   let retell: (() => void) | undefined;
+  /** The start that came while the company was ending, and the one already on its way. */
+  let comeback: 'background' | 'window' | undefined;
+  let underway: typeof comeback;
+
+  function comeBack(): void {
+    if (!comeback || comeback === underway) return;
+    if (quitBy(false, deps.installLockTime(), now()) === 'update') return; // an install needs the program's files free
+    underway = comeback;
+    log.lineNow(`a start came while quitting: starting again${comeback === 'window' ? '' : ' in the background'}`);
+    try { deps.again(comeback === 'window'); } catch (error) { log.lineNow(`starting again failed: ${String(error)}`); }
+  }
 
   async function step<T>(name: string, run: () => T | Promise<T>): Promise<T | undefined> {
     try { return await run(); }
@@ -57,6 +71,7 @@ export function desktopStop(deps: DesktopStop) {
 
   function requestStop(source: 'person' | 'system' | 'update' | 'rest' = 'person', readyLine?: string, awake = false): void {
     const takesOver = marks.by === 'rest' && source !== 'rest' && !finished;
+    if (source !== 'rest') comeback = undefined; // the later word
     if (marks.by && !takesOver) return;
     // A failed installer may already have queued a quit. A resumed app must stay live.
     const drained = updates.phase === 'drained';
@@ -108,9 +123,11 @@ export function desktopStop(deps: DesktopStop) {
         if ((stopped || mark() === 'rest') && sleeperAtQuit(mark(), bye)) await step('wake helper', deps.startSleeper);
         safe = !!saved && !!stopped;
       }
-      // Only a confirmed drain can authorize a hard exit if native teardown hangs.
-      if (safe) timersOf(deps).set(() => {
-        log.lineNow('drained quit did not end the app; forcing exit');
+      // Only a confirmed drain or a rest can authorize a hard exit if native teardown hangs.
+      // A rest has no window and nothing unsaved, and a process that stayed would keep every helper from starting the company.
+      if (safe || rested) timersOf(deps).set(() => {
+        log.lineNow(`${safe ? 'drained ' : ''}quit did not end the app; forcing exit`);
+        comeBack();
         deps.exit();
       }, rested ? 10_000 : left(10_000));
       await step('power', deps.releasePower);
@@ -124,6 +141,7 @@ export function desktopStop(deps: DesktopStop) {
 
     void drain().finally(() => {
       finished = true;
+      comeBack();
       log.close();
       deps.quit();
     });
@@ -135,6 +153,17 @@ export function desktopStop(deps: DesktopStop) {
     rest(awake: boolean): boolean {
       requestStop('rest', undefined, awake);
       return marks.by === 'rest';
+    },
+    /**
+     * A start or a click on this company (`window`: it wants to see it); true while it ends: there is nothing to show any more.
+     * While a rest is ending both bring it back; while a person's quit is, only a start does (`click`: none).
+     */
+    startAgain(window: boolean, click = false): boolean {
+      if (marks.by === 'rest' || (marks.by === 'person' && !click)) {
+        if (comeback !== 'window') comeback = window ? 'window' : 'background';
+        if (finished) comeBack();
+      }
+      return !!marks.by;
     },
     // Native installs may close the window before before-quit. Never latch a
     // release on the window itself: an installer failure cancels it immediately.

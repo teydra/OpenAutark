@@ -37,6 +37,8 @@ export interface MainWindowDeps {
   state: WindowState;
   saveState(state: WindowState): void;
   closing(): boolean;
+  /** The person wants the window: true while the app is ending, when none may open any more (shutdown.ts startAgain). */
+  ending(): boolean;
   onClosed(): void;
   onFocus(): void;
   log(line: string): void;
@@ -77,6 +79,7 @@ export class MainWindow {
 
   /** Shows the window, creating it when it was closed. */
   show(): void {
+    if (this.deps.ending()) return;
     const window = this.browserWindow;
     if (!window) { this.create(true); return; }
     // A renderer that crashed too often (or was killed) stays blank until the user asks again.

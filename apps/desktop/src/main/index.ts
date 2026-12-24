@@ -239,7 +239,10 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
     settleMenu();
     const appImage = process.env.APPIMAGE;
     if (linuxApp && appImage) void followPackage(launcherDeps(app, { platform: process.platform, testMode: false, name: app.getName(), company, dataDir: app.getPath('userData') }), appImage);
-    if (!launchFlags(argv).background) show();
+    const { background, launcher } = launchFlags(argv);
+    // One that comes while this company is ending starts it anew afterwards (shutdown.ts); for a launcher's the wake helper does.
+    if (!launcher && desktop?.startAgain(!background)) return;
+    if (!background) show();
   });
   app.on('activate', show);
 
@@ -249,12 +252,13 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       const { startDesktop } = await composition;
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
-      if (updated && companies) {
-        // the others once this one is up – or when the person quits it before (never while an update installs: the lock)
-        const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installHoldOff(installLockTime(), Date.now())) listener(); }); };
-        wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
-      }
-      if (companies && app.isPackaged) setTimeout(() => { if (!installHoldOff(installLockTime(), Date.now())) helpClosedCompanies(companies, company, bootAt, startHelper); }, 60_000).unref();
+      // the others once this one is up – or when it quits before (never while an update installs: the lock)
+      const installing = () => installHoldOff(installLockTime(), Date.now());
+      const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installing()) listener(); }); };
+      if (updated && companies) wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
+      // a minute later, or when it quits before, the closed ones get their wake helpers – at a sign-out nothing starts any more
+      const help = () => { if (companies && !installing() && readRunState(app.getPath('userData'))?.by !== 'system') helpClosedCompanies(companies, company, bootAt, startHelper); };
+      if (companies && app.isPackaged) wakeWhenUp(new Promise(() => {}), help, { limitMs: 60_000, onQuit });
       if (showWhenStarted) desktop.show();
       setTimeout(() => clearFails(app.getPath('userData'), process.pid), CRASH_WINDOW_MS).unref(); // it runs: earlier crashes are over
       if (restarted && restarted !== 'failing') launchNotice(restarted, show);

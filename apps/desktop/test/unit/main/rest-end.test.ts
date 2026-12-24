@@ -5,6 +5,8 @@
 // 24.12.2026 (review of 12.1.14): whatever fails or takes too long on the way, a rest ends with the wake helper started and
 // the due start written, or nothing would bring the company back. And a quit that arrives while a rest is ending takes that
 // one drain over: the run state, the goodbye and what follows are then the quit's.
+// A start that arrives while the company is ending finds the old process still there and ends itself: the company then starts
+// anew once the old one has ended – once, with a window when a person asked, and never against a quit that came later.
 // Owns: these assertions only. Never: Electron, a helper process or a runtime (stop-harness.ts).
 
 import { test, type TestContext } from 'node:test';
@@ -92,7 +94,14 @@ test('a runtime that fails to stop, or never does, takes no resting company its 
   hung.timers[0]!.fn();
   await hung.done;
   assert.deepEqual(hung.calls.slice(-5), ['helper', 'power', 'tray', 'due:rest', 'finished']);
-  assert.equal(hung.timers.length, 1, 'no forced exit: this drain is not confirmed');
+  assert.equal(hung.timers.length, 2, 'the forced exit too: a process that stayed would keep every start of the company out');
+  hung.timers[1]!.fn();
+  assert.equal(hung.calls.at(-1), 'exit');
+
+  const own = stopHarness(tmp(t), { stopRuntime: async () => { throw new Error('runtime'); } });
+  own.stop.requestStop('person');
+  await own.done;
+  assert.equal(own.timers.length, 0, 'a person\'s quit that is not confirmed is still never forced');
 });
 
 test('a slow rest still writes its due start, with a limit of its own', async (t) => {
@@ -174,4 +183,95 @@ test("another company's installer closes this one while its rest is ending: the 
   assert.equal(readRunState(dir)?.by, 'update');
   assert.equal(h.calls.includes('helper'), false);
   assert.equal(h.calls.findLast((call) => call.startsWith('due:')), 'due:update');
+});
+
+type Step = 'drafts' | 'bye' | 'runtime' | 'due';
+/** An end by `source` during whose `step` something happens (`then`). */
+async function during(t: TestContext, source: 'rest' | 'person', step: Step, then: (h: ReturnType<typeof stopHarness>) => void, over: Parameters<typeof stopHarness>[1] = {}) {
+  let open = true;
+  const at = (now: Step) => { if (now === step && open) { open = false; then(h); } };
+  const h = stopHarness(tmp(t), {
+    flushDrafts: async () => { at('drafts'); return true; },
+    bye: async () => { await null; at('bye'); return { sleeper: true }; },
+    stopRuntime: async () => { at('runtime'); },
+    armDueStart: async () => { at('due'); },
+    ...over,
+  });
+  h.stop.requestStop(source);
+  await h.done;
+  assert.equal(open, false, `${step} was reached`);
+  return { h, again: h.calls.filter((call) => call.startsWith('again:')) };
+}
+const steps: Step[] = ['drafts', 'bye', 'runtime', 'due'];
+
+test('a start that comes while the company is ending to rest brings it back once it has ended, whenever it came', async (t) => {
+  for (const step of steps) {
+    const { h, again } = await during(t, 'rest', step, ({ stop }) => {
+      assert.equal(stop.startAgain(false), true, 'nothing is shown any more');
+      assert.equal(stop.startAgain(false), true);
+    });
+    assert.deepEqual(again, ['again:background'], `${step}: once`);
+    assert.deepEqual(h.calls.slice(-2), ['again:background', 'finished'], `${step}: after everything else`);
+    h.timers.at(-1)!.fn();
+    assert.deepEqual(h.calls.slice(-2), ['finished', 'exit'], `${step}: the forced exit starts no second one`);
+  }
+});
+
+test('a person who opens a company that is ending to rest gets its window', async (t) => {
+  for (const click of [false, true]) {
+    const { again } = await during(t, 'rest', 'runtime', ({ stop }) => {
+      stop.startAgain(false);
+      stop.startAgain(true, click);
+      stop.startAgain(false);
+    });
+    assert.deepEqual(again, ['again:window'], 'the window wins over the helper\'s start');
+  }
+});
+
+test('a start after the last step still brings the company back; without one nothing starts', async (t) => {
+  const h = stopHarness(tmp(t));
+  assert.equal(h.stop.startAgain(true), false, 'a running company shows its window as ever');
+  h.stop.rest(false);
+  await h.done;
+  assert.equal(h.calls.some((call) => call.startsWith('again:')), false);
+  h.stop.startAgain(false);
+  h.stop.startAgain(false);
+  h.stop.startAgain(true);
+  assert.deepEqual(h.calls.slice(-3), ['finished', 'again:background', 'again:window']);
+});
+
+test('the later word counts: a quit after the start keeps the company closed', async (t) => {
+  for (const step of steps) for (const quit of ['person', 'system'] as const) {
+    const { h, again } = await during(t, 'rest', step, ({ stop }) => { stop.startAgain(true); stop.requestStop(quit); });
+    assert.deepEqual([again, h.marks.by], [[], quit], `${step}, ${quit}`);
+  }
+  const twice = await during(t, 'person', 'runtime', ({ stop }) => { stop.startAgain(true); stop.requestStop('person'); });
+  assert.deepEqual(twice.again, []);
+});
+
+test('Autark opened again while a person\'s quit is still ending comes back; a click on what is left of it does not', async (t) => {
+  for (const step of steps) {
+    const opened = await during(t, 'person', step, ({ stop }) => { assert.equal(stop.startAgain(true), true); });
+    assert.deepEqual([opened.again, opened.h.marks.by], [['again:window'], 'person'], step);
+    const clicked = await during(t, 'person', step, ({ stop }) => { assert.equal(stop.startAgain(true, true), true); });
+    assert.deepEqual(clicked.again, [], step);
+  }
+});
+
+test('Windows signing out or an update install: no start comes in between', async (t) => {
+  const out = stopHarness(tmp(t));
+  out.stop.requestStop('system');
+  assert.equal(out.stop.startAgain(true), true);
+  await out.done;
+  assert.equal(out.calls.some((call) => call.startsWith('again:')), false);
+
+  let lock: number | undefined;
+  const { again } = await during(t, 'rest', 'due', ({ stop }) => { stop.startAgain(true); lock = 0; }, { installLockTime: () => lock });
+  assert.deepEqual(again, [], 'the install needs the program\'s files');
+});
+
+test('a start that cannot be prepared does not keep the company from ending', async (t) => {
+  const { h } = await during(t, 'rest', 'bye', ({ stop }) => { stop.startAgain(false); }, { again: () => { throw new Error('no helper'); } });
+  assert.equal(h.calls.at(-1), 'finished');
+  assert.ok(h.lines.includes('starting again failed: Error: no helper'), h.lines.join('\n'));
 });
