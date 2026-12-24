@@ -25,6 +25,8 @@ import { foldersOf } from '../devices/folders/service.ts';
 import { receivingFiles } from '../devices/receive-file.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { firesHere, homeElsewhere, links, ownRow } from '../devices/sync/home.ts';
+import { laneBusy } from '../devices/sync/lane.ts';
+import { filePulse, fileTransferBusy } from '../devices/sync/lane-activity.ts';
 import { HAS_NS, type Has } from '../devices/sync/pull.ts';
 import { currentWakeFile } from '../devices/wake-keeper.ts';
 import { parseWakeFile, wakeable } from '../devices/wake-sign.ts';
@@ -105,7 +107,7 @@ export const CHECKS: readonly Check[] = [
   ['notice', ({ s }) => s.notifications?.waiting === true],
   ['back-wake', ({ s }) => waitsForDevice(s)],
   ['handover', ({ s }, now) => s.db.all<{ agent: string }>('SELECT DISTINCT agent_id AS agent FROM wakes WHERE claimed_at IS NOT NULL OR due_at <= ?', [now]).some(({ agent }) => homeElsewhere(s, agent) !== undefined)],
-  ['file', ({ s }) => receivingFiles(s)],
+  ['file', ({ s }) => receivingFiles(s) || fileTransferBusy(s) || laneBusy(s)],
   ['sync', ({ s }) => behind(s)],
   // Who could not start it again
   // Another CEO's PC or phone is none of the wake file's either (wake-keeper.ts ownRow)
@@ -159,6 +161,7 @@ function pulse(s: RuntimeServices, typedAt: number): string {
     one('SELECT MAX(rowid) AS id, MAX(edited_at) AS edited FROM messages'),
     one('SELECT COUNT(*) AS n, MAX(updated_at) AS at FROM tasks'),
     one('SELECT COUNT(*) AS n, MAX(updated_at) AS at FROM drafts'),
+    filePulse(s),
     Number.isFinite(typedAt) ? typedAt : '',
   ].join('|');
 }

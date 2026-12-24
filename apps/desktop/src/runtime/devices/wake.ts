@@ -104,6 +104,7 @@ export function applyWakeFile(dir: string, file: WakeFile | undefined): boolean 
 
 /** What sendWake needs of the meeting server connection (rendezvous/relay-client.ts RelayClient has both). */
 export interface Waker {
+  state?(): { status: string }; // a file visit waits for the connection on a cold start
   find(remoteId: string, signal?: AbortSignal): Promise<Array<{ fp: string; pub: string; box: string }>>;
   request(fp: string, box: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
 }

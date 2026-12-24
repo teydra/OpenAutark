@@ -15,7 +15,7 @@ import type { Asked } from './wake.ts';
 export const PAUSES: readonly number[] = [60_000, 2 * 60_000, 5 * 60_000, 15 * 60_000];
 
 type RestServices = Pick<RuntimeServices, 'devices' | 'log'>;
-type Starter = { startResting?: (deviceId: string) => Promise<Asked> };
+export type Starter = { startResting?: (deviceId: string) => Promise<Asked>; restWakeReady?: () => boolean };
 /** Per runtime (its services object): the PCs being asked, each with the timer of its next ask. */
 const asked = new WeakMap<object, Map<string, ReturnType<typeof setTimeout>>>();
 

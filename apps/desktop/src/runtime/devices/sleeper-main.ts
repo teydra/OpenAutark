@@ -30,7 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { REMOVED_FILE } from '../../shared/model/companies.ts';
-import { needOf } from '../../shared/model/company-need.ts';
+import { needOf, type Need } from '../../shared/model/company-need.ts';
 import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, WORK_STATE_FILE, type NextDue, type RunState, type SleeperMark, type WorkState } from '../../shared/model/launch.ts';
 import { RELAY_ADDRESS_FILE, RelayAddresses } from './relay-address.ts';
 import { Sleeper } from './sleeper.ts';
@@ -113,7 +113,7 @@ const session = sessionStart(startedAt - os.uptime() * 1_000, process.platform =
 const CHANGED_MS = 200; // one change of a file comes as several events
 const IDLE_MS = 20_000; // nothing planned and nobody to wait for: a state written late, or one that could not be read at the first look, still counts
 let idle = false; // the look after that time
-let armed: { at: number; what: string } | undefined;
+let armed: (Need & { what: string }) | undefined;
 let planned = '';
 let needed = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -124,12 +124,12 @@ function look(): void {
   if (running() || gone()) { sleeper.end(); return; }
   const now = Date.now();
   // a start whose time has come is kept: without a run state the rule takes a time that just passed for an old one
-  if (!armed || now < armed.at) {
+  if (!armed || now < armed.at || armed.why === 'files') { // recheck rest even at the file slot: Quit cancels it
     const work = json<WorkState>(WORK_STATE_FILE);
     const nextDue = json<NextDue>(NEXT_DUE_FILE)?.at;
     const run = runState();
     const need = needOf({ work, nextDue, run, now, since: session(run?.at) });
-    armed = need && { at: need.at, what: need.why === 'open' ? 'open work' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
+    armed = need && { ...need, what: need.why === 'open' ? 'open work' : need.why === 'files' ? 'files' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
   }
   if (!armed) {
     // The Windows broker sees a live helper and leaves it alone. A failed read need not be followed by a file change.

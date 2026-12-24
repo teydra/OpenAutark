@@ -96,6 +96,8 @@ function needCases(): string[] {
   const since = now - 2 * min;
   const times = [now - 700 * min, now - 300 * min, now - min - 1, now, now + 1, now + 30_000, now + 6 * min, now + 60 * min];
   const works: unknown[] = [undefined, {}, [], { open: 'yes', next: 'soon' }, { open: true }, { at: 'x', open: false, next: now - 300 * min }, ...[true, false].flatMap((open) => [null, ...times].flatMap((next) => [1, now - min].map((at) => ({ v: 1, at, open, next }))))];
+  works.push({ filesAt: 'soon' }, { filesAt: now, removed: true }, { filesAt: now - min }, { filesAt: now, open: true },
+    ...[null, now, now + min, now + 2 * min].map((next) => ({ next, filesAt: now + min })));
   const marks = [undefined, null, 'x', now - 600 * min, since - 1, since, now - min, now, now + 60 * min, now + 1440 * min - 1, now + 1440 * min];
   const fails = [undefined, null, 'x', -1, 0, 1, 2, 2.5, 3, 5, 6, 40];
   const kinds = [{ state: 'running', pid: 7 }, { state: 'quit', by: 'person' }, { state: 'quit', by: 'system' }, { state: 'quit', by: 'update' }, { state: 'quit', by: 'launcher' }, { state: 'quit', by: 'rest' }, { state: 'quit' }, {}];
@@ -111,7 +113,7 @@ function needCases(): string[] {
 
 test('when a closed company is needed: the C# rule (Life.NeedOf) answers every input like shared/model/company-need.ts', { skip: !windows }, (t) => {
   const lines = needCases();
-  for (const why of ['closed', 'open ', 'due ']) assert.ok(lines.some((line) => line.includes(`,"${why}`)), `the inputs reach "${why.trim()}"`);
+  for (const why of ['closed', 'open ', 'due ', 'files ']) assert.ok(lines.some((line) => line.includes(`,"${why}`)), `the inputs reach "${why.trim()}"`);
   const file = path.join(work, 'need-cases.jsonl');
   writeFileSync(file, lines.join('\n'));
   const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join('test', 'unit', 'computer', 'wake-helper-cs', 'run.ps1'), '-Twins', file], { encoding: 'utf8', windowsHide: true });
@@ -510,6 +512,17 @@ for (const twin of ['native', 'node'] as const) {
     assert.match(logOf(s), /Z open work: starting the app\r?\n/);
   });
 
+  test(`needed (${twin} helper): a resting company starts for its file exchange without a scheduled task`, { skip }, async (t) => {
+    const s = await session(t, { twin });
+    const filesAt = Date.now() + 3_000;
+    put(s, 'run-state.json', { state: 'quit', by: 'rest', at: Date.now() });
+    put(s, 'work-state.json', { ...workState(false), filesAt });
+    startHelper(s);
+    await startedOnce(s);
+    const launch = /^(\S+) files: starting the app/m.exec(logOf(s));
+    assert.ok(launch && Date.parse(launch[1]!) >= filesAt, logOf(s));
+  });
+
   test(`needed (${twin} helper): a due time from hours ago, missed while the PC was off, starts the app at once`, { skip }, async (t) => {
     const s = await session(t, { twin });
     const due = Date.now() - 3 * 3_600_000;
@@ -576,7 +589,7 @@ for (const twin of ['native', 'node'] as const) {
   test(`not needed (${twin} helper): after the person's quit open work waits, and a wake from another device still starts the app, in the background`, { skip }, async (t) => {
     const s = await session(t, { twin });
     put(s, 'run-state.json', { state: 'quit', by: 'person', at: Date.now() - 1_000 });
-    put(s, 'work-state.json', workState(true));
+    put(s, 'work-state.json', { ...workState(true), filesAt: LONG_AGO });
     startHelper(s);
     await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
     await sleep(1_500);

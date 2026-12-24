@@ -17,6 +17,7 @@ import { receivePiece } from '../../../src/runtime/devices/receive-file.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
+import { fileActivity, withFileTransfer } from '../../../src/runtime/devices/sync/lane-activity.ts';
 import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
@@ -161,6 +162,37 @@ for (const [word, make] of Object.entries(CASES)) {
     if (word === 'file') await receivePiece(c.s, { id: '0'.repeat(36), abort: true }, 'dev_phone'); // its idle timer ends
   });
 }
+
+test('a file keeps the company up until the last overlapping piece ends; only progress changes the mark', async (t) => {
+  const c = stillCompany(t);
+  const before = c.read().mark;
+  const piece = Promise.withResolvers<string>();
+  const serving = withFileTransfer(c.s, () => piece.promise);
+  assert.deepEqual(c.read(true).busy, ['file']);
+  await assert.rejects(withFileTransfer(c.s, async () => { throw new Error('not here'); }), /not here/);
+  assert.deepEqual(c.busy(), ['file'], 'another request ending did not release this one');
+  assert.equal(c.read().mark, before);
+  piece.resolve('bytes');
+  assert.equal(await serving, 'bytes');
+  const after = c.read();
+  assert.deepEqual(after.busy, []);
+  assert.notEqual(after.mark, before);
+  await assert.rejects(withFileTransfer(c.s, () => { throw new Error('gone'); }), /gone/);
+  assert.deepEqual(c.read(), after, 'no hold or new pulse from a failed retry');
+});
+
+test('file progress between looks starts the still time again even in the same clock tick', (t) => {
+  const c = stillCompany(t);
+  let mark = c.read().mark;
+  for (let i = 0; i < 2; i++) {
+    fileActivity(c.s);
+    const after = c.read();
+    assert.deepEqual(after.busy, []);
+    assert.notEqual(after.mark, mark);
+    mark = after.mark;
+  }
+  assert.equal(c.read().mark, mark);
+});
 
 test('a call keeps it awake while it runs and no longer', (t) => {
   const c = stillCompany(t);

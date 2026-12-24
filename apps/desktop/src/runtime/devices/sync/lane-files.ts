@@ -14,14 +14,13 @@ import { PIECE, Pace, hashFile, pullPiece } from '../files/index.ts';
 import { allowanceOf, limited, type Allowance } from '../folders/allowance.ts';
 import { linkLost } from '../send-resume.ts';
 import type { Wire } from './kinds/kind.ts';
+import { fileActivity } from './lane-activity.ts';
+import { tunnelAt, visitFiles, watchVisits, type Visit } from './lane-visit.ts';
 import type { DeviceSync } from './pull.ts';
 
 const NS = 'sync.lane';
 /** The largest piece over the tunnel. */
 const FAR_PIECE = 256 * 1024;
-/** With more than this to come a file waits so long for a straight way before it may come over the tunnel at all. */
-const LARGE = 5 * 1024 * 1024;
-const PATIENCE_MS = 24 * 60 * 60_000;
 /** What is here of an older version is worth asking about from this size on. */
 const WORTH = 4 * 1024;
 /** After a piece that failed for its file (not for the link). */
@@ -58,7 +57,7 @@ export interface Want {
 export interface WaitingFile { name: string; left: number; failed?: true }
 
 /** What is kept of a waiting file: its line to apply again (a kind without `arrived`) and where that came from, and the version the bytes here belong to. */
-interface Kept { want: Want; wire?: Wire; from?: string; at: number; since: number; of?: string }
+interface Kept { want: Want; wire?: Wire; from?: string; at: number; since: number; of?: string; failed?: true }
 interface Item extends Kept {
   /** The bytes here (of the version `of`), a sealed one's themselves, and the file's size as its holder says it. */
   have: number;
@@ -72,8 +71,6 @@ interface Item extends Kept {
   spent: number;
   tries: number;
   next: number;
-  /** See WaitingFile; the next piece that comes takes it off. */
-  failed?: true;
 }
 interface Next { item: Item; peer?: string; far: boolean }
 
@@ -124,7 +121,9 @@ export class Lane {
     this.allowance = allowanceOf(this.s);
     for (const { key, value } of this.kv.list<Kept>(NS)) this.items.set(key, { ...value, ...(value.want.sealed ? { of: undefined } : {}), have: 0, spent: 0, tries: 0, next: 0 });
     this.loaded = this.load();
-    this.off = this.s.bus.on('device.upserted', (device) => this.reached(device.id, device.status === 'online' ? device.via ?? 'direct' : ''));
+    const off = this.s.bus.on('device.upserted', (device) => this.reached(device.id, device.status === 'online' ? device.via ?? 'direct' : ''));
+    const unwatch = watchVisits(this.s, () => this.wake());
+    this.off = () => { off(); unwatch(); };
     this.wake();
   }
 
@@ -132,6 +131,18 @@ export class Lane {
     this.stopped = true;
     this.off();
     clearTimeout(this.timer);
+  }
+
+  get transferring(): boolean { return this.busy; }
+
+  filesAt(): number | undefined { return this.items.size ? visitFiles(this.s, this.visits()) : undefined; }
+
+  private *visits(): Iterable<Visit> {
+    for (const item of this.items.values()) {
+      if (item.failed || whole(item)) continue;
+      const rest = restOf(item);
+      yield { peers: item.want.peers, at: tunnelAt(item, rest), rest, settled: () => this.settled(item) };
+    }
   }
 
   /** Whether exactly this version waits here. */
@@ -217,7 +228,7 @@ export class Lane {
         try {
           if (this.settled(item)) { await this.forget(item); continue; }
           if (!whole(item)) await this.fetch(item, want, peer!, far);
-          if (!this.stopped && whole(item)) await this.deliver(item, item.want);
+          if (!this.stopped && whole(item)) { await this.deliver(item, item.want); fileActivity(this.s); }
         } catch (error) {
           if (!this.stopped) await this.failed(item, want, peer, error);
         }
@@ -247,7 +258,7 @@ export class Lane {
       if (whole(item)) return { item, far: false };
       const rest = restOf(item);
       const near = item.want.peers.find((id) => wayTo(id)(rest) === 'near');
-      const patient = !item.want.sealed && rest > LARGE && clock - item.since < PATIENCE_MS;
+      const patient = clock < tunnelAt(item, rest);
       const peer = near ?? (!patient && this.allowance.room(rest) ? item.want.peers.find((id) => wayTo(id)(rest) === 'far') : undefined);
       if (!peer) continue;
       const size = Math.ceil(Math.log2(Math.max(1, (rest + item.spent) / (64 * 1024))));
@@ -288,10 +299,11 @@ export class Lane {
       }
       await appendFile(part, bytes);
     }
+    fileActivity(this.s);
     item.have = piece.at + bytes.length;
-    item.failed = undefined;
     if (item.want.sha === want.sha) item.size = size;
-    if (goesOn) return;
+    if (goesOn && !item.failed) return;
+    item.failed = undefined;
     item.of = want.sha;
     this.save(item);
   }
@@ -338,6 +350,7 @@ export class Lane {
     item.tries++;
     if (item.tries % item.want.peers.length) return;
     Object.assign(item, { failed: true, next: now + againIn(item.tries / item.want.peers.length, AGAIN) });
+    this.save(item);
     this.s.log.info('waiting file not taken', { kind: want.kind, error: errorText(error) });
   }
 
@@ -379,7 +392,7 @@ export class Lane {
     }
   }
 
-  private save({ want, wire, from, at, since, of }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of } satisfies Kept, this.s.clock.now()); }
+  private save({ want, wire, from, at, since, of, failed }: Item): void { this.kv.set(NS, keyOf(want), { want, wire, from, at, since, of, failed } satisfies Kept, this.s.clock.now()); }
 
   private partOf(want: Want): string { return path.join(this.dir, nameOf(keyOf(want))); }
 
@@ -407,6 +420,8 @@ export class Lane {
     if (this.stopped || !this.items.size) return;
     const [now, clock] = [performance.now(), this.s.clock.now()];
     let ms = LOOK_MS;
+    try { ms = Math.min(ms, (visitFiles(this.s, this.visits(), true) ?? Infinity) - clock); }
+    catch (error) { this.s.log.info('file visit deferred', { error: errorText(error) }); } // keep normal retries
     for (const { until } of this.pauses.values()) if (until > now) ms = Math.min(ms, until - now);
     for (const { next, since } of this.items.values()) {
       if (next > now) ms = Math.min(ms, next - now);

@@ -151,6 +151,7 @@ export class DeviceMesh implements DeviceService {
   waiting(deviceId: string): Promise<boolean> { return helperWaits(this.waker, this.mine(deviceId)); } // is a linked own PC on, with only its app closed? wake() starts it (wake.ts)
   wake(deviceId: string): Promise<{ packet: boolean; helper: boolean }> { const record = this.mine(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
   lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.mine(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
+  restWakeReady(): boolean { return Boolean(this.waker && (!this.waker.state || this.waker.state().status === 'connected')); }
   startResting(deviceId: string): Promise<Asked> { const record = this.mine(deviceId); return startResting(record, this.online(deviceId), () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), this.deps.clock.now(), true)); } // rest-wake.ts: marked, only a resting company starts
   private mine(id: string): DeviceRecord | undefined { const record = this.repo.get(id); return kindOf(this.deps.db, record) === 'ceo' ? record : undefined; } // only this PC's own person's
 

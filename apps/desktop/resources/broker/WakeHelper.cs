@@ -1086,13 +1086,17 @@ namespace AutarkWake
             double from = Math.Max(now, HoldUntil(run, stopped, since));
 
             object flag;
-            Need open = work != null && work.TryGetValue("open", out flag) && flag is bool && (bool)flag && !held ? new Need(from, "open") : null;
+            if (work != null && work.TryGetValue("open", out flag) && flag is bool && (bool)flag && !held) return new Need(from, "open");
             double? next = Time(work != null ? MiniJson.Num(work, "next") : nextDue);
             // due before the last start or quit: the running app had it already – unless its word is older than that time: it never got to it
             double? word = Time(work != null ? MiniJson.Num(work, "at") : null);
             bool fresh = next != null && (stopped == null ? next.Value > now : next.Value > stopped.Value || (word != null && word.Value < next.Value));
             Need due = fresh ? new Need(Math.Max(Math.Max(next.Value, from), held && stopped != null ? stopped.Value + PersonSettleMs : 0), "due") : null;
-            return open != null && due != null ? (due.At < open.At ? due : open) : open ?? due;
+            if (!Resting(run) || work == null || (work.TryGetValue("removed", out flag) && flag is bool && (bool)flag)) return due;
+            double? filesAt = Time(MiniJson.Num(work, "filesAt"));
+            if (filesAt == null) return due;
+            double at = Math.Max(filesAt.Value, from);
+            return due != null && due.At <= at ? due : new Need(at, "files");
         }
 
         /// Until when nothing starts it: an update still installing, or too many unexpected ends in a row.
@@ -1800,13 +1804,13 @@ namespace AutarkWake
                 StayAwake();
                 long now = NowMs();
                 // a start whose time has come is kept: without a run state the rule takes a time that just passed for an old one
-                if (armed == null || now < armed.At)
+                if (armed == null || now < armed.At || armed.Why == "files") // recheck rest even at the file slot: Quit cancels it
                 {
                     Dictionary<string, object> work = Map(Read("work-state.json"));
                     double? nextDue = MiniJson.Num(Map(Read("next-due.json")), "at");
                     armed = Life.NeedOf(work, nextDue, RunState(), now, since);
                     if (armed == null) return;
-                    armedWhat = armed.Why == "open" ? "open work" : "scheduled work of " + Iso((work != null ? MiniJson.Num(work, "next") : nextDue).Value);
+                    armedWhat = armed.Why == "open" ? "open work" : armed.Why == "files" ? "files" : "scheduled work of " + Iso((work != null ? MiniJson.Num(work, "next") : nextDue).Value);
                 }
                 if (now < armed.At)
                 {

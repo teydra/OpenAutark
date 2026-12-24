@@ -1,0 +1,139 @@
+// The file lane's clock (not how long a file has been visible), with a real queue and no network or helper.
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import type { Device } from '../../../src/shared/model/devices.ts';
+import { allowanceOf } from '../../../src/runtime/devices/folders/allowance.ts';
+import { filePulse } from '../../../src/runtime/devices/sync/lane-activity.ts';
+import { Lane, type Want } from '../../../src/runtime/devices/sync/lane-files.ts';
+import type { DeviceSync } from '../../../src/runtime/devices/sync/pull.ts';
+import { harness } from '../chat/harness.ts';
+
+const MB = 1024 * 1024;
+const DAY = 86_400_000;
+const pc = (id: string, fields: Partial<Device> = {}): Device => ({
+  id, kind: 'pc', role: 'home', status: 'offline', self: false, name: id, fingerprint: id,
+  addresses: [], caps: { wakeKey: 'key' }, ...fields,
+});
+
+function rig(t: TestContext, peers = [pc('A')]) {
+  const { services: s, clock, powerListeners, bus } = harness();
+  const data = mkdtempSync(path.join(tmpdir(), 'lane-'));
+  const starts: string[] = [];
+  const pending = new Set<string>();
+  const relay = { ready: true };
+  const devices = {
+    list: () => peers,
+    online: (id: string) => peers.some((p) => p.id === id && p.status === 'online'),
+    restWakeReady: () => relay.ready,
+    startResting: async (id: string) => { starts.push(id); throw new Error('answer lost'); },
+    call: async () => { throw new Error('file gone'); },
+  };
+  Object.assign(s, { devices, paths: { data } });
+  const kinds = new Map([['home', { waits: (id: string) => pending.has(id) ? id : undefined }]]);
+  const sync = { s, kinds } as unknown as DeviceSync;
+  let lane = new Lane(sync);
+  t.after(() => { lane.stop(); rmSync(data, { recursive: true, force: true }); });
+  const idle = async () => {
+    const end = Date.now() + 5000;
+    while (lane.transferring && Date.now() < end) await setImmediate();
+    assert.equal(lane.transferring, false);
+  };
+  return {
+    s, clock, starts, pending, relay, idle,
+    at: () => lane.filesAt(),
+    wait: (id: string, fields: Partial<Want> = {}) => {
+      pending.add(id);
+      lane.wait({ kind: 'home', id, ask: { rel: id }, peers: ['A'], sha: id, size: MB, ...fields });
+    },
+    restart: async () => { lane.stop(); lane = new Lane(sync); await idle(); },
+    resume: async () => { for (const listener of powerListeners) listener('resume'); await idle(); },
+    connected: async () => { relay.ready = true; bus.emit('relay.updated', { status: 'connected', relayed: [], peersOnline: 0 }); await idle(); },
+  };
+}
+
+test('the first connection spends one visit per PC, even with many files, a lost answer, a restart and a resume', async (t) => {
+  const r = rig(t, [pc('A'), pc('B')]);
+  r.relay.ready = false;
+  r.wait('one');
+  r.wait('two');
+  r.wait('three', { peers: ['B'] });
+  await r.idle();
+  assert.deepEqual(r.starts, []);
+  assert.equal(filePulse(r.s), 0);
+  assert.ok(r.at()! > r.clock.now());
+  await r.connected();
+  assert.deepEqual(r.starts, ['A', 'B']);
+  assert.equal(filePulse(r.s), 2);
+  assert.equal(r.at(), r.clock.now() + DAY);
+  r.wait('another');
+  await r.idle();
+  await r.restart();
+  r.clock.advance(DAY - 1);
+  await r.resume();
+  assert.deepEqual(r.starts, ['A', 'B']);
+  assert.equal(r.at(), r.clock.now() + 1);
+  r.pending.delete('three'); // settled another way since the sweep
+  r.clock.advance(1);
+  assert.equal(r.at(), r.clock.now(), 'overdue, but a read spends nothing');
+  await r.resume();
+  assert.deepEqual(r.starts, ['A', 'B', 'A']);
+  r.pending.clear();
+  assert.equal(r.at(), undefined);
+  await r.restart();
+  assert.equal(r.at(), undefined);
+});
+
+test('only unsealed bytes still to come above 5 MiB wait a day; the timer catches the boundary', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t, [pc('A'), pc('B'), pc('C')]);
+  r.wait('film', { size: 5 * MB + 1 });
+  r.wait('grew', { size: 6 * MB, old: MB, peers: ['B'] });
+  r.wait('sealed', { size: 6 * MB, sealed: true, peers: ['C'] });
+  await r.idle();
+  assert.deepEqual(r.starts, ['B', 'C']);
+  assert.equal(r.at(), r.clock.now() + DAY);
+  r.pending.delete('grew');
+  r.pending.delete('sealed');
+  r.clock.advance(DAY - 1500);
+  await r.resume();
+  r.clock.advance(1500);
+  t.mock.timers.tick(1500);
+  await r.idle();
+  assert.deepEqual(r.starts, ['B', 'C', 'A']);
+});
+
+test('spent tunnel share: the earliest look is midnight UTC, not a day from now or a busy wait', async (t) => {
+  const a = pc('A', { via: 'tunnel', status: 'online' });
+  const r = rig(t, [a]);
+  allowanceOf(r.s).carried('A', 64 * MB);
+  r.wait('today');
+  await r.idle();
+  const reset = (Math.floor(r.clock.now() / DAY) + 1) * DAY;
+  assert.equal(r.at(), reset);
+  a.status = 'offline';
+  await r.restart();
+  assert.equal(r.at(), reset);
+  assert.deepEqual(r.starts, []);
+  r.clock.advance(reset - r.clock.now());
+  await r.resume();
+  assert.deepEqual(r.starts, ['A']);
+});
+
+test('no visit for a removed, unlinked or foreign holder, a missing helper, or a failed file even after restart', async (t) => {
+  const a = pc('A', { status: 'online' });
+  const others = [pc('B', { status: 'revoked' }), pc('C', { personId: 'other' }), pc('D', { caps: {} }), pc('E', { kind: 'phone' })];
+  const r = rig(t, [a, ...others]);
+  r.wait('fails');
+  r.wait('not mine', { peers: ['missing', ...others.map(({ id }) => id)] });
+  await r.idle();
+  a.status = 'offline';
+  assert.equal(r.at(), undefined);
+  await r.restart();
+  assert.equal(r.at(), undefined);
+  assert.deepEqual(r.starts, []);
+  assert.equal(filePulse(r.s), 0);
+});
