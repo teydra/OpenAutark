@@ -1,0 +1,49 @@
+name: Phone suite (throwaway)
+# The whole apps/android/test.ps1 on exactly the parent commit; only this file is added. Never merged.
+on:
+  push:
+    branches: ['ci/hey-phone-suite-*']
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 2 }
+      - shell: pwsh
+        working-directory: apps/android
+        run: |
+          $ErrorActionPreference = 'Stop'
+          "tested sources: $(git rev-parse HEAD^)"; git diff --stat HEAD^ HEAD
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          & "$env:JAVA_HOME\bin\javac.exe" -version; python --version
+          foreach ($j in 'org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar', 'com/google/zxing/core/3.5.3/core-3.5.3.jar') {
+            $p = $j -split '/'; $name = $p[-1]; $group = $p[0..($p.Count - 4)] -join '.'
+            $dir = "$env:USERPROFILE\.gradle\caches\modules-2\files-2.1\$group\$($p[-3])\$($p[-2])\x"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Invoke-WebRequest "https://repo1.maven.org/maven2/$j" -OutFile "$dir\$name"
+            $want = "$(Invoke-RestMethod "https://repo1.maven.org/maven2/$j.sha1")".Trim().Substring(0, 40)
+            $have = (Get-FileHash "$dir\$name" -Algorithm SHA1).Hash
+            if ($have -ne $want) { throw "$name does not match its checksum" }
+            "$name $have"
+          }
+          pwsh -NoProfile -File test.ps1
+          $code = $LASTEXITCODE
+          "SUITE exit $code"
+          if ($code) {
+            "SECOND PASS: every failure, not only the first"
+            foreach ($f in Get-ChildItem test -Recurse -Filter *Test.java) {
+              $s = [IO.File]::ReadAllText($f.FullName)
+              $n = [regex]::Replace($s, 'if \(!(value|ok)\) throw (new AssertionError\([^;]*\));', 'if (!$1) $2.printStackTrace();')
+              if ($n -ne $s) { [IO.File]::WriteAllText($f.FullName, $n) }
+            }
+            $s = [IO.File]::ReadAllText("$PWD/test.ps1").Replace('throw "Host test $test failed."', '"FAILED $test"')
+            [IO.File]::WriteAllText("$PWD/test.ps1", $s)
+            pwsh -NoProfile -File test.ps1
+          }
+          python test/phoneuse/reattach/run.py --java "$env:JAVA_HOME\bin\java.exe" --javac "$env:JAVA_HOME\bin\javac.exe"
+          "REATTACH exit $LASTEXITCODE"
+          if ($LASTEXITCODE) { $code = 1 }
+          exit $code
