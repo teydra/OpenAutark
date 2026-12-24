@@ -150,6 +150,9 @@ test('a backup kept read-only opens, and the new company may write its files; wi
   const mode = (value: number) => { for (const file of [settings, photo(backup.path)]) fs.chmodSync(file, value); };
   await c.f.portability.restore(backup.path);
   mode(0o444);
+  fs.mkdirSync(path.join(c.target, 'blobs')); // what a start that was cut short left of a read-only folder
+  fs.writeFileSync(photo(c.target), 'half');
+  for (const left of [photo(c.target), path.join(c.target, 'blobs')]) fs.chmodSync(left, 0o555);
   try {
     fs.renameSync(backup.path, `${backup.path}-away`);
     assert.throws(c.start, /The backup folder is not there any more/);
@@ -158,6 +161,7 @@ test('a backup kept read-only opens, and the new company may write its files; wi
     assert.equal(fs.statSync(settings).mode & 0o200, 0, 'the backup stays as it was');
   } finally { mode(0o644); }
   assert.equal(JSON.parse(fs.readFileSync(path.join(c.target, 'settings.json'), 'utf8')).profile.company, 'Herb Shop (backup)');
+  assert.notEqual(fs.readFileSync(photo(c.target), 'utf8'), 'half');
   fs.appendFileSync(photo(c.target), ' and more');
   assert.ok(!fs.existsSync(path.join(c.target, 'wake.json')), 'no wake helper starts from the note of the original');
 });

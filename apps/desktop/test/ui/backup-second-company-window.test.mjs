@@ -24,7 +24,8 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const windows = process.platform === 'win32';
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', windows ? 'electron.exe' : 'electron');
-const skip = !(['linux', 'win32'].includes(process.platform) && process.env.GITHUB_ACTIONS) && 'the real app without a test profile: only on GitHub, Linux and Windows';
+const throwaway = windows ? process.env.RUNNER_ENVIRONMENT === 'github-hosted' : process.platform === 'linux'; // a runner of one's own keeps its AppData
+const skip = !(process.env.GITHUB_ACTIONS && throwaway) && 'the real app without a test profile: only on GitHub, Linux and its own Windows machines';
 /** The processes started here: on Linux by the throwaway folder in their environment, on Windows by the Electron of this checkout. */
 function ours(base) {
   if (windows) {

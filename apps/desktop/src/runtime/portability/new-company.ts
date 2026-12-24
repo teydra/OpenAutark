@@ -182,6 +182,7 @@ function copyIn(folder: string, dir: string, part: string, workspace: string, no
   const parents = new Set<string>([dir]);
   const copy = (from: string, to: string): void => {
     for (let parent = path.dirname(to); parent !== dir && isInside(parent, dir); parent = path.dirname(parent)) parents.add(parent);
+    if (exists(to)) ownerWritable(to); // left by an interrupted start, maybe read-only like its backup: such a folder cannot be emptied
     rmSync(to, { recursive: true, force: true });
     cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
     verifyCopy(from, to);

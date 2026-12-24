@@ -185,10 +185,10 @@ jobs:
         run: |
           node node_modules/electron/install.js
           node --test test/native/files/recycle-bin.test.mjs
+      - name: Real TCP port and company binds
+        run: npm run test:native-tcp
       - name: Restore opens a backup as a second company (the real app and its window, on Windows)
         run: |
           node scripts/build.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test --import ./test/ui/lib/env.mjs --test-reporter=spec test/ui/backup-second-company-window.test.mjs
-      - name: Real TCP port and company binds
-        run: npm run test:native-tcp
