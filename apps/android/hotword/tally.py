@@ -13,9 +13,10 @@ import collections, glob, json, math, os, statistics, sys
 
 RATE = 16000
 EARLY, LATE = .2, .5  # a hit from 0.2 s before to 0.5 s after the end of the words answers them
-BEHIND = dict(tv10=("tv", 10), tv5=("tv", 5), music10=("music", 10), music5=("music", 5))
+BEHIND = dict(tv10=("tv", 10), tv5=("tv", 5), music10=("music", 10), music5=("music", 5), noise10=("noise", 10), noise5=("noise", 5), noise0=("noise", 0))
 NAMES = dict(quiet="quiet, close", room="quiet, in a room", tv10="television 10 dB below", tv5="television 5 dB below",
              music10="music 10 dB below", music5="music 5 dB below")
+SOFT = dict(noise10="a room's steady noise 10 dB below", noise5="a room's steady noise 5 dB below", noise0="a room's steady noise as loud as the call")  # softly spoken: only where they are asked for by name (ways.py)
 HELD = ("text", "alone")
 
 

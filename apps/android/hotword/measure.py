@@ -32,6 +32,7 @@ def calls(voices, sounds, part, work, most, piece="1/1", hows=",".join(NAMES)):
     from scipy.signal import fftconvolve
     from sounds import Place, loud
     from speak import clips
+    from still import shaped
     os.makedirs(f"{work}/clips", exist_ok=True)
     os.makedirs(f"{work}/about", exist_ok=True)
     place = Place(sounds, part)
@@ -66,7 +67,7 @@ def calls(voices, sounds, part, work, most, piece="1/1", hows=",".join(NAMES)):
                     y = y / loud(y[begin:begin + said])
                     if how in BEHIND:
                         what, below = BEHIND[how]
-                        back = place.some(rng, "music", len(y))
+                        back = shaped(rng, len(y), .2, 1.2) if what == "noise" else place.some(rng, "music", len(y))
                         if what == "tv":
                             back = place.some(rng, "talk", len(y)) + .5 * back
                         back = fftconvolve(back, place.room(rng))[:len(y)]

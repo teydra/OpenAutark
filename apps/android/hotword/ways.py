@@ -92,7 +92,8 @@ def spread(missed, said):
 
 
 def table(work, out, *results):
-    from tally import EARLY, LATE, NAMES, lines
+    from tally import EARLY, LATE, NAMES, SOFT, lines
+    names = {**NAMES, **SOFT}
     about = {l[0]: l for path in sorted(glob.glob(f"{work}/about/*.tsv")) for l in lines(path)}
     wrong = {}  # net@limit's name: (limit, wrong ones, hours), over all talk and music the limits were chosen by
     for path in results:
@@ -125,9 +126,9 @@ def table(work, out, *results):
                 first = next((at for at, score in hits[clip] if score >= value), None)  # as in tally.py: the first hit counts
                 if first is None or not -EARLY * RATE <= first - int(end) <= LATE * RATE:
                     missed[limit, net, name[4:], how][who] += 1
-    hows, text = [h for h in NAMES if any(k[1] == h for k in said)], []
+    hows, text = [h for h in names if any(k[1] == h for k in said)], []
     for limit, state in (("lit", "screen on"), ("locked", "locked")):
-        for title, these in [("all surroundings together", hows)] + ([(NAMES[h], [h]) for h in hows] if len(hows) > 1 else []):
+        for title, these in [("all surroundings together", hows)] + ([(names[h], [h]) for h in hows] if len(hows) > 1 else []):
             text += ["", f"## Missed at the limit for \"{state}\", {title}", "",
                      "Missed calls = share ± half its 95% range · **the net's wrong wakes an hour at this very limit**. By the ear alone, before the text check.", "",
                      "| Way | Calls | " + " | ".join(f"{n} at {wrong[f'{n}@{limit}'][0]:.2f}" for n in nets) + " |", "|---" * (2 + len(nets)) + "|"]
