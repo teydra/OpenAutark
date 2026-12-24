@@ -347,6 +347,7 @@ public final class PhoneConnection: RelayEvents {
     private func upgrade(_ wanted: [String], _ current: RelayLink) {
         for (fp, tunnel) in door.through() { // a small tunnel kept until its question was over: the direct way, else the page takes it
             if tunnel.isClosed { links.failed(fp, now: Clock.nowMs(), front: isFront) }
+            else if !wanted.contains(fp) { tunnel.close() } // left the order meanwhile: what links.prune does to a taken one
             else if !tryDirect(fp, at: door.open(tunnel), instead: tunnel, wanted, current) { take(fp, tunnel, nil); settle(wanted, current, nil) }
         }
         guard let fp = links.usedPc(), let used = links.usedChannel(), !used.direct else { return directAgain.reset() }

@@ -304,6 +304,34 @@ final class DoorTests: XCTestCase {
         eventually(5, "the page has it") { statuses.value.last == self.onTunnel }
     }
 
+    /// The company's laptop, which this phone does not pin, is asked while the pinned PC is offline; the PC is back before the answer.
+    func testASmallTunnelToADeviceThatLeftTheOrderIsClosedNotTaken() throws {
+        let company = FakeCompany(), relay = FakeRelay(), direct = FakeDirect()
+        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: company)
+        let laptop = FakeRelay.Pc(seed: Bytes(repeating: 0x27, count: 32), company: company, device: 4, name: "Laptop")
+        laptop.onPeer = { _, frames in frames.hold.insert(Door.method) }
+        let none = answer([])
+        pc.onPeer = { _, frames in frames.answers[Door.method] = { _ in none } }
+        relay.held = "quota"
+        relay.addPc(laptop)
+        direct.host(hosted, pc: laptop)
+        let seed = Bytes(repeating: 0x11, count: 32), statuses = Locked([String]()), home = try net("192.168.1.77")
+        let paired = Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phone",
+                            pcs: Paired.pcsOf([pc.attachRow] as [Any]), company: company.membership(phoneSeed: seed))
+        let connection = PhoneConnection(paired: paired, connector: CombinedConnector(relay: relay, direct: direct), again: DirectAgain(steps: [60_000]),
+                                         door: Door(nets: { [home] }, answerMs: 60_000)) { text, connected in statuses.with { $0.append((connected ? "+" : "-") + text) } }
+        _ = try connection.start(port: 0, gate: "gate-secret", ui: UiFiles(source: MemoryUi([:])))
+        defer { connection.stop() }
+        eventually(10, "the laptop is asked") { relay.frameSides.first?.calls(Door.method).count == 1 }
+        relay.pcCameOnline(pc)
+        eventually(10, "the page has the pinned PC") { statuses.value.last == self.onTunnel }
+        try reply(relay.frameSides[0], answer(["http://" + hosted]))
+        eventually(5, "the laptop's tunnel ended") { relay.peers[0].pipe.isClosed }
+        XCTAssertEqual(direct.attempts, [], "its port is not dialed")
+        XCTAssertEqual(connection.linkedCount, 1)
+        XCTAssertEqual(statuses.value.last, onTunnel)
+    }
+
     // MARK: Door alone
 
     func testAnAnswerCountsForItsQuestionOnceAndOnlyWhileThePortIsOpen() throws {
