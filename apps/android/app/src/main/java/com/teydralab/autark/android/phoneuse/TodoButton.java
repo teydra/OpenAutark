@@ -2800,14 +2800,20 @@ final class TodoButton {
     private void toggleHotword() {
         if (locked() && !Mic.allowed(service)) { say(UNLOCK); return; }
         boolean ask = Hotword.toggle(service);
-        renderQuick();
-        if (!ask) return; // no explaining sentence (Stanislaus, 20.12.2026)
+        switched();
+        if (!ask) return; // no explaining sentence (the owner, 20.12.2026)
         withMic(() -> {
             try { Hotword.follow(service); } catch (RuntimeException refused) { /* the app's next front sets it */ }
         });
     }
 
     private static final String UNLOCK = "Unlock the phone to change this.";
+
+    /** A row of the settings did change: it shows so, and the refusal of a tap before it is not left standing under it. */
+    private void switched() {
+        renderQuick();
+        if (line != null && UNLOCK.contentEquals(line.getText())) say(null);
+    }
 
     /** Does `then` with the microphone. Without the right Android asks for it over the app below, and the bubble goes on where
      *  the tap was (Stanislaus, 20.12.2026: it never opens the Autark app for that). */
@@ -2827,7 +2833,7 @@ final class TodoButton {
     private void togglePhoneAudio() {
         boolean on = !PhoneAudio.on(service);
         PhoneAudio.set(service, on);
-        renderQuick(); // no explaining sentence (Stanislaus, 20.12.2026); the app's Settings say what it means
+        switched(); // no explaining sentence (the owner, 20.12.2026); the app's Settings say what it means
     }
 
     /** One message as the app's chat shows it: the name small above, the words below it in at most `lines` lines, no box around. */
@@ -2923,7 +2929,7 @@ final class TodoButton {
     private void cycleLock() {
         if (locked()) { say(UNLOCK); return; }
         BubbleSettings.choose(place, BubbleLock.next(lockChoiceNow()));
-        renderQuick(); // the row shows the new choice; no explaining sentence (Stanislaus, 20.12.2026)
+        switched(); // the row shows the new choice; no explaining sentence (the owner, 20.12.2026)
     }
 
     private ImageView icon(int actionId, int drawable, String says, Runnable action) {

@@ -67,6 +67,8 @@ public final class BubbleLockTest {
         check(cycle.startsWith("private void cycleLock() {\n        if (locked()) { say(UNLOCK); return; }"), "the lock screen's own choice: only on the unlocked phone");
         check(button.contains("private void toggleHotword() {\n        if (locked() && !Mic.allowed(service)) { say(UNLOCK); return; }\n        boolean ask = Hotword.toggle(service);"), "Hey Autark switches there too, unless Android has to ask for the microphone first");
         check(button.contains("private void togglePhoneAudio() {\n        boolean on = !PhoneAudio.on(service);"), "phone audio switches there too");
+        String done = button.substring(button.indexOf("private void switched() {"));
+        check(done.substring(0, done.indexOf("\n    }\n")).contains("UNLOCK.contentEquals(line.getText())) say(null);") && button.split(" switched\\(\\);", -1).length == 4, "a row that did switch leaves no \"Unlock the phone\" of the tap before it");
         String take = button.substring(button.indexOf("private void dictate(MicSource said) {"));
         int alone = take.indexOf("if (locked() && !ProjectionKeep.parked()) { startDictation(link, null, PhoneAudioText.LOCKED, null); return; }");
         check(alone > 0 && alone < take.indexOf("PhoneAudioAsk.ask("), "and a take there does not wait for a question behind the lock screen");
