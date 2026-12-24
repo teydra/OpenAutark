@@ -10,7 +10,7 @@ import { CannotDraw, WayToIt } from '../Parsed.tsx';
 import type { ViewProps } from '../view-file.ts';
 import { pageLinks, type Place } from './links.ts';
 import { openPdf, pdfJs } from './open-pdf.ts';
-import { drawScale, PAGES_AT_ONCE, pageWindow, type PageSize } from './pages.ts';
+import { brokenOff, drawScale, PAGES_AT_ONCE, pageWindow, type PageSize } from './pages.ts';
 import { drawingDone, newDrawing, put } from './paper.ts';
 import { useZoom } from './zoom.ts';
 
@@ -24,14 +24,17 @@ export default function PdfView({ file }: ViewProps) {
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; first: PageSize } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [failed, setFailed] = useState(false);
-  const [partly, setPartly] = useState(false);
+  const [partly, setPartly] = useState(false); // something on a page can't be drawn
+  const [cut, setCut] = useState(false); // the file ends too early
   const way = useContext(WayToIt);
   useEffect(() => {
     let alive = true;
     let close = () => {};
+    setDoc(null); setQuestion(null); setFailed(false); setPartly(false); setCut(false); // another file came
     void (async () => {
       const bytes = new Uint8Array(await file.blob.arrayBuffer());
       if (!alive) return;
+      setCut(brokenOff(bytes)); // before pdf.js takes the bytes over
       const opening = openPdf(bytes, (give, wrong) => { if (alive) setQuestion({ give, wrong }); }, () => { if (alive) setPartly(true); });
       close = opening.close;
       const pdf = await opening.ready;
@@ -50,7 +53,7 @@ export default function PdfView({ file }: ViewProps) {
   return (
     <>
       <Pages pdf={doc.pdf} first={doc.first} />
-      {partly && <p class="pdf-partly pane-note" role="status">A part of this PDF can't be shown.{way ? ` ${way}` : ''}</p>}
+      {(cut || partly) && <p class="pdf-partly pane-note" role="status">{cut ? 'This PDF is incomplete. Parts of it may be missing.' : "A part of this PDF can't be shown."}{way ? ` ${way}` : ''}</p>}
     </>
   );
 }

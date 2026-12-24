@@ -2,7 +2,7 @@
 // and picture decoders as three packs. As single files they would be 180 more in the APK, in the phone's list of interface files
 // (scripts/ui-list.mjs) and in the service worker's way; most PDFs need none of them.
 // Owns: which files of pdfjs-dist go along, the pack's layout (src/ui/workspace/file-view/pdf/pages.ts unpack reads it), their licences.
-// Never: changes a file of pdf.js.
+// Never: changes a file of pdf.js, but for the one place in WORKER_CONTENTS.
 
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,12 +18,29 @@ const PACKS = {
 /**
  * Runs in the worker before pdf.js. pdf.js draws a page without what it cannot read (a damaged scan, letters without their font) and
  * only writes that into its log, so the worker passes it on: the view (open-pdf.ts, LEFT_OUT) tells the person that something is missing.
- * The words are those of the pinned version; pdf.test.ts reads broken files with it.
+ * The words are those of the pinned version; pdf.test.ts and pdf-damaged.test.ts read broken files with it.
  */
-export const WORKER_START = `if (typeof document === 'undefined') console.warn = (said) => {
-  if (/Image exceeded maximum|Image dimensions are missing|Unable to decode (inline )?image|getOperatorList - ignoring (XObject|errors)|loadFont - (translateFont|preEvaluateFont) failed/.test(said)) postMessage('left out');
+export const WORKER_START = `/* Autark's own first lines, and one changed place below ("Page contents are missing"): scripts/pdf-files.mjs */
+if (typeof document === 'undefined') console.warn = (said) => {
+  if (/Image exceeded maximum|Image dimensions are missing|Unable to decode (inline )?image|getOperatorList - ignoring (XObject|errors|annotation data)|loadFont - (translateFont|preEvaluateFont) failed|Invalid stream:|getContentStream - ignoring sub-stream|Page contents are missing/.test(said)) postMessage('left out');
 };
 `;
+
+/**
+ * Where pdf.js reads a page's contents. It skips each one that is not there (a hole in the file, a damaged object) without a word, so
+ * the page is empty, or half of it is: here it says so. It would log "Indexing all PDF objects", but whole files with a careless index do too.
+ */
+const WORKER_CONTENTS = [
+  'get content(){return this.pageDict.getArray("Contents")}',
+  'get content(){const read=this.pageDict.getArray("Contents");if(this.pageDict.getRaw("Contents")!=null&&[read].flat().some(one=>!one?.getBytes))console.warn("Page contents are missing");return read}',
+];
+
+/** pdf.js's worker as the PDF view runs it. */
+export function workerFrom(source) {
+  const [from, to] = WORKER_CONTENTS;
+  if (source.split(from).length !== 2) throw new Error("pdf.js reads a page's contents in another way now: look at WORKER_CONTENTS in scripts/pdf-files.mjs");
+  return WORKER_START + source.replace(from, () => to);
+}
 
 /** One pack: the list's length, the list as JSON [[name, length], …], the files. */
 export function packed(files) {
@@ -38,7 +55,7 @@ export async function pdfFiles(modules, target) {
   const from = path.join(modules, 'pdfjs-dist');
   await mkdir(target, { recursive: true });
   const worker = await readFile(path.join(from, 'legacy', 'build', 'pdf.worker.min.mjs'), 'utf8');
-  await writeFile(path.join(target, 'worker.js'), WORKER_START + worker); // .js: every server of the interface knows its type
+  await writeFile(path.join(target, 'worker.js'), workerFrom(worker)); // .js: every server of the interface knows its type
   const licences = [['pdf.js', path.join(from, 'LICENSE')]];
   for (const [pack, { folder, takes }] of Object.entries(PACKS)) {
     const names = (await readdir(path.join(from, folder))).sort();

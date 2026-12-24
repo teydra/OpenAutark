@@ -1,6 +1,6 @@
 // The sums behind a PDF's pages on the screen (24.12.2026), apart from the page so they can be tested: how many pixels a page is
-// drawn with, where the pages stand after a pinch, and how the packed files pdf.js reads on the way are taken apart
-// (scripts/pdf-files.mjs packs them: 180 small files would each be a request of their own to a phone's own server).
+// drawn with, where the pages stand after a pinch, whether the file is there to its end, and how the packed files pdf.js reads on the
+// way are taken apart (scripts/pdf-files.mjs packs them: 180 small files would each be a request of their own to a phone's own server).
 // Owns: those sums and the pack's layout. Never: touches the page or pdf.js.
 
 export interface PageSize { width: number; height: number }
@@ -25,6 +25,20 @@ export const SCAN_LIMITS = { maxImageSize: 75_000_000, canvasMaxAreaInBytes: 4 *
 
 /** The worker's word (scripts/pdf-files.mjs) that a page holds something pdf.js could not draw. */
 export const LEFT_OUT = 'left out';
+
+/**
+ * Whether a PDF ends too early, as a download that broke off does. Behind its last object every whole file says where its index starts
+ * (startxref), also one whose index is wrong; pdf.js shows such a piece without a word, with empty pages or an older version of them.
+ */
+export function brokenOff(bytes: Uint8Array): boolean {
+  for (let at = bytes.length - 1; at >= 0; at -= 1) {
+    if (bytes[at] !== 0x73 && bytes[at] !== 0x6f) continue; // "s" or "o": a scan can be 100 MB
+    const [before, here] = [at - 3, at].map((from) => String.fromCharCode(...bytes.subarray(Math.max(from, 0), at + 9))) as [string, string];
+    if (here.startsWith('startxref')) return false;
+    if (/^(end|.?\d\s)obj/s.test(before)) return true; // "endobj" or "12 0 obj", not a word like "object" somebody put behind the end
+  }
+  return true;
+}
 
 /** The scale a page of `size` (its points) is drawn at so it is sharp `width` CSS pixels wide on a screen of `ratio`, within PAGE_PIXELS. */
 export function drawScale(size: PageSize, width: number, ratio: number): number {
