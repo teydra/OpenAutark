@@ -161,7 +161,7 @@ test('DuckDuckGo turns a question away: the next one waits 12 s, and when that o
 });
 
 test('control characters of a page and of the search page reach no line an agent reads', async () => {
-  const w = web({ 'https://html.duckduckgo.com/*': ddg([['Told\u0007', 'https://told.example/c']]), 'https://told.example/c': article('Red \u001b[31malarm\u009b') });
+  const w = web({ 'https://html.duckduckgo.com/*': ddg([['Told\u0007', 'https://control.example/c']]), 'https://control.example/c': article('Red \u001b[31malarm\u009b') }); // an address of its own: pages read lately are kept for the whole file
   const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));
   assert.match(list, /Red \[31malarm/);
   assert.doesNotMatch(list, /[\u0000-\u0008\u000e-\u001f\u007f-\u009f]/);
