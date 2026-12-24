@@ -130,6 +130,9 @@ type BackgroundRow = { agentId: string; command: string; taskId?: string; conver
 /** The one wake each command has: its end, or a restart, takes the place of a word not read yet. */
 const wakeKey = (id: string): string => `command:${id}`;
 
+/** The agents a background command runs for; the next start wakes them when Autark ends before it (wakes/work-state.ts). */
+export const backgroundAgents = (db: RuntimeServices['db']): string[] => new KvRepo(db).list<BackgroundRow>(BACKGROUND_NS).flatMap(({ value }) => value?.agentId ?? []);
+
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
  *  once – its outcome is unknown, never rerun blindly – and its row goes. A word of it not read yet (that it was silent, or ran on)
  *  goes too: it says that the command still runs. Under the person's "Stop all", which a crash cut off before it reached the

@@ -7,18 +7,16 @@ import { chromium } from 'playwright';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
-test('removed phone: switch or forget directly, and keep pairing with no other company', { timeout: 60_000 }, async (t) => {
+test('removed phone: the app says so; it names the company, adds it again, switches or deletes it', { timeout: 60_000 }, async (t) => {
   const { outputFiles } = await build({
     absWorkingDir: root,
     stdin: { contents: `
       import { h, render } from 'preact';
       import { App } from './src/ui/App.tsx';
-      import { rpc } from './src/ui/lib/rpc.ts';
       import { startNativePort } from './src/ui/pwa/native-port.ts';
       import { startPhoneShell } from './src/ui/pwa/phone-companies.ts';
       startNativePort();
       startPhoneShell();
-      rpc.refused.value = 4403;
       render(h(App, {}), document.body);
     `, resolveDir: root },
     bundle: true, write: false, jsx: 'automatic', jsxImportSource: 'preact',
@@ -35,9 +33,7 @@ test('removed phone: switch or forget directly, and keep pairing with no other c
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('http://127.0.0.1/');
   await page.addScriptTag({ content: outputFiles[0].text });
-  // identity-sync P5 (30.11.2026): one calm screen (role alert, App.tsx NoAccess) instead of the old pairing dialog.
-  const removed = page.getByRole('alert').filter({ hasText: 'This phone was removed.' });
-  await removed.waitFor({ timeout: 5000 });
+  const removed = page.getByRole('alert').filter({ hasText: 'This phone was removed from' });
 
   await page.evaluate((list) => {
     const { port1, port2 } = new MessageChannel();
@@ -46,23 +42,30 @@ test('removed phone: switch or forget directly, and keep pairing with no other c
     window.sendCompanies = (rows) => port1.postMessage({ t: 'companies', list: rows });
     window.postMessage('autark-port', location.origin, [port2]);
     window.sendCompanies(list);
+    port1.postMessage({ t: 'status', connected: false });
+    window.sayRemoved = () => port1.postMessage({ t: 'status', connected: false, removed: true });
   }, [current, { id: 'lab', name: 'Teydra Lab' }, { id: 'studio', name: 'Northlight Studio' }]);
+  await page.waitForTimeout(500);
+  assert.equal(await removed.count(), 0, 'no PC reached is not removed');
+  await page.evaluate(() => window.sayRemoved()); // 2.1.199: the PC told the app that the company let this phone go
+  await page.getByText('This phone was removed from Demo Workshop.', { exact: true }).waitFor({ timeout: 5000 });
+  if (process.env.AUTARK_TEST_SHOTS) await page.screenshot({ path: path.join(process.env.AUTARK_TEST_SHOTS, 'removed-phone.png') });
   await removed.getByRole('group', { name: 'Switch to another company' }).waitFor({ timeout: 5000 });
   await removed.getByRole('button', { name: 'Teydra Lab', exact: true }).click({ timeout: 5000 });
   assert.equal(await removed.getByRole('button', { name: 'Northlight Studio', exact: true }).count(), 1);
   assert.equal(await removed.getByRole('button', { name: 'Demo Workshop', exact: true }).count(), 0);
-  await removed.getByRole('button', { name: 'Forget this company' }).click({ timeout: 5000 });
+  await removed.getByRole('button', { name: 'Add it again' }).click({ timeout: 5000 });
+  await removed.getByRole('button', { name: 'Delete from this phone' }).click({ timeout: 5000 });
   await page.waitForFunction(() => window.shellMessages.some(({ t }) => t === 'forget'), undefined, { timeout: 5000 });
-  assert.deepEqual(await page.evaluate(() => window.shellMessages.filter(({ t }) => t === 'switch' || t === 'forget')), [
-    { t: 'switch', id: 'lab' }, { t: 'forget' },
+  assert.deepEqual(await page.evaluate(() => window.shellMessages.filter(({ t }) => ['switch', 'add', 'forget'].includes(t))), [
+    { t: 'switch', id: 'lab' }, { t: 'add' }, { t: 'forget' },
   ]);
 
   await page.evaluate((row) => window.sendCompanies([row]), current);
   await removed.getByRole('button', { name: 'Teydra Lab', exact: true }).waitFor({ state: 'detached', timeout: 5000 });
-  // With no other company: no switch group, Forget stays, and the screen says how to join again with a code (P5 removed
-  // the phone's own pairing-code field – a phone joins with a Company ID or My ID in the app).
+  // With no other company: no switch group; adding it again (the app's own pairing) and taking it off the phone stay.
   assert.equal(await removed.getByRole('group', { name: 'Switch to another company' }).count(), 0);
-  assert.equal(await removed.getByRole('button', { name: 'Forget this company' }).isVisible(), true);
-  assert.match((await removed.textContent()) ?? '', /enter the Company ID or your My ID from Settings › Devices/);
+  assert.equal(await removed.getByRole('button', { name: 'Add it again' }).isVisible(), true);
+  assert.equal(await removed.getByRole('button', { name: 'Delete from this phone' }).isVisible(), true);
   assert.deepEqual(errors, [], 'no page errors');
 });
