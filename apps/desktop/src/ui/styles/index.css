@@ -4,6 +4,7 @@
 
 @import "./tokens.css";
 @import "./base.css";
+@import "./loader.css"; /* the one loading sign, the Autark A drawn by its dot (lib/ui.tsx Spinner) */
 @import "./shell.css";
 @import "./my-id.css"; /* My ID in the profile menu (shell/my-id) */
 @import "./header.css"; /* B-044: one header for every zone (lib/header.tsx) and the notice band */
