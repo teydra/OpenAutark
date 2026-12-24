@@ -123,6 +123,30 @@ test('a take by calls.start first, then the voice: the new holder opens it, and 
   assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER, 'it does not run on beside the new holder');
 });
 
+test('7.1.16: a joined device of another person that names no call gets no realtime voice; the holder still gets it', async () => {
+  const h = setup();
+  const other = { key: 'dev_other', name: 'Other', personId: 'user:2' };
+  h.log.attach(h.chat.id, 'call_ring', PC);
+  h.log.attach(h.chat.id, 'call_ring', other, { handoff: true });
+  assert.deepEqual(h.record().joined?.map((leg) => leg.participant), ['device:dev_other']);
+  await assert.rejects(h.realtime.open(h.chat.id, other), /you are in the call/);
+  assert.equal(h.opened.length, 0, 'no provider session beside the holder\'s');
+  await h.realtime.open(h.chat.id, PC);
+  assert.equal(h.opened.length, 1);
+});
+
+test('7.1.16: the person\'s quiet device that names no call gets no realtime voice; the device they took the call to does', async () => {
+  const h = setup();
+  const phone = { key: 'dev_phone', name: 'Pixel', personId: 'user:1' };
+  h.log.attach(h.chat.id, 'call_ring', PC);
+  h.log.attach(h.chat.id, 'call_ring', phone, { handoff: true });
+  assert.deepEqual([h.record().participant, h.record().joined?.map((leg) => [leg.participant, leg.quiet])], ['device:dev_phone', [['device:pc', true]]]);
+  await assert.rejects(h.realtime.open(h.chat.id, PC), /you are in the call/);
+  assert.equal(h.opened.length, 0);
+  await h.realtime.open(h.chat.id, phone);
+  assert.equal(h.opened.length, 1);
+});
+
 // Calls rebuilt (07.12.2026): this test asserted the old refusal ("several agents" – the voice conversation took such a ring).
 test('a ring in a chat with more agents: the voice speaks as the caller for the whole team and names the others', async () => {
   const h = setup({ group: true });

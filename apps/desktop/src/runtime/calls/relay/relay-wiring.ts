@@ -108,6 +108,9 @@ export function wireMeetingRelay(s: RuntimeServices, { log, rings }: { log: Call
   if (typeof mesh?.register === 'function') mesh.register(METHOD, (params, from) => serve(s, parts, params, from), EVERY_LINK);
 }
 
+/** This PC passes the sound of a meeting on, also one that another PC holds. */
+export const relaysMeeting = (services: object): boolean => (wired.get(services)?.host.running ?? 0) > 0;
+
 export function stopMeetingRelay(services: object): void { wired.get(services)?.stop(); wired.delete(services); }
 
 /** The call the device `key` of this PC is in, and the PC that holds it. */

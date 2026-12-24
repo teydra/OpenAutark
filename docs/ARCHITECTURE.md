@@ -74,7 +74,8 @@ tells the AI.
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
   in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
   Service also on a desktop Chromium does not know), `app-relaunch.ts` (opening Autark again after a quit; Linux through
-  its own `sh`, because Electron's relaunch passes "no new privileges" on and an AppImage cannot mount), `launcher*.ts` ("Start with Windows" = keep agents running:
+  its own `sh`, because Electron's relaunch passes "no new privileges" on and an AppImage cannot mount), `linux-service.ts` (what
+  outlives an app that runs as a systemd service gets a service of its own), `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two
@@ -325,6 +326,14 @@ watcher's ring and morning-pass timers §4.3).
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
 * **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
   open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
+* **Rest** (23.12.2026): a company that stands completely still ends itself, and the wake helper starts it again at its next due
+  time or on a start from another device. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
+  awake (`compose/rest-readiness.ts`, `system.restReadiness`), the rule is `shared/model/company-rest.ts`: 30 minutes without
+  a break, the next due time more than an hour away, anything unproven counts as busy. **Whatever only a running company
+  notices (a watcher, a hook, a listener) needs its word in `CHECKS` there**, or it is missed while the company rests. The end
+  is planned: `run-state.json` says `by: "rest"`, linked PCs keep `away.rests` and start it when it has to act (`devices/rest-wake.ts`).
+  A Linux PC without a screen never rests: its virtual screen may end with the app, and the helper would start it on none. The same holds for the screen of an SSH session.
+  Nor does an AppImage: the wake helper is a file inside it and could not go on without the app.
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since
   21.11.2026 other due groups that are plain chat groups woken only by agents' lines (no line or answer of a person, no
@@ -2528,7 +2537,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
-  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
+  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, App Store) joins with the same code flow and links through
   the meeting server's tunnel; `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;

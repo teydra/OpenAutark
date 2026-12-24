@@ -157,6 +157,9 @@ export class PeerServer {
   /** Like update(), and tries again after a failed listen (host resume, a new pairing). */
   refresh(): Promise<void> { return this.enqueue(true); }
 
+  /** A joiner or a linking window needs this listener right now. */
+  get held(): boolean { return this.holds > 0; }
+
   /** Keeps the listener open until the returned release runs; resolves once it listens (or could not). */
   async hold(): Promise<() => void> {
     this.holds++;

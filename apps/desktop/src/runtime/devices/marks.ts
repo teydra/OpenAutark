@@ -5,10 +5,12 @@
 // Beside it stand when the device was last linked and, for an entry that went, which one took its place (`into`) and which
 // pairing that was said of (`about`): one paired again under its key since and then taken out was taken out by a person.
 // The company's PCs tell each other at every link-up and when something changed (company.marks): from a CEO's device
-// everything counts, from another one only what it says about its own person's devices. twins.ts decides; the rows that end go
-// by the company's own removal (removals.ts), so their keys and numbers are never given again. A member's device ends only
-// that member's own phones. The PC inside a phone (caps.onPhone) has no mark, is never merged, and follows its phone's entry –
-// to another key only by the same mark: what a person accepted in a phone's place may be another phone.
+// everything counts, from another one only what it says about its own person's devices. A phone that stands twice is told of
+// at each link that begins, and before the later of two entries ends, every PC that may end one is asked (agreed). twins.ts
+// decides; the rows that end go by the company's own removal (removals.ts), so their keys and numbers are never given again.
+// A member's device ends only that member's own phones. The PC inside a phone (caps.onPhone) has no mark, is never merged,
+// and follows its phone's entry – to another key only by the same mark: what a person accepted in a phone's place may be
+// another phone.
 // That it leaves with a phone a person took out is for the one who does so to say (remove.ts), never to be read from a removal:
 // the word that the entry was only merged into another may still be on its way, or lost at a PC on an older version.
 // Owns: the kept marks, their exchange, and acting on twins.ts. Never: a name as proof, or a raw mark in the database.
@@ -25,13 +27,15 @@ import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
 import { EVERY_LINK, type DeviceMesh } from './mesh.ts';
 import type { DevicesRepo } from './repo.ts';
-import { mergesOf, type TwinRow } from './twins.ts';
+import { cameLater, mergesOf, staysBeside, type TwinRow } from './twins.ts';
 
 export const MARKS_METHOD = 'company.marks';
 /** How many entries one message carries, and how many about unknown keys wait for the lists. */
 const MOST = 256;
 /** A row seen only this shortly after it was made was seen by its pairing, not by a link. */
 const PAIRING_MS = 60_000;
+/** How long after the other PCs were asked about two entries they are asked about them again. */
+const ASK_AGAIN_MS = 60_000;
 
 /**
  * What is kept for a device key, by this PC's clock; `at`: when the mark was said, `linkedAt`: when it was last known to be
@@ -91,6 +95,8 @@ export class DeviceMarks {
   /** Entries about keys the lists do not hold yet, with the PC that told them. */
   private readonly early = new Map<string, { entry: Told; from: string }>();
   private readonly linkedPcs = new Set<string>();
+  /** When the other PCs were last asked whether an entry may end: `end|into` → that time. */
+  private readonly asked = new Map<string, number>();
   private readonly offs: Array<() => void> = [];
   private looking = false;
   private stopped = false;
@@ -99,7 +105,7 @@ export class DeviceMarks {
 
   start(): void {
     const { bus, keys, mesh } = this.deps;
-    mesh.register(MARKS_METHOD, async (params, from) => { this.hear(params, from); return { ok: true }; }, EVERY_LINK);
+    mesh.register(MARKS_METHOD, async (params, from) => { this.hear(params, from); return { ok: true, ...this.word((params as { ask?: unknown } | null)?.ask) }; }, EVERY_LINK);
     this.offs.push(
       bus.on('device.upserted', (device) => {
         if (device.self || device.kind !== 'pc') return;
@@ -145,7 +151,9 @@ export class DeviceMarks {
 
   /** A phone's link with this PC began or ended. Only the begin shows that the phone uses this entry: an end may be noticed hours late. */
   phone(deviceId: string, online: boolean): void {
-    if (online) this.linked(this.deps.repo.get(deviceId)?.publicKey);
+    const key = online ? this.deps.repo.get(deviceId)?.publicKey : undefined;
+    this.linked(key);
+    if (key && this.sameDevice(key).filter((device) => device.removedAt === undefined).length > 1) this.tell(key); // before another PC ends it as unused
     this.look();
   }
 
@@ -162,6 +170,9 @@ export class DeviceMarks {
   mergedAway(key: string): boolean { return this.into(this.deps.numbers(), key) !== undefined; }
 
   private rows(numbers: Numbers, key: string): DeviceEntry[] { return numbers.devices({ withRemoved: true }).filter((device) => device.key === key); }
+
+  /** When this key first came in: one paired again under it is no later entry, because another PC may not have heard of that yet. */
+  private came(numbers: Numbers, key: string): { key: string; addedAt: number } { return { key, addedAt: Math.min(...this.rows(numbers, key).map((row) => row.addedAt)) }; }
 
   /** The key of the row that took the place of this key's present one, listed here or not. */
   private into(numbers: Numbers | undefined, key: string): string | undefined {
@@ -331,7 +342,47 @@ export class DeviceMarks {
     };
   }
 
-  private merge(): void {
+  /**
+   * Whether the later of two entries of one device may end now. This PC may not know that the device uses it on another PC,
+   * which then ends the earlier one, and none would be left. So every PC that may end one of the two is asked for its word
+   * first, and `merge` runs once more when all of them gave it. One that is away or on an older version gives none: both stay.
+   */
+  private agreed(numbers: Numbers, old: DeviceEntry, kept: DeviceEntry): boolean {
+    const others = numbers.devices().filter((pc) => pc.kind === 'pc' && pc.key !== this.deps.selfKey
+      && [old, kept].some((device) => saysRemoved(numbers.user(pc.user), device)));
+    if (!others.length) return true;
+    const pair = `${old.key}|${kept.key}`;
+    const now = this.deps.clock.now();
+    if (Math.abs(now - (this.asked.get(pair) ?? -Infinity)) < ASK_AGAIN_MS || !others.every((pc) => pc.ref !== undefined && this.deps.mesh.online(pc.ref))) return false;
+    this.asked.set(pair, now);
+    void Promise.all(others.map((pc) => this.ask(pc.ref!, old.key!, kept.key!))).then((words) => {
+      if (words.every(Boolean) && !this.stopped) this.merge(pair);
+    }).catch((error: unknown) => this.deps.log.debug('one device keeps both entries for now', { error: String((error as Error)?.message ?? error) }));
+    return false;
+  }
+
+  /** Another PC's word that it keeps `into` whatever comes; what it knows of the two is taken in first. */
+  private async ask(pc: string, end: string, into: string): Promise<boolean> {
+    const marks = [this.told(end), this.told(into)].filter((entry) => entry !== undefined);
+    const answer = await this.deps.mesh.call(pc, MARKS_METHOD, { marks, ask: [end, into] }) as { keeps?: unknown } | null;
+    this.hear(answer, pc);
+    return answer?.keeps === true;
+  }
+
+  /** This PC's word to one that asks whether `end` may go for `into`; nothing: it did not ask. */
+  private word(asked: unknown): { keeps?: boolean; marks?: Sent[] } {
+    if (!Array.isArray(asked)) return {};
+    const numbers = this.deps.numbers();
+    const [end, into] = asked.map((key: unknown) => (numbers && isKey(key) ? liveDevice(numbers, key) : undefined));
+    if (!end?.key || !into?.key) return { keeps: false };
+    return {
+      keeps: staysBeside(this.row(into), this.row(end), this.deps.clock.now()),
+      marks: [this.told(end.key), this.told(into.key)].filter((entry) => entry !== undefined),
+    };
+  }
+
+  /** `agreed`: the pair (`end|into`) every other PC just gave its word on. */
+  private merge(agreed?: string): void {
     const numbers = this.deps.numbers();
     const self = numbers?.self();
     if (!numbers || !self) return;
@@ -343,6 +394,7 @@ export class DeviceMarks {
       const old = liveDevice(numbers, end);
       const kept = liveDevice(numbers, into);
       if (!old?.ref || !kept?.ref || !saysRemoved(numbers.user(self.user), old)) continue; // a CEO's device does it
+      if (cameLater(this.came(numbers, end), this.came(numbers, into)) && agreed !== `${end}|${into}` && !this.agreed(numbers, old, kept)) continue;
       if (old.kind === 'pc' && !this.deps.agentsFollow(old.ref, kept.ref)) continue;
       if (this.into(numbers, end) !== into) this.went(end, into, old);
       this.deps.log.info('one device had two entries: the one it no longer uses ends', { kind: old.kind, ended: old.n, stays: kept.n });

@@ -14,6 +14,15 @@
 // - links.ts       the lines to the person's other devices, line.ts: what is said on them, near.ts: finding them on this network
 // - whom.ts        which devices those are; patience.ts and turns.ts: how much work they may make here, one thing after the other
 // - notes.ts       names, and which removal has not reached whom: beside the signed list, never deciding anything
+// - notice.ts      the one notification that a new device asks: on every PC of the person, and gone once it is answered
+// - said.ts, said-digits.ts, join-tool.ts   an agent's way to join and let in: only with what the person has just said to it
+// - joining.ts     how a new device comes in with two digits: puts together what lies in join/
+//   join/run.ts, request.ts    the new device: who answers for the number, its digits, its word, the list
+//   join/desk.ts               the device that is in: the requests that wait, the digits typed there
+//   join/tries.ts              how many tries either side has left, on the disk
+//   join/words.ts, sealed.ts   what the two say to each other, and how it is sealed; told.ts: whether one of them was removed
+//   join/near-ask.ts, server-line.ts   the two ways between them
+//   join/list-ask.ts, introduce.ts     the list once more, for a device that is in and one that has not heard of it
 // Owns: the door to the key, the list and the Speaker. Never: screens, connections, loading a company.
 
 export { personStore, PersonStore, type PersonDeps } from './store.ts';

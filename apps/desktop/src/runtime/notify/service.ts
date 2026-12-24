@@ -90,6 +90,8 @@ export class Notifications implements NotificationService {
     return () => { this.channels.delete(channel); };
   }
 
+  get waiting(): boolean { return this.held.length > 0; }
+
   notify(input: NotificationInput): void {
     // an ask is one notice, its to-do's with the buttons: its line in the room right after adds none (and would replace it on the phone)
     if (input.kind === 'reply' && this.deps.clock.now() - (this.recent.get(`todo:${input.taskId}`) ?? -Infinity) < DEDUPE_MS) return;

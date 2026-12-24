@@ -12,7 +12,7 @@ import type { Account } from '../../shared/model/providers.ts';
 import { redactText } from '../../shared/secrets/redact-text.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { planBlocked } from './cli.ts';
-import { mergeLimits } from './limits.ts';
+import { joinReading } from './limits.ts';
 
 /** A check's message as it is kept and shown: its first line, redacted (redact-text.ts), short, no " · " (route lines are cut there). */
 export function checkReason(message: string | undefined): string | undefined {
@@ -40,7 +40,7 @@ export class CheckReadings {
       if (account.state === 'error' && reason && reason !== account.checkMessage) return { ...account, checkMessage: reason, limits: unverified };
       return last !== unverified ? { ...account, limits: unverified } : undefined;
     }
-    const merged = result.limits ? mergeLimits(last, result.limits) : undefined;
+    const merged = result.limits ? joinReading(last, result.limits) : undefined; // a cached reading may be older than a turn's report
     const limits = merged ? (result.state === 'ok' ? merged : { ...merged, accountWideReadAt: undefined }) : unverified;
     const cooling = account.coolingUntil !== undefined && account.coolingUntil > now;
     return {

@@ -6,6 +6,8 @@
 // - dueDelay: the next timer until the company is needed; when that is, says shared/model/company-need.ts needOf.
 // - companyGone (21.12.2026): helpers that outlived "Remove company" brought its folder back (logs\sleeper.log only) – a helper
 //   whose data folder or wake file is missing, or whose folder holds the removal mark, ends quietly.
+// - resting (12.1.3, 24.12.2026): the company ended itself because it stood still, so a wake another PC sends by itself starts it;
+//   after any other end only a person's does.
 // Owns: those decisions. Never: reads files, starts anything or touches the clock itself.
 
 import type { RunState, SleeperMark } from '../../shared/model/launch.ts';
@@ -23,6 +25,9 @@ export function appRunning(state: Partial<RunState> | undefined, alive: Alive): 
   if (state?.state !== 'running') return false;
   return typeof state.pid !== 'number' || alive(state.pid);
 }
+
+/** The company ended itself because it stood still (shared/model/company-rest.ts), and no person closed it since. */
+export const resting = (state: Partial<RunState> | undefined): boolean => state?.state === 'quit' && state.by === 'rest';
 
 /** Another live helper holds this data folder. */
 export function otherHelper(mark: Partial<SleeperMark> | undefined, self: number, alive: Alive): boolean {
