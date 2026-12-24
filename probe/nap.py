@@ -272,14 +272,26 @@ def shot(name):
         file.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
 
 
-def rested(name, since, seconds=420):
+def state(name):
+    """What decides about a nap (WakeDoze.alone, WakeRhythm) and what keeps the phone awake, as Android tells it."""
+    note(f'{name}: battery ' + ' '.join(sh('dumpsys battery | grep -E "powered|status|level"').split()))
+    note(f'{name}: exempt ' + ' '.join(sh('dumpsys deviceidle whitelist | grep autark').split()) + '; alarms ' + ' | '.join(' '.join(l.split())[:150] for l in sh('dumpsys alarm | grep -E "HEY_AUTARK"').splitlines()[:8]))
+    locks = sh('dumpsys power'); at = locks.find('Wake Locks: size')
+    note(f'{name}: ' + ' | '.join(' '.join(l.split())[:110] for l in locks[at:at + 2500].split('\n\n')[0].splitlines()[:10]))
+    prefs = sh(f'run-as {PKG} cat shared_prefs/todo_button.xml')
+    note(f'{name}: gave up ' + str(re.findall(r'name="wake_nap_poor" value="(\d+)"', prefs)) + ' hours ' + str(sorted(set((hours() or '').split(',')))) + ' phone clock ' + sh('date').strip())
+
+
+def rested(name, since, seconds=450):
     """Waits for the nap and says how long the phone lay still before it."""
     begin = nap(since, seconds)
     if begin is None:
-        note(f'{name}: NO NAP within {seconds} s'); note('\n'.join(ours(since)[-30:])); note('hours ' + str(hours()))
-        note('recordings ' + str(recordings(since)[-6:])); keep(**{name: 'no nap'})
+        note(f'{name}: NO NAP within {seconds} s'); note('\n'.join(ours(since)[-30:])); state(name)
+        note('recordings ' + str(recordings(since)[-6:])); note('\n'.join(monitor())); keep(**{name: 'no nap'})
         return None
-    note(f'{name}: nap began {begin:.3f}, {begin - since:.1f} s after {since:.3f}')
+    opened = next((a for a, b in recordings(since) if b == begin), None)  # a listener opened anew waits as long as a first one
+    note(f'{name}: nap began {begin:.3f}, {begin - since:.1f} s after the phone lay still ({since:.3f}), its microphone had been open {opened and round(begin - opened, 1)} s')
+    BEGAN.append(dict(name=name, still=round(begin - since, 1), open=opened and round(begin - opened, 1))); keep(began=BEGAN)
     return begin
 
 
@@ -294,6 +306,7 @@ def measure(name, begin, until):
     return rows
 
 
+BEGAN = []
 SAMPLER = '''while :; do
 echo "S $(date +%s.%N)"
 dumpsys power | grep -E "_WAKE_LOCK +'(autark:|AudioIn)" | cut -c1-90
@@ -407,13 +420,18 @@ def deaf():
 def control(takes):
     """The same voices to a phone that listens all the time: what is missed here is the net's, not the nap's."""
     takes = list(takes)
+    time.sleep(45)  # the emulator's microphone, closed and opened within half a second at the lock, gives 30 s of silence; the app opens it anew
     while True:
         out = {}
         for take in takes:
             path, long = words(take)
             began, _, line = said(f'control, voice {take} ({long:.2f} s), full listening', path)
             out[take] = bool(line)
-            time.sleep(14)
+            if line:  # a take runs now; when it is over the listener opens the microphone anew
+                again = wait('Hey Autark: listening', line[0] + 1, 60)
+                note(f'      listens again {again and round(again[0] - line[0], 1)} s after it heard the words'); time.sleep(8)
+            else:
+                time.sleep(6)
             for text in ours(began - 0.3):
                 note('      ' + text[:230])
             if len(out) == 3 and not any(out.values()):
@@ -427,18 +445,30 @@ def control(takes):
         note('no voice was heard, another way in'); feed(MODES[0]); time.sleep(3)
     if RESULT['feed'] == 'always':
         note('only a stream that queues is heard, and that says nothing about a nap'); deaf()
+    SURE.extend(take for take in out if out[take])
+
+
+SURE = []  # the voices a phone that listens all the time does hear
+
+
+def renewed():
+    """The words were called in this hour, so this process does not nap in it (WakeHabit.CALLED): a new one, in which nobody called."""
+    note('a new process, nobody called in it'); return fresh()
 
 
 # ---------------------------------------------------------------- the jobs
 def quiet_night():
-    control([0, 1, 2])
-    sh('input keyevent 224'); time.sleep(3)
-    still = lock()
+    control([0, 1, 2, 3, 4])
+    still = renewed()
     begin = rested('first nap', still)
     if not begin:
         return
     with open(OUT + '/samples.txt', 'w') as file:
         sampler = subprocess.Popen(['adb', 'shell', 'sh /data/local/tmp/s.sh'], stdout=file)
+        for at in (40, 200, 330, 560):  # the PC was never there: does anything hold the phone awake or ring for it?
+            while now() < begin + at:
+                time.sleep(1)
+            state(f'nap, minute {at / 60:.1f}, the PC out of reach')
         over = wait('nap over', begin, 11 * 60)
         sampler.terminate(); sh('pkill -f s.sh')
     note(f'10 minutes: {over}, {over and over[0] - begin:.1f} s after it began')
@@ -449,13 +479,17 @@ def quiet_night():
     note(f'full listening again at {back}'); time.sleep(20); poll()
     last = recordings(now() - 15)
     note(f'20 s later the recordings are {last}')
-    after = said('after it gave up', words(0)[0])
-    time.sleep(15)
-    after2 = said('after it gave up, again', words(1)[0])
-    keep(heard_after=[bool(after[2]), bool(after2[2])])
+    state('after it gave up')
     # it said "no more": 6 more minutes of stillness begin none
-    since = now(); more = nap(since, 380)
-    note(f'another nap within 380 s of stillness: {more}'); keep(naps_again=more)
+    since = now(); more = nap(since, 380); poll()
+    note(f'another nap within 380 s of stillness: {more}; its recordings {recordings(now() - 5)}'); keep(naps_again=more)
+    heard = []
+    for take in (SURE or [2, 4])[:3]:
+        line = said(f'after it gave up, voice {take}', words(take)[0])[2]; heard.append(bool(line))
+        if line:
+            wait('Hey Autark: listening', line[0] + 1, 60)
+        time.sleep(8)
+    keep(heard_after=heard); note('\n'.join(ours(since)[-30:]))
 
 
 def noise_and_clicks(still):
@@ -531,9 +565,9 @@ def taken(begin):
     note('\n'.join(ours(at)))
     other.terminate(); time.sleep(8)
     out['after_other_app'] = deaf_or_not('the other app is gone', lit)
-    out['words_after_other_app'] = bool(said('after the other app', words(0)[0])[2])
-    keep(taken=out); time.sleep(14)
-    begin = rested('nap before a refused microphone', lock())
+    out['words_after_other_app'] = bool(said('after the other app', words((SURE or [2])[0])[0])[2])
+    keep(taken=out)
+    begin = rested('nap before a refused microphone', renewed())
     if not begin:
         return
     while now() < begin + 17:
@@ -547,7 +581,7 @@ def taken(begin):
     first = reopened(back, 100)
     note(f'allowed again at {back:.3f}, a recording open {first and round(first - back, 1)} s later'); time.sleep(3)
     out['after_refused'] = deaf_or_not('allowed again', lit)
-    out['words_after_refused'] = bool(said('after the refusal', words(1)[0])[2])
+    out['words_after_refused'] = bool(said('after the refusal', words((SURE or [2])[0])[0])[2])
     out['open_after_s'] = first and round(first - back, 1)
     note('\n'.join(ours(at)))
     keep(taken=out)
@@ -585,7 +619,7 @@ def somebody(still):
 def offsets(still, wanted, first):
     control(range(first, first + 5))
     out = []
-    since = now()
+    since = renewed()
     for i, shift in enumerate(wanted):
         take = first + i
         path, long = words(take)
@@ -601,6 +635,8 @@ def offsets(still, wanted, first):
         if not line:
             again = said('  said again 3 s later', path, 4, ended + 3)
             row['heard_second'] = bool(again[2])
+            over = logged('nap over', began)
+            row.update(over=over and [round(over[0][0] - reached, 2), over[0][1]])
         poll()
         close = min((r[0] for r in recordings(began - 12)), key=lambda s: abs(s + shift - reached), default=None)
         row.update(length=round(long, 2), real_offset=close and round(reached - close, 2), looks=[[round(r[0] - reached, 2), r[1] and round(r[1] - reached, 2)] for r in recordings(began - 7)])
@@ -608,7 +644,7 @@ def offsets(still, wanted, first):
         note('  ' + json.dumps(row))
         for text in ours(began - 0.5):
             note('      ' + text[:230])
-        since = now()
+        since = renewed() if line or row.get('heard_second') else now()
         time.sleep(3)
     note('hours still rare: ' + str(set((hours() or '').split(','))))
 
@@ -629,7 +665,7 @@ try:
     open(OUT + '/audio.txt', 'w').write(text[text.find('RecordActivityMonitor'):][:12000])
     note(f'rig {os.environ.get("RIG")}, room {np.median([r for _, r in HEARD[-200:]]):.0f} RMS; recordings {recordings()}')
     if JOB in ('B1', 'B2'):
-        control([0, 1, 2]); sh('input keyevent 224'); time.sleep(3); still = lock()
+        control([0, 1, 2, 3, 4]); still = renewed()
     {'A': quiet_night, 'B1': lambda: noise_and_clicks(still), 'B2': lambda: somebody(still),
      'C1': lambda: offsets(still, [0.0, 1.0, 2.0, 3.0, 4.0], 0), 'C2': lambda: offsets(still, [0.5, 1.5, 2.5, 3.5, 4.5], 0)}[JOB]()
 finally:
