@@ -38,7 +38,7 @@ import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, saysMore, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, saysMore, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, STOP_WORDS, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
@@ -198,9 +198,9 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const alone = !before && hit && verb(order, [hit.from]) && order.every((word, n) => FILLER.has(word) || (n >= hit.from && n < hit.from + hit.count));
     return alone && more && more < KEEP_WORDS ? { ...reading, want: 'call' } : reading;
   };
-  /** The question back about a call that must not start as it was read (unheard); undefined when it may. While somebody still speaks, and in a longer dictation, it is no question either. */
+  /** The question back about a call that must not start as it was read (unheard, uncalled); undefined when it may. While somebody still speaks, and in a longer dictation, it is no question either. */
   const whomOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand | undefined => {
-    const others = unheard(target, all, text, reading);
+    const others = unheard(target, all, text, reading) ?? (kindOf(target, reading.want) === 'call' && uncalled(target, text) ? [] : undefined);
     if (!others) return undefined;
     const kept = keptBy(text, reading, target);
     if (input.amid || !(short || reading.back) || (kept && !input.places)) return rest;
