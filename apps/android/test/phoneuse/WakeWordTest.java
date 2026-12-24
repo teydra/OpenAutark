@@ -331,19 +331,29 @@ public final class WakeWordTest {
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
         String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
         String wakeHost = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        private boolean dark()");
-        check(woken.contains("wakeTasksVisible = !dark && look == Look.PANEL && openRow == null && words() != null && words().isShown();")
-                && woken.indexOf("wakeTasksVisible =") < woken.indexOf("ensure();") && woken.contains("else if (words() != null) wakeDictate();")
-                && wakeHost.contains("private final MicDraft tasksDraft;")
-                && wakeHost.contains("tasksDraft = wakeTasksVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;"),
-                "only the Tasks field already in sight gets a snapshot, even when empty, never a later panel or chat");
+        check(woken.contains("wakeFieldVisible = !dark && look == Look.PANEL && words() != null && words().isShown();")
+                && woken.indexOf("wakeFieldVisible =") < woken.indexOf("ensure();") && woken.contains("else if (words() != null) wakeDictate();")
+                && wakeHost.contains("private final MicDraft visibleDraft;")
+                && wakeHost.contains("visibleDraft = wakeFieldVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;"),
+                "the field already in sight gets a snapshot, even an empty chat, never a later panel");
         check(snapshot.contains("final String text = currentText();") && snapshot.contains("final List<TodoPost.Item> files = post.files();")
                 && snapshot.contains("final List<TodoPost.Shot> shots = post.shots();") && snapshot.contains("return matches(currentText())")
                 && snapshot.contains("text.equals(now)") && snapshot.contains("!joining.isEmpty()")
-                && sends.contains("boolean changedTasks = request.tasks && (tasksDraft != null ? !tasksDraft.current() : !draftEmpty() || !joining.isEmpty());")
-                && sends.indexOf("tasksDraft.current()") < sends.indexOf("wakeEnded();"),
-                "a PC edit, a changed screenshot or a file still arriving keeps the draft out of a spoken Tasks send");
-        check(sends.contains("if (changedTasks || !draftEmpty() && request.separate(wakeFrom == Look.PANEL, openRow)) { sendAlone(request); return; }") && sends.indexOf("sendAlone(request)") < sends.indexOf("putWords(request.text);"),
-                "an unfinished line in the closed panel does not go along, nor an open one with words for somebody else");
+                && sends.contains("boolean current = visibleDraft == null ? draftEmpty() && joining.isEmpty() : visibleDraft.current();")
+                && sends.contains("boolean mayUseField = current && (draftEmpty() || !request.separate(visibleDraft != null, before));")
+                && sends.indexOf("visibleDraft.current()") < sends.indexOf("wakeEnded();"),
+                "a PC edit, a changed screenshot or a file still arriving keeps the draft out of every spoken send");
+        check(snapshot.contains("final BubbleNow.Row row = openRow;")
+                && sends.contains("BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;")
+                && sends.contains("boolean sameLink = link == UseLink.linked() && (openRow == null || link.origin().equals(openPlace));")
+                && sends.contains("SpokenTurn.Request apart = request.apart(before, openRow, sameLink, mayUseField);")
+                && sends.contains("if (apart != null) { sendAlone(apart, link.origin()); return; }")
+                && sends.indexOf("sendAlone(apart") < sends.indexOf("putWords(request.text);"),
+                "the original destination is checked even when the new field is empty, before anything is inserted");
+        check(alone.contains("request.hold ? java.util.Collections.singletonList(Outbox.WAIT) : Outbox.marks(")
+                && alone.contains("if (request.hold) { waitsChanged(); return; }")
+                && alone.indexOf("if (request.hold)") < alone.indexOf("sendOutbox();"),
+                "a changed destination keeps the words for review, with no picture, success tick or dispatch");
         // spoken run 51493191796: the panel the words had opened stood open after their call, and the next words took the line in it along
         check(part(button, "    private void callByVoice(", "    private boolean spokenCall;").contains("wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !writes();")
                 && part(button, "    private void woke() {", "    private void wakeLight() {").contains("if (look != Look.PANEL || !wakePanel || writes()) wakeFrom = ")
@@ -363,7 +373,7 @@ public final class WakeWordTest {
                 "a call that fails opens the panel as it was: the words' own, or his");
         check(alone.contains("put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);") && !alone.contains("draftSent()") && alone.contains("holdToPanel(request.text, problem[0]);"),
                 "it stays, with its files, and a note that could not go waits behind it");
-        check(alone.contains("boolean people = request.to != null && request.to.people;") && alone.contains("boolean dark = locked();") && alone.contains("Outbox.marks(lockChoiceNow(), dark)") && alone.contains("picture = people || dark ? null : captureAtSend();") && alone.contains("body = picture == null ? request.text : spokenBody(request.text, page);"),
+        check(alone.contains("boolean people = request.to != null && request.to.people;") && alone.contains("boolean dark = locked();") && alone.contains("Outbox.marks(lockChoiceNow(), dark)") && alone.contains("picture = request.hold || people || dark ? null : captureAtSend();") && alone.contains("body = picture == null ? request.text : spokenBody(request.text, page);"),
                 "another person gets the words alone: no picture, no word about one");
         check(alone.contains("if (look != Look.PANEL) holdSent();") && alone.contains("clockLine()") && away.contains("|| ticking ||"), "and he sees that it was noted, also with the PC away and with a bubble the words called out");
         // the same run, Android 12: after the panel's first opening Android gives no picture until a restart, and the note waited for a tap

@@ -104,6 +104,15 @@ final class SpokenTurn {
         boolean separate(boolean visible, BubbleNow.Row open) {
             return !visible || to != null || (tasks ? open != null : at > 0);
         }
+
+        /** At dispatch (including the quiet timer), null means the panel can send as usual. A change of
+         *  destination needs the owner's tap on the original one, unless the words named their own.
+         *  If only the draft changed, the words still go to the original destination, on their own. */
+        Request apart(BubbleNow.Row before, BubbleNow.Row now, boolean sameLink, boolean mayUseField) {
+            if (!sameLink || !placed() && before != now) return new Request(text, placed() ? to : before, at, true, tasks);
+            if (mayUseField) return null;
+            return placed() ? this : new Request(text, before, 0, false);
+        }
     }
 
     /** At the second tap on the panel mic only. A PC that ignored closingOnly could have read a command

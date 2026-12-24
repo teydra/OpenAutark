@@ -295,6 +295,33 @@ public final class SpokenTurnTest {
         SpokenTurn.Request field = new SpokenTurn.Request("Buy milk", null, 0, false);
         check(!field.placed() && !field.separate(true, row) && field.separate(false, row), "a plain send follows the visible field");
 
+        // A row can change while the PC answers an immediate Send or during a note's final quiet.
+        BubbleNow.Row other = new BubbleNow.Row(false, "c2", "Other", "", 0, false, 0, false, false, true, false);
+        for (String kind : new String[] { "send", "note" }) {
+            Fake f = new Fake(false, false);
+            f.speak(3_000).quiet(1_400).answer(said(kind, "text", "Buy milk.", "done", true));
+            if (kind.equals("note")) {
+                check(f.sent == null, "the note still waits while the field can change");
+                f.quiet(SpokenTurn.NOTE_MS);
+            }
+            SpokenTurn.Request plain = f.sent;
+            check(plain != null && !plain.placed(), kind + " has no explicit destination");
+            check(plain.apart(row, row, true, true) == null && plain.apart(null, null, true, true) == null,
+                    "an unchanged chat or Tasks field sends normally");
+            SpokenTurn.Request moved = plain.apart(row, other, true, true);
+            check(moved.hold && moved.to == row && "Buy milk.".equals(moved.text), "even an empty replacement chat cannot take the words");
+            check(plain.apart(null, row, true, false).hold && plain.apart(row, null, true, false).hold,
+                    "opening or closing a chat needs a tap, even if a file also arrived");
+            check(plain.apart(null, null, false, true).hold, "a different company never receives the words");
+            SpokenTurn.Request alone = plain.apart(row, row, true, false);
+            check(!alone.hold && alone.to == row && alone.to.people && plain.apart(null, null, true, false).to == null,
+                    "a changed draft alone: just the words to the original destination");
+        }
+        SpokenTurn.Request explicit = new SpokenTurn.Request("Buy milk.", null, 0, false, true);
+        check(explicit.apart(row, other, true, false) == explicit, "explicit Tasks stays Tasks, with no chat draft");
+        SpokenTurn.Request named = new SpokenTurn.Request("Buy milk.", other, 0, false);
+        check(named.apart(null, row, true, false) == named, "a named chat stays the named chat");
+
         String words = "Buy milk. Send it to tasks.";
         Map<String, Object> send = said("send", "text", "Buy milk.", "closing", true, "tasks", true);
         SpokenTurn.Closing task = SpokenTurn.Closing.read(send, words, false);

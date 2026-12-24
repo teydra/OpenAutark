@@ -385,8 +385,8 @@ final class TodoButton {
     private final WakePace wakePace = new WakePace();
     /** How the bubble looked before the words opened the panel: a wrong reaction folds back to it. */
     private Look wakeFrom = Look.PANEL;
-    /** Only a Tasks field already in sight at the hit starts its take synchronously (woke). A late attach cannot claim a draft. */
-    private boolean wakeTasksVisible;
+    /** A field already in sight at the hit starts its take synchronously (woke). A late attach cannot claim a draft or chat. */
+    private boolean wakeFieldVisible;
     /** The panel is open only because the words opened it, and the call they asked for left it so: until a finger touches it, it is
      *  no panel he writes in, and the next words start from how the bubble looked before (wakeFrom). */
     private boolean wakePanel;
@@ -3957,7 +3957,7 @@ final class TodoButton {
         boolean dark = guarded();
         if (closed || micBusy()) { stopWake(); return; }
         if (!wakeAny) WakeLine.woke(service); // before anything is drawn; any voice only once the take proved to be for me (startDictation)
-        wakeTasksVisible = !dark && look == Look.PANEL && openRow == null && words() != null && words().isShown();
+        wakeFieldVisible = !dark && look == Look.PANEL && words() != null && words().isShown();
         if (!dark && root == null) { // not drawn yet (it lay under the dark cover): it comes out for what is said now
             summoned = true;
             ensure();
@@ -4051,12 +4051,12 @@ final class TodoButton {
         private WakeTalk hears;
         private boolean went; // a request of the locked phone was kept, to go out or to wait
 
-        private final MicDraft tasksDraft;
+        private final MicDraft visibleDraft;
 
         WakeHost(UseLink link, Dictation take) {
             this.link = link;
             this.take = take;
-            tasksDraft = wakeTasksVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;
+            visibleDraft = wakeFieldVisible && wakeFrom == Look.PANEL ? new MicDraft(link) : null;
         }
 
         private boolean dark() { return talk != null && talk.locked(); }
@@ -4114,14 +4114,17 @@ final class TodoButton {
         @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
             if (dictation != take) return;
             if (dark()) { sendLocked(request, (kept) -> { went = kept; sent.accept(kept); }); return; }
-            // DraftSync can bring a different line or files from the PC while we listen. Check even an
-            // initially empty field, before wakeEnded releases the take. Never wait for a file still joining.
-            boolean changedTasks = request.tasks && (tasksDraft != null ? !tasksDraft.current() : !draftEmpty() || !joining.isEmpty());
+            // Even an empty field can change destination, or receive words or files from DraftSync, while
+            // the PC reads the order or the quiet timer runs. Check before wakeEnded releases the take.
+            BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;
+            boolean sameLink = link == UseLink.linked() && (openRow == null || link.origin().equals(openPlace));
+            boolean current = visibleDraft == null ? draftEmpty() && joining.isEmpty() : visibleDraft.current();
+            boolean mayUseField = current && (draftEmpty() || !request.separate(visibleDraft != null, before));
+            SpokenTurn.Request apart = request.apart(before, openRow, sameLink, mayUseField);
             take.cancel(); // PC and phone have the words: they go out without the end word
             WakeLine.done(service);
             wakeEnded();
-            // No hidden draft, or one for somebody else, goes with these words.
-            if (changedTasks || !draftEmpty() && request.separate(wakeFrom == Look.PANEL, openRow)) { sendAlone(request); return; }
+            if (apart != null) { sendAlone(apart, link.origin()); return; }
             putWords(request.text);
             handsFree = true;
             submit(false, request);
@@ -4145,15 +4148,15 @@ final class TodoButton {
 
     /** Said while an unfinished line lay in the closed panel – begun on the phone, or in the PC's Tasks field, which is the same
      *  draft: only what was said goes, with the page's picture, and that line stays as it was. With the panel open he was writing
-     *  there, and the words go on with it – unless they say themselves where they go ("tell Clara …", put). */
-    private void sendAlone(SpokenTurn.Request request) {
+     *  there, and the words go on with it – unless they say themselves where they go ("tell Clara …", put).
+     *  If the destination changed under a plain Send, only the words wait for review, in the original company. */
+    private void sendAlone(SpokenTurn.Request request, String company) {
         int epoch = draftEpoch;
-        String company = company();
         boolean dark = locked();
-        List<String> marks = Outbox.marks(lockChoiceNow(), dark);
+        List<String> marks = request.hold ? java.util.Collections.singletonList(Outbox.WAIT) : Outbox.marks(lockChoiceNow(), dark);
         boolean people = request.to != null && request.to.people; // another person reads the words alone, and a lock screen is no page (submit)
-        FutureTask<TodoPost.Shot> picture = people || dark ? null : captureAtSend();
-        say("Sending …");
+        FutureTask<TodoPost.Shot> picture = request.hold || people || dark ? null : captureAtSend();
+        if (!request.hold) say("Sending …");
         run(() -> {
             String[] problem = { null };
             try {
@@ -4176,6 +4179,7 @@ final class TodoButton {
                     holdToPanel(request.text, problem[0]);
                     return;
                 }
+                if (request.hold) { waitsChanged(); return; }
                 leftDraft = currentText();
                 if (look == Look.PANEL && wakeFrom != Look.PANEL && !writes()) show(wakeFrom);
                 if (look != Look.PANEL) holdSent(); // noted: the tick at once, the task's name once the PC took it (roundEnded)
