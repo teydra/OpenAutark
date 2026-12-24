@@ -24,10 +24,7 @@ jobs:
         run: |
           git config user.name rig; git config user.email rig@localhost
           app=$(jq -r .app probe/run.json)
-          if git fetch -q origin refs/heads/rig/hey-join-app; then
-            late=$(git rev-parse FETCH_HEAD)
-            if git merge -q --no-edit "$late"; then app=$late; else git merge --abort; echo "::warning::$late does not join the rig, $app stands"; fi
-          fi
+          git merge-base --is-ancestor "$app" HEAD # exactly this commit is tested, no later one
           echo "APPCOMMIT $app"; echo "app=$app" >> "$GITHUB_OUTPUT"
       - id: run
         run: echo "jobs=$(jq -c .jobs probe/run.json)" >> "$GITHUB_OUTPUT"
