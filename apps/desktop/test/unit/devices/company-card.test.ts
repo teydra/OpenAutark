@@ -81,7 +81,7 @@ test("a member's PC takes the company's name and logo as it links, keeps its own
   await quiet();
   assert.deepEqual([member.profile().company, member.profile().logoFileId], ['Northlight & Co', next.id], 'at once, without a restart');
 
-  company.settings.update({ profile: { logoFileId: null } });
+  company.settings.update({ profile: { logoFileId: null as unknown as undefined } }); // as the settings page clears it
   await quiet();
   assert.deepEqual([member.profile().company, member.profile().logoFileId ?? null], ['Northlight & Co', null], 'a logo taken away is gone there too');
 });

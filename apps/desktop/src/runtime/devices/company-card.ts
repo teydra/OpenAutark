@@ -14,6 +14,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { explicitCompanyName } from '../../shared/model/companies.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import type { Device } from '../../shared/model/devices.ts';
+import type { Profile } from '../../shared/model/system.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { detectMime } from '../files/mime.ts';
 import { errorText } from './basics.ts';
@@ -181,7 +182,7 @@ export class CompanyCard {
     settings.latest?.();
     const { profile } = settings.get();
     const same = 'company' in value ? profile?.company === value.company : (profile?.logoFileId ?? null) === value.logoFileId;
-    if (!same) settings.update({ profile: value });
+    if (!same) settings.update({ profile: value as Partial<Profile> }); // null: none, as in the settings file
   }
 
   private async here(id: string): Promise<boolean> {
