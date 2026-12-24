@@ -755,8 +755,12 @@ public final class UseService extends AccessibilityService {
         int[] size = screen();
         synchronized (shooting) {
             observation.dispatch(screenshotField(null));
-            try { return CoverShot.take(this, size[0], size[1]); }
-            catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.REFUSED, unavailable.getClass().getName()); }
+            Object approval = ApprovalPage.captureTicket();
+            try {
+                Bitmap shot = CoverShot.take(this, size[0], size[1], session.exposed);
+                if (approval != ApprovalPage.captureTicket()) throw ShotFail.of(ShotFail.Why.CHANGED);
+                return shot;
+            } catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.REFUSED, unavailable.getClass().getName()); }
         }
     }
 

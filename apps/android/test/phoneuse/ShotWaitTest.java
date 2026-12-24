@@ -387,6 +387,11 @@ public final class ShotWaitTest {
                 && capture2.contains("if (!request.ready() || session != BubbleTyping.session() || current != this || shown != bubble || button != todo)\n"
                         + "                    throw ShotFail.of(ShotFail.Why.CHANGED);\n                return shot.get();")
                 && capture2.contains("page.matches(capturePage(session))"), "shared route and callback checks");
+        String dark = source("app/src/main/java/com/teydralab/autark/android/phoneuse/CoverShot.java");
+        check(service.contains("CoverShot.take(this, size[0], size[1], session.exposed)")
+                && dark.contains("edited && type == AccessibilityWindowInfo.TYPE_INPUT_METHOD")
+                && dark.contains("BubbleTyping.class.getName().contentEquals(root.getClassName())"),
+                "no fading editor or pending predictions in a dark-screen capture");
         String typing = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTyping.java");
         check(service.contains("BubbleTyping.connect(this);") && service.indexOf("BubbleTyping.connect(this);") < service.indexOf("current = this;")
                 && typing.contains("session = session.launch();") && typing.indexOf("session = session.launch();") < typing.indexOf("context.startActivity(intent)")

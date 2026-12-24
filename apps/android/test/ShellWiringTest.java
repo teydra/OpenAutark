@@ -321,6 +321,10 @@ public final class ShellWiringTest {
         check(approval.contains("clear = null;") && approval.contains("if (--visible == 0) clear = new Object();")
                 && use.contains("Object approval = ApprovalPage.captureTicket();") && use.contains("if (approval != ApprovalPage.captureTicket()) throw"),
                 "no Autark capture across an approval page");
+        String darkCapture = between(use, "private Bitmap coverShot(", "private Bitmap clearShot(");
+        check(darkCapture.contains("Object approval = ApprovalPage.captureTicket();")
+                && darkCapture.contains("if (approval != ApprovalPage.captureTicket()) throw"),
+                "an approval page also stops a dark-screen capture");
         check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
     }
 
