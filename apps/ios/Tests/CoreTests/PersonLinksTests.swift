@@ -366,6 +366,47 @@ final class PersonLinksTests: XCTestCase {
         XCTAssertEqual(silent.first?.isClosed, true)
     }
 
+    /// Those it still has to tell may be off for weeks. Whoever gives it no line has said nothing, so it still counts as one that does not know.
+    func testADeviceThatLeftTriesAtMostOnceAnHourAndIsHeardWhenTheOtherOneIsBack() throws {
+        let net = TestNet(), all = try net.people(("office", nil), ("phone", "office"))
+        let (office, phone) = (try found(all["office"]), try found(all["phone"]))
+        let p = try LineSite(net, phone), its = fingerprint(try office.me)
+        var dials = [Int64]()
+        net.at[its] = { [time = net.time] pipe, _ in
+            dials.append(time.at)
+            pipe.close(code: 4003)
+        }
+        func longest() -> Int64 { zip(dials, dials.dropFirst()).map { $1 - $0 }.max() ?? 0 }
+        p.links.reach()
+        net.pass(20 * minute)
+        XCTAssertTrue((minute..<minute + 1_000).contains(longest()), "one that is in tries each minute")
+
+        _ = try PersonActs(speaker: phone.speaker, notes: p.notes).leave()
+        dials = []
+        p.links.tell()
+        net.pass(12 * 60 * minute)
+        XCTAssertTrue((60 * minute..<61 * minute).contains(longest()))
+        XCTAssertLessThan(dials.count, 24)
+        XCTAssertEqual(p.notes.read().knows.values.map(\.count), [0])
+        XCTAssertEqual(try p.links.pins().map(\.pub), [try office.me])
+
+        for moved in [false, true] {
+            let before = dials.count
+            if moved { p.links.found(its) } else { p.links.wake() }
+            net.pass(5_000)
+            XCTAssertGreaterThan(dials.count, before, "it does not wait out its rest")
+            net.pass(3 * 60 * minute)
+        }
+
+        let a = try LineSite(net, office)
+        XCTAssertTrue(try a.has(phone))
+        p.links.wake()
+        net.pass(5_000)
+        XCTAssertFalse(try a.has(phone))
+        XCTAssertTrue(try p.links.pins().isEmpty)
+        XCTAssertFalse(try p.online(office))
+    }
+
     func testStoppedNoLineStaysAndNoneComes() throws {
         let net = TestNet(), all = try net.people(("office", nil), ("laptop", "office"))
         let (office, laptop) = (try found(all["office"]), try found(all["laptop"]))

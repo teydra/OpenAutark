@@ -24,13 +24,18 @@ struct PersonActs {
 
     enum Start { case speaks, joins }
 
-    /// Whether this phone speaks as soon as the app runs: it is in a My ID, or it left one and some do not know it yet, or its word to join went
-    /// out and no list came. `joins`: for the last one alone (PersonStore.speak). nil: it says nothing to anybody.
-    static func start(_ look: PersonLook, _ kept: PersonNotes.Kept) -> Start? {
+    /// So long a phone that left goes on telling those that do not know it, from the day on it first saw its own leaving. Some may have heard it
+    /// from another device and give it no line any more, and some may never come back.
+    static let tells: Int64 = 30 * 24 * 3_600_000
+
+    /// Whether this phone speaks as soon as the app runs: it is in a My ID, or it left one and somebody in it does not know that yet (`tells`), or
+    /// its word to join went out and no list came. `joins`: for the last one alone (PersonStore.speak). nil: it says nothing to anybody.
+    static func start(_ look: PersonLook, _ kept: PersonNotes.Kept, now: Int64) -> Start? {
         if look.is == .in { return .speaks }
         if look.joining?.by != nil { return .joins }
-        guard look.is == .left, let me = look.me, let leaving = look.list?.left(me) else { return nil }
-        return kept.knows[leaving.mark] == nil ? nil : .speaks
+        guard look.is == .left, let me = look.me, let leaving = look.list?.left(me), kept.knows[leaving.mark] != nil,
+              now - (look.days[leaving.id]?.seen ?? now) < tells else { return nil }
+        return PersonWhom(look, kept, now: now).pins.isEmpty ? nil : .speaks
     }
 
     /// At every start, before `start` is asked: an entry that takes a device out and was signed here, but has no note beside it, gets the empty one.

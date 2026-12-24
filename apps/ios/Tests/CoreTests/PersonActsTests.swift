@@ -5,7 +5,7 @@ import XCTest
 
 final class PersonActsTests: XCTestCase {
     private func acts(_ phone: TestPhone) -> PersonActs { PersonActs(speaker: phone.speaker, notes: PersonNotes(phone.place)) }
-    private func start(_ phone: TestPhone) throws -> PersonActs.Start? { PersonActs.start(try phone.look, PersonNotes(phone.place).read()) }
+    private func start(_ phone: TestPhone) throws -> PersonActs.Start? { PersonActs.start(try phone.look, PersonNotes(phone.place).read(), now: phone.now) }
     /// The code of the refusal; nil: there was none.
     private func refused(_ step: () throws -> Void) -> String? {
         do { try step() } catch { return (error as? LinkRefusal)?.code ?? "another error" }
@@ -72,6 +72,47 @@ final class PersonActsTests: XCTestCase {
         XCTAssertEqual(try start(b), .speaks)
         PersonNotes(b.place).change { $0.knows[leaving.mark] = nil }
         XCTAssertNil(try start(b))
+    }
+
+    func testOneThatLeftSpeaksUntilTheLastOneKnowsIt() throws {
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        try c.joins(a)
+        let leaving = try acts(c).leave(), (one, other) = (try a.me, try b.me)
+        XCTAssertEqual(try start(c), .speaks)
+        PersonNotes(c.place).change { $0.knows[leaving.mark] = [one] }
+        XCTAssertEqual(try start(c), .speaks)
+        PersonNotes(c.place).change { $0.knows[leaving.mark] = [one, other] }
+        XCTAssertNil(try start(c))
+        _ = try c.speaker.newKey()
+        _ = try c.asks(a).get()
+        XCTAssertEqual(try start(c), .joins, "coming back is asked for as by any other device")
+        c.day = 31
+        XCTAssertEqual(try start(c), .joins)
+    }
+
+    func testOneThatLeftAloneHasNobodyToTell() throws {
+        let a = try TestPhone()
+        try a.speaker.begin()
+        _ = try acts(a).leave()
+        XCTAssertEqual(PersonNotes(a.place).read().knows.count, 1)
+        XCTAssertNil(try start(a))
+    }
+
+    /// From the day it saw its own leaving, whenever it came to that My ID.
+    func testOneThatLeftGoesOnTellingForThirtyDaysAtMost() throws {
+        let (a, b) = (try TestPhone(), try TestPhone())
+        try a.speaker.begin()
+        try b.joins(a)
+        b.day = 100
+        _ = try acts(b).leave()
+        for (day, speaks) in [(100, true), (129, true), (130, false), (500, false)] {
+            b.day = day
+            XCTAssertEqual(try start(b) == .speaks, speaks, "day \(day)")
+        }
+        b.day = 90
+        XCTAssertEqual(try start(b), .speaks, "a clock that was put back ends nothing")
     }
 
     func testOneWhoseWordWentOutAsksForItsListAgain() throws {
@@ -336,9 +377,10 @@ final class PersonActsTests: XCTestCase {
 
     /// `speaker` alone writes the entry: so it stands there when the app ends right after it.
     func testAnEntryWithoutItsNoteGetsTheEmptyOneAtTheNextStart() throws {
-        let (a, b) = (try TestPhone(), try TestPhone())
+        let (a, b, c) = (try TestPhone(), try TestPhone(), try TestPhone())
         try a.speaker.begin()
         try b.joins(a)
+        try c.joins(a)
         XCTAssertTrue(done(try a.removes(try b.me)))
         let removal = try found(try a.entries.last).mark
         XCTAssertNil(PersonNotes(a.place).read().knows[removal])

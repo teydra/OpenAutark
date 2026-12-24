@@ -31,6 +31,8 @@ struct PersonWhom {
     let there: Set<PersonKey>
     /// When others come up; nil: there is room for all.
     let next: Int64?
+    /// This device is in itself. One that left is not, and its pins are those that do not know it yet.
+    var isIn: Bool { me.map { there.contains($0) } ?? false }
 
     init(_ look: PersonLook, _ notes: PersonNotes.Kept, now: Int64) {
         me = look.me

@@ -33,6 +33,8 @@ final class PersonLinks {
 
     private static let first: Int64 = 2_000
     private static let longest: Int64 = 60_000
+    /// The longest rest of a device that left: those it still has to tell may be off for weeks.
+    private static let longestLeft: Int64 = 3_600_000
     /// Two lines opened at each other at the same moment.
     private static let sameMoment: Int64 = 10_000
     private static let seen: Int64 = 1_000
@@ -316,7 +318,8 @@ final class PersonLinks {
 
     private func rest(_ key: PersonKey) {
         if stopped || rests[key] != nil { return }
-        let out = self.out(key), ms = min(PersonLinks.longest, (waited[key] ?? PersonLinks.first / 2) * 2)
+        let longest = (try? whom())?.isIn == false ? PersonLinks.longestLeft : PersonLinks.longest
+        let out = self.out(key), ms = min(longest, (waited[key] ?? PersonLinks.first / 2) * 2)
         waited[key] = ms
         rests[key] = (stop: deps.timers(max(ms, Int64(patience.left(key, out: out).rounded(.up)))) { [weak self] in
             self?.rests[key] = nil

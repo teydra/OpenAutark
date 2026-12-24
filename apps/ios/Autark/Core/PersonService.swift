@@ -3,7 +3,9 @@
 // - No key: no connection. This phone never begins by itself (PersonActs.start).
 // - `sealed`: its key or its record cannot be opened right now. Tried again after 5 and then every 30 seconds, and when the page asks. A new key
 //   instead of a silent one is only the person's press, and even then the old one is tried once more first.
-// - `copied`: its key is not here. Only a second look 5 seconds later says so (`gone`); until then it is `sealed`.
+// - `copied`: its key is not here. Only a second look 5 seconds later says so (`missing`); until then it is `sealed`.
+// - A phone that left comes to rest: it speaks only while somebody in that My ID does not know it yet, and for 30 days at most. Then nothing of
+//   it stays open, and a later start opens nothing.
 // - Only in front. iOS ends the sockets of an app that is not, so the lines are given up then and begin again when it is back. That is no error.
 //   What was pressed shortly before is told when the lines stand again; only a leaving and a last word go on for the few seconds they need.
 // Everything runs on the owner's one queue (PersonRuntime).
@@ -34,6 +36,7 @@ final class PersonService {
     static let looks = 50
     static let between: Int64 = 100
     private static let unread: Int64 = 2_000
+    private static let tellsEach: Int64 = 3_600_000
 
     private final class Speaking {
         let speaker: PersonSpeaker
@@ -42,6 +45,8 @@ final class PersonService {
         var near: PersonNear?
         /// The phone is out, and its last word is on the way.
         var ends = false
+        /// When a phone that left looks again whether it still has somebody to tell (`told`).
+        var later: (() -> Void)?
 
         init(_ speaker: PersonSpeaker, _ links: PersonLinks, _ relay: PersonRelay) {
             self.speaker = speaker
@@ -62,7 +67,7 @@ final class PersonService {
     /// Whether the key opens was looked at once since the start.
     private var opened = false
     private var again: (() -> Void)?
-    /// The keychain said that there is no such key (`gone`); `sure`: 5 seconds went by since then.
+    /// The keychain said that there is no such key (`missing`); `sure`: 5 seconds went by since then.
     private var missed = false
     private var sure = false
     private var second: (() -> Void)?
@@ -116,7 +121,7 @@ final class PersonService {
         do {
             let look = try deps.store.look()
             PersonActs.mend(look, deps.notes)
-            guard let start = PersonActs.start(look, deps.notes.read()) else { rests(); return }
+            guard let start = PersonActs.start(look, deps.notes.read(), now: deps.clock()) else { rests(); return }
             let joins = start == .joins // another device may list the key it waits with already, so that one is waited for just the same
             let spoken = try deps.store.speak(joins: joins)
             if case .copied = spoken {} else { found() }
@@ -124,7 +129,7 @@ final class PersonService {
             case .speaker(let speaker): if joins { rests() } else { speak(speaker) }
             case .sealed: stays(.sealed)
             case .copied:
-                if !gone() { stays(.sealed) } else if joins { rests() } else { stays(.copied) } // trying again would change nothing: the person decides
+                if !missing() { stays(.sealed) } else if joins { rests() } else { stays(.copied) } // trying again would change nothing: the person decides
             }
         } catch { // the record cannot be read at the moment, which never means that there is none
             found()
@@ -142,7 +147,7 @@ final class PersonService {
 
     /// Whether it counts that the keychain has no such key. It can say so for a moment about a key that is there, so the first look that says it
     /// is taken for a shut key; what counts is a look at least 5 seconds later, with none between them that said anything else.
-    private func gone() -> Bool {
+    private func missing() -> Bool {
         if missed { return sure }
         missed = true
         second = deps.timers(PersonService.sealedFirst) { [weak self] in
@@ -180,12 +185,12 @@ final class PersonService {
         guard front, !stopped else { return } // it is told when the app is back
         let look: PersonLook
         do { look = try deps.store.look() } catch { stays(.sealed); return }
-        guard PersonActs.start(look, deps.notes.read()) == .speaks, let me = look.me, let root = look.root else { return }
+        guard PersonActs.start(look, deps.notes.read(), now: deps.clock()) == .speaks, let me = look.me, let root = look.root else { return }
 
         let store = deps.store, notes = deps.notes, changed = deps.changed
         let links = PersonLinks(PersonLinks.Deps(
             line: PersonLine.Deps(look: { try store.look() }, speaker: speaker, notes: notes, clock: deps.clock, card: deps.card,
-                                  changed: { [weak self] in self?.listed() }, noted: changed),
+                                  changed: { [weak self] in self?.listed() }, noted: { [weak self] in self?.noted() }),
             ways: [{ [weak self] fp in self?.speaking?.near?.way(fp) }, { [weak self] fp in self?.speaking?.relay.way(fp) }],
             timers: deps.timers,
             sign: { bytes in
@@ -208,12 +213,14 @@ final class PersonService {
         relay.start()
         now.near?.start()
         links.reach()
+        told()
         changed()
     }
 
     private func quiet() {
         guard let now = speaking else { return }
         speaking = nil
+        now.later?()
         now.near?.stop()
         now.links.stop()
         now.relay.stop()
@@ -226,8 +233,35 @@ final class PersonService {
         if let now = speaking, !gone(now) {
             now.links.tell()
             now.relay.refresh()
+            told()
         }
         deps.changed()
+    }
+
+    /// Only names, times or who has heard what.
+    private func noted() {
+        told()
+        deps.changed()
+    }
+
+    /// A phone that left comes to rest as soon as nobody is left who has to hear it. It also looks each hour, for its time may be over
+    /// (PersonActs.tells) while nobody can be reached.
+    private func told() {
+        guard let now = speaking, !now.ends, let all = toldAll else { return }
+        now.later?()
+        now.later = deps.timers(all ? 0 : PersonService.tellsEach) { [weak self, weak now] in // whoever says so goes on first
+            guard let self = self, let now = now, self.speaking === now, !now.ends else { return }
+            if self.toldAll != true { self.told(); return }
+            self.quiet()
+            self.deps.changed()
+        }
+    }
+
+    /// Whether this phone, which left, has nobody left to tell; nil: it did not leave. A record that cannot be read now says nothing yet.
+    private var toldAll: Bool? {
+        guard let look = try? deps.store.look() else { return false }
+        guard look.is == .left else { return nil }
+        return PersonActs.start(look, deps.notes.read(), now: deps.clock()) == nil
     }
 
     /// Another device removed this one: it has nothing left to tell. True: so it is. The connection goes as soon as its last word is with the

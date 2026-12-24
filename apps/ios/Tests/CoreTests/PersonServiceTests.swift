@@ -290,6 +290,65 @@ final class PersonServiceTests: XCTestCase {
         for one in [a, b] { XCTAssertNotNil(try one.shows(c)["left"]) }
     }
 
+    func testAPhoneThatLeftComesToRestAsSoonAsTheLastOneKnowsIt() throws {
+        let all = try phones(server, 3), (a, b, c) = (all[0], all[1], all[2]), its = fingerprint(try c.phone.me)
+        try a.phone.tells(b.phone)
+        try c.phone.speaker.leave()
+        for one in [a, c] { one.service.front(true) }
+        time.run(10 * minute)
+        XCTAssertNotNil(try a.shows(c)["left"])
+        XCTAssertEqual(Array(c.notes.read().knows.values), [[try a.phone.me]])
+        XCTAssertTrue(server.online.contains(its), "one of them was not there yet")
+        a.service.front(false)
+        b.service.front(true)
+        time.run(minute)
+        XCTAssertNotNil(try b.shows(c)["left"], "it comes later and hears it all the same")
+        XCTAssertEqual(server.online, [fingerprint(try b.phone.me)])
+        XCTAssertEqual([c.word, b.word], ["left", "in"])
+        b.service.front(false)
+        time.run(minute)
+        XCTAssertEqual([server.open, time.waiting], [0, 0], "nothing of it stays open")
+        let (tries, nears) = (server.tries.count, c.nears)
+        c.service.wake()
+        c.service.front(false)
+        c.service.front(true)
+        XCTAssertEqual(c.word, "left")
+        time.run(hour)
+        XCTAssertEqual([server.tries.count, c.nears, time.waiting], [tries, nears, 0], "and a later start opens nothing")
+    }
+
+    func testAPhoneThatLeftAloneOpensNothing() throws {
+        let a = try phones(server, 1)[0]
+        try a.phone.speaker.leave()
+        a.service.front(true)
+        a.service.wake()
+        time.run(hour)
+        XCTAssertEqual([server.tries.count, a.nears, time.waiting], [0, 0, 0])
+        XCTAssertNil(a.service.get()["waits"])
+    }
+
+    func testThirtyDaysAfterItLeftAPhoneComesToRestThoughSomebodyDoesNotKnowIt() throws {
+        let b = try phones(server, 2)[1], left = time.at
+        try b.phone.speaker.leave()
+        b.service.front(true)
+        time.run(minute)
+        XCTAssertEqual(server.open, 1)
+        b.service.front(false)
+        time.run(minute)
+        time.at = left + 30 * TestPhone.day - 2 * hour
+        b.service.front(true)
+        time.run(hour)
+        XCTAssertEqual(server.open, 1, "not yet")
+        time.run(3 * hour)
+        XCTAssertEqual([server.open, time.waiting], [0, 0], "its time was over while it ran")
+        let tries = server.tries.count
+        b.service.wake()
+        b.service.front(false)
+        b.service.front(true)
+        time.run(hour)
+        XCTAssertEqual([server.tries.count, b.nears], [tries, 2], "a later start does not begin again")
+    }
+
     func testAfterARemovalTheAppEndedInNobodyWhoHeardItIsShownAsBehind() throws {
         let all = try phones(server, 3), (a, b, c) = (all[0], all[1], all[2])
         XCTAssertTrue(done(try a.phone.removes(try c.phone.me)))
