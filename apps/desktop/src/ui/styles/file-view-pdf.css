@@ -20,6 +20,8 @@
 .pdf-words > :not(.markedContent), .pdf-words .markedContent span:not(.markedContent) { --font-height: 0; --scale-x: 1; --rotate: 0deg; z-index: 1; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .pdf-words .markedContent { display: contents; }
 .pdf-words br { pointer-events: none; }
+/* while the mouse marks, the line breaks take no part: past a line's end or between two lines the mark would jump to the end of the page. They are back when it lets go, so copied text keeps its lines */
+@media (hover: hover) and (pointer: fine) { .pdf-pages:active .pdf-words br { display: none; } }
 .pdf-words br::selection { background: transparent; }
 .pdf-words ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
 
