@@ -323,6 +323,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     warn: (message, data) => log.warn(message, data),
     lifecycle: (message, data) => log.info(message, data),
     managed: new ManagedPathStore({ db, now: () => clock.now(), device: () => selfId(db) }),
+    ...(options.fakeEngine || process.env.WORKFORCE_TEST_DATA ? {} : { claudeTries: { store: new KvRepo(db), onModels: (accountId: string) => catalog.relistAccount(accountId) } }),
     onLimits: (accountId, limits) => { try { accounts.updateLimits(accountId, limits); } catch (error) { log.warn('limits update failed', { error: String(error) }); } },
   });
   s.engines = engines;
