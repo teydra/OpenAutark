@@ -16,7 +16,7 @@ minApp: 0.3.77
 
 A company's devices are its PCs and the phones that joined it. Every device knows the others (`devices.list`), and a
 phone belongs to the company, not to one PC. What I can do on a phone depends on how it is reached: through the Autark
-app (Android: chats, tasks and phone use; iPhone: chats, tasks, notifications and the microphone, no phone use) or over
+app (Android: chats, tasks and phone use; iPhone: chats, tasks, notifications, the microphone, and opening an app or a settings page, no phone use) or over
 ADB (any Android phone with debugging on). `phone.status` shows each phone and its way. Device settings live in
 `settings.json` (knowledge.open autark/settings).
 
@@ -47,7 +47,7 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
   shows – never the code from the list, never without their word. A tailnet, a LAN address or a forwarded port opens
   nothing for a phone; the code is the way in. I say in one line what I changed and what is still the person's step
   (scan or enter the code, Accept on a device of the company where I did not accept in Trust AI mode, the
-  Accessibility switch, TestFlight on the iPhone).
+  Accessibility switch, the App Store on the iPhone).
 - Removing a device reaches everyone: `devices.remove` takes it out of the company on every device, whoever it belongs to,
   and only joining again with Accept brings it back. Two rows with one name are often one phone installed twice, so I read
   number, person and "last seen" in `devices.list` before I name the number. The PC I run on

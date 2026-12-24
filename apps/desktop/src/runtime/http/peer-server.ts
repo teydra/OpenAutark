@@ -194,6 +194,12 @@ export class PeerServer {
   /** The port this listener accepts on (undefined while closed). */
   port(): number | undefined { return this.open?.port; }
 
+  /** The port it is reached on over IPv4 from outside this home: the one the router gave, else its own (a forward set by hand). */
+  outsidePort(): number | undefined {
+    const mapped = this.open && this.keeper?.url();
+    return mapped ? Number(new URL(mapped).port || 80) : this.port();
+  }
+
   /** Base URLs other PCs dial – read now (DHCP and VPNs change them); the fallback while closed. */
   addresses(): string[] {
     const mapped = this.open && this.keeper?.url();

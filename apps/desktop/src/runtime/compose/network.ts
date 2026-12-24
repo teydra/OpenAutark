@@ -42,6 +42,7 @@ import { wakeTimersInfo } from '../day/wake-timers.ts'; // 16.12.2026: "Wake thi
 import { diskAccessInfo } from '../../host/mac-disk-access.ts'; // 2.1.90: Settings › General says when macOS will keep asking for folders
 import { RestartPause } from './restart-pause.ts';
 import { callHub } from '../calls/live/hub-of.ts';
+import { keepRelayShut } from '../calls/relay/relay-wiring.ts';
 import { restartReadiness } from './restart-readiness.ts';
 import { restReadiness } from './rest-readiness.ts';
 import { settingsTools } from '../settings/pages-tool.ts';
@@ -118,6 +119,7 @@ export function createNetwork(options: NetworkOptions): Network {
     adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, relay: options.relay,
     rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
   });
+  if (options.peer === 'off' || options.peer === 'self') keepRelayShut(s); // 24.12.2026: the setting still says 'lan' on a phone
   createPeople(s); // F-52: people of the organisation – person tokens, revocation
 
   const onboarding = new Onboarding({ services });

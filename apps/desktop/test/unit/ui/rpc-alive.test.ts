@@ -8,6 +8,7 @@
 import { mock, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { ANSWER_QUIET_MS } from '../../../src/ui/lib/line-waits.ts';
 import { OLDEST_PC } from '../../../src/ui/lib/pc-floor.ts';
 
 interface Frame { id?: number; method?: string; params?: { topics?: string[] } }
@@ -190,20 +191,20 @@ test('one health entry: pull-down then resume give one reopen; on a live socket 
 });
 
 test('one answer deadline per socket: many calls without an answer arm one, an answer clears it', async (t) => {
-  const { mod, rpc, opened } = await page(t);
+  const { rpc, opened } = await page(t);
   const socket = await opened();
   const mocked = globalThis.setTimeout;
   let armed = 0;
-  globalThis.setTimeout = ((fn: () => void, ms?: number) => { if (ms === mod.ANSWER_QUIET_MS) armed += 1; return mocked(fn, ms); }) as typeof setTimeout;
+  globalThis.setTimeout = ((fn: () => void, ms?: number) => { if (ms === ANSWER_QUIET_MS) armed += 1; return mocked(fn, ms); }) as typeof setTimeout;
   try {
     for (let i = 0; i < 10; i++) void rpc.call('devices.list').catch(() => undefined);
     assert.equal(armed, 1, 'ten calls, one deadline');
     socket.answer(socket.sent.find((frame) => frame.method === 'devices.list')!.id); // an answer (sent[0] is the Hello): the calls out so far wait without a deadline
-    mock.timers.tick(mod.ANSWER_QUIET_MS);
+    mock.timers.tick(ANSWER_QUIET_MS);
     assert.equal(socket.probes().length, 0);
     void rpc.call('devices.list').catch(() => undefined);
     assert.equal(armed, 2, 'the next call arms it again');
-    mock.timers.tick(mod.ANSWER_QUIET_MS);
+    mock.timers.tick(ANSWER_QUIET_MS);
     assert.equal(socket.probes().length, 1, 'no answer since: one probe');
   } finally { globalThis.setTimeout = mocked; }
 });

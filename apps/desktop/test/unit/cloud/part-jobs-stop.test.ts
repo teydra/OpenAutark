@@ -9,6 +9,8 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { CloudFiles } from '../../../src/runtime/cloud/files.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { stopCloud } from '../../../src/runtime/compose/cloud.ts';
@@ -237,4 +239,25 @@ test('an end that cannot hold the whole output says so, and where the rest is', 
   waits(a, id); await a.end();
   assert.match(inputOf(a), /The end of its output \(cloud\.job shows more of it\), as the machine printed it[^\n]*\n…a+LAST/);
   assert.match((cloudTools[0].inputSchema.properties as Record<string, { description: string }>).script.description, /the last of it \(at most 1,800 characters\) comes back by itself/);
+});
+
+test('a part whose job is stopped while that cannot be passed on hears of it once, with the reason, also over a restart', async (t) => {
+  const { a, id } = one(t);
+  const job = await a.start(id, { taskId: 'task_x' });
+  waits(a, id);
+  const set = KvRepo.prototype.set; let fails = true;
+  t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+    const now = row[2] as CloudJob;
+    if (fails && row[0] === 'cloud.jobs' && (now.stopping || now.state === 'stopped') && !now.notice) throw new Error('database is locked');
+    set.apply(this, row);
+  });
+  a.jobs().stop(job.id, 'the task was stopped');
+  a.restart('jobs first');
+  await ticks();
+  assert.deepEqual([statusOf(a, id), rowsOf(a).map((row) => row.note)], ['queued', [undefined]], 'the end without its reason is not passed on');
+  fails = false;
+  await a.end(); await ticks(200);
+  const heard = a.w.lanes.turns.flatMap((turn) => turn.notes.map((note) => note.text)).join('\n');
+  assert.equal(heard.split(job.id).length - 1, 1, heard);
+  assert.match(heard, /the task was stopped/);
 });

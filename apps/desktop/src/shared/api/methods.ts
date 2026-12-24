@@ -15,6 +15,7 @@ import type { CreateTaskInput, Task, TaskFilter, TaskView } from '../model/tasks
 import type { KnowledgeItem, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { FileRef, ResourceState, Settings, SettingsPatch, SystemInfo } from '../model/system.ts';
+import type { OpenWork } from './events.ts';
 import type { Topic } from './protocol.ts';
 import type { RestoreStatus } from '../model/restore.ts';
 
@@ -99,6 +100,9 @@ export interface Methods {
   /** 3.4.24: the voices this company's calls can speak (shared/model/voice-catalog.ts), each with the names of the agents that have it now. */
   'agents.voices': { params: void; result: Array<{ id: string; label: string; tone: 'low' | 'high'; provider: 'openai' | 'google'; takenBy: string[] }> };
   'agents.activity': { params: void; result: AgentActivity[] };
+  /** 24.12.2026: this connection follows the running work – the whole list (`active`, `open`) and its number, then activity.changed
+   *  with the next ones; {on: false} while nobody sees the page. `keep` renews it: only the last number comes back while it still runs. */
+  'agents.follow': { params: { on: boolean; keep?: boolean }; result: { n: number; active?: AgentActivity[]; open?: OpenWork[] } };
   'agents.runs': { params: { id: string; limit?: number }; result: Run[] };
   'runs.items': { params: { runId: string }; result: RunItem[] };
   'runs.cancel': { params: { runId: string; agentId?: string; chatId?: string }; result: { ok: true } };

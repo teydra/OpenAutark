@@ -5,6 +5,7 @@
 // One that makes too much work gets no line for a while, whoever would open it (patience.ts). What is said on the lines, and what
 // is told on them, goes one thing after the other (turns.ts). Refusing somebody reads nothing from the disk: whom this device
 // knows is kept for SEEN_MS, and read anew at each change.
+// A device that is out ends all of them, the one with its last word only when the other side has it (`end`).
 // Owns: these lines, and when to try again. Never: what is said on them (line.ts), how a way finds the other device.
 
 import type { Timers } from '../devices/mesh.ts';
@@ -23,7 +24,12 @@ const LONGEST_MS = 60_000;
 /** Two lines opened at each other at the same moment. */
 const SAME_MOMENT_MS = 10_000;
 const SEEN_MS = 1_000;
-/** Lines others may open here, whoever they are: this many at once, then one each KNOCK_MS. The own ones do not count. */
+/** So long the line with a removed device's last word waits for the other side to close it. */
+export const LAST_MS = 10_000;
+/** How a line came here: over the own network, or over the meeting server. */
+export type From = 'near' | 'meeting';
+/** Lines others may open here on each way, whoever they are: this many at once, then one each KNOCK_MS. The own ones do not count.
+ *  Each way has its own account, so whoever fills one of them does not close the other. */
 export const KNOCKS = 20;
 const KNOCK_MS = 50;
 /** A message costs one more for each of these. The longest list there can be still fits into what a device has at once. */
@@ -39,7 +45,7 @@ export interface LinksDeps extends LineDeps {
   others(): void;
 }
 
-interface Open { line: Line; mine: boolean; at: number }
+interface Open { line: Line; pin: Pin; mine: boolean; at: number }
 
 export class Links {
   readonly #deps: LinksDeps;
@@ -50,27 +56,30 @@ export class Links {
   /** How long the last rest before a try was; a line that stands ends the count. */
   readonly #waited = new Map<string, number>();
   readonly #patience: Patience;
-  readonly #knocks: Account;
+  readonly #knocks: Record<From, Account>;
   readonly #turns: Turns;
   /** What waits for its turn already and need not wait twice. */
   readonly #due = new Set<Line | typeof OWN>();
   #seen: { whom: Whom; at: number } | undefined;
   #next: ReturnType<Timers['set']> | undefined;
   #stopped = false;
+  /** Called once when the last line is gone (`end`). */
+  #done: (() => void) | undefined;
 
   constructor(deps: LinksDeps) {
     this.#deps = deps;
     const now = () => deps.clock.now();
     this.#patience = new Patience(now);
-    this.#knocks = new Account(now, KNOCKS, KNOCK_MS);
+    this.#knocks = { near: new Account(now, KNOCKS, KNOCK_MS), meeting: new Account(now, KNOCKS, KNOCK_MS) };
     this.#turns = new Turns(deps.timers, now);
   }
 
-  /** Whom this device keeps in touch with, those that are in first; read anew. */
-  pins(): Pin[] { return this.#look().pins; }
+  /** Whom this device keeps in touch with, those that are in first; read anew. After the end whoever still has a line: the meeting
+   *  server cuts the way to everybody else. */
+  pins(): Pin[] { return this.#stopped ? [...this.#lines.values()].map(({ pin }) => pin) : this.#look().pins; }
 
-  /** The fingerprints of the same, for whoever asks often: up to SEEN_MS old. */
-  known(): string[] { return this.#whom().pins.map(({ fp }) => fp); }
+  /** The fingerprints of those it would open a line with, for whoever asks often: up to SEEN_MS old. */
+  known(): string[] { return this.#stopped ? [] : this.#whom().pins.map(({ fp }) => fp); }
 
   online(key: string): boolean { return this.#lines.has(key); }
 
@@ -96,26 +105,55 @@ export class Links {
     this.reach();
   }
 
-  /** A device opened a line to this one. */
-  async answer(wire: SocketLike): Promise<void> {
+  /** A device opened a line to this one. True once it has proved a key this one knows. */
+  async answer(wire: SocketLike, from: From): Promise<boolean> {
+    const knocks = this.#knocks[from];
     try {
-      if (this.#stopped || this.#knocks.left() > 0) { wire.close(); return; }
-      this.#knocks.spend(1);
+      if (this.#stopped || knocks.left() > 0) { wire.close(); return false; }
+      knocks.spend(1);
       const channel = await acceptSecure(wire, this.#self(), (pub) => {
         const key = b64url(pub);
         return this.#pin(key) && this.#patience.left(key, this.#out(key)) === 0 ? key : undefined;
       });
       this.#keep(channel, wire, false);
-    } catch { try { wire.close(); } catch { /* gone */ } }
+      return true;
+    } catch { try { wire.close(); } catch { /* gone */ } return false; }
+  }
+
+  /**
+   * This device is out: it tells nothing more, and what it hears counts for nothing. Every line ends but one on which it has just
+   * said its last word; that one the other side closes. `done` comes when no line is left, after LAST_MS at the latest.
+   */
+  end(done: () => void): void {
+    if (this.#stopped) return;
+    this.#silent();
+    for (const { line } of [...this.#lines.values()]) if (!line.last) line.close();
+    this.#done = done;
+    this.#next = this.#deps.timers.set(() => { for (const { line } of [...this.#lines.values()]) line.close(); }, LAST_MS);
+    this.#ended();
   }
 
   stop(): void {
+    this.#silent();
+    this.#done = undefined;
+    for (const { line } of [...this.#lines.values()]) line.close();
+    this.#lines.clear();
+  }
+
+  #silent(): void {
     this.#stopped = true;
     this.#turns.stop();
     this.#rested();
     if (this.#next !== undefined) this.#deps.timers.clear(this.#next);
-    for (const { line } of [...this.#lines.values()]) line.close();
-    this.#lines.clear();
+    this.#next = undefined;
+  }
+
+  #ended(): void {
+    const done = this.#done;
+    if (!done || this.#lines.size) return;
+    this.#silent();
+    this.#done = undefined;
+    done();
   }
 
   #look(): Whom {
@@ -223,7 +261,7 @@ export class Links {
     if (old && old.mine !== mine && now - old.at < SAME_MOMENT_MS && old.mine === this.#first(pin.fp)) { channel.close(); return; } // both sides keep the same one of the two
     const line = new Line(channel, this.#deps, purse, (work) => this.#turns.add(key, work));
     wire.onMessage(({ length }) => { if (length >= HEAVY && !purse.spend({ messages: Math.floor(length / HEAVY) })) line.close(); });
-    const open: Open = { line, mine, at: now };
+    const open: Open = { line, pin, mine, at: now };
     this.#lines.set(key, open);
     this.#waited.delete(key);
     old?.line.close();
@@ -232,6 +270,7 @@ export class Links {
       this.#lines.delete(key);
       this.#rest(key);
       this.#deps.noted();
+      this.#ended();
     });
     this.#deps.noted();
     this.#tell(key, line);

@@ -6,7 +6,8 @@
 // asynchronous: sends leave and messages are delivered strictly in order (a channel frame never overtakes the sealed
 // text before it). What a relay can make a device hold stays small: until a sealed text frame of the other end opened
 // (only it holds the keys) every message stays ≤ 16 KiB and a binary one ends the tunnel (a handshake starts with text);
-// text messages stay ≤ 16 KiB after that too. The bytes: test/link-vectors/link-v1.json.
+// text messages stay ≤ 16 KiB after that too. The bytes: test/link-vectors/link-v1.json. A message of many chunks is on its
+// way for minutes when the server lets bytes through slowly: `movedAt` says when its last chunk came (devices/rpc-peer.ts).
 // Owns: framing, joining, the text seal, those caps and the close of one tunnel. Never: the relay connection itself or
 // trust decisions (the handshake makes them).
 
@@ -47,6 +48,7 @@ export class Tunnel implements Wire {
   private opening = 0;
   private parts: Uint8Array[] = [];
   private size = 0;
+  private moved: number | undefined;
   /** A sealed text frame of the other end opened: it holds the tunnel keys. */
   private proven = false;
 
@@ -91,7 +93,7 @@ export class Tunnel implements Wire {
     if (this.size > (!this.proven || flags & TEXT ? MAX_TEXT : MAX_MESSAGE)) { this.close(); return; }
     if (!this.proven && !(flags & TEXT) && !this.opening) { this.close(); return; }
     this.parts.push(chunk.slice());
-    if (flags & MORE) return;
+    if (flags & MORE) { this.moved = Date.now(); return; }
     const whole: Bytes = this.parts.length === 1 ? new Uint8Array(this.parts[0]) : concat(...this.parts);
     this.parts = [];
     this.size = 0;
@@ -127,4 +129,5 @@ export class Tunnel implements Wire {
 
   onMessage(listener: (data: Uint8Array, isText: boolean) => void): void { this.messageListeners.push(listener); }
   onClose(listener: (code?: number, why?: CloseWhy) => void): void { this.closeListeners.push(listener); }
+  movedAt(): number | undefined { return this.moved; }
 }

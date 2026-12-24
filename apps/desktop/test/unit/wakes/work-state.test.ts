@@ -27,11 +27,15 @@ import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import { QUIET_MS } from '../../../src/runtime/tasks/ownership.ts';
 import { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
+import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { HELD_AT } from '../../../src/runtime/wakes/queue.ts';
 import { WorkStateFile } from '../../../src/runtime/wakes/work-state.ts';
+import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import type { WorkState } from '../../../src/shared/model/launch.ts';
 import type { Split, SplitGroup } from '../../../src/shared/model/splits.ts';
 import { agent, FakeTimers } from '../chat/harness.ts';
+import { offline } from '../cloud/fake.ts';
+import { world as cloudWorld } from '../cloud/line-world.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -262,7 +266,7 @@ test('a queued part is open while its split runs and its task is not paused; a c
   assert.equal((await w.read()).open, false);
 
   let stopping = false;
-  w.services.cloud = { jobs: { open: () => [{ agentId: 'ag_a', stopping }] } } as unknown as typeof w.services.cloud;
+  w.services.cloud = { jobs: { open: () => [{ agentId: 'ag_a', stopping }], stands: () => false } } as unknown as typeof w.services.cloud;
   w.bus.emit('agent.activity', { active: [] });
   assert.equal((await w.read()).open, true, 'a job on a cloud machine');
   stopping = true;
@@ -529,4 +533,30 @@ test('a failed write is logged and tried again at the next change', async () => 
   w.bus.emit('agent.activity', { active: [] });
   await w.later();
   assert.equal(w.texts.at(-1)?.open, false);
+});
+
+test('a cloud job that waits for a switched-off plan is no work once only the person can free it; one that runs or is to stop is', async () => {
+  const w = world();
+  const cloud = cloudWorld();
+  w.services.cloud = { jobs: cloud.jobs } as unknown as typeof w.services.cloud;
+  w.org.add(agent('ag_one', 'One'));
+  await w.boot(false);
+  const open = async () => { w.bus.emit('agent.activity', { active: [] }); await w.later(); return (await w.read()).open; };
+  cloud.turn('acc_one', 'off'); cloud.add('cj_a'); await cloud.clock.run(MIN);
+  assert.equal(await open(), true, 'the plan may be back before anybody is told');
+  await cloud.clock.run(HELD_MS);
+  assert.deepEqual([cloud.held, await open()], [['cj_a'], false], 'only the person can free it');
+  cloud.turn('acc_one', 'on'); await cloud.clock.run(1_000);
+  assert.equal(await open(), true, 'it goes on');
+  cloud.kv.set('cloud.jobs', 'cj_a', { ...cloud.jobs.get('cj_a')!, held: 1 }, cloud.clock.at);
+  assert.equal(await open(), true, 'a mark that could not be taken back is of an earlier wait');
+
+  const set = cloud.kv.set.bind(cloud.kv); let full = true;
+  cloud.kv.set = (...row) => { if (full && row[0] === 'cloud.jobs' && (row[2] as CloudJob).stopping) throw new Error('disk full'); set(...row); };
+  assert.throws(() => cloud.jobs.stopAll('Stop all'), /disk full/);
+  assert.equal(await open(), true, 'its stop is still owed: the next start keeps it');
+  full = false; cloud.at('cm_one').look = async () => { throw offline(); };
+  cloud.jobs.retryStops();
+  assert.deepEqual([cloud.jobs.get('cj_a')!.stopping, await open()], [true, false], 'its stop is kept: nobody waits for its end');
+  cloud.jobs.close(); cloud.machines.close(); cloud.further.close();
 });

@@ -4,7 +4,8 @@
 // phones of one model have the same name, and one phone two people use has two rows on purpose.
 // Which of them stays is read from use, not from age: the one the device linked with last. The others go only when it is
 // plain that the device no longer uses them; where that is not plain, both stay – a row too many is a blemish, a real device
-// cut off is a loss.
+// cut off is a loss. Two PCs may know different things of one phone and each end the entry the other keeps. So a PC ends only
+// the entry that came first by itself; the later one ends once every PC that may end one of them agrees (marks.ts agreed).
 // Owns: this decision. Never: storage, links or removing (marks.ts).
 
 /** A live row of the devices list, as this decision needs it. */
@@ -53,6 +54,14 @@ function left(old: TwinRow, kept: TwinRow): boolean {
   if (old.addedAt <= kept.addedAt && (old.knownAt ?? -1) < (kept.knownAt ?? 0)) return true;
   return kept.linkedAt > Math.max(old.addedAt, old.knownAt ?? 0) + SETTLE_MS;
 }
+
+/** Whether `one` came after `other`, by when each key first came in (marks.ts came): read from the lists alone, so it is the same answer on every PC. */
+export const cameLater = (one: Pick<TwinRow, 'addedAt' | 'key'>, other: Pick<TwinRow, 'addedAt' | 'key'>): boolean =>
+  one.addedAt > other.addedAt || (one.addedAt === other.addedAt && one.key > other.key);
+
+/** Whether `row` stays beside `other` whatever comes, also if the device turns up on `other` this moment. One no use is known of may go later. */
+export const staysBeside = (row: TwinRow, other: TwinRow, now: number): boolean =>
+  row.self === true || ((row.linkedAt ?? row.seenAt) !== undefined && !left({ ...row, online: false }, { ...other, linkedAt: now + 1 }));
 
 /** The rows that end, each with the row that stays for the same device; the same answer on every PC that knows the same. */
 export function mergesOf(rows: readonly TwinRow[]): Merge[] {

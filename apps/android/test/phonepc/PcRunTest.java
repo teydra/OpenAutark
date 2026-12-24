@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * A switched-on phone PC with a played runtime: what the switch shows, that the key is the first line of every start and that it, the
  * join code and a grant travel only where they belong, when it starts again and when it does not, that a start without a sign of life
- * ends and a slow one does not, and that nothing is left running.
+ * ends and a slow one does not, that the runtime hears this phone's networks, and that nothing is left running.
  * Run by apps/android/test.ps1 and .github/workflows/phone-pc.yml; the real runtime at the other end of these lines is apps/desktop
  * test/unit/remote/attended.test.ts.
  */
@@ -49,6 +49,7 @@ public final class PcRunTest {
         goodbye();
         deafRuntime();
         newNetwork();
+        tellsItsNetworks();
         programs();
         ownCompany();
         keyFirst();
@@ -205,7 +206,7 @@ public final class PcRunTest {
         PcRun run = phone.on(null, 60_000);
         same("STARTING, AGAIN OFFLINE", phone.said(2), "no network");
         phone.sleeps(true);
-        run.network();
+        run.network(null);
         phone.runtime().says("{\"company\":\"1\"}");
         same("STARTING, STARTING, ON", phone.said(3), "a network ends the pause");
         run.stop();
@@ -277,13 +278,47 @@ public final class PcRunTest {
         PcRun run = phone.on(null);
         phone.runtime().says("{\"company\":\"1\"}");
         phone.said(3);
-        run.network();
-        same("{\"reconnect\":true}", phone.runtime.hears(), "another network: the runtime connects anew");
+        run.network(null);
+        same("{\"reconnect\":true}", phone.runtime.hears(), "another network: the runtime connects anew, also when the phone does not say which ones it has");
         same(1, phone.names, "and asks that network's name servers");
+        run.nets(null);
+        phone.read(3);
+        phone.nets = "[1]";
+        run.network("wlan0");
+        same("{\"reconnect\":true,\"nets\":[1]}", phone.runtime.hears(), "one line with both; nothing was told while the list could not be read");
+        same("null null null wlan0", String.join(" ", phone.gone), "the network before is not one of them any more");
+        same(2, phone.names, "the name servers go with a new network, not with every address");
         run.stop();
         phone.runtime.ends(0);
         same("OFF", phone.said(1), "off");
         phone.over();
+    }
+
+    /** Its Linux cannot see them: told after the key, when they change, and when the runtime asks – without ever keeping the reader of its lines waiting. */
+    private static void tellsItsNetworks() throws Exception {
+        Phone phone = new Phone();
+        phone.nets = "[1]";
+        PcRun run = phone.on(null);
+        same("{\"nets\":[1]}", phone.runtime().hears(), "the start's networks come right after the key");
+        CountDownLatch slow = new CountDownLatch(1);
+        phone.slow = slow;
+        phone.runtime.says("{\"nets\":true}");
+        phone.runtime.says("{\"company\":\"1\"}");
+        same("STARTING, STARTING, ON", phone.said(3), "reading them takes long: the runtime's next line is heard all the same, and the question changes no state");
+        phone.read(2);
+        phone.nets = "[]";
+        run.nets("wlan0");
+        slow.countDown();
+        same("{\"nets\":[1]}", phone.runtime.hears(), "the answer");
+        same("{\"nets\":[]}", phone.runtime.hears(), "and what came after it was read after it: the last line is the last list");
+        same("null null wlan0", String.join(" ", phone.gone), "with the network that ended");
+        run.stop();
+        phone.runtime.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
+        run.nets(null); run.network(null); // Android may still call for a moment
+        same("nothing", phone.runtime.hears(200), "nobody is told anything after the end");
+        check(!phone.log.toString().contains("nets"), "no list in a log: " + phone.log);
     }
 
     /** Claude Code and Codex in there: each line reaches the page, a tap reaches the runtime, and nothing else gets into its stdin. */
@@ -304,7 +339,7 @@ public final class PcRunTest {
         same("failed It said \"state\":\"there\", but no.", failed.state + " " + failed.error, "a reason's own words change nothing else");
         phone.runtime.says("{\"program\":\"other\",\"state\":\"there\"}");
         run.get("other\"}\n{\"leave\":true");
-        run.network();
+        run.network(null);
         same("{\"reconnect\":true}", phone.runtime.hears(), "a name it does not know never reaches the runtime");
         same(null, phone.programs.poll(), "nor the page");
         run.stop();
@@ -357,7 +392,8 @@ public final class PcRunTest {
         PcRun run = phone.on(CODE);
         written.await();
         run.phone("{\"phone\":{}}");
-        run.network();
+        run.network(null);
+        run.nets(null);
         run.get("claude");
         go.countDown();
         phone.runtime().says("{\"company\":null}");
@@ -533,6 +569,10 @@ public final class PcRunTest {
         volatile boolean deaf;
         volatile boolean awake, joined;
         volatile int starts, setups, setupCalls, killed, names;
+        /** Null: they cannot be read. `slow`: the next reading ends only then. */
+        volatile String nets;
+        volatile CountDownLatch slow;
+        final java.util.Queue<String> gone = new java.util.concurrent.ConcurrentLinkedQueue<>();
         long quiet = PcRun.QUIET, loads = PcRun.LOADS, joins = PcRun.JOINS;
         /** Its output ends once its leftover programs are gone. */
         volatile Runtime held;
@@ -562,6 +602,11 @@ public final class PcRunTest {
             for (int at = 0; at < 500 && awake == may; at++) Thread.sleep(10);
             check(awake != may, may ? "the phone may sleep now" : "the phone stays awake while an agent works");
         }
+        /** The networks were asked for this often. */
+        void read(int times) throws InterruptedException {
+            for (int at = 0; at < 500 && gone.size() < times; at++) Thread.sleep(10);
+            same(times, gone.size(), "readings of the networks");
+        }
         void over() throws InterruptedException { over(true); }
         void over(boolean silent) throws InterruptedException {
             thread.join(15_000);
@@ -580,6 +625,14 @@ public final class PcRunTest {
             if (now != null) try { now.out.close(); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
         }
         @Override public void newNames() { names++; }
+        @Override public String nets(String ended) {
+            String now = nets;
+            CountDownLatch wait = slow;
+            slow = null;
+            gone.add(String.valueOf(ended));
+            if (wait != null) try { wait.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            return now;
+        }
         @Override public void changed(PcRun.Status status) { said.add(status.toString()); }
         @Override public void awake(boolean on) { awake = on; }
         @Override public void joined() { joined = true; }
@@ -613,7 +666,8 @@ public final class PcRunTest {
         Runtime(Runnable hold, boolean deaf) throws IOException { this.hold = hold; this.deaf = deaf; output = new PipedInputStream(out, 8192); }
 
         void says(String line) throws IOException { out.write((line + "\n").getBytes(StandardCharsets.UTF_8)); out.flush(); }
-        String hears() throws InterruptedException { String line = heard.poll(5, TimeUnit.SECONDS); return line == null ? "nothing" : line; }
+        String hears() throws InterruptedException { return hears(5_000); }
+        String hears(long millis) throws InterruptedException { String line = heard.poll(millis, TimeUnit.MILLISECONDS); return line == null ? "nothing" : line; }
         boolean inputEnds() throws InterruptedException { return closed.await(5, TimeUnit.SECONDS); }
         void ends(int code) throws IOException { exit = code; over.countDown(); out.close(); }
         void kill() { try { ends(137); } catch (IOException e) { throw new java.io.UncheckedIOException(e); } }

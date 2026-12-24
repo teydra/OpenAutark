@@ -90,7 +90,7 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
         return near;
     }
 
-    private static boolean onNet(String address, List<int[]> nets) {
+    static boolean onNet(String address, List<int[]> nets) {
         Integer ip = ipv4(address);
         if (ip == null) return false;
         for (int[] net : nets) {
