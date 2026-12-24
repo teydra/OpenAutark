@@ -512,6 +512,8 @@ final class FakeRelay: WebSocketConnector {
         let company: FakeCompany?
         /// The link protocol its welcome names.
         var linkProtocol = 3
+        /// Online at the server, but it never answers an open (a frozen device). Set before it is added.
+        var frozen = false
         var onPeer: ((FakePcPeer, FakePcFrames) -> Void)?
         /// The wake helper's side (sleeper.ts): the sealed wake request and the key of the phone that sent it; its answer.
         var wakeHandler: ((JSONObject, Bytes) -> JSONObject)?
@@ -556,6 +558,8 @@ final class FakeRelay: WebSocketConnector {
     var frameSides: [FakePcFrames] { lock.lock(); defer { lock.unlock() }; return frameSidesStore }
     /// The PCs phoneUse.attach answers on every new channel (rows as myPcs lists them).
     var attachPcs = [JSONObject]()
+    /// Why every tunnel is only a small one ("quota"); nil: full tunnels. Set before the phone connects.
+    var held: String?
     /// Devices (fingerprints) whose tunnel the meeting server refuses to open while they stay online; how often each was asked.
     var failOpenTo: Set<String> { get { lock.lock(); defer { lock.unlock() }; return failing } set { lock.lock(); failing = newValue; lock.unlock() } }
     private var failing = Set<String>()
@@ -689,6 +693,7 @@ final class FakeRelay: WebSocketConnector {
             if let to = Json.str(frame, "to") {
                 lock.lock(); attemptsByPc[to, default: 0] += 1; let refuse = failOpenTo.contains(to); lock.unlock()
                 if refuse { return error("unavailable") } // a device that is online but does not take the tunnel
+                if pcs[to]?.frozen == true { return }
             }
             guard let to = Json.str(frame, "to"), let pc = pcs[to], let device = socket.device, visible(device, pc), devices[to] != nil,
                   let e = Json.str(frame, "e"), let es = Json.str(frame, "es"), let eRaw = Crypto.fromB64url(e),
@@ -702,7 +707,9 @@ final class FakeRelay: WebSocketConnector {
             frames.attachPcs = attachPcs
             lock.lock(); tunnels[tid] = (socket, end, tid); peersStore.append(peer); frameSidesStore.append(frames); lock.unlock()
             pc.onPeer?(peer, frames)
-            socket.deliver(["t": "opened", "ref": ref ?? NSNull(), "tid": tid] as JSONObject)
+            var opened: JSONObject = ["t": "opened", "ref": ref ?? NSNull(), "tid": tid]
+            if let held = held { opened["held"] = held }
+            socket.deliver(opened)
         case "close":
             let tid = Json.num(frame, "tid", -1)
             lock.lock(); let t = tunnels.removeValue(forKey: tid); lock.unlock()
