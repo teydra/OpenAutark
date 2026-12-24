@@ -208,6 +208,17 @@ public final class WakeRhythmTest {
         light.passes(light.rings - light.now);
         light.rhythm.rang();
         check(light.held && light.ear.open && light.ear.opens == 0, "and light ends it at the next alarm");
+        Phone called = napping();
+        called.passes(called.rings - called.now);
+        called.rhythm.rang();
+        called.held = true; // TodoButton takes the processor before it says so
+        called.rhythm.called();
+        check(!called.rhythm.napping() && called.ear.open && !called.awake && called.woke == 0 && called.rings == WakePace.NONE,
+                "the words in a look: their take keeps the microphone, no alarm stays, and nothing else begins");
+        called.ear.quiet.run();
+        called.ear.sound.run();
+        check(called.woke == 0 && called.ear.open, "what that look says later is nothing");
+        check(called.untilNap(30 * MINUTE) == WakeNap.SURE_MS, "and it naps no sooner than at first");
     }
 
     private static void poorSleep() {
