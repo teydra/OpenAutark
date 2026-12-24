@@ -228,8 +228,8 @@ final class PersonActsTests: XCTestCase {
         try b.joins(a)
         let old = try b.me
         b.place.keys[old.text] = nil
-        XCTAssertFalse(try leavesFirst(b, silent: .copied), "it cannot sign that it leaves")
-        XCTAssertFalse(try leavesFirst(b, silent: .copied, instead: true))
+        XCTAssertEqual(refused { _ = try leavesFirst(b, silent: .copied) }, "conflict", "the page asks first")
+        XCTAssertFalse(try leavesFirst(b, silent: .copied, instead: true), "it cannot sign that it leaves")
         try b.restart(anew: true)
         try PersonActs.begins(b.speaker, try b.look)
         XCTAssertEqual(try b.look.is, .in)

@@ -62,14 +62,15 @@ struct PersonActs {
 
     /// Before "Yes, this is my first device": throws when it must not happen. True: the phone is in a My ID and leaves that one first (`leave`).
     /// `silent`: why its key does not speak, looked at just now. `instead`: the person was asked and goes on without what is there, also without a
-    /// key that only does not open right now; a key that is not here at all needs no such word.
+    /// key that only does not open right now. A key that is not here needs that word too: the keychain can say so about one that is, and a new
+    /// beginning drops it for good.
     static func leavesFirst(_ look: PersonLook, silent: PersonView.Silent?, instead: Bool, joining: Bool) throws -> Bool {
         if look.is == .newer { throw LinkRefusal(PersonRecord.Unusable.newer.says, code: "unavailable") }
         if joining { throw LinkRefusal("This phone is joining a My ID right now.", code: "conflict") }
         if silent == .sealed, !instead { throw shut }
-        if look.is != .in || silent != nil { return false }
+        if look.is != .in { return false }
         if !instead { throw LinkRefusal("This phone already has a My ID.", code: "conflict") }
-        return true
+        return silent == nil // without its key it cannot sign that it leaves
     }
 
     /// Begins a My ID of its own, with this phone as the first device. After a record that cannot be used the old one goes aside first.

@@ -168,12 +168,34 @@ final class PersonPressTests: XCTestCase {
         a.service.front(true)
         time.run(5_000)
         XCTAssertEqual(a.word, "copied")
-        let pressed = a.presses()
+        let pressed = a.presses(instead: true)
         time.run(minute)
         XCTAssertTrue(pressed.worked)
         XCTAssertNotEqual(try a.phone.root, root)
         XCTAssertEqual(a.word, "in")
         XCTAssertNotNil(a.service.get()["number"])
+    }
+
+    /// The keychain said twice that the key is not there, and it is: until the person was asked, nothing of it is given up.
+    func testAPressAloneKeepsAKeyThatSeemedToBeGone() throws {
+        let all = try phones(server, 2), (a, b) = (all[0], all[1]), (me, root) = (try a.phone.me, try a.phone.root)
+        let keys = a.phone.place.keys
+        a.phone.place.keys = [:]
+        for one in all { one.service.front(true) }
+        time.run(5_000)
+        XCTAssertEqual(a.word, "copied")
+        let (files, writes) = (a.phone.place.files, a.phone.place.writes)
+        XCTAssertEqual(a.presses().code, "conflict", "the page asks first")
+        time.run(minute)
+        XCTAssertEqual(a.word, "copied")
+        XCTAssertEqual(a.phone.place.files, files)
+        XCTAssertEqual(a.phone.place.writes, writes)
+        a.phone.place.keys = keys
+        a.service.wake()
+        time.run(minute)
+        XCTAssertEqual(a.word, "in")
+        XCTAssertEqual([try a.phone.me, try a.phone.root], [me, root])
+        XCTAssertTrue(try b.online(a))
     }
 
     /// The disk is full in that moment: nothing is half done, and what was before still holds.
