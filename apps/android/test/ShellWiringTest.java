@@ -325,7 +325,7 @@ public final class ShellWiringTest {
         check(real.contains("return from != null && !from.isVirtual() && !from.isExternal();"), "a hand is what the phone's own hardware reports");
         check(setup.contains("boolean hand = byHand(event) && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);") && setup.contains("boolean hand = byHand(event) && (event.getFlags() & KeyEvent.FLAG_FROM_SYSTEM) != 0;"), "asked for touches and for keys");
         check(between(setup, "@Override protected void onPause() {", "}").contains("two.end();") && between(setup, "private void opened(", "}").contains("two.end();") && between(setup, "private void watch() {", "TextView stands").contains("if (!current()) two.end();"), "leaving, another company and a lost link end the attempt");
-        String use = source("phoneuse/UseService.java"), step = between(use, "private Object runStep(", "private static boolean forPerson(");
+        String step = between(use, "private Object runStep(", "private static boolean forPerson(");
         check(step.contains("boolean acts = RecordRule.TOUCHING.contains(op) && !(\"key\".equals(op) && forPerson("), "every step that touches counts as an agent's, but for the two keys that are the person's");
         check(step.contains("if (acts) acting.incrementAndGet();\n        try {") && step.indexOf("if (acts) { acted = SystemClock.elapsedRealtime(); acting.decrementAndGet(); }") > step.indexOf("} finally {")
                 && use.contains("public static long acted() { return acting.get() > 0 ? SystemClock.elapsedRealtime() : acted; }"), "what an agent does on the phone is known from its beginning to its end, also between two touches of one step");
