@@ -132,10 +132,21 @@ test('one Join for a running meeting; its history returns after it ends', () => 
 
 test('a running call while the page\'s PC does not answer: the row says Connection lost, and an ended one stays as it is (7.1.10)', () => {
   const run: RecentCall = { callId: 'r1', conversationId: 'd1', title: 'Ava', startedAt: NOW - 60_000, state: 'running', agents: ['Ava'] };
-  const lines = (lost?: boolean) => callSections([run, CALLS[6]], (id) => CHATS.get(id), NOW, { seenAt: 0, title, lost }).flatMap((section) => section.entries.map((entry) => entry.line));
+  const lines = (lost?: boolean) => callSections([run, CALLS[6]], (id) => CHATS.get(id), NOW, { seenAt: 0, title, lost: () => lost === true }).flatMap((section) => section.entries.map((entry) => entry.line));
   assert.match(lines()[0], /^On call · .+ · 1:00$/);
   assert.match(lines(true)[0], /^Connection lost · /);
   assert.equal(lines(true)[1], lines()[1]);
+});
+
+test('of two running calls only the one whose PC is gone says Connection lost, and an ended call is never asked about (2.1.217)', () => {
+  const run = (callId: string, conversationId: string): RecentCall => ({ callId, conversationId, title: conversationId, startedAt: NOW - 60_000, state: 'running', agents: ['Ava'] });
+  const asked: string[] = [];
+  const entries = callSections([run('gone', 'd1'), run('on', 'd2'), CALLS[6]], (id) => CHATS.get(id), NOW, { seenAt: 0, title, lost: (callId) => { asked.push(callId); return callId === 'gone'; } }).flatMap((section) => section.entries);
+  const of = (callId: string) => entries.find((entry) => entry.last.callId === callId)!;
+  assert.deepEqual([of('gone').lost, of('on').lost], [true, false]);
+  assert.match(of('gone').line, /^Connection lost · /);
+  assert.match(of('on').line, /^On call · .+ · 1:00$/);
+  assert.deepEqual(asked.sort(), ['gone', 'on']);
 });
 
 test('an entry\'s end: a running call nobody can join can be called again; while editing no tap there calls (7.1.10)', () => {

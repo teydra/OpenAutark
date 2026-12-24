@@ -87,6 +87,7 @@ export interface CallRecord extends CallLineMeta {
   endedAt?: number;
   /** The agent that hung up (its voice did, or tool call.leave): the call ended on purpose. */
   hungUp?: string;
+  /** 2.1.217: nobody hung up – the connection of the last device in it stayed away, so the call ended. */ lost?: true;
   lines: CallLine[];
   /** B-081: an agent's call – it rang until `until`; answeredAt when a device took it, declined when the person said no. */
   ring?: CallRing;

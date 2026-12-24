@@ -10,7 +10,7 @@
 import { callRecord, callState } from '../../shared/model/call.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { itemHead, itemLine } from './call/call-card-model.ts';
-import { callLinkLost } from './call/call-link.ts';
+import { callLost } from './call/call-away.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
 import { plainPreview, time } from '../lib/format.ts';
 import { newestLine } from '../lib/store.ts';
@@ -22,10 +22,10 @@ export function rowPreview(chat: ConversationSummary, nameOf: (id: string) => st
   if (!last) return '';
   const call = callRecord(last); // 3.1.91: a call is one item – "Call ended · 0:48", never one of its lines
   if (call) {
-    // 7.1.10: link down – "Connection lost" as on its card. A running call shows only its start: the row is not drawn every
+    // 7.1.10: link down, or its PC gone (call-away.ts) – "Connection lost" as on its card. A running call shows only its start: the row is not drawn every
     // second as the card is, so a length here would stand still while the card counts on.
     const now = Date.now();
-    const lost = callLinkLost.value;
+    const lost = callLost(call.id, call, now);
     return callState(call, now) === 'running' ? `${itemHead(call, now, lost).state} · ${time(call.startedAt)}` : itemLine(call, now, lost);
   }
   const text = last.state === 'streaming' ? '' : plainPreview(previewText(last.body, last.attachments), 120);

@@ -29,6 +29,8 @@ export interface CallEntry {
   state: CallState;
   /** The call item's own words: "Call ended · 20:52 · 0:48", "On call · 20:55 · 1:12", "Missed call · 19:05". */
   line: string;
+  /** It says running, but its PC does not answer (chat/call/call-away.ts): no live dot, no device. */
+  lost: boolean;
   /** An agent rang (↙); else the person called (↗). */
   incoming: boolean;
   /** A missed call the page was not shown since – its title in bold, counted on the tab. */
@@ -105,9 +107,9 @@ function unseenMissed(call: RecentCall, state: CallState, seenAt: number): boole
 
 /**
  * The list: one entry per chat (its newest call), in day sections newest first; a running or ringing call heads Today.
- * `title` names a chat as the person sees it (the search filters by it). `lost`: the page's PC does not answer (call-link.ts).
+ * `title` names a chat as the person sees it (the search filters by it). `lost`: whether a call's PC does not answer (chat/call/call-away.ts).
  */
-export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; rooms?: readonly ListChat[]; query?: string; lost?: boolean; title: (id: string, call: RecentCall) => string }): CallSection[] {
+export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; rooms?: readonly ListChat[]; query?: string; lost?: (callId: string, record: ReturnType<typeof recordOf>) => boolean; title: (id: string, call: RecentCall) => string }): CallSection[] {
   const byChat = new Map<string, RecentCall[]>();
   for (const call of [...calls].sort((a, b) => b.startedAt - a.startedAt)) {
     const list = byChat.get(call.conversationId);
@@ -121,9 +123,10 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
     const record = recordOf(last);
     const state = callState(record, now);
     if (state === 'running' && options.rooms?.some((room) => room.id === conversationId)) continue; // one Join, on the meeting card
+    const lost = isLive(state) && options.lost?.(last.callId, record) === true;
     entries.push({
-      conversationId, variant: variantOf(chatOf(conversationId), last), count: list.length, last, state,
-      line: itemLine(record, now, options.lost), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
+      conversationId, variant: variantOf(chatOf(conversationId), last), count: list.length, last, state, lost,
+      line: itemLine(record, now, lost), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
     });
   }
   const live = entries.filter((entry) => isLive(entry.state));

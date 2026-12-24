@@ -272,7 +272,7 @@ export class CallLog {
     if (chat && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), chat) && handOn(this.leave, call, dropped ? undefined : call.holder.device.stay)) return;
     this.calls.delete(callId);
     release([call.holder, ...call.joined]);
-    this.write(call.rowId, (record) => ({ ...record, endedAt: this.s.clock.now() }));
+    this.write(call.rowId, (record) => ({ ...record, endedAt: this.s.clock.now(), ...(dropped ? { lost: true as const } : {}) }));
     keepOpenRow(this.s, call.rowId, false);
     // The call's voice does its last act with the whole call in its session.
     this.tell(call, true);

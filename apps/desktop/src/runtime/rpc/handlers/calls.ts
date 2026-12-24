@@ -34,6 +34,7 @@ import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { callMeansJoin } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
+import { comesHere } from '../../calls/phone-legs.ts';
 import { STAY_MAX, stayIn } from '../../calls/stay.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
@@ -232,8 +233,10 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    const { device, found } = recordings(ctx);
-    return found.start(id(o, 'conversationId'), text(o, 'callId', { max: 64 }), device, optText(o, 'wish', { max: 2000, multiline: true }));
+    const { device, found } = recordings(ctx), log = callLogOf(ctx.services);
+    const conversationId = id(o, 'conversationId'), callId = text(o, 'callId', { max: 64 }), wish = optText(o, 'wish', { max: 2000, multiline: true });
+    if (log) comesHere(ctx.services, log, conversationId, callId, device, ctx.signal);
+    return found.start(conversationId, callId, device, wish);
   });
   table.add('calls.recordAudio', { agent: 'person', secure: true, params: {
     type: 'object',

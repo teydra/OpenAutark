@@ -15,6 +15,7 @@ import { conversationMap, conversations, isMobile, route } from '../lib/store.ts
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
+import { callLost } from '../chat/call/call-away.ts';
 import { callLinkLost } from '../chat/call/call-link.ts';
 import { liveCalls, offeredCalls } from '../chat/call/call-notices.ts';
 import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
@@ -114,7 +115,7 @@ function Entry(props: { entry: CallEntry; selected: boolean; editing: boolean })
   const chat = conversationMap.value.get(entry.conversationId);
   const title = chat ? chatTitle(chat) : entry.last.title || 'Call';
   const live = liveCalls.value.find((call) => call.conversationId === entry.conversationId);
-  const lost = entry.state === 'running' && callLinkLost.value; // its line says Connection lost: no live dot, no device
+  const lost = entry.state === 'running' && entry.lost; // its line says Connection lost: no live dot, no device
   const devices = !isMobile.value && entry.state === 'running' && !lost ? entry.last.devices ?? live?.device : undefined;
   const menu = useContextMenu(() => entryMenu(entry, title));
   const tone = entry.state === 'missed' ? ' missed' : (entry.state === 'running' && !lost) || entry.state === 'ringing' ? ' live' : '';
@@ -221,7 +222,7 @@ export function CallsPage() {
   const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
   const others = notCalledYet(conversations.value, calls ?? [], { query, title: chatTitle });
   const rooms = roomList(conversations.value, { query, title: meetingName });
-  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms, lost: callLinkLost.value });
+  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms, lost: (callId, record) => (demo ? callLinkLost.value : callLost(callId, record, now)) }); // the demo's call is in no list
   const deletable = sections.some((section) => section.entries.some(canDelete));
   useEffect(() => { if (!deletable) setEditing(false); }, [deletable]); // nothing left to delete: the next call meets no open Edit
   const empty = calls !== null && !sections.length && !others.length && !rooms.length;

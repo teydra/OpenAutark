@@ -30,6 +30,8 @@ import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from 
 /** The ringing and running calls of the person (empty until the runtime answered): a liveList (lib/use-load.ts) – the 'calls.live' event carries the whole list. */
 const callList = liveList<'calls.live', LiveCall>({ method: 'calls.live', read: (answer) => answer.calls, replace: ['calls.live'] });
 export const liveCalls = callList.items;
+/** Whether the page's PC has answered with that list yet. */
+export const callsLoaded = callList.loaded;
 /**
  * 7.1.10: the calls to offer the person. While the page's PC does not answer, the list is only its last answer and a running
  * call in it may be gone with that PC: none is offered to join until the link is back. The call itself is left as it is.
