@@ -146,6 +146,21 @@ test("codex recording: a turn's first request goes on from an earlier turn, or f
   assert.deepEqual(await fourth.newest('turn_4'), whole(said('a'), said('b'), said('c'), reply('d'), said('e'), reply('f'), said('g')), 'also when an earlier turn began so');
 });
 
+test('codex recording: a warmup must cover the posted tail and leave no doubt about the ids before it', async (t) => {
+  const codex = new Recorder(folder(t));
+  const read = (input: unknown[]) => {
+    const recording = new ThreadRecording(codex.dir);
+    codex.sent('turn_1', delta('resp_warmup', said('b')), { warmup_context_payload: codex.body(JSON.stringify({ input })) });
+    return recording.newest('turn_1');
+  };
+  assert.equal(await read([]), undefined, 'the recorded whole is shorter than its tail');
+  for (const id of ['opaque', 'msg_', '_abc']) {
+    assert.equal(await read([{ ...said('a'), id }, said('b')]), undefined, 'the id in the warmup may not have been posted');
+  }
+  const first = { ...said('a'), id: 'msg_abc' };
+  assert.deepEqual(await read([first, { ...said('b'), id: 'opaque' }]), whole(first, said('b')), 'the tail is known from the actual request');
+});
+
 test('codex recording: what is not whole is not handed on, and a line still being written waits for the next look', async (t) => {
   const codex = new Recorder(folder(t));
   const recording = new ThreadRecording(codex.dir);

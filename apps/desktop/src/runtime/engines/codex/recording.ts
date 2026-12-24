@@ -276,7 +276,12 @@ export class ThreadRecording {
       if (body.previous_response_id === undefined) return parts.flat();
       if (one.start) { // its end is what was posted now
         const all = this.json(one.start);
-        return isRecord(all) && Array.isArray(all.input) ? [all.input.slice(0, all.input.length - posted.length), ...parts].flat() : undefined;
+        if (!isRecord(all) || !Array.isArray(all.input) || all.input.length < posted.length) return undefined;
+        const prefix: unknown[] = all.input.slice(0, all.input.length - posted.length);
+        // Codex 0.180 restores the original ids after posting the warmup. A prefixed id went out unchanged;
+        // for an opaque id the recording cannot tell whether Codex kept it or stripped it. Never guess.
+        if (prefix.some((item) => !isRecord(item) || (item.id !== undefined && (typeof item.id !== 'string' || !/^[^_]+_.+/.test(item.id))))) return undefined;
+        return [prefix, ...parts].flat();
       }
       const answer = this.answers.get(String(body.previous_response_id));
       const said = answer && this.json(answer.body);
