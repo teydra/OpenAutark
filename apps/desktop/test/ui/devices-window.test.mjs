@@ -8,8 +8,8 @@
 //     number before its name (identity-sync P4), under its person's name and picture (2.1.163);
 //   * a device row's "…" menu: Rename (inline) saves devices.rename;
 //   * a phone with its own switch for agents: the row says how it stands and where it is changed, and its menu has no second one;
-//     a phone whose app has no such switch keeps the menu's "Agents off"; nobody is known for these two, so they stand in the
-//     closed list below the person's own devices (23.12.2026), and a click opens it;
+//     a phone whose app has no such switch keeps the menu's "Agents off"; both belong to this PC's person as soon as they have
+//     connected, so they stand open and there is no closed list of others (that one: e2e/pwa-devices-page.test.mjs);
 //   * the Cloud machine group: without a signed-in Claude Code plan Start says the next step in its row and opens nothing; a
 //     machine that is there shows its state in one sentence, takes a new name and is removed after a question;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
@@ -188,11 +188,8 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
   const phone = await connect(info.port, pairedPhone('dev_ownswitch00001', 'Pixel'), 'pwa');
   const older = await connect(info.port, pairedPhone('dev_olderapp000001', 'Old phone'), 'pwa');
   await page.reload(); // a pairing tells the open page; rows put into the file do not, so the page reads its list anew
-  const others = linked.locator('.device-others .fold-head button');
-  await others.waitFor({ timeout: 15_000 });
-  assert.equal(await others.getAttribute('aria-expanded'), 'false');
-  assert.equal(await linked.locator('.device-row', { hasText: 'Pixel' }).count(), 0, 'closed until it is opened');
-  await others.click();
+  await linked.locator('.device-row', { hasText: 'Pixel' }).waitFor({ timeout: 30_000 });
+  assert.equal(await linked.locator('.device-others').count(), 0, 'a phone that connects here is its own person\'s: no list of others');
   const menuOf = async (name) => {
     await linked.locator('.device-row', { hasText: name }).locator('.device-more').click();
     const menu = page.locator('.menu[aria-label="Context menu"]');
