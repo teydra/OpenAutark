@@ -119,6 +119,11 @@ export class ShellOutput {
     const whole = this.parts.join('');
     try { return redact(whole.slice(0, whole.length - open)); } catch { return '[output withheld]\n'; }
   }
+  /** The raw end of what `before` put into the log: what its next part is masked with (maskAfter). */
+  lead(open: number, mask: (text: string) => string): string {
+    const all = this.end();
+    return logEnd('', mask(all.slice(0, all.length - open)));
+  }
   /** A masked text within max (MAX_RESULT; a batch's command its share: command-batch.ts): its start and its end (where a
    *  failure shows) around the cut. Only ever a masked text. */
   static cap(safe: string, max = MAX_RESULT): string {
@@ -132,20 +137,35 @@ export class ShellOutput {
   }
 }
 
+/** A log is masked part by part, but a label says what a later part holds: "PIN:" now, its number in the next one (6.1.31).
+ *  So the end of a log, raw, is masked again with each part: its last whole line and what follows, as far as a label and the
+ *  reach of its value go (secret-places.ts). No more, to keep a log of many short lines cheap. */
+const CONTEXT = 256;
+export function logEnd(before: string, added: string): string {
+  const end = (added.length < CONTEXT ? before + added : added).slice(-CONTEXT);
+  return end.slice(end.lastIndexOf('\n', end.lastIndexOf('\n') - 1) + 1);
+}
+/** `text` masked as what follows `before`, which the log has already: only what is new comes out. Where `text` changes how
+ *  `before` reads, the log gets it again from there. */
+export function maskAfter(before: string, text: string, redact: Redactor): string {
+  const both = redact(before + text);
+  if (both.startsWith(before)) return from(both, before.length); // nothing to mask in it: no need to ask twice
+  const had = redact(before);
+  let at = 0;
+  while (at < had.length && had[at] === both[at]) at++;
+  return from(both, at);
+}
+
 /** A log gets whole lines; an open one longer than this as it comes. No start of a value is this long either (MARGIN). */
 const LOG_LINE = 64 * 1024;
-/** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). Each part of a log is
- *  masked alone, so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in
- *  a very long line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds,
- *  and goes back from there, in growing steps, until the two parts say what the whole says. */
+/** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). What is written stays,
+ *  so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in a very long
+ *  line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds, and goes
+ *  back from there, in growing steps, until the two parts say what the whole says. */
 export function logCut(all: string, redact: Redactor, starts: Starts): number {
   const line = all.lastIndexOf('\n') + 1;
   const long = all.length - line > LOG_LINE;
-  let end = long ? all.length : line;
-  if (!long && end && end < all.length) { // the open line may be the value of a label that stands alone in the line before it
-    const label = all.lastIndexOf('\n', end - 2) + 1;
-    try { if (redact(all.slice(label)) !== redact(all.slice(label, end)) + redact(all.slice(end))) end = label; } catch { return 0; }
-  }
+  const end = long ? all.length : line;
   const half = (end && starts(all.slice(0, end))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
   if (!half || half > LOG_LINE) return end; // longer: a short number and then nothing but lines of dashes, say
   try {

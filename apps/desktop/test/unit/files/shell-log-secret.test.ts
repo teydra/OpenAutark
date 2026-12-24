@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Redactor } from '../../../src/runtime/secrets/redact.ts';
+import { handleFor, Redactor } from '../../../src/runtime/secrets/redact.ts';
 import { News } from '../../../src/runtime/tools/builtin/command-news.ts';
 import { runCommand, takeHeld } from '../../../src/runtime/tools/builtin/command.ts';
 import type { ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
@@ -34,7 +34,10 @@ function fixture(t: TestContext, stored: Record<string, string> = { word: WORD, 
   };
   const ctx = {
     agent: { id: 'ag_ada', name: 'Ada' }, runId: 'run_1', mode: 'coding', signal: new AbortController().signal, status() {},
-    services: { secrets: { redact: (text: string) => asked(() => redactor.redact(text)), unfinished: (text: string) => asked(() => redactor.unfinished(text)) } },
+    services: { secrets: {
+      redact: (text: string) => asked(() => redactor.redact(text)), unfinished: (text: string) => asked(() => redactor.unfinished(text)),
+      list: () => Object.keys(stored).map((id) => ({ id, label: id })), use: async (id: string) => stored[id], // for a call with a handle in its env
+    } },
   } as unknown as ToolContext;
   let written = '';
   const log = (part: string) => { written += part; };
@@ -281,11 +284,11 @@ test('moved to the background with a value whose label, or whose first lines, ca
   }
 });
 
-test('a label alone in its line, and its value in the open line after it: they wait for each other', LIMIT, async (t) => {
+test('a label alone in its line, and its value in the open line after it: the value waits, and its label still counts', LIMIT, async (t) => {
   for (const lead of ['', `${'q '.repeat(33_000)}\n`]) {
     const f = await begun(t, { pin: '4233', cvc: '241' });
     f.out(`${lead}step 1\nPIN:\n4233`);
-    assert.equal(f.written(), `${lead}step 1\n`);
+    assert.equal(f.written(), `${lead}step 1\nPIN:\n`);
     f.out('\n');
     f.out('done\n');
     assert.equal(f.written(), `${lead}step 1\nPIN:\nsecret://pin\ndone\n`);
@@ -300,6 +303,61 @@ test('a label alone in its line, and its value in the open line after it: they w
   f.ends();
   await f.done;
   assert.doesNotMatch(f.written(), /4233/);
+});
+
+// 6.1.31: each part of a log was masked alone, so a number whose label stood in the part before it came in clear.
+const PINS = { pin: '4233', cvc: '241' };
+const told = (text: string) => { const r = new Redactor(); for (const [id, one] of Object.entries(PINS)) r.set(id, one); return r.redact(text); };
+
+test('cut at every place, a background log says what the masked whole says', LIMIT, async (t) => {
+  for (const text of ['step 1\nPIN:\n4233\ndone\n', 'Enter PIN: 4233\n', 'Password:\r\n4233 ok\r\n', 'CVC =\n  241', 'PIN:\n\n4233\n', 'PIN lautet 4233 und 241 Zeilen\n']) {
+    const inTwo = Array.from({ length: text.length - 1 }, (_, at) => [text.slice(0, at + 1), text.slice(at + 1)]);
+    for (const pieces of [...inTwo, [...text]]) {
+      const f = await begun(t, PINS);
+      for (const piece of pieces) f.out(piece);
+      f.ends();
+      await f.done;
+      assert.equal(f.written(), told(text), JSON.stringify(pieces));
+    }
+  }
+});
+
+test('the label before the move to the background, on its own pipe, or before a Stop: its number is in no log', LIMIT, async (t) => {
+  const m = fixture(t, PINS);
+  const first = m.start({ timeoutSeconds: 3600, soft: true });
+  await flush();
+  m.out('step 1\nPIN:\n');
+  t.mock.timers.tick(600_000);
+  const one = takeHeld(/wait: "(run_\w+)"/.exec(textOf(await first))![1], 'ag_ada')!;
+  one.move(1200, m.log);
+  m.out('4233\n');
+  m.ends();
+  await one.done;
+  assert.equal(m.written(), `step 1\nPIN:\n${handleFor('pin')}\n`);
+  const e = await begun(t, PINS);
+  e.err('PIN:\n');
+  e.out('noise\n');
+  e.err('4233\n');
+  e.ends();
+  await e.done;
+  assert.equal(e.written(), `PIN:\nnoise\n${handleFor('pin')}\n`);
+  const s = await begun(t, PINS);
+  s.out('PIN:\n');
+  s.out('4233');
+  t.mock.timers.tick(1_200_000);
+  await s.done;
+  assert.ok(s.written().startsWith('PIN:\n'));
+  assert.doesNotMatch(s.written(), /4233/);
+});
+
+test('a short value of the env withholds the part it shows in, and no part after it', LIMIT, async (t) => {
+  const f = fixture(t, PINS);
+  const done = f.start({ timeoutSeconds: 1200, log: f.log, news: new News(), env: { CODE: handleFor('pin') } });
+  await flush();
+  for (const piece of ['one\n', '4233\n', 'two\n', 'three\n']) f.out(piece);
+  f.ends();
+  await done;
+  assert.match(f.written(), /^one\n\[Output withheld: [^\]]+\]two\nthree\n$/);
 });
 
 test('a waited command has no log: its pieces are not looked at one by one', LIMIT, async (t) => {
