@@ -9,6 +9,8 @@
 // identity-sync P6 (merged 01.12.2026): the devices list travels as units of the version-vector sync (lists first); this
 // message stays for the key, the rows (per receiver, needed at the handshake before any sync) and the signed removals (any
 // device passes one on, each receiver checks its CEO author – a unit's access checks the sender).
+// 23.12.2026: the removal of this very device is heard too (takeOwn) – not beside a row about it, which the sender signs
+// only for a device it lists: a device that was added again under its key gets its old removal with every message.
 // Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'). Never: takes a key, row or
 // removal from a device outside my list, or a removal from a member's device.
 
@@ -36,6 +38,8 @@ export interface StateDeps {
   selfKey: string;
   /** A removal taken: the removed device's links end here (devices/connect.ts wires mesh.revoke / the phone's tokens). */
   removeHere(key: string, at: number): void;
+  /** This very device was removed (removed.ts here). */
+  removedHere?(removal: Removal): void;
   /** What the link to the device with this key carries today (index.ts linkKindOf). */
   linkKind(key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined;
 }
@@ -94,12 +98,14 @@ export class CompanyState {
     const out = { key: false, rows: 0, removed: 0 };
     if (!numbers || !liveDevice(numbers, from)) return out; // only a device of my list is heard
     out.key = await this.takeKey(numbers, message.key, from);
+    let listed = false; // the sender lists this device
     for (const value of (Array.isArray(message.rows) ? message.rows : []).slice(0, MAX_ROWS)) {
       const row = await rowOk(value);
+      if (row?.by === from && row.device.key === this.deps.selfKey) listed = true;
       if (row && row.by === from && this.keepRow(row)) out.rows++;
     }
     for (const value of (Array.isArray(message.removed) ? message.removed : []).slice(0, MAX_REMOVALS)) {
-      if (await this.takeRemoval(numbers, value)) out.removed++;
+      if (await this.takeRemoval(numbers, value) || (!listed && await this.takeOwn(numbers, value))) out.removed++;
     }
     return out;
   }
@@ -110,6 +116,15 @@ export class CompanyState {
     if (!removal || removal.key === this.deps.selfKey || !isCeoDevice(numbers, removal.by)) return false;
     if (!this.keepRemoval(removal)) return false;
     try { this.deps.removeHere(removal.key, removal.at); } catch (error) { this.deps.log.warn('a removal was not applied here', { error: errorText(error) }); }
+    return true;
+  }
+
+  /** The removal of this very device: believed from a signer my list allows, unless this device was added again since. */
+  async takeOwn(numbers: Numbers, value: unknown): Promise<boolean> {
+    const removal = await removalOk(value);
+    if (!removal || removal.key !== this.deps.selfKey || !isCeoDevice(numbers, removal.by)) return false;
+    if (removal.at <= (numbers.deviceByKey(this.deps.selfKey)?.addedAt ?? 0)) return false;
+    this.deps.removedHere?.(removal);
     return true;
   }
 

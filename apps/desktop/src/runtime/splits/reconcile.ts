@@ -99,7 +99,7 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
   const changed = new Set<string>();
   const now = core.now();
 
-  core.commands.recover(); // 2.1.177: what a part's background command brought is unknown now – its part, or its origin, reads that
+  core.commands.recover(); // 2.1.177: what a part's background command brought is unknown now – its part, or its origin, reads that; a cloud job of a part runs on
   for (const split of core.repo.listSplits({ statuses: ['running'] })) {
     if (lanes.has(split.id) || runner.busy(split.id)) continue;
     const last = runsOf(core, split.id).at(-1);

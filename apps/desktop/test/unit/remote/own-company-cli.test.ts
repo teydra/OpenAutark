@@ -165,9 +165,12 @@ test('the alarm begins the work that came due while the phone slept: the agent w
   assert.doesNotMatch(phone.err(), /\[notify\] Due/);
   phone.send({ due: true });
   assert.equal((await phone.heard('awake', before + 1)).awake, true, 'the agent works, and every timer still stands');
+  for (const until = Date.now() + 10_000; !/\[notify\] Due: Call Paul/.test(phone.err());) {
+    assert.ok(Date.now() < until, 'the person hears of theirs, by the alarm too');
+    await new Promise((resolve) => { setTimeout(resolve, 25); });
+  }
   rmSync(asleep);
   assert.equal(await phone.end(), 0);
-  assert.match(phone.err(), /\[notify\] Due: Call Paul/, 'the person hears of theirs');
 });
 
 test('no key, no start: nothing is opened, the exit says 3, and what stood there instead is not repeated', { timeout: 100_000 }, async (t) => {

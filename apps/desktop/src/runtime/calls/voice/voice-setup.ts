@@ -12,6 +12,7 @@ import { holdOf } from '../../accounts/plan-hold.ts';
 import { profileZone, stampText } from '../../context/time.ts';
 import { agentNote, colleagueName, joinVoiceAgent, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary } from '../realtime/setup.ts';
 import { personSource } from '../../../shared/model/call-live.ts';
+import { labelHeard, speakersNote, speakersOf } from '../live/speakers.ts';
 import { briefText, sectionSizes } from '../live/voice-context.ts';
 import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
 import { LIVE_ONLY_VOICES, speakAs } from '../../../shared/model/voice-catalog.ts';
@@ -101,6 +102,15 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
     ...base, instructions: realtimeInstructions(s, agentId, conversationId, others),
     history: realtimeHistory(s, conversationId, agentId), vocabulary: realtimeVocabulary(s),
   };
+}
+
+/** config.speakers: the voice named who said a turn: the call's stored line gets it, and a new label is told to the person's voice (live/speakers.ts). */
+export function nameSpeaker(s: RuntimeServices, held: Held, label: string, heard: string, was?: string): void {
+  try {
+    const labelled = labelHeard(s, held.conversationId, held.callId, heard, label, was);
+    const note = labelled.added && personSource(held.source) ? speakersNote(speakersOf(held.callId)) : '';
+    if (note) held.session?.inform(note, 'speakers');
+  } catch (error) { try { s.log.warn('call speaker not stored', { callId: held.callId, error: String(error) }); } catch { /* no log */ } }
 }
 
 export function voiceState(held: Held, candidate: EngineCandidate): CallVoiceState {

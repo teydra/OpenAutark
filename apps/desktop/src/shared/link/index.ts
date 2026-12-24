@@ -8,6 +8,7 @@
 
 export { SecureChannel, REFUSED_CLOSE, type Wire, type CloseWhy } from './channel.ts';
 export { dial, answer } from './dial.ts';
+export { RefusedError } from './refusal.ts';
 export type { PeerVersion, Signer } from './handshake.ts';
 export { PAIR_INFO, TUNNEL_INFO, helloText, boxText, tunnelText, newBox, boxSigned, toBox, fromSender, sealJson, openJson, type Box, type CounterCipher } from './seal.ts';
 export { Tunnel, HEADER, CHUNK, MAX_TEXT } from './tunnel.ts';

@@ -48,7 +48,7 @@ test('an open popover or menu is a layer of Back: one Back closes it, and gone i
   removeOther();
   assert.equal(backLayerOpen(), false);
   const popover = readFileSync(new URL('../../../src/ui/lib/popover.tsx', import.meta.url), 'utf8');
-  assert.match(popover, /useEffect\(\(\) => \(props\.open \? addBackLayer\(\{ open: \(\) => !covered\(ref\.current\), close: \(\) => close\.current\(\), back: \(\) => \(back\.current \?\? close\.current\)\(\), floating: true \}\) : undefined\), \[props\.open\]\);/, 'the shared popover – the profile menu\'s base – registers while open; one with a popover over it waits (profile-sheet.test.ts)');
+  assert.match(popover, /useEffect\(\(\) => \(props\.open \? addBackLayer\(\{ open: \(\) => !covered\(ref\.current\), close: \(\) => close\.current\(\), back: \(\) => \{ if \(!stepInside\(false\)\) \(back\.current \?\? close\.current\)\(\); \}, floating: true \}\) : undefined\), \[props\.open\]\);/, 'the shared popover – the profile menu\'s base – registers while open, a smaller step inside it goes first (test/ui/profile-menu.test.mjs); one with a popover over it waits (profile-sheet.test.ts)');
 });
 
 // Stanislaus 23.12.2026: the profile menu shows the account settings in the place of its companies.

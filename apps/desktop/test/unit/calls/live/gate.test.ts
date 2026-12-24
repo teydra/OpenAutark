@@ -68,7 +68,7 @@ test('readListenerAnswer: JSON text or object, ids or names, at most two, once e
   assert.deepEqual([...schema.properties.bids.items.required].sort(), ['about', 'agentId']);
 });
 
-function gateSetup(options: { answer?: (input: GateInput, index: number) => unknown | Promise<unknown>; agents?: typeof TEAM; lead?: string; closedTo?: string[] } = {}) {
+function gateSetup(options: { answer?: (input: GateInput, index: number) => unknown | Promise<unknown>; agents?: typeof TEAM; lead?: string; closedTo?: string[]; amongPeople?: boolean } = {}) {
   let now = 1_000;
   const hub = new FakeHub(() => now);
   const team = options.agents ?? TEAM;
@@ -89,6 +89,7 @@ function gateSetup(options: { answer?: (input: GateInput, index: number) => unkn
     },
     close: (callId) => closed.push(callId),
     mayJoin: (_state, agentId) => (options.closedTo?.includes(agentId) ? 'not in this chat' : undefined),
+    ...(options.amongPeople ? { amongPeople: () => true } : {}),
     card: (state, agentId) => ({ agentId, name: state.agents.find((one) => one.agentId === agentId)?.name ?? agentId, role: 'helps', quests: [] }),
     clock: { now: () => now },
     timers: { set: (fn, ms) => { const id = ++seq; timers.push({ fn, ms, id }); return id; }, clear: (id) => { const at = timers.findIndex((t) => t.id === id); if (at >= 0) timers.splice(at, 1); } },
@@ -196,6 +197,20 @@ test('Gate: an agent that may not join is brought in neither by its name nor by 
   assert.deepEqual([named?.pick, named?.addressed], [[], []]);
   assert.deepEqual((await g.gate.utterance('call_1', 'Wie läuft es?', 'person-mic'))?.pick, ['ag_greta']);
   assert.equal(g.hub.role('call_1', 'ag_carla'), 'listening');
+});
+
+test('Gate: people among themselves (the voice left their meeting) – no model is asked; a name brings its agent in, also one that left by itself', async () => {
+  const g = gateSetup({ amongPeople: true, answer: () => ({ live: true, bids: [{ agentId: 'ag_greta', about: 'mail' }] }) });
+  g.hub.setRole('call_1', 'ag_oskar', 'out', 'agent:ag_oskar');
+  g.hub.setRole('call_1', 'ag_carla', 'out', 'agent:ag_carla');
+  g.hub.setRole('call_1', 'ag_markus', 'out', 'person');
+  assert.equal(await g.gate.utterance('call_1', 'Wir machen am Montag weiter.', 'person-mic'), undefined);
+  assert.equal(await g.gate.utterance('call_1', 'Markus, und du?', 'person-mic'), undefined, 'the person took that one out');
+  assert.equal(g.hub.role('call_1', 'ag_markus'), 'out');
+  const back = await g.gate.utterance('call_1', 'Karla, was war das Datum?', 'person-mic');
+  assert.deepEqual([back?.by, back?.pick, back?.addressed], ['name', ['ag_carla'], ['ag_carla']]);
+  assert.equal(g.hub.role('call_1', 'ag_carla'), 'in');
+  assert.equal(g.asked.length, 0);
 });
 
 test('Gate: fast talk – a waiting sentence with a newer one behind it is dropped, one that names an agent never', async () => {

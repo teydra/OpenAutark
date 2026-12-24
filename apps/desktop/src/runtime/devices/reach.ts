@@ -7,7 +7,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
 import { ageText } from '../knowledge/age.ts';
 import { REFUSED_CLOSE, connectSecure, type SecureChannel, type SocketLike } from './channel.ts';
-import type { Signer } from '../../shared/link/index.ts';
+import { RefusedError, type Signer } from '../../shared/link/index.ts';
 import { validAddress } from './pair-proof.ts';
 import type { DeviceRecord } from './repo.ts';
 import { staggerWays } from '../flow/stagger.ts';
@@ -28,11 +28,17 @@ export interface MeshMeeting {
   tunnel(device: DeviceRecord): Promise<SocketLike> | undefined;
 }
 
-/** identity-sync P5: the company's part of a link (runtime/company) – this device's signed rows for the hello, and trust by a row. */
+/** identity-sync P5: the company's part of a link (runtime/company) – this device's signed rows for the hello, trust by a row, and removals (company/removed.ts). */
 export interface MeshCompany {
   rows(): readonly unknown[];
   /** True when the device with this key and id, unknown here, showed a row of a device in my list (now taken). */
   admit(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
+  /** What a refused device that claims this key is told; `app`: the version it names. */
+  refusal?(key: string, app?: string): object | undefined;
+  /** Another device refused this one and said this (unchecked); true: it was believed. */
+  refused?(said: unknown): Promise<boolean>;
+  /** This device was removed from the company: it links with no PC. */
+  removed?(): boolean;
 }
 
 /** "last seen 5 min ago" for the not-reachable message (agents and the status line read it). */
@@ -79,13 +85,16 @@ export async function firstOpen(opens: Array<() => Promise<SocketLike>>): Promis
 /**
  * Opens the routes in order and runs the handshake on the first socket that opens. `refused`: a
  * socket closed with an explicit refusal before answering the handshake. A close without a code
- * (including a broken tunnel) is retryable. A 'not_found' from the handshake is thrown.
+ * (including a broken tunnel) is retryable. A 'not_found' from the handshake is thrown. `said`: what the routes that
+ * refused with a reason said (RefusedError), at most one each, in their order. Nobody has checked it, so it does not count
+ * as `refused` by itself, and every other route is still tried: a wrong device may answer at an old address.
  */
 export async function openChannel(
   routes: Array<() => Promise<SocketLike>>, signer: Signer, fingerprint: string, stale?: () => boolean,
-): Promise<{ channel: SecureChannel } | { stale: true } | { refused: boolean; error: unknown }> {
+): Promise<{ channel: SecureChannel } | { stale: true } | { refused: boolean; error: unknown; said: unknown[] }> {
   let error: unknown;
   let refused = false;
+  const said: unknown[] = [];
   for (const open of routes) {
     let socket: SocketLike;
     try { socket = await open(); } catch (failure) { error = failure; continue; }
@@ -105,8 +114,9 @@ export async function openChannel(
       if (failure instanceof WorkforceError && failure.code === 'not_found') throw failure;
       socket.close();
       refused ||= closedUnanswered;
+      if (failure instanceof RefusedError) said.push(failure.said);
       error = failure;
     }
   }
-  return { refused, error };
+  return { refused, error, said };
 }

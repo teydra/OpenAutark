@@ -36,7 +36,7 @@ const VOICE_STATE = { engine: 'gpt-realtime', model: 'm', transport: 'webrtc', p
 type Answer = (input: GateInput, index: number) => unknown | Promise<unknown>;
 
 /** A Gate on a fake hub; `floor`: the call has one (its bids recorded), else floor mode off. */
-function passSetup(options: { answer?: Answer; floor?: boolean; agents?: typeof TEAM; closedTo?: string[]; caption?: CallCaptionLine[] } = {}) {
+function passSetup(options: { answer?: Answer; floor?: boolean; agents?: typeof TEAM; closedTo?: string[]; caption?: CallCaptionLine[]; amongPeople?: () => boolean } = {}) {
   let now = 1_000;
   const hub = new FakeHub(() => now);
   const team = options.agents ?? TEAM;
@@ -49,6 +49,7 @@ function passSetup(options: { answer?: Answer; floor?: boolean; agents?: typeof 
     ask: (): GateAsk => async (input) => { asked.push(input); return options.answer ? options.answer(input, asked.length - 1) : { live: true, bids: [] }; },
     mayJoin: (_state, agentId) => (options.closedTo?.includes(agentId) ? 'not in this chat' : undefined),
     card: (state, agentId) => ({ agentId, name: state.agents.find((one) => one.agentId === agentId)?.name ?? agentId, role: 'helps', quests: [] }),
+    ...(options.amongPeople ? { amongPeople: options.amongPeople } : {}),
     bids: (callId, given, heard) => bids.push({ callId, bids: given, heard }),
     clock: { now: () => now },
     timers: { set: () => 0, clear: () => undefined },
@@ -134,6 +135,23 @@ test('a pass at answerDone: only with a floor and listening agents; it reads the
   assert.equal(off.asked.length + one.asked.length + everyoneIn.asked.length, 0, 'no Luna');
   await everyoneIn.gate.answered('call_1', 'ag_oskar');
   assert.equal(everyoneIn.asked.length, 1, 'an agent that is in already may want to add something');
+});
+
+test('the voice leaves the people\'s meeting: no pass after an answer, and one that still runs then brings nobody in', async () => {
+  let left = true;
+  const g = passSetup({ floor: true, answer: () => TWO_BIDS, amongPeople: () => left });
+  assert.equal(await g.gate.answered('call_1', 'ag_oskar'), undefined);
+  assert.equal(g.asked.length, 0);
+  left = false;
+  assert.ok(await g.gate.answered('call_1', 'ag_oskar'), 'while it is in, the pass runs');
+  assert.equal(g.bids.length, 1);
+  for (const floor of [true, false]) {
+    left = false;
+    const late = passSetup({ floor, amongPeople: () => left, answer: () => { left = true; return TWO_BIDS; } });
+    assert.equal(await late.gate.utterance('call_1', 'Wie laufen Posts und Mails?', 'person-mic'), undefined);
+    assert.equal(late.asked.length, 1);
+    assert.deepEqual([late.bids, late.hub.roles, late.hub.state('call_1')?.gate?.pending], [[], [], false], `floor: ${floor}`);
+  }
 });
 
 test('one pass in flight: a waiting pass is dropped behind a newer moment – a sentence only behind a newer sentence', async () => {

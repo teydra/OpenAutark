@@ -28,7 +28,8 @@ minApp: 0.3.77
   So when they are at the phone and want it, I press `show`: the cover goes and the phone stays open for them, until its
   display goes off. From then on I work in the open: whoever is beside the phone sees my steps. When nobody is there, I
   press `lock` once my work is done. Otherwise a phone I found locked never stays open behind me: it locks again when my
-  task ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover.
+  task ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover, also
+  in the middle of a step; that step then says so.
   Over ADB alone there is no cover, and a display I turn on is seen; `show` only turns it on there, so it gives nobody
   the phone: one I unlocked still locks when my task ends.
 - A phone whose display is broken or that the person wants left dark shows `screenDark: true` in `phone.status`; the
