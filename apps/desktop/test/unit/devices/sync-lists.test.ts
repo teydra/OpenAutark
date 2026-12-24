@@ -12,6 +12,7 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { LISTS_METHOD, receiveLists, takeLists } from '../../../src/runtime/devices/sync/lists.ts';
+import { SKEW_MS } from '../../../src/runtime/company/heard.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
@@ -20,12 +21,12 @@ import { record, settle } from './sync-net.ts';
 type Device = ReturnType<typeof device>;
 const devices = new Map<string, Device>();
 
-/** A device with the real numbers island, stamps as ids on; `later`: its clock (and so its numbers' addedAt) runs behind. */
-function device(id: string, later = 0) {
+/** A device with the real numbers island, stamps as ids on; `later`: its clock (and so its numbers' addedAt) runs behind; `own`: it says so of itself too. */
+function device(id: string, later = 0, own = false) {
   const h = harness();
   h.clock.advance(later);
   const repo = new DevicesRepo(h.db);
-  repo.upsert(record(id, { self: true }));
+  repo.upsert(record(id, { self: true, ...(own ? { pairedAt: h.clock.now() } : {}) }));
   const numbers = createNumbers({ db: h.db, clock: h.clock, bus: h.bus, stampIds: true });
   h.services.numbers = numbers;
   const handlers = new Map<string, (params: unknown, from: string) => Promise<unknown>>();
@@ -74,6 +75,22 @@ test('two devices that both started as number 1 never merge two different things
   assert.equal(a.h.db.get<{ id: string }>("SELECT id FROM conversations WHERE title = 'Made on B'")!.id, movedId, 'and arrived on A under it');
   assert.ok(b.core.feed.get('conversations', movedId), 'its line in B\'s change list moved with it');
   assert.equal(a.core.feed.get('conversations', movedId)?.l, b.core.feed.get('conversations', movedId)?.l, 'A holds the same version');
+});
+
+test('two PCs whose clocks are far apart give the same numbers, and the one that is behind keeps no device dated ahead', async () => {
+  const a = device('dev_a', 600_000, true);
+  const b = device('dev_b', 60_000, true); // nine minutes behind A
+  a.h.chats.create({ agentIds: [], createdBy: 'human', title: 'Made on A' });
+  b.h.chats.create({ agentIds: [], createdBy: 'human', title: 'Made on B' });
+  a.repo.upsert(record('dev_b', { pairedAt: a.h.clock.now() }));
+  b.repo.upsert(record('dev_a', { joinedAs: 'ceo', pairedAt: b.h.clock.now() }));
+  a.core.online('dev_b');
+  b.core.online('dev_a');
+  for (let i = 0; i < 6; i++) await settle();
+  const numbersOn = (pc: Device) => ['dev_a', 'dev_b'].map((id) => pc.numbers.devices().find((one) => one.ref === id)?.n);
+  assert.deepEqual(numbersOn(a), numbersOn(b));
+  for (const pc of [a, b]) assert.deepEqual(pc.h.db.all<{ title: string }>('SELECT title FROM conversations ORDER BY title').map((row) => row.title), ['Made on A', 'Made on B'], pc.id);
+  assert.ok(b.numbers.devices().every((one) => one.addedAt <= b.h.clock.now() + SKEW_MS));
 });
 
 test('a PC\'s word on whose a device is counts only when it says what was decided and its own list says that it is a CEO\'s', async () => {

@@ -105,9 +105,10 @@ export interface Numbers {
    * both sides (merge.ts – the same entry keeps one number; two entries with one number: the earlier `addedAt` keeps it, the
    * other takes the next free number above both lists), then every local stamp whose user or device number moved is
    * rewritten (restamp.ts), all in one transaction. Both sides reach the same lists without a second round. Only between
-   * devices of one company.
+   * devices of one company. `kept`: what is stored of a device that is new here; the numbers go by what the list says, or the
+   * two sides would not reach the same ones.
    */
-  take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered;
+  take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, kept?: (entry: DeviceEntry) => DeviceEntry): Renumbered;
   /**
    * P5: this device joined a company through the pairing flow (runtime/remote) – the accepting device's lists come in and
    * this device is device `me.device` of user `me.user` there: its own person record (the profile) names that user from now

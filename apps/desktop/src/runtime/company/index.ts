@@ -20,6 +20,7 @@ import { certText, personalIdOf, rowText, type Cert, type RowBody, type SignedRo
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { EVERY_LINK, type LinkKind } from '../devices/mesh-methods.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import { endedLate } from './heard.ts';
 import { CompanyKeys } from './keys.ts';
 import { CompanyState, STATE_METHOD, type PassedOn } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
@@ -101,6 +102,7 @@ export class Company {
     this.state = new CompanyState({
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
       removeHere: (key, at) => deps.removeHere(key, at), removedHere: (removal) => deps.removedHere?.(removal), linkKind: (key) => linkKindOf(deps.db, key),
+      now: () => deps.clock.now(), signed: (key, at) => this.signedRemoval(key, at),
     });
     const own = { db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text: string) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) };
     this.leaves = new Leaves(own);
@@ -167,7 +169,7 @@ export class Company {
     const leave = numbers ? await leaveOk(value) : undefined;
     if (!numbers || !leave) return false;
     for (const row of (Array.isArray(rows) ? rows : []).slice(0, 8) as Array<Partial<SignedRow> | null>) {
-      if (row?.device?.key === leave.by && typeof row.device.ref === 'string') await admitByRow({ db: this.deps.db, numbers, log: this.deps.log }, [row], leave.by, row.device.ref, 'pc');
+      if (row?.device?.key === leave.by && typeof row.device.ref === 'string') await admitByRow({ db: this.deps.db, numbers, log: this.deps.log, clock: this.deps.clock }, [row], leave.by, row.device.ref, 'pc');
     }
     return this.tookLeave(await this.leaves.carried(numbers, leave), told, answered);
   }
@@ -273,9 +275,9 @@ export class Company {
     const me = self && numbers ? numbers.user(self.user) : undefined;
     const users = !numbers || !self ? [] : isCeo(me) ? numbers.users().filter((user) => user.status !== 'removed').map((user) => user.n).slice(0, MAX_ANSWERED) : [self.user];
     const back = (removal: Removal) => numbers !== undefined && liveDevice(numbers, removal.key) !== undefined && isBack(numbers, removal.key, removal.at);
-    const removed = new Set(this.state.removals().filter((removal) => !back(removal)).map((removal) => fingerprintOf(fromB64url(removal.key))));
+    const removed = new Set(this.state.said().filter((removal) => !back(removal)).map((removal) => fingerprintOf(fromB64url(removal.key))));
     // a phone paired again under its key keeps its old row, removed: the key is in use, so it is not one that left
-    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !liveDevice(numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
+    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !liveDevice(numbers!, device.key) && !endedLate(this.deps.db, numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
     return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
   }
 
@@ -289,7 +291,7 @@ export class Company {
     // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn), and only a pairing after it brings a phone back; nor before the oldest of as many as are kept, which no other PC would hear of (state.ts from)
     const at = Math.max(this.deps.clock.now(), (device?.addedAt ?? 0) + 1, this.state.from(key));
     if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, at); // what their person had left then (devices/sync/keep-one.ts)
-    this.state.keepRemoval(this.signedRemoval(key, at));
+    this.state.keepOwn(numbers!, this.signedRemoval(key, at));
     this.deps.removeHere(key, at);
     this.changed();
     this.broadcast();
