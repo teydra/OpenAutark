@@ -1,0 +1,44 @@
+name: Hey Autark join, desktop checks (throwaway)
+# On exactly the parent commit: the desktop app's
+# types, boundaries and unit tests. Only this file is added. Never merged.
+on:
+  push:
+    branches: ['ci/hey-joined-*']
+permissions:
+  contents: read
+concurrency:
+  group: hey-joined-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: echo "tested sources $(git rev-parse HEAD^)"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npx tsc -p tsconfig.shared.json
+      - if: ${{ !cancelled() }}
+        run: npx tsc -p tsconfig.runtime.json
+      - if: ${{ !cancelled() }}
+        run: npx tsc -p tsconfig.main.json
+      - if: ${{ !cancelled() }}
+        run: npx tsc -p tsconfig.ui.json
+      - if: ${{ !cancelled() }}
+        run: npm run boundaries
+      - if: ${{ !cancelled() }}
+        run: npm test
