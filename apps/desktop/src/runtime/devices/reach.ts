@@ -1,10 +1,11 @@
 // How a linked PC is reached: the address list a PC advertises (merge), the first socket of several
 // dials, and one handshake over the routes in order (direct addresses at once, then a tunnel).
-// Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), firstOpen, openChannel, the MeshMeeting and MeshCompany shapes. Never: stores anything, retries, or knows
+// Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), waysTo (the routes to a linked PC, and what came of each), firstOpen, openChannel, the MeshMeeting and MeshCompany shapes. Never: stores anything, retries, or knows
 // the mesh's links – devices/mesh.ts decides what to do with the channel or the refusal.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { DeviceCaps } from '../../shared/model/devices.ts';
+import { isHomeHost } from '../../shared/home-address.ts';
+import type { Device, DeviceCaps } from '../../shared/model/devices.ts';
 import { ageText } from '../knowledge/age.ts';
 import { REFUSED_CLOSE, connectSecure, type SecureChannel, type SocketLike } from './channel.ts';
 import { RefusedError, type Signer } from '../../shared/link/index.ts';
@@ -26,6 +27,8 @@ export interface MeshMeeting {
   rtc?(device: DeviceRecord): Promise<SocketLike> | undefined;
   /** A tunnel through the server – the last fallback; undefined when that PC is not there. */
   tunnel(device: DeviceRecord): Promise<SocketLike> | undefined;
+  /** 16.1.4: that PC has other addresses, or (no device) the network here changed: a WebRTC try that failed may work now. */
+  fresh?(device?: DeviceRecord): void;
 }
 
 /** identity-sync P5: the company's part of a link (runtime/company) – this device's signed rows for the hello, trust by a row, and removals (company/removed.ts). */
@@ -71,6 +74,65 @@ export function addressesPatch(record: Pick<DeviceRecord, 'addresses' | 'caps'>,
     ...(JSON.stringify(next) !== JSON.stringify(record.addresses) ? { addresses: next } : {}),
     ...(caps && JSON.stringify(caps) !== JSON.stringify(record.caps) ? { caps } : {}),
   };
+}
+
+/** The route a link came over (7-2.4): straight to an address, a WebRTC channel, or the meeting server's tunnel. */
+export type Via = NonNullable<Device['via']>;
+
+/** The routes to a linked PC in the order they are tried (openChannel), and what came of them. */
+export interface Ways {
+  routes: Array<() => Promise<SocketLike>>;
+  /** The route opened last – the link's. */
+  way(): Via;
+  /** False: there was nothing to dial (no address, no WebRTC try now). */
+  dialed(): boolean;
+  /** Each straight way tried and what came of it, for a log line: "home: timeout, router: linked" – kinds and reasons, never an address. */
+  tried(linked: boolean): string;
+}
+
+/** What a dial to a (valid) address reaches: scheme, host and port (compose/peer-dial.ts sets the path itself). */
+const originOf = (address: string): string => new URL(address).origin;
+
+/** The kind of an address: the home network (Tailscale too), IPv6, a public IPv4 (an opening in a router), or a name. */
+function kindOf(address: string): 'home' | 'ipv6' | 'router' | 'name' {
+  const { hostname } = new URL(address);
+  return isHomeHost(hostname) ? 'home' : hostname.startsWith('[') ? 'ipv6' : /^[\d.]+$/.test(hostname) ? 'router' : 'name';
+}
+
+/** Why a dial failed, in one word: its message may name the address, so only a system code or a word of mine leaves here. */
+function whyOf(error: unknown): string {
+  const { code, message = '' } = (error ?? {}) as { code?: unknown; message?: string };
+  if (typeof code === 'string' && /^E[A-Z_]+$/.test(code)) return code;
+  const [, status] = /server response: (\d{3})/.exec(message) ?? [], [, outcome] = /^no direct path \(([a-z]{1,12})\)$/.exec(message) ?? []; // ws, pc-rtc.ts
+  return status ? `http ${status}` : outcome ?? (/time[d-]? ?out/i.test(message) ? 'timeout' : 'failed');
+}
+
+/**
+ * Direct first: every address that PC told and the meeting server saw (one after the other in quick steps, firstOpen), then
+ * WebRTC agreed on through the meeting server, then – with `tunnel` – the tunnel through it. B-087: never this PC's `own`
+ * addresses – the same adapter address on both PCs (VirtualBox, a hotspot) or the router's mapped address would reach this
+ * PC itself first, and the real socket would close as the loser.
+ */
+export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, tunnel: boolean): Ways {
+  const mine = new Set(own.filter(validAddress).map(originOf));
+  const direct = [...new Set([...record.addresses, ...(meeting?.addresses(record) ?? [])])].filter((address) => validAddress(address) && !mine.has(originOf(address)));
+  const routes: Ways['routes'] = [], lost: string[] = [];
+  let way: Via = 'direct', dialed = false, opened: string | undefined; // opened: the kind whose socket runs the handshake now
+  const trying = async (kind: string, open: () => Promise<SocketLike>): Promise<SocketLike> => {
+    dialed = true;
+    try { const socket = await open(); opened ??= kind; return socket; } catch (error) { lost.push(`${kind}: ${whyOf(error)}`); throw error; }
+  };
+  const next = (route: Via) => { way = route; if (opened) lost.push(`${opened}: not taken`); opened = undefined; }; // the handshake over the one before failed
+  if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => trying(kindOf(address), () => dial(address, record.fingerprint)))));
+  routes.push(() => {
+    next('rtc');
+    const open = meeting?.rtc?.(record);
+    if (open) return trying('webrtc', () => open);
+    lost.push('webrtc: not now');
+    return Promise.reject(new Error('no direct path'));
+  });
+  if (tunnel) routes.push(() => { next('tunnel'); return meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')); });
+  return { routes, way: () => way, dialed: () => dialed, tried: (linked) => [...lost, ...(opened ? [`${opened}: ${linked ? 'linked' : 'not taken'}`] : [])].join(', ') };
 }
 
 /** The first socket of several dials that opens (the others close as they open); rejects when all fail. */

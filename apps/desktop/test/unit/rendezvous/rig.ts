@@ -38,6 +38,8 @@ export interface Pc {
   reachable: boolean;
   /** Its peer listener port as told to the server. */
   port?: number;
+  /** The port its router opened for that listener, as told to the server. */
+  outsidePort?: number;
   /** Addresses this PC dialed directly. */
   dialed: string[];
   handled: Array<{ body: unknown; address?: string }>;
@@ -47,7 +49,8 @@ export interface Pc {
 const noTimers: Timers = { set: () => 0, clear: () => {} }; // the mesh never retries on a timer here
 const pcs = new Map<string, Pc>();
 
-export async function makePc(name: string, relayUrl?: string): Promise<Pc> {
+/** `timers`: the meeting service's own, for a test that holds the clock (default the real ones). */
+export async function makePc(name: string, relayUrl?: string, timers?: Timers): Promise<Pc> {
   const db = memoryDb();
   const { bus } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name });
@@ -63,7 +66,7 @@ export async function makePc(name: string, relayUrl?: string): Promise<Pc> {
   };
   pc.mesh = new DeviceMesh({ db, identity, clock: systemClock, log: silentLog, bus, timers: noTimers, dial });
   pc.meeting = new Meeting({
-    db, bus, log: silentLog, clock: systemClock, identity, mesh: pc.mesh,
+    db, bus, log: silentLog, clock: systemClock, identity, mesh: pc.mesh, timers,
     remote: {
       wellKnown: () => ({ deviceId: identity.deviceId, name, fingerprint: identity.fingerprint }),
       handle: async (body, from) => { pc.handled.push({ body, address: from.address }); return { ok: true, echo: body }; },
@@ -72,6 +75,7 @@ export async function makePc(name: string, relayUrl?: string): Promise<Pc> {
     relayUrl: () => pc.relayUrl,
     findable: () => pc.findable,
     port: () => pc.port,
+    outsidePort: () => pc.outsidePort,
   });
   pcs.set(pc.address, pc);
   return pc;

@@ -1,5 +1,5 @@
 // How many files may go over the meeting server. It gives each device a day's allowance for whatever has no direct way
-// (services/remote-relay limits.ts: per UTC day; past it all its tunnels close until the next one, or crawl) – every message
+// (services/remote-relay limits.ts: per UTC day; past it all its tunnels are slow until the next one) – every message
 // and the phone's chats with this PC among it. So the files nobody waits for take at most a quarter, all of them together:
 // the synced folders – the lists of a phone's folder count like the contents – and what the sync itself brings (sync/lane.ts:
 // home projects, larger data files). What does not fit in what is left of it waits for a direct link (the same network, a
