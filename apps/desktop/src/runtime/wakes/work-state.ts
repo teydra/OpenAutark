@@ -61,7 +61,7 @@ function openWork(s: RuntimeServices, heldWork: (agentId: string) => Held, silen
   };
   busy = cutAgents(s.db).some(works) || backgroundAgents(s.db).some(works)
     || splits.listSplits({ statuses: ['queued', 'running'] }).some((split) => works(split.agentId) && goesOn(split.groupId))
-    || !!s.cloud?.jobs.open().some((job) => !job.stopping && works(job.agentId))
+    || !!s.cloud?.jobs.open().some((job) => !job.stopping && !s.cloud!.jobs.stands(job) && works(job.agentId)) // one that stands waits for the person
     || (silent && s.ownership?.quietAhead?.(works) === true);
   return { busy, until };
 }
