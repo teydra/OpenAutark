@@ -96,7 +96,9 @@ export class RealtimeCalls {
     const agentId = realtimeAgent(this.s, conversationId, record?.ring?.by);
     const choice = realtimeChoice(this.s);
     if (!choice) throw realtimeRefusal(this.s);
-    let running = [...this.sessions.values()].find((session) => session.conversationId === conversationId);
+    // Call, Hang up, Call again: a start of this device that no page took up makes room, whatever else runs or connects in this chat
+    const stale = this.inChat(conversationId).filter((one) => !one.pulled && one.device.key === device.key);
+    const running = this.inChat(conversationId).find((one) => !stale.includes(one));
     // the one rule (call-log.ts attachKind): only an answer or the person's own take may end the session running in this chat
     const kind = take && record ? attachOrRefuse(record, callState(record, this.s.clock.now()), device, take) : undefined;
     const takes = kind === 'answer' || kind === 'take';
@@ -104,9 +106,7 @@ export class RealtimeCalls {
     const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes || holds));
     // A join is in the call whatever becomes of its voice: a refused one leaves it there, beside the voice that runs.
     if (kind === 'join') this.deps.log.attach(conversationId, take!, device, signal ? { signal } : {});
-    // Call, Hang up, Call again: the first start's session, which no page took up, makes room – its late close no longer finds it
-    // and ends nothing.
-    if (running && !running.pulled && running.device.key === device.key) { this.end(running, TAKEN_OVER); running = undefined; }
+    for (const one of stale) this.end(one, TAKEN_OVER); // its late close no longer finds it and ends nothing
     if (running && !replaces) {
       throw new WorkforceError('conflict', take && running.callId === take ? VOICE_ELSEWHERE : 'Realtime voice already runs in this chat.');
     }
@@ -126,6 +126,7 @@ export class RealtimeCalls {
     const refused = (message: string, error?: WorkforceError) => new WorkforceError(error?.code ?? 'unavailable', message, {
       retryAfterMs: error?.retryAfterMs, cause: error, details: { ...error?.details, ...(take || session.closed === TAKEN_OVER ? {} : { opened: callId }) },
     });
+    const way: { taken?: Taken } = {};
     try {
       if (session.closed) throw new WorkforceError('unavailable', session.closed);
       // the cost lock right before the provider is connected, and for as long as it talks
@@ -145,6 +146,7 @@ export class RealtimeCalls {
       if (!voices) throw new WorkforceError('unavailable', 'The app is closing.');
       session.handle = await voices.openSocket({
         callId, conversationId, leg: device.key, agentId, candidate, config, signal: connecting.signal, takes,
+        ...(take ? { claim: () => { way.taken = this.taken(session, take, signal); } } : {}),
         onAudio: (pcm) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
         onInterrupt: () => this.push(session, { type: 'interrupted' }),
       }, this.events(session));
@@ -156,9 +158,7 @@ export class RealtimeCalls {
       throw refused((error as Error).message || 'The realtime model could not be reached.');
     }
     if (session.closed) { try { session.handle?.close(); } catch { /* already closed */ } throw refused(session.closed); }
-    const taken = take ? this.taken(session, take, signal) : undefined;
-    if (running && (replaces || running.device.key === device.key)) this.end(running, TAKEN_OVER); // the call came to this device, or this device opened again
-    const ring = taken?.answered ? taken.record.ring : undefined; // I rang them – I open with my line
+    const ring = way.taken?.answered ? way.taken.record.ring : undefined; // I rang them – I open with my line
     if (ring) session.handle?.session.tell(ring.say || ring.why); // I rang them about this and they picked up: the voice opens with it
     session.off.push(this.s.bus.on('message.created', (message) => this.chatLine(session, message)));
     session.off.push(this.s.bus.on('message.updated', (message) => this.chatLine(session, message)));
@@ -217,23 +217,26 @@ export class RealtimeCalls {
     this.deps.log.hangUp(session.callId, deviceKey); // the person ended the call on this device
   }
 
-  /** Every session ends with `reason`, also one a take-over is about to replace: that one is still in this list, no longer among the call's voices. */
+  /** Every session ends with `reason`, also one that has no voice in its call yet. */
   stop(reason = 'The app is closing.'): void {
     for (const session of [...this.sessions.values()]) this.end(session, reason);
   }
 
   // ------------------------------------------------------------------ internals
 
-  /** The session comes into its call once the provider is open; a way in that fails (the ring rang out) ends the session. */
+  /** The sessions of a chat, in the order they began. */
+  private inChat(conversationId: string): Session[] { return [...this.sessions.values()].filter((one) => one.conversationId === conversationId); }
+
+  /**
+   * The provider is open: the session comes into its call, and every one that began before it in this chat ends. A later start that
+   * still connects goes on – the last tap wins. Throws when the way in is gone (the ring rang out): then whatever ran runs on.
+   */
   private taken(session: Session, callId: string, signal: AbortSignal | undefined): Taken | undefined {
-    try {
-      const attached = this.deps.log.attach(session.conversationId, callId, session.device, { ...(signal ? { signal } : {}), handoff: true }); // the call button's tap: its own call comes here with its sound
-      session.holder = attached.holder; // only the holder gets this far with a voice (openSocket): a later take ends this session
-      return attached.taken;
-    } catch (error) {
-      this.end(session, 'The call could not be taken.');
-      throw error;
-    }
+    const attached = this.deps.log.attach(session.conversationId, callId, session.device, { ...(signal ? { signal } : {}), handoff: true }); // the call button's tap: its own call comes here with its sound
+    if (attached.holder !== this.deps.log.who(session.device.key)) throw new WorkforceError('conflict', VOICE_ELSEWHERE, { details: { callId } }); // it moved on while this one connected
+    session.holder = attached.holder; // a later take ends this session
+    for (const one of this.inChat(session.conversationId)) { if (one === session) break; this.end(one, TAKEN_OVER); }
+    return attached.taken;
   }
 
   private own(sessionId: string, deviceKey: string): Session {

@@ -197,7 +197,7 @@ async function takingOver(t: { after: (fn: () => void) => void }) {
   const go = at.slow();
   const phone = assert.rejects(realtime.open(at.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, callId));
   await settle();
-  assert.deepEqual([at.log.here(), at.heard, at.voices.withVoice(), at.voices.sessionOf(callId)], [[callId], [], [callId], undefined], 'the laptop still talks, the phone\'s voice is on its way');
+  assert.deepEqual([at.log.here(), at.heard, at.voices.withVoice(), at.voices.sessionOf(callId) !== undefined], [[callId], [], [callId], true], 'the laptop still talks, the phone\'s voice is on its way');
   return { ...at, realtime, laptop, pulled, callId, go, phone };
 }
 
