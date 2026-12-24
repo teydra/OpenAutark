@@ -115,6 +115,9 @@ test('a second right proof counts too while the first one still asks the other d
   await slow.prove();
   const { end } = await late.look();
   await new Promise((resolve) => setTimeout(resolve, 80));
+  rig.time.run(6_000); // the time for the proofs is over, and one is right: it is not in yet
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(late.over, false);
   late.talk.say({ t: 'end', end });
   assert.deepEqual(await typed, { no: 'two' });
   assert.equal(inList(rig.pc), 1);
@@ -215,6 +218,32 @@ test('whoever read the code has a place of his own, and the digits are tried aga
   assert.deepEqual(rig.desk.state(), { count: 1, kind: 'phone', until: rig.time.at + 5 * MINUTE, scanned: true });
   assert.equal((await types(rig, '47', come) as { ok?: true }).ok, true);
   assert.equal(strangers.some(({ words }) => words.length), false);
+});
+
+test('one code has one place: whoever read it too, from the side, is refused and pushes nobody out', async (t) => {
+  const rig = await first(t);
+  const phone = await pc(t, 'phone');
+  const { value } = rig.desk.openCode();
+  const { in: come } = await comes(phone, rig, { digits: '47', scanned: value });
+  await until('it is there', () => rig.desk.state()?.scanned);
+  const second = await asks(rig, { digits: '48', scanned: value });
+  assert.equal(await ended(second), 'full');
+  assert.equal(rig.desk.state()?.count, 1);
+  assert.equal(rig.desk.state()?.full, undefined, 'the digits are for the one that is held');
+  assert.equal((await types(rig, '47', come) as { ok?: true; key?: string }).key, phone.me);
+  assert.deepEqual(second.words, []);
+});
+
+test('a device that is in already does not ask to join: it takes no place and rings nowhere', async (t) => {
+  const rig = await first(t);
+  const phone = await pc(t, 'phone');
+  const { in: come } = await comes(phone, rig, { digits: '47' });
+  await holds(rig, 1);
+  await types(rig, '47', come);
+  const rang = rig.seen.length;
+  assert.equal(await ended(await asks(rig, { key: phone.me })), 'unavailable');
+  assert.equal(rig.desk.state(), undefined);
+  assert.equal(rig.seen.length, rang);
 });
 
 test('a made-up value is refused like any broken request, and says nothing about a code that is open', async (t) => {
