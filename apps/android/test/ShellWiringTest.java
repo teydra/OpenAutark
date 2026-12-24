@@ -11,6 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 public final class ShellWiringTest {
@@ -28,10 +32,17 @@ public final class ShellWiringTest {
         check(keep.contains("if (running) return;"), "start() does nothing while the service runs (a swiped notice stays away)");
         check(keep.contains("VISIBILITY_SECRET") && keep.contains("\"Background connection\"") && keep.contains("CHANNEL = \"background\""), "quiet, off the lock screen, same channel id");
         check(keep.contains("ACTION_CHANNEL_NOTIFICATION_SETTINGS") && keep.contains("EXTRA_CHANNEL_ID, CHANNEL"), "a tap opens the channel's settings so the notice can be hidden (19.11.)");
+        // Two notifications with one number replace each other. 4108 alone stands twice: the Lite app's request and the full app's question.
+        Pattern number = Pattern.compile("\\b(?:ID|NOTICE)(?:_[A-Z]+)? = (4\\d{3})\\b");
+        Map<String, String> numbers = new HashMap<>();
         try (Stream<Path> files = Files.walk(Paths.get(System.getProperty("autark.android"), "app/src"))) {
             for (Path file : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".java"))::iterator) {
                 String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
                 check(!text.contains("android.R.drawable"), "no system icon on a notification: " + file.getFileName());
+                for (Matcher found = number.matcher(text); found.find();) {
+                    String other = numbers.put(found.group(1), String.valueOf(file.getFileName()));
+                    check(other == null || "4108".equals(found.group(1)), "notification " + found.group(1) + " belongs to one place: " + other + " and " + file.getFileName());
+                }
                 if (text.contains("new Notification.Builder(")) check(text.contains("AppNotices.branded(") || text.contains("branded(new"), "branded: " + file.getFileName());
             }
         }
