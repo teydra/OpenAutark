@@ -10,7 +10,8 @@
 // Like a turn, a run is no part of the account's check group (accounts/cli.ts claudeLogin): a model list or an account check
 // never waits for it. Like every Claude process it may be saving a refreshed sign-in and is never hard-killed at once (graceMs).
 // Never: holds up a model list, runs for an account that is cooling or where the run could cost money beyond the plan (the
-// cost lock's own rule, accounts/paid-lock.ts – also while paid use is on: nobody asked for this run), or logs what a run printed.
+// cost lock's own rule, accounts/paid-lock.ts – also while paid use is on: nobody asked for this run; the program must have reported
+// the limits just now, since another PC or company may have used the plan up after the stored reading), or logs what a run printed.
 
 import type { Account, AccountLimits } from '../../../shared/model/providers.ts';
 import { isCooling } from '../../../shared/model/account-order.ts';
@@ -74,7 +75,7 @@ export class ClaudeTries {
   constructor(deps: ClaudeTries['deps']) { this.deps = deps; }
 
   /** `models` (what the program names) with the newer ones this account is known to answer on; asks for the others in the
-   *  background. `reading`: the limits the program just reported, beside the account's own. */
+   *  background. `reading`: the limits the program just reported, beside the account's own; without it nothing is asked. */
   extend(exe: Executable, account: Account, reading: AccountLimits | undefined, models: EngineModel[], windows?: ReadonlyMap<string, number>): EngineModel[] {
     const newer = newerKnown(models);
     if (!newer.length) return models;
@@ -82,7 +83,7 @@ export class ClaudeTries {
     const views = limitViews(account.limits, reading).map((limits) => ({ ...account, limits }));
     const known = newer.map((entry) => ({ entry, yes: this.deps.store.get<Yes>(NS, `${account.id}:${entry.model}`) }));
     const due = known.filter(({ entry, yes }) => (!yes || now - yes.at >= YES_MS) && now >= (this.waits.get(`${account.id}:${entry.model}`) ?? 0)
-      && !isCooling(account, now) && views.every((view) => paidCause(view, now, entry.model) === undefined));
+      && reading !== undefined && !isCooling(account, now) && views.every((view) => paidCause(view, now, entry.model) === undefined));
     if (due.length && !this.running.has(account.id)) {
       this.running.add(account.id);
       void this.ask(exe, account, due.map(({ entry }) => entry.model)).catch(() => undefined).finally(() => this.running.delete(account.id));
