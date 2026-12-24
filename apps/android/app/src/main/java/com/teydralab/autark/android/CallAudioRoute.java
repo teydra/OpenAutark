@@ -8,7 +8,8 @@
 // 23.12.2026: the loudspeaker stayed asked for until the app's process ended, and the earpiece never got its own volume back).
 // 09.12.2026 (owner: the agent's voice was far too quiet, and the speaker was a menu away): while a call's voice is live (begin, from
 // KeepAlive's call hold) the phone is in MODE_IN_COMMUNICATION, and CallLoudness keeps the volumes of the outputs the call reaches: it
-// hears of every switch (moved), starts with begin and gives the phone its own levels back in reset, before the mode and route go.
+// hears of every switch (moved), starts with begin and gives the phone its own levels back in reset, before the mode and route go; when
+// Android 13+ is switching the sound just then, in leaveAgain, before the route goes (24.12.2026, 10.1.7).
 // 20.12.2026 (6S3, owner #25 "the speaker button is still there"): a call's first begin with no route chosen yet goes to the
 // loudspeaker unless a headset is there (CallAudioRouteRule.startRoute).
 // 22.12.2026 (task 2.1.152): another app, or the web view when it closes a microphone, can take the call's mode and route away in the
@@ -283,9 +284,12 @@ final class CallAudioRoute {
         return audio == null ? "" : String.join(" ", available(audio));
     }
 
-    /** The call ended: the phone's own volumes first, while the sound is still where the call had it; then Android chooses route and mode again. */
+    /**
+     * The call ended: the phone's own volumes first, while the sound is still where the call had it; then Android chooses route and mode
+     * again. When the volumes could not go back yet, the route waits for leaveAgain.
+     */
     static synchronized void reset(Context context) {
-        CallLoudness.stop();
+        boolean paid = CallLoudness.stop();
         if (!changed && !started) return;
         changed = false;
         started = false;
@@ -294,7 +298,7 @@ final class CallAudioRoute {
         AudioManager audio = audio(context);
         if (audio == null) return;
         try {
-            leave(audio);
+            if (paid) leave(audio);
             audio.setMode(AudioManager.MODE_NORMAL);
         } catch (RuntimeException ignored) { /* the audio service went */ }
         leaveIn(LEAVE_MS, context.getApplicationContext(), audio);
@@ -316,12 +320,15 @@ final class CallAudioRoute {
     /**
      * What the web view asked for after reset goes too, unless a call began or a route was chosen since, and then the output the phone
      * returns to gets its volumes. Looked at again after twice the time: once in any case, because the web view can be later than the first
-     * look, and as long as the phone is not back in its normal mode (a slow end, or somebody else's call).
+     * look, and as long as the phone is not back in its normal mode (a slow end, or somebody else's call). The output in use until then gets
+     * its volumes first: Android sets a level only where the sound is.
      */
     private static synchronized void leaveAgain(long ms, Context app, AudioManager audio) {
         if (started || changed) return;
         try {
             boolean over = audio.getMode() == AudioManager.MODE_NORMAL;
+            long left = over ? CallLoudness.last() : 0;
+            if (left > 0) { MAIN.postDelayed(leaving, left); return; }
             if (over) leave(audio);
             if (over) CallLoudness.owed(app);
             if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);

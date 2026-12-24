@@ -6,7 +6,8 @@
 // gets for Android's modes and usages (CallSound). 23.12.2026 (2.1.193, 2.1.195): where a call's sound belongs from its start to its
 // end (Plan), also while Telecom has the route; and how loud the call is on each output: its lift (CallVolume), the media volume while
 // the web view plays the voice as media (MediaVoice, MediaFollow), and what of it the phone gets back (Levels). 24.12.2026 (10.1.6): the
-// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper).
+// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper); (10.1.7): an output's level counts once the
+// output stayed (Settled).
 // Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's, AudioManager's, AudioAttributes' and
 // CallAudioState's numbers, written here).
 package com.teydralab.autark.android;
@@ -433,6 +434,23 @@ public final class CallAudioRouteRule {
         int percent = SPEAKER.equals(route) ? FLOOR_SPEAKER : BLUETOOTH.equals(route) ? FLOOR_BLUETOOTH : FLOOR_EARPIECE;
         int floor = (max * percent + 99) / 100;
         return Math.min(max, Math.max(current, floor));
+    }
+
+    /**
+     * Whether the output a look found counts. Android answers for the output and for its level one after the other. While it switches the
+     * sound it can hold the second answer back for about 200 ms and then give it, or set a level, for the next output. As a call that rang
+     * starts, Telecom switches up to three times: the earpiece got the loudspeaker's 14 of 15 and kept it after the call (10.1.7). So an
+     * output counts once it stayed for a while; the time a look waited for the output's name is no stay.
+     */
+    static final class Settled {
+        private int output;
+        private long since;
+
+        /** A look that began at `asked` had `found` at `answered`: how long after `asked` one has to begin for it to count; 0: this one does. */
+        long left(int found, long asked, long answered, long stay) {
+            if (found != output) { output = found; since = answered; }
+            return Math.max(0, since + stay - asked);
+        }
     }
 
     /**
