@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../../../src/runtime/devices/rendezvous/phone-traffic.ts';
 import { memoryIdb } from './memory-idb.ts';
 
 // inside the Android app (before the modules under test read it)
@@ -226,6 +227,10 @@ test('a picture in an agent’s block takes no more of the day than it is big, a
   on.connect();
   await settle();
   assert.deepEqual([b1, b2, big, no, cut].map(holdsFile), [true, true, false, false, true], 'the next connection brings what broke');
+});
+
+test('a day’s pictures, a third bigger on their way, take at most half of what marks a phone at the meeting server', () => {
+  assert.ok(AHEAD_BYTES * 4 / 3 <= RELAY_DAY_BUDGET * PHONE_RELAY_SHARE / 2, `${AHEAD_BYTES} bytes`);
 });
 
 test('at most so many bytes a day, over all connections; a removed device forgets the count', async (t) => {

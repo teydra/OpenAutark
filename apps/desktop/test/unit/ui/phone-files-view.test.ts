@@ -39,7 +39,7 @@ const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h } from 'preact'; import { useLinkFile } from './blocks/ui/media-link.tsx';
     export function BlockPicture({ fileId }) { const { url, note } = useLinkFile(fileId, 'image'); return url ? h('img', { src: url }) : note; }
     export { h, render } from 'preact'; export { PhonePicture, PhoneRecording, pictureBox } from './chat/PhoneFiles.tsx';
-    export { uploadFile } from './lib/files.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
+    export { fileFacts, uploadFile } from './lib/files.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -91,13 +91,15 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
   const lab = {
     online, listening: false, opens: () => undefined, closes: () => undefined,
     asked: [] as string[],
+    /** The files it asked its PC about: name, kind and size, no bytes. */
+    facts: [] as string[],
     gone: new Set<string>(),
     /** Set: an answer waits for it. */
     hold: undefined as Promise<void> | undefined,
     call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string }) => {
       if (method === 'files.upload') return { id: `sent-${params.name}`, name: params.name, mime: params.mime, size: Buffer.from(params.dataBase64, 'base64').length, createdAt: 1 };
       const online = () => (lab.online ? undefined : new Promise<void>((go) => { queue.push(go); }));
-      if (method === 'files.get') { await online(); return { id: params.id, name: params.id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
+      if (method === 'files.get') { lab.facts.push(params.id); await online(); return { id: params.id, name: params.id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
       assert.equal(method, 'files.piece');
       lab.asked.push(params.id);
       await online();
@@ -253,17 +255,21 @@ test('a phone slow to read its own storage shows its kept picture without a conn
   await until('the picture', () => !!seen.image());
 });
 
-test('the same for a picture in an agent’s block, which asks for its size first', async (t) => {
+test('the same for what a view asks of a file before it shows it (an opened file’s page): the phone’s late word counts', async (t) => {
   const idb = memoryIdb();
   start(t).block('picture-1');
   await kept(idb, 'picture-1');
   let answer = () => undefined as void;
   const held = new Promise<void>((go) => { answer = go; });
   idb.late = (key) => (key === 'file-facts:' ? held : undefined);
-  const seen = start(t, { online: false, offlineKnown: true }).block('picture-1');
-  await until('nothing is known of it yet', () => seen.text() === ON_PC);
+  const { page, lab } = start(t, { online: false, offlineKnown: true });
+  const told: string[] = [];
+  void page.fileFacts('picture-1').then((ref: { id: string }) => { told.push(ref.id); });
+  await until('the storage is silent, so the PC is asked, too', () => lab.facts.length === 1);
+  assert.deepEqual(told, [], 'neither has answered');
   answer();
-  await until('the picture', () => !!seen.image());
+  await until('the phone’s own answer', () => told.length === 1);
+  assert.deepEqual(told, ['picture-1']);
 });
 
 test('a kept picture in an agent’s block is there without a connection, and no word says otherwise first', async (t) => {
