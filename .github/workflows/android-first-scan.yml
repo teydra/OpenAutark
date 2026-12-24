@@ -5,6 +5,7 @@
 # Red: the file is public all the same, but phones may still be asked, or Google blocks it. Look at the pictures, then rerun the job.
 # Never: uses a secret, signs in to Google, or changes a release.
 name: Android first scan
+run-name: "Android first scan: ${{ inputs.tag || github.event.workflow_run.display_title || 'newest release' }}"
 
 on:
   workflow_dispatch:
@@ -27,11 +28,12 @@ permissions:
 
 concurrency:
   group: android-first-scan-${{ inputs.tag || github.event.workflow_run.display_title || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'workflow_run' }} # a second release run with this title, also a failed one, never stops a scan
 
 jobs:
   scan:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'v'))
+    # workflow_dispatch: a pull request from outside can name its own run like the release run, but only we can start one by hand.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'v'))
     strategy:
       fail-fast: false
       matrix:

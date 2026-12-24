@@ -76,7 +76,8 @@ test('green only when the next phone is known to be spared the question', () => 
   assert.deepEqual([
     outcome({ ...installed, asked: true, safe: true, answers: [9] }), outcome({ ...installed, answers: [15] }),
   ].map(({ ok }) => ok), [true, true]);
-  for (const red of [installed, { ...installed, answers: [9] }, { ...installed, asked: true, answers: [9] }, { ...installed, same: false, answers: [15] }, { ...installed, installed: false }]) {
+  for (const red of [installed, { ...installed, answers: [9] }, { ...installed, asked: true, answers: [9] }, { ...installed, same: false, answers: [15] }, { ...installed, installed: false },
+    { ...installed, answers: [15, 9] }, { ...installed, asked: true, safe: true, blocked: true, answers: [9] }]) {
     assert.equal(outcome(red).ok, false, JSON.stringify(red));
   }
 });

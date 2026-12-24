@@ -158,7 +158,8 @@ test("after a real publish Google's first scan starts as a run of its own, for t
   const name = /^name: (.+)$/m.exec(publish)![1];
   assert.ok(scan.includes(`\n  workflow_run: `) && scan.includes(`\n    workflows: ["${name}"]\n    types: [completed]\n    branches: [main]\n`), 'GitHub finds the release run by its name, letter by letter');
   assert.ok(publish.includes("\nrun-name: ${{ inputs.dry_run && 'Dry run of ' || '' }}${{ inputs.tag }}\n"));
-  assert.ok(scan.includes("\n    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'v'))\n"), 'not after a failed release run or a dry run');
+  assert.ok(scan.includes("\n    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'v'))\n"), 'not after a failed release run, a dry run or a pull request');
+  assert.ok(scan.includes("\n  cancel-in-progress: ${{ github.event_name != 'workflow_run' }} #"), 'a second release run of the same tag must not stop a scan that runs');
   assert.ok(scan.includes('\n          RELEASE_TAG: ${{ inputs.tag || github.event.workflow_run.display_title }}\n'));
   assert.match(scan, /^permissions:\n {2}contents: read\n\n/m);
   assert.doesNotMatch(scan, /secrets\.|: write\b/);

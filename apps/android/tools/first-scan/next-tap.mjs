@@ -56,6 +56,6 @@ export function outcome({ installed, same, asked, safe, blocked, answers }) {
   if (!installed) return { ok: false, says: 'The file was not installed. Look at the pictures, then rerun this job.' };
   if (!same) return { ok: false, says: 'Another file was installed than the release publishes.' };
   if (asked) return safe ? { ok: true, says: 'Google asked for a scan. It is done: "This app looks safe".' } : { ok: false, says: 'Google asked for a scan, and its result never showed. Rerun this job.' };
-  if (answers.includes(15)) return { ok: true, says: 'Google knew this file already and asked for nothing.' };
+  if (answers.at(-1) === 15) return { ok: true, says: 'Google knew this file already and asked for nothing.' };
   return { ok: false, says: 'It was installed without a question, but Google’s answer is not in the phone’s log, so nobody knows about the next phone. Rerun this job.' };
 }
