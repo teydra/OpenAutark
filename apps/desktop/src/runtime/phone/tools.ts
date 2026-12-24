@@ -39,6 +39,8 @@ import { SHOW_SINCE } from './old-app.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
+import { scriptTool } from './script-tool.ts';
+import type { ScriptPhone } from './script.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { askUseTool } from './ask-use.ts';
@@ -47,7 +49,7 @@ import { describeEntry, enterOnPhone } from './input-tools.ts';
 import { BOX_SCHEMA, recordingIn } from '../secrets/input-replay.ts';
 import type { Area } from '../secrets/input-place.ts';
 
-type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
+type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & ScriptPhone & { fileStep?: PhoneFileStep };
 
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
 const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
@@ -353,6 +355,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
   return [
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
+    scriptTool(adb),
     ...[...connectTools(adb), screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

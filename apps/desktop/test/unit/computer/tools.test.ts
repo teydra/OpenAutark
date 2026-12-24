@@ -35,7 +35,7 @@ test('every device tool exists with the right category, remote flag and visibili
     'browser.tabs', 'browser.console', 'browser.network', 'browser.eval', 'browser.wait', // B-055 Q7 (track E)
     'phone.act', 'phone.screenshot', 'phone.ui_tree', 'phone.tap', 'phone.swipe', 'phone.type', 'phone.key', // phone.devices is now phone.status (replaces)
     'phone.open', 'phone.say', 'phone.wait', 'phone.files', 'phone.pair', 'phone.connect', 'phone.disconnect', 'devices.list', 'files.send',
-    'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.emulator',
+    'phone.status', 'phone.install', 'phone.setting', 'phone.apps', 'phone.logcat', 'phone.notifications', 'phone.notification_action', 'phone.code', 'phone.script', 'phone.emulator',
     'phone.record_input', 'phone.enter_input', // input secrets (owner 06.12.2026)
     'phone.screen_dark', 'phone.authenticator_code', 'phone.push_media', 'phone.ask_use', // 8-1.2, 5A2, 6A1, 4A13
     'browser.save_totp', // X05: stores a 2FA key on this PC only

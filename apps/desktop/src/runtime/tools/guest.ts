@@ -83,7 +83,7 @@ export function admit(services: RuntimeServices, tool: ToolDef | undefined, call
   const { [DEVICE_ARG]: device, ...args } = call.args;
   if (device === undefined) return { args };
   if (tool.onPhone) { // the phone it names may hang off this PC only
-    const at = placePhone(services, call.args, { deviceId: safeSelfId(services) });
+    const at = placePhone(services, call.args, { deviceId: safeSelfId(services) }, tool.onPc);
     if ('error' in at) return at;
     if (!at.target) return { args: at.input };
   }
