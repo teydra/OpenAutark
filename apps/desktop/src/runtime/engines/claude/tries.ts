@@ -12,13 +12,14 @@
 // Never: holds up a model list, runs for an account that is cooling or where the run could cost money beyond the plan (the
 // cost lock's own rule, accounts/paid-lock.ts – also while paid use is on: nobody asked for this run), or logs what a run printed.
 
-import type { Account } from '../../../shared/model/providers.ts';
+import type { Account, AccountLimits } from '../../../shared/model/providers.ts';
 import { isCooling } from '../../../shared/model/account-order.ts';
 import type { EngineModel } from '../types.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { Executable } from '../../accounts/executables.ts';
 import type { KvRepo } from '../../store/kv.ts';
 import { runCli } from '../../accounts/cli.ts';
+import { limitViews } from '../../accounts/limits.ts';
 import { paidCause } from '../../accounts/paid-lock.ts';
 import { isRecord, tryJson } from '../shared.ts';
 import { LEAN_ENV, NO_HUB, baseArgs, promptArgs } from './lean.ts';
@@ -72,14 +73,16 @@ export class ClaudeTries {
 
   constructor(deps: ClaudeTries['deps']) { this.deps = deps; }
 
-  /** `models` (what the program names) with the newer ones this account is known to answer on; asks for the others in the background. */
-  extend(exe: Executable, account: Account, models: EngineModel[], windows?: ReadonlyMap<string, number>): EngineModel[] {
+  /** `models` (what the program names) with the newer ones this account is known to answer on; asks for the others in the
+   *  background. `reading`: the limits the program just reported, beside the account's own. */
+  extend(exe: Executable, account: Account, reading: AccountLimits | undefined, models: EngineModel[], windows?: ReadonlyMap<string, number>): EngineModel[] {
     const newer = newerKnown(models);
     if (!newer.length) return models;
     const now = this.deps.now();
+    const views = limitViews(account.limits, reading).map((limits) => ({ ...account, limits }));
     const known = newer.map((entry) => ({ entry, yes: this.deps.store.get<Yes>(NS, `${account.id}:${entry.model}`) }));
     const due = known.filter(({ entry, yes }) => (!yes || now - yes.at >= YES_MS) && now >= (this.waits.get(`${account.id}:${entry.model}`) ?? 0)
-      && !isCooling(account, now) && paidCause(account, now, entry.model) === undefined);
+      && !isCooling(account, now) && views.every((view) => paidCause(view, now, entry.model) === undefined));
     if (due.length && !this.running.has(account.id)) {
       this.running.add(account.id);
       void this.ask(exe, account, due.map(({ entry }) => entry.model)).catch(() => undefined).finally(() => this.running.delete(account.id));
