@@ -132,7 +132,7 @@ test('what Chromium holds open in the new folder stays its own: a backup leaves 
   write(backup.path); // backups made up to 0.3.76-beta.7 carry it
   await c.f.portability.restore(backup.path);
   fs.mkdirSync(state(c.target)); // the new company's window is there before its data
-  const held = new DatabaseSync(path.join(state(c.target), 'held.db')); // SQLite opens without the right to delete, as Chromium does: on Windows the folder cannot go
+  const held = new DatabaseSync(path.join(state(c.target), 'held.db')); // SQLite opens without the right to delete, as a program can: on Windows the folder cannot go
   t.after(() => { if (held.isOpen) held.close(); });
   held.exec('CREATE TABLE mine (x)');
   assert.equal(c.start(), true);
