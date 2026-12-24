@@ -4,7 +4,7 @@
 // snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts), in a phone app the files of its chats theirs
-// ('file:<file id>', 'file-facts:<file id>', 'file-ref:<file id>', kept-files.ts) – and
+// ('file:<file id>', 'file-facts:<file id>', 'file-ref:<file id>', 'file-ahead', kept-files.ts) – and
 // (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
 // TAKE_MAX_AGE_MS).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
@@ -54,8 +54,31 @@ async function write(change: (store: IDBObjectStore) => void): Promise<void> {
   }
 }
 
+/** A write that failed for want of room. Some databases name no reason then, so none counts as full too. */
+export const isFull = (error: unknown): boolean => !error || (error as { name?: string }).name === 'QuotaExceededError';
+
+let makeRoom: (bytes: number) => Promise<boolean> = async () => false;
+/** Who gives room on a full disk (kept-files.ts: files a PC can give again); its answer false: nothing could go. */
+export function onFullDisk(give: (bytes: number) => Promise<boolean>): void { makeRoom = give; }
+
+/** write() for what exists only on this device: on a full disk room is made for `bytes` and it is tried once more. */
+async function writeOnly(bytes: number, change: (store: IDBObjectStore) => void): Promise<void> {
+  try {
+    await write(change);
+  } catch (error) {
+    if (!isFull(error) || !(await makeRoom(bytes))) throw error;
+    await write(change);
+  }
+}
+
 export function idbSet(key: string, value: unknown): Promise<void> {
   return write((store) => { store.put(value, key); });
+}
+
+/** idbSet for what exists only on this device: an unsent recording, a line or piece that waits for a PC. */
+export function idbSetOnly(key: string, value: unknown): Promise<void> {
+  const blob = (value as { blob?: unknown } | null | undefined)?.blob;
+  return writeOnly(blob instanceof Blob ? blob.size : 0, (store) => { store.put(value, key); });
 }
 
 export function idbDelete(key: string): Promise<void> {
@@ -151,7 +174,7 @@ const sweepStale = () => idbSweep(TAKE_PREFIX, (value) => isStaleTake(value, Dat
 export function saveTake(key: string, take: StoredTake): Promise<void> {
   if (take.blob.size > TAKE_MAX_BYTES) return dropTake(key);
   return serial(async () => {
-    await idbSet(TAKE_PREFIX + key, take);
+    await idbSetOnly(TAKE_PREFIX + key, take);
     await sweepStale();
   }).catch(() => undefined);
 }

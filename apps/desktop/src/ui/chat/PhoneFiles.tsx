@@ -17,8 +17,8 @@ import { fileSize } from '../lib/format.ts';
 import { recordingLengths } from '../lib/media-kinds.ts';
 import { playerGuard } from '../lib/media-stream.ts';
 import { rpc } from '../lib/rpc.ts';
-import { ON_PC, useAway, useLate } from '../pwa/away.ts';
-import { filesReady, holdsFile, onFileKept } from '../pwa/kept-files.ts';
+import { ON_PC, useAway, useLate, useNotHere } from '../pwa/away.ts';
+import { onFileKept } from '../pwa/kept-files.ts';
 import { VoicePlayer } from './VoicePlayer.tsx';
 
 /** A chip in place of the view: why it cannot show itself, or how to play it. */
@@ -34,18 +34,17 @@ export function PhonePicture(props: { attachment: Attachment; alone: boolean; ch
   const { fileId, name, size } = props.attachment;
   const url = useFileUrl(fileId);
   const [failed, setFailed] = useState<unknown>(null);
-  const [here, setHere] = useState(true); // until the phone's own store has said otherwise
   const away = useAway();
+  const onPc = useNotHere(away && !url ? fileId : null);
   const late = useLate(!url);
   useEffect(() => {
     let alive = true;
-    void filesReady().then(() => { if (alive) setHere(holdsFile(fileId)); });
     const load = () => { fileUrlReady(fileId).then(() => { if (alive) setFailed(null); }, (error: unknown) => { if (alive) setFailed(error ?? true); }); };
     load();
     const off = rpc.onOpen(load); // one that failed without a connection comes with it
     return () => { alive = false; off(); };
   }, [fileId]);
-  if (!url && (failed || (away && !here))) return props.chip({ why: away && !(failed instanceof FileTooLarge) ? ON_PC : notShownWhy(size, failed) });
+  if (!url && (failed || onPc)) return props.chip({ why: away && !(failed instanceof FileTooLarge) ? ON_PC : notShownWhy(size, failed) });
   return (
     <button type="button" class="attachment-image" title={name} style={props.alone ? pictureBox(props.attachment) : undefined} onClick={props.onOpen}>
       {url ? <img src={url} alt={name} loading="lazy" /> : late ? <Spinner size={14} /> : null}
@@ -84,11 +83,12 @@ export function PhoneRecording(props: { attachment: Attachment; voice?: boolean;
   }, [asked, url, fileId]);
 
   const waiting = asked > 0 && !url;
-  useEffect(() => { if (waiting && away) sound.current = false; }, [waiting, away]); // what comes minutes later does not start to sound by itself
+  const onPc = useNotHere(waiting && away ? fileId : null);
+  useEffect(() => { if (onPc) sound.current = false; }, [onPc]); // what comes minutes later does not start to sound by itself
 
   if (size > PHONE_FILE_MAX && !url) return props.chip({ why: notShownWhy(size, undefined, PHONE_FILE_MAX) });
   const length = attachment.durationMs ?? recordingLengths.value.get(fileId);
-  const why = !waiting ? undefined : away ? ON_PC : failed ? 'Could not be loaded – tap to try again' : undefined;
+  const why = !waiting ? undefined : onPc || (away && failed) ? ON_PC : failed ? 'Could not be loaded – tap to try again' : undefined;
   const busy = waiting && !why;
   const ask = () => { sound.current = true; setAsked((times) => times + 1); };
   if (props.voice) return <VoicePlayer attachment={attachment} length={length} url={url ?? undefined} bytes={url ? fileBlob(fileId) : undefined} ask={{ load: ask, busy, why, size: fileSize(size) }} />;

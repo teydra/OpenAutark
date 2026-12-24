@@ -1,10 +1,8 @@
 // The files a phone holds of its chats: a picture, voice message or file that was shown, played, opened or sent here once is
 // read from this phone from then on, also without a connection and after the app was stopped (the owner, 24.12.2026: what the
 // phone needs "must be stored on the phone"). Only in a phone app (onPhoneLink); a PC's window and a browser keep nothing here.
-// A file id is the sha256 of its bytes, so a kept file is never out of date. Three rows each, written in one transaction:
-//   'file:<id>'        the bytes (a Blob: a handle, its bytes stay on the disk until they are used),
-//   'file-facts:<id>'  a few numbers – size, last use, the chat lines that name it. A start reads only these,
-//   'file-ref:<id>'    what files.get said of it (name, kind, size), so it opens without asking a PC.
+// A file id is the sha256 of its bytes, so a kept file is never out of date. Its bytes, its few facts and its name are three
+// rows (kept-file-rows.ts), written in one transaction; a start reads only the facts.
 // Limits, from what a very busy PC of a company really held in a week (24.12.2026): pictures 2.6 MB a day, voice 86 MB a day,
 // a single recording up to 13 MB. So 256 MB for pictures (about three months) and 512 MB for everything else (about six days
 // of ALL voice messages; 256 MB would be three) – two shares, so voice never pushes a picture out. Each is at most a tenth of what
@@ -14,15 +12,14 @@
 // Owns: these rows, their limits, forgetting them when this device was removed. Never: loads from a PC (lib/files.ts), knows
 // which chat line names what (file-lines.ts tells it), touches another row – unsent recordings, drafts and the outbox are not
 // its rows – or fails a caller: storage that is blocked, full or silent keeps nothing and shows what was loaded all the same.
+// What exists only on this phone goes before them: a full disk that refuses it takes the room here at once (makeRoom).
 
 import type { FileRef } from '../../shared/model/system.ts';
 import { serialQueue } from '../../shared/serial.ts';
-import { idbClear, idbDeleteAll, idbEntries, idbGet, idbSet, idbSetAll } from './idb.ts';
+import { idbClear, idbDeleteAll, idbEntries, idbGet, idbSet, idbSetAll, isFull, onFullDisk } from './idb.ts';
+import { AHEAD, BYTES, FACTS, keysOf, readable, REF, SILENT, usable, within, type Ahead, type Facts } from './kept-file-rows.ts';
 import { onPhoneLink } from './phone-link.ts';
 
-const BYTES = 'file:';
-const FACTS = 'file-facts:';
-const REF = 'file-ref:';
 const MB = 1024 * 1024;
 
 export const PICTURES_SHARE = 256 * MB;
@@ -38,24 +35,10 @@ export const UNUSED_MS = 90 * 24 * 60 * 60 * 1000;
 const USED_EVERY_MS = 60 * 60 * 1000;
 /** At most this many files go in one idle moment. */
 export const TIDY_FILES = 8;
-/** Storage that has not answered by then counts as empty for this ask: the file comes from the PC. */
-const READ_WAIT_MS = 2_000;
-/** Up to this size the bytes are taken into the page when they are asked for: nothing half read is handed out, and an iPhone's
- *  page can lose the file behind a stored Blob while it shows it. A bigger one stays a handle, only its first byte is tried. */
-const TAKE_WHOLE = 8 * MB;
 /** Files waiting to be written, together: storage that stands still must not fill the memory. */
 const WAITING_MAX = 64 * MB;
-
-interface Facts {
-  bytes: number;
-  picture: boolean;
-  /** Last shown, played, opened or sent (epoch ms, to the hour). */
-  at: number;
-  /** The chat lines that name it: line id → chat id (none: it was not seen in a chat). */
-  lines?: Record<string, string>;
-  /** A light copy of a video: the id of the video it is played for. The chat lines name that one, and the ref row is its. */
-  of?: string;
-}
+/** Room made beyond what was asked for: the next few lines fit too. */
+const SPARE_ROOM = 8 * MB;
 
 /** What the store stands on (the page's storage and clock; a test's own). */
 export interface FileStoreParts {
@@ -80,6 +63,8 @@ const refs = new Map<string, FileRef>();
 const copies = new Map<string, string>();
 /** Bytes on their way to the disk: read from here until they are there. */
 const writing = new Map<string, Blob>();
+/** Reads of kept files that run now: who asks for the same file at the same moment shares one. */
+const looks = new Map<string, Promise<Blob | undefined>>();
 const listeners = new Set<(id: string) => void>();
 let serial = serialQueue();
 let reading: Promise<boolean> | undefined;
@@ -93,21 +78,7 @@ let tidying = false;
 /** Raised when everything is forgotten: what was under way then keeps nothing. */
 let era = 0;
 
-const SILENT = Symbol('the storage does not answer');
-function within<T>(ask: Promise<T>): Promise<T | typeof SILENT> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(SILENT), READ_WAIT_MS);
-    const done = (value: T | typeof SILENT) => { clearTimeout(timer); resolve(value); };
-    ask.then(done, () => done(SILENT));
-  });
-}
-
-const usable = (value: unknown): value is Facts => {
-  const row = value as Partial<Facts> | null;
-  return typeof row === 'object' && row !== null && typeof row.bytes === 'number' && row.bytes > 0 && typeof row.at === 'number' && typeof row.picture === 'boolean';
-};
 const isPicture = (mime: string): boolean => mime.startsWith('image/');
-const keysOf = (id: string): string[] => [BYTES + id, FACTS + id, REF + id];
 
 /** Reads the facts once per start. False: not a phone app, or the storage did not answer – then nothing is read or kept. */
 export async function filesReady(): Promise<boolean> {
@@ -134,37 +105,54 @@ export async function filesReady(): Promise<boolean> {
 /** True when this phone holds the file (as far as the facts are read: await filesReady() first). */
 export const holdsFile = (id: string): boolean => rows.has(id);
 
+/** The same, however long the storage takes to say so: filesReady() gives up on a slow one, its answer still comes. */
+export const holdsLate = async (id: string): Promise<boolean> => ((await filesReady()) || !!(await reading)) && rows.has(id);
+
 /** Each file kept from now on is named to `listener` once it is on the disk. Returns the way out. */
 export function onFileKept(listener: (id: string) => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
-/** The file as this phone keeps it, or undefined. Asking for it is a use: it keeps the file from going. */
-export async function keptFile(id: string): Promise<Blob | undefined> {
-  if (!(await filesReady())) return undefined;
+/**
+ * The file as this phone keeps it, or undefined: it is not here, its bytes are lost, or the storage is slow – then `late`
+ * hears the file when it comes after all. Asking for it is a use: it keeps the file from going.
+ */
+export async function keptFile(id: string, late?: (blob: Blob) => void): Promise<Blob | undefined> {
+  if (!onPhoneLink()) return undefined;
+  const ready = await filesReady();
+  const asked = look(id);
+  const found = ready ? await within(asked) : SILENT;
+  if (found !== SILENT) return found;
+  if (looks.get(id) === asked) looks.delete(id); // whoever asks from now on tries anew
+  if (late) void asked.then((blob) => { if (blob) late(blob); });
+  return undefined;
+}
+
+function look(id: string): Promise<Blob | undefined> {
+  let running = looks.get(id);
+  if (!running) {
+    running = find(id).catch(() => undefined).finally(() => { if (looks.get(id) === running) looks.delete(id); });
+    looks.set(id, running);
+  }
+  return running;
+}
+
+/** Reads a kept file, however long the storage takes. */
+async function find(id: string): Promise<Blob | undefined> {
+  if (!known && !(await reading)) return undefined;
   const row = rows.get(id);
   if (!row) return undefined;
   const underWay = writing.get(id);
   if (underWay) return underWay;
-  const found = await within(idbGet<unknown>(BYTES + id));
-  if (found === SILENT || rows.get(id) !== row) return undefined;
-  const blob = found instanceof Blob && found.size === row.bytes ? await within(readable(found)) : undefined;
-  if (blob === SILENT || rows.get(id) !== row) return undefined;
+  const found = await idbGet<unknown>(BYTES + id);
+  if (rows.get(id) !== row) return undefined;
+  const blob = found instanceof Blob && found.size === row.bytes ? await readable(found) : undefined;
+  if (rows.get(id) !== row) return undefined;
   // The row can outlive its bytes (a phone that cleared part of the storage): then the file is loaded and kept anew.
   if (!blob) { void dropFiles([id]); return undefined; }
   used(id, row);
   return blob;
-}
-
-async function readable(blob: Blob): Promise<Blob | undefined> {
-  try {
-    const bytes = await (blob.size <= TAKE_WHOLE ? blob : blob.slice(0, 1)).arrayBuffer();
-    if (blob.size > TAKE_WHOLE) return bytes.byteLength === 1 ? blob : undefined;
-    return bytes.byteLength === blob.size ? new Blob([bytes], { type: blob.type }) : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function used(id: string, row: Facts): void {
@@ -206,9 +194,8 @@ export async function keepFile(id: string, blob: Blob, more: { ref?: FileRef } =
       kept = true;
     } catch (error) {
       if (rows.get(id) === row) { if (had) rows.set(id, had); else rows.delete(id); }
-      // A full disk: some of the longest not opened go when the page is idle, and the next file finds room. Some
-      // databases name no reason when a write fails for want of room, so none counts as full too.
-      if (!error || (error as { name?: string }).name === 'QuotaExceededError') { owed = Math.max(owed, blob.size * 2); limits = undefined; }
+      // A full disk: some of the longest not opened go when the page is idle, and the next file finds room.
+      if (isFull(error)) { owed = Math.max(owed, blob.size * 2); limits = undefined; }
     }
   });
   if (writing.get(id) === blob) writing.delete(id);
@@ -368,6 +355,36 @@ function tidySoon(): void {
   });
 }
 
+/** A full disk refused something that exists only on this phone (idb.ts): as much as that needs goes now, not in an idle moment. */
+async function makeRoom(bytes: number): Promise<boolean> {
+  if (!(await filesReady())) return false;
+  const held = rows.size;
+  owed = Math.max(owed, bytes + SPARE_ROOM);
+  limits = undefined; // what the storage grants may be less now
+  while (owed > 0) {
+    const ids = await overdue();
+    if (!ids.length || !(await dropFiles(ids))) break;
+  }
+  await serial(async () => undefined); // what the idle cleaning, or room for another write, took meanwhile is off the disk too
+  return rows.size < held;
+}
+onFullDisk(makeRoom);
+
+// ------------------------------------------------------------------ what was fetched ahead
+
+/** What file-lines.ts fetched ahead before this start: a new start does not begin anew. */
+export async function savedAhead(): Promise<Ahead | undefined> {
+  if (!(await filesReady())) return undefined;
+  const found = await within(idbGet<Partial<Ahead>>(AHEAD));
+  if (found === SILENT || !found) return undefined;
+  return [found.since, found.files, found.bytes].every(Number.isFinite) ? (found as Ahead) : undefined;
+}
+
+export function saveAhead(count: Ahead): void {
+  const from = era;
+  void serial(async () => { if (from === era) await idbSet(AHEAD, { ...count }); }).catch(() => undefined);
+}
+
 /** Everything goes (this device was removed from its company). */
 export async function forgetFiles(): Promise<void> {
   era++;
@@ -378,7 +395,7 @@ export async function forgetFiles(): Promise<void> {
   owed = 0;
   known = true;
   slow = false;
-  const clear = async () => { for (const prefix of [BYTES, FACTS, REF]) await idbClear(prefix); };
+  const clear = async () => { for (const prefix of [BYTES, FACTS, REF, AHEAD]) await idbClear(prefix); };
   await clear().catch(() => undefined);
   await serial(clear); // a write that was already under way
 }
@@ -391,6 +408,7 @@ export function restartFileStore(next: Partial<FileStoreParts> = {}): void {
   refs.clear();
   copies.clear();
   writing.clear();
+  looks.clear();
   listeners.clear();
   serial = serialQueue();
   reading = undefined;

@@ -28,7 +28,8 @@ import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon, Spinner, type MenuSection } from '../lib/ui.tsx';
 import { fileFacts, overLimit, readStored } from '../lib/files.ts';
-import { ON_PC, useAgain, useAway, useLate } from '../pwa/away.ts';
+import { ON_PC, useAgain, useAway, useLate, useNotHere } from '../pwa/away.ts';
+import { keptFile, keptRef } from '../pwa/kept-files.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { onPc } from './file-tabs.ts';
@@ -49,11 +50,14 @@ function wayToIt(file: FileRef): string {
 }
 
 /**
- * 24.12.2026: while a file is `missing` in a phone app – its PC cannot be reached (`away`), it takes long enough for a loading
- * sign (`late`), the connection is back, so ask once more (`again` counts up). Elsewhere the sign shows at once, as before.
+ * 24.12.2026: while a file is `missing` in a phone app – its PC cannot be reached and the phone does not hold `fileId` either
+ * (`away`; no id: only the first), it takes long enough for a loading sign (`late`), the connection is back, so ask once more
+ * (`again` counts up). Elsewhere the sign shows at once, as before.
  */
-function usePhoneWait(missing: boolean): { away: boolean; late: boolean; again: number } {
-  const away = useAway();
+function usePhoneWait(missing: boolean, fileId?: string, ask: (id: string) => Promise<unknown> = keptFile): { away: boolean; late: boolean; again: number } {
+  const gone = useAway();
+  const notHere = useNotHere(missing && gone && fileId ? fileId : null, ask);
+  const away = fileId ? notHere : gone;
   const late = useLate(missing);
   const again = useAgain(missing);
   return onPhoneLink() ? { away, late, again } : { away: false, late: true, again: 0 };
@@ -64,7 +68,7 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
   const { file, kind } = props;
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState('');
-  const { away, late, again } = usePhoneWait(text === null);
+  const { away, late, again } = usePhoneWait(text === null, failed ? undefined : file.id);
   const large = file.size > TEXT_VIEW_MAX;
   useEffect(() => {
     if (large) return undefined;
@@ -89,7 +93,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [near, setNear] = useState<readonly PathEntry[] | null>(null);
-  const wait = usePhoneWait(!file && !near);
+  const wait = usePhoneWait(!file && !near, failed ? undefined : fileId, keptRef);
   useEffect(() => {
     let alive = true;
     let retry: ReturnType<typeof setTimeout> | undefined;

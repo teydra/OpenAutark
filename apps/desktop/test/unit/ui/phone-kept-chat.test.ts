@@ -9,7 +9,7 @@ import { memoryIdb } from './memory-idb.ts';
 
 // inside the Android app (before the modules under test read it)
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l' } });
-memoryIdb();
+const idb = memoryIdb();
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { restartFileStore } = await import('../../../src/ui/pwa/kept-files.ts');
 type Files = typeof import('../../../src/ui/lib/files.ts');
@@ -19,11 +19,11 @@ const start = (n: number) => { restartFileStore(); return import(`../../../src/u
 const PICTURE = Buffer.from('a picture, as its PC holds it');
 const VOICE = Buffer.from('a voice message, a little longer than the picture');
 
-/** The link: `online` answers files.piece and uploads, else every ask ends at once (a refusal, so a wrong ask shows at once). */
+/** The link: `online` answers files.piece and uploads, else every ask ends at once (a refusal, so a wrong ask shows at once). `halves`: a file comes in two pieces, each only after it. */
 function link(t: { after(fn: () => void): void }) {
   const real = rpc.call;
   const create = URL.createObjectURL;
-  const state = { online: true, asked: [] as string[], shown: [] as Blob[] };
+  const state = { online: true, asked: [] as string[], shown: [] as Blob[], halves: undefined as Promise<void> | undefined };
   URL.createObjectURL = ((blob: Blob) => { state.shown.push(blob); return `blob:fake/${state.shown.length}`; }) as typeof URL.createObjectURL;
   (rpc as unknown as { call: unknown }).call = async (method: string, params: { id: string; offset: number; name: string; mime: string; dataBase64: string }) => {
     state.asked.push(method);
@@ -32,7 +32,10 @@ function link(t: { after(fn: () => void): void }) {
     assert.equal(method, 'files.piece');
     const voice = params.id.startsWith('voice');
     const bytes = voice ? VOICE : PICTURE;
-    return { data: bytes.toString('base64'), size: bytes.length, mime: voice ? 'audio/webm' : 'image/png' };
+    const half = Math.floor(bytes.length / 2);
+    const part = !state.halves ? bytes : params.offset ? bytes.subarray(half) : bytes.subarray(0, half);
+    await state.halves;
+    return { data: part.toString('base64'), size: bytes.length, mime: voice ? 'audio/webm' : 'image/png' };
   };
   t.after(() => { (rpc as unknown as { call: unknown }).call = real; URL.createObjectURL = create; });
   return state;
@@ -68,4 +71,28 @@ test('what was sent from this phone is kept from the sending, not loaded back', 
   assert.match(await after.fileUrlReady(attachment.fileId, after.PHONE_FILE_MAX), /^blob:/);
   assert.deepEqual(page.asked, []);
   assert.equal(page.shown.at(-1)?.type, 'audio/webm');
+});
+
+test('a phone slow to read its own storage shows what it holds all the same, and asks the PC for no further piece', async (t) => {
+  const page = link(t);
+  await (await start(5)).fileUrlReady('picture-2');
+  await settled();
+  page.asked.length = 0;
+  const after = await start(6);
+  let storage = () => undefined as void;
+  let pc = () => undefined as void;
+  const held = new Promise<void>((go) => { storage = go; });
+  page.halves = new Promise<void>((go) => { pc = go; });
+  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
+  t.after(() => { idb.late = undefined; });
+  const read = after.readStored('picture-2', after.PREVIEW_MAX);
+  for (let i = 0; i < 100 && !page.asked.length; i++) await settled();
+  assert.deepEqual(page.asked, ['files.piece'], 'the storage did not answer in time');
+  storage();
+  const first = await Promise.race([read, new Promise((done) => { setTimeout(done, 3_000).unref(); })]);
+  assert.ok(first instanceof Blob, 'there before the PC has sent anything');
+  assert.equal(Buffer.from(await first.arrayBuffer()).toString(), PICTURE.toString());
+  pc();
+  await settled();
+  assert.deepEqual(page.asked, ['files.piece'], 'its second half is not asked for');
 });

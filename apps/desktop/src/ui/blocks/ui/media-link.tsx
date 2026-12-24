@@ -14,7 +14,7 @@ import { fileSize } from '../../lib/format.ts';
 import { platform } from '../../lib/platform.ts';
 import { errorText } from '../../lib/rpc.ts';
 import { Icon, Spinner } from '../../lib/ui.tsx';
-import { ON_PC, useAgain, useAway, useLate } from '../../pwa/away.ts';
+import { ON_PC, useAgain, useAway, useLate, useNotHere } from '../../pwa/away.ts';
 import { isPhoneApp } from '../../pwa/native.ts';
 import { SaveButton } from '../../workspace/SaveButton.tsx';
 
@@ -50,6 +50,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
     setState((old) => ({ ...(old?.id === id ? old : {}), ...next, id }));
   const waiting = !!fileId && !own?.url;
   const away = useAway();
+  const onPc = useNotHere(waiting && away ? fileId : null);
   const late = useLate(waiting);
   const again = useAgain(waiting);
   useEffect(() => (fileId ? holdFileUrl(fileId) : undefined), [fileId]);
@@ -83,12 +84,12 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   const noun = NOUN[kind];
   let note: VNode;
   if (size !== undefined && size > PHONE_FILE_MAX) note = <MediaNote text={`This ${noun} is too large for the phone: ${overLimit(size, PHONE_FILE_MAX)}. Open it on your PC, or ask for a smaller copy.`} />;
-  else if (away) note = <MediaNote text={ON_PC} />;
+  else if (onPc || (away && own?.error)) note = <MediaNote text={ON_PC} />;
   else if (own?.error) {
     const retry = () => { put(fileId, { error: undefined }); setAttempt((n) => n + 1); };
     note = <MediaNote text={`Couldn't load this ${noun}. ${own.error}`}><button type="button" class="button secondary" onClick={retry}>Try again</button></MediaNote>;
   } else if (!late) note = <MediaNote text="" />; // what the phone holds is here sooner than a loading sign
-  else if (size === undefined) note = <Spinner label={`Loading ${noun}`} />;
+  else if (size === undefined || away) note = <Spinner label={`Loading ${noun}`} />; // away: the phone's own storage takes long
   else if (!wanted) {
     note = (
       <button type="button" class="b-media-load" onClick={() => put(fileId, { asked: true })}>

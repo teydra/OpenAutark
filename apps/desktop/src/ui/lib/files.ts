@@ -28,7 +28,7 @@ import { fileSize } from './format.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { keepPicture, keptPicture } from '../pwa/kept-pictures.ts';
-import { dropFiles, filesReady, holdsFile, keepFile, KEPT_FILE_MAX, keptFile, keptFor, keptRef, rememberRef } from '../pwa/kept-files.ts';
+import { dropFiles, filesReady, holdsLate, keepFile, KEPT_FILE_MAX, keptFile, keptFor, keptRef, rememberRef } from '../pwa/kept-files.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
@@ -148,8 +148,8 @@ export const previewLimit = { bytes: PREVIEW_KEEP };
 /** A read over the link with no new byte for this long ends (the connection to the company's devices is lost). */
 export const GIVE_UP_MS = 120_000;
 type PieceRpc = { call(method: 'files.piece', params: ParamsOf<'files.piece'>): Promise<ResultOf<'files.piece'>> };
-/** What a read over the link waits with (tests give their own clock). */
-export interface PieceDeps { rpc: PieceRpc; wait(ms: number): Promise<void>; now(): number }
+/** What a read over the link waits with (tests give their own clock). `enough`: the file came another way, no further piece is asked for. */
+export interface PieceDeps { rpc: PieceRpc; wait(ms: number): Promise<void>; now(): number; enough?: () => boolean }
 /** The wait between two tries. The connection's return ends it: a file someone waits for does not come up to 30 s after it (24.12.2026). */
 const pause = (ms: number) => new Promise<void>((done) => {
   const go = () => { clearTimeout(timer); off(); done(); };
@@ -172,6 +172,7 @@ export async function piecesOverLink(fileId: string, max: number, take: (bytes: 
   let tries = 0;
   let moved = deps.now();
   for (let offset = 0; ;) {
+    if (deps.enough?.()) throw new Error('The file came another way.');
     let piece: ResultOf<'files.piece'>;
     try {
       piece = await deps.rpc.call('files.piece', { id: fileId, offset });
@@ -201,8 +202,8 @@ export async function readOverLink(fileId: string, max: number, progress?: (rati
   return new Blob(parts, { type: mime });
 }
 
-async function readBlob(fileId: string, max: number, progress: (ratio: number) => void): Promise<Blob> {
-  if (onPhoneLink()) return readOverLink(fileId, max, progress);
+async function readBlob(fileId: string, max: number, progress: (ratio: number) => void, enough: () => boolean = () => false): Promise<Blob> {
+  if (onPhoneLink()) return readOverLink(fileId, max, progress, { ...PIECES, enough });
   const { dataBase64, mime } = await rpc.call('files.read', { id: fileId, maxBytes: max }).catch((error: unknown) => {
     const size = error instanceof RpcError ? (error.data.details as { size?: unknown } | undefined)?.size : undefined;
     throw typeof size === 'number' && size > max ? new FileTooLarge(size, max) : error;
@@ -219,16 +220,22 @@ const reads = new Map<string, { blob: Promise<Blob>; hear: Set<(ratio: number) =
 /**
  * A stored file's bytes: in a phone app from the phone when it holds them (whatever their size: they cost nothing there),
  * else from a PC and then kept – after they were handed out, so a full or failing storage never keeps a file from being shown.
+ * A phone whose storage is slow asks the PC and goes on listening to the storage: the first of the two has the file, so a kept
+ * one shows without a connection all the same.
  */
 export async function readStored(fileId: string, max: number, progress: (ratio: number) => void = () => undefined): Promise<Blob> {
   if (!onPhoneLink()) return readBlob(fileId, max, progress);
-  const held = await keptFile(fileId);
+  let slow: Blob | undefined;
+  let came: (blob: Blob) => void = () => undefined;
+  const late = new Promise<Blob>((resolve) => { came = resolve; });
+  const held = await keptFile(fileId, (blob) => { slow = blob; came(blob); });
   if (held) return held;
   const key = `${fileId}:${max}`;
   let running = reads.get(key);
   if (!running) {
     const hear = new Set<(ratio: number) => void>();
-    running = { hear, blob: readBlob(fileId, max, (ratio) => { for (const one of hear) one(ratio); }).finally(() => { reads.delete(key); }) };
+    const linked = readBlob(fileId, max, (ratio) => { for (const one of hear) one(ratio); }, () => slow !== undefined);
+    running = { hear, blob: Promise.race([late, linked]).finally(() => { reads.delete(key); }) };
     reads.set(key, running);
     running.blob.then((blob) => keepFile(fileId, blob), () => undefined);
   }
@@ -433,6 +440,6 @@ export function fileUrlReady(fileId: string, max?: number): Promise<string> {
 
 /** The object URL of a file this device already holds – in the page, or on the phone –, else null: a PC is asked only when the kept bytes turn out to be lost. */
 export async function heldFileUrl(fileId: string): Promise<string | null> {
-  if (!kept.has(fileId) && !((await filesReady()) && holdsFile(fileId))) return null;
+  if (!kept.has(fileId) && !(await holdsLate(fileId))) return null;
   return load(fileId).catch(() => null);
 }

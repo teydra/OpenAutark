@@ -2,12 +2,13 @@
 // does not hold is on the PC and comes when the phone is connected. Said at once where the phone itself knows it is offline
 // (flight mode), else after a short grace, counted from when the connection went – not anew for each picture scrolled to –
 // so a start or a changed network shows no words for a second.
-// Owns: these words, that grace, the wait before a loading sign, and the new try once the connection is back. Never:
-// connects, loads, or speaks for the whole app (shell/connection-line.ts).
+// Owns: these words, that grace, whether the phone holds the file after all, the wait before a loading sign, and the new try
+// once the connection is back. Never: connects, loads from a PC, or speaks for the whole app (shell/connection-line.ts).
 
 import { effect } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';
+import { keptFile } from './kept-files.ts';
 import { onPhoneLink } from './phone-link.ts';
 
 export const ON_PC = 'On your PC – comes when this phone is connected';
@@ -37,6 +38,23 @@ export function useAgain(missing: boolean): number {
   const [times, setTimes] = useState(0);
   useEffect(() => (missing && onPhoneLink() ? rpc.onOpen(() => setTimes((n) => n + 1)) : undefined), [missing]);
   return times;
+}
+
+/**
+ * True once the phone itself has answered that it cannot show `missing`, the file a view waits for while the connection is away
+ * (null: none): it was never kept, its bytes are lost, or the storage does not answer. Until then a view shows nothing yet, so
+ * a file the phone holds is never said to be on the PC. `ask`: how the phone is asked, for a view that waits for less than the bytes.
+ */
+export function useNotHere(missing: string | null, ask: (id: string) => Promise<unknown> = keptFile): boolean {
+  const [answered, setAnswered] = useState<string | null>(null);
+  useEffect(() => {
+    setAnswered(null);
+    if (!missing) return undefined;
+    let alive = true;
+    void ask(missing).then((held) => { if (alive && !held) setAnswered(missing); });
+    return () => { alive = false; };
+  }, [missing, ask]);
+  return missing !== null && answered === missing;
 }
 
 /** True when `waiting` lasts long enough for a loading sign. */

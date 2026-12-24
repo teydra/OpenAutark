@@ -13,8 +13,8 @@ const idb = memoryIdb();
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { messages, messagesFor } = await import('../../../src/ui/lib/chat-lines.ts');
 const { fileFacts, readStored, PREVIEW_MAX } = await import('../../../src/ui/lib/files.ts');
-const { filesReady, holdsFile, keepFile, rememberCopy, restartFileStore } = await import('../../../src/ui/pwa/kept-files.ts');
-const { AHEAD_FILES, filesOf, watchFileLines } = await import('../../../src/ui/pwa/file-lines.ts');
+const { filesReady, forgetFiles, holdsFile, keepFile, rememberCopy, restartFileStore } = await import('../../../src/ui/pwa/kept-files.ts');
+const { AHEAD_BYTES, AHEAD_DAY_MS, AHEAD_FILES, filesOf, watchFileLines } = await import('../../../src/ui/pwa/file-lines.ts');
 type Change = import('../../../src/ui/pwa/units.ts').UnitChange;
 type Attachment = import('../../../src/shared/model/chat.ts').Attachment;
 type Message = import('../../../src/shared/model/chat.ts').Message;
@@ -37,6 +37,7 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
   const real = { call: rpc.call, onOpen: rpc.onOpen };
   const opened = new Set<() => void>();
   let hear: (changes: readonly Change[]) => void = () => undefined;
+  const clock = { now: NOW };
   const pc = {
     asked: [] as string[],
     /** What a read of this file does before it answers, or its own answer. */
@@ -44,7 +45,7 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
     gone: new Set<string>(),
   };
   idb.rows.clear();
-  restartFileStore({ idle: () => undefined, grant: async () => grant, now: () => NOW });
+  restartFileStore({ idle: () => undefined, grant: async () => grant, now: () => clock.now });
   messages.clear();
   (rpc as unknown as { call: unknown }).call = async (method: string, { id, offset }: { id: string; offset: number }) => {
     if (method === 'files.get') { if (pc.gone.has(id)) throw Object.assign(new Error('gone'), { code: 'not_found' }); return { id, name: id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
@@ -56,7 +57,7 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
   };
   (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { opened.add(fn); return () => { opened.delete(fn); }; };
   rpc.status.value = 'open';
-  const start = () => watchFileLines({ units: { onChange: (fn) => { hear = fn; return () => { hear = () => undefined; }; } }, now: () => NOW, wait: () => wait(1) });
+  const start = () => watchFileLines({ units: { onChange: (fn) => { hear = fn; return () => { hear = () => undefined; }; } }, now: () => clock.now, wait: () => wait(1) });
   let stop = start();
   const take = (changes: Change[]) => {
     hear(changes);
@@ -70,14 +71,14 @@ function phone(t: { after(fn: () => void): void }, { grant = 1e12 } = {}) {
   const put = (s: Record<string, unknown>) => { const list = messagesFor(String(s.conversation_id)); list.value = [...list.peek(), { id: s.id, conversationId: s.conversation_id, body: s.body, attachments: JSON.parse(String(s.attachments)), createdAt: s.created_at } as unknown as Message]; };
   t.after(() => { stop(); Object.assign(rpc, real); rpc.status.value = 'connecting'; });
   return {
-    pc, put,
+    pc, put, clock,
     lines: (...rows: ReturnType<typeof row>[]) => take(rows.map((s) => ({ k: 'messages', id: s.id, s }))),
     gone: (...ids: string[]) => take(ids.map((id) => ({ k: 'messages', id, s: null }))),
     lost: (chat: string) => take([{ k: 'conversations', id: chat, s: null }]),
     connect: () => { rpc.status.value = 'open'; for (const fn of [...opened]) fn(); },
     cut: () => { rpc.status.value = 'connecting'; },
     /** The app starts again on the same storage, with nothing in its memory. */
-    restart: () => { stop(); restartFileStore({ idle: () => undefined, grant: async () => grant, now: () => NOW }); messages.clear(); stop = start(); },
+    restart: () => { stop(); restartFileStore({ idle: () => undefined, grant: async () => grant, now: () => clock.now }); messages.clear(); stop = start(); },
   };
 }
 
@@ -120,7 +121,7 @@ test('a link that breaks halfway keeps nothing half: the picture comes with the 
   on.lines(row('m1', 'c1', [picture('p1')], { created_at: NOW - 1 }), row('m2', 'c1', [picture('p2')], { created_at: NOW - 2 }));
   await settle();
   assert.deepEqual(on.pc.asked, ['p1', 'p1', 'p2'], 'the newest line first, in two pieces');
-  assert.deepEqual([...idb.rows.keys()], []);
+  assert.deepEqual([...idb.rows.keys()], ['file-ahead'], 'only how much was asked for today');
   on.cut();
   on.pc.instead.clear();
   on.pc.asked.length = 0;
@@ -145,12 +146,47 @@ test('a new connection fetches what came without one, the newest lines first and
   assert.equal(on.pc.asked.length, 10, 'what does not fit is not fetched at every connection');
 });
 
-test('at most so many per connection', async (t) => {
-  const on = phone(t);
-  on.lines(...Array.from({ length: AHEAD_FILES + 20 }, (_, i) => row(`m${i}`, 'c1', [picture(`p${i}`)])));
-  for (let i = 0; i < 500 && on.pc.asked.length < AHEAD_FILES; i++) await wait(10);
+/** Three times as many new pictures as a day may fetch ahead, the newest first. */
+const manyPictures = () => Array.from({ length: 3 * AHEAD_FILES }, (_, i) => row(`m${i}`, 'c1', [picture(`p${i}`)], { created_at: NOW - i }));
+/** Until `count` files were asked for, and then as long as anything more would take. */
+const asked = async (on: ReturnType<typeof phone>, count: number) => {
+  for (let i = 0; i < 500 && on.pc.asked.length < count; i++) await wait(10);
   await settle();
-  assert.equal(on.pc.asked.length, AHEAD_FILES);
+  return on.pc.asked.length;
+};
+
+test('at most so many a day: a new connection and a new start of the app do not begin anew, the next day does', async (t) => {
+  const on = phone(t);
+  on.lines(...manyPictures());
+  assert.equal(await asked(on, AHEAD_FILES), AHEAD_FILES);
+  for (let i = 0; i < 2; i++) { on.cut(); on.connect(); assert.equal(await asked(on, AHEAD_FILES + 1), AHEAD_FILES, 'the phone changed its network'); }
+  on.clock.now += AHEAD_DAY_MS - 1;
+  on.restart();
+  for (const line of manyPictures()) on.put(line);
+  on.connect();
+  assert.equal(await asked(on, AHEAD_FILES + 1), AHEAD_FILES, 'the app was stopped and started');
+  on.clock.now += 1;
+  on.cut();
+  on.connect();
+  assert.equal(await asked(on, 2 * AHEAD_FILES), 2 * AHEAD_FILES, 'a day later the next ones come');
+  assert.equal(new Set(on.pc.asked).size, 2 * AHEAD_FILES, 'none of them twice');
+});
+
+test('at most so many bytes a day, over all connections; a removed device forgets the count', async (t) => {
+  const on = phone(t);
+  const big = PREVIEW_MAX - 1;
+  const data = Buffer.alloc(big).toString('base64');
+  const fits = Math.ceil(AHEAD_BYTES / big);
+  const rows = Array.from({ length: fits + 6 }, (_, i) => row(`m${i}`, 'c1', [picture(`p${i}`, big)], { created_at: NOW - i }));
+  for (let i = 0; i < rows.length; i++) on.pc.instead.set(`p${i}`, async () => ({ data, size: big, mime: 'image/png' }));
+  on.lines(...rows);
+  assert.equal(await asked(on, fits), fits);
+  on.cut();
+  on.connect();
+  assert.equal(await asked(on, fits + 1), fits);
+  assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: fits, bytes: fits * big });
+  await forgetFiles();
+  assert.deepEqual([...idb.rows.keys()], []);
 });
 
 test('a deleted message takes its picture and its voice message along, but not a file another line names', async (t) => {
@@ -198,7 +234,7 @@ test('a line that goes while its picture is still on its way: it does not stay',
   answer();
   await settle();
   assert.equal(holdsFile('p1'), false);
-  assert.deepEqual([...idb.rows.keys()].filter((key) => key.startsWith('file')), []);
+  assert.deepEqual([...idb.rows.keys()].filter((key) => key.startsWith('file') && key !== 'file-ahead'), []);
 });
 
 test('a video’s light copy goes with the line that names the video', async (t) => {

@@ -1,8 +1,8 @@
 // Which chat line names which file, for the files a phone keeps (kept-files.ts; the owner, 24.12.2026). Two things follow from it:
 //  - a picture is fetched when its line arrives while the phone is connected, so it is there later in flight mode although
 //    nobody opened the chat. Lines of the last week only, the newest first, one at a time, up to PREVIEW_MAX each and a cap per
-//    connection. Voice messages, videos and other files come when they are played or opened: their line says how long or
-//    how big they are;
+//    day, which a new connection or a new start does not begin anew. Voice messages, videos and other files come when they
+//    are played or opened: their line says how long or how big they are;
 //  - a file leaves the phone with the last line that names it: a deleted message, a chat this person lost, an attachment
 //    taken out of a line. The names stand beside the file, so a deletion that arrives at a later start still finds it.
 // Owns: these two rules and their queue. Never: keeps or cleans (kept-files.ts), reads bytes itself (lib/files.ts), or runs
@@ -15,13 +15,16 @@ import { messages } from '../lib/chat-lines.ts';
 import { FileTooLarge, PREVIEW_MAX, readStored, settled } from '../lib/files.ts';
 import { rpc } from '../lib/rpc.ts';
 import { viewKind } from '../workspace/media-facts.ts';
-import { dropFiles, fileNamed, filesReady, filesWithoutLines, holdsFile, keptFor, linesGone, namedAs, onFileKept, pictureRoom, rememberFromLine } from './kept-files.ts';
+import { dropFiles, fileNamed, filesReady, filesWithoutLines, holdsFile, keptFor, linesGone, namedAs, onFileKept, pictureRoom, rememberFromLine, saveAhead, savedAhead } from './kept-files.ts';
+import type { Ahead } from './kept-file-rows.ts';
 import { lineOf } from './unit-views.ts';
 import type { PhoneUnits, UnitChange } from './units.ts';
 
 /** A picture of an older line is loaded when it is drawn. */
 export const AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
-/** The most fetched ahead per connection (a very busy week held 40 pictures, 17 MB). */
+/** The most fetched ahead in AHEAD_DAY_MS, whatever became of it (a very busy week held 40 pictures, 17 MB). The bytes are a
+ *  phone's part of what the meeting server carries for its PC in a day (runtime/devices/rendezvous/phone-traffic.ts). */
+export const AHEAD_DAY_MS = 24 * 60 * 60 * 1000;
 export const AHEAD_FILES = 60;
 export const AHEAD_BYTES = 64 * 1024 * 1024;
 /** Lines come in pages: a moment later all of a page are known, and what is drawn right away has asked for itself. */
@@ -76,8 +79,9 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
   const unnamed = new Set<string>();
   /** Files of lines that went while they may still have been on their way here. */
   const leaving = new Set<string>();
-  let files = 0;
-  let bytes = 0;
+  let count: Ahead = { since: 0, files: 0, bytes: 0 };
+  /** The count of the last start was asked for. */
+  let counted = false;
   let running = false;
   let naming = false;
   let stopped = false;
@@ -121,21 +125,30 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     }
   };
 
+  /** True while the day's cap has room. A day runs from its first fetch; a clock that was set back begins one too. */
+  const room = () => {
+    const age = now() - count.since;
+    if (age < 0 || age >= AHEAD_DAY_MS) count = { since: now(), files: 0, bytes: 0 };
+    return count.files < AHEAD_FILES && count.bytes < AHEAD_BYTES;
+  };
   /** Fetches what is wanted, one after the other, as long as the connection stands. */
-  const more = () => !stopped && wanted.size > 0 && rpc.status.peek() === 'open' && files < AHEAD_FILES && bytes < AHEAD_BYTES;
+  const more = () => !stopped && wanted.size > 0 && rpc.status.peek() === 'open' && room();
   const fetchSoon = () => {
     if (running || !more()) return;
     running = true;
     void (async () => {
       await wait(GATHER_MS);
       if (!(await filesReady())) wanted.clear(); // nothing would be kept
+      else if (!counted) { counted = true; count = (await savedAhead()) ?? count; }
       while (more()) {
         const [id] = [...wanted].reduce((newest, one) => (one[1] > newest[1] ? one : newest));
         wanted.delete(id);
         if (holdsFile(id) || tried.has(id)) continue;
-        files++;
+        count.files++;
+        saveAhead(count);
         try {
-          bytes += (await readStored(id, PREVIEW_MAX)).size;
+          count.bytes += (await readStored(id, PREVIEW_MAX)).size;
+          saveAhead(count);
           tried.add(id);
         } catch (error) {
           // Refused: not again. Otherwise the connection broke: the next one looks for it again.
@@ -171,8 +184,6 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
 
   /** A new connection: pictures that came while there was none, or whose load broke, as long as there is room for them. */
   const connected = async () => {
-    files = 0;
-    bytes = 0;
     if (!(await filesReady()) || stopped) return;
     nameSoon(filesWithoutLines());
     let left = await pictureRoom();

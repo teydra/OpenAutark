@@ -10,11 +10,13 @@ import { memoryIdb } from './memory-idb.ts';
 // inside the Android app (before the modules under test read it)
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l' } });
 const idb = memoryIdb();
+const { saveTake } = await import('../../../src/ui/pwa/idb.ts');
+const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 const store = await import('../../../src/ui/pwa/kept-files.ts');
 const { keepFile, keptFile, holdsFile, filesReady, dropFiles, fileNamed, linesGone, forgetFiles, restartFileStore, rememberRef, rememberCopy, keptFor, keptRef, pictureRoom, TIDY_FILES, UNUSED_MS } = store;
 
 const HOUR = 60 * 60 * 1000;
-const OTHERS = { offline: { v: 5 }, 'take:k1': 'a recording not sent yet', 'draft:c1': 'half a line', 'outbox:1': 'a line on its way', 'picture:p1': 'a face', 'unit:messages/m1': 'a line' };
+const OTHERS = { offline: { v: 5 }, 'take:k1': { mime: 'audio/webm', seconds: 4, at: Date.now() }, 'draft:c1': 'half a line', 'outbox:1': 'a line on its way', 'picture:p1': 'a face', 'unit:messages/m1': 'a line' };
 const mine = () => [...idb.rows.keys()].filter((key) => key.startsWith('file')).sort();
 const bytesOf = (prefix = '') => mine().filter((key) => key.startsWith(`file:${prefix}`)).map((key) => key.slice(5));
 const picture = (size: number) => new Blob([new Uint8Array(size)], { type: 'image/png' });
@@ -34,6 +36,7 @@ function phone(grant: number | null = 1e12) {
   const idle = async () => { const jobs = own.jobs.splice(0); for (const job of jobs) job(); await rest(); return jobs.length > 0; };
   idb.fault = undefined;
   idb.silent = false;
+  idb.late = undefined;
   idb.rows.clear();
   for (const [key, value] of Object.entries(OTHERS)) idb.rows.set(key, value);
   start();
@@ -143,6 +146,35 @@ test('the disk fills up in the middle of a write: no half file, a little room is
   othersStand();
 });
 
+test('a full disk: an unsent recording and a line on its way get the room of files a PC can give again, and no more than they need', async () => {
+  const { own, idle } = phone();
+  const MB = 1024 * 1024;
+  for (const id of ['v1', 'v2', 'v3', 'v4']) { own.now += HOUR; await keepFile(id, voice(6 * MB)); }
+  /** Nothing fits as long as this file is there. */
+  const fullWith = (id: string) => { idb.fault = { name: 'QuotaExceededError', when: () => idb.rows.has(`file:${id}`) }; };
+  const take = voice(MB);
+  fullWith('v1');
+  await saveTake('k2', { blob: take, mime: take.type, seconds: 3, at: Date.now() });
+  assert.equal((idb.rows.get('take:k2') as { blob: Blob } | undefined)?.blob, take, 'the recording is stored');
+  assert.deepEqual(bytesOf().sort(), ['v3', 'v4'], 'the longest not opened went, the others stay');
+  fullWith('v3');
+  await pageStorage!.set('outbox:2', 'a second line');
+  assert.equal(idb.rows.get('outbox:2'), 'a second line');
+
+  // nothing left to give: refused as without a store of files, and the next file does not pay for it
+  await dropFiles(bytesOf());
+  await idle();
+  idb.fault = { name: 'QuotaExceededError', when: () => true };
+  await assert.rejects(pageStorage!.set('outbox:3', 'a third line'), { name: 'QuotaExceededError' });
+  await saveTake('k3', { blob: take, mime: take.type, seconds: 3, at: Date.now() });
+  assert.equal(idb.rows.has('take:k3'), false);
+  idb.fault = undefined;
+  await keepFile('y', voice(40));
+  while (await idle()) { /* until it rests */ }
+  assert.deepEqual(bytesOf(), ['y']);
+  othersStand();
+});
+
 test('the same file twice at once is written once; another file under the same id replaces it', async () => {
   phone();
   await Promise.all([keepFile('a', voice(10)), keepFile('a', voice(10)), keepFile('a', voice(10))]);
@@ -167,6 +199,26 @@ test('storage that never answers: the first ask waits two seconds, the ones afte
   assert.equal(await keptFile('a'), undefined);
   assert.equal(await pictureRoom(), 0);
   assert.ok(Date.now() - then < 500);
+});
+
+test('slow storage: an ask gives up after two seconds, and the file it asked for still comes', async () => {
+  for (const slow of ['file-facts:', 'file:a']) {
+    const { start } = phone();
+    await keepFile('a', voice(10));
+    start();
+    let answer = () => undefined as void;
+    const held = new Promise<void>((go) => { answer = go; });
+    idb.late = (key) => (key === slow ? held : undefined);
+    const came: number[] = [];
+    assert.equal(await keptFile('a', (blob) => came.push(blob.size)), undefined);
+    assert.deepEqual(came, []);
+    answer();
+    await rest();
+    assert.deepEqual(came, [10], `after all: ${slow}`);
+    assert.equal((await keptFile('a'))?.size, 10);
+    assert.deepEqual(bytesOf(), ['a'], 'slow is not lost');
+  }
+  phone();
 });
 
 test('5,000 small files: a start reads their small rows only, and a lost chat finds its own', async () => {
