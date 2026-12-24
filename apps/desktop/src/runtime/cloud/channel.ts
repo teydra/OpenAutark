@@ -25,11 +25,14 @@ export class CloudError extends Error {
   readonly why?: MachineWhy;
   /** When a used-up plan is free again. */
   readonly freeAt?: number;
-  constructor(fault: CloudFault, message: string, more: { why?: MachineWhy; freeAt?: number } = {}) {
+  /** Provably nothing left this PC. Without it the machine may have taken the message all the same. */
+  readonly unsent?: true;
+  constructor(fault: CloudFault, message: string, more: { why?: MachineWhy; freeAt?: number; unsent?: true } = {}) {
     super(message);
     this.name = 'CloudError';
     this.fault = fault;
     this.why = more.why;
     this.freeAt = more.freeAt;
+    this.unsent = more.unsent;
   }
 }

@@ -34,6 +34,17 @@ test('a phone another PC holds, a connected one and a removed one are not called
   assert.doesNotMatch(await said(lister(), context(devices)), /offline/);
 });
 
+test('every phone says whether adb reaches it, and a repair that did not help is told', async () => {
+  const devices = [
+    { serial: 'dev_a', state: 'device', transport: 'autark-app', model: 'One', adb: 'up' }, { serial: 'dev_b', state: 'device', transport: 'autark-app', adb: 'off' },
+    { serial: 'R58N000TEST', state: 'device', adb: 'repairing' },
+  ];
+  assert.equal(await said(lister(devices), context([])), '- dev_a · device · Autark app · adb link up · One\n- dev_b · device · Autark app · adb link not up\n'
+    + '- R58N000TEST · device · ADB · adb link being repaired (ready again in a few seconds)');
+  const trouble = { ...lister([]) as object, adbTrouble: () => 'adb hangs here and could not be ended (process 7).' } as never;
+  assert.equal(await said(trouble, context([])), 'No phone is connected.\nadb hangs here and could not be ended (process 7).');
+});
+
 test('where no phone was ever linked the app comes first, then adb', async () => {
   const body = await said(lister([], false), context([]));
   assert.match(body, /joins with the Autark app .*devices\/phone-app.*adb, which is not installed here/);

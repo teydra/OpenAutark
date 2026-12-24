@@ -36,7 +36,7 @@ const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped'
  * (`CHAT=… WORKDIR=…`): with them the stand-in makes the calls of `plan(marks, tools, results so far)` one after another – a later step may be
  * made of what an earlier one gave – and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
  * tool that was found for it. A request without marks or without tools (a title, a weighing) gets one word.
- * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results and whether each was right.
+ * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results, whether each was right, and the pictures it was shown (chat dialect).
  */
 export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined }) {
   const seen = { requests: 0, turns: [], tools: {} }; // tools: the names offered to the turn about it
@@ -51,7 +51,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { log(`a request to ${req.url} that is no JSON (${req.headers['content-encoding'] ?? 'plain'})`); res.writeHead(400).end(); return; }
       seen.requests += 1;
-      const { tools, text, results } = dialect.read(body, (words) => subject(words) !== undefined);
+      const { tools, text, results, pictures } = dialect.read(body, (words) => subject(words) !== undefined);
       const about = tools.length ? subject(text) : undefined;
       const steps = !about ? [] : about.task ? closing(about.task) : plan(about, tools, results);
       const step = steps[results.length];
@@ -61,7 +61,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       if (about) {
         const key = about.task ? `task ${about.task}` : about.tag ?? about.dir;
         if (!results.length) { seen.turns.push({ about: key, at: Date.now() }); seen.tools[key] = tools.map((one) => one.name); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
-        Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step });
+        Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step, ...(pictures?.length ? { pictures } : {}) });
         if (results.length) log(`  step ${results.length} of ${key} gave${wrong.includes(results.length) ? ' something else than it should' : ''}: ${clip(results.at(-1), 500)}`);
       }
       log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${tool ? `${tool.name} ${clip(JSON.stringify(args), 260)}` : step ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);

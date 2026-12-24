@@ -27,14 +27,14 @@ import { withLink } from './link-quality.ts';
 import { RpcPeer, type PeerHandler } from './rpc-peer.ts';
 import { MeshRetries, type RetryReason } from './mesh-retry.ts';
 import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
-import { sendWake, wakeKey, type Waker } from './wake.ts';
+import { capsTold, helperWaits, sendWake, wakeKey, type Waker } from './wake.ts';
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
-import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
+import { EVERY_LINK, MeshMethods, kindOf, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
 import { behindOf } from './sync/health.ts';
 
 export type { Timers };
-export { EVERY_LINK, type LinkKind } from './mesh-methods.ts';
+export { CEO_LINKS, EVERY_LINK, type LinkKind } from './mesh-methods.ts';
 
 export interface MeshDeps {
   db: Db;
@@ -56,7 +56,6 @@ const RACE_MS = 10_000;
 /** The longest a single liveness ping waits for its answer (devices.list, list-tool.ts); it never cuts a link. */
 export const PROBE_MS = 5_000;
 export const ADDRESSES_METHOD = 'device.addresses';
-const kindOf = (record: DeviceRecord | undefined): LinkKind => (record?.personId || record?.joinedAs === 'colleague' ? 'employee' : record?.joinedAs === 'employee' ? 'employer' : 'ceo'); // a colleague's PC (never dialed) reaches only what every link does
 /** What a dial to a (valid) address reaches: scheme, host and port (compose/peer-dial.ts sets the path itself). */
 const originOf = (address: string): string => new URL(address).origin;
 
@@ -65,7 +64,7 @@ const originOf = (address: string): string => new URL(address).origin;
  * `outdated`: the other PC is below the version floor – an update-only link (floor.ts).
  */
 type Via = NonNullable<Device['via']>;
-interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; outdated?: true; via?: Via } // via: 7-2.4, the route this link came over
+interface Link { peer: RpcPeer; dialer: string; at: number; raced?: boolean; outdated?: true; via?: Via; mine?: boolean } // via: 7-2.4, the route this link came over; mine: told last as my own PC (sendAddresses)
 
 /** Nothing was sent: the device is unknown, revoked, or the mesh is closed. */
 const notLinked = (deviceId: string) => new WorkforceError('not_found', 'This device is not linked.', { details: { deviceId, reachable: false } });
@@ -87,17 +86,17 @@ export class DeviceMesh implements DeviceService {
   private waker?: Waker;
   private phones?: Pick<DeviceService, 'call' | 'online'>; // P8: linked phones (devices/phones) – called over their channel, online while linked
   /** The addresses and caps this PC last sent its links (a change goes out, sendAddresses). */
-  private ownState = '';
-  private closed = false;
+  private ownState = ''; private closed = false;
 
   constructor(deps: MeshDeps) {
     this.deps = deps;
     this.repo = new DevicesRepo(deps.db);
     this.timers = deps.timers ?? realTimers;
     this.retries = new MeshRetries(this.timers, (deviceId) => { void this.connect(deviceId).catch(() => undefined); }, deps.random);
+    deps.bus.on('numbers.changed', () => { for (const [id, link] of this.links) if (!link.mine && this.mine(id)) this.sendAddresses(id); }); // a linked PC that is mine from now on hears how this one is woken
     const floor = { floor: true }; // these also pass on an update-only link (floor.ts): its own updater hears this PC's version
-    this.register('ping', async (_params, from) => ({ ok: true, at: deps.clock.now(), ...(deps.load && kindOf(this.repo.get(from)) === 'ceo' ? { load: deps.load() } : {}) }), EVERY_LINK, floor); // load: my own PCs only
-    this.register('device.caps', async () => this.self().caps, EVERY_LINK, floor);
+    this.register('ping', async (_params, from) => ({ ok: true, at: deps.clock.now(), ...(deps.load && kindOf(deps.db, this.repo.get(from)) === 'ceo' ? { load: deps.load() } : {}) }), EVERY_LINK, floor); // load: my own PCs only
+    this.register('device.caps', async (_params, from) => capsTold(this.self().caps, this.mine(from)), EVERY_LINK, floor);
     this.register(ADDRESSES_METHOD, async (params, from) => this.received(params, from), EVERY_LINK, floor);
     this.register(BYE_METHOD, async (params, from) => { if (isLeft(params)) setTimeout(() => { try { this.revoke(from); } catch { /* gone already */ } }, 0); else { const away = awayOf(params, deps.clock.now()); if (away && this.repo.patch(from, { away })) this.emit(from); } return { ok: true }; }, EVERY_LINK, floor); // a PC that left: dropped after this answer
   }
@@ -149,9 +148,10 @@ export class DeviceMesh implements DeviceService {
   setCompany(company: MeshCompany | undefined): void { this.company = company; } // P5: rows in my hellos, trust by a row
   /** Before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS). */
   bye(reason: ByeReason): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason); }
-  /** Wakes a linked own PC whose app is closed, through its wake helper (wake.ts). */
-  wake(deviceId: string): Promise<{ packet: boolean }> { const record = this.repo.get(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
-  lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.repo.get(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
+  waiting(deviceId: string): Promise<boolean> { return helperWaits(this.waker, this.mine(deviceId)); } // is a linked own PC on, with only its app closed? wake() starts it (wake.ts)
+  wake(deviceId: string): Promise<{ packet: boolean; helper: boolean }> { const record = this.mine(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
+  lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.mine(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
+  private mine(id: string): DeviceRecord | undefined { const record = this.repo.get(id); return kindOf(this.deps.db, record) === 'ceo' ? record : undefined; } // only this PC's own person's
 
   /** This PC's identity as the connect flow presents it. */
   selfInfo(): PeerInfo {
@@ -346,7 +346,7 @@ export class DeviceMesh implements DeviceService {
   /** An RpcPeer for `deviceId`: its link kind reaches the methods registered for that kind. */
   private peerOf(deviceId: string, channel: ConstructorParameters<typeof RpcPeer>[0]): RpcPeer {
     const below = belowFloor(channel.peerVersion);
-    return new RpcPeer(channel, (method) => this.methods.resolve(method, kindOf(this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)));
+    return new RpcPeer(channel, (method) => this.methods.resolve(method, () => kindOf(this.deps.db, this.repo.get(deviceId)), below, () => tooOldHere(this.self().name, this.self().caps.version)));
   }
 
   private redial(deviceId: string): void {
@@ -407,8 +407,8 @@ export class DeviceMesh implements DeviceService {
   }
 
   private sendAddresses(deviceId: string): void {
-    const peer = this.links.get(deviceId)?.peer; // the caps with them, so a phone that attaches here shows on that PC too (phone/linked.ts)
-    void peer?.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: this.self().caps }, { timeoutMs: 10_000 }).catch(() => undefined);
+    const link = this.links.get(deviceId), mine = this.mine(deviceId); if (link) link.mine = mine !== undefined; // the caps with them, so a phone that attaches here shows on that PC too (phone/linked.ts)
+    void link?.peer.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: capsTold(this.self().caps, mine) }, { timeoutMs: 10_000 }).catch(() => undefined);
   }
 
   /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */

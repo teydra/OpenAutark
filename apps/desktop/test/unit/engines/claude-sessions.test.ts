@@ -11,11 +11,13 @@ import { nodeFiles, type FileOps } from '../../../src/runtime/engines/claude/fil
 import { takesThinkingDisplay } from '../../../src/runtime/engines/claude/lean.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
 import { ClaudeStreamParser } from '../../../src/runtime/engines/claude/stream.ts';
-import { fakeSpawn, fakeFinder, testSupervisor, turnInput, account } from './fakes.ts';
+import { fakeSpawn, fakeFinder, helpAnswered, testSupervisor, turnInput, account, withoutHelp } from './fakes.ts';
 
 /** A scripted Claude Code process: answers the first user line with init + `result`. */
 function claudeCli(result: (session: string) => Record<string, unknown>) {
-  return fakeSpawn(({ args, child }) => {
+  return fakeSpawn((call) => {
+    if (helpAnswered(call)) return;
+    const { args, child } = call;
     const at = args.indexOf('--resume') >= 0 ? args.indexOf('--resume') : args.indexOf('--session-id');
     const session = args[at + 1];
     child.onLine = (message) => {
@@ -53,16 +55,16 @@ test('claude: volatile context in the prompt of a new session, as a block on res
   const fresh = await e.run(turnInput({ model: 'claude-opus-5-5', account: account({ provider: 'claude' }) }).input);
   assert.equal(fresh.stop, 'done');
   assert.equal(fresh.contextWindow, 1_000_000, 'the dated variant of the turn model, not the helper model');
-  assert.ok(cli.calls[0].args.includes('--session-id'));
+  assert.ok(withoutHelp(cli.calls)[0].args.includes('--session-id'));
   assert.ok([...written.values()].some((text) => text === 'STABLE'), 'the prompt file holds the stable part only');
-  assert.deepEqual(userLine(cli.calls[0].child).message.content, [{ type: 'text', text: '<live>\nVOLATILE\n</live>' }, { type: 'text', text: 'hello' }]);
+  assert.deepEqual(userLine(withoutHelp(cli.calls)[0].child).message.content, [{ type: 'text', text: '<live>\nVOLATILE\n</live>' }, { type: 'text', text: 'hello' }]);
 
   const resumed = await e.run(turnInput({ model: 'claude-opus-5-5', session: fresh.session, system: { stable: 'STABLE', volatile: 'VOLATILE2' } }).input);
   assert.equal(resumed.stop, 'done');
   assert.deepEqual(resumed.session, fresh.session);
-  const args = cli.calls[1].args;
+  const args = withoutHelp(cli.calls)[1].args;
   assert.equal(args[args.indexOf('--resume') + 1], fresh.session!.ref);
-  const content = userLine(cli.calls[1].child).message.content;
+  const content = userLine(withoutHelp(cli.calls)[1].child).message.content;
   assert.deepEqual(content[0], { type: 'text', text: '<live>\nVOLATILE2\n</live>' });
   assert.deepEqual(content[1], { type: 'text', text: 'hello' });
   await e.dispose();
@@ -128,7 +130,9 @@ test('claude: a session id Claude Code no longer knows ends the session; other e
 
 test('claude: the live 2.1.303 answer to an unknown --resume (only `errors`, no init, exit 1) ends the session', async () => {
   // Recorded 23.10. from claude.exe 2.1.303: the only stdout line, then exit code 1.
-  const cli = fakeSpawn(({ args, child }) => {
+  const cli = fakeSpawn((call) => {
+    if (helpAnswered(call)) return;
+    const { args, child } = call;
     const session = args[args.indexOf('--resume') + 1];
     child.onLine = (message) => {
       if (message?.type !== 'user') return;
@@ -145,8 +149,8 @@ test('claude: the live 2.1.303 answer to an unknown --resume (only `errors`, no 
   const trusted = await e.run(turnInput({}).input);
   assert.equal(trusted.stop, 'done');
   const gone = await e.run(turnInput({ session: trusted.session }).input);
-  assert.equal(cli.calls.length, 2, 'the error fixture reached the CLI');
-  assert.ok(cli.calls[1].args.includes('--resume'));
+  assert.equal(withoutHelp(cli.calls).length, 2, 'the error fixture reached the CLI');
+  assert.ok(withoutHelp(cli.calls)[1].args.includes('--resume'));
   assert.equal(gone.stop, 'error');
   assert.deepEqual([gone.error?.code, gone.error?.details?.rebase], ['conflict', true], 'renewed by the executor instead of failing every later turn');
   assert.equal(gone.session, undefined);
@@ -168,17 +172,18 @@ test('claude: a session this process ran in another folder is renewed quietly be
   const moved = await e.run(turnInput({ cwd: '/work/.worktrees/site-1a2b3c/fix', session: first.session }).input);
   assert.equal(moved.stop, 'error');
   assert.deepEqual(moved.error?.details, { rebase: true, folder: true });
-  assert.equal(cli.calls.length, 2, 'no CLI start for the moved session');
+  assert.equal(withoutHelp(cli.calls).length, 2, 'no CLI start for the moved session');
   const unknown = await e.run(turnInput({ cwd: '/elsewhere', session: { ref: 'b6f1c2d4-0000-4000-8000-000000000000', generation: 2 } }).input);
   assert.equal(unknown.stop, 'error');
   assert.equal(unknown.error?.details?.rebase, true);
-  assert.equal(cli.calls.length, 2, 'legacy ref is refused before CLI start');
+  assert.equal(withoutHelp(cli.calls).length, 2, 'legacy ref is refused before CLI start');
   await e.dispose();
 });
 
 test('claude thinking: agent turns ask for summarized thinking once the CLI version (system/init) is known to take the flag; signatures ride on reasoning_end', async () => {
-  const cli = fakeSpawn(({ args, child }) => {
-    if (args.includes('--help')) { setImmediate(() => { child.stdout.write('Usage: claude [options]\n'); child.exit(0); }); return; }
+  const cli = fakeSpawn((call) => {
+    if (helpAnswered(call)) return;
+    const { child } = call;
     child.onLine = (message) => {
       if (message?.type !== 'user') return;
       child.send({ type: 'system', subtype: 'init', session_id: '00000000-0000-4000-8000-000000000001', claude_code_version: '2.1.303' });
@@ -191,7 +196,7 @@ test('claude thinking: agent turns ask for summarized thinking once the CLI vers
   await e.run(agent());
   await e.run(agent());
   await e.run({ ...agent(), tools: [], mcp: undefined });
-  const turns = cli.calls.filter((call) => !call.args.includes('--help'));
+  const turns = withoutHelp(cli.calls);
   assert.equal(turns[0].args.includes('--thinking-display'), false, 'unknown version: no flag');
   assert.equal(turns[1].args[turns[1].args.indexOf('--thinking-display') + 1], 'summarized');
   assert.equal(turns[2].args.includes('--thinking-display'), false, 'a helper turn never asks');

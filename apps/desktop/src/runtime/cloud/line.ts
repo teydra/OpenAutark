@@ -1,8 +1,8 @@
 // 6.1.12: one line of jobs for all cloud machines. A queued job belongs to no machine; the first free one that is usable takes
 // the oldest. One that names an earlier job (`after`) needs that job's files, so it waits for its machine alone and goes first
 // there. While no machine is usable the likeliest one holds the line, so its loop waits or fails as with a single machine; a
-// machine that becomes usable takes over what was only held. Who has a queued job is known in memory only: after a restart it
-// waits again.
+// machine that becomes usable takes over what was only held. One whose plan is switched off is not usable, whatever its state.
+// Who has a queued job is known in memory only: after a restart it waits again.
 // A machine at work shows the end of its job only to a look, and until then the next job waits though the machine is free. So
 // the pause between two looks is short while a job waits that this machine could take, and longer while only an agent waits.
 // Owns: who takes the next job, what stands in the line now, and how soon a machine at work is looked at again. Never: starts a machine or lets one go (cloud/further.ts),
@@ -41,8 +41,9 @@ export class CloudLine {
   /** Whether a machine does a job now; a limit that is over is tried again. */
   usable(machine: CloudMachine): boolean { return this.rank(machine) === 0; }
   private rank(machine: CloudMachine): number {
-    if (machine.state === 'limit' && this.deps.clock.now() >= limitUntil(machine)) return 0;
-    return RANK[machine.state] + (machine.state === 'failed' && !hasSession(machine) ? 1 : 0);
+    const free = machine.state === 'limit' && this.deps.clock.now() >= limitUntil(machine);
+    const rank = free ? 0 : RANK[machine.state] + (machine.state === 'failed' && !hasSession(machine) ? 1 : 0);
+    return machine.off === undefined ? rank : Math.max(rank, RANK.signed_out); // only a person brings it back, as after a sign-out
   }
 
   /** The machines that take jobs now: every usable one, else the one that is usable soonest. */
@@ -96,6 +97,10 @@ export class CloudLine {
 
   /** Whether a job waits in the line and no machine does it yet. */
   waits(job: CloudJob): boolean { return shared(job) && this.doer(job) === undefined; }
+  /** Whether a job that does not run yet waits for a plan that is switched off. */
+  waitsOff(job: CloudJob): boolean {
+    return (job.state === 'queued' || job.state === 'sent') && this.deps.machines.list().some((machine) => machine.off !== undefined && machine.state !== 'signed_out' && this.waitsFor(job, machine.id));
+  }
   /** Whether an open job is this machine's, also one that waits for its files. */
   busy(machine: string, open: readonly CloudJob[]): boolean { return open.some((job) => this.doer(job) === machine); }
 

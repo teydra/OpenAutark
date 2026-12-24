@@ -40,7 +40,7 @@ import { callRecord } from '../model/call.ts';
 import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -109,9 +109,7 @@ export class VoiceSessions {
       const taking = callId ? { conversationId, callId } : { conversationId };
       const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId) throw error; return undefined; }); // a person's page talks without a call row
       if (!this.chats.includes(chat)) { this.endCall(call?.callId, conversationId); throw new Error('Voice conversation was cancelled.'); }
-      chat.callId = call?.callId ?? chat.callId;
-      chat.holder = call?.holder;
-      chat.joined = call?.joined === true;
+      entered(chat, call);
       chat.starting = false;
       this.publish();
       return this.current();

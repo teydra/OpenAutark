@@ -38,6 +38,8 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Full access talks to the phone's own adbd on 127.0.0.1; Android will ask for this line there. -->
     <uses-permission android:name="android.permission.USE_LOOPBACK_INTERFACE" />
+    <!-- While the page of full access is open, Android hides other apps' windows over it. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!-- Full access says so when Android's Advanced Protection forbids debugging. -->
     <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
     <application android:requestLegacyExternalStorage="true">

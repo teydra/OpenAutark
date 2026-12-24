@@ -13,6 +13,7 @@ import { AdbPhone } from '../../../src/runtime/phone/adb.ts';
 import { connectPhone, disconnectPhone } from '../../../src/runtime/phone/connect.ts';
 import type { CliResult } from '../../../src/runtime/accounts/cli.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { utf8 } from './fakes.ts';
 
 const done = (more: Partial<CliResult> = {}): CliResult => ({ code: 0, stdout: '', stderr: '', timedOut: false, ...more });
 
@@ -136,7 +137,7 @@ test('a phone\'s runtime starts no server for a list, and says what brings adb',
   let runs = false;
   const phone = new AdbPhone({
     log: new MemoryLogger(), missing: NO_ADB_HERE, serverRuns: async () => runs, finder: { find: async () => ({ command: '/usr/bin/adb', prefixArgs: [], path: '/usr/bin/adb' }) } as never,
-    exec: async (_command, args) => { ran.push(args); return { code: 0, stdout: Buffer.from('List of devices attached\nlocalfilesystem:/tmp/.adb/1f2e3d4c device product:x model:Pixel_6\n'), stderr: '' }; },
+    exec: async (_command, args) => { ran.push(args); return { code: 0, stdout: utf8('List of devices attached\nlocalfilesystem:/tmp/.adb/1f2e3d4c device product:x model:Pixel_6\n'), stderr: '' }; },
   });
   await phone.firstLook();
   assert.deepEqual([await phone.devices(), ran], [[], []]);
@@ -148,11 +149,11 @@ test('a phone\'s runtime starts no server for a list, and says what brings adb',
 
 test('only Autark\'s own door may be a file: an agent\'s address stays host:port', async () => {
   const ran: string[][] = [];
-  const run = async (args: string[]) => { ran.push(args); return { code: 0, stdout: Buffer.from(`${args[0] === 'connect' ? 'connected to' : 'disconnected'} ${args[1]}\n`), stderr: '' }; };
+  const run = async (args: string[]) => { ran.push(args); return { code: 0, stdout: utf8(`${args[0] === 'connect' ? 'connected to' : 'disconnected'} ${args[1]}\n`), stderr: '' }; };
   const file = 'localfilesystem:/tmp/.adb/1f2e3d4c';
   await assert.rejects(connectPhone(run, file), /IP address and port/);
   await assert.rejects(disconnectPhone(run, file), /Only phones on wireless debugging/);
   assert.deepEqual(ran, []);
   assert.deepEqual([await connectPhone(run, file, true), await disconnectPhone(run, file, true)], [{ address: file, already: false }, { serial: file, was: true }]);
-  await assert.rejects(connectPhone(async () => ({ code: 1, stdout: Buffer.from(''), stderr: `failed to connect to '${file}': Connection refused` }), file, true), /adb did not come: failed to connect/);
+  await assert.rejects(connectPhone(async () => ({ code: 1, stdout: utf8(''), stderr: `failed to connect to '${file}': Connection refused` }), file, true), /adb did not come: failed to connect/);
 });

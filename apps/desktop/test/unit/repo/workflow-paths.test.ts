@@ -204,7 +204,7 @@ test('npm scripts exist, a package’s unit tests run once per job and the npm c
       const tests = `${step.job}, ${path.posix.normalize(step.cwd)}`; // two packages in one job (the app, the meeting server) each have tests of their own
       testRuns.set(tests, (testRuns.get(tests) ?? 0) + runsOf('test', step.command, scripts));
       const cacheKey = asText(step.with['cache-dependency-path']);
-      if (cacheKey) assert.ok(existsSync(path.join(repo, cacheKey)), `${name} (${step.job}): ${cacheKey} does not exist`);
+      for (const key of (cacheKey ?? '').split('\n').map((line) => line.trim()).filter(Boolean)) assert.ok(existsSync(path.join(repo, key)), `${name} (${step.job}): ${key} does not exist`); // one per line: a job may install two packages
     }
     for (const [tests, count] of testRuns) assert.ok(count <= 1, `${name} (${tests}): the unit tests run ${count} times`);
   }

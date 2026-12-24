@@ -136,6 +136,9 @@ public final class ForgetWipeTest {
         check(service.contains("public static boolean forgetLogin(Context context, String origin) { return PlanHearing.leave(origin, KeptLogins.of(context)); }"), "8.1.8: also without a running bubble");
         check(source("CompanyLink.java").contains("connection.onRemoved(() -> use.hearing().removed());"), "8.1.8: a company that removed the phone: its PC's word reaches the login");
         check(source("CompanyLink.java").contains("connection.onTurnedAway((pc) -> use.hearing().turnedAway(pc));"), "8.1.8: and so does what turns away a phone that was off then");
+        String open = between(source("CompanyLink.java"), "static CompanyLink open(", "return new CompanyLink(");
+        check(open.indexOf("connection.onRemoved(") > 0 && open.indexOf("connection.onRemoved(") < open.indexOf("connection.start(") && open.indexOf("connection.onTurnedAway(") < open.indexOf("connection.start("), "5.1.23: both listen before the first channel, else a word that comes at once leaves the login on the phone");
+        check(open.contains("String origin = Entrance.originOf(port);") && open.contains("connection.start(port, gate,"), "5.1.23: the login goes at the origin the entrance opens on");
         String putNow = between(link, "public boolean putNow(", "return edit.commit();");
         check(putNow.contains("DiskCommit.next(prefs.getString(DiskCommit.KEY, null))") && putNow.contains("edit.putString(DiskCommit.KEY, sync)"),
                 "N5 retry: the pairing's commit carries DiskCommit's real change as well");

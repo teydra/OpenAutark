@@ -151,6 +151,7 @@ export class WorkStop {
     this.load();
     if (!this.state.stopped) return this.current();
     const services = this.deps.services();
+    services.cloud?.jobs.retryStops(); // a cloud job whose stop could not be kept: after a restart only the latch below gave it again
     this.state = { stopped: false, at: services.clock.now() };
     this.save();
     this.stopper = new AbortController();
