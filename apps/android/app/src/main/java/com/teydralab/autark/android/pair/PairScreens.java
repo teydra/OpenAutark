@@ -3,7 +3,7 @@
 // gallery" (ChooseImage); a small "Feedback" at the top right opens the feedback form); after a Company ID "Who joins?": the accounts on this phone or "Create new account"; 2 the full-height scanner
 // (ScanView) with "Choose from gallery" pinned below and a status overlay that never moves anything; 2b
 // "Enter ID": the 9 digits grouped 3-3-3 with "Connect" enabled at 9 digits; 3 the wait while a person accepts on a
-// device of the company ("Joining …", the 4-digit code large, Cancel). Light/dark from uiMode. Back walks the levels. Every
+// device of the company (the loader, "Joining …", the 4-digit code large, Cancel). Light/dark from uiMode. Back walks the levels. Every
 // way to a code (scan, picture, typing) ends in one callback; the pairing itself, its texts and what follows belong to
 // MainActivity. Parked (feedback by the volume keys, 18.12.2026) the levels live on out of sight: the camera rests and the bar
 // strips are the page's; a typed code stays and a running pairing still moves them on. Never: pairs, stores or sends anything.
@@ -25,6 +25,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.teydralab.autark.android.AutarkLoader;
 import com.teydralab.autark.android.ConnectionAddress;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -381,7 +382,7 @@ public final class PairScreens {
         LinearLayout page = look.column(look.bg);
         page.addView(look.topRow(null, null), PairLook.row(look.dp(48)));
         page.addView(new View(activity), PairLook.fill());
-        page.addView(look.icon(), look.centred(72));
+        page.addView(new AutarkLoader(activity, look.ink), look.centred(72));
         TextView line = look.text("Connecting…", 18, look.ink, true);
         line.setMaxLines(3); // "Joining <company> as <person>'s device. Accept …"
         page.addView(line, look.spaced(24, 84));

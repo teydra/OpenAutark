@@ -401,7 +401,11 @@ struct StoreDraftSheet: View {
             List {
                 if review.hasPhotoRequest {
                     Section {
-                        Button(review.loading ? "Loading…" : "Load newest screenshot") { review.loadPhoto(model: model) }
+                        Button { review.loadPhoto(model: model) } label: {
+                            if review.loading {
+                                HStack(spacing: 10) { AutarkLoader(size: 24, label: nil); Text("Loading…") }
+                            } else { Text("Load newest screenshot") }
+                        }
                             .disabled(review.loading || !review.sceneActive)
                     }
                 }
@@ -419,7 +423,9 @@ struct StoreDraftSheet: View {
                     }
                     Section {
                         if review.approved {
-                            Text(review.sending ? "Sending approved drafts…" : "Approved and waiting for Autark")
+                            if review.sending {
+                                HStack(spacing: 10) { AutarkLoader(size: 24, label: nil); Text("Sending approved drafts…") }
+                            } else { Text("Approved and waiting for Autark") }
                             Button("Cancel send", role: .destructive) { review.cancelApproved() }.disabled(review.sending)
                         } else {
                             Button(review.authenticating ? "Authenticating…" : "Send") { review.sendTapped(model) }

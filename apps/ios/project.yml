@@ -149,6 +149,7 @@ targets:
     platform: iOS
     sources:
       - path: Autark/Share
+      - path: Autark/App/AutarkLoader.swift
     dependencies:
       - target: AutarkCore
         embed: false
