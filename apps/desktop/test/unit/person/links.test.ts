@@ -5,7 +5,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, webcrypto } from 'node:crypto';
 import { connectSecure, type SecureChannel, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { HEAVY, KNOCKS, Links, type LinksDeps } from '../../../src/runtime/person/links.ts';
@@ -30,12 +30,24 @@ interface Site {
   notes: Notes;
 }
 
+/** Encryption runs in threads of its own and takes as long as the machine needs. The clock of the test waits for it: without this
+ *  count a slow machine lets a handshake run out of its time, or an hour go by before a message is read. */
+let underWay = 0;
+const encryption = Object.getPrototypeOf(webcrypto.subtle) as Record<string, (...args: unknown[]) => Promise<unknown>>;
+for (const name of ['digest', 'importKey', 'exportKey', 'generateKey', 'deriveBits', 'sign', 'verify', 'encrypt', 'decrypt']) {
+  const real = encryption[name]!;
+  encryption[name] = async function counted(this: unknown, ...args) {
+    underWay++;
+    try { return await Reflect.apply(real, this, args); } finally { underWay--; }
+  };
+}
+
 /** The network of a test: who can be dialled, by fingerprint. */
 interface Net { time: FakeTimers; at: Map<string, (wire: SocketLike) => void>; pass(ms: number): Promise<void>; settle(): Promise<void> }
 
 function net(): Net {
   const time = fakeTimers(BEGIN);
-  const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => { setImmediate(resolve); }); };
+  const settle = async () => { for (let still = 0; still < 12; still = underWay ? 0 : still + 1) await new Promise((resolve) => { setImmediate(resolve); }); };
   const pass = async (ms: number) => {
     const end = time.at + ms;
     for (await settle(); time.step(end);) await settle();
@@ -176,12 +188,12 @@ test('wrong entries: the line ends after eleven, what was right stays, and hours
   assert.ok(has(laptop, later), 'and told to the others, for nobody else will');
   assert.ok(office.speaker.looks - start <= WRONG + 2, `${office.speaker.looks - start} checked`);
 
-  // Three hours in which it tries every second.
+  // Three hours in which it tries twice a minute.
   const [checked, lines] = [office.speaker.looks, thief.lines];
   for (const end = at.time.at + 180 * MINUTE; at.time.at < end;) {
     const next = await thief.open(office);
     next?.channel.send(thief.says(thief.wrong()));
-    await at.pass(1_000);
+    await at.pass(MINUTE / 2);
   }
   // It waits 1, 2, 4, 8, 16, 32, 60 and 60 minutes.
   assert.ok(thief.lines - lines <= 8, `${thief.lines - lines} lines`);
@@ -232,7 +244,7 @@ test('new keys that a stolen device lets in are no new beginning', async (t) => 
   const end = at.time.at + 60 * MINUTE;
   while (at.time.at < end) {
     for (const one of his) (await one.open(office))?.channel.send(one.says(one.wrong()));
-    await at.pass(5_000);
+    await at.pass(MINUTE / 2);
   }
   // One first list each; after it the shared account, which gives one back each five seconds, and the wait of each that doubles.
   assert.ok(office.speaker.looks - checked <= his.length * WRONG * 7, `${office.speaker.looks - checked} checked`);

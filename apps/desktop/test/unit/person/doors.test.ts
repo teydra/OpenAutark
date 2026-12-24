@@ -136,7 +136,8 @@ const KNOWN = [
 
 test('no other part of the runtime reaches the person\'s service or key: a new one is a decision, made here', () => {
   const src = path.resolve(import.meta.dirname, '../../../src/runtime');
-  const reaches = /from '[^']*\/person\/|import\('[^']*\/person\/|\b(services|s|parts|ctx)\.myId\b/;
+  // shared/person is the bare rule of the list: it holds no key and no service.
+  const reaches = /from '[^']*(?<!shared)\/person\/|import\('[^']*(?<!shared)\/person\/|\b(services|s|parts|ctx)\.myId\b/;
   const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
     .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
   assert.deepEqual(found.sort(), KNOWN);
