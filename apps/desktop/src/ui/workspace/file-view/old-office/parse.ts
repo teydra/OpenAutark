@@ -43,7 +43,8 @@ export async function parseOld(bytes: Bytes, file: ViewFile): Promise<Page> {
   if (packed && /^(ppt|pps|pot)$/.test(ext)) return { kind: 'slides', deck: await (await import('../slides/parse.ts')).parseDeck(bytes) };
   const start = kind === 'text' ? textOf(head, true) ?? '' : '';
   if (/progid="(?:Excel\.Sheet|Word\.Document)"|<(?:\w+:)?(?:Workbook|wordDocument)[\s>]/.test(start)) throw new CannotShow('It was saved in an old XML format.');
-  if (!/^\s*</.test(start) && /^MIME-Version:/im.test(start)) {
+  const first = start.trimStart().split(/\r?\n[ \t]*\r?\n/, 1)[0]; // a mail names its parts here; a note may only quote one of the lines
+  if (!first.startsWith('<') && /^MIME-Version:/im.test(first) && /^Content-Type:/im.test(first)) {
     return { kind: 'mail', mail: (await import('../mail/parse-mail.ts')).parseMail(bytes, file.name + '.mht') };
   }
   if (/<(?:!doctype\s+html|html|head|body|table|tr)\b/i.test(start)) return { kind: 'html' };

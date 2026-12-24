@@ -8,11 +8,11 @@ import type { Bytes } from '../../../../src/ui/workspace/file-view/old-office/bi
 import { PICTURE } from './sheet-files.ts';
 
 export const blank = (length: number): Bytes => new Uint8Array(length);
-const join = (...items: Bytes[]): Bytes => new Uint8Array(Buffer.concat(items));
+export const join = (...items: Bytes[]): Bytes => new Uint8Array(Buffer.concat(items));
 const latin = (s: string) => new Uint8Array(Buffer.from(s, 'latin1'));
-const wide = (s: string) => new Uint8Array(Buffer.from(s, 'utf16le'));
-const word = (n: number) => Uint8Array.of(n, n >> 8);
-const num = (n: number) => join(word(n), word(n >> 16));
+export const wide = (s: string) => new Uint8Array(Buffer.from(s, 'utf16le'));
+export const word = (n: number) => Uint8Array.of(n, n >> 8);
+export const num = (n: number) => join(word(n), word(n >> 16));
 export const folder = (streams: Record<string, Bytes>, folders: Record<string, Storage> = {}): Storage =>
   ({ streams: new Map(Object.entries(streams)), folders: new Map(Object.entries(folders)) });
 

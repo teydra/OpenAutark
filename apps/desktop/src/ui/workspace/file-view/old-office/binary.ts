@@ -20,6 +20,9 @@ export function u16(bytes: Bytes, at: number): number {
   return bytes[at] | bytes[at + 1] << 8;
 }
 
+/** A length that may lie left of zero. */
+export const i16 = (bytes: Bytes, at: number): number => u16(bytes, at) << 16 >> 16;
+
 export function u32(bytes: Bytes, at: number): number {
   return u16(bytes, at) + u16(bytes, at + 2) * 65536;
 }
