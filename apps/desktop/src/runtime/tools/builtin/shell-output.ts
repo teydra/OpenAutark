@@ -99,16 +99,16 @@ export class ShellOutput {
   half(starts: Starts): number {
     return starts(this.head === undefined ? this.parts.join('') : this.tail.join('').slice(-EDGE));
   }
-  /** What a silent command wrote, pipe by pipe: with its end (atRest), unless one of its pipes ends in the start of a stored value.
-   *  Then every pipe is cut as while it runs: the rest of that value may stand in the other one. */
-  static silent(streams: ShellOutput[], redact: Redactor, starts: Starts, state: 'stopped' | 'running'): (string | null)[] {
+  /** What a command that has not ended by itself wrote, pipe by pipe: cut (stopped), and of a `silent` one with its end (atRest),
+   *  unless one of its pipes ends in the start of a stored value: the rest of that value may stand in the other one. */
+  static sofar(streams: ShellOutput[], redact: Redactor, starts: Starts, state: 'stopped' | 'running', silent: boolean): (string | null)[] {
     const half = Math.max(...streams.map((stream) => stream.half(starts)));
-    return streams.map((stream) => (half > 0 ? stream.stopped(redact, state, half) : stream.atRest(redact)));
+    return streams.map((stream) => (half > 0 || !silent ? stream.stopped(redact, state, half) : stream.atRest(redact)));
   }
   /** What a log that begins late opens with (2.1.189): all but its last `open` characters, a line not whole yet, masked as a
    *  whole; of a pipe that outgrew WHOLE what `stopped` shows. */
-  before(open: number, redact: Redactor): string {
-    if (this.head !== undefined) return `${this.stopped(redact, 'running') ?? WITHHELD}\n`;
+  before(open: number, redact: Redactor, starts: Starts): string {
+    if (this.head !== undefined) return `${this.stopped(redact, 'running', this.half(starts)) ?? WITHHELD}\n`;
     const whole = this.parts.join('');
     try { return redact(whole.slice(0, whole.length - open)); } catch { return '[output withheld]\n'; }
   }
@@ -123,4 +123,26 @@ export class ShellOutput {
     const safe = this.safe(completed, redact);
     return safe === null ? WITHHELD : ShellOutput.cap(safe);
   }
+}
+
+/** A log gets whole lines; one longer than this as it comes. */
+const LOG_LINE = 64 * 1024;
+/** How much of `all`, the output a background command's log does not have yet, may go there now (6.1.22). Each part of a log is
+ *  masked alone, so no stored value may stand across the cut: none whose rest is still to come (a private key of many lines, one in
+ *  a very long line), and no whole one whose own end reads like the start of another. So it cuts in front of what `starts` finds,
+ *  and goes back from there, in growing steps, until the two parts say what the whole says. */
+export function logCut(all: string, redact: Redactor, starts: Starts): number {
+  const long = all.length > LOG_LINE;
+  const end = long ? all.length : all.lastIndexOf('\n') + 1;
+  const half = (end && starts(all.slice(0, end))) || (long ? 2 : 0); // the first two characters of a value say nothing to `starts`
+  if (!half) return end;
+  try {
+    const whole = redact(all.slice(0, end));
+    for (let at = end - half, step = 1; at > 0; step *= 2) {
+      const cut = all.lastIndexOf('\n', at - 1) + 1 || (long ? at : 0);
+      if (!cut || redact(all.slice(0, cut)) + redact(all.slice(cut, end)) === whole) return cut;
+      at = cut - step;
+    }
+  } catch { /* nothing can be masked now: it waits, and the log says at the command's end that it was withheld */ }
+  return 0;
 }
