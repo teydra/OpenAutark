@@ -10,6 +10,8 @@ import type { Bus } from '../../bus.ts';
 import { joinEventFor } from '../../rpc/join-codes.ts';
 import { mayReceive } from '../../rpc/scopes.ts';
 import { settingsReply } from '../../rpc/settings-reply.ts';
+import { seenBy } from '../../security/page-calls.ts';
+import { pluginCanHear, pluginDeaf } from '../../security/plugin-calls.ts';
 
 export class PluginEars {
   private names: ReadonlySet<string> = new Set();
@@ -17,16 +19,21 @@ export class PluginEars {
   private readonly bus: Pick<Bus, 'onAny'>;
   private readonly scope: ClientScope;
   private readonly tell: (event: string, data: unknown) => void;
+  private readonly say: (text: string) => void;
+  private readonly said = new Set<string>();
 
-  constructor(bus: Pick<Bus, 'onAny'>, scope: ClientScope, tell: (event: string, data: unknown) => void) {
+  /** `say`: a line for the plugin's log, for whoever writes the plugin. */
+  constructor(bus: Pick<Bus, 'onAny'>, scope: ClientScope, tell: (event: string, data: unknown) => void, say: (text: string) => void = () => undefined) {
     this.bus = bus;
     this.scope = scope;
     this.tell = tell;
+    this.say = say;
   }
 
-  /** The names it listens to from now on; none ends the listening. */
+  /** The names it listens to from now on; none ends the listening. One that never brings anything is said once. */
   hear(names: readonly string[]): void {
     this.names = new Set(names);
+    for (const name of names) if (!pluginCanHear(name) && !this.said.has(name)) { this.said.add(name); this.say(pluginDeaf(name)); }
     if (!this.names.size) { this.off?.(); this.off = undefined; return; }
     this.off ??= this.bus.onAny((event, data) => { if (this.names.has(event)) this.pass(event as EventName, data); });
   }
@@ -34,8 +41,8 @@ export class PluginEars {
   close(): void { this.hear([]); }
 
   private pass(event: EventName, data: unknown): void {
-    if (!mayReceive(this.scope, topicOf(event, data as never), event)) return;
+    if (!mayReceive(this.scope, topicOf(event, data as never), event, data)) return;
     if (event === 'notify' && (data as { to?: string }).to === 'phone') return; // the phones' copy
-    this.tell(event, event === 'settings.updated' ? settingsReply(data as Settings, this.scope) : joinEventFor(this.scope, event, data));
+    this.tell(event, event === 'settings.updated' ? settingsReply(data as Settings, this.scope) : seenBy(this.scope, event, joinEventFor(this.scope, event, data)));
   }
 }

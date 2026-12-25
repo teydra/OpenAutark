@@ -11,6 +11,13 @@ import { StringDecoder } from 'node:string_decoder';
 
 /** One line may be this long; a longer one is dropped, and only it. */
 export const MAX_LINE = 8 * 1024 * 1024;
+/** All plugins together have this long to add something before an agent's turn; the turn then goes on without the rest. */
+export const TURN_MS = 2000;
+/** So many of each count, the first ones: every tool is a row for each agent to search, every provider an entry of Settings. */
+export const MAX_TOOLS = 200;
+const MAX_PROVIDERS = 50;
+const MAX_MODELS = 1000;
+const MAX_METHODS = 200;
 
 /** Where something went wrong, for the person: a plain sentence, and the plugin's own file (relative, with /) and line. */
 export interface Problem { message: string; file?: string; line?: number }
@@ -30,6 +37,8 @@ export interface Offers {
   providers: ProviderOffer[];
   /** It listens to events or turns, so its process stays. False says nothing about a timer or server of its own. */
   stays: boolean;
+  /** How many more it offered than count here. */
+  left?: { tools?: number; providers?: number };
 }
 
 export type ToHost =
@@ -117,17 +126,26 @@ export function parseLine(line: string): Record<string, unknown> | undefined {
 const word = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '');
 const rows = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** What a plugin says it offers, with nothing in it but what the shape allows (its process may run any code). */
+const count = (value: unknown): number => (Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : 0);
+
+/** What a plugin says it offers, with nothing in it but what the shape allows (its process may run any code). What it gives
+ *  reads the same once more: offers are kept and read again (code.ts). */
 export function readOffers(value: unknown): Offers {
   const o = isRecord(value) ? value : {};
+  const kept = isRecord(o.left) ? o.left : {};
+  const tools = rows(o.tools).filter(isRecord).filter((tool) => word(tool.name, 64));
+  const providers = rows(o.providers).filter(isRecord).filter((row) => word(row.id, 40) && word(row.url, 2000));
+  const leftTools = Math.max(0, tools.length - MAX_TOOLS) + count(kept.tools);
+  const leftProviders = Math.max(0, providers.length - MAX_PROVIDERS) + count(kept.providers);
   return {
-    tools: rows(o.tools).filter(isRecord).map((tool) => ({ name: word(tool.name, 64), about: word(tool.about, 4000), input: isRecord(tool.input) ? tool.input : { type: 'object', properties: {} } })).filter((tool) => tool.name),
-    methods: rows(o.methods).filter((name): name is string => typeof name === 'string' && name.length > 0 && name.length <= 80),
+    tools: tools.slice(0, MAX_TOOLS).map((tool) => ({ name: word(tool.name, 64), about: word(tool.about, 4000), input: isRecord(tool.input) ? tool.input : { type: 'object', properties: {} } })),
+    methods: rows(o.methods).filter((name): name is string => typeof name === 'string' && name.length > 0 && name.length <= 80).slice(0, MAX_METHODS), // a list to read: a call goes by the name
     turn: o.turn === true,
-    providers: rows(o.providers).filter(isRecord).map((row) => ({
-      id: word(row.id, 40), name: word(row.name, 80), protocol: word(row.protocol, 40), url: word(row.url, 2000), ...(Array.isArray(row.models) ? { models: row.models } : {}),
-    })).filter((row) => row.id && row.url),
+    providers: providers.slice(0, MAX_PROVIDERS).map((row) => ({
+      id: word(row.id, 40), name: word(row.name, 80), protocol: word(row.protocol, 40), url: word(row.url, 2000), ...(Array.isArray(row.models) ? { models: row.models.slice(0, MAX_MODELS) } : {}),
+    })),
     stays: o.stays === true,
+    ...(leftTools || leftProviders ? { left: { ...(leftTools ? { tools: leftTools } : {}), ...(leftProviders ? { providers: leftProviders } : {}) } } : {}),
   };
 }
 

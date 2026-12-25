@@ -69,6 +69,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'PC cleanup', run: () => network.cleanup?.stop() }, // before the computer service its closing runs through
     { name: 'browser', run: () => network.browser.close?.() },
     { name: 'computer', run: () => network.computer.dispose?.() },
+    { name: 'plugin code', run: () => network.pluginCode?.stop() }, // before rpc and the processes: each is told to stop and awaited, so its folder is free
     { name: 'rpc', run: () => network.rpc.close() },
     { name: 'browser copies', run: () => clearBrowserTmp(s.paths.temp) }, // after rpc: no import can start anymore
     { name: 'devices', run: () => network.devices?.stop() }, // the meeting server connection, connect requests and LAN answers

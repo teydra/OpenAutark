@@ -5,6 +5,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import { withoutPlugin } from '../../../src/shared/model/plugins.ts';
@@ -36,7 +38,7 @@ function setup(t: TestContext, options: { watch?: boolean } = {}) {
   });
   plugins.start();
   const db = memoryDb();
-  const services = { plugins, db, clock: time } as unknown as RuntimeServices;
+  const services = { plugins, db, clock: time, paths: { data: dataDir, temp: path.join(temp.dir, 'tmp') } } as unknown as RuntimeServices;
   const table = new HandlerTable();
   register(table);
   const call = async <T>(method: string, params: unknown = {}, scope: unknown = PERSON): Promise<T> =>
@@ -76,6 +78,43 @@ test('one plugin never takes the list from the others: a page with faults withou
   assert.equal(state.bin.length, 1, 'and it can still be removed');
 });
 
+test('what cannot be read just now is not gone: no empty list, and the plugin keeps its row and its name', async (t) => {
+  const { list, write, dir, recorder, plugins } = setup(t);
+  write('my-day/index.html', '<title>Day</title>hello');
+  assert.equal((await list())[0].title, 'Day');
+  /** Lets one read fail for `what` as Windows does when a file is locked or too many are open. */
+  const failing = (name: 'readdir' | 'lstat', what: string, code: string) => {
+    const real = fsp[name] as (...args: unknown[]) => Promise<unknown>;
+    const mock = t.mock.method(fsp, name, (async (...args: unknown[]) => {
+      if (args[0] === what) throw Object.assign(new Error(`${code}: no`), { code });
+      return real(...args);
+    }) as never);
+    syncBuiltinESMExports();
+    return () => { mock.mock.restore(); syncBuiltinESMExports(); };
+  };
+
+  for (const why of ['EMFILE', 'EPERM', 'EBUSY']) {
+    const over = failing('readdir', dir, why);
+    try {
+      const told = recorder.events.length;
+      await assert.rejects(list(), { code: why });
+      plugins.changed();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(recorder.events.slice(told).filter((event) => event.event === 'plugins.updated').length, 0, 'no window hears of an empty list');
+    } finally { over(); }
+  }
+  const over = failing('lstat', path.join(dir, 'my-day'), 'EPERM');
+  try {
+    const [day] = await list();
+    assert.deepEqual([day.id, day.title, day.problem], ['my-day', 'Day', 'This plugin cannot be read: EPERM: no.']);
+  } finally { over(); }
+  assert.equal((await list())[0].problem, undefined);
+  rmSync(dir, { recursive: true });
+  assert.deepEqual(await list(), [], 'no folder is no plugins');
+  writeFileSync(dir, 'a file');
+  assert.deepEqual(await list(), []);
+});
+
 test('from an empty folder to a dashboard, one step after the other', async (t) => {
   const { list, write, call, dir } = setup(t);
   assert.deepEqual(await list(), [], 'no folder yet');
@@ -106,6 +145,17 @@ test('from an empty folder to a dashboard, one step after the other', async (t) 
   assert.equal((await call<{ policy: string }>('plugins.open', { id: 'my-day' })).policy, PLUGIN_WEB_CSP);
 });
 
+test('a title is what the person sees: no sign that hides or turns the letters, from plugin.json, from the page or from the folder', async (t) => {
+  const { list, write } = setup(t);
+  write('one/plugin.json', JSON.stringify({ title: 'Good\u202Ekrow\u200B', about: 'By \u2066Autark\u2069' }));
+  write('one/index.html', 'x');
+  write('two/index.html', `<title>&#x202E;Calm&#8203; week${' long'.repeat(40)}</title>x`);
+  write('thr\u200Bee/index.html', '<title>&#x200B;</title>x');
+  const [one, three, two] = (await list()).sort((a, b) => (a.title < b.title ? 1 : -1)).sort((a, b) => a.title.length - b.title.length).map(({ title, about }) => ({ title, about }));
+  assert.deepEqual([one, three], [{ title: 'Three', about: undefined }, { title: 'Goodkrow', about: 'By Autark' }]);
+  assert.match(two.title, /^Calm week long.+\u2026$/);
+  assert.equal(two.title.length, 80);
+});
 test('the web stays off while the mode holds it, and a paused plugin says so', async (t) => {
   const { list, write, call, state } = setup(t);
   write('a/index.html', '<p>a</p>');

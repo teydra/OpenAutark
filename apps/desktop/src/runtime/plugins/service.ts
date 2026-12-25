@@ -8,6 +8,7 @@
 // Never: what a page may ask of the app (security/page-calls.ts), or the settings of the plugins (it reads `paused` and
 // says when a removed one leaves them).
 
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -17,10 +18,12 @@ import { SANDBOX_CSP } from '../http/static.ts';
 import { ROOT_PLUGINS } from '../root/layout.ts';
 import type { OpenFile } from '../root/open-file.ts';
 import type { RootWatcher } from '../root/watcher.ts';
+import type { PluginRunner } from './code.ts';
 import { addFolder, binFolder } from './copy.ts';
 import { buildDocument } from './document.ts';
 import { PluginFiles } from './files.ts';
-import { dashboardOf, folderTimes, iconOf, manifestFile, oneLine, pluginFolders, readableName, type FolderTimes, type Manifest } from './folder.ts';
+import { dashboardOf, folderTimes, iconOf, isMissing, manifestFile, oneLine, pluginFolders, readableName, titleOf, type FolderTimes, type Manifest } from './folder.ts';
+import type { PluginTools } from './tools.ts';
 
 /** With plugin.json "internet": true – anything from the web, still in a document of its own that is nobody's origin. */
 export const PLUGIN_WEB_CSP = "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; form-action *; base-uri *; sandbox allow-scripts allow-forms";
@@ -29,6 +32,7 @@ const SETTLE_MS = 400;
 /** Several files saved together are one change. */
 const GATHER_MS = 100;
 const MAX_ERROR = 400;
+const CODE = ['plugin.ts', 'plugin.js'];
 
 export interface PluginsDeps {
   dataDir: string;
@@ -58,7 +62,11 @@ export class Plugins {
   private readonly manifests = new Map<string, OpenFile<Manifest>>();
   private readonly good = new Map<string, { page: string; html: string }>();
   private readonly errors = new Map<string, { error: string; mark: string }>();
+  private readonly titles = new Map<string, string>();
   private readonly offs: Array<() => void> = [];
+  private code?: PluginRunner;
+  private tools?: Pick<PluginTools, 'notes'>;
+  private titled = '';
   private timer?: NodeJS.Timeout;
   private telling?: Promise<void>;
   private again = false;
@@ -75,6 +83,7 @@ export class Plugins {
       const id = change?.parts?.[0];
       if (id === undefined) this.known.clear(); else this.known.delete(id);
       this.changed();
+      void this.code?.touched(id, undefined, change?.parts?.slice(1));
     });
     if (off) this.offs.push(off);
     const settings = (): string => JSON.stringify([this.deps.webHeld(), this.deps.paused()]);
@@ -86,6 +95,16 @@ export class Plugins {
       this.changed();
     }));
   }
+
+  /** The plugins' own code, once it can run: it hears each change here and joins the list. */
+  follow(code: PluginRunner, tools: Pick<PluginTools, 'notes'>): void {
+    this.code = code;
+    this.tools = tools;
+    this.changed();
+  }
+
+  /** Its title as it was read last. */
+  title(id: string): string { return this.titles.get(id) ?? readableName(id); }
 
   stop(): void {
     this.stopped = true;
@@ -143,10 +162,19 @@ export class Plugins {
     return id;
   }
 
+  /** The person's yes to its code in Secure mode (code.ts). */
+  async allow(id: string, mark: string): Promise<void> {
+    if (!this.code) throw new WorkforceError('unavailable', 'This version of Autark cannot run a plugin\'s code.');
+    await this.code.allow(id, mark);
+  }
+
+  /** Its code ends first: Windows moves no folder a process works in. */
   async remove(id: string): Promise<void> {
     const { path: folder } = await this.get(id);
-    await binFolder(folder, this.deps.trash());
+    const held = await this.code?.release(id);
+    try { await binFolder(folder, this.deps.trash()); } catch (error) { held?.gone(false); throw error; }
     this.deps.forgetChoice?.(id);
+    held?.gone(true);
     this.forget(id);
     this.changed();
   }
@@ -162,6 +190,8 @@ export class Plugins {
   private async tell(): Promise<void> {
     if (this.telling) { this.again = true; return; }
     this.telling = this.list().then((plugins) => {
+      const titled = JSON.stringify([...this.titles]);
+      if (titled !== this.titled) { this.titled = titled; this.code?.tell(); } // its tools carry the title
       const text = JSON.stringify(plugins);
       if (this.stopped || text === this.told) return;
       this.told = text;
@@ -178,7 +208,11 @@ export class Plugins {
     try { return await this.read(id, folder); } catch (error) {
       this.deps.log?.warn('a plugin could not be read', { plugin: id, error: String(error) });
       const why = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, MAX_ERROR);
-      return { id, title: readableName(id), internet: false, paused: this.deps.paused().includes(id), problem: `This plugin cannot be read: ${why}.`, path: folder, createdAt: 0, updatedAt: 0 };
+      const own = this.code?.info(id); // what was read before runs on
+      return {
+        id, title: this.title(id), internet: false, paused: this.deps.paused().includes(id), ...(own ? { code: own.code } : {}),
+        problem: `This plugin cannot be read: ${why}.`, path: folder, createdAt: 0, updatedAt: 0,
+      };
     }
   }
 
@@ -195,9 +229,12 @@ export class Plugins {
     if (failed && failed.mark !== known.times.mark) this.errors.delete(id);
     const error = this.errors.get(id)?.error;
     const held = known.info.internet && this.deps.webHeld();
+    const own = this.code?.info(id);
+    const now = [...(own?.problem ? [own.problem] : []), ...(error ? [`The dashboard ran into an error: ${error}`] : [])];
+    const notes = [...known.notes, ...(this.tools?.notes(id) ?? [])];
     return {
       id, ...known.info, ...(held ? { internetHeld: true as const } : {}), paused: this.deps.paused().includes(id),
-      ...oneLine([...known.notes.slice(0, error ? 2 : undefined), ...(error ? [`The dashboard ran into an error: ${error}`] : [])]),
+      ...(own ? { code: own.code } : {}), ...oneLine([...notes.slice(0, now.length ? 3 - now.length : undefined), ...now]),
       path: folder, createdAt: known.times.createdAt, updatedAt: known.times.updatedAt,
     };
   }
@@ -215,13 +252,15 @@ export class Plugins {
     const read = manifest.read();
     const notes = [...(read.problem ? [`plugin.json: ${read.problem}.`] : []), ...read.value.notes];
     const found = dashboardOf(read.value, files);
-    if ('problem' in found) notes.push(found.problem);
+    // Code alone is a whole plugin: it lacks no page.
+    const pageless = read.value.dashboard === undefined && 'problem' in found && found.page === undefined && CODE.some((name) => existsSync(path.join(folder, name)));
+    if ('problem' in found && !pageless) notes.push(found.problem);
     // A page that is there but cannot be used just now is still this plugin's page while a good version is at hand.
     const page = 'problem' in found && this.good.get(id)?.page !== found.page ? undefined : found.page;
     const built = page !== undefined && !('problem' in found) ? buildDocument(files, page, { internet: read.value.internet }) : undefined;
     for (const note of built?.notes ?? []) notes.push(note);
     const icon = iconOf(read.value, files, notes);
-    const title = read.value.title ?? (built?.title?.slice(0, 80) || readableName(id));
+    const title = titleOf(read.value, built?.title, id);
     const known: Known = {
       times, notes,
       info: {
@@ -230,11 +269,12 @@ export class Plugins {
       },
     };
     this.known.set(id, known);
+    this.titles.set(id, title);
     return known;
   }
 
   private files(folder: string): PluginFiles | undefined {
-    try { return new PluginFiles(folder); } catch { return undefined; } // gone meanwhile
+    try { return new PluginFiles(folder); } catch (error) { if (isMissing(error)) return undefined; throw error; } // gone meanwhile
   }
 
   private forgetGone(here: ReadonlySet<string>): void {
@@ -243,6 +283,6 @@ export class Plugins {
 
   private forget(id: string): void {
     this.manifests.get(id)?.close();
-    for (const map of [this.known, this.manifests, this.good, this.errors]) map.delete(id);
+    for (const map of [this.known, this.manifests, this.good, this.errors, this.titles]) map.delete(id);
   }
 }

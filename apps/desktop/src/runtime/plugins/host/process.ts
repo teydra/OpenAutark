@@ -56,6 +56,8 @@ export interface PluginProcessDeps {
   /** <data>/logs/plugins. */
   logDir: string;
   onChange?(state: PluginRunState): void;
+  /** Asked before every start, also the one after a rest or a crash; a text says why it stays off. */
+  refuse?(): Promise<string | undefined>;
   /** Tests: the program inside the process, and its times. */
   program?: string;
   times?: Partial<PluginTimes>;
@@ -181,6 +183,14 @@ export class PluginProcess {
 
   private begin(): void {
     this.set({ status: 'starting' });
+    if (!this.deps.refuse) { this.launch(); return; }
+    this.deps.refuse().catch(() => 'Its files could not be checked.').then((reason) => {
+      if (this.stopping) return;
+      if (reason === undefined) this.launch(); else this.leave({ message: reason });
+    });
+  }
+
+  private launch(): void {
     let lease: Lease;
     try {
       const file = this.deps.program ?? pluginProgram();
@@ -195,7 +205,7 @@ export class PluginProcess {
     const scope: ClientScope = { kind: 'owner', guest: true, plugin: this.id };
     const run: Run = {
       lease, mark: randomBytes(9).toString('base64url'), asks: new Map(), timers: new Set(), ready: false, over: false, tail: '', missed: false,
-      ears: new PluginEars(this.deps.bus, scope, (event, data) => this.event(run, event, data)),
+      ears: new PluginEars(this.deps.bus, scope, (event, data) => this.event(run, event, data), (text) => this.log.line(text)),
     };
     this.run = run;
     this.listen(run);

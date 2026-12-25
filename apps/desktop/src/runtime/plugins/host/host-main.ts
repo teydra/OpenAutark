@@ -9,9 +9,9 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { format } from 'node:util';
-import { createAutark, Registered, type Asked, type Autark } from './api.ts';
+import { createAutark, Registered, type Asked, type Autark, type Turn } from './api.ts';
 import { failsAlways, placeIn, problemOf } from './problem.ts';
-import { isRecord, Lines, MAX_LINE, parseLine, problemLine, type FromHost, type Problem, type ToHost } from './protocol.ts';
+import { isRecord, Lines, MAX_LINE, parseLine, problemLine, TURN_MS, type FromHost, type Problem, type ToHost } from './protocol.ts';
 
 /** Calls into Autark under way at once; the others wait here (the interface refuses more than 64). */
 const MAX_CALLS = 32;
@@ -173,19 +173,30 @@ async function answer(ask: Ask): Promise<void> {
 
 async function run(ask: Ask, asked: Asked): Promise<unknown> {
   const input = ask.input ?? {};
-  if (ask.kind === 'hook') return turnText(input, asked);
+  if (ask.kind === 'hook') return turnText(input as Turn, asked);
   if (ask.kind === 'key') return own.providers.get(ask.name)?.key?.();
   const one = ask.kind === 'tool' ? own.tools.get(ask.name)?.run : own.methods.get(ask.name);
   if (!one) throw new Error(`This plugin has no ${ask.kind} "${ask.name}".`);
   return one(input, asked);
 }
 
-/** Each hook gives its line; one that fails is told and the others still count. */
-async function turnText(input: unknown, asked: Asked): Promise<string> {
-  const texts = await Promise.all(own.turns.map(async (turn) => {
-    try { return await turn(input, asked); } catch (error) { trouble(error); return undefined; }
+/** Each hook gives its text; one that fails, or gives something else, is told and the others still count. Only the beginning of a
+ *  very long text goes to the runtime: more than turn-lines.ts reads of it (RAW_CHARS), so that it sees there was more. */
+async function turnText(input: Turn, asked: Asked): Promise<string> {
+  const texts = await Promise.all(own.turns.map(async ({ run, place }) => {
+    /** Told with the line of its autark.hook(…). */
+    const slip = (message: string): void => trouble(Object.assign(new Error(message), { stack: place.stack }));
+    const late = (): void => slip(`hook('turn') took longer than ${TURN_MS / 1000} seconds, so a turn went on without its text. Prepare the text beforehand and only return it here. After 3 late turns in a row it is left out for 10 minutes, or until its files change.`);
+    asked.signal.addEventListener('abort', late, { once: true });
+    try {
+      const given: unknown = await run(input, asked);
+      const all: unknown[] = Array.isArray(given) ? given : [given];
+      if (all.every((one) => typeof one === 'string' || one === undefined || one === null || one === false)) return all.filter((one) => typeof one === 'string' && one.trim());
+      slip(`hook('turn') gave ${format('%j', given).slice(0, 200)}. It can give a text, a list of texts, or nothing.`);
+    } catch (error) { if (!asked.signal.aborted) trouble(error); } finally { asked.signal.removeEventListener('abort', late); }
+    return [];
   }));
-  return texts.filter((text): text is string => typeof text === 'string' && text.trim().length > 0).join('\n');
+  return texts.flat().join('\n').slice(0, 10_000);
 }
 
 // ---- events and the end ----

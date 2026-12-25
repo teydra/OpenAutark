@@ -16,8 +16,10 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { isLater, timerAt } from '../../shared/model/todo-later.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { chatName, excerpt, previewText } from '../../shared/text/chat-names.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
+import { pluginQuote, wordsOf } from '../../shared/text/plugin-label.ts';
 
 /** C0 controls except \t and \n, DEL and C1 (ESC, CSI, OSC, BEL, backspace …). */
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -37,12 +39,12 @@ export function terminalJson(json: string): string {
   return json.replace(/[\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** Display name of an agent id (falls back to the id itself). */
+/** Display name of an agent or plugin id (falls back to the id itself). */
 export type NameOf = (id: string) => string;
 
 export function namesOf(agents: readonly Pick<Agent, 'id' | 'name'>[]): NameOf {
   const names = new Map(agents.map((agent) => [agent.id, agent.name]));
-  return (id) => (id === HUMAN_ID ? 'You' : id === SYSTEM_ID ? 'System' : names.get(id) ?? id);
+  return (id) => (id === HUMAN_ID ? 'You' : id === SYSTEM_ID ? 'System' : names.get(id) ?? (isPluginAuthor(id) ? externalMemberLabel(id) : undefined) ?? id);
 }
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -67,6 +69,10 @@ export function chatTitle(chat: Pick<ConversationSummary, 'id' | 'title' | 'titl
   return chatName(chat.title, chat.titleNamed, agents) || chat.id;
 }
 
+/** A line's text on one line: a plugin's without another kind of line break or a sign nobody sees (an agent reads this output too). */
+const oneLine = (message: Pick<Message, 'authorId' | 'body' | 'attachments'>, max: number): string =>
+  excerpt(wordsOf(message.authorId, previewText(message.body ?? '', message.attachments ?? [], max)), max);
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** Two lines per chat: name with counters (who works for it: `active`, the running runs), then id and the last message. */
@@ -84,7 +90,7 @@ export function formatChats(chats: readonly ConversationSummary[], name: NameOf,
     if (chat.openTasks) parts.push(plural(chat.openTasks, 'open task'));
     lines.push(parts.join(' · '));
     const newest = chat.last;
-    const last = newest ? `${name(newest.authorId)}: ${excerpt(newest.state === 'streaming' ? '' : previewText(newest.body, newest.attachments), 80)} (${clock(newest.createdAt, now)})` : 'no messages yet';
+    const last = newest ? `${name(newest.authorId)}: ${newest.state === 'streaming' ? '' : oneLine(newest, 80)} (${clock(newest.createdAt, now)})` : 'no messages yet';
     lines.push(`  ${chat.id} · ${last}`);
   }
   return lines;
@@ -100,7 +106,7 @@ function messageFlags(message: Message): string {
   return flags.length ? ` (${flags.join(', ')})` : '';
 }
 
-/** One message: "14:02  Manager: first line", further lines indented; status lines start with "·". */
+/** One message: "14:02  Manager: first line", further lines indented; status lines start with "·"; a plugin's lines are a quote. */
 export function formatMessage(message: Message, name: NameOf, now: number): string[] {
   const time = clock(message.createdAt, now);
   const indent = ' '.repeat(time.length + 2);
@@ -112,10 +118,14 @@ export function formatMessage(message: Message, name: NameOf, now: number): stri
   // B-076: an answer is the person's line as they picked it; an older row kept its pick only in the summary.
   if (message.kind === 'answer' && message.meta.answer?.summary && (!body || body.startsWith('```'))) body = message.meta.answer.summary;
   if ((message.state === 'failed' || message.state === 'stopped') && message.meta.error) body = body ? `${body}\n${message.meta.error}` : message.meta.error;
-  const lines = (body || '(no text)').split(/\r\n?|\n/);
+  const plugin = isPluginAuthor(message.authorId);
+  const lines = ((plugin ? pluginQuote(body) : body) || '(no text)').split(/\r\n?|\n/);
   const out = [`${time}  ${name(message.authorId)}${messageFlags(message)}: ${lines[0]}`];
   for (const line of lines.slice(1)) out.push(line ? indent + line : '');
-  for (const file of message.attachments) out.push(`${indent}[file] ${file.name} (${file.mime}, ${file.size} bytes)`);
+  for (const file of message.attachments) {
+    const what = `${file.name} (${file.mime}, ${file.size} bytes)`;
+    out.push(`${indent}[file] ${plugin ? excerpt(wordsOf(message.authorId, what), 300) : what}`);
+  }
   return out;
 }
 
@@ -210,7 +220,7 @@ function eventSummary(event: string, data: unknown, name: NameOf): string {
     case 'message.created':
     case 'message.updated': {
       const message = value as unknown as Message;
-      return `${name(message.authorId)}: ${previewText(message.body ?? '', message.attachments ?? [], 100) || '(no text)'} · ${message.state}`;
+      return `${name(message.authorId)}: ${oneLine(message, 100) || '(no text)'} · ${message.state}`;
     }
     case 'conversation.upserted': {
       const chat = value as unknown as ConversationSummary;

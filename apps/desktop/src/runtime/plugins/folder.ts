@@ -1,6 +1,6 @@
 // One plugin's folder read into what the app shows of it. Nothing in it is required: plugin.json, a page and an icon each
-// count when they are there, and a folder half written is the normal case while somebody builds it, so nothing here
-// throws and every `problem` says in one line what to change and in which file.
+// count when they are there, and a folder half written is the normal case while somebody builds it, so nothing in it
+// makes this throw and every `problem` says in one line what to change and in which file.
 // plugin.json is an open file (root/open-file.ts): broken JSON keeps its last good version in use, with a line in
 // STATUS.md; a single wrong entry only loses that entry.
 // The folder is walked for its newest time, up to MAX_ENTRIES files and folders, the upper ones first; node_modules, .git
@@ -11,6 +11,7 @@
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import { cleanText } from '../../shared/text/clean.ts';
 import { ROOT_PLUGINS } from '../root/layout.ts';
 import { jsonProblem, OpenFile, type Parsed } from '../root/open-file.ts';
 import { dataAddress, targetOf, type PluginFiles } from './files.ts';
@@ -35,12 +36,18 @@ export interface Manifest {
 
 export const NO_MANIFEST: Manifest = { internet: false, notes: [] };
 
-/** The plugins folder's own folders, by name. A link is none: what it leads to is not in here (author: copy the folder). */
+/** Whether a read failed because nothing is there. Any other reason (locked, no rights, too many open files) says nothing about that. */
+export const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException | undefined)?.code ?? '');
+
+const unlessMissing = (error: unknown): undefined => { if (!isMissing(error)) throw error; };
+
+/**
+ * The plugins folder's own folders, by name. A link is none: what it leads to is not in here (author: copy the folder).
+ * Throws when they cannot be read: whoever took that for "no plugins" would end what runs and take connections away.
+ */
 export async function pluginFolders(dataDir: string): Promise<string[]> {
-  try {
-    const entries = await readdir(path.join(dataDir, ROOT_PLUGINS), { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.') && !passedOver(entry.name)).map((entry) => entry.name).sort();
-  } catch { return []; }
+  const entries = await readdir(path.join(dataDir, ROOT_PLUGINS), { withFileTypes: true }).catch(unlessMissing) ?? [];
+  return entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.') && !passedOver(entry.name)).map((entry) => entry.name).sort();
 }
 
 export interface FolderTimes {
@@ -50,10 +57,10 @@ export interface FolderTimes {
   mark: string;
 }
 
-/** The folder's times; undefined when it is gone. */
+/** The folder's times; undefined when it is gone. Throws when it cannot be read. */
 export async function folderTimes(folder: string): Promise<FolderTimes | undefined> {
-  let own;
-  try { own = await lstat(folder); } catch { return undefined; }
+  const own = await lstat(folder).catch(unlessMissing);
+  if (!own) return undefined;
   let newest = own.mtimeMs;
   let size = 0;
   let seen = 0;
@@ -97,7 +104,7 @@ export function parseManifest(text: string): Parsed<Manifest> {
     const value = source[key];
     if (value === undefined || value === null) return undefined;
     if (typeof value !== 'string') { notes.push(`plugin.json: "${key}" has to be a text in quotes.`); return undefined; }
-    return line(value, max) || undefined;
+    return (key === 'title' || key === 'about' ? shown(value, max) : line(value, max)) || undefined;
   };
   const value: Manifest = { internet: source.internet === true, notes };
   if (source.internet !== undefined && typeof source.internet !== 'boolean') notes.push('plugin.json: "internet" has to be true or false, without quotes.');
@@ -112,6 +119,12 @@ const line = (text: string, max: number): string => {
   const one = text.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 };
+
+/** Words of the plugin that a person reads and says yes to: without signs that hide or turn letters. */
+const shown = (text: string, max: number): string => line(cleanText(text), max);
+
+/** What it is called: plugin.json's word, else its page's, else its folder's. */
+export const titleOf = (manifest: Manifest, page: string | undefined, id: string): string => manifest.title ?? (shown(page ?? '', 80) || readableName(id));
 
 /** The page a plugin shows, by its path in the folder, or what to do so that it has one. */
 export function dashboardOf(manifest: Manifest, files: PluginFiles): { page: string } | { problem: string; page?: string } {
@@ -164,7 +177,7 @@ function picture(files: PluginFiles, name: string, notes: string[], named = fals
 
 /** `my-day` → `My day`. */
 export function readableName(id: string): string {
-  const words = id.replace(/[-_\s]+/g, ' ').trim() || id;
+  const words = cleanText(id).replace(/[-_\s]+/g, ' ').trim() || id;
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 

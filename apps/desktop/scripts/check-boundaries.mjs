@@ -68,6 +68,7 @@ export const ENTRIES = [
   'src/runtime/calls/relay/relay-process.ts',
   'src/runtime/http/pinhole.ts',
   'src/runtime/http/portmap.ts',
+  'src/ui/plugins/look-page.tsx', // 25.12.2026: the page a plugin's dashboard is drawn in for plugins.look (app/plugin-look-page.js, main/plugin-look.ts)
   'src/ui/meeting/picture-page.ts', // 22.12.2026: the page that sends what an agent shows in a call (app/call-picture-page.js, main/picture-window.ts)
   'src/ui/meeting/bridge-page.ts', // 19.12.2026: the page that carries a call's sound into an outside meeting (app/meeting-bridge-page.js, main/bridge-window.ts)
   'src/ui/meeting/guest-page.ts', // 18.12.2026: the guest's meeting page in a browser, shipped by apps/website (build.mjs /meet)

@@ -129,7 +129,7 @@ jobs:
           bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
       - name: The headless runtime
         working-directory: apps/desktop
-        run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs
+        run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,pluginhost && node scripts/runtime-tarball.mjs
       - id: pack
         name: Lay out what the APKs carry, with the hashes
         run: |

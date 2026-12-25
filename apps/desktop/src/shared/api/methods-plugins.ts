@@ -33,9 +33,9 @@ export interface PluginInfo {
 export interface PluginCodeInfo {
   file: string;
   /**
-   * waiting: Secure mode, and the person has not said yes to exactly these files. off: paused, or this Autark cannot run
-   * code. resting: it ended by itself and starts at its next call. failed: it stays off until a file changes or it is
-   * resumed; `problem` says why.
+   * waiting: Secure mode, and the person has not said yes to exactly these files. off: paused, or its code cannot run
+   * here; `problem` says why (this Autark runs none, or Secure mode cannot check its files). resting: it ended by itself
+   * and starts at its next call. failed: it stays off until a file changes or it is resumed; `problem` says why.
    */
   status: 'waiting' | 'off' | 'starting' | 'running' | 'resting' | 'failed';
   /** The hash of the files as they are now: plugins.allow says yes to this and to nothing else. */
@@ -49,6 +49,17 @@ export interface PluginCodeInfo {
   /** The calls of Autark it has made since it started, by name. */
   calls?: string[];
 }
+
+/** A dashboard as it looks in the app, drawn out of sight (plugins.look). */
+export interface PluginLook {
+  /** PNG files on this PC, each of the whole page; the next look at the same plugin replaces them. `cut`: the page is longer than its picture. */
+  pictures: Array<{ file: string; width: number; height: number; dark: boolean; cut?: true }>;
+  /** The wf.rpc calls it made for the first picture: how long each took and the size of its answer. */
+  calls: Array<{ method: string; ms: number; bytes: number; error?: string }>;
+  /** What went wrong, one sentence each; empty: nothing did. */
+  problems: string[];
+}
+
 declare module '../api/methods.ts' {
   interface Methods {
     'plugins.list': { params: void; result: PluginInfo[] };
@@ -56,6 +67,8 @@ declare module '../api/methods.ts' {
     'plugins.open': { params: { id: string }; result: { html: string; policy: string } };
     /** The same document at a short-lived address of this runtime, for a browser. */
     'plugins.link': { params: { id: string }; result: { url: string; expiresAt: number } };
+    /** Pictures of a dashboard with its real data, for whoever builds it: 360 and 1200 px wide, light and dark, unless `width` or `dark` picks. */
+    'plugins.look': { params: { id: string; width?: number; dark?: boolean }; result: PluginLook };
     /** Copies a plugin's folder from anywhere on the PC into <data>/plugins; a taken name gets a number. */
     'plugins.add': { params: { path: string }; result: { id: string } };
     /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what its dashboard kept stays for a folder of the same name. */

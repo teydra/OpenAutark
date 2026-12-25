@@ -135,6 +135,9 @@ const targets = {
   meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 22.12.2026: the page that sends what an agent shows in a call (main/picture-window.ts reads it as wf-file://call-picture/page.js).
   callpicture: () => build({ ...common, entryPoints: ['src/ui/meeting/picture-page.ts'], outfile: 'app/call-picture-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 25.12.2026: the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts gives it as page.js), with the app's own frame.
+  // Diagrams belong to the mini-tools in a chat, whose code comes with that frame: a dashboard's frame never loads them.
+  pluginlook: () => build({ ...common, entryPoints: ['src/ui/plugins/look-page.tsx'], outfile: 'app/plugin-look-page.js', platform: 'browser', format: 'iife', target: 'chrome140', external: ['mermaid'], jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text' } }),
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

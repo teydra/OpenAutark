@@ -133,7 +133,7 @@ jobs:
       - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
         run: |
-          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,ui && node scripts/runtime-tarball.mjs
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,pluginhost,ui && node scripts/runtime-tarball.mjs
           ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
       # Maven Central answered 429 and the build was red without a fault of its own (22.12.2026): what was fetched once stays, and a
       # refused fetch gets a second and a third try. For this check only; no cache feeds a release (android-release.yml).

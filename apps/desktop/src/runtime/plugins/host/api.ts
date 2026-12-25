@@ -16,6 +16,20 @@ export interface Asked { signal: AbortSignal; agentId?: string; chatId?: string;
 /** The answer: a text, a number, an object; nothing at all is fine too. */
 export type ToolRun = (input: any, asked: Asked) => unknown;
 
+/** The turn an agent is about to begin, as a hook gets it. */
+export interface Turn {
+  agent: { id: string; name: string };
+  /** Where it was written to; a turn that comes from no chat has none. */
+  chat?: { id: string; title: string };
+  /** What woke it: 'message', 'task', 'schedule', 'answer' and others; more may come. */
+  reason: string;
+  /** What is new for it: the unread lines of the chat, or else the note that woke it. Can be empty. */
+  text: string;
+}
+/** A text, a list of texts, or nothing; `false` and `null` are nothing too, so `busy && 'It is busy.'` works. */
+export type TurnText = string | false | null | undefined | void | Array<string | false | null | undefined>;
+export type TurnRun = (turn: Turn, asked: Asked) => TurnText | Promise<TurnText>;
+
 export interface ToolSpec { name: string; about: string; input?: Record<string, unknown>; run: ToolRun }
 export interface ProviderSpec {
   id: string; name: string; protocol: string; url: string; models?: unknown[];
@@ -28,7 +42,7 @@ export interface Autark {
   readonly id: string;
   /** Its folder on this PC. */
   readonly dir: string;
-  /** Any call of Autark's open interface, for example rpc('chat.send', { … }). */
+  /** A call of the fixed list a plugin has (security/plugin-calls.ts), for example rpc('messages.send', { … }). */
   rpc(method: string, params?: unknown): Promise<any>;
   /** Hears an event of Autark, for example on('message.created', (data) => …). The answer takes it off again. on('stop', …) runs before the plugin ends. */
   on(event: string, listener: (data: any) => unknown): () => void;
@@ -38,8 +52,8 @@ export interface Autark {
   tool(spec: ToolSpec): void;
   /** Something the plugin's own dashboard can call. */
   method(name: string, run: ToolRun): void;
-  /** 'turn': its text is added before an agent's turn. */
-  hook(name: 'turn', run: ToolRun): void;
+  /** 'turn': before an agent's turn, the text it returns is added, marked as the plugin's. It has 2 seconds; a turn during a call does not ask. */
+  hook(name: 'turn', run: TurnRun): void;
   /** Models from somewhere else. */
   provider(spec: ProviderSpec): void;
   /** What the plugin remembers: one value, up to 256 KB. */
@@ -58,7 +72,8 @@ type Listener = (data: any) => unknown;
 export class Registered {
   readonly tools = new Map<string, { about: string; input: Record<string, unknown>; run: ToolRun }>();
   readonly methods = new Map<string, ToolRun>();
-  readonly turns: ToolRun[] = [];
+  /** With the place where it was registered: a wrong or late answer has no line of its own. */
+  readonly turns: Array<{ run: TurnRun; place: Error }> = [];
   readonly providers = new Map<string, ProviderSpec>();
   readonly listeners = new Map<string, Set<Listener>>();
 
@@ -127,7 +142,7 @@ export function createAutark(deps: ApiDeps, own: Registered): Autark {
     hook(name, run) {
       if (name !== 'turn') throw new Slip(`There is no hook "${String(name)}". The one there is: autark.hook('turn', () => 'A line for the agent.')`);
       if (typeof run !== 'function') throw new Slip('hook(\'turn\') has no function. Write: autark.hook(\'turn\', () => \'A line for the agent.\')');
-      own.turns.push(run);
+      own.turns.push({ run, place: new Error() });
       deps.changed();
     },
     provider(spec) {
