@@ -66,6 +66,12 @@ final class LiveRenderTests: XCTestCase {
                 try save(view, name: "hey-lock-\(german ? "de" : "en")-\(phase.rawValue)-rendered")
             }
         }
+        for phase in [TalkPhase.listening, .kept] { // large text
+            let view = TalkLockView(state: .init(phase: phase, since: Date()), german: true)
+                .foregroundStyle(.white).frame(width: 370).background(Color(red: 0.25, green: 0.25, blue: 0.35))
+                .environment(\.colorScheme, .dark).dynamicTypeSize(.accessibility2)
+            try save(view, name: "hey-lock-de-\(phase.rawValue)-large-rendered")
+        }
         for phase in [TalkPhase.listening, .tap] {
             try save(TalkIslandPreview(state: .init(phase: phase, since: Date()), german: false).background(Color.white), name: "hey-island-\(phase.rawValue)-rendered")
         }
@@ -79,7 +85,7 @@ final class LiveRenderTests: XCTestCase {
         for german in [false, true] {
             for scheme in [ColorScheme.light, .dark] {
                 let words = TalkGuideWords(german: german)
-                let page = TalkGuideContent(model: model, talk: talk, words: words, allowed: scheme == .dark, refused: false, ask: {})
+                let page = TalkGuideContent(model: model, talk: talk, words: words, allowed: scheme == .dark, refused: false, ask: {}, asksNotices: scheme == .dark)
                     .frame(width: 390).background(Look.bg).environment(\.colorScheme, scheme)
                 try save(page, name: "hey-guide-\(german ? "de" : "en")-\(scheme == .dark ? "dark" : "light")-rendered")
             }

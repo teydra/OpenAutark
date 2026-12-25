@@ -1,6 +1,6 @@
 // Owns: the action "Talk to Autark" (iOS 18+) for Vocal Shortcuts ("Hey Autark"), Siri, the Action button and the Shortcuts app. iOS runs
-// it in the app's process without opening the app, also on a locked iPhone; an audio recording intent must show a Live Activity as long
-// as it records (TalkCenter). It takes nothing in and sends nothing itself: what it records goes through VoiceInbox, whose rule decides
+// it in the app's process without opening the app, also on a locked iPhone; Apple asks an audio recording intent for a Live Activity
+// while it records, and where iOS refuses one TalkCenter shows a notice. It takes nothing in and sends nothing itself: what it records goes through VoiceInbox, whose rule decides
 // what a locked iPhone may send.
 // Never: opens the app, or records without the consent and the microphone permission given in the app.
 import AppIntents

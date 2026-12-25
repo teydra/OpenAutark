@@ -27,7 +27,7 @@ final class TalkTests: XCTestCase {
     }
 
     func testTheTonesPlay() throws {
-        for tone in [TalkMic.Tone.speak, .heard, .kept] {
+        for tone in TalkMic.Tone.allCases {
             let player = try AVAudioPlayer(data: TalkMic.wav(tone))
             XCTAssertEqual(player.duration, tone.seconds, accuracy: 0.02)
         }
@@ -41,6 +41,22 @@ final class TalkTests: XCTestCase {
         XCTAssertFalse(TalkCenter.offerHolds(2_000, now: 1_000), "a clock that went back")
         XCTAssertEqual(TalkLook.link(.tap)?.absoluteString, "autark://talk")
         XCTAssertEqual(TalkLook.link(.kept)?.absoluteString, "autark://open")
+    }
+
+    /// iOS closed the app in the middle of it: nothing may say "listening" or "sending" for hours.
+    func testAStateNobodyUpdatesStopsBeingTrue() {
+        func seen(_ phase: TalkPhase) -> TalkPhase { TalkActivityAttributes.ContentState(phase: phase, since: Date()).seen(stale: true).phase }
+        XCTAssertEqual(seen(.listening), .kept)
+        XCTAssertEqual(seen(.sending), .kept)
+        XCTAssertEqual(seen(.tap), .nothing)
+        XCTAssertEqual(seen(.kept), .kept)
+        for phase in [TalkPhase.listening, .sending, .tap] { XCTAssertNotNil(TalkCenter.holds(phase), "\(phase)") }
+        XCTAssertGreaterThan(TalkCenter.holds(.listening) ?? 0, SpeechEnd.longest)
+    }
+
+    func testWithoutACompanyItSaysSoFirst() async {
+        let missing = await TalkCenter.shared.missing(AppModel(store: MemoryStore(), connector: FakeRelay()))
+        XCTAssertEqual(missing, .company)
     }
 
     func testTheSwitchStartsOff() {

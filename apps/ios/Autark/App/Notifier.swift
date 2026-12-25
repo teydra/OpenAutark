@@ -16,8 +16,13 @@ import AutarkCore
 protocol NoticeCenter: AnyObject {
     func openNotices(_ done: @escaping ([OpenNotice]) -> Void)
     func requestAuthorization(_ done: @escaping (Bool) -> Void)
+    func authorization(_ done: @escaping (PushAuthorization) -> Void)
     func show(_ content: NoticeContent)
     func close(tag: String)
+}
+
+extension NoticeCenter {
+    func authorization(_ done: @escaping (PushAuthorization) -> Void) { done(.allowed) }
 }
 
 /// Applies the plan of one push or local notice and reports taps and answers.
@@ -33,11 +38,26 @@ final class Notifier {
 
     func requestAuthorization(_ done: @escaping (Bool) -> Void) { center.requestAuthorization(done) }
 
+    func authorization(_ done: @escaping (PushAuthorization) -> Void) { center.authorization(done) }
+
     /// One push (or a local source's notice): the open notices are read, the plan runs, its steps are applied in order.
-    func receive(_ payload: PushPayload) {
+    func receive(_ payload: PushPayload, then: (() -> Void)? = nil) {
         center.openNotices { [weak self] open in
-            guard let self = self else { return }
-            self.queue.async { self.apply(NoticePlan.plan(payload, open: open, now: Clock.nowMs())) }
+            guard let self = self else { then?(); return }
+            self.queue.async { self.apply(NoticePlan.plan(payload, open: open, now: Clock.nowMs())); then?() }
+        }
+    }
+
+    static let talkTag = "talk"
+
+    /// The state of "Talk to Autark" while iOS shows no Live Activity: one notice that each state replaces, outside the badge. nil or
+    /// `.sending` (over in a moment) takes it away. `done(false)`: notifications are off, nothing shows.
+    func talk(_ phase: TalkPhase?, sound: Bool, _ done: @escaping (Bool) -> Void) {
+        guard let phase = phase, phase != .sending else { return receive(PushPayload(clear: Notifier.talkTag)) { done(true) } }
+        center.authorization { [weak self] state in
+            guard let self = self, state == .allowed else { done(false); return }
+            self.receive(PushPayload(title: TalkWords.title(phase), body: TalkWords.detail(phase), url: TalkLook.link(phase)?.absoluteString,
+                                     tag: Notifier.talkTag, silent: !sound, counts: false)) { done(true) }
         }
     }
 
@@ -81,6 +101,8 @@ final class SystemNoticeCenter: NSObject, NoticeCenter, UNUserNotificationCenter
     func requestAuthorization(_ done: @escaping (Bool) -> Void) {
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in DispatchQueue.main.async { done(granted) } }
     }
+
+    func authorization(_ done: @escaping (PushAuthorization) -> Void) { SystemPushPlatform().authorization(done) }
 
     func openNotices(_ done: @escaping ([OpenNotice]) -> Void) {
         center.getDeliveredNotifications { delivered in

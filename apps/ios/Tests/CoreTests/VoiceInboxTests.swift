@@ -275,6 +275,20 @@ final class SpeechEndTests: XCTestCase {
         XCTAssertEqual(run(speech(3, loud: -25, room: -50) + tenths(5, -50)).0, .finished)
     }
 
+    func testOneWordAtOnceIsHeard() {
+        XCTAssertEqual(run(tenths(0.5, -25) + tenths(5, -50)).0, .finished)
+    }
+
+    func testALoudRoomAloneIsNothingSaid() {
+        XCTAssertEqual(run(tenths(10, -32)).0, .nothingSaid)
+    }
+
+    func testAVoiceInALoudRoomIsHeardLateToo() {
+        let (verdict, at) = run(tenths(5, -32) + speech(3, loud: -12, room: -32) + tenths(10, -32))
+        XCTAssertEqual(verdict, .finished)
+        XCTAssertGreaterThan(at, 8)
+    }
+
     func testSilenceAndAKnockAreNothingSaid() {
         XCTAssertEqual(run(tenths(10, -160)).0, .nothingSaid)
         XCTAssertEqual(run(tenths(1, -55) + [-20] + tenths(10, -55)).0, .nothingSaid)

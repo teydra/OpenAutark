@@ -18,20 +18,24 @@ struct TalkGuideWords {
     }
     var microphone: String { say("Allow the microphone", "Mikrofon erlauben") }
     var microphoneOff: String { say("The microphone is off for Autark. Open Settings", "Das Mikrofon ist für Autark aus. Einstellungen öffnen") }
+    var notices: String { say("Allow notifications", "Mitteilungen erlauben") }
+    var noticesWhy: String {
+        say("So your iPhone can show what became of your words while Autark is closed.", "Damit dein iPhone zeigen kann, was aus deinen Worten wurde, wenn Autark geschlossen ist.")
+    }
     var stepsTitle: String { say("Set it up once", "Einmal einrichten") }
     var steps: [String] {
         german ? [
             "Öffne die App **Einstellungen**, dann **Bedienungshilfen** › **Stimmkurzbefehle**.",
-            "Tippe auf **Stimmkurzbefehle einrichten**, dann auf **Fortfahren**.",
-            "Wähle als Aktion **Siri-Anfrage** und schreibe: **Mit Autark sprechen**",
-            "Schreibe als eigene Phrase: **Hey Autark**",
+            "Tippe auf **Stimmkurzbefehle einrichten**, dann auf **Fortfahren**. Ist dort schon etwas eingerichtet, füge eine neue Aktion hinzu.",
+            "Wähle als Aktion **Siri-Anfrage** und schreibe: **Mit Autark sprechen**. Tippe dann auf den blauen Pfeil der Tastatur.",
+            "Schreibe als eigene Phrase: **Hey Autark**. Tippe wieder auf den blauen Pfeil.",
             "Sag es dreimal: einmal nah, einmal mit einer Armlänge Abstand, einmal quer durchs Zimmer.",
             "Komm hierher zurück und probier es aus.",
         ] : [
             "Open the **Settings** app, then **Accessibility** › **Vocal Shortcuts**.",
-            "Tap **Set Up Vocal Shortcuts**, then **Continue**.",
-            "As the action choose **Siri Request** and type: **Talk to Autark**",
-            "As the custom phrase type: **Hey Autark**",
+            "Tap **Set Up Vocal Shortcuts**, then **Continue**. If something is already set up there, add a new action.",
+            "As the action choose **Siri Request** and type: **Talk to Autark**. Then tap the blue arrow on the keyboard.",
+            "As the custom phrase type: **Hey Autark**. Tap the blue arrow again.",
             "Say it three times: once close, once at arm's length, once from across the room.",
             "Come back here and try it.",
         ]
@@ -52,8 +56,8 @@ struct TalkGuideWords {
     var delete: String { say("Delete", "Löschen") }
     var helpTitle: String { say("Good to know", "Gut zu wissen") }
     var help: String {
-        say("Siri has to be switched on. The microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
-            "Siri muss eingeschaltet sein. Das Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
+        say("The tones: rising means speak, falling means heard. Two low tones: it is kept until you open Autark. One low tone: nothing was recorded.\n\nSiri has to be switched on. The microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
+            "Die Töne: Steigend heißt sprich, fallend heißt gehört. Zwei tiefe Töne: Es bleibt hier, bis du Autark öffnest. Ein tiefer Ton: Es wurde nichts aufgenommen.\n\nSiri muss eingeschaltet sein. Das Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
     }
     var back: String { say("Back", "Zurück") }
     func take(_ take: VoiceInbox.Take) -> String {
@@ -70,6 +74,7 @@ struct TalkGuide: View {
     /// Read again whenever Autark comes back from Settings.
     @State private var allowed = TalkMic.allowed
     @State private var refused = TalkMic.refused
+    @State private var asksNotices = false
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -80,15 +85,19 @@ struct TalkGuide: View {
                 Spacer()
             }
             .padding(.horizontal, 8)
-            ScrollView { TalkGuideContent(model: model, talk: talk, words: words, allowed: allowed, refused: refused, ask: ask) }
+            ScrollView { TalkGuideContent(model: model, talk: talk, words: words, allowed: allowed, refused: refused, ask: ask, asksNotices: asksNotices, askNotices: { model.enableNotifications { look() } }) }
         }
         .background(Look.bg.ignoresSafeArea())
-        .onAppear { talk.guideOpen = true; talk.heard = nil; talk.refresh() }
+        .onAppear { talk.guideOpen = true; talk.heard = nil; talk.refresh(); look() }
         .onDisappear { talk.guideOpen = false }
         .onChange(of: phase) { _, _ in look() }
     }
 
-    private func look() { allowed = TalkMic.allowed; refused = TalkMic.refused }
+    private func look() {
+        allowed = TalkMic.allowed
+        refused = TalkMic.refused
+        Task { asksNotices = await model.noticeAuthorization() == .notDetermined }
+    }
 
     private func ask() {
         if refused {
@@ -107,6 +116,9 @@ struct TalkGuideContent: View {
     let allowed: Bool
     let refused: Bool
     let ask: () -> Void
+    /// iOS has not asked yet whether Autark may show notices: the only sign in sight while Autark is closed.
+    var asksNotices = false
+    var askNotices: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -116,12 +128,12 @@ struct TalkGuideContent: View {
                 text(words.intro)
             }
             if !allowed {
-                Button(action: ask) {
-                    Text(refused ? words.microphoneOff : words.microphone).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                        .multilineTextAlignment(.center).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
-                        .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                button(refused ? words.microphoneOff : words.microphone, ask).accessibilityIdentifier("hey-microphone")
+            } else if asksNotices {
+                VStack(alignment: .leading, spacing: 8) {
+                    button(words.notices, askNotices).accessibilityIdentifier("hey-notices")
+                    text(words.noticesWhy)
                 }
-                .accessibilityIdentifier("hey-microphone")
             }
             if !talk.waiting.isEmpty { waiting }
             VStack(alignment: .leading, spacing: 12) {
@@ -149,14 +161,28 @@ struct TalkGuideContent: View {
     private var tryIt: some View {
         card {
             HStack(spacing: 12) {
-                if talk.state?.phase == .listening { TalkBadge(phase: .listening, size: 28) } else if talk.heard != nil { TalkBadge(phase: .sent, size: 28) }
+                if let shown = shown { TalkBadge(phase: shown, size: 28) }
                 VStack(alignment: .leading, spacing: 4) {
-                    title(words.tryTitle)
-                    text(talk.state?.phase == .listening ? words.trying : talk.heard.map { words.works($0) } ?? words.tryNow)
-                        .accessibilityIdentifier("hey-try")
+                    title(failed.map { TalkWords.title($0, german: words.german) } ?? words.tryTitle)
+                    text(tryText).accessibilityIdentifier("hey-try")
                 }
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { if failed == .tap { talk.tapped() } }
+        .accessibilityAddTraits(failed == .tap ? .isButton : [])
+    }
+
+    /// What the try shows now: it listens, it worked, or why it did not.
+    private var shown: TalkPhase? { talk.state?.phase ?? (talk.heard == nil ? nil : .sent) }
+    private var failed: TalkPhase? {
+        guard let phase = talk.state?.phase, phase != .listening, phase != .sending, phase != .sent else { return nil }
+        return phase
+    }
+    private var tryText: String {
+        if let failed = failed { return TalkWords.detail(failed, german: words.german) }
+        if talk.state?.phase == .listening { return words.trying }
+        return talk.heard.map { words.works($0) } ?? words.tryNow
     }
 
     private var waiting: some View {
@@ -169,10 +195,17 @@ struct TalkGuideContent: View {
                     Button(words.delete, role: .destructive) { talk.delete(take) }.font(.system(size: 16, weight: .medium)).frame(minHeight: 44)
                 }
             }
-            Button(words.send) { talk.sendWaiting(model) }.font(.system(size: 16, weight: .semibold)).foregroundStyle(Look.link).frame(minHeight: 44)
+            Button(words.send) { talk.sendNow(model) }.font(.system(size: 16, weight: .semibold)).foregroundStyle(Look.link).frame(minHeight: 44)
         }
     }
 
+    private func button(_ words: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(words).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                .multilineTextAlignment(.center).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
+                .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
     private func title(_ words: String) -> some View { Text(words).font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.ink) }
     private func text(_ words: String) -> some View { Text(words).font(.system(size: 15)).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true) }
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -196,6 +229,7 @@ struct TalkBar: View {
                     .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
                     .padding(.horizontal, 12).padding(.top, 4)
                     .onTapGesture { if state.phase == .tap { talk.tapped() } }
+                    .accessibilityAddTraits(state.phase == .tap ? .isButton : [])
                     .accessibilityIdentifier("talk-bar")
                     .transition(.move(edge: .top).combined(with: .opacity))
             }

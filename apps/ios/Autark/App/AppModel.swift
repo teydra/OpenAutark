@@ -141,7 +141,9 @@ final class AppModel: ObservableObject {
         bridge.onHello = { [weak self] in self?.signIn.tell() }
         if let notices = notices {
             let notifier = Notifier(center: notices)
-            notifier.onOpen = { [weak self] url in onMain { self?.bridge.open(url: url) } }
+            notifier.onOpen = { [weak self] url in
+                onMain { if url == TalkLook.link(.tap)?.absoluteString { TalkCenter.shared.tapped() } else { self?.bridge.open(url: url) } }
+            }
             notifier.onAnswer = { [weak self] id, answer in
                 onMain { var message: [String: Any] = ["t": "notice.answer", "answer": answer]; if let id = id { message["id"] = id }; self?.bridge.send(message) }
             }
@@ -167,8 +169,21 @@ final class AppModel: ObservableObject {
     /// The person agreed to notifications (the page's 'notify.enable', or the launch argument -AutarkNotifyDemo): iOS is asked once and
     /// the push registration starts when this build has push (AutarkPushEnabled in Info.plist; off until the Apple account, the
     /// entitlement and the server part exist).
-    func enableNotifications() {
-        notifier?.requestAuthorization { [weak self] _ in onMain { self?.push?.enable() } }
+    func enableNotifications(_ done: @escaping @MainActor () -> Void = {}) {
+        notifier?.requestAuthorization { [weak self] _ in onMain { self?.push?.enable(); done() } }
+    }
+
+    /// Whether iOS shows Autark's notices; without a notification center (tests) it does not.
+    func noticeAuthorization() async -> PushAuthorization {
+        guard let notifier = notifier else { return .denied }
+        return await withCheckedContinuation { answer in notifier.authorization { answer.resume(returning: $0) } }
+    }
+
+    /// The state of "Talk to Autark" as a notice (Notifier.talk); false: it cannot be shown.
+    @discardableResult
+    func talkNotice(_ phase: TalkPhase?, sound: Bool = false) async -> Bool {
+        guard let notifier = notifier else { return false }
+        return await withCheckedContinuation { answer in notifier.talk(phase, sound: sound) { answer.resume(returning: $0) } }
     }
 
     // MARK: start

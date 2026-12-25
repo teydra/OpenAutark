@@ -28,6 +28,8 @@ public struct PushPayload: Equatable {
     public var ask: Bool
     /// The notice closes by itself after this long (the PC's due notice); nil: it stays.
     public var closeAfterMs: Int?
+    /// false: a passing state of the app itself, no news – the badge leaves it out. Never in the PC's payload.
+    public var counts: Bool
 
     public static let maxButtons = 4
     public static let maxButtonLength = 40
@@ -35,9 +37,10 @@ public struct PushPayload: Equatable {
     public static let maxCloseAfterMs = 600_000
 
     public init(title: String? = nil, body: String? = nil, url: String? = nil, tag: String? = nil, kind: String? = nil, silent: Bool = false,
-                id: String? = nil, clear: String? = nil, ring: Bool = false, buttons: [String] = [], ask: Bool = false, closeAfterMs: Int? = nil) {
+                id: String? = nil, clear: String? = nil, ring: Bool = false, buttons: [String] = [], ask: Bool = false, closeAfterMs: Int? = nil, counts: Bool = true) {
         self.title = title; self.body = body; self.url = url; self.tag = tag; self.kind = kind; self.silent = silent
         self.id = id; self.clear = clear; self.ring = ring; self.buttons = buttons; self.ask = ask; self.closeAfterMs = closeAfterMs
+        self.counts = counts
     }
 
     /// The payload in a JSON object (the PC's own keys); nil when it is not one. Text is clipped like the PC clips it (title 120, body 240).
@@ -89,7 +92,7 @@ public struct NoticeContent: Equatable {
     public var tag: String?
     public var url: String
     public var id: String?
-    /// Bundled messages (chat notices); nil: one.
+    /// Bundled messages (chat notices); nil: one; 0: the badge leaves it out.
     public var count: Int?
     public var ids: [String]
     public var silent: Bool
@@ -151,7 +154,7 @@ public enum NoticePlan {
             if let url = latest.url { shown.url = url }
         }
         let chat = tag?.hasPrefix("chat:") == true && !payload.ring
-        let count = chat ? badge(same) + (duplicate ? 0 : 1) : 1
+        let count = !payload.counts ? 0 : chat ? badge(same) + (duplicate ? 0 : 1) : 1
         if let id = shown.id { ids.insert(id) }
         let silent = duplicate || payload.silent
         let others = all.filter { $0.tag == nil || $0.tag != tag }

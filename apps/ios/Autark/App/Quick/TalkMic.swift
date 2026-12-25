@@ -1,15 +1,19 @@
-// Owns: the microphone and the tones of "Talk to Autark" – the one place that asks iOS for the microphone in the background. The order
-// counts: the Live Activity stands before start() (TalkCenter), the audio session mixes with others (iOS refuses any other one to an
-// app that is not in front), and it only counts as started once sound really arrives: iOS can also "record" pure digital silence.
+// Owns: the microphone and the tones of "Talk to Autark" – the one place that asks iOS for the microphone in the background. The audio
+// session mixes with others (iOS refuses any other one to an app that is not in front), and it only counts as started once sound
+// really arrives: iOS can also "record" pure digital silence.
 // Never: decides what happens with a recording, or hides that the microphone is on.
 import AVFoundation
 import Foundation
+import AutarkCore
 
 @MainActor
 final class TalkMic {
     /// A real microphone is never this quiet; a refused one is.
     private static let digitalSilence: Float = -119
-    private static let firstSoundMs = 1_500
+    /// Measured on an iPhone: about 300 ms.
+    private static let firstSoundMs = 1_000
+    /// iOS itself switches the microphone off after this long, whatever became of the app's own watch.
+    static let longest = SpeechEnd.longest + 10
 
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
@@ -20,8 +24,17 @@ final class TalkMic {
     /// iOS asks only while Autark is in front.
     static func ask() async -> Bool { await AVAudioApplication.requestRecordPermission() }
 
-    /// Records into `file`; false when iOS did not give the microphone (nothing runs then, and another try may follow).
+    /// Records into `file` from the first real sound on; false when iOS did not give the microphone (nothing runs then). A second try
+    /// covers a moment in which something else let go of it; on a real iPhone more tries never helped, so the person hears early.
     func start(_ file: URL) async -> Bool {
+        if await open(file) { return true }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        return await open(file)
+    }
+
+    private func open(_ file: URL) async -> Bool {
+        try? FileManager.default.removeItem(at: file)
+        lastTime = 0
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetooth])
@@ -31,7 +44,7 @@ final class TalkMic {
                 AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
             ])
             next.isMeteringEnabled = true
-            guard next.record() else { close(); return false }
+            guard next.record(forDuration: TalkMic.longest) else { close(); return false }
             recorder = next
         } catch {
             close()
@@ -76,15 +89,16 @@ final class TalkMic {
 
     // MARK: tones
 
-    /// Up: speak now. Down: heard. Low twice: heard, but it waits on the iPhone.
-    enum Tone {
-        case speak, heard, kept
+    /// Up: speak now. Down: heard. Low twice: heard, but it waits on the iPhone. Low once: nothing was recorded.
+    enum Tone: CaseIterable {
+        case speak, heard, kept, nothing
 
         var notes: [(hertz: Double, seconds: Double)] {
             switch self {
             case .speak: return [(660, 0.09), (990, 0.14)]
             case .heard: return [(990, 0.09), (660, 0.14)]
             case .kept: return [(440, 0.12), (0, 0.06), (440, 0.18)]
+            case .nothing: return [(330, 0.25)]
             }
         }
         var seconds: Double { notes.reduce(0) { $0 + $1.seconds } }
