@@ -22,7 +22,6 @@ import { MediaImage, MediaPlayer } from '../blocks/ui/Media.tsx';
 import { MediaNote } from '../blocks/ui/media-link.tsx';
 import { base64Bytes } from '../lib/base64.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
-import { pieceAt } from '../lib/file-piece.ts';
 import { platform } from '../lib/platform.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
@@ -30,8 +29,8 @@ import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Spinner, type MenuSection } from '../lib/ui.tsx';
 import { fileFacts, readStored } from '../lib/files.ts';
-import { ON_PC, useAgain, useAway, useLate, useNotHere } from '../pwa/away.ts';
-import { keptFile, keptRef } from '../pwa/kept-files.ts';
+import { ON_PC, usePhoneWait } from '../pwa/away.ts';
+import { keptRef } from '../pwa/kept-files.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { FileStage } from './file-view/FileStage.tsx';
@@ -40,6 +39,7 @@ import { onPc } from './file-tabs.ts';
 import { HtmlPage } from './HtmlPage.tsx';
 import { LongPage } from './long-text/LongPage.tsx';
 import { LongText } from './long-text/LongText.tsx';
+import { StoredPieces } from './long-text/StoredPieces.tsx';
 import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './media-facts.ts';
 import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
@@ -55,27 +55,13 @@ function wayToIt(file: FileRef): string {
   return cantSave(file.size) || `${isPhoneApp() ? 'Save it to your phone' : 'Download it'} to open it.`;
 }
 
-/**
- * 24.12.2026: while a file is `missing` in a phone app – its PC cannot be reached and the phone does not hold `fileId` either
- * (`away`; no id: only the first), it takes long enough for a loading sign (`late`), the connection is back, so ask once more
- * (`again` counts up). Elsewhere the sign shows at once, as before.
- */
-function usePhoneWait(missing: boolean, fileId?: string, ask: (id: string) => Promise<unknown> = keptFile): { away: boolean; late: boolean; again: number } {
-  const gone = useAway();
-  const notHere = useNotHere(missing && gone && fileId ? fileId : null, ask);
-  const away = fileId ? notHere : gone;
-  const late = useLate(missing);
-  const again = useAgain(missing);
-  return onPhoneLink() ? { away, late, again } : { away: false, late: true, again: 0 };
-}
-
 /** 17.11.2026: a stored text file's words – Markdown rendered, other text as it is (files.read, at most TEXT_VIEW_MAX); a longer file of any size as plain text, read while the person scrolls, or as its page (25.12.2026, LongText, LongPage). */
 function TextStage(props: { file: FileRef; kind: TextKind }) {
   const { file, kind } = props;
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState('');
-  const { away, late, again } = usePhoneWait(text === null, failed ? undefined : file.id);
   const large = file.size > TEXT_VIEW_MAX;
+  const { away, late, again } = usePhoneWait(!large && text === null, failed ? undefined : file.id);
   useEffect(() => {
     if (large) return undefined;
     let alive = true;
@@ -86,8 +72,8 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
     return () => { alive = false; };
   }, [file.id, large, again]);
   if (large) {
-    const same = { name: file.name, ask: (offset: number, wanted: () => boolean) => pieceAt(file.id, offset, wanted), notText: <MediaNote text={`This file is not text. ${wayToIt(file)}`} /> };
-    return kind === 'html' ? <LongPage key={file.id} way={wayToIt(file)} {...same} /> : <LongText key={file.id} {...same} />;
+    const same = { name: file.name, notText: <MediaNote text={`This file is not text. ${wayToIt(file)}`} /> };
+    return <StoredPieces key={file.id} id={file.id}>{(ask) => (kind === 'html' ? <LongPage way={wayToIt(file)} ask={ask} {...same} /> : <LongText ask={ask} {...same} />)}</StoredPieces>;
   }
   if (text === null) return away || failed ? <p class="pane-note">{away ? ON_PC : failed}</p> : late ? <Spinner label="Loading file" /> : null;
   if (kind === 'html') return <HtmlPage html={text} title={file.name} />;
