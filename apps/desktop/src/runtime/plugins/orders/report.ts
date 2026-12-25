@@ -1,6 +1,7 @@
 // How this PC is, as its two reports say it. `own` goes to the person's other PCs: every plugin here with what a list needs,
 // and every bar that is kept here. `company` goes to the CEOs' PCs and names only what a CEO or the whole company ordered,
-// under its name in the store: what somebody installed for themselves is nobody else's business.
+// under its name in the store: what somebody installed for themselves is nobody else's business. An order that met such a
+// plugin says that it stays, since a CEO who removes one has to know; not its version, nor whether it runs.
 // Owns: what stands in them. Never: a row, or who gets one (rules.ts).
 
 import type { PluginInfo } from '../../../shared/api/methods-plugins.ts';
@@ -38,6 +39,7 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
   const own: ReportLine[] = [];
   const company: ReportLine[] = [];
   const here = new Set<string>();
+  const forThem = new Set<string>();
   // as the bar has them where nobody arranged it (shared/model/plugins.ts, dashboardsOf)
   for (const info of [...now.plugins].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))) {
     const store = info.store?.id;
@@ -49,14 +51,16 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
       folder: info.id, ...(store === undefined ? {} : { store }), is, ...(hash === undefined ? {} : { hash }), ...newest(noted, store, self),
       ...(title ? { title } : {}), ...(info.dashboard === undefined ? {} : { dashboard: true as const }), ...(info.devices ? { devices: info.devices } : {}),
     });
-    if (store !== undefined && (forCompany(now.cameBy(info.id)) || companyOrders.some(({ order }) => order.plugin === store))) {
+    const installed = ({ order, note }: Noted): boolean => order.plugin === store && order.want === 'install' && note.stage === 'done';
+    if (store !== undefined && (forCompany(now.cameBy(info.id)) || companyOrders.some(installed))) {
+      forThem.add(store);
       company.push({ folder: nameOf(store), store, is, ...(hash === undefined ? {} : { hash }), ...newest(companyOrders, store, self) });
     }
   }
-  const absent = (orders: readonly Noted[]): ReportLine[] => [...new Set(orders.map(({ order }) => order.plugin))].filter((plugin) => !here.has(plugin)).sort()
+  const absent = (orders: readonly Noted[], said: ReadonlySet<string>): ReportLine[] => [...new Set(orders.map(({ order }) => order.plugin))].filter((plugin) => !said.has(plugin)).sort()
     .map((store) => ({ folder: nameOf(store), store, is: 'absent' as const, ...newest(orders, store, self) }));
-  own.push(...absent(noted));
-  company.push(...absent(companyOrders));
+  own.push(...absent(noted, here));
+  company.push(...absent(companyOrders, forThem));
   const bars = [...now.bars].sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, bar }): [string, Bar] => [key, { off: [...bar.off], order: [...bar.order] }]);
   return {
     own: { plugins: own.slice(0, MAX_LINES), ...(bars.length ? { bars: Object.fromEntries(bars) } : {}), ...(did.length ? { did } : {}) },

@@ -30,6 +30,7 @@ export interface PluginThere {
   folder: string;
   /** Its id in the store. */
   store?: string;
+  /** What a member installed themselves is `absent` for a CEO, whose order says that it stays (`own`). */
   is: 'on' | 'paused' | 'absent';
   /** The version there. */
   hash?: string;

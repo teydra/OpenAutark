@@ -163,13 +163,12 @@ test('a pause that was ordered ends by an order; one of the person\'s own does n
 });
 
 test('a PC that was off while a plugin was installed and paused everywhere gets it paused, and runs it once that goes on', async (t) => {
-  const { s, w, rows, send, stands, here } = await pc(t, 'ada-2');
+  const { s, w, send, stands, here } = await pc(t, 'ada-2');
   const entry = s.put(CLOCK, { ...PAGE, 'plugin.ts': version('one') });
   const first = missed(entry);
   await stands(send(entry, of('human'), 'human', { want: 'pause', first }), 'done');
   assert.ok(here());
   assert.deepEqual(w.state.paused, ['clock']);
-  assert.equal(rows.note(first.id)?.stage, 'done');
   await aWhile();
   assert.deepEqual(w.ran(), [], 'its program never ran, not even for a moment');
   await stands(send(entry, of('human'), 'human', { want: 'resume', first }), 'done');
@@ -222,6 +221,37 @@ test('a pause that brings a plugin here asks like an install, and a no holds for
   assert.deepEqual(w.state.paused, ['clock']);
 });
 
+test('a pause settles the install it names only when that is the same person\'s, about the same plugin', async (t) => {
+  const { s, w, rows, notices, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
+  const page = s.put('ada.page', PAGE);
+  await install(w, 'ada.page');
+  const asked = send(s.put(CLOCK, PAGE), COMPANY, 'human');
+  await stands(asked, 'asks');
+  // another CEO names that order's id for a plugin that is here, and for this one
+  await stands(send(page, COMPANY, 'per_ben', { plugin: 'ada.page', want: 'pause', first: { ...missed(page), id: asked.id } }), 'ended');
+  await stands(send(page, COMPANY, 'human', { plugin: 'ada.page', want: 'pause', first: { ...missed(page), id: asked.id } }), 'ended');
+  worker.poke();
+  await aWhile();
+  assert.equal(rows.note(asked.id)?.stage, 'asks');
+  assert.deepEqual(notices.map(({ title }) => title), ['May Autark install “Clock” on this PC?'], 'and it is asked once');
+  assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
+  await stands(asked, 'done');
+  assert.ok(here());
+});
+
+test('a no to a pause on this PC is one to the install for the whole company that it stands on', async (t) => {
+  const { s, rows, notices, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
+  const entry = s.put(CLOCK, PAGE);
+  const wide = send(entry, COMPANY, 'human');
+  const close = send(entry, on('cleo-1'), 'human', { want: 'pause', first: { ...missed(entry), id: wide.id } });
+  await stands(close, 'asks');
+  assert.equal(worker.answer(worker.waiting()[0].mark, false), true);
+  await stands(wide, 'ended');
+  worker.poke();
+  await aWhile();
+  assert.deepEqual([here(), rows.note(close.id)?.why, worker.waiting().length, notices.length], [false, 'no', 0, 1]);
+});
+
 test('a yes counts for the person who gave it, not for whoever has the PC a moment later', async (t) => {
   const { s, rows, worker, given, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
   const one = send(s.put(CLOCK, PAGE), COMPANY, 'human');
@@ -233,11 +263,14 @@ test('a yes counts for the person who gave it, not for whoever has the PC a mome
 });
 
 test('an order to remove takes only what came by such an order', async (t) => {
-  const { s, w, notices, send, stands, here } = await pc(t, 'cleo-1');
+  const { s, w, rows, notices, send, stands, here } = await pc(t, 'cleo-1');
   const entry = s.put(CLOCK, PAGE);
   await install(w, CLOCK);
   await stands(send(entry, COMPANY, 'human', { want: 'remove' }), 'ended');
   assert.ok(here(), 'she installed it herself');
+  const told = () => rows.report(reportKey('cleo-1', 'company'))?.plugins;
+  await until('the CEOs can read that it stays', () => told()?.[0]?.order?.why === 'own');
+  assert.deepEqual(told()?.map(({ order: _order, ...line }) => line), [{ folder: 'clock', store: CLOCK, is: 'absent' }], 'and neither its version nor whether it runs');
   await w.plugins.remove('clock');
   await stands(send(entry, COMPANY, 'human'), 'done');
   assert.ok(here());

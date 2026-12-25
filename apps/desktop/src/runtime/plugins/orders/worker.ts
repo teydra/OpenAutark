@@ -62,6 +62,9 @@ export interface Waiting { order: Order; passer?: string; mark: string; installs
 /** An order as somebody was shown it: the same name with another version or another access has another mark. */
 const markOf = (order: Order): string => createHash('sha256').update(JSON.stringify([orderKey(order), orderState(order)])).digest('hex');
 
+/** The note about an install that an order hands on. Such an id is only that order's word, so it counts for nobody else's and for no other plugin. */
+const firstKey = ({ orderer, plugin }: Order, id: string): string => JSON.stringify([id, orderer, plugin]);
+
 export class OrderWorker {
   private readonly deps: OrderWorkerDeps;
   private readonly offs: Array<() => void> = [];
@@ -176,17 +179,18 @@ export class OrderWorker {
     await this.report();
   }
 
-  private isOver({ id }: Order): boolean { return this.isSettled(id) || this.deps.rows.note(id)?.stage === 'failed'; }
+  private isOver(order: Order): boolean { return this.isSettled(order, order.id) || this.deps.rows.note(order.id)?.stage === 'failed'; }
 
-  private isSettled(id: string): boolean {
-    const stage = this.deps.rows.note(id)?.stage;
-    return stage === 'done' || stage === 'ended';
+  /** Whether the install with this id is through here: this order itself, or the one it stands on. */
+  private isSettled(order: Order, id: string): boolean {
+    return [id, firstKey(order, id)].some((key) => ['done', 'ended'].includes(this.deps.rows.note(key)?.stage ?? ''));
   }
 
   /** What this order still has to install here: its own, or the one its pause or resume stands on, when this PC never came to it. */
-  private installs({ id, want, pin, access, show, first }: Order): First | undefined {
+  private installs(order: Order): First | undefined {
+    const { id, want, pin, access, show, first } = order;
     if (want === 'install') return pin && access ? { id, pin, access, ...(show ? { show } : {}) } : undefined;
-    return first && !this.isSettled(first.id) ? first : undefined;
+    return first && !this.isSettled(order, first.id) ? first : undefined;
   }
 
   /** The yes of the person whose PC this is now: given to somebody else meanwhile, it asks anew. */
@@ -241,8 +245,13 @@ export class OrderWorker {
   }
 
   /** The install a pause or a resume stands on is settled with it: the next one must not bring back what was removed here since. */
-  private settleFirst({ first }: Order, stage: 'done' | 'ended'): void {
-    if (first && !this.isSettled(first.id)) this.deps.rows.setNote(first.id, { stage, at: this.deps.now() });
+  private settleFirst(order: Order, stage: 'done' | 'ended'): void {
+    const { rows, now } = this.deps;
+    const { first, orderer, plugin } = order;
+    if (!first || this.isSettled(order, first.id)) return;
+    rows.setNote(firstKey(order, first.id), { stage, at: now() });
+    // still a row of its own when only this one PC was told to pause
+    for (const { order: one } of rows.held()) if (one.id === first.id && one.orderer === orderer && one.plugin === plugin) this.note(one, stage);
   }
 
   /** What needs neither doing nor a question: it is so already, whoever did it, or the order does not reach the plugin here. */
