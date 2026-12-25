@@ -375,7 +375,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   try {
     opening++;
     try { started = await open(); } finally { opening--; }
-    if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId); return; }
+    if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId, !still.hungUp()); return; }
     if (started.joined) throw new LiveFailed(started.own ? ON_OTHER_DEVICE : 'This device is in the call beside another one.', started.callId, true, started.own);
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   } catch (error) {
@@ -384,8 +384,9 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   }
   let ended = false;
   let relay: VoiceOut | null = null;
-  const session = { stop: () => { if (ended) return; ended = true; offLost(); stopMedia(); relay?.close(); discardRealtimeOutput(output); void leaveCall(deps.call, started.callId).catch(() => undefined); } };
-  const offLost = watchLostPc(() => { session.stop(); leave(session); onEnd(CALL_LOST); });
+  const over = (dropped: boolean) => { if (ended) return; ended = true; offLost(); stopMedia(); relay?.close(); discardRealtimeOutput(output); void leaveCall(deps.call, started.callId, dropped).catch(() => undefined); };
+  const session = { stop: () => over(false) };
+  const offLost = watchLostPc(() => { over(true); leave(session); onEnd(CALL_LOST); }); // nobody hung up: another person in the call talks on (7.1.19)
   enter(session, conversationId);
   const release = () => { offLost(); relay?.close(); leave(session); };
   relay = openVoiceOut(conversationId, output ?? null, soundLog(deps.call, conversationId, started.callId));

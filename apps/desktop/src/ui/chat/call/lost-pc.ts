@@ -34,7 +34,7 @@ export function watchLostPc(gone: () => void): () => void {
 
 /**
  * Tells the PC that this device left the call; one that the connection lost is said again, once, when the link is back.
- * `dropped`: nobody hung up, this device's start failed – a hang-up would end a call of two people for the other one.
+ * `dropped`: nobody hung up, this device's start failed or its link stayed away – a hang-up would end a call of two people for the other one.
  */
 export async function leaveCall(call: typeof rpc.call, callId: string, dropped = false): Promise<unknown> {
   const over = { ...leaving(callId), ...(dropped ? { dropped: true as const } : {}) }; // said again it means this stay, also when the person is back by then
@@ -54,7 +54,7 @@ export async function whyGone(call: typeof rpc.call, callId: string): Promise<st
   const recent = await call('calls.recent', { limit: 100 }).catch((error) => (connectionFailure(error) ? undefined : { calls: [] }));
   const row = recent?.calls.find((one) => one.callId === callId);
   if (recent && row?.state !== 'running') return row?.lost ? CALL_LOST : undefined;
-  void leaveCall(call, callId).catch(() => undefined);
+  void leaveCall(call, callId, true).catch(() => undefined);
   return CALL_LOST;
 }
 
