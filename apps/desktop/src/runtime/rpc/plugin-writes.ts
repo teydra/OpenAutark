@@ -80,7 +80,16 @@ const TASK_HAS = "task (title, notes, doneWhen, at, minutes, priority, dependsOn
 const NOT_ON_A_TASK = ['private', 'sort', 'status', 'widget', 'conversationId'] as const;
 
 /** A client id of its own: the same word of another plugin, or of the person's window, is another row. The folder's name is written as in the author's id, so no colon in it runs into the client id. */
-export const ownKey = (plugin: PluginWriter, clientId: string) => `plugin:${encodeURIComponent(plugin.id)}:${clientId}`;
+const ownKey = (plugin: PluginWriter, clientId: string, whose = '') => `plugin:${encodeURIComponent(plugin.id)}${whose && `@${whose}`}:${clientId}`;
+
+/**
+ * The client id of a line. The line's id is made of it and is the same on every PC (chat/message-repo.ts messageIdFor), so it
+ * says whose PC this is: the same plugin of two CEOs writes two lines into their chat, on two PCs of one person it is one line.
+ */
+export function lineKey({ numbers }: RuntimeServices, plugin: PluginWriter, clientId: string): string {
+  const me = numbers?.self();
+  return ownKey(plugin, clientId, me && numbers?.user(me.user)?.ref);
+}
 
 /** To whom: the person when nobody is named. A plugin takes no work itself. */
 function receiver(o: Obj, otherwise?: string): string {
