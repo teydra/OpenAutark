@@ -53,7 +53,7 @@ const leaveChoice = (person: string | undefined, company: string): DeleteQuestio
 /** The person's own other PCs of a company; another person's PC neither keeps it for them nor offers it to them. */
 const ownPcs = (entry: CompanyEntry): string[] => (entry.linkedPcs ?? []).filter((pc) => !pc.others).map((pc) => pc.name);
 
-/** Whether the profile menu (and "Companies" in Settings › Devices) can offer it again: a PC of the person that keeps it shares another company with this one. */
+/** Whether the profile menu can offer it again: a PC of the person that keeps it shares another company with this one. */
 function comesBack(entry: CompanyEntry, others: readonly CompanyEntry[]): boolean {
   const keep = new Set(ownPcs(entry));
   return others.some((other) => ownPcs(other).some((name) => keep.has(name)));

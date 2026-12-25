@@ -15,7 +15,6 @@
 // Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107): it is no device, so it has a group of its own.
-// "Companies" last (CompaniesField.tsx, 23.12.2026), folded: the person's companies on their other devices, each with "Add to this device".
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can start one.
 // Owns: these groups and rows. Never: shows keys or a link's secret as text.
@@ -43,9 +42,8 @@ import { phoneStatus } from '../pwa/phone-companies.ts';
 import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
-import { CompaniesField } from './CompaniesField.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
@@ -57,6 +55,7 @@ import { phoneSwitchHint, switchedOnPhone, usePhoneAgents } from '../lib/agents-
 import { PhoneAgentsGroup, SharedFilesRow } from './PhoneAgentsGroup.tsx';
 import { PhonePcRow } from './PhonePcRow.tsx';
 import { hereTitle } from './place.ts';
+import { removeQuestion } from './remove-question.tsx';
 import { modeTitle } from './security-model.ts';
 import { shownPc } from './SecurityPage.tsx';
 
@@ -85,12 +84,8 @@ export function useDevices() {
 
 export const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
 
-/** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may, and its question. */
+/** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may; its question is remove-question.tsx. */
 export const canRemove = (device: Device): boolean => device.status !== 'revoked' && can('devices.revoke'); // every user, any device, also the PC that answers this page (company/remove-self.ts)
-export const removeQuestion = (device: Device) => ({
-  title: `Remove ${device.name}?`, body: removeBody(device, deviceList.items.value, inNativeApp()), yes: 'Remove',
-  run: async () => { await rpc.call('devices.revoke', { id: device.id }); deviceList.reload(); }, // a colleague's phone hears no device events
-});
 
 /** One device, and below a phone the PC inside its app (`under`: it is that PC). */
 function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
@@ -292,7 +287,6 @@ export function DevicesGroup() {
       {!asking && add}
       {can('folders.list') && <SyncedFolders />}
       {can('cloud.list') && <CloudMachineRows />}
-      <CompaniesField />
     </>
   );
 }

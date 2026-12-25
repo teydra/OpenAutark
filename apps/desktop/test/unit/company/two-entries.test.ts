@@ -11,7 +11,7 @@ import { cameLater, SETTLE_MS, staysBeside, type TwinRow } from '../../../src/ru
 import { markOf } from '../../../src/shared/company/index.ts';
 import { apart, join, level, link, makePc, pair, phonesOf, row, together, unlink, type Pc } from './pcs.ts';
 import { phoneKeys } from './phone.ts';
-import { World } from './rig.ts';
+import { settle, World } from './rig.ts';
 
 const MINUTE = 60_000;
 const later = (ms: number, ...pcs: Pc[]) => { for (const pc of pcs) pc.clock.advance(ms); };
@@ -77,6 +77,27 @@ test('the later entry that nothing uses still goes – once the other PC can be 
   await link(desk, first, mark);
   assert.deepEqual(phonesOf(desk), [first, second], 'not without its word');
   await together(desk, laptop);
+  assert.deepEqual(listed(desk, laptop), [[first], [first]]);
+});
+
+test('both PCs dial at once, and the link their questions went over is replaced before an answer: they ask again, and one is left', async () => {
+  const { world, desk, laptop, mark, first, second } = await twice();
+  await apart(desk, laptop);
+  await link(desk, first, mark);
+  const low = desk.dev.identity.deviceId < laptop.dev.identity.deviceId ? desk : laptop;
+  const letDial = world.hold(low.dev); // the link that stays is the one this PC dials: it comes second here
+  let answer!: () => void;
+  const answers = new Promise<void>((resolve) => { answer = resolve; });
+  const counts = [desk, laptop].map((pc) => answering(pc, async (own) => { await answers; return own; }));
+  for (const pc of [desk, laptop]) pc.dev.mesh.reconnect();
+  for (let i = 0; i < 400 && counts.some((count) => !count.asked); i++) await settle(1);
+  assert.deepEqual(counts, [{ asked: 1 }, { asked: 1 }], 'each asked the other over the first link');
+  assert.deepEqual(listed(desk, laptop), [[first, second], [first, second]]);
+  const replaced = new Promise<void>((resolve) => { const off = low.dev.bus.on('link.up', () => { off(); resolve(); }); });
+  letDial();
+  await replaced;
+  answer(); // too late: the link it would go over is closed
+  await level(desk, laptop);
   assert.deepEqual(listed(desk, laptop), [[first], [first]]);
 });
 

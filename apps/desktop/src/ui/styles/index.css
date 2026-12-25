@@ -46,6 +46,7 @@
 @import "./workspace-browser.css";
 @import "./workspace-chrome.css"; /* B-055: the person's browser like Chrome, named cursors */
 @import "./workspace-tabs.css"; /* the pane's app tabs (Notes, Media, Video, Screen) and find in page */
+@import "./long-text.css"; /* a text file of any length in the Media tab */
 @import "./file-tab.css"; /* the pane's file tab, the memory tree of Settings › Skills & memory */
 @import "./file-view.css"; /* the Media tab's views of documents (workspace/file-view) */
 @import "./file-view-pdf.css"; /* a PDF's pages there */

@@ -1,7 +1,7 @@
-// 23.12.2026 The companies on the person's other devices (src/ui/settings/company-offers.ts) – "Companies" at the bottom of
-// Settings › Devices and the tiles in the profile menu: the rows, who sees them, what a tap on "Add to this device" sends and
+// 23.12.2026 The companies on the person's other devices (src/ui/settings/company-offers.ts), the
+// tiles in the profile menu: the rows, who sees them, what a tap on "Add to this device" sends and
 // what its answers become, when it can be pressed, and the one line each. In node the platform is the phone's page; the PC's
-// side is company-offers-pc.test.ts, and both are clicked in test/ui/companies-field.test.mjs and profile-menu.test.mjs.
+// side is company-offers-pc.test.ts, the tiles are company-tiles.test.ts, and both are clicked in test/ui/profile-menu.test.mjs.
 // Owns: these assertions with a fake port. Never: a WebView or a runtime.
 
 import { beforeEach, test } from 'node:test';
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { phoneStatus } from '../../../src/ui/pwa/phone-companies.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { addingOne, addOffer, canAdd, keepRows, offerLine, offerRows, offersFailed, offersHere, offerSteps, parseOffers, startOffers, takeAdded, takeOffers, type OfferRow, type OfferStep } from '../../../src/ui/settings/company-offers.ts';
+import { addingOne, addOffer, canAdd, keepRows, leaveOffers, missedOffer, offerLine, offerRows, offersFailed, offersHere, offerSteps, parseOffers, startOffers, takeAdded, takeOffers, type OfferRow, type OfferStep } from '../../../src/ui/settings/company-offers.ts';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const LAB: OfferRow = { key: 'a', name: 'Teydra Lab', on: 'Office PC' };
@@ -21,6 +21,7 @@ beforeEach(() => {
   offerRows.value = undefined;
   offerSteps.value = new Map();
   offersFailed.value = null;
+  leaveOffers();
 });
 
 test('the app\'s list: a row needs a key and a name, comes once, and its icon only as a small image', () => {
@@ -112,6 +113,56 @@ test('the holder went offline meanwhile: the row says which device to turn on; o
   assert.equal(offerLine(SHOP, offerSteps.value.get('b')), 'This company could not be added now. Try again in a moment.');
   takeAdded({ error: 'no key' });
   assert.equal(offerSteps.value.size, 1);
+});
+
+test('a failure that came while the menu was closed is not kept once its company is offered no more', () => {
+  startOffers();
+  takeOffers([LAB, SHOP]);
+  leaveOffers();
+  takeAdded({ key: 'b', error: 'Side Shop is full.' });
+  assert.equal(missedOffer(), 'b');
+  takeOffers([LAB]);
+  assert.equal(missedOffer(), undefined, 'there is no row to open the menu at');
+});
+
+test('a failure that came while the menu was closed stays for its next opening and goes with the one after; one that was seen goes at once', () => {
+  startOffers();
+  takeOffers([LAB, SHOP]);
+  takeAdded({ key: 'a', error: 'Office PC did not answer.' });
+  assert.equal(missedOffer(), undefined, 'it stood there');
+  leaveOffers();
+  takeAdded({ key: 'b', error: 'Side Shop is full.' });
+  assert.equal(missedOffer(), 'b');
+  startOffers();
+  assert.equal(offerSteps.value.get('a'), undefined);
+  assert.equal(offerLine(SHOP, offerSteps.value.get('b')), 'Side Shop is full.');
+  leaveOffers();
+  startOffers();
+  assert.equal(offerSteps.value.size, 0);
+  leaveOffers();
+  takeAdded({ key: 'b', error: 'Side Shop is full.' });
+  takeAdded({ key: 'b', ok: true, id: 'c-shop' });
+  assert.equal(missedOffer(), undefined, 'in after all: nothing to tell');
+});
+
+test('the phone: "press Accept" and "offline" that came while the menu was closed stand open at its next opening, not at the one after', () => {
+  takeOffers([LAB, SHOP]);
+  takeAdded({ key: 'a', asking: true, digits: '4821' });
+  assert.equal(missedOffer(), 'a');
+  startOffers();
+  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab. It shows the same code: 4821');
+  leaveOffers();
+  assert.equal(missedOffer(), undefined);
+  takeAdded({ key: 'b', off: true, on: 'Laptop' });
+  assert.equal(missedOffer(), 'b');
+  startOffers();
+  assert.equal(offerLine(offerRows.value![1]!, offerSteps.value.get('b')), 'Offline now. Turn on Laptop to add Side Shop.');
+  leaveOffers();
+  assert.equal(missedOffer(), undefined);
+  startOffers();
+  takeAdded({ key: 'a', asking: true });
+  takeAdded({ key: 'b', off: true, on: 'Laptop' });
+  assert.equal(missedOffer(), undefined, 'both stood there');
 });
 
 test('a tap that takes long says so after 20 seconds and still waits; one tapped before the page opened anew shows the same', async (t) => {

@@ -13,11 +13,11 @@ import { heldBy } from './call-attach.ts';
 import { release, type Gone, type Guest, type Lost, type Member, type OpenCall, type OverStays } from './call-members.ts';
 import { otherPerson, takesPart } from './call-peer.ts';
 import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
-import type { Noted } from './heard-notes.ts';
+import { overtook, type Noted } from './heard-notes.ts';
 import { leaveChat } from './leave-rule.ts';
 import { keepOpenRow } from './open-rows.ts';
 import { dropElsewhere, phoneLegs } from './phone-legs.ts';
-import { quietHolds, quietWith, withoutQuiet } from './quiet-out.ts';
+import { alongNow, holds, quietHolds, quietStays, quietWith, withoutLegs, withoutQuiet } from './quiet-out.ts';
 import { left, leftovers, legStay, movedOn, sameStay, stayed, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
@@ -29,14 +29,19 @@ export interface LeaveWays {
   left(conversationId: string, callId: string, device: CallJoin, hungUp?: boolean, says?: string): void;
   /** The device went out of the call by a hang-up: a late line of it is a line only. */
   out(callId: string, device: CallDevice): void;
-  /** The device's connection closed for good, whoever held the call (`holder`: another PC, which its note goes to): a row that still hands the call to it finds nobody here (handedLate), and one that only names it is told (strays). */
-  lost(callId: string, deviceKey: string, holder?: string): void;
+  /** The device's connection closed for good (`others`: the stays a hang-up would have ended with it), whoever held the call (`holder`: another PC, which its note goes to): a row that still hands the call to it finds nobody here (handedLate), and one that only names it is told (strays). */
+  lost(callId: string, deviceKey: string, others: readonly string[], holder?: string): void;
   /** A device of this PC as a call names it (callHolder form). */
   who(deviceKey: string): string;
   /** The stay by which a device of this PC is in the call now. */
   stay(callId: string, deviceKey: string): string | undefined;
   /** Whether a device of this PC is in the call now. */
   here(callId: string, deviceKey: string): boolean;
+}
+
+/** The connection of a device of this PC closed for good in `call`, whose row still has it. */
+export function lose(ways: LeaveWays, call: { id: string; conversationId: string }, deviceKey: string, holder?: string): void {
+  ways.lost(call.id, deviceKey, quietStays(ways.record(call.conversationId, call.id), ways.who(deviceKey)), holder);
 }
 
 /** A device beside the holder leaves: alone, or with its person's quiet ones (hushOut). A device not in the call: forbidden. */
@@ -46,7 +51,7 @@ export function leaveBeside(ways: LeaveWays, call: OpenCall, deviceKey: string, 
   if (!dropped && !leaveChat(ways.s, call.conversationId).room) hushOut(ways, call, ways.who(deviceKey));
   out.off();
   call.joined = call.joined.filter((member) => member !== out);
-  if (dropped) ways.lost(call.id, out.device.key); else ways.out(call.id, out.device);
+  if (dropped) lose(ways, call, out.device.key); else ways.out(call.id, out.device);
   ways.left(call.conversationId, call.id, joinOf(ways.s, dropped ? unstayed(out.device) : out.device), !dropped, out.device.says); // the row's one judge is the note (noted): it ends a call of two and takes a quiet holder along
 }
 
@@ -57,7 +62,7 @@ export function leaveGuest(ways: LeaveWays, guests: Map<string, Guest>, guest: G
   guest.members = guest.members.filter((member) => !out.includes(member));
   if (!guest.members.length) { guests.delete(guest.id); keepOpenRow(ways.s, guest.rowId, false); }
   for (const member of out) {
-    if (dropped) ways.lost(guest.id, member.device.key, ways.record(guest.conversationId, guest.id)?.pc); else ways.out(guest.id, member.device);
+    if (dropped) lose(ways, guest, member.device.key, ways.record(guest.conversationId, guest.id)?.pc); else ways.out(guest.id, member.device);
     ways.left(guest.conversationId, guest.id, joinOf(ways.s, dropped ? unstayed(member.device) : member.device), !dropped, member.device.says);
   }
 }
@@ -104,6 +109,21 @@ export function writeNoted(ways: LeaveWays, call: OpenCall, noted: Noted, messag
   letGo(ways, call, (before.joined ?? []).filter((leg) => callHolder(leg) !== callHolder(noted.device) && !samePhone(leg, noted.device)).map(callHolder).filter((who) => !callMember(now, who)));
   if (samePhone(before, noted.device) || movedOn(now, noted.device) || leaveChat(ways.s, call.conversationId).room) return false;
   return [noted.device, ...phoneLegs(ways.s, before, noted.device)].map(callHolder).some((who) => !callMember(now, who) && quietHolds(before, who));
+}
+
+/**
+ * A note that did not count: what it still says of its stay goes into the row. A late hang-up (HeardNotes.late) takes along the
+ * other devices of its person that were in when its connection closed, and can end the call – `end`, or with `holder` that
+ * device's leave: it holds the call here and is one of them.
+ */
+export function uncounted(ways: LeaveWays, call: OpenCall, noted: Noted, end: (holder?: string) => void): void {
+  const { s } = ways, chat = call.conversationId, row = ways.record(chat, call.id), late = row !== undefined && call.notes!.late(s, chat, row, noted);
+  const legs = late && !leaveChat(s, chat).room ? alongNow(row, noted.device) : [], beside = legs.filter((leg) => !holds(row!, leg));
+  ways.write(call.rowId, (record) => withoutLegs(overtook(s, chat, record, noted), record, beside));
+  letGo(ways, call, beside.map(callHolder));
+  if (beside.length < legs.length) return end(call.holder.device.key);
+  const now = late ? ways.record(chat, call.id) : undefined;
+  if (now && call.notes!.lateEnds(s, chat, now, noted.device)) end();
 }
 
 /** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. `stay`: the holder's, when it hung up – said in the same write, so this row is no newer than an older app's would be. The next holder's own stay goes along: its PC reads there whether it is still in (handedLate). */
