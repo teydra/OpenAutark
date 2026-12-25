@@ -13,7 +13,7 @@
 //   PC of mine passes to the next stays theirs and still asks.
 // - What a person orders for their own PCs stays between those. A member's PC hears only of orders for itself.
 // - Roles and owners change while a row lies here, so arriving once is not enough: `decide` is asked again right before a
-//   folder is put in its place.
+//   folder is put in its place. An order for one PC names whose that was: given to somebody else, the PC does not follow it.
 // Owns: these rules, as plain functions of the users and devices lists. Never: a row, a clock, a store or a folder.
 
 import { isCeo } from '../../company/rules.ts';
@@ -85,6 +85,7 @@ export type Verdict = { do: 'run'; tell: boolean } | { do: 'ask' } | { do: 'end'
 /** `passer`: the record id of the person whose PC brought it here, none for an order made on this very PC. */
 export function decide(order: Order, passer: string | undefined, { self, secure }: Here, known: Known): Verdict {
   if (!concerns(order.scope, self)) return { do: 'end' };
+  if (order.scope.on === 'device' && order.whose !== self.user.ref) return { do: 'end' };
   const orderer = personOr(known.userOf(order.orderer));
   const brought = passer === undefined ? self.user : personOr(known.userOf(passer));
   const device = known.deviceByKey(order.device);

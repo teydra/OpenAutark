@@ -34,8 +34,11 @@ const of = (ref: string): Scope => ({ on: 'user', ref });
 const PIN = { commit: 'a'.repeat(40), hash: 'b'.repeat(64) };
 const ACCESS = { dashboard: true, program: false, internet: true };
 const PCS: Record<string, string> = { human: 'ada-1', per_ben: 'ben-1', per_cleo: 'cleo-1', per_dan: 'dan-1' };
-const order = (scope: Scope, orderer: string, more: Partial<Order> = {}): Order =>
-  ({ scope, plugin: 'ada.clock', orderer, id: '0123456789abcdef', want: 'install', device: PCS[orderer] ?? 'ada-1', pin: PIN, access: ACCESS, ...more });
+const WHOSE: Record<string, string> = { ada: 'human', ben: 'per_ben', cleo: 'per_cleo', dan: 'per_dan' };
+const order = (scope: Scope, orderer: string, more: Partial<Order> = {}): Order => ({
+  scope, plugin: 'ada.clock', orderer, id: '0123456789abcdef', want: 'install', device: PCS[orderer] ?? 'ada-1',
+  ...(scope.on === 'device' ? { whose: WHOSE[scope.key.split('-')[0]!] ?? 'human' } : {}), pin: PIN, access: ACCESS, ...more,
+});
 
 test('an order reads back as it was written, and its key says where, what and who', () => {
   for (const scope of [COMPANY, on('ab_C-9'), of('per_cleo'), of('1.2.3')]) {
@@ -61,7 +64,10 @@ test('what is no order is none', () => {
     ['a short hash', { ...good, pin: { ...PIN, hash: 'ab' } }], ['no access', { ...good, access: undefined }],
     ['half an access', { ...good, access: { dashboard: true, program: false } }], ['words for access', { ...good, access: { ...ACCESS, program: 'no' } }],
   ] as const) assert.equal(readOrder(key, state), undefined, why);
-  const more = readOrder(key, { ...good, files: ['x.js'], pin: { ...PIN, repo: 'evil/x' }, access: { ...ACCESS, all: true } });
+  const one = orderState(order(on('ada-2'), 'human'));
+  assert.ok(readOrder('device:ada-2/ada.clock/human', one));
+  for (const whose of [undefined, '', 'a b', 7]) assert.equal(readOrder('device:ada-2/ada.clock/human', { ...one, whose }), undefined, 'for one PC, but not whose');
+  const more = readOrder(key, { ...good, whose: 'human', files: ['x.js'], pin: { ...PIN, repo: 'evil/x' }, access: { ...ACCESS, all: true } });
   assert.deepEqual(more, order(COMPANY, 'human'), 'what is not known here is left out');
 });
 
@@ -195,6 +201,9 @@ test('what changed between the order and the moment it is carried out counts', (
   assert.equal(at((w) => { w.devices[4]!.commOnly = true; }), 'ask', 'no agent may work on this PC: a plugin comes only with a click here');
   assert.equal(at((w) => { w.users[2]!.role = 'ceo'; }), 'ask', 'the person here became a CEO');
   assert.equal(at((w) => { w.devices[1]!.user = 3; }, 'ada-2', order(of('human'), 'human')), 'end', 'this PC was given to somebody else');
+  assert.equal(at(() => {}, 'cleo-1', order(on('cleo-1'), 'human')), 'run', 'for this PC alone');
+  assert.equal(at((w) => { w.devices[4]!.user = 4; }, 'cleo-1', order(on('cleo-1'), 'human')), 'end', 'it was meant for the person who had this PC before');
+  assert.equal(at((w) => { w.devices[4]!.user = 4; }), 'run', 'the whole company includes whoever has it now');
 });
 
 test('of several orders about one plugin my own counts first, then the one that means this PC most closely', () => {

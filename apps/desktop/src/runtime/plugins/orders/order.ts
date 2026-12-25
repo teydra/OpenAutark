@@ -32,6 +32,8 @@ export interface Order extends Address {
   want: Want;
   /** The public key of the PC it was ordered on. */
   device: string;
+  /** For one PC: the record id of the person whose PC it was then. Given to somebody else, that PC is not meant any more. */
+  whose?: string;
   /** With `install`: the version, and what it could access as the orderer was shown it. */
   pin?: Pin;
   access?: PluginParts;
@@ -43,6 +45,7 @@ const ORDER_KEY = new RegExp(`^(?:(company)|device:(${KEY})|user:(${REF}))/([^/]
 const REPORT_KEY = new RegExp(`^(${KEY})/(own|company)$`);
 const ORDER_ID = /^[0-9a-f]{16}$/;
 const DEVICE_KEY = new RegExp(`^${KEY}$`);
+const PERSON = new RegExp(`^${REF}$`);
 const COMMIT = /^[0-9a-f]{40}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -66,17 +69,21 @@ function readAccess(value: unknown): PluginParts | undefined {
 }
 
 /** What an order's row holds beside its key. */
-export function orderState({ id, want, device, pin, access }: Order): Record<string, unknown> {
-  return { id, want, device, ...(pin ? { pin: { ...pin } } : {}), ...(access ? { access: { ...access } } : {}) };
+export function orderState({ id, want, device, whose, pin, access }: Order): Record<string, unknown> {
+  return { id, want, device, ...(whose ? { whose } : {}), ...(pin ? { pin: { ...pin } } : {}), ...(access ? { access: { ...access } } : {}) };
 }
 
-/** An order as it arrived, or undefined when it is none: an install without its version and its access is none either. */
+/** An order as it arrived, or undefined when it is none: neither is an install without its version and its access, nor one for a PC that does not say whose. */
 export function readOrder(key: string, state: unknown): Order | undefined {
   const address = readOrderKey(key);
   if (!address || !isRecord(state)) return undefined;
-  const { id, want, device, pin } = state;
+  const { id, want, device, whose, pin } = state;
   if (!matches(id, ORDER_ID) || !matches(device, DEVICE_KEY) || !WANTS.includes(want as Want)) return undefined;
   const order: Order = { ...address, id, want: want as Want, device };
+  if (address.scope.on === 'device') {
+    if (!matches(whose, PERSON)) return undefined;
+    order.whose = whose;
+  }
   if (order.want !== 'install') return order;
   const access = readAccess(state.access);
   if (!access || !isRecord(pin) || !matches(pin.commit, COMMIT) || !matches(pin.hash, HASH)) return undefined;
