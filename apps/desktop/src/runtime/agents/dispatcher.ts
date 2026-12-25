@@ -11,7 +11,7 @@ import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import {
   addPick, groupWakes, isStaleHandOver, isStaleMessageGroup, isUrgent, nextGroup, settleWithin, taskFacts, wakeIds, type UrgentPick,
 } from './dispatch-groups.ts';
-import { hasPerson, type SteerResult } from './dispatch-steer.ts';
+import { hasPerson, type SteerResult, type Taken } from './dispatch-steer.ts';
 import { FoldRetries } from './dispatch-fold.ts'; // B-080
 import { AccountGate } from './dispatch-gate.ts'; // Einfach-Runde 2 point 3
 import type { HeldWork } from '../../shared/api/events.ts';
@@ -243,9 +243,11 @@ export class DispatcherImpl implements Dispatcher {
   }
 
   /** B-083: a note of the agent to itself into its running turn `runId` (main or split lane; dispatch-lanes.ts tellRun – a refused one is tried again, `onLost` when that turn ends without it, `onTold` once it has it). */
-  tell(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<SteerResult> {
+  tell(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: Taken): Promise<SteerResult> {
     return tellRun({ services: this.deps.services(), runs: this.runs, folds: this.folds }, `${agentId}:note:${++this.told}`, { agentId, runId, text }, onLost, onTold);
   }
+
+  wakesRead(runId: string): Map<string, string> | undefined { const control = this.runs.byRunId(runId)?.control; return control && (control.wakesRead ??= new Map()); } // read-wakes.ts
 
   activity(): AgentActivity[] { return this.runs.activity(); }
   accountsInUse(): Record<string, number> { return this.runs.accountsInUse(); }

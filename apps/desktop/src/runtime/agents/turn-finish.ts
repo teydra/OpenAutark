@@ -1,8 +1,8 @@
 // Turn phase 3 – integrate the result: save the native session (with its prompt key and mode, SES2; F6: after a finished turn
 // the volatile sections and the person's lines it then holds – none after an engine compaction –, volatile-delta.ts), post what has to be posted at
 // the end, advance the agent's read cursors (the wake's chat – B-050 round 4: also over what the turn's chat.read showed of it,
-// chat/turn-reads.ts –, and every chat whose lines were folded into the turn: one context saw them), record the cost, run the
-// ownership loop and close
+// chat/turn-reads.ts –, and every chat whose lines were folded into the turn: one context saw them), record the cost, take
+// the wakes a done turn has read already (agents/read-wakes.ts), run the ownership loop and close
 // the run. Cost (PR9, agents/turn-cost.ts): only a paid account's real charge is the run's costUsd and the agent's spend; a
 // plan turn keeps its notional list-price cost as notionalUsd, a paid turn without a price is 'unpriced'.
 // 13.11.2026 (owner: output only where addressed): the turn's <chat> blocks were posted by its outbox as they came
@@ -79,6 +79,7 @@ import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts'
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { goOn } from './go-on.ts'; // 19.12.2026: Full Autark
+import { settleRead } from './read-wakes.ts'; // 6.1.39
 import { inFullAutark } from '../security/full-autark.ts';
 import { threadEvent } from '../tasks/thread.ts';
 import { madeAny } from '../tasks/made-in-run.ts';
@@ -309,7 +310,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   bookTurnCost(services, agentId, request.runId, cost.run);
   const costTask = plan.task?.id ?? plan.split?.parentTaskId; // 16.12.2026: what the task used so far, and its spend limit
   if (costTask && (cost.run.costUsd || cost.run.notionalUsd)) try { services.ownership.spentCheck?.(costTask); } catch (error) { services.log.warn('task spend check failed', { taskId: costTask, error: String(error) }); }
-
+  if (!plan.split && status === 'done') settleRead(services, agentId, request.control); // before what looks at its waiting wakes
   if (plan.task) {
     const task = services.tasks.get(plan.task.id);
     const outcome = taskOutcome(result, task?.status, request.control.stopKind);

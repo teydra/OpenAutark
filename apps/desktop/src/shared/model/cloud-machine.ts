@@ -94,6 +94,8 @@ export const hasSession = (machine: Pick<CloudMachine, 'session' | 'why'>): bool
 export const standsSince = (machine: Pick<CloudMachine, 'state' | 'since' | 'off'>): number | undefined => (machine.state === 'signed_out' ? machine.since : machine.off);
 
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
+/** The key of the wake that brings a job's word to its agent. */
+export const jobWakeKey = (id: string): string => `cloud:${id}`;
 
 const LATE_MS = 2 * 60_000;
 /** From when on a job without a word counts as late. */

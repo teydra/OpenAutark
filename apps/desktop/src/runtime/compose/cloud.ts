@@ -7,7 +7,7 @@
 
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { OPEN_JOB, type CloudJob } from '../../shared/model/cloud-machine.ts';
+import { jobWakeKey, OPEN_JOB, type CloudJob } from '../../shared/model/cloud-machine.ts';
 import { switchedOff } from '../../shared/model/providers.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { KEY_PATTERNS } from '../../shared/secrets/token-patterns.ts';
@@ -74,7 +74,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     },
   });
   // 'schedule': automatic, as a background command's wake – it counts against the task's brake
-  const keyOf = (job: CloudJob) => `cloud:${job.id}`;
+  const keyOf = (job: CloudJob) => jobWakeKey(job.id);
   /** Its end takes the place of the word that it stands still, also for a turn that took that word and is cut. */
   const wakeAgent = (job: CloudJob, note: string) => {
     s.wakes.outdateKey?.(job.agentId, keyOf(job), note);
