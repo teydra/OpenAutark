@@ -14,7 +14,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import { explicitCompanyName } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { keepWakeFile } from './wake-keeper.ts';
-import { connectNotice, nudgesMeeting } from './connect-signals.ts';
+import { nudgesMeeting } from './connect-signals.ts';
+import { startJoinNotices } from './join-notices.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { phoneNets } from './phone-nets.ts';
 import { cutSockets } from '../http/keepalive.ts';
@@ -29,7 +30,6 @@ import { grantFor } from '../remote/accept.ts';
 import { alreadyHere } from '../remote/already-here.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
-import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
 import { Door } from '../http/door.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
@@ -253,7 +253,7 @@ export function createDevices(input: DevicesInput): Devices {
   let peer: PeerServer | undefined;
   const post = (address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }) =>
     address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postPair(address, body, options);
-  const notify = (view: RemoteIncoming) => s.notifications.notify(connectNotice(view));
+  const joinNotices = startJoinNotices(s, { online: (id) => mesh.online(id), mine }); // 11.1.30: a request rings on every device that shows it
   // One that left is ended here: its access, its push address, its link (devices/removals.ts)
   const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key) });
@@ -262,7 +262,7 @@ export function createDevices(input: DevicesInput): Devices {
   const ownRemovals = new OwnRemovals({ db: s.db, clock: s.clock, log: s.log, bus: s.bus, numbers: () => s.numbers, company, mesh, person: (ref) => s.people?.get(ref), proven: (key) => proven({ db: s.db, numbers: s.numbers }, 'pc', key) }); // which devices their own person took out
   ownRemovals.start();
   const remote = new RemoteService({
-    db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
+    db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify: joinNotices.tell,
     trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
     // 11.12.2026: LAN answers only while the peer listener is open; looking at the codes opens it for a while (Windows Firewall)
     lanOpen: () => !selfOnly && peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
@@ -442,6 +442,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, ownRemovals, leaving, marks: entries.marks, remote, offers, elsewhere, meeting: meet, peer: listener, door, http,
     announceCaps,
-    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); joinNotices.stop(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); ownRemovals.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }
