@@ -466,6 +466,16 @@ watcher's ring and morning-pass timers §4.3).
 
 * One conversation type for 1:1s, groups and agent-only rooms (`chat/service.ts`). Every pair has one default 1:1
   (`chat/direct.ts`); the owner always has a 1:1 with every agent.
+* **Whose a CEO's 1:1 is** (`chat/own-pair.ts`, 25.12.2026): with several CEOs a row says `human` for whichever of them it means. A
+  1:1 of a CEO and one agent therefore names its CEO by their users `ref` in `settings.ownOf` (`human` the first, `per_…` a later one),
+  written once when it is made (`create.ts`, `direct.ts`) and never changed. One from before is placed by the device in its id and
+  whose that device was then (`kinds/assigned.ts giftOf`, `givenAt`); what cannot be told stays every CEO's. Groups, people's chats,
+  voice rooms, system chats and a task's room are nobody's own. Both CEOs' PCs hold every chat, because the agents on them work in it;
+  what differs is what a person is shown: the lists, search and spoken targets (`rpc/actor.ts` `listed`), what an open window hears
+  (`rpc/own-events.ts`), a CEO's phone (`devices/sync/phone-chats.ts`), and who a line rings (`delivery.ts`, `pwa/person-push.ts`).
+  A page of `<data>/pages` finds and hears what the window it stands in does (`rpc/page-client.ts` `showsPerson`).
+  The first CEO may read another's by its id (`readOnly`: no cursor, `mayAct` refuses every change), a later one gets `not_found`.
+  The refusal sits at the RPC door alone, never in `ChatService.send`, so an agent on the other CEO's PC still answers there.
 * **Who is woken** (`chat/delivery.ts`, `delivery-route.ts`): in a room of two, a message wakes the other member if
   it is an agent (agent ↔ agent too). In a group the rule is the same for every author (person, colleague, agent) and
   the author is never woken by its own line: @mentions wake the mentioned agents; an important line (a person's
@@ -2696,7 +2706,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   its view; Einfach-Runde 2, point 22) – and the person variants still left (`people/rpc-*.ts`: tasks, the shared pane,
   speech, `messages.send`; push and `chats.direct` register the owner's same body), and see the chats they are members of and their own
   to-dos (`people/access.ts`, `perspective.ts`). The owner sees everything. A new message in a chat reaches the
-  devices of every person who is a member by push (`pwa/person-push.ts`). Team › Add › Person is a page
+  devices of every person who is a member by push (`pwa/person-push.ts`; a line for another CEO also reaches the phones paired at that
+  CEO's own PCs). Team › Add › Person is a page
   (`#/team/person/new`, `ui/team/PersonNew.tsx`): name, title, reports to, role (owner only), the Company ID as QR and
   the incoming requests, each accepted as that new person (`remote.decide newPerson`). Someone who never joined (`hasJoined`) sits in the Team sidebar's "Invited (n)" fold, not in the org tree
   (`ui/team/org-state.ts` `splitInvited`); `people.remove {id}` (owner) offboards them, deletes their tokens, row
