@@ -2291,7 +2291,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   probe, and 3 s without the probe's answer do the same; a fresh socket's PC has those 3 s to name its version. Each time
   the page gives up an open socket that way, or after a silent minute with a call open, these waits
   (`ui/lib/line-waits.ts`) double, up to 16 times (64 s and 48 s), and they are back once everything asked
-  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through. Views load through `ui/lib/use-load.ts`
+  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through.
+  **A phone's new way** (`ui/lib/rpc-way.ts`, 25.12.2026): the phone app changes between tunnel and direct way under its page, which keeps its line. The PC
+  says each new way on it (`link.way`), and the page then asks with `events.subscribe` which of its calls the PC has in work and how many
+  events it was sent: a call the PC does not have ends (`unavailable`; a file's bytes only after the 200 s the app keeps the old way), and
+  a gap in the events subscribes and loads again on the same line. Views load through `ui/lib/use-load.ts`
   (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
   devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
   signal every view reads, read with its first holder and after every reconnect, kept current by its events.

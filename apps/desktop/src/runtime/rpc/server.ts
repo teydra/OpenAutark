@@ -25,6 +25,8 @@
 // 24.12.2026: what clients hear of the running work, whole (`agent.activity`) or as changes (agents.follow), is made in running-work.ts.
 // 25.12.2026: the pages open in a window are a client of their own on the window's connection (page-client.ts), made with their
 // first call and gone with the window; they hear and see what security/page-calls.ts gives them.
+// A phone's link can change its way under the connection: the answer to its events.subscribe names the calls in work and
+// how many events went out, so its page knows what the way before lost (ui/lib/rpc-way.ts).
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
@@ -83,7 +85,10 @@ interface Client extends WorkClient {
   scope: ClientScope;
   topics: Set<Topic>;
   abort: AbortController;
-  inflight: number;
+  /** Its requests in work. */
+  open: Set<RpcRequest>;
+  /** How many events went to it, from a random start: another client's count never fits a phone's page (ui/lib/rpc-way.ts). */
+  sent: number;
   closed: boolean;
   /** F-52: a person's rights when the connection was attached (people/events.ts personRights). */
   rights?: string;
@@ -153,7 +158,7 @@ export class RpcServer {
 
   private client(connection: RpcConnection, scope: ClientScope): Client {
     const client: Client = {
-      connection, scope, topics: new Set(), abort: new AbortController(), inflight: 0, closed: false,
+      connection, scope, topics: new Set(), abort: new AbortController(), open: new Set(), sent: Math.floor(Math.random() * 2 ** 40), closed: false,
       detach: () => {
         if (client.closed) return;
         client.closed = true;
@@ -222,11 +227,11 @@ export class RpcServer {
   }
 
   private async handleRequest(client: Client, request: RpcRequest, via?: CallVia): Promise<void> {
-    if (client.inflight >= MAX_INFLIGHT) {
+    if (client.open.size >= MAX_INFLIGHT) {
       this.send(client, { id: request.id, error: { code: 'rate_limited', message: 'Too many requests at once.', retryAfterMs: 1000 } });
       return;
     }
-    client.inflight++;
+    client.open.add(request);
     const before = request.method === 'events.subscribe' ? new Set(client.topics) : undefined;
     let reply: RpcResponse;
     let replied = false;
@@ -245,9 +250,10 @@ export class RpcServer {
     } catch (error) {
       reply = { id: request.id, error: this.errorData(error, typeof request.method === 'string' ? request.method : '?') };
     } finally {
-      client.inflight--;
+      client.open.delete(request);
     }
     if (replied || client.closed) return;
+    if (before && via && !reply.error) reply.result = { ...(reply.result as object), open: [...client.open].map(({ id }) => id), sent: client.sent };
     this.send(client, reply);
     if (!before) return;
     this.sendKept(client, before);
@@ -390,6 +396,7 @@ export class RpcServer {
   /** Sends without ever throwing; a broken transport is closed and detached. */
   private send(client: Client, frame: RpcResponse | RpcEvent): void {
     if (client.closed) return;
+    if ('event' in frame) client.sent++;
     try {
       client.connection.send(frame);
     } catch (error) {
