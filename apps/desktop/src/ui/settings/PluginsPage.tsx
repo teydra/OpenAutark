@@ -2,11 +2,13 @@
 // now (of its own program: PluginCode.tsx), and Show, Pause, Open folder and Remove. The list, the choice and the actions are the ones the bar uses
 // (plugins/plugins.ts), so both always say the same. With the switch on and nothing to show, the ways to get a dashboard
 // stand right under it; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
+// Those from the store have a list of their own, with what only they have (PluginFromStore.tsx), and the search in the store ends
+// the page (PluginStore.tsx). The address can name one plugin (plugin-entry.ts).
 // Owns: these rows and their words. Never: decides which dashboard shows (shared/model/plugins.ts) or reads a plugin's file.
 
 import type { ComponentChildren } from 'preact';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
-import { bridge, os } from '../lib/platform.ts';
+import { bridge } from '../lib/platform.ts';
 import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -17,8 +19,13 @@ import { buildWithAi, chooseDashboard, listError, mayChange, pausePlugin, plugin
 import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion, saysOfItself } from '../plugins/words.ts';
 import { act, ActionButton, Group, Note, Row, Toggle, useBusy, useInline } from './controls.tsx';
 import { openPathHere } from './open-file.ts';
+import { isEntry, usePluginEntry, type PluginEntry } from './plugin-entry.ts';
 import { codeState, PluginCode } from './PluginCode.tsx';
+import { againQuestion, ByLine, StoreLines, TakenOut } from './PluginFromStore.tsx';
+import { PluginStore } from './PluginStore.tsx';
 import { thePc } from './place.ts';
+import { askToInstall } from './store-question.tsx';
+import { BIN, FROM_STORE_HINT } from './store-words.ts';
 
 const WHAT = 'A plugin is a folder you add to Autark. It can bring a dashboard, which is a page of your own one click away next to Tasks, and new tools for your agents.';
 /** settings.plugins counts for one PC and one company (shared/model/settings-scope.ts). */
@@ -27,8 +34,6 @@ const WHERE = `What you show or pause here counts for this company on ${thePc}, 
 /** What the sentences on dashboards do not cover. */
 const PROGRAM_MORE = 'A plugin with a program of its own can do far more, and its row says so.';
 
-/** The PC's own window always has a bin; a phone or a browser may be on a runtime without one (runtime/plugins/copy.ts). */
-const BIN = !bridge ? 'the Recycle Bin, or to plugins/.removed on a computer without one' : os === 'windows' ? 'the Recycle Bin' : 'the Trash';
 const GOES = `Its folder goes to ${BIN}, and what it saved is deleted. What it wrote in chats and tasks stays, and so does everything it put or started elsewhere on ${thePc}.`;
 
 const showsLine = (plugin: PluginInfo): string => plugin.id === shown.value?.id ? 'Its dashboard shows now' : 'Its dashboard is not shown';
@@ -52,14 +57,18 @@ function stateLine(plugin: PluginInfo): string {
   return [state, webLine(plugin)].filter(Boolean).join(' · ');
 }
 
-function PluginRow(props: { plugin: PluginInfo }) {
-  const { plugin } = props;
+function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
+  const { plugin, entry } = props;
+  const { store } = plugin;
+  const out = store?.out; // taken out of the store: switched off until the person says otherwise, so nothing else is offered
   const inline = useInline();
   const canChange = mayChange();
-  const canShow = canChange && ready.value.some((one) => one.id === plugin.id) && plugin.id !== shown.value?.id;
-  const canPause = canChange && (plugin.paused || plugin.dashboard !== undefined || plugin.code !== undefined); // without either there is nothing to pause
+  const canShow = !out && canChange && ready.value.some((one) => one.id === plugin.id) && plugin.id !== shown.value?.id;
+  const canPause = !out && canChange && (plugin.paused || plugin.dashboard !== undefined || plugin.code !== undefined); // without either there is nothing to pause
   const canOpen = can('files.listPath');
   const canRemove = can('plugins.remove');
+  const canUpdate = store?.update !== undefined && !out && can('plugins.install');
+  const canAgain = out !== undefined && can('plugins.again');
   /** No fault in a file that an agent could mend: what this PC does not run, or what waits for the person's click. */
   const told = !plugin.paused && (plugin.code?.status === 'off' || plugin.code?.status === 'waiting');
   const pauseLabel = plugin.paused ? 'Resume' : 'Pause';
@@ -70,8 +79,13 @@ function PluginRow(props: { plugin: PluginInfo }) {
     title: `Remove ${plugin.title}?`, body: GOES, yes: 'Remove',
     run: () => rpc.call('plugins.remove', { id: plugin.id }),
   });
+  const update = () => void askToInstall(inline, store!.id);
+  const again = () => inline.ask(againQuestion(plugin, store!, out!));
+  const lands = isEntry(plugin, entry.id);
   const menu = () => {
     const items: MenuItem[] = [];
+    if (canUpdate) items.push({ label: 'New version', onSelect: update });
+    if (canAgain) items.push({ label: 'Switch on again', onSelect: again });
     if (canShow) items.push({ label: 'Show', onSelect: show });
     if (canPause) items.push({ label: pauseLabel, onSelect: pause });
     if (canOpen) items.push({ label: 'Open folder', onSelect: open });
@@ -81,13 +95,18 @@ function PluginRow(props: { plugin: PluginInfo }) {
     <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${label} ${plugin.title}`} disabled={inline.busy} onClick={onClick}>{label}</button>
   );
   return (
-    <Row label={<><PluginIcon plugin={plugin} /><span>{plugin.title}</span></>} menu={menu} inline={inline}
+    <Row class={`${lands ? 'plugin-here' : ''}${store && (inline.asking || (plugin.code && !out)) ? ' plugin-wide' : ''}`} menu={menu} inline={inline}
+      label={<><PluginIcon plugin={plugin} /><span ref={lands ? entry.land : undefined} tabIndex={lands ? -1 : undefined}>{plugin.title}</span></>}
       hint={<>
+        {store && <ByLine title={plugin.title} owner={store.owner} url={store.url} />}
         {plugin.about && <div>{saysOfItself(plugin.about)}</div>}
-        <div>{stateLine(plugin)}</div>
-        {plugin.problem && <div><Note tone="error">{told ? '' : 'Ask an agent to fix this: '}{plugin.problem}</Note></div>}
-        {plugin.code && <PluginCode plugin={plugin} code={plugin.code} />}
+        {out ? <TakenOut out={out} /> : <div>{stateLine(plugin)}</div>}
+        {!out && plugin.problem && <div><Note tone="error">{told ? '' : 'Ask an agent to fix this: '}{plugin.problem}</Note></div>}
+        {!out && plugin.code && <PluginCode plugin={plugin} code={plugin.code} />}
+        {store && <StoreLines plugin={plugin} store={store} inline={inline} />}
       </>}>
+      {canUpdate && <ActionButton label="New version" name={`New version of ${plugin.title}`} busy={inline.busy} onClick={update} />}
+      {canAgain && action('Switch on again', again)}
       {canShow && action('Show', show)}
       {canPause && action(pauseLabel, pause)}
       {canOpen && action('Open folder', open)}
@@ -110,7 +129,10 @@ export function PluginsPage() {
   const switching = useInline();
   const [adding, runAdd] = useBusy();
   const program = useInline(); // a chosen folder that has a program: the question before it is copied
+  const entry = usePluginEntry();
   const list = plugins.value;
+  const own = list?.filter((plugin) => !plugin.store);
+  const fromStore = list?.filter((plugin) => plugin.store) ?? [];
   const on = settings.value?.plugins?.showDashboard !== false;
   const missing = on && list !== undefined && !shown.value; // the switch is on and there is nothing to show
   const canBuild = can('chats.direct');
@@ -154,9 +176,15 @@ export function PluginsPage() {
             <ActionButton label="Try again" onClick={() => void readPlugins()} />
           </Row>
         )}
-        {list && !list.length && <Row label="No plugins yet" hint="Every folder in Autark's plugins folder shows here by itself" />}
-        {list?.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} />)}
+        {own && !own.length && <Row label={fromStore.length ? 'None of your own yet' : 'No plugins yet'} hint="Every folder in Autark's plugins folder shows here by itself" />}
+        {own?.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} />)}
       </Group>
+      {fromStore.length > 0 && (
+        <Group title="From the store" id="settings-plugins-store" hint={FROM_STORE_HINT}>
+          {fromStore.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} />)}
+        </Group>
+      )}
+      {can('plugins.find') && <PluginStore entry={entry} installed={list} />}
     </>
   );
 }

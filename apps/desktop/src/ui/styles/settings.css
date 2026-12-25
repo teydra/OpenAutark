@@ -58,6 +58,22 @@
 .set-row-hint small { font-size: calc(11px * var(--ui-text, 1)); }
 /* a plugin with code of its own (PluginCode.tsx): the yes stands with its words, the calls it has used are folded */
 .plugin-yes { display: grid; justify-items: start; gap: 6px; margin: 6px 0; color: var(--text); }
+/* the store in Settings › Plugins: a question, and what a program can do, is read over the whole row, the plugin an address named is marked,
+   and the search keeps room below it, so the field stays where it is when less is found */
+.store-line { display: block; margin-top: 6px; }
+.check-row.store-line { display: flex; }
+.set-row.plugin-wide > .set-row-text { flex-basis: 100%; }
+.set-row.plugin-here { box-shadow: -10px 0 0 var(--surface), -12px 0 0 var(--update); }
+.set-row.plugin-here .set-row-label > span:focus { outline: none; } /* the mark beside the row shows where the focus went */
+.set-row.stack.plugin-search { gap: 6px; }
+.plugin-search > [role="status"] { min-height: 1.5em; }
+#settings-plugin-search { min-height: 75vh; }
+.plugin-stars { display: flex; align-items: center; }
+.plugin-stars > span { margin-right: 6px; }
+.plugin-stars > button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: calc(16px * var(--ui-text, 1)); line-height: 1; cursor: pointer; }
+.plugin-stars > button.given { color: var(--text); }
+.plugin-stars > button:hover:not(:disabled) { background: var(--selected); color: var(--text); }
+.mobile-shell .plugin-stars > button { width: 40px; height: 40px; font-size: calc(20px * var(--ui-text, 1)); }
 /* B-044: a hint that loads or changes later keeps exactly one line (Row reserve; full text as tooltip) – or two
    (Row reserve={2}: a hint whose meaning must not be cut, e.g. what a backup leaves out) */
 .set-row-hint.reserved { min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }

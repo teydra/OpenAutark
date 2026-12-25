@@ -1,129 +1,14 @@
 // Settings › Plugins (ui/settings/PluginsPage.tsx), drawn for real: what the page says is what holds – which dashboard shows,
 // what is paused, what may use the internet, what needs a fix –, the switch leads to the ways to get a dashboard instead of
 // to an error, each action sends exactly its one call, and a device without the rights sees the list and no control. The real
-// page, its controls and plugins/plugins.ts run here (bundled with esbuild, in node:vm over a small DOM stand-in); the
-// connection, the session and the settings are stand-ins that record each call.
+// page runs here over stand-ins (test/helpers/plugins-page.ts). The store in it: plugin-store-page.test.ts.
 // Owns: these assertions. Never: talks to a runtime.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
 import type { PluginCodeInfo, PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
-import { Node, tinyDocument } from '../../helpers/dom-node.ts';
-import { build, test } from '../../helpers/esbuild-gate.ts';
-
-const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
-const REAL = /(settings[\\/](PluginsPage|PluginCode|controls)\.tsx|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/]rpc-error\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
-const STUBS: Record<string, string> = {
-  'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
-    export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
-  'store.ts': `import { signal } from '@preact/signals';
-    export const settings = signal(globalThis.saved);
-    const save = (patch) => { settings.value = { ...settings.value, plugins: { ...settings.value.plugins, ...patch.plugins } }; return globalThis.answer('settings.update', patch); };
-    export const updateSettings = save, updatePreferences = (preferences) => save({ preferences });`,
-  'session.ts': 'export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
-  'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false;',
-  'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
-  'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
-  'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
-};
-/** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
-const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
-  .matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/g)].map((match) => match[1]))]
-  .map((name) => `export const ${name} = () => undefined;`).join('\n');
-
-const bundle = await build({
-  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact';
-    export { PluginsPage } from './settings/PluginsPage.tsx'; export { RpcError } from './lib/rpc-error.ts';` },
-  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
-  plugins: [{
-    name: 'stubs',
-    setup(esbuild) {
-      esbuild.onResolve({ filter: /^\.\.?\// }, (args) => {
-        const full = path.resolve(args.resolveDir, args.path);
-        if (!full.startsWith(UI) || REAL.test(full)) return undefined;
-        return { path: full, namespace: 'stub' };
-      });
-      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ loader: 'js', resolveDir: UI, contents: STUBS[path.basename(args.path)] ?? nothing(args.path) }));
-    },
-  }],
-});
-
-const plugin = (id: string, more: Partial<PluginInfo> = {}): PluginInfo => ({
-  id, title: id[0]!.toUpperCase() + id.slice(1), path: `C:\\Autark\\plugins\\${id}`, dashboard: 'index.html', paused: false, internet: false, createdAt: 1, updatedAt: 1, ...more,
-});
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
-/** An element as the switch's button and a picture need it: with a style to write to. */
-const element = (name: string) => Object.assign(new Node(name), { style: {} });
-const plain = (calls: [string, unknown][]) => JSON.parse(JSON.stringify(calls)) as [string, unknown][];
-
-interface Setup {
-  list?: PluginInfo[];
-  saved?: { showDashboard?: boolean; dashboard?: string; paused?: string[] };
-  /** What this device may not call. */
-  not?: string[];
-  /** The window's own folder dialog and what it answers; false: a phone or a browser, which has none. */
-  picks?: string | null | false;
-  /** The chosen folder has a program. */
-  program?: boolean;
-  secure?: boolean;
-  /** The PC's system; Windows unless said. */
-  os?: string;
-  /** What a call is refused with. */
-  fails?: Record<string, string>;
-  /** plugins.allow finds other files than those shown; after it the list has these plugins. */
-  moved?: PluginInfo[];
-}
-
-async function page(setup: Setup = {}) {
-  const calls: [string, unknown][] = [];
-  const body = new Node('body');
-  const context: Record<string, unknown> = {
-    document: Object.assign(new Node('#document'), tinyDocument, { body, activeElement: body, querySelector: () => null, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
-    console, URL, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
-    saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows',
-    may: (method: string) => !setup.not?.includes(method),
-    shell: setup.picks === false ? undefined : { files: { pickFolder: async (purpose: string) => { calls.push(['pickFolder', purpose]); return setup.picks ?? null; } } },
-    answer: async (method: string, params: unknown) => {
-      if (method === 'plugins.list' && !setup.fails?.[method]) return setup.list ?? new Promise(() => {});
-      calls.push([method, params]);
-      if (method === 'plugins.allow' && setup.moved) {
-        setup.list = setup.moved;
-        throw new (context.page as { RpcError: new (data: object) => Error }).RpcError({ code: 'conflict', message: 'changed', retriable: false });
-      }
-      if (setup.fails?.[method]) throw new Error(setup.fails[method]);
-      if (method === 'plugins.add') return setup.program && !(params as { program?: boolean }).program ? { program: 'plugin.ts' } : { id: 'garden' };
-      return undefined;
-    },
-  };
-  context.window = context.self = context;
-  vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
-  const root = body.appendChild(new Node('div'));
-  const { h, render, PluginsPage } = context.page as { h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; PluginsPage: unknown };
-  render(h(PluginsPage, null), root);
-  await settle();
-  const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
-  const loading = () => everything(root).filter((node) => node.attributes.role === 'status' && node.attributes['aria-label'] === 'Loading').length;
-  for (let tries = 0; setup.list && loading() && tries < 50; tries += 1) await settle(); // a busy PC
-  const buttons = () => root.all('button').map((button) => button.attributes['aria-label'] ?? button.textContent.trim());
-  return {
-    root, buttons, loading,
-    calls: () => plain(calls),
-    text: () => root.textContent,
-    toggle: () => everything(root).find((node) => node.attributes.role === 'switch'),
-    async click(label: string) {
-      const button = root.all('button').find((one) => (one.attributes['aria-label'] ?? one.textContent.trim()) === label);
-      assert.ok(button, `a button "${label}" among: ${buttons().join(', ')}`);
-      button.fire('Click', { currentTarget: button, target: button, preventDefault() {}, stopPropagation() {} });
-      await settle();
-    },
-    async hear(list: PluginInfo[]) { (context.heard as Record<string, (event: object) => void>)['plugins.updated']!({ plugins: list }); await settle(); },
-  };
-}
+import { test } from '../../helpers/esbuild-gate.ts';
+import { page, plugin, settle } from '../../helpers/plugins-page.ts';
 
 test('nothing there yet: the switch is on, the ways to get a dashboard stand under it, and there is no error', async () => {
   const at = await page({ list: [] });
