@@ -1,0 +1,120 @@
+# Owns: the branch `index`, which every Autark reads from raw.githubusercontent.com: plugins.json, files/ and state/. Once a
+# day, after a request was merged, and when out.json or a listing file changes on main, services/plugins/run.mjs of
+# OpenAutark looks at every listed repository and writes the list anew; what it could not take, it tells the author after
+# the push. The first run makes the branch.
+# One run at a time, and the push is never forced: when the branch moved all the same, the push is refused, nothing is
+# overwritten, and the next run starts from what is there.
+# GitHub stops a schedule after 60 days without work in a repository, so each run switches its own on again.
+# Never: writes to main, runs or checks out an author's files, runs a program from a branch (OpenAutark is taken at the
+# commit below; a new one comes in by changing that line on main), takes a branch it could not reach for a missing one, or
+# holds a secret beside this repository's own token (it reaches git by the environment, so it stands in no command line).
+# By hand: gh workflow run run.yml --repo teydra/autark-plugins [-f allow_smaller=true]
+# This is a template: it works in .github/workflows/ of the store's repository, under this file name.
+name: Daily run
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  push:
+    branches: [main]
+    paths: ['out.json', 'plugins/**']
+  workflow_dispatch:
+    inputs:
+      allow_smaller:
+        description: 'Allow a smaller list: write it also when many plugins are gone from it'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: daily-run
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STORE: ${{ github.repository }}
+    steps:
+      - name: Keep the schedule on
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --silent -X PUT "repos/$STORE/actions/workflows/run.yml/enable" || echo "::warning::The schedule could not be switched on again."
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          path: store
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: teydra/OpenAutark
+          ref: '0000000000000000000000000000000000000000'
+          path: program
+          sparse-checkout: |
+            services/plugins
+            apps/desktop/resources/feedback
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+
+      - name: Check out the index branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          there=0
+          git -C store ls-remote --exit-code origin refs/heads/index > /dev/null || there=$?
+          case "$there" in
+            0)
+              git -C store fetch --quiet --depth=1 origin refs/heads/index
+              git -C store worktree add --quiet -B index ../index FETCH_HEAD ;;
+            2)
+              echo "No branch index yet: this is the first run."
+              git -C store worktree add --quiet --orphan -b index ../index ;;
+            *)
+              echo "::error::GitHub did not say whether the branch index is there."
+              exit 1 ;;
+          esac
+
+      - name: Write the list
+        shell: bash
+        env:
+          ALLOW_SMALLER: ${{ inputs.allow_smaller }}
+        run: |
+          set -euo pipefail
+          MAIN_COMMIT=$(git -C store rev-parse HEAD)
+          export MAIN_COMMIT
+          node program/services/plugins/run.mjs --main store --index index --notes "$RUNNER_TEMP/notes.json" | tee "$RUNNER_TEMP/run.txt"
+
+      - name: Commit and push
+        shell: bash
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          git -C index add -A
+          head -n 1 "$RUNNER_TEMP/run.txt" | git -C index commit --quiet -F -
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          git -C index push --quiet origin HEAD:refs/heads/index
+
+      - name: Tell the authors
+        shell: bash
+        run: |
+          set -euo pipefail
+          node program/services/plugins/comments.mjs --notes "$RUNNER_TEMP/notes.json"

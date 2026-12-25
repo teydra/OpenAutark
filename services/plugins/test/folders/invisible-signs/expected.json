@@ -1,0 +1,14 @@
+{
+  "shows": "Signs that nobody sees or that turn the text round are left out, in plugin.json and in the page.",
+  "name": "garden",
+  "read": {
+    "title": "Garden planner",
+    "about": "What grows here.",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 151,
+  "hash": "8b96421165bd19a5992d8feadf119e284e106d48143af8ef19224a37b9681b7c"
+}

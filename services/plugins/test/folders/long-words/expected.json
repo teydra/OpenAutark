@@ -1,0 +1,14 @@
+{
+  "shows": "A title keeps 60 characters and a sentence 200, the three dots are one of them.",
+  "name": "garden",
+  "read": {
+    "title": "One two three four five six seven eight nine ten eleven twe…",
+    "about": "All about the garden and what grows in it this week. All about the garden and what grows in it this week. All about the garden and what grows in it this week. All about the garden and what grows in i…",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 413,
+  "hash": "7d6a84d0ae67de99958e19deff814aa1c01530f530994ab379c18d93dab00e7e"
+}

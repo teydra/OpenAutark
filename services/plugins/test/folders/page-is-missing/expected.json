@@ -1,0 +1,14 @@
+{
+  "shows": "plugin.json names a page that is not there.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": false,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 83,
+  "hash": "47ed5014dcb726241436bee51cc6770ccba3f3b935c746929452bc06400ef5ec",
+  "refused": "there is no such file"
+}

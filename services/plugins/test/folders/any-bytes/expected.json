@@ -1,0 +1,13 @@
+{
+  "shows": "Files that are no text, and names with blanks, deep folders and capital letters: sorted by plain code units.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 4,
+  "bytes": 63,
+  "hash": "6e7397be79c9820b6b88200eccf23d04336ea918d59e5354040b35686ac7febb"
+}

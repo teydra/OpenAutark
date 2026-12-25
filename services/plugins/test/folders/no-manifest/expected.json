@@ -1,0 +1,13 @@
+{
+  "shows": "A page alone is a plugin; without a title anywhere it is called after its name.",
+  "name": "my-day",
+  "read": {
+    "title": "My day",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 1,
+  "bytes": 15,
+  "hash": "4741a9b0cffe50f2acd8f6c9d40b51d6fce79a82df394a3de6c9ca3be4e17338"
+}

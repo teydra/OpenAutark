@@ -1,0 +1,13 @@
+{
+  "shows": "Entries of the wrong kind do not count, the others do.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 146,
+  "hash": "14ddd39b1c8c9cece69b9510dd651f7034a828eb2f0b37b04ba3589939b5a4d4"
+}

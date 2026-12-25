@@ -1,0 +1,13 @@
+{
+  "shows": "dashboard.html goes before index.html.",
+  "name": "garden",
+  "read": {
+    "title": "Dashboard",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 46,
+  "hash": "27739e479034f5de3e84af97a00349db10e3bbe4667ef08af30397dd7b1eab33"
+}
