@@ -4,8 +4,8 @@
 // marked as well, so the window hands it to its pages and does not take it for its own (ui/lib/rpc.ts).
 // The mark only ever takes something away: it is served on the person's own owner session alone, and refused on any other –
 // a paired phone or browser, a linked PC, an agent, the launch token.
-// Owns: what a page's calls run as (PAGE_SCOPE), who may pass them on, and the marked way out. Never: what that scope may
-// call and hear (security/page-calls.ts) or the fan-out of events (rpc/server.ts).
+// Owns: what a page's calls run as (PAGE_SCOPE), who may pass them on, whose eyes read what it shows, and the marked way out.
+// Never: what that scope may call and hear (security/page-calls.ts) or the fan-out of events (rpc/server.ts).
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import { isEvent } from '../../shared/api/protocol.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
@@ -20,6 +20,10 @@ export const NO_PAGES_HERE: WorkforceErrorData = { code: 'forbidden', message: "
 
 /** Whether this session may pass on its pages' calls. */
 export const hostsPages = (scope: ClientScope): boolean => scope.kind === 'owner' && isPersonScope(scope);
+
+/** Whether what this session is told is read by the person of this device: their own session, and a page, which stands in their
+ *  window. It decides only what is left out (another CEO's own chats) and gives a page no right of the person. */
+export const showsPerson = (scope: ClientScope): boolean => isPersonScope(scope) || (scope.kind === 'owner' && scope.page === true);
 
 /** The way out for the pages of one window: its connection, with every event marked. It ends with the window's (`close`), whose transport also hears the frames. */
 export function pageConnection(window: RpcConnection, close: () => void): RpcConnection {

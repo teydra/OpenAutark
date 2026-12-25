@@ -52,7 +52,7 @@ import { chatSection } from '../../shared/text/chat-sections.ts';
 
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
-export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes'>>;
+export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes' | 'numbers'>>;
 
 type SendInput = Parameters<ChatService['send']>[0];
 
@@ -103,7 +103,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   create(input: Parameters<ChatService['create']>[0]): Conversation {
-    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, now: this.s.clock.now() }, input);
+    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, numbers: this.s.numbers, now: this.s.clock.now() }, input);
     this.emitConversation(conversation.id);
     return conversation;
   }
