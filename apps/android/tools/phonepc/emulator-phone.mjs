@@ -20,7 +20,7 @@ const MAIN = 'Agents may work on this phone'; // the phone's own switch, and wha
 const SCREEN = 'Use its screen and apps';
 export const TITLE = 'Run agents on this phone';
 const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
-const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
+export const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
 const SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
 
 export class EmulatorPhone {
