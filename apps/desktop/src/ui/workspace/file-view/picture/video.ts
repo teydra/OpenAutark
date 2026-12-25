@@ -1,7 +1,7 @@
 // A tile's hvcC is the WebCodecs description; the length-prefixed HEVC access unit goes in unchanged.
 // Owns: device capability check and a bounded queue of independently decodable key frames.
 // Never: assumes a decoder because the browser has VideoDecoder, or retains a frame after drawing it.
-import { check } from './bounds.ts';
+import { check, type Size } from './bounds.ts';
 import { lay } from './geometry.ts';
 import { codec, type Photo } from './heif.ts';
 
@@ -15,12 +15,25 @@ function settle(context: CanvasRenderingContext2D, x: number, y: number) {
   context.getImageData(inside(at.x, width), inside(at.y, height), 1, 1);
 }
 
+// The last tiles are cut to the picture. Safari draws all of a frame, whatever part is asked for (WebKit bug 260459), and would
+// press the black filling into the picture. So such a tile goes whole onto a canvas, and the part is taken from there.
+function still(edge: HTMLCanvasElement, frame: VideoFrame, { width, height }: Size) {
+  edge.width = width;
+  edge.height = height;
+  const context = edge.getContext('2d');
+  check(context, unavailable);
+  context.drawImage(frame, 0, 0, width, height);
+  settle(context, width / 2, height / 2);
+  return edge;
+}
+
 export async function video(photo: Photo, context: CanvasRenderingContext2D, signal: AbortSignal) {
   check(typeof VideoDecoder !== 'undefined', unavailable);
   const { columns, tiles } = photo;
   const seen = new Set<number>();
   let failure: unknown;
   let decoder: VideoDecoder | undefined;
+  let edge: HTMLCanvasElement | undefined;
   const close = () => { if (decoder && decoder.state !== 'closed') decoder.close(); };
   const output = (frame: VideoFrame) => {
     try {
@@ -28,7 +41,10 @@ export async function video(photo: Photo, context: CanvasRenderingContext2D, sig
       check(tile && !seen.has(i) && !signal.aborted);
       const { width, height } = tile;
       const x = (i % columns) * width, y = Math.floor(i / columns) * height;
-      lay(context, frame, { width: frame.displayWidth, height: frame.displayHeight }, x, y, tile, photo);
+      if (x + width > photo.width || y + height > photo.height) {
+        edge ??= document.createElement('canvas');
+        lay(context, still(edge, frame, tile), tile, x, y, tile, photo);
+      } else lay(context, frame, { width: frame.displayWidth, height: frame.displayHeight }, x, y, tile, photo);
       settle(context, x + width / 2, y + height / 2);
       seen.add(i);
     } catch (error) { failure = error; }
@@ -66,5 +82,6 @@ export async function video(photo: Photo, context: CanvasRenderingContext2D, sig
     clearTimeout(timer);
     signal.removeEventListener('abort', close);
     close();
+    if (edge) edge.width = edge.height = 0;
   }
 }

@@ -100,8 +100,19 @@ test('grid in idat, crop, anti-clockwise turn, flip and independent JPEG preview
 });
 
 test('the tiles of a scaled photo meet on whole pixels and end with the picture, however it is turned: no line between them, none at the edge', async (t) => {
-  t.after(() => { for (const name of ['VideoDecoder', 'EncodedVideoChunk']) Reflect.deleteProperty(globalThis, name); });
+  t.after(() => { for (const name of ['VideoDecoder', 'EncodedVideoChunk', 'document']) Reflect.deleteProperty(globalThis, name); });
   Object.assign(globalThis, {
+    // A canvas between frame and picture: it remembers whose frame it holds, and that it holds all of it.
+    document: { createElement: () => {
+      const canvas: { width: number; height: number; timestamp: number; getContext(): object } = {
+        width: 0, height: 0, timestamp: -1,
+        getContext: () => ({
+          canvas, getImageData() {}, getTransform: () => ({ transformPoint: (point: object) => point }),
+          drawImage(frame: { timestamp: number }, ...place: number[]) { canvas.timestamp = String(place) === '0,0,512,512' ? frame.timestamp : -1; },
+        }),
+      };
+      return canvas;
+    } },
     EncodedVideoChunk: class { timestamp: number; constructor(of: { timestamp: number }) { this.timestamp = of.timestamp; } },
     VideoDecoder: class {
       static async isConfigSupported(): Promise<{ supported: boolean }> { return { supported: true }; }
@@ -127,11 +138,13 @@ test('the tiles of a scaled photo meet on whole pixels and end with the picture,
     const between: number[] = [], filling: number[][] = []; // told after the photo is done: what goes wrong while a tile is drawn, video() takes for the device's fault
     const context = {
       canvas, getImageData() {}, getTransform: () => ({ a, b, c, d, e, f, transformPoint }),
-      drawImage(frame: { timestamp: number }, left: number, top: number, wide: number, high: number, x: number, y: number, width: number, height: number) {
+      drawImage(frame: { timestamp: number; displayWidth?: number }, left: number, top: number, wide: number, high: number, x: number, y: number, width: number, height: number) {
         const from = transformPoint({ x, y }), to = transformPoint({ x: x + width, y: y + height });
         // The last column holds 448 pixels of the photo, the last row 464; what comes after them is filling.
         const own = [0, 0, frame.timestamp % 8 < 7 ? 512 : 448, frame.timestamp < 40 ? 512 : 464];
         if ([left, top, wide, high].some((n, i) => n !== own[i])) filling.push([frame.timestamp, left, top, wide, high]);
+        // Safari draws all of a frame, whatever part is asked for: a part has to come from a canvas.
+        if (frame.displayWidth && (wide < 512 || high < 512)) filling.push([frame.timestamp]);
         const past = (one: number, other: number, size: number) => Math.min(one, other) < -1e-6 || Math.max(one, other) > size + 1e-6;
         if (past(from.x, to.x, canvas.width) || past(from.y, to.y, canvas.height)) filling.push([frame.timestamp, from.x, from.y, to.x, to.y]);
         between.push(...[from.x, from.y, to.x, to.y].filter((edge) => Math.abs(edge - Math.round(edge)) > 1e-6));
