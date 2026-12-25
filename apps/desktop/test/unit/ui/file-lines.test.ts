@@ -199,6 +199,22 @@ test('storage slow to say how much was fetched today: nothing is fetched before 
   assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: AHEAD_FILES, bytes: 5 + SIZE });
 });
 
+test('a full phone that cannot note how much was fetched today fetches nothing ahead, at no start; with room again it goes on', async (t) => {
+  const on = phone(t);
+  t.after(() => { idb.fault = undefined; });
+  idb.fault = { name: 'QuotaExceededError', when: (key) => key.startsWith('file') };
+  const line = row('m1', 'c1', [picture('p1')]);
+  on.lines(line);
+  await settle();
+  for (let i = 0; i < 2; i++) { on.restart(); on.put(line); on.connect(); await settle(); }
+  assert.deepEqual(on.pc.asked, [], 'else the same picture came again at every start');
+  idb.fault = undefined;
+  on.connect();
+  await settle();
+  assert.deepEqual([on.pc.asked, holdsFile('p1')], [['p1'], true]);
+  assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: 1, bytes: SIZE }, 'what was never asked for is not counted');
+});
+
 test('a picture in an agent’s block takes no more of the day than it is big, also when its load breaks', async (t) => {
   const on = phone(t);
   const [b1, b2, big, no, cut] = ['b1', 'b2', 'b3', 'b4', 'b5'].map((id) => id.padEnd(64, '0')) as [string, string, string, string, string];

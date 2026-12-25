@@ -402,9 +402,10 @@ export async function savedAhead(): Promise<Ahead | undefined> {
   return found && [found.since, found.files, found.bytes].every(Number.isFinite) ? (found as Ahead) : undefined;
 }
 
-export function saveAhead(count: Ahead): void {
+/** Throws when the storage does not take it (a full disk). */
+export async function saveAhead(count: Ahead): Promise<void> {
   const from = era;
-  void serial(async () => { if (from === era) await idbSet(AHEAD, { ...count }); }).catch(() => undefined);
+  await serial(async () => { if (from === era) await idbSet(AHEAD, { ...count }); });
 }
 
 /** Everything goes (this device was removed from its company). */

@@ -171,13 +171,15 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
         const [id, { bytes }] = next;
         if (bytes === undefined) { await measure(id, next[1]); continue; }
         wanted.delete(id);
-        count.files++;
-        count.bytes += bytes; // reserve before asking: a broken link can cost bytes too
-        saveAhead(count);
+        // Reserved, and on the disk, before asking: a broken link can cost bytes too, and a count the disk does not take would
+        // begin anew at every start. So a full phone fetches nothing ahead (it throws here); the next connection looks again.
+        const reserved = { ...count, files: count.files + 1, bytes: count.bytes + bytes };
+        await saveAhead(reserved);
+        count = reserved;
         try {
           const loaded = await readStored(id, max);
           count.bytes += loaded.size - bytes;
-          saveAhead(count);
+          void saveAhead(count).catch(() => undefined); // what was reserved stands
           tried.add(id);
         } catch (error) {
           // Refused: not again. Otherwise the connection broke: the next one looks for it again.
