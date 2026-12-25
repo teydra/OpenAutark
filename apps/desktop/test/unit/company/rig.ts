@@ -141,13 +141,22 @@ export class World {
     return json(await other.remote.handle(json(body), { address: from.address.replace(/^http:\/\/|:\d+$/g, '') }) as Record<string, unknown>);
   }
 
+  private readonly held = new Map<Dev, Promise<void>>();
+  /** From now on this device's dials stop in their handshake, so the other PC's dial links first; the returned function lets them go on. */
+  hold(dev: Dev): () => void {
+    let go!: () => void;
+    this.held.set(dev, new Promise((resolve) => { go = resolve; }));
+    return () => { this.held.delete(dev); go(); };
+  }
+
   /** A mesh dial: a socket pair whose other end the target's mesh accepts (a refusal closes it with 4003). */
   private async dial(from: Dev, target: string): Promise<ReturnType<typeof socketPair>[0]> {
     const other = [...this.devs.values()].find((entry) => target.startsWith(entry.address));
     if (!other || other.off || from.off) throw new Error('unreachable');
     const [mine, theirs] = socketPair();
     void other.mesh.accept(theirs).catch(() => { from.refused.push(other.name); });
-    return mine;
+    const held = this.held.get(from);
+    return held ? { ...mine, onMessage: (listener) => mine.onMessage((data, isText) => { void held.then(() => listener(data, isText)); }) } : mine;
   }
 
   /** "Enter a code" on `dev`, then the code both sides show once remote2 ran. */
