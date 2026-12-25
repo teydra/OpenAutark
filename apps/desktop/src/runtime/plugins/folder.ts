@@ -10,7 +10,7 @@
 
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import type { PluginDevices, PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { cleanText } from '../../shared/text/clean.ts';
 import { ROOT_PLUGINS } from '../root/layout.ts';
 import { jsonProblem, OpenFile, type Parsed } from '../root/open-file.ts';
@@ -29,6 +29,8 @@ export interface Manifest {
   about?: string;
   icon?: string;
   dashboard?: string;
+  /** Absent: its dashboard shows on every kind of device. */
+  devices?: PluginDevices;
   internet: boolean;
   /** Entries that are not used, one sentence each. */
   notes: string[];
@@ -109,6 +111,8 @@ export function parseManifest(text: string): Parsed<Manifest> {
   };
   const value: Manifest = { internet: source.internet === true, notes };
   if (source.internet !== undefined && typeof source.internet !== 'boolean') notes.push('plugin.json: "internet" has to be true or false, without quotes.');
+  if (source.devices === 'pc' || source.devices === 'phone') value.devices = source.devices;
+  else if (source.devices !== undefined && source.devices !== null) notes.push('plugin.json: "devices" has to be "pc" or "phone". Without it the dashboard shows on both.');
   for (const [key, max] of [['title', 80], ['about', 400], ['icon', 300], ['dashboard', 500]] as const) {
     const text = words(key, max);
     if (text !== undefined) value[key] = text;

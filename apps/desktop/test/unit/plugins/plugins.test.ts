@@ -185,6 +185,24 @@ test('the web stays off while the mode holds it, and a paused plugin says so', a
   assert.equal((await call<{ policy: string }>('plugins.open', { id: 'a' })).policy, SANDBOX_CSP);
 });
 
+test('a plugin can say that its dashboard is for PCs only or for phones only; a wrong word is named and it shows on both', async (t) => {
+  const { list, write } = setup(t);
+  write('a/index.html', '<p>a</p>');
+  const [plain] = await list();
+  assert.equal('devices' in plain, false);
+  for (const devices of ['pc', 'phone']) {
+    write('a/plugin.json', JSON.stringify({ devices, about: `for ${devices}` }));
+    const [info] = await list();
+    assert.deepEqual([info.devices, info.problem], [devices, undefined]);
+  }
+  for (const devices of ['tablet', ['pc'], true]) {
+    write('a/plugin.json', JSON.stringify({ devices, about: `wrong ${String(devices)}` }));
+    const [info] = await list();
+    assert.equal('devices' in info, false);
+    assert.match(info.problem ?? '', /"devices" has to be "pc" or "phone"/);
+  }
+});
+
 test('broken and wrong entries: the last good plugin.json stays, every problem names the file', async (t) => {
   const { list, write } = setup(t);
   write('a/index.html', '<p>a</p>');
