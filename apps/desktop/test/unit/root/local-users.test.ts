@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { createLocalUser, listLocalUsers, openLocalUser } from '../../../src/runtime/root/local-users.ts';
+import { createLocalUser, listLocalUsers, openLocalUser, usersApart, withLocalUser } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, LEGACY, profileFile } from '../../../src/runtime/root/person.ts';
 import { localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 
@@ -72,6 +72,32 @@ test('adding a namesake and switching back leave existing links, photos, setting
   assert.equal(profileEntries(app, listCompanies(app)).length, 3);
   assert(files.every((file, i) => before[i].equals(readFileSync(file))));
   assert(old.every((company, i) => profileLogins(company) === stores[i]));
+});
+
+test('companies from before there were users are one row, which any of their ids opens; an added user has their own', (t) => {
+  const { app, setup, restart } = pc();
+  const [here, other, bare] = [randomUUID(), randomUUID(), randomUUID()];
+  const store = randomUUID();
+  bind(setup(1).dataDir, { id: here, storeId: LEGACY });
+  bind(setup(2, 'Dana Day').dataDir, { id: other, storeId: store });
+  bind(setup(3, '').dataDir, { id: bare, storeId: randomUUID() });
+  const added = createLocalUser(app, 'Lou');
+  bind(setup(4, 'Lou').dataDir, { id: added.id, storeId: added.id });
+  const rows = () => listLocalUsers(restart()).map((row) => row.id).sort();
+  const opened = (id: string) => openLocalUser(restart(), id).companies.map((row) => row.id);
+  assert.deepEqual(rows(), [here, other, bare, added.id].sort());
+  assert.deepEqual(opened(other), ['company-2']);
+  usersApart.on = true;
+  t.after(() => { usersApart.on = false; });
+  assert.deepEqual(rows(), [here, added.id].sort(), 'the current company names the row');
+  for (const id of [here, other, bare]) assert.deepEqual(opened(id), [null, 'company-2', 'company-3']);
+  assert.deepEqual(opened(added.id), ['company-4']);
+  const names = [here, other, bare].map((id) => { const { profile } = openLocalUser(app, id); assert.equal(profile.id, id); return profile.name; });
+  assert.deepEqual(names, ['Dana Lane', 'Dana Day', 'Dana Lane'], 'a name of its own stays; without one the row\'s name shows');
+  assert.throws(() => openLocalUser(app, randomUUID()), { code: 'not_found' });
+  const owners: unknown[] = [];
+  withLocalUser(app, other, (owner) => { owners.push(owner); return 'company-5'; });
+  assert.deepEqual(owners, [{ id: other, storeId: store }], 'a new company gets the chosen id and the store that goes with it');
 });
 
 test('a company-free PC can create, reopen and validate users without making company or owner files', () => {

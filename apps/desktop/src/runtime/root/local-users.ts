@@ -184,15 +184,43 @@ export function companiesOfUser(app: App): CompanyEntry[] {
   return all.filter((entry) => entry.current || (own !== undefined && userOf(companyFolder(app, entry.id)!) === own));
 }
 
-export function listLocalUsers(app: App): LocalProfile[] {
-  return Array.from(homes(app).values(), ({ profile }) => profile);
+/** Whether two profile ids are one user to the picker: ids that no registration names are, as in companiesOfUser. */
+export function oneLocalUser(app: App, a: string, b: string): boolean {
+  if (a === b || !usersApart.on || !app.companies) return a === b;
+  const registry = path.join(app.companies.dir, '.profiles', 'local');
+  return !registered(registry, a) && !registered(registry, b);
 }
+
+/** The user with this id: all of their companies, whichever of their ids those have. The profile keeps the id and a name of
+ * its own; one without a name shows the current company's, or the first there is. */
+function whole(app: App, all: Map<string, LocalHome>, id: string): LocalHome | undefined {
+  const own = all.get(id);
+  const parts = own ? Array.from(all.values()).filter(({ profile }) => oneLocalUser(app, id, profile.id)) : [];
+  if (!own || parts.length < 2) return own;
+  const listed = new Set(parts.flatMap(({ companies }) => companies.map((entry) => entry.id)));
+  return { profile: own.profile.name ? own.profile : { ...shown(parts), id }, companies: listCompanies(app).filter((entry) => listed.has(entry.id)) };
+}
+
+/** Which of one user's profiles stands for them. */
+function shown(parts: LocalHome[]): LocalProfile {
+  const named = parts.filter(({ profile }) => profile.name);
+  return (named.find(({ companies }) => companies.some((entry) => entry.current)) ?? named[0] ?? parts[0]).profile;
+}
+
+/** One row for each user. */
+export function listLocalUsers(app: App): LocalProfile[] {
+  const all = Array.from(homes(app).values());
+  return all.filter(({ profile }) => profile === shown(all.filter((other) => oneLocalUser(app, profile.id, other.profile.id)))).map(({ profile }) => profile);
+}
+
+const chosen = (home: LocalHome | undefined): LocalHome => {
+  if (!home) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
+  return home;
+};
 
 /** A fresh local snapshot, not permission to open a company. Recheck the binding at that action. */
 export function openLocalUser(app: App, id: string): LocalHome {
-  const home = homes(app, id).get(id);
-  if (!home) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
-  return home;
+  return chosen(usersApart.on ? whole(app, homes(app), id) : homes(app, id).get(id));
 }
 
 /** Flush the card before retiring its only earlier copy. Never truncate a live registration in place. */
@@ -236,18 +264,19 @@ function selectedStore(app: App, home: LocalHome, initial: boolean): { storeId: 
   return { storeId, fresh: path.join(stores, storeId) };
 }
 
-/** For local creation only. A selection made before the first owner record must already stand on its
+/** For local creation only, and for exactly this id: a new company gets one profile and its store, also where the picker shows
+ * several ids as one user. A selection made before the first owner record must already stand on its
  * own: recording old companies cannot turn an inferred name into a choice. Publish the binding last. */
 export function withLocalUser(app: App, id: string, reserve: (owner: Owner) => string): string {
   if (!app.companies) throw unavailable();
   const { dir } = app.companies;
-  const before = openLocalUser(app, id);
+  const before = chosen(homes(app, id).get(id));
   checkProfile(before.profile.name, before.profile.photo);
   let published: string | undefined;
   try {
     if (!hasOwners(dir)) owners(app, () => {});
     return owners(app, () => {
-      const home = openLocalUser(app, id);
+      const home = chosen(homes(app, id).get(id));
       const { profile } = home;
       checkProfile(profile.name, profile.photo);
       const registered = registration(path.join(dir, '.profiles', 'local'), id);

@@ -20,7 +20,7 @@
 
 import path from 'node:path';
 import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, saveProfile } from '../../root/profiles.ts';
-import { companiesOfUser, createLocalUser, listLocalUsers, openLocalUser, severalUsers } from '../../root/local-users.ts';
+import { companiesOfUser, createLocalUser, listLocalUsers, oneLocalUser, openLocalUser, severalUsers } from '../../root/local-users.ts';
 import { verifiedBindings, type App } from '../../root/person.ts';
 import { statFile } from '../../root/text-doc.ts';
 import { fromMain } from './security.ts';
@@ -308,7 +308,8 @@ function stillListed(app: App, profileId: string, id: string | null): boolean {
   const dir = companyFolder(app, id);
   if (!dir) return false;
   try {
-    return verifiedBindings(app)(dir)?.id === profileId && !statFile(path.join(dir, REMOVED_FILE));
+    const owner = verifiedBindings(app)(dir)?.id;
+    return !!owner && oneLocalUser(app, owner, profileId) && !statFile(path.join(dir, REMOVED_FILE));
   } catch { return false; }
 }
 
