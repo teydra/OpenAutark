@@ -1,7 +1,7 @@
 // B-058 F2 (live 30.10.: up to 5.8 s between "microphone open" and the tap lost the first words): lib/microphone.ts
 // readies its audio graph while the device opens – the context exists before getUserMedia answers and the first
 // block after it is delivered; where the browser cannot resample, the device rate is used; a refused microphone
-// closes the readied graph.
+// closes the readied graph. The graph of a realtime call has no loudspeaker behind it.
 // Owns: these assertions only. Never: a real device or audio graph.
 
 import { test } from 'node:test';
@@ -13,9 +13,10 @@ let refuseRate = false;
 class FakeContext {
   readonly sampleRate: number;
   readonly destination = {};
+  readonly sink?: unknown;
   closed = false;
   processor: { onaudioprocess: ((event: Block) => void) | null } | null = null;
-  constructor(options?: { sampleRate?: number }) { this.sampleRate = options?.sampleRate ?? 48_000; contexts.push(this); }
+  constructor(options?: { sampleRate?: number; sinkId?: unknown }) { this.sampleRate = options?.sampleRate ?? 48_000; this.sink = options?.sinkId; contexts.push(this); }
   createMediaStreamSource() {
     if (refuseRate && this.sampleRate !== 48_000) throw new Error('Connecting AudioNodes from AudioContexts with different sample-rate is not supported');
     return { connect() {}, disconnect() {} };
@@ -92,4 +93,20 @@ test('without a sample listener only the stream is opened, no audio graph', asyn
   device.open?.(stream().stream);
   await opening;
   assert.equal(contexts.length, 0);
+});
+
+// 25.12.2026, a call on an Android 16 emulator: once the worklet is there, the browser stops and starts the graph's output. Android
+// refused that start (AAudio -895), the graph stood still, and the call listened for 17 s without hearing anything.
+test('the microphone of a realtime call runs with no loudspeaker behind it', async () => {
+  const { browserDeps } = await import('../../../src/ui/chat/call/realtime-call.ts');
+  contexts.length = 0;
+  let blocks = 0;
+  const opening = browserDeps.openMicrophone(() => { blocks++; });
+  await settle();
+  device.open?.(stream().stream);
+  const mic = await opening;
+  assert.deepEqual(contexts.map((context) => context.sink), [{ type: 'none' }]);
+  block(contexts[0]);
+  assert.equal(blocks, 1, 'its blocks still come');
+  mic.close();
 });
