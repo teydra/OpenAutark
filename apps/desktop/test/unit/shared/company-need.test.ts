@@ -20,6 +20,30 @@ test('a company with nothing to do stays closed', () => {
   }
 });
 
+test('a file exchange starts only a company at rest, including a slot missed while it was closing', () => {
+  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
+  const files = { ...work(false), at: run.at, filesAt: run.at - MIN };
+  assert.deepEqual(need({ run, work: files }), { at: NOW, why: 'files' });
+  assert.equal(need({ run, work: { ...files, removed: true } }), undefined);
+  assert.equal(need({ run, work: { ...files, filesAt: Number.NaN } }), undefined);
+  assert.equal(need({ work: files }), undefined);
+  assert.equal(need({ run: { ...run, state: 'running' }, work: files }), undefined);
+  for (const by of ['person', 'system', 'update', 'launcher'] as const) {
+    assert.equal(need({ run: { ...run, by, at: BOOT - MIN }, work: files }), undefined);
+    assert.equal(need({ run: { ...run, by }, work: files }), undefined);
+  }
+});
+
+test('the earlier time starts a resting company; on a tie, its own work wins', () => {
+  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
+  const filesAt = NOW + MIN;
+  const first = (next: number) => need({ run, work: { ...work(false, next), filesAt } });
+  assert.deepEqual(first(filesAt + 1), { at: filesAt, why: 'files' });
+  assert.deepEqual(first(filesAt - 1), { at: filesAt - 1, why: 'due' });
+  assert.deepEqual(first(filesAt), { at: filesAt, why: 'due' });
+  assert.deepEqual(need({ run, work: { ...work(true), filesAt: NOW - MIN } }), { at: NOW, why: 'open' });
+});
+
 test('open work starts it at once after a restart, a power cut, a kill – and after a quit from before the restart', () => {
   for (const run of [{ state: 'quit', by: 'system', at: BOOT - MIN }, { state: 'running', at: BOOT - 600 * MIN, pid: 7 }, { state: 'quit', by: 'person', at: BOOT - 60 * MIN }, { state: 'running', at: NOW - MIN, pid: 7 }] as const) {
     assert.deepEqual(need({ run, work: work(true) }), { at: NOW, why: 'open' });

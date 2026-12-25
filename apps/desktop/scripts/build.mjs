@@ -4,7 +4,7 @@
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/plugin-host.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/local-users.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/plugin-host.mjs  app/ui/**
 
 import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { swPrecacheDefines } from './sw-precache.mjs';
 import { addLicences } from './bundle-licences.mjs';
+import { pdfFiles } from './pdf-files.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'app');
@@ -68,9 +69,17 @@ const calendarRuntime = {
 };
 
 const targets = {
-  main: () => build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal }),
+  // loader.css beside it: the floating button's page is no part of the UI's stylesheet and shows the same loader (main/float-bar-page.ts).
+  main: async () => {
+    await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal });
+    await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
+  },
+  // __LOADER_CSS__: the user picker's page loads nothing, so the loader's movement is built into it (preload/local-users-page.ts).
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
-  preload: () => build({ ...common, entryPoints: { preload: 'src/preload/index.ts', meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts' }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
+  preload: () => build({ ...common, define: { ...common.define, __LOADER_CSS__: JSON.stringify(readFileSync(path.join(root, 'src/ui/styles/loader.css'), 'utf8')) }, entryPoints: {
+    preload: 'src/preload/index.ts', 'local-users': 'src/preload/local-users.ts',
+    meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts',
+  }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   // node22: the headless runtime also runs on a plain Node 22.16+ (cloud PCs, scripts/runtime-tarball.mjs), not only
   // Electron's – with the DisposableStack that Node 22 lacks (scripts/runtime-node22-shim.mjs).
@@ -128,6 +137,7 @@ const targets = {
     await cp('assets/badge.png', output('badge.png')); // the notices' status-bar badge (ui/pwa/sw.ts)
     await cp('assets/icon.png', output('icon.png'));
     await cp('assets/icon-maskable.png', output('icon-maskable.png'));
+    await pdfFiles(path.join(root, 'node_modules'), output('pdf')); // 24.12.2026: what the PDF view reads (workspace/file-view/pdf)
   },
   // 17.11.2026: the page of main's hidden video preview window (main/media-preview.ts reads it as wf-file://media-preview/page.js), with mediabunny inside.
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),

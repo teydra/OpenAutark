@@ -13,6 +13,7 @@ import type { Host } from '../host.ts';
 import { newCompanyPending, openAsNewCompany } from '../portability/new-company.ts';
 import { applyPendingRestore, restorePending } from '../portability/restore.ts';
 import type { Network } from './network.ts';
+import { filesAt } from '../devices/sync/lane.ts';
 import { stopCalls } from '../calls/wiring.ts';
 import { stopCalendar } from './calendar.ts';
 import { stopCloud } from './cloud.ts';
@@ -53,7 +54,7 @@ export interface StopStep {
 export function stopSteps(core: Core, network: Network): StopStep[] {
   const s = core.services;
   return [
-    { name: 'work state', run: () => core.workState.stop() }, // 12.1.3: the word before a turn is cut, for the next start
+    { name: 'work state', run: () => core.workState.stop(filesAt(s)) }, // 12.1.3: the word before a turn is cut, for the next start
     { name: 'restart pause', run: () => network.restartPause?.close() }, // 16.11.2026: its timer ends; nothing starts the dispatcher again
     { name: 'dispatcher', run: () => core.dispatcher.stop() },
     { name: 'calls', run: () => stopCalls(s) }, // realtime sessions close
@@ -76,7 +77,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'peer', run: () => network.peer.close() },
     { name: 'http', run: () => network.http.close() },
     { name: 'mesh', run: () => core.mesh.close() },
-    { name: 'work state, last word', run: () => core.workState.last(core.scheduler.earliest()) }, // 24.12.2026: a line that came in since the first one
+    { name: 'work state, last word', run: () => core.workState.last(core.scheduler.earliest(), filesAt(s)) }, // 24.12.2026: a line that came in since the first one
     { name: 'engines', run: () => core.engines.dispose() },
     { name: 'processes', run: () => core.supervisor.killAll() },
     { name: 'data lifecycle', run: () => s.dataLifecycle?.stop() }, // no retention pass after this

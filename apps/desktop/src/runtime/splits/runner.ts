@@ -290,7 +290,7 @@ export class SplitRunner {
     // Its turn came to its end: what it had in its input is read. While a command of it runs, or has news, it may wait for that.
     const turnOver = goesOn || end.status === 'done' || end.unfinished === true || end.error === NOTHING_BACK;
     this.core.commands.ran(splitId, turnOver);
-    if (turnOver && !goesOn && !end.unfinished && !this.core.calledBack.has(splitId) && this.core.commands.open(splitId) && waitsForCommand(this.core.deps.runs, splitId, end.runId)) {
+    if (turnOver && !goesOn && !this.core.calledBack.has(splitId) && this.core.commands.open(splitId) && waitsForCommand(this.core.deps.runs, splitId, end.runId)) {
       this.restarts.delete(splitId);
       this.core.repo.updateSplit(splitId, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });
       this.after(split.groupId);

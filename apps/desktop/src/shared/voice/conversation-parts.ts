@@ -130,6 +130,13 @@ export function entered(chat: TalkingChat, call: ResultOf<'calls.start'> | undef
   if (chat.joined && chat.sentSeq === 0) chat.sentSeq = null;
 }
 
+/** The wait for a reply is over. */
+export function clearTimer(chat: TalkingChat): void {
+  const cancel = chat.cancelTimer;
+  chat.cancelTimer = undefined;
+  cancel?.();
+}
+
 /** The newest words said in the call by others, by row (the echo check). */
 export function remember(chat: TalkingChat, id: string, body: string): void {
   const lately = chat.lately ??= new Map();

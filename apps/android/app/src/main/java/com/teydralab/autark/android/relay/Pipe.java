@@ -26,6 +26,9 @@ public interface Pipe {
     /** True for the small tunnel the meeting server still gives once its daily total is spent or its tunnels are switched off: enough to agree on a direct way, not for a page. */
     default boolean small() { return false; }
 
+    /** Once closed: why, as one of Ended's kinds. */
+    default String why() { return Ended.HERE; }
+
     /** Pings now and ends the pipe when nothing answers within RelayLink.PROBE_MS (a tunnel's server link is probed itself). */
     default void probe() {}
 

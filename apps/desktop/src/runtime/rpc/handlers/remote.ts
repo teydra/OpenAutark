@@ -11,6 +11,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
+import { heldBy } from '../../remote/already-here.ts';
 import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
 import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
@@ -38,13 +39,15 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     const { remote } = ctx.extras;
+    const { app } = ctx.services.host;
     const code = pairCode(input(params), 'code');
     await remote.keyReady();
     const { companyId, myId } = remote.ids();
-    if (code === companyId || code === myId) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.');
-    const here = await companyWithCode(ctx.services.host.app, code, { signal: ctx.signal, timeoutMs: CODES_MS });
-    if (here) throw new WorkforceError('conflict', `${here.label} is on this PC already. Open it from the menu at the company name.`);
-    await remote.find(code);
+    // each refusal names the folder that holds the company (HeldHere): the picker of this PC's users says whose it is by it
+    if (code === companyId || code === myId) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.', { details: { heldBy: heldBy(app) } });
+    const here = await companyWithCode(app, code, { signal: ctx.signal, timeoutMs: CODES_MS });
+    if (here) throw new WorkforceError('conflict', `${here.label} is on this PC already. Open it from the menu at the company name.`, { details: { heldBy: here.id } });
+    await remote.find(code, (company) => heldBy(app, company));
     return { ok: true as const };
   });
   table.add('remote.connect', { agent: 'person-secure', secure: true, params: {

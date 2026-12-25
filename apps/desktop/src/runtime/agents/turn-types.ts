@@ -59,6 +59,10 @@ export interface TurnControl {
   others?: Map<string, { seq: number; told?: boolean }>;
   /** 08.12.2026: lines offered to an engine that confirms later (Engine.steerConfirms) and no model request has had yet. */
   unconfirmed?: Set<OfferedLines>;
+  /** 6.1.39: what this turn read of wakes that still wait, by their key; they go once it is done (read-wakes.ts). */
+  wakesRead?: Map<string, string>;
+  /** 6.1.39: for each note and line the session of this attempt was told on the way (dispatch-steer.ts push), what makes it unread again: a run that goes on without that session never had it (turn.ts bindTurn). */
+  told?: Array<() => void>;
   /** Why the dispatcher aborted the turn (the first abort decides): the human pressed Stop or
    *  Cancel, an important message took over, or the runtime shuts down. */
   stopKind?: StopKind;

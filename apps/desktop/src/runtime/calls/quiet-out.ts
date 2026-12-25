@@ -7,18 +7,24 @@
 
 import { soundLeg } from '../../shared/model/call-audio.ts';
 import { callDevices, callHolder, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
-import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
 import { withoutDevices } from './call-row.ts';
 import { legStay, over, sameStay } from './stay.ts';
 
-/** The quiet legs beside the holder that leave with a hang-up on `who` (callHolder form); none when `who` has not its person's sound. The same phone, in again by another stay, hung up nowhere. */
-export function quietWith(record: CallRecord, who: string): CallJoin[] {
+/** The legs that leave with a hang-up on `who` (callHolder form), the holder's too; none when `who` has not its person's sound. The same phone, in again by another stay, hung up nowhere. */
+function along(record: CallRecord, who: string): CallJoin[] {
   const loud = callDevices(record).find((leg) => callHolder(leg) === who), person = loud?.personId;
   if (!loud || !person || soundLeg(record, person) !== who) return [];
   const cameBack = (leg: CallJoin) => samePhone(leg, loud) && !sameStay(legStay(record, loud), legStay(record, leg));
-  return (record.joined ?? []).filter((leg) => leg.personId === person && callHolder(leg) !== who && pictureAgent(leg) === undefined && !cameBack(leg));
+  return callDevices(record).filter((leg) => leg.personId === person && callHolder(leg) !== who && !cameBack(leg));
 }
+const holds = (record: CallRecord, leg: CallJoin): boolean => !record.holderOut && callHolder(leg) === callHolder(record);
+
+/** The quiet legs beside the holder that leave with a hang-up on `who`. */
+export const quietWith = (record: CallRecord, who: string): CallJoin[] => along(record, who).filter((leg) => !holds(record, leg));
+
+/** Whether the device that holds the call is such a quiet one: it leaves as a holder does, so the call goes on by the next device or ends (call-log.ts noted). */
+export const quietHolds = (record: CallRecord, who: string): boolean => along(record, who).some((leg) => holds(record, leg));
 
 /** `row` without the quiet legs that `before` gives to `who`. Their stays are over: a PC with such a leg reads there that it is out. */
 export function withoutQuiet(row: CallRecord, before: CallRecord, who: string): CallRecord {

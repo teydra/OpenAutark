@@ -33,7 +33,7 @@ import { placeOf, targets } from './take-targets.ts';
 import { primeSpeech } from './conversation-audio.ts';
 import { fieldTake, keepOf } from './field-words.ts';
 import { dropChip, dropRecording, keptOutcome, recordingChip, recordingOnly, sayNothingHeard, type DictationOutcome } from './take-outcome.ts';
-import { setCallMuted } from '../call/mute.ts';
+import { notStarted } from '../call/lost-pc.ts';
 import { cannotSpeak } from './device-speech.ts';
 import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
 
@@ -57,17 +57,18 @@ function conversation(): PageConversation {
 }
 
 /** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
- *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device). */
-export async function startVoice(conversationId: string, callId?: string): Promise<boolean> {
+ *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device);
+ *  `goesOn`: the chat's call goes on in it after its live voice ended. */
+export async function startVoice(conversationId: string, callId?: string, goesOn = false): Promise<boolean> {
   if (iosStoreTextOnly()) return false;
   primeSpeech();
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
-  if (!voiceSessions.peek().length) { setCallMuted(false); cannotSpeak.value = false; } // B-085: a new call starts unmuted, however the last one ended; 3.1.96: and without the last one's "can't speak"
+  if (!voiceSessions.peek().length) cannotSpeak.value = false; // 3.1.96: a new call starts without the last one's "can't speak" (Mute: call-start.ts begun)
   try {
     await conversation().start(conversationId, callId);
     return true;
   } catch (error) {
-    if (!(error instanceof ConversationCancelled)) toastError(error, 'Conversation could not start');
+    if (!(error instanceof ConversationCancelled)) { const why = notStarted(error, goesOn); toastError(why.error, why.title, why.stays); }
     return false;
   }
 }

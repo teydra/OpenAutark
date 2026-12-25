@@ -41,4 +41,5 @@ test('what the pages name exists, each command and key on one page', () => {
   assert.equal(pageOfKey('preferences.keepPcAwake'), 'pc', 'the longer name wins');
   assert.equal(pageOfMethod('security.saveTrustAgreement'), 'security');
   assert.equal(pageOfKey('profile.deviceUse'), 'security');
+  assert.equal(pageOfKey('profile.companyNote'), 'security');
 });

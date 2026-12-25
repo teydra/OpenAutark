@@ -46,7 +46,7 @@ import { settingsReply } from './settings-reply.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
 import { parseFrame } from './connection.ts';
-import type { RpcConnection } from './connection.ts';
+import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
 import { hostsPages, NO_PAGES_HERE, PAGE_SCOPE, pageConnection } from './page-client.ts';
@@ -146,7 +146,7 @@ export class RpcServer {
     this.relinked(scope, client.abort.signal);
     connection.onCallRun?.((run) => { if (!client.closed && scope.kind === 'device') this.relinked(scope, client.abort.signal, run); });
     this.ensureBus();
-    connection.onMessage((data) => this.receive(client, data));
+    connection.onMessage((data, via) => this.receive(client, data, via));
     connection.onClose(() => client.detach());
     return () => this.drop(client);
   }
@@ -211,17 +211,17 @@ export class RpcServer {
 
   // ------------------------------------------------------------------ requests
 
-  private receive(client: Client, data: unknown): void {
+  private receive(client: Client, data: unknown, via?: CallVia): void {
     if (client.closed) return;
     const frame = parseFrame(data);
     if (!frame || !isRequest(frame)) return; // clients only send requests (Hello is the transport's)
     if (typeof frame.id !== 'number' || !Number.isFinite(frame.id)) return; // nothing to reply to
     const caller = frame.page === undefined ? client : this.pagesOf(client);
-    if (caller) void this.handleRequest(caller, frame);
+    if (caller) void this.handleRequest(caller, frame, caller === client ? via : undefined);
     else this.send(client, { id: frame.id, error: NO_PAGES_HERE });
   }
 
-  private async handleRequest(client: Client, request: RpcRequest): Promise<void> {
+  private async handleRequest(client: Client, request: RpcRequest, via?: CallVia): Promise<void> {
     if (client.inflight >= MAX_INFLIGHT) {
       this.send(client, { id: request.id, error: { code: 'rate_limited', message: 'Too many requests at once.', retryAfterMs: 1000 } });
       return;
@@ -232,6 +232,7 @@ export class RpcServer {
     let replied = false;
     try {
       const ctx = this.context(callScope(client.scope, request), client.topics, client.abort.signal);
+      if (via) ctx.via = via;
       const seen = (result: unknown): unknown => seenBy(client.scope, request.method, result) ?? null;
       ctx.replyNow = (result) => {
         if (replied) return;

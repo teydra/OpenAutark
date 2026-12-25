@@ -3,14 +3,16 @@
 // 6 × 0xFF and its MAC 16 times, as UDP broadcast to port 9 (and 7). MAC learning: each PC names its own wired and Wi-Fi
 // MACs in its caps (`caps.macs`, mesh.ts start), which its links keep after it went (repo patch merges caps), so this
 // PC still knows them when that PC sleeps.
-// Sent: by the Start button (mesh.ts wake) and once when an agent's call could not reach my own linked PC (call-ends.ts),
-// at most once per PC in RESEND_MS. Whether the PC starts is its BIOS/adapter setting ("Wake on Magic Packet"); a woken
-// PC's app connects by itself.
-// Owns: the packet, the MAC list, its sending and the Start button's order (packet, then helper). Never: sends to another person's PC, to a MAC no PC named, or beyond
-// this network's broadcast addresses and the PC's last LAN addresses.
+// Sent: by the Start button (mesh.ts wake), once when an agent's call could not reach my own linked PC (call-ends.ts), at
+// most once per PC in RESEND_MS, and when another of my PCs asks for it (sync/wake-near.ts): it is heard only in the network
+// that PC is in. Whether the PC starts is its BIOS/adapter setting ("Wake on Magic Packet"); a woken PC's app connects by itself.
+// Owns: the packet, the MAC list, its sending, whether a PC was last in this network and the Start button's order (helper,
+// then packet). Never: sends to another person's PC, to a MAC no PC named, or beyond this network's broadcast addresses and
+// the PC's last LAN addresses.
 
 import dgram from 'node:dgram';
 import os from 'node:os';
+import { WorkforceError } from '../../shared/errors.ts';
 import type { DeviceRecord } from './repo.ts';
 import { ownPc } from './wake.ts';
 
@@ -82,6 +84,19 @@ export function lanHosts(addresses: readonly string[]): string[] {
   return [...out].slice(0, 4);
 }
 
+const bits = (ip: string): number => ip.split('.').reduce((sum, part) => ((sum << 8) | Number(part)) >>> 0, 0);
+
+/**
+ * Whether that PC was last in a network this PC is in now; undefined when nothing it named can tell. Every interface here
+ * counts, a virtual switch's too (it can carry the real address). An address both PCs have (a virtual network's usual .1) tells nothing.
+ */
+export function inNetworkOf(record: Pick<DeviceRecord, 'addresses'>, interfaces: Interfaces = os.networkInterfaces()): boolean | undefined {
+  const nets = Object.values(interfaces).flatMap((list) => list ?? []).filter((one) => !one.internal && one.family === 'IPv4' && Boolean(one.netmask) && bits(one.netmask) !== 0);
+  const hosts = lanHosts(record.addresses ?? []).filter((host) => !nets.some((one) => one.address === host));
+  if (!hosts.length) return undefined;
+  return hosts.some((host) => nets.some((one) => ((bits(host) ^ bits(one.address)) & bits(one.netmask)) === 0));
+}
+
 /** The socket the packets go through; tests give their own. */
 export interface WolSocket { send(packet: Buffer, port: number, host: string): Promise<void>; close(): void }
 
@@ -138,14 +153,16 @@ export async function wakeOnLan(owner: object, record: DeviceRecord, options: { 
 }
 
 /**
- * Wakes a linked own PC (the Start button): a packet by its learned MACs first (asleep or off), then the signed wake to its
- * helper (app closed – wake.ts). When only the packet could go, that counts: the woken PC's app connects by itself. `helper`:
- * the helper took the wake, so that PC is on and its app is starting.
+ * Wakes a linked own PC (the Start button): the signed wake to its helper first (app closed – wake.ts), then, when no helper
+ * answered, a packet by its learned MACs (asleep or off). `helper`: the helper took the wake, so that PC is on and its app is
+ * starting. `packet`: only that went out, which proves nothing. A helper that answers but does not start it (`answered`): the PC is on, so its reason stands.
  */
 export async function wakeOwn(owner: object, record: DeviceRecord | undefined, now: number, signedWake: () => Promise<void>): Promise<{ packet: boolean; helper: boolean }> {
-  const packet = record && ownPc(record) ? await wakeOnLan(owner, record, { now, force: true }) : false;
-  try { await signedWake(); } catch (error) { if (!packet) throw error; return { packet, helper: false }; }
-  return { packet, helper: true };
+  try { await signedWake(); return { packet: false, helper: true }; } catch (error) {
+    const answered = error instanceof WorkforceError && error.details?.answered === true;
+    if (answered || !record || !ownPc(record) || !(await wakeOnLan(owner, record, { now, force: true }))) throw error;
+    return { packet: true, helper: false };
+  }
 }
 
 /** 8-L3: a packet for my own linked PC that a call could not reach and is not online, at most once per RESEND_MS. */

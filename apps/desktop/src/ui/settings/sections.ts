@@ -53,7 +53,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'security', 'trust ai', 'trust', 'secure', 'secure mode', 'mode', 'access', 'full access', 'careful', 'permissions', 'sandbox',
     'folders', 'files', 'commands', 'computer use', 'apps', 'phone', 'money', 'spending', 'publish', 'messages', 'accounts',
     'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'calls', 'other pcs',
-    'who uses which devices', 'device use', 'your devices', 'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', 'agents may work on this device', 'your pc', 'agents off', // 02.12.2026: pcUse row, Changes group
+    'who uses which devices', 'device use', 'your devices', 'for you', 'for the whole company', 'company note', 'rules for everyone', 'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', 'agents may work on this device', 'your pc', 'agents off', // 02.12.2026: pcUse row, Changes group
   ] },
   // This phone, browser or PC
   { id: 'devices', icon: 'monitor', requires: [], keywords: [

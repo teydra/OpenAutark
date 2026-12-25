@@ -9,6 +9,7 @@ import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, ca
 import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
+import { samePhone } from '../../shared/model/same-phone.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { hungUp, isOver, stayed, stayIn } from './stay.ts';
@@ -108,7 +109,7 @@ function recordingNoted(record: CallRecord, device: CallJoin, told: RecordingNot
 
 /**
  * A join that asks for its person's sound (explicit handoff). `from`: the leg that had the sound when it asked (none: nobody) –
- * the holding PC applies it only while that is still so; a repeated or stale note does nothing.
+ * the holding PC applies it only while that is still so; a repeated or stale note does nothing. Of two that crossed, the later press counts (heard-notes.ts pressed).
  */
 export interface AudioHandoff { from?: string }
 
@@ -118,8 +119,8 @@ export const handoffOf = (record: CallRecord, device: Pick<CallDevice, 'personId
 
 /** The row once `device` (named `who`) has taken the call: it holds, the earlier holder stays in as `quiet`, a ring is answered at `answeredAt`. */
 export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDevice, who: string, quiet: CallJoin | undefined, answeredAt: number | undefined): CallRecord {
-  const rest = withoutDevices(record, [who]), pc = thisPc(s);
-  const joined = [...(rest.joined ?? []), ...(quiet ? [quiet] : [])];
+  const rest = withoutDevices(record, [who]), pc = thisPc(s), had = callHolder(record);
+  const joined = [...(rest.joined ?? []).map((leg) => (quiet?.quiet && alsoHad(leg, record.personId, had) ? { ...leg, quiet: true as const } : leg)), ...(quiet ? [quiet] : [])];
   const built: CallRecord = heldBy({ ...rest, ...(joined.length ? { joined } : {}), participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), ...(answeredAt !== undefined && record.ring ? { ring: { ...record.ring, answeredAt } } : {}) }, device);
   if (!pc) delete built.pc;
   delete built.holderOut;
@@ -163,14 +164,18 @@ export function applyNote(record: CallRecord, noted: { device: CallJoin; left: b
   const all = stayed(known ? signsAs(record, who, device.signs) : { ...(person ? pinAudio(record, person) : record), joined: [...(record.joined ?? []), device] }, who, stay);
   const joined = all.recording && unseen(all) ? withoutRecording(all) : all;
   const asked = person !== undefined && noted.handoff !== undefined && noted.handoff.from === had;
-  return asked ? handedOver(joined, who, had) : joined;
+  return asked ? handedOver(joined, person, who, had) : joined;
 }
 
-/** The row with the sound handed to `who`. The leg beside the holder that `had` it is `quiet` from now on: its page goes quiet (conversation-parts.ts outOf) – one that only lost its connection never is. */
-function handedOver(row: CallRecord, who: string, had: string | undefined): CallRecord {
+/** The leg of `person` is the device that `had` the sound (callHolder form), also where the call names one phone on two PCs: its page may sit at either (7.1.19). */
+const alsoHad = (leg: CallJoin, person: string | undefined, had: string): boolean =>
+  callHolder(leg) === had || (leg.personId === person && samePhone(leg, { participant: had.slice(had.indexOf('/') + 1) }));
+
+/** The row with the person's sound handed to `who`. The device beside the holder that `had` it is `quiet` from now on, with every leg of it: its page goes quiet (conversation-parts.ts outOf) – one that only lost its connection never is. */
+function handedOver(row: CallRecord, person: string, who: string, had: string | undefined): CallRecord {
   const joined = row.joined?.map((leg) => {
-    const { quiet: _quiet, ...plain } = leg, id = callHolder(leg);
-    return id === who ? plain : id === had ? { ...plain, quiet: true as const } : leg;
+    const { quiet: _quiet, ...plain } = leg;
+    return callHolder(leg) === who ? plain : had !== undefined && alsoHad(leg, person, had) ? { ...plain, quiet: true as const } : leg;
   });
   return grantAudio(joined ? { ...row, joined } : row, who);
 }
