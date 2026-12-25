@@ -15,6 +15,7 @@ import { conversationMap, settings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
+import { startOnce } from '../chat/call/start-turn.ts';
 import { demo, demoSeat, liveInChat, startScoped } from '../calls/call-live-store.ts';
 import { fakeMembers } from '../calls/fake-live.ts';
 
@@ -38,7 +39,7 @@ export function runningMeeting(conversationId: string): { callId?: string; membe
   return call ? { callId: call.callId, members: call.members ?? [] } : { members: [] };
 }
 
-/** Joins the running meeting, or starts it when nobody is there. Call from the tap. */
+/** Joins the running meeting, or starts it when nobody is there. Call from the tap; a second one while the first is on its way does nothing. */
 export async function joinMeeting(conversationId: string): Promise<void> {
   if (inCallHere(conversationId)) return;
   if (demo) {
@@ -47,7 +48,7 @@ export async function joinMeeting(conversationId: string): Promise<void> {
     else await startScoped({ conversationId });
     return;
   }
-  await joinRoom(conversationId, runningMeeting(conversationId).callId);
+  await startOnce(conversationId, () => joinRoom(conversationId, runningMeeting(conversationId).callId));
 }
 
 /** Guests come through Autark's own relay, the only one their page may reach: with another one set there is no guest link. */

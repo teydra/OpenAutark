@@ -107,10 +107,26 @@ export const replaced = (members: readonly Member[], mine: Member): Member[] => 
 
 /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
 export class Gone {
-  private entries: string[] = [];
+  protected entries: string[] = [];
   has(callId: string, key: string): boolean { return this.entries.includes(`${callId} ${key}`); }
   add(callId: string, key: string): void { this.drop(callId, key); this.entries = [...this.entries, `${callId} ${key}`].slice(-50); }
   drop(callId: string, key: string): void { this.entries = this.entries.filter((entry) => entry !== `${callId} ${key}`); }
+}
+
+/** The devices of this PC whose connection closed for good in a call, and which holders of the call were told so: each of them once (call-leave.ts strays). */
+export class Lost extends Gone {
+  /** `pc`: the one that holds the call now; the leave note is on its way there. */
+  override add(callId: string, key: string, pc?: string): void {
+    this.entries = this.entries.filter((entry) => !entry.startsWith(`${callId} ${key} told `));
+    super.add(callId, key);
+    if (pc) this.tell(callId, key, pc);
+  }
+  /** True once for each holder `pc`. */
+  tell(callId: string, key: string, pc: string): boolean {
+    if (this.has(callId, `${key} told ${pc}`)) return false;
+    super.add(callId, `${key} told ${pc}`);
+    return true;
+  }
 }
 
 /** The stays that are over, as this PC heard it, and by which stay the device of one went on, when its end said so: that device only moved. */

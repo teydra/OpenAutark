@@ -31,8 +31,17 @@ export const isOver = (record: Stays | undefined, stay: string | undefined): boo
 export const movedOn = (record: Stays, { next }: Pick<CallJoin, 'next'>): boolean => next !== undefined && !isOver(record, next);
 export const over = <T extends Stays>(record: T, stay: string): T => (isOver(record, stay) ? record : { ...record, out: [...(record.out ?? []), stay].slice(-OUT) });
 
-/** The row the holder leaves: its `stay` is over (none: its connection closed), its leg `who` belongs to none any more. */
-export const left = (record: CallRecord, stay: string | undefined, who?: string): CallRecord => { const next = stay ? over(record, stay) : record; return who ? stayed(next, who, undefined) : next; };
+/**
+ * The row the holder leaves: its `stay` is over (none: its connection closed), its leg `who` belongs to none any more. `who` is
+ * given when another device holds from now on, and that one is in: an earlier holder that was only the call's place takes its
+ * `holderOut` along (7.1.19), or the new holder counts as gone and a call of two ends under it.
+ */
+export function left(record: CallRecord, stay: string | undefined, who?: string): CallRecord {
+  const next = stay ? over(record, stay) : record;
+  if (!who) return next;
+  const { holderOut: _out, ...held } = stayed(next, who, undefined);
+  return held;
+}
 
 /** A hang-up of `stay` means the leg with `theirs`: the same one, or one of the two is not known (an older app or PC). */
 export const sameStay = (stay: string | undefined, theirs: string | undefined): boolean => stay === undefined || theirs === undefined || stay === theirs;
