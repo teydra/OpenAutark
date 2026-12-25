@@ -135,9 +135,10 @@ export class PhoneUnits {
     }
   }
 
-  /** These rows go without a word: whoever asks has taken them out of the page already. */
+  /** These rows go from the store; then the readers of the changes hear of them as of any removal, all at once. */
   async drop(kind: string, ids: readonly string[]): Promise<void> {
     for (const id of ids) await this.backend.delete(`${UNIT}${kind}/${id}`);
+    this.tell(ids.map((id) => ({ k: kind, id, s: null })));
   }
 
   /** A removed device: everything goes. */

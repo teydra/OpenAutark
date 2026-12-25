@@ -149,16 +149,19 @@ export function dropMessage(conversationId: string, id: string): void {
   listChanged(conversationId);
 }
 
-/** The chat's lines from before this time went as old ones (runtime/chat/old-lines.ts): in one step; returns their ids. */
-export function dropBefore(conversationId: string, before: number): string[] {
+/** The chat's lines here from before this time, by id; one on its way is none of them. */
+export function linesBefore(conversationId: string, before: number): string[] {
+  return (messages.get(conversationId)?.peek() ?? []).filter((message) => message.createdAt < before && !isSending(message)).map((message) => message.id);
+}
+
+/** The chat's lines from before this time went as old ones (runtime/chat/old-lines.ts): in one step. */
+export function dropBefore(conversationId: string, before: number): void {
   const list = messages.get(conversationId);
-  const old = (message: Message): boolean => message.createdAt < before && !isSending(message);
-  const ids = (list?.value ?? []).filter(old).map((message) => message.id);
-  if (!list || !ids.length) return [];
-  for (const id of ids) { forgetLineTick(conversationId, id); inFlight.get(conversationId)?.set(id, null); }
-  list.value = list.value.filter((message) => !old(message));
+  const old = new Set(linesBefore(conversationId, before));
+  if (!list || !old.size) return;
+  for (const id of old) { forgetLineTick(conversationId, id); inFlight.get(conversationId)?.set(id, null); }
+  list.value = list.value.filter((message) => !old.has(message.id));
   listChanged(conversationId);
-  return ids;
 }
 
 /** A chat that is gone (removed, or no longer this device's): its lines go too. */

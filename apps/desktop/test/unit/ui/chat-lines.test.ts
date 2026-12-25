@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { linesBefore } from '../../../src/ui/lib/chat-lines.ts';
 import { dropBefore, dropMessage, forgetChat, listIsLive, loadMessages, messages, messagesFor, onListChange, putMessage, restoreList } from '../../../src/ui/lib/store.ts';
 
 const line = (conversationId: string, id: string, seq: number, extra: Partial<Message> = {}): Message => ({
@@ -71,11 +72,13 @@ test('dropBefore takes every line from before that time in one step; a line on i
   const heard: string[] = [];
   const stop = onListChange((id) => heard.push(id));
   try {
-    assert.deepEqual(dropBefore('ch_old', 1003), ['m1', 'm2'], 'they are named for whoever keeps a copy');
+    assert.deepEqual(linesBefore('ch_old', 1003), ['m1', 'm2'], 'named for whoever keeps a copy');
+    assert.equal(heard.length, 0, 'and naming them changes nothing');
+    dropBefore('ch_old', 1003);
     assert.deepEqual(ids('ch_old'), ['m3', 'm4', 'mine']);
     assert.deepEqual(heard, ['ch_old'], 'one change, however many went');
-    assert.deepEqual(dropBefore('ch_old', 1003), []);
-    assert.deepEqual(dropBefore('ch_never_held', 1003), []);
+    dropBefore('ch_old', 1003);
+    dropBefore('ch_never_held', 1003);
     assert.equal(heard.length, 1);
   } finally { stop(); }
   release([1, 2, 3, 4].map((seq) => line('ch_old', `m${seq}`, seq)));

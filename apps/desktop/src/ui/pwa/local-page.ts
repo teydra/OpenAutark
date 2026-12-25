@@ -22,7 +22,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversations, removeById, upsertById } from '../lib/store.ts';
-import { dropBefore, dropMessage, forgetChat, messages, onListChange, onRead, putMessage, restoreList } from '../lib/chat-lines.ts';
+import { dropBefore, dropMessage, forgetChat, linesBefore, messages, onListChange, onRead, putMessage, restoreList } from '../lib/chat-lines.ts';
 import { isSending } from '../lib/chat-order.ts';
 import { storeFilled } from '../lib/local-store.ts';
 import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
@@ -151,11 +151,15 @@ export class LocalPage {
     }
   }
 
-  /** The PC removed the chat's lines from before this time as old: they go here too, from the page and the store. */
+  /**
+   * The PC removed the chat's lines from before this time as old: they go here too. The store first, so a reader of its
+   * changes still finds them in the page's list; without their chat here, `apply` leaves them for the one step at the end.
+   */
   async dropOld(id: string, before: number): Promise<void> {
-    const ids = dropBefore(id, before);
+    const ids = linesBefore(id, before);
     for (const line of ids) this.lineChat.delete(line);
     await this.units.drop('messages', ids);
+    dropBefore(id, before);
   }
 
   /** A chat's lines changed (a unit, a line on its way, an action's answer, an older page): its summary follows. */

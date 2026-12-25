@@ -280,7 +280,11 @@ test('what the PC removed as old meanwhile goes on the phone too, from the page 
   await settle();
   assert.equal(lines(chat.id).length, left.length + 4, 'the change list alone does not tell the phone');
   assert.equal((backend.data.get('units.pos') as { retry?: unknown }).retry, undefined, 'and a line without its row is not asked for again and again');
+  const told: Array<{ gone: number; shown: number }> = [];
+  const stop = units.onChange((changes) => told.push({ gone: changes.filter((one) => one.k === 'messages' && one.s === null).length, shown: lines(chat.id).length }));
   for (const one of oldRemoved(a.h.db)) await page.dropOld(one.conversationId, one.before);
+  stop();
+  assert.deepEqual(told, [{ gone: 4, shown: left.length + 4 }], 'whoever keeps something of a line hears of all at once, while the page still has them');
   assert.deepEqual(lines(chat.id).map((line) => line.body), left);
   assert.equal(conversationMap.peek().get(chat.id)?.unread, a.h.chats.summary(chat.id).unread, 'unread as the PC counts');
 
