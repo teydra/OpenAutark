@@ -11,6 +11,7 @@ import { removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { chatOverview } from '../../../src/runtime/context/chat-overview.ts';
 import { dayName } from '../../../src/runtime/context/time.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { chatNote } from '../../../src/runtime/knowledge/tagger.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
@@ -78,6 +79,14 @@ test('with a person in the chat it changes only on their wish; a chat of the app
   const app = h.chats.create({ title: 'To-do', agentIds: [TOM], createdBy: SYSTEM_ID, settings: { system: 'todo' } as Partial<ConversationSettings> });
   assert.match(await run(h, 'chat.update', { chat: app.id, keep: 'week', asked: true }), /This chat belongs to the app/);
   assert.equal(keepOf(h, app.id), 'month');
+});
+
+test('a task\'s chat takes no time, also not from the agent that works there', async () => {
+  const h = setup();
+  const task = h.tasks.create({ title: 'Cut the film', assigneeKind: 'agent', assigneeId: TOM, createdBy: HUMAN_ID });
+  const room = threadOf(h.services as never, task.id);
+  assert.match(await run(h, 'chat.update', { keep: 'week', asked: true }, room.id), /^Nothing was changed\. This is a task's chat/);
+  assert.equal(keepOf(h, room.id), 'always');
 });
 
 test('chat.read says that a line went, not that its number is wrong', async () => {

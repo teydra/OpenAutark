@@ -39,6 +39,7 @@ import type { TaskStatus } from '../../../shared/model/tasks.ts';
 import { DIRECT_STAYS_TWO } from '../../chat/members-change.ts';
 import { setParent } from '../../chat/children.ts';
 import { replyModeOf, setReplyMode } from '../../chat/reply-modes.ts';
+import { isTaskRoom } from '../../tasks/thread.ts';
 import { colleagueRefusal, namedMembers, scopeRefusal } from './chat-joins.ts';
 import { authorName, defineTool, internal, memberIds, resolveChat } from './util.ts';
 
@@ -184,6 +185,7 @@ function listed(ctx: ToolContext, chat: Conversation, patch: { pinned?: boolean;
 }
 
 function keepFor(ctx: ToolContext, chat: Conversation, keep: KeepTime, asked: boolean): Step {
+  if (isTaskRoom(ctx.services, chat.id)) return nothing("This is a task's chat: it is the task's history and keeps all its messages.");
   if (chat.settings.keep === keep) return { note: `This chat is set to ${KEEPS[keep]} already.` };
   const person = ctx.services.chats.members(chat.id).some((member) => !member.leftAt && member.kind !== 'agent');
   if (person && !asked) return nothing('A person is in this chat, and what goes is gone for good: I set this only when they asked for it (asked: true).');

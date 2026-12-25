@@ -10,8 +10,8 @@
 // read mark stays the PC's 'reads' unit; until it comes back (the phone's sync link can be down for minutes), the line this
 // phone named in its chats.markRead stands in for it – the furthest of the two counts, as on the PC (never back), and it
 // goes when the unit reaches it or the call fails.
-// The PC's old messages go once a day (runtime/chat/old-lines.ts) and its change list does not say so: an event tells a phone
-// that is linked, one that was away asks at its next link-up (install.ts); `dropOld` takes them out here.
+// The PC's old messages go once a day (runtime/chat/old-lines.ts) and its change list does not say so: an event tells of the chat
+// on the screen, for the others the phone asks when it links up or comes to the front (install.ts); `dropOld` takes them out here.
 // Owns: reading the store into the signals, whether it was filled once, and keeping them current; a phone app's one store.
 // Never: writes a unit (the PC stamps every action), calls the PC, or runs outside a phone app.
 

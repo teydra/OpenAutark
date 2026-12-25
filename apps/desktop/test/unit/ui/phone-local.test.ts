@@ -14,6 +14,7 @@ import { PhoneUnits, type Ask, type UnitBackend } from '../../../src/ui/pwa/unit
 import type { FeedPage } from '../../../src/shared/api/methods-receipts.ts';
 import { LocalPage } from '../../../src/ui/pwa/local-page.ts';
 import { APP_KEY, COPY_VERSION, keepDeviceCopy, restoreDeviceCopy, type AppCopy, type CopyStore } from '../../../src/ui/pwa/device-copy.ts';
+import { keepPhoneStore } from '../../../src/ui/pwa/install.ts';
 import { readLocal } from '../../../src/ui/lib/local-store.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -297,7 +298,7 @@ test('what the PC removed as old meanwhile goes on the phone too, from the page 
   assert.deepEqual(lines(chat.id).map((line) => line.body), left, 'a new page on the same store');
 });
 
-test('a phone that is linked while the PC removes old messages lets go of them at once: the event reaches the page and the store', async (t) => {
+test('the event of the chat on the screen takes the old messages out of the page and the store at once', async (t) => {
   asPhone(t);
   const heard = new Map<string, (data: never) => void>();
   t.mock.method(rpc, 'on', (event: string, fn: (data: never) => void) => { heard.set(event, fn); return () => { heard.delete(event); }; });
@@ -322,6 +323,43 @@ test('a phone that is linked while the PC removes old messages lets go of them a
   assert.equal([...backend.data.keys()].filter((key) => key.includes('messages')).length, 10, 'its store holds no more either');
   page.stop();
   assert.equal(heard.size, 0);
+});
+
+test('a phone that stays linked asks what the PC removed when it comes to the front: an event tells only of the chat on the screen', async (t) => {
+  asPhone(t);
+  const net = new Net();
+  const { a, chat } = office(net);
+  const page = new LocalPage(phoneOn(net, a, memoryBackend()));
+  t.after(() => page.stop());
+  await page.start();
+  for (let n = 0; n < 10; n += 1) { a.h.clock.advance(1_000); a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: `Day ${n}` }); }
+  a.h.chats.markRead(chat.id, 'human', a.h.chats.messages(chat.id).at(-1)!.seq);
+
+  const on = new Map<string, () => unknown>();
+  const asked: string[] = [];
+  let linked = true;
+  t.mock.method(rpc, 'serve', (name: string, fn: () => unknown) => { on.set(name, fn); });
+  t.mock.method(rpc, 'onOpen', (fn: () => void) => { on.set('open', fn); return () => undefined; });
+  t.mock.method(rpc, 'call', async (method: string) => { asked.push(method); if (!linked) throw new Error('no link'); return oldRemoved(a.h.db); });
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible', addEventListener: (name: string, fn: () => void) => { on.set(name, fn); } } });
+  t.after(() => { if (was) Object.defineProperty(globalThis, 'document', was); else delete (globalThis as { document?: unknown }).document; });
+  const now = async (name: string) => { on.get(name)!(); await settle(); return lines(chat.id).length; };
+  keepPhoneStore(page);
+  loaded.value = true;
+  assert.equal(await now('open'), 14);
+
+  a.h.clock.advance(40 * DAY);
+  await removeOldLines(a.h.services);
+  assert.equal(await now('feed.changed'), 14, 'news of the PC alone asks nothing');
+  assert.deepEqual(asked, ['chats.oldRemoved']);
+  linked = false;
+  assert.equal(await now('visibilitychange'), 14, 'the question failed');
+  linked = true;
+  assert.equal(await now('feed.changed'), 10, 'so the next pull asks again');
+  await now('feed.changed');
+  assert.equal(asked.length, 3);
+  assert.deepEqual(lines(chat.id).map((line) => line.body), a.h.chats.messages(chat.id).map((line) => line.body));
 });
 
 test('a reload shows everything from the store at once, without a call; the one store keeps no list of its own and forgets the units on 4403', async (t) => {

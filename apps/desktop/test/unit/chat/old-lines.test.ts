@@ -139,16 +139,17 @@ test('nothing goes in a chat without a time, with "always", in the first day aft
   for (const id of [older.id, always.id, room.id]) assert.equal(bodies(h, id).length, 20);
 
   h.chats.update(older.id, { settings: { keep: 'month' } }, HUMAN_ID);
+  h.chats.update(room.id, { settings: { keep: 'week' } }, HUMAN_ID); // no screen offers it there
   h.db.run(`UPDATE tasks SET status = 'done' WHERE id = ?`, [task.id]);
   h.clock.advance(DAY - 1);
   await removeOldLines(h.services);
   assert.equal(bodies(h, older.id).length, 20, 'its first day');
-  assert.equal(bodies(h, room.id).length, 20, 'the task is done, its history stays');
   h.chats.update(older.id, { title: 'Films' }, HUMAN_ID);
   h.chats.update(older.id, { settings: { keep: 'month' } }, HUMAN_ID);
   h.clock.advance(1);
   await removeOldLines(h.services);
   assert.equal(bodies(h, older.id).length, 10, 'neither a new name nor the same time again starts the day anew');
+  assert.equal(bodies(h, room.id).length, 20, 'the task is done and its room has a time: its history stays');
 });
 
 test('a caller cannot set when the time was chosen', () => {
