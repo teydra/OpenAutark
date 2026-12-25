@@ -38,6 +38,6 @@ export async function handWords(services: RuntimeServices, agentId: string, spli
   const writer = splitId ? services.splits?.get(splitId)?.split : undefined;
   const from = writer ? `My other part #${writer.idx} “${excerpt(writer.title, 80)}”` : 'My origin';
   const files = block.files.length ? ` Its files: ${block.files.join(', ')}.` : '';
-  const note = `${from} ended its turn with a chat block to ${to}. I stay there, so it came to me and was not posted.${files} If it adds something for whoever reads there, I say it myself; if not, I let it be. Its words:\n${block.body}`;
+  const note = `${from} ended its turn with a chat block to ${to}. I stay there, so it came to me, and nobody there has read it.${files} What answers someone there or is new to them I say there now myself; only what I said there already I let be. Its words:\n${block.body}`;
   return (await notePart(services, agentId, part.split.id, note)) !== undefined;
 }

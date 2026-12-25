@@ -82,7 +82,7 @@ test('the turn can no longer be told: the resting part starts with the words, th
   assert.deepEqual(h.w.wakeNotes(), before.wakes);
   assert.equal(h.w.starts(h.id), before.starts + 1);
   const first = h.given().at(-1)!;
-  assert.ok(first.startsWith(`My origin ended its turn with a chat block to ${h.w.task}. I stay there, so it came to me and was not posted.`), first);
+  assert.ok(first.startsWith(`My origin ended its turn with a chat block to ${h.w.task}. I stay there, so it came to me, and nobody there has read it. What answers someone there or is new to them I say there now myself;`), first);
   assert.ok(first.endsWith(`Its words:\n${WORDS}`), first);
   assert.equal(h.r.told.length, 1, 'the second block reaches the part in the turn the first one started');
   assert.ok(h.r.told[0].text.endsWith('Its words:\nAnd the old one is out.'), h.r.told[0].text);
