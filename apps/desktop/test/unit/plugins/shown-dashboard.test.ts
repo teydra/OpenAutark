@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import { barChoices, barDashboards, dashboardsOf, OWN_BAR, type PluginChoice } from '../../../src/shared/model/plugins.ts';
+import { barChoices, barDashboards, dashboardsOf, OWN_BAR, pluginKind, type PluginChoice } from '../../../src/shared/model/plugins.ts';
 
 const plugin = (id: string, createdAt: number, more: Partial<PluginInfo> = {}): PluginInfo =>
   ({ id, title: id, dashboard: 'index.html', internet: false, paused: false, path: `/plugins/${id}`, createdAt, updatedAt: createdAt, ...more });
@@ -43,6 +43,24 @@ test('what one can tick keeps an unticked dashboard at its place', () => {
   const chosen = choice({ [OWN_BAR]: { off: ['weather'], order: ['sales', 'weather', 'my-day'] } });
   assert.deepEqual(ids(barChoices(LIST, chosen, OWN_BAR)), ['sales', 'weather', 'my-day']);
   assert.deepEqual(shows(LIST, chosen), ['sales', 'my-day']);
+});
+
+test('a plugin installed for some devices shows on those alone, and is no choice on the others', () => {
+  const chosen: PluginChoice = { paused: [], bars: { dev_phone: { order: ['weather', 'sales'] } }, only: { weather: ['dev_phone'], sales: [OWN_BAR, 'dev_phone'], 'my-day': [] } };
+  assert.deepEqual(shows(LIST, chosen), ['sales']);
+  assert.deepEqual(shows(LIST, chosen, 'dev_phone'), ['weather', 'sales']);
+  assert.deepEqual(shows(LIST, chosen, 'dev_other'), []);
+  assert.deepEqual(ids(barChoices(LIST, chosen, OWN_BAR)), ['sales'], 'nor can one tick it there');
+  assert.deepEqual(shows([plugin('constructor', 1), plugin('toString', 2)], chosen), ['constructor', 'toString'], 'a folder with such a name is limited by its own entry alone');
+});
+
+test('a plugin for PCs only shows on no phone, one for phones only on no PC, and a browser counts as a PC', () => {
+  const list = [plugin('both', 1), plugin('desk', 2, { devices: 'pc' }), plugin('pocket', 3, { devices: 'phone' })];
+  assert.deepEqual(shows(list), ['both', 'desk']);
+  assert.deepEqual(shows(list, undefined, 'dev_phone'), ['both', 'pocket'], 'without more to go by, another device is a phone');
+  assert.deepEqual(ids(barDashboards(list, undefined, 'dev_browser', pluginKind('browser'))), ['both', 'desk']);
+  assert.deepEqual(ids(barDashboards(list, undefined, 'dev_phone', pluginKind('phone'))), ['both', 'pocket']);
+  assert.deepEqual(shows(list, { paused: [], only: { desk: ['dev_phone'] } }, 'dev_phone'), ['both', 'pocket'], 'also when somebody chose that phone for it');
 });
 
 test('two of the same moment stand by name, and the list handed in keeps its order', () => {

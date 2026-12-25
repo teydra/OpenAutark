@@ -8,7 +8,7 @@ import '../../shared/api/methods-plugin-store.ts';
 import '../../shared/api/methods-plugins.ts';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import type { PluginBar } from '../../shared/model/system.ts';
-import { barChoices, barDashboards, dashboardsOf, OWN_BAR } from '../../shared/model/plugins.ts';
+import { barChoices, barDashboards, dashboardsOf, OWN_BAR, pluginKind } from '../../shared/model/plugins.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { settings, updatePreferences, updateSettings } from '../lib/store.ts';
@@ -35,8 +35,11 @@ export const pluginsLoad = sharedLoad('plugins.list', () => {
 /** Whose bar this window shows: its row in devices.list, or the PC's own window. */
 export const barKey = computed(() => session.value?.device ?? OWN_BAR);
 
+/** What this window counts as for a plugin that is for PCs or for phones only; undefined: as its key says. */
+export const barKind = computed(() => session.value?.deviceKind && pluginKind(session.value.deviceKind));
+
 /** The dashboards in this device's bar, from first to last. */
-export const bar = computed(() => barDashboards(plugins.value ?? [], settings.value?.plugins, barKey.value));
+export const bar = computed(() => barDashboards(plugins.value ?? [], settings.value?.plugins, barKey.value, barKind.value));
 
 /** The first of them; undefined: none, or the person unticked them all. */
 export const shown = computed(() => bar.value[0]);
@@ -67,7 +70,7 @@ const changeBar = (change: PluginBar): Promise<void> => updateSettings({ plugins
 /** Ticked here, and the first in the bar. */
 export function chooseDashboard(id: string): Promise<void> {
   const choice = settings.value?.plugins;
-  const others = barChoices(plugins.value ?? [], choice, barKey.value).map((plugin) => plugin.id).filter((other) => other !== id);
+  const others = barChoices(plugins.value ?? [], choice, barKey.value, barKind.value).map((plugin) => plugin.id).filter((other) => other !== id);
   return changeBar({ off: (choice?.bars?.[barKey.value]?.off ?? []).filter((other) => other !== id), order: [id, ...others] });
 }
 

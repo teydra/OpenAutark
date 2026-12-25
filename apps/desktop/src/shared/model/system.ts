@@ -154,9 +154,10 @@ export interface Settings {
   chat?: { rankedSearch: boolean };
   /**
    * The plugins of <data>/plugins, by their folder's name: which are paused, and what the person changed in each device's
-   * bar, by its row in devices.list ('self' = this PC's own window). Read a bar with barDashboards (shared/model/plugins.ts).
+   * bar, by its row in devices.list ('self' = this PC's own window). `only`: a plugin that was installed for some devices
+   * shows on those alone; without an entry it shows on every one. Read a bar with barDashboards (shared/model/plugins.ts).
    */
-  plugins?: { paused: string[]; bars?: Record<string, PluginBar> };
+  plugins?: { paused: string[]; bars?: Record<string, PluginBar>; only?: Record<string, string[]> };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */

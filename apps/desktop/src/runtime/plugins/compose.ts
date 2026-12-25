@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import { withoutPlugin } from '../../shared/model/plugins.ts';
+import type { SettingsPatch } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
 import { sendSignal } from '../library/hub.ts';
@@ -26,7 +27,7 @@ const runners = new WeakMap<PluginStore, PluginRunner>();
 export function createPlugins(s: RuntimeServices): Plugins {
   const forgetChoice = (id: string): void => {
     const patch = withoutPlugin(s.settings.get().plugins, id);
-    if (patch) s.settings.update({ plugins: patch });
+    if (patch) s.settings.update({ plugins: patch } as unknown as SettingsPatch); // a null in it is no value of the setting
   };
   const trash = () => s.host.trash?.bind(s.host);
   const store: PluginStore = new PluginStore({

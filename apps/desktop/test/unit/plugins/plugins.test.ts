@@ -314,6 +314,9 @@ test('what the settings say after a plugin is removed: neither paused nor in any
   assert.deepEqual(withoutPlugin(choice, 'a'), { paused: ['b'], bars: { self: { off: [], order: ['b'] } } });
   assert.deepEqual(withoutPlugin(choice, 'b'), { paused: ['a'], bars: { self: { off: ['a'], order: ['a'] }, dev_phone: { order: [] } } });
   assert.equal(withoutPlugin(choice, 'c'), undefined);
+  assert.deepEqual(withoutPlugin({ paused: [], only: { a: ['self'], b: [] } }, 'a'), { only: { a: null } }, 'nor for which devices it was');
+  assert.deepEqual(withoutPlugin({ paused: [], only: { a: ['self'], b: [] } }, 'b'), { only: { b: null } });
+  assert.equal(withoutPlugin({ paused: [], only: { a: ['self'] } }, 'constructor'), undefined);
   assert.equal(withoutPlugin({ paused: [] }, 'a'), undefined);
   assert.equal(withoutPlugin(undefined, 'a'), undefined);
 });

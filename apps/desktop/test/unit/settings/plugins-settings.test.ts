@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
-import { PLUGIN_BARS_MAX, PLUGIN_LIST_MAX, PLUGIN_NAME_MAX } from '../../../src/runtime/settings/schema.ts';
+import { PLUGIN_BARS_MAX, PLUGIN_DEVICE_MAX, PLUGIN_LIST_MAX, PLUGIN_NAME_MAX } from '../../../src/runtime/settings/schema.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { scopeOf, sharedHere } from '../../../src/shared/model/settings-scope.ts';
 import { edit, send, settled, unit, withStore } from '../devices/sync-kinds-rig.ts';
@@ -15,7 +15,7 @@ import { link, Net } from '../devices/sync-net.ts';
 import { clock, memoryDb, recordingBus, tempDir } from '../store/helpers.ts';
 
 const env = { locale: 'en-US', timezone: 'Europe/Vienna' };
-const DEFAULTS = { paused: [], bars: {} };
+const DEFAULTS = { paused: [], bars: {}, only: {} };
 const store = () => new SettingsStore({ bus: recordingBus().bus, clock: clock(), env });
 
 test('a settings file from before plugins has the defaults: every dashboard shows everywhere, nothing is paused', (t) => {
@@ -36,11 +36,20 @@ test('a device changes its own list alone, a list is replaced, and a folder that
   s.update({ plugins: { bars: { self: { off: ['weather'] } } } });
   s.update({ plugins: { bars: { dev_phone: { order: ['my-day', 'weather'] } } } });
   s.update({ plugins: { paused: ['weather', 'Küche & Garten'], bars: { self: { order: ['my-day'] } } } });
-  assert.deepEqual(s.get().plugins, { paused: ['weather', 'Küche & Garten'], bars: { self: { off: ['weather'], order: ['my-day'] }, dev_phone: { order: ['my-day', 'weather'] } } });
+  assert.deepEqual(s.get().plugins, { paused: ['weather', 'Küche & Garten'], bars: { self: { off: ['weather'], order: ['my-day'] }, dev_phone: { order: ['my-day', 'weather'] } }, only: {} });
   s.update({ plugins: { paused: [], bars: { self: { off: [] } } } });
-  assert.deepEqual(s.get().plugins, { paused: [], bars: { self: { off: [], order: ['my-day'] }, dev_phone: { order: ['my-day', 'weather'] } } });
+  assert.deepEqual(s.get().plugins, { paused: [], bars: { self: { off: [], order: ['my-day'] }, dev_phone: { order: ['my-day', 'weather'] } }, only: {} });
   s.update({ plugins: { bars: { self: null } } } as never);
   assert.deepEqual(s.get().plugins?.bars, { dev_phone: { order: ['my-day', 'weather'] } }, 'null takes a device\'s bar back to every dashboard');
+});
+
+test('for which devices a plugin is: one entry changes alone, its list is replaced, and null takes it back to every device', () => {
+  const s = store();
+  s.update({ plugins: { only: { weather: ['self'], 'my-day': [] } } });
+  s.update({ plugins: { only: { weather: ['self', 'dev_phone'] } } });
+  assert.deepEqual(s.get().plugins, { paused: [], bars: {}, only: { weather: ['self', 'dev_phone'], 'my-day': [] } });
+  s.update({ plugins: { only: { weather: null } } } as never);
+  assert.deepEqual(s.get().plugins?.only, { 'my-day': [] });
 });
 
 test('what is no choice is refused with the key\'s name, and nothing of it is kept', () => {
@@ -60,6 +69,9 @@ test('what is no choice is refused with the key\'s name, and nothing of it is ke
   for (const bars of ['self', ['self'], { '': {} }, { 'a\nb': {} }, { [long]: {} }, Object.fromEntries(many.map((id) => [id, {}]))]) refused({ bars }, /plugins\.bars/);
   for (const bar of [['weather'], 'weather', true]) refused({ bars: { self: bar } }, /plugins\.bars\.self/);
   refused({ bars: { self: { hidden: [] } } }, /plugins\.bars\.self\.hidden/);
+  const tooMany = Array.from({ length: PLUGIN_BARS_MAX + 1 }, (_, i) => `d${i}`);
+  for (const value of ['self', { self: true }, [1], [''], ['x'.repeat(PLUGIN_DEVICE_MAX + 1)], ['a\nb'], tooMany]) refused({ only: { weather: value } }, /plugins\.only\.weather/);
+  for (const only of ['weather', ['weather'], { '': [] }, { 'a\nb': [] }, { [long]: [] }, Object.fromEntries(many.map((id) => [id, []]))]) refused({ only }, /plugins\.only/);
   refused({ hidden: true }, /hidden/);
   assert.throws(() => s.update({ preferences: { pluginsIntroSeen: 'yes' } } as never), /pluginsIntroSeen/);
   const full = many.slice(1);
@@ -69,7 +81,7 @@ test('what is no choice is refused with the key\'s name, and nothing of it is ke
 });
 
 test('the choice stays on this PC and in this company; that the plus was explained goes to the person\'s other PCs', async () => {
-  for (const key of ['paused', 'bars']) {
+  for (const key of ['paused', 'bars', 'only']) {
     assert.equal(scopeOf(`plugins.${key}`), 'here', key);
     assert.equal(sharedHere(`plugins.${key}`), false, key);
   }
