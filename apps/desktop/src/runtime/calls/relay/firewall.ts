@@ -33,11 +33,11 @@ export function allowed(text: string, exe: string): boolean {
   return ['6 Private', '6 Public', '17 Private', '17 Public'].every((need) => open.has(need));
 }
 
-const read = (exe: string): Promise<string> => new Promise((resolve) => {
-  execFile('reg.exe', ['query', RULES, '/d', '/f', `\\${path.win32.basename(exe)}`], { timeout: READ_MS, maxBuffer: 4 * 1024 * 1024 }, (_error, stdout) => resolve(String(stdout ?? '')));
+const read = (exe: string): Promise<string> => new Promise((resolve, reject) => {
+  execFile('reg.exe', ['query', RULES, '/d', '/f', `\\${path.win32.basename(exe)}`], { timeout: READ_MS, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => { if (error?.killed) reject(error); else resolve(String(stdout ?? '')); });
 });
 
-/** Asks once and remembers: a yes until the app ends, a no for ten minutes. */
+/** Asks once and remembers: a yes until the app ends, a no for ten minutes. A reading that broke off says nothing about the rules, so the next ask reads again. */
 export function firewallAsksNobody(input: { platform?: NodeJS.Platform; exe?: string; read?: (exe: string) => Promise<string>; now?: () => number } = {}): () => Promise<boolean> {
   const { platform = process.platform, exe = process.execPath, now = Date.now } = input;
   let asked: Promise<boolean> | undefined;
@@ -46,7 +46,11 @@ export function firewallAsksNobody(input: { platform?: NodeJS.Platform; exe?: st
     if (platform !== 'win32') return Promise.resolve(true);
     if (!asked || now() >= until) {
       until = Infinity;
-      asked = (input.read ?? read)(exe).then((text) => allowed(text, exe), () => false).then((yes) => { if (!yes) until = now() + NO_AGAIN_MS; return yes; });
+      asked = (input.read ?? read)(exe).then((text) => {
+        const yes = allowed(text, exe);
+        if (!yes) until = now() + NO_AGAIN_MS;
+        return yes;
+      }, () => { until = now(); return false; });
     }
     return asked;
   };

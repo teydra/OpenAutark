@@ -221,7 +221,7 @@ test('over ADB the answer names what is in front when a page closed itself; one 
     const said = (text: string) => ({ code: 0, stdout: utf8(text), stderr: '' });
     const opener = new AdbOpen({
       pick: async () => S, admit: () => {}, run: async (_args, options) => { const line = options?.stdin ?? ''; return said(line.includes(`get-shortcuts ${CHAT}`) ? SHORTCUTS : pagesFor(line)); }, input: async () => said('Starting: Intent { }'),
-      state: async () => ({ serial: S, interactive: true, locked: false, biometric: false, ...fronts[Math.min(look++, fronts.length - 1)] }), wait: async (ms) => { waits.push(ms); },
+      state: async () => ({ serial: S, interactive: true, locked: false, biometric: false, ...fronts[Math.min(look++, fronts.length - 1)] }), wait: async (ms) => { waits.push(ms); }, cut: async () => {},
     });
     return { answer: await opener.open(S, { shortcut }), waits: waits.length };
   };
