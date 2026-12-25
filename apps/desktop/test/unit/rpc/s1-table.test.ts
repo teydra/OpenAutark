@@ -45,7 +45,7 @@ function portabilityMethods(): Set<string> {
   agentCore(table); // agents.setHome lives with the agent core folders
   providers(table);
   chatFiles(table); // chats.direct/export live with the default 1:1 and the chat folders
-  filesPath(table); // files.readPath/writePath/listPath live with the pane's file tab
+  filesPath(table); // files.readPath/piecePath/writePath/listPath live with the pane's file tab
   texts(table); // agents.prompt/setText live with the AI texts (KI-Texte 02.12.2026)
   return new Set(table.methods());
 }

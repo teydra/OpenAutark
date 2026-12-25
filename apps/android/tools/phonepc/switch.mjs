@@ -1,7 +1,8 @@
 // The proof of "Agents may work on this phone" (apps/android AgentsHere): a throwaway company (company.mjs) whose agent looks at the
 // phone's screen again and again, and a phone in an emulator whose switch is tapped on its page. Off refuses the look on the phone
 // itself although the PC allows it, on lets it through, both survive the app's end; with the older app first, the choice a person had
-// survives the update and nothing goes on that was off.
+// survives the update and nothing goes on that was off. Last, the same phone in the PC's own Wi-Fi without the meeting server: this
+// machine needs the address 10.0.2.2 for it (phone-pc.yml), which is what the emulator calls the machine it runs on.
 //   --apk <apk>              the app (build type phonepc)
 //   --before <apk>           the same app from before it had the switch: the updates start from it
 //   --runtime-before <folder> a runtime that does not know the switch: the older PC
@@ -10,6 +11,7 @@
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or phone.
 // Run: node switch.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> [the others]
 
+import os from 'node:os';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
@@ -175,6 +177,29 @@ async function main() {
     await phone.letScreen(false); await stands(true, 'off', 'only its screen and apps off'); await phone.picture('screen-off');
     await look('its screen and apps off, the switch above on', SCREEN_ONLY);
     await phone.letScreen(true); await look('its screen and apps on again', SEEN);
+  });
+  // 25.12.2026: at home the phone and the PC lie in one Wi-Fi, and the app still waited for the meeting server before it tried the PC.
+  await step('in the PC’s Wi-Fi, without the meeting server', async () => {
+    need(Object.values(os.networkInterfaces()).flat().some((one) => one.address === '10.0.2.2'), 'this machine has no address in the emulator’s Wi-Fi (phone-pc.yml gives it one)');
+    const holds = (list) => list.some((device) => device.self && device.caps?.appPhones?.includes(row.id));
+    /** The app ends and is opened again; how long the PC was without it, in seconds. */
+    const opened = async (when) => {
+      const gone = until(() => pc.devices(), (list) => Array.isArray(list) && !holds(list), 'the PC to see the app’s end', 30_000, 100).then(() => Date.now());
+      const [from] = await Promise.all([gone, phone.killed()]);
+      const [back] = await Promise.all([usable().then(() => Date.now()), phone.openSettings()]);
+      const took = Math.round((back - from) / 1000);
+      fact(`${when}: the app ended and opened again, and the PC had it back after ${took} s`);
+      await look(when, SEEN);
+      return took;
+    };
+    try {
+      phone.cable.cut(true);
+      await look('the meeting server gone while the app is open', SEEN);
+      const refused = await opened('a meeting server that refuses');
+      relay.child.kill('SIGSTOP'); phone.cable.cut(false);
+      const silent = await opened('a meeting server that takes the line and never answers');
+      need(silent < refused + 8, `the app waited for the meeting server before it tried the PC: ${silent} s with a silent one, ${refused} s with one that refuses`); // its wait for an answer is 15 s
+    } finally { relay.child.kill('SIGCONT'); phone.cable.cut(false); }
   });
   if (oldRuntime) await step('a PC with an older Autark', async () => {
     const turnInto = async (root) => { await pc.stop(); pc.appRoot = root; await pc.start(); await usable(); };

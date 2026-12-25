@@ -53,7 +53,8 @@ export function phoneElsewhere(s: Pick<RuntimeServices, 'db' | 'clock'>, record:
  */
 export function dropElsewhere(s: RuntimeServices, conversationId: string, record: CallRecord | undefined, deviceKey: string, asked?: string): boolean {
   const device = phoneElsewhere(s, record, deviceKey, asked, true);
-  if (record && device) s.chats.send(deviceNote(conversationId, record.id, device, true, false, undefined, undefined, true));
+  // The page asks once: a note that cannot be stored is in the log, as every other one (CallLog.note).
+  if (record && device) try { s.chats.send(deviceNote(conversationId, record.id, device, true, false, undefined, undefined, true)); } catch (error) { s.log.warn('call join note not stored', { callId: record.id, error: String(error) }); }
   return device !== undefined;
 }
 

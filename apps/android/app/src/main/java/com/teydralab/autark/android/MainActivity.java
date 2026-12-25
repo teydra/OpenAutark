@@ -128,7 +128,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private final Handler keys = new Handler(Looper.getMainLooper());
     /** The page behind another app, woken for the bubble's call (callBehind), and the end of that (sleepBehind). */
     private final PageAwake awake = new PageAwake();
-    private final Runnable asleep = this::sleepBehind;
+    private final Runnable asleep = this::noCallCame;
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
     private boolean viewless; // the phone has no WebView: WebViewScreen stands there and nothing else has started
@@ -1260,7 +1260,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         here.port.opening(route);
         here.web.evaluateJavascript("location.hash='" + route + "'", null);
         here.keys.removeCallbacks(here.asleep); // the call before this one: its wait would hide this one's page
-        here.keys.postDelayed(here.asleep, DotCall.START_MS); // no call came of it
+        here.keys.postDelayed(here.asleep, DotCall.START_MS);
         return true;
     }
 
@@ -1279,6 +1279,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The bubble's call was hung up, or did not come about: the page it woke sleeps again now. Main thread only. */
     public static void callLeft() { if (current != null) current.sleepBehind(); }
+
+    /** START_MS after callBehind: no call came of it, the page sleeps. One that still connects – on a bad connection the page asks
+     *  longer than that (start-turn.ts START_ASK_MS) – keeps it seen until the call stands or is over (7.1.31). */
+    private void noCallCame() {
+        if (awake.waits(voiceLive)) keys.postDelayed(asleep, DotCall.START_MS);
+        else sleepBehind();
+    }
 
     /** What callBehind woke counts as out of sight again, unless the app came to the front meanwhile: a page that counts as
      *  seen marks what arrives in its open chat as read. A call it holds keeps it running. */

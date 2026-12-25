@@ -469,6 +469,16 @@ watcher's ring and morning-pass timers §4.3).
 
 * One conversation type for 1:1s, groups and agent-only rooms (`chat/service.ts`). Every pair has one default 1:1
   (`chat/direct.ts`); the owner always has a 1:1 with every agent.
+* **Whose a CEO's 1:1 is** (`chat/own-pair.ts`, 25.12.2026): with several CEOs a row says `human` for whichever of them it means. A
+  1:1 of a CEO and one agent therefore names its CEO by their users `ref` in `settings.ownOf` (`human` the first, `per_…` a later one),
+  written once when it is made (`create.ts`, `direct.ts`) and never changed. One from before is placed by the device in its id and
+  whose that device was then (`kinds/assigned.ts giftOf`, `givenAt`); what cannot be told stays every CEO's. Groups, people's chats,
+  voice rooms, system chats and a task's room are nobody's own. Both CEOs' PCs hold every chat, because the agents on them work in it;
+  what differs is what a person is shown: the lists, search and spoken targets (`rpc/actor.ts` `listed`), what an open window hears
+  (`rpc/own-events.ts`), a CEO's phone (`devices/sync/phone-chats.ts`), and who a line rings (`delivery.ts`, `pwa/person-push.ts`).
+  A page of `<data>/pages` finds and hears what the window it stands in does (`rpc/page-client.ts` `showsPerson`).
+  The first CEO may read another's by its id (`readOnly`: no cursor, `mayAct` refuses every change), a later one gets `not_found`.
+  The refusal sits at the RPC door alone, never in `ChatService.send`, so an agent on the other CEO's PC still answers there.
 * **Who is woken** (`chat/delivery.ts`, `delivery-route.ts`): in a room of two, a message wakes the other member if
   it is an agent (agent ↔ agent too). In a group the rule is the same for every author (person, colleague, agent) and
   the author is never woken by its own line: @mentions wake the mentioned agents; an important line (a person's
@@ -2187,14 +2197,19 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   company to remove it, for a person alone, never for an agent (`company/remove-self.ts`). The page shows the person's
   own devices open and the company's other users with theirs in one closed list (`ui/settings/device-people.ts`).
 * **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
-  `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
-  Companies lists what the person's other PCs hold and this device does not, and the profile menu shows the same as tiles under
-  its companies (`shell/CompanyTiles.tsx`; both from `settings/company-offers.ts`): `companies.offers` asks the linked PCs of the same
+  `profile-phone.ts`, UI `shell/CompanyTiles.tsx`): a new company comes to no other device by itself. The profile menu shows what
+  the person's other PCs hold and this device does not as tiles under its companies, "On your other devices" (from
+  `settings/company-offers.ts`), and nowhere else: `companies.offers` asks the linked PCs of the same
   person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
   (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
-  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that
-  somebody took out sends an ordinary request and waits for an Accept (`service.ts standing`). A phone that deleted its only
-  company keeps the goodbye and shows it with its request (`shared/company/about.ts` `back`).
+  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way, and so
+  does one its own person took out, or any of theirs in a company nobody else is in (`remote/standing.ts`; whose word a removal
+  was: `company/own-removals.ts`, told to the person's own PCs alone). One that another person or an agent took out sends an
+  ordinary request and waits for an Accept. A phone that deleted its only company keeps the goodbye and shows it with its
+  request (`shared/company/about.ts` `back`); there only a device that left by itself needs no Accept. Remove names the
+  person's other companies on this PC that have the device too and can take it out of them as well
+  (`remote/remove-elsewhere.ts`). A company that cannot tell is named as one that may have it: a PC has its own key in each
+  company, and what a device says it is (`devices/marks.ts`) is known only for a phone that linked since this PC started.
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
   (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
@@ -2587,7 +2602,12 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   an address (another phone that holds Autark) for a port: `direct.open {nets}` with its own Wi-Fi, cable and hotspot networks →
   `{addresses, forMs}`; it dials only addresses inside those networks and keeps none (`relay/Door.java`). After a move
   to the direct way new calls go there at once, and the app keeps the old tunnel until the calls on it are answered, in both
-  directions: 15 s at least, at most the 200 s a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`). Settings ›
+  directions: 15 s at least, at most the 200 s a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`).
+  **The same Wi-Fi first** (25.12.2026): the Android app dials a PC it knows without the meeting server's word, while the try for the
+  server still runs and also when the server does not list the PC (`relay/Known.java`); the PC proves its pinned key as on every way.
+  On the tunnel although a direct way is likely, it tries the direct way again after 5, 10 and 20 s, then after 30 s, 1, 2 and every
+  5 minutes (`relay/DirectAgain.java`). After a resume or another network each socket is asked for a sign of life: late after 2 s,
+  then what may take its place opens beside it, and ended after 5 s without one (`relay/Probe.java`). Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
   `RelayState.phones`; one "phone traffic" log line per day, which alone also has each phone's time direct and via the
   tunnel (`directMs`/`relayMs`), how long its app was in front of that (`frontMs`), its ten largest `kinds` of frames – event
@@ -2706,7 +2726,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   its view; Einfach-Runde 2, point 22) – and the person variants still left (`people/rpc-*.ts`: tasks, the shared pane,
   speech, `messages.send`; push and `chats.direct` register the owner's same body), and see the chats they are members of and their own
   to-dos (`people/access.ts`, `perspective.ts`). The owner sees everything. A new message in a chat reaches the
-  devices of every person who is a member by push (`pwa/person-push.ts`). Team › Add › Person is a page
+  devices of every person who is a member by push (`pwa/person-push.ts`; a line for another CEO also reaches the phones paired at that
+  CEO's own PCs). Team › Add › Person is a page
   (`#/team/person/new`, `ui/team/PersonNew.tsx`): name, title, reports to, role (owner only), the Company ID as QR and
   the incoming requests, each accepted as that new person (`remote.decide newPerson`). Someone who never joined (`hasJoined`) sits in the Team sidebar's "Invited (n)" fold, not in the org tree
   (`ui/team/org-state.ts` `splitInvited`); `people.remove {id}` (owner) offboards them, deletes their tokens, row
@@ -3156,13 +3177,14 @@ Remote-PC", "auch am Handy"):
   from a later file or window layout. The window's layout only orders websites and remote panels: it never adds or
   drops one. Quitting the app and a PC going offline close nothing.
 * **Files live where they came from** (`devices/sync/paths.ts`, mesh `files.path`, CEO only): `files.readPath`,
-  `writePath`, `listPath` and `uploadPath` take `device` and run on that PC (stamp conflicts unchanged; an offline PC
-  answers at once "<pc> is offline."); a media file is stored on its PC and its `files` row comes back, the bytes are
-  pulled on first view (`needBlob`). The four methods are open to the owner's paired phones on a secure transport
+  `piecePath`, `writePath`, `listPath` and `uploadPath` take `device` and run on that PC (stamp conflicts unchanged; an
+  offline PC answers at once "<pc> is offline."); a media file is stored on its PC and its `files` row comes back, the
+  bytes are pulled on first view (`needBlob`). The five methods are open to the owner's paired phones on a secure transport
   (`manage` + `secure`; `side.*` need `todo` + `secure`; `tabs.get`/`tabs.set`/`tabs.position(s)` and the events
   `tabs.changed`/`tabs.position` need only `manage`, so over plain LAN http a phone sees and changes the pane but gets no
   file content and no live picture – the file tab says "Open the HTTPS address to do this."); a save over
-  7 MiB to another PC is refused before sending, a larger read answers `large` (one mesh frame is 8 MiB). A path that
+  7 MiB to another PC is refused before sending, a larger read answers `large` (one mesh frame is 8 MiB), and
+  `piecePath` reads such a file from any place in it, 1 MiB at a time. A path that
   holds nothing answers `near` (B-081, `runtime/files/near-paths.ts`: up to 5 similar existing paths, best first, the
   nearest existing folder last), found on the PC that holds the path – a linked PC's answer travels unchanged – for
   the tabs' not-found page (Tab kinds, below). Op `root` gives a linked CEO PC's `<data>`, workspace and map
@@ -3285,10 +3307,12 @@ pointer line (§8).
 **Tab kinds**: a blank tab (the new-tab page lists the panels it can become, `NewTabPage.tsx`), a website tab (lives in
 main), and the app's own panels: **Tasks** (the one Tasks page, §4.7), **Activity**, **Notes** (a chat's shared notes,
 `NotesView.tsx`/`notes-sync.ts`), **Media** (one stored file or a file on the PC: image, player, PDF head –
-`MediaView.tsx`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
+`MediaView.tsx`; a text over 2 MB, also one inside a zip or one whose type nothing names, is read piece by piece where the person
+looks, `long-text/LongText.tsx`, chosen in `file-view/long-text.ts`, and a web page over 2 MB is drawn as a page up to what one frame holds, `long-text/LongPage.tsx`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
 versions v1…vN, `VideoView.tsx`, `video-versions.ts`), **Screen** (this PC's live picture while agents use it,
 `ScreenView.tsx`), an agent's own browser, **a file or folder** by its path (`FileView.tsx`, `FolderView.tsx` over
-`files.readPath/writePath/listPath`; Skills & memory and every settings page open their files here; B-081: a path that
+`files.readPath/piecePath/writePath/listPath`; a text over 2 MB opens for reading only, `long-text/LongFile.tsx`: just the
+part in view is read, whatever its size (a web page: `LongPage.tsx`), and a log that grew meanwhile offers Reload; Skills & memory and every settings page open their files here; B-081: a path that
 holds nothing shows the not-found page – `PathMissing.tsx`: "<name> was not found[ on <PC>].", the similar paths as
 rows that open as what they are in the tab's place, on a file tab "Create <name>" (Ctrl+S makes the file), in a
 media-by-path tab without Create – while app-own files meant to be made, Settings and an agent's SYSTEM.md, open

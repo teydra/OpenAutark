@@ -47,10 +47,10 @@ async function ask(app: App, folder: string, entry: CompanyEntry, method: string
 }
 
 /** One sibling's grant for the phone, or null: it does not run, or refuses; undefined: the phone holds that company already. */
-async function grantOf(app: App, folder: string, entry: CompanyEntry, approval: Approval, call: typeof callCompany): Promise<object | null | undefined> {
+async function grantOf(app: App, folder: string, entry: CompanyEntry, approval: Approval, call: typeof callCompany, laterMs = LATER_MS): Promise<object | null | undefined> {
   // a method of its own: a sibling still running an older version would not see `later` and admit without its checks
   // a tap may have started that company just now: on a busy PC it answers slowly, and the phone waits for it (company-offers.ts)
-  const reply = await (approval.later ? ask(app, folder, entry, 'profiles.linkLater', approval, call, LATER_MS) : ask(app, folder, entry, 'profiles.linkPhone', approval, call)) as { grant: object | null; held?: boolean } | null;
+  const reply = await (approval.later ? ask(app, folder, entry, 'profiles.linkLater', approval, call, laterMs) : ask(app, folder, entry, 'profiles.linkPhone', approval, call)) as { grant: object | null; held?: boolean } | null;
   return reply?.held ? undefined : reply?.grant ?? null;
 }
 
@@ -79,10 +79,10 @@ export function ownerOf(numbers: Numbers | undefined, key: string | undefined): 
 }
 const infoOf = (name: string, pub: string): JoinerInfo => ({ id: '', name: name.trim().slice(0, 60) || 'Phone', kind: 'phone', pub, addresses: [] });
 
-/** The grant of the company `entry` here, which runs, for the new key of a linked phone whose person tapped it there; null: it refuses, or does not answer. `wanted`: asked again as the ticket is redeemed. */
-export async function grantPhone(app: App, entry: CompanyEntry, phone: { name: string; pub: string }, later: Later, mark?: string, call = callCompany, wanted?: () => boolean): Promise<object | null> {
+/** The grant of the company `entry` here, which runs, for the new key of a linked phone whose person tapped it there; null: it refuses, or does not answer. `wanted`: asked again as the ticket is redeemed; `waitMs`: how long the phone still waits. */
+export async function grantPhone(app: App, entry: CompanyEntry, phone: { name: string; pub: string }, later: Later, mark?: string, call = callCompany, wanted?: () => boolean, waitMs?: number): Promise<object | null> {
   const { folder } = profile(app);
-  return await grantOf(app, folder, entry, { phone: infoOf(phone.name, phone.pub), later, ...(mark ? { about: { mark } } : {}), ...(wanted ? { wanted } : {}) }, call) ?? null;
+  return await grantOf(app, folder, entry, { phone: infoOf(phone.name, phone.pub), later, ...(mark ? { about: { mark } } : {}), ...(wanted ? { wanted } : {}) }, call, waitMs) ?? null;
 }
 
 /**
