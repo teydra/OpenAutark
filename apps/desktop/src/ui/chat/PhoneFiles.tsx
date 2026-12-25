@@ -141,7 +141,7 @@ export function PhoneRecording(props: { attachment: Attachment; voice?: boolean;
   const ask = () => { const goes = load(); if (goes) sound.current = true; return goes; };
   // One picked here has no file to save yet: its chip stands until it is sent.
   if (url && url === unplayed) return isLocalFile(fileId) ? props.chip({ why: "Can't be played here", length }) : <CantShow kind="audio" fileId={fileId} />;
-  if (props.voice) return <VoicePlayer attachment={attachment} length={length} url={url ?? undefined} bytes={url ? fileBlob(fileId) : undefined} ask={{ load: ask, busy, why, size: fileSize(size) }} />;
+  if (props.voice) return <VoicePlayer attachment={attachment} length={length} url={url ?? undefined} bytes={url ? fileBlob(fileId) : undefined} ask={{ load: ask, busy, why, size: fileSize(size) }} onError={failed} />;
   if (url) return <audio class="attachment-audio" controls autoPlay={sound.current} src={url} preload="metadata" onError={failed} {...playerGuard(url)} />;
   return props.chip({ why: why ?? (busy && size > PREVIEW_MAX ? `Loading… ${share} %` : undefined), length, busy, onOpen: ask });
 }

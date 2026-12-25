@@ -469,18 +469,20 @@ test('a recording of any size comes on a tap; a large one says how far it is', a
 test('a recording this phone cannot play says so and offers to save it; one that breaks off midway keeps its player', async (t) => {
   memoryIdb();
   const app = start(t);
-  const view = app.recording();
-  view.tap();
-  await until('the player', () => !!view.src());
-  view.sound().readyState = 1;
-  view.sound().fire('Error');
-  await wait(50);
-  assert.ok(view.src(), 'it knew its file: a pause in the middle is no word about the kind');
+  for (const [draw, fileId] of [[app.recording, 'voice-1'], [app.voice, 'voice-2']] as const) {
+    const view = draw({ ...voice, fileId });
+    view.tap();
+    await until('the player', () => !!view.src());
+    view.sound().readyState = 1;
+    view.sound().fire('Error');
+    await wait(50);
+    assert.ok(view.src(), 'it knew its file: a pause in the middle is no word about the kind');
 
-  view.sound().readyState = 0;
-  view.sound().fire('Error');
-  await until('it says so', () => view.text() === "This recording can't be played here. Save it to your phone and open it with another app.");
-  assert.deepEqual([view.root.all('audio').length, view.root.all('save').map((button) => button.attributes.file)], [0, ['voice-1']]);
+    view.sound().readyState = 0;
+    view.sound().fire('Error');
+    await until('it says so', () => view.text() === "This recording can't be played here. Save it to your phone and open it with another app.");
+    assert.deepEqual([view.root.all('audio').length, view.root.all('save').map((button) => button.attributes.file)], [0, [fileId]]);
+  }
 });
 
 test('a picture’s box has its final size before the picture is there', async (t) => {

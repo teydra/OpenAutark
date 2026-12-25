@@ -9,7 +9,7 @@ import type { ComponentType } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FileRef } from '../../../shared/model/system.ts';
 import { retrying } from '../../blocks/mermaid.ts';
-import { MediaNote, mostHere, useLinkFile } from '../../blocks/ui/media-link.tsx';
+import { MediaNote, READ_MAX, useLinkFile } from '../../blocks/ui/media-link.tsx';
 import { pieceAt } from '../../lib/file-piece.ts';
 import { fileBlob } from '../../lib/files.ts';
 import { platform } from '../../lib/platform.ts';
@@ -84,7 +84,7 @@ type Piece = Awaited<ReturnType<typeof pieceAt>>;
 
 /** `way`: what to do with this file when it cannot be shown. */
 export function FileStage({ file, way }: Stored) {
-  const long = isLongText(file, mostHere());
+  const long = isLongText(file, READ_MAX);
   if (long === 'look') return <Unnamed key={file.id} file={file} way={way} />;
   return long ? <StoredText key={file.id} file={file} way={way} /> : <Loaded file={file} way={way} />;
 }

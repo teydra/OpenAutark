@@ -1,7 +1,7 @@
 // Where a message's picture or recording shows from (the owner, 25.12.2026: no more "too large to show here"). Up to
 // PREVIEW_MAX the page loads the file (lib/files.ts). A larger one shows from its own address (lib/media-stream.ts), so
 // a recording of any length is read only where it is heard. A page inside a phone app has no such address, only its link:
-// there a larger file stays a chip that says why.
+// its messages show through PhoneFiles.tsx, and a draft's larger file stays a chip.
 // Owns: that choice, the first bytes of a large voice message, and the words where a recording gives no sound. Never: draws,
 // plays, or loads a large recording whole.
 

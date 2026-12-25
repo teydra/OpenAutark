@@ -23,8 +23,8 @@ export type LinkKind = 'video' | 'audio' | 'image' | 'file';
 const NOUN: Record<LinkKind, string> = { video: 'video', audio: 'recording', image: 'picture', file: 'file' };
 
 /** The most one read of a stored file brings off the phone's link (files.read READ_MAX_BYTES, runtime/rpc/handlers/files.ts); on it a file comes in pieces. */
-const READ_MAX = 25 * 1024 * 1024;
-export const mostHere = (): number => (onPhoneLink() ? ANY_SIZE : READ_MAX);
+export const READ_MAX = 25 * 1024 * 1024;
+const mostHere = (): number => (onPhoneLink() ? ANY_SIZE : READ_MAX);
 
 export function MediaNote(props: { text: string; children?: ComponentChildren }) {
   return <div class="b-media-missing b-media-note" role="status"><span>{props.text}</span>{props.children}</div>;
