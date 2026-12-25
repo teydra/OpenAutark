@@ -1680,7 +1680,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   that `baseOf` cannot tell from another (a dated snapshot, a "Max" at the end) has none, and no text names it. The feed below carries a text per
   model (`notes`, `Priors.noteOf`), made by the rules of `scripts/model-priors/about.mts` from the model table's scores, people's
   blind votes (Design Arena, Arena), what its API takes and the list prices – what it is for, its inputs, how its price compares,
-  strong and weak areas, an estimated cost. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
+  strong and weak areas. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
   has none, `catalog-merge.ts` `noteFor` takes the keyless OpenRouter list (`models/price-feed.ts`, at most every 6 h: release day,
   one sentence) and the predecessor's text. A `note` in `resources/model-priors.json` says only what a thing is (a local model, an
   auto route, an embedding), never how good; its `smarts` and `strengths` are still our own numbers, for the automatic choice only.
@@ -1688,7 +1688,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
   Artificial Analysis' index, via OpenRouter, only inside them, no AA column of its own since 21.12. – and cost per
-  task and per solved task, each in one test's own dollars; attributed in `$source`; our smarts stay ours). The
+  task and per solved task, each in one test's own dollars; attributed in `$source`; our smarts stay ours). What SWE-rebench has not
+  measured, `estimates.mts` estimates from Arena's cost and the overall score (25.12.2026): a field of its own (`estimated`), shown with a "~",
+  and none where too few models are compared. A cost per solved task always stands in the agents' model table (`routing/model-facts.ts`). The
   answer counts when `Priors.parse` finds a dated `version` and at least one model; the last good copy is kept raw in kv
   `model-priors`/`feed`, and a copy not older than the priors in use is adopted in place into the one priors object
   (`Priors.shipped`, held by the catalog, routing and turn pricing; `Priors.adopt`), then the catalog rebuilds. The shipped
