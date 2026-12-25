@@ -57,7 +57,7 @@ export interface Dev {
   shown: RemoteIncoming[];
   /** What else hears a request shown here (devices/join-notices.ts tell); set by a test. */
   tell?: (view: RemoteIncoming) => void;
-  notes:Array<{ title: string; body: string }>;
+  notes: Array<{ title: string; body: string }>;
   /** Stands another device in the middle of this device's pairing POSTs (a MITM): returns the reply. */
   via?: (address: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>;
   /** Dials this device made that the other side refused. */
