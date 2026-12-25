@@ -21,5 +21,6 @@
 .long-text > .pane-foot { flex-wrap: wrap; gap: 0 8px; height: auto; min-height: 36px; padding-block: 3px; }
 .mobile-shell .long-text > .pane-foot { height: auto; min-height: 48px; }
 .long-text > .pane-foot > .pane-foot-text { flex-basis: calc(216px * var(--ui-text, 1)); }
+.long-text > .pane-html + .pane-foot > .pane-foot-text { white-space: normal; } /* under a page they stay the same, so they may break */
 .long-text-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; min-width: 0; margin-left: auto; }
 .long-text-first + .pane-foot { margin-top: auto; } /* nothing above it takes the height yet */

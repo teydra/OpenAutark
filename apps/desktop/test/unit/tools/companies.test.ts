@@ -298,6 +298,25 @@ test('a call starts a company that rests, in the background and once for two cal
   }
 });
 
+test('a company that rests is called only once its new run is up, also when another program has its old pid by now', BOUNDED, async () => {
+  const runtime = path.join(second, 'runtime.json');
+  const state = path.join(second, 'run-state.json');
+  const up = readFileSync(runtime, 'utf8');
+  writeFileSync(runtime, JSON.stringify({ ...JSON.parse(up), port: 1 })); // left by the run that ended: its pid lives, nobody listens there
+  writeFileSync(state, JSON.stringify({ state: 'quit', at: 1, by: 'rest' }));
+  let opened = 0;
+  let listens: ReturnType<typeof setTimeout> | undefined;
+  const host = { openCompany: async () => { opened++; listens = setTimeout(() => writeFileSync(runtime, up), 2_500); } };
+  try {
+    assert.ok(await callResting(host, { id: 'company-2', dir: second }, 'companies.list', undefined), 'the first call gets its answer');
+    assert.equal(opened, 1);
+  } finally {
+    clearTimeout(listens);
+    writeFileSync(runtime, up);
+    rmSync(state, { force: true });
+  }
+});
+
 test('companies.list names each company, this one, the role, whether it runs and its linked PCs; an employee company takes no calls', BOUNDED, async () => {
   const listed = JSON.parse(textOf(await registryA.call('companies.list', {}, base(), 'l1'))) as { companies: Array<Record<string, unknown>>; note: string };
   assert.deepEqual(listed.companies, [

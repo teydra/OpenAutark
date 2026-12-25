@@ -12,6 +12,7 @@
 // (startedWith). On a PC that is only the person's seat (seat.ts) their shared open to-dos go to the company as tasks
 // assigned to them, and a status change runs the task service there (heldStatus, moveStatus). One they delete or make
 // private goes from the company again (access.ts wentThere, ownerOf).
+// The marks stay when the person becomes a CEO of that company; only fromEmployer then answers no (its agents work for them).
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -20,6 +21,8 @@ import { OWNER_ALIAS } from '../../../shared/model/people.ts';
 import { COMPANY_ROOM_ID } from '../../chat/company-room.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
+import { memberHere } from '../../numbers/entries.ts';
+import { deviceRow, selfNumbers, userByNumber } from '../../numbers/store.ts';
 import { membership } from '../../people/access.ts';
 import { realId, viewId } from '../../people/perspective.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -171,11 +174,26 @@ export function takeSetup(s: Pick<RuntimeServices, 'agentCore'>, item: Unit, sel
 }
 
 /**
+ * Whether this PC's person is a CEO of the company PC `origin` belongs to: they lead the list this PC is in, and `origin`
+ * stands in it, removed or not. The PC of another firm they work for never does; what is not known here says no.
+ */
+function ledHere(db: Db, origin: string): boolean {
+  const self = selfNumbers(db);
+  if (!self || !userByNumber(db, self.user) || memberHere(db)) return false;
+  const row = deviceRow(db, 'id', origin);
+  return row?.n !== undefined && !row.employer;
+}
+
+/**
  * 21.11.2026: on an employee's PC (and their other PCs), an agent of the company they work for: it came from there. It
  * runs only on the company's PCs – never here, and a wake for it here is void (the company delivers the person's line).
+ * 25.12.2026: no longer once the person is a CEO of that company. The mark stays and counts again if they become a member.
  */
 export function fromEmployer(db: Db, agentId: string, strict = false): boolean {
-  try { return cameFrom(db, `agents/${agentId}`) !== undefined; } catch (error) { if (strict) throw error; return false; }
+  try {
+    const origin = cameFrom(db, `agents/${agentId}`);
+    return origin !== undefined && !ledHere(db, origin);
+  } catch (error) { if (strict) throw error; return false; }
 }
 
 /** A to-do of the person's own on their PC that their company sees too: open and shared. */
