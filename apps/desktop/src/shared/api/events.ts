@@ -40,6 +40,8 @@ export interface EventMap {
   'chats.loaded': { chats: ConversationSummary[] };
   /** This device is catching up on its chats: the list changes when they are here (topic: chats; the last one goes to every new subscriber). */
   'chats.loading': { loading: boolean };
+  /** This device's own things took other ids (it joined a company, or another PC held its number): every id `from.n` is `to.n` now, `n` as it was (runtime/numbers; the windows follow, ui/lib/moved-ids.ts). */
+  'ids.moved': { sources: Array<[from: string, to: string]> };
   'conversation.removed': { id: string };
   'message.created': Message;
   'message.updated': Message;
@@ -159,6 +161,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'conversation.upserted':
     case 'chats.loaded':
     case 'chats.loading':
+    case 'ids.moved':
     case 'conversation.removed':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
     case 'calls.cleared':

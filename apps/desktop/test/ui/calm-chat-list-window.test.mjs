@@ -2,7 +2,8 @@
 // new, and on one that was away for long, beside a second runtime on this machine that has everything (another PC of the same person).
 //   * the list keeps its order while the missed lines come in, then changes once – every order drawn is recorded, so a short jump is seen;
 //   * its dots are what the person has not read on any device, from the first time the chats are drawn;
-//   * "Loading chats" stands in the list's header meanwhile and goes; a chat can be opened and written in while it does;
+//   * "Loading chats" stands in the list's header meanwhile and goes; a chat can be opened and written in while it does,
+//     and the line lands in that chat on both PCs, though the join gives this PC's own chats other ids (ui/lib/moved-ids.ts);
 //   * no renderer errors.
 // The two are linked over this machine's LAN address (skipped without any); discovery stays on loopback.
 // Run: npm run build && node --test --import ./test/ui/lib/env.mjs test/ui/calm-chat-list-window.test.mjs   SCREENSHOTS=<dir> keeps the
@@ -152,7 +153,10 @@ test('a PC that is new or was away: its chat list changes once, with the right d
 
   /** Waits until the list is the other PC's, and returns every state it was drawn in. */
   const settled = async (want, what) => {
-    await until(() => listOf(rpc), (list) => list.join() === want.join(), `${what}: the runtime to have the same list`, 120_000);
+    await until(async () => {
+      const list = await listOf(rpc), at = want.findIndex((row, i) => row !== list[i]);
+      return { chats: list.length, at, here: list.slice(at, at + 5), there: want.slice(at, at + 5) };
+    }, ({ chats: count, at }) => count === want.length && at < 0, `${what}: the runtime to have the same list`, 120_000);
     await sign(page).waitFor({ state: 'detached', timeout: 60_000 });
     await page.waitForTimeout(3_000); // a late change would show by now
     const { lists, signs } = await page.evaluate(() => ({ lists: window.__lists, signs: window.__signs }));
@@ -161,6 +165,17 @@ test('a PC that is new or was away: its chat list changes once, with the right d
     return lists;
   };
   assert.equal((await settled(first, 'new PC')).length, 1, 'new PC: the chats are drawn once, all in their place');
+  /** Which of the two chats that had the same id before the join hold the line. */
+  const holding = async (client) => {
+    const found = [];
+    for (const chat of await client.call('chats.list')) {
+      if (['My own notes', 'Chat 001'].includes(chat.title) && (await client.call('messages.list', { conversationId: chat.id })).some((message) => message.body === 'Written while it loads')) found.push(chat.title);
+    }
+    return found;
+  };
+  assert.deepEqual(await holding(rpc), ['My own notes'], 'here the line is in the chat it was written in');
+  await until(() => holding(a), (titles) => titles.join() === 'My own notes', 'the line in the same chat on the other PC');
+  assert.equal(await page.locator('article.message.human', { hasText: 'Written while it loads' }).count(), 1, 'and that chat is still open');
   await shot(page, '3-new-pc-loaded');
 
   // This PC is off while the other one writes on; one dot was read there, another came.

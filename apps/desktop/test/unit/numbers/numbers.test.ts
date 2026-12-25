@@ -175,7 +175,7 @@ test('a move with the change list watching (a PC joining by an ID): its lines fo
 test('put (P6: one entry that won by the version order): the local holder of its number moves to the next free one and is announced; a PC move re-stamps', () => {
   const db = company(SEED);
   const heard: string[] = [];
-  const numbers = createNumbers({ db, clock, bus: { emit: (name: string, event: { list: string; n: number }) => { heard.push(`${name} ${event.list} ${event.n}`); } } as never });
+  const numbers = createNumbers({ db, clock, bus: { emit: (name: string, event: { list: string; n: number; sources?: string[][] }) => { heard.push(event.sources ? `${name} ${JSON.stringify(event.sources)}` : `${name} ${event.list} ${event.n}`); } } as never });
   numbers.put({ list: 'users', entry: { n: 4, ref: 'ag_far00001', kind: 'ai', name: 'Far', role: 'member', status: 'active', addedAt: T + 5 } });
   assert.deepEqual([numbers.userOf('ag_far00001')?.n, numbers.userOf('ag_old00001')?.n], [4, 7], 'Old held 4 here: it takes the next free number');
   assert.deepEqual(heard, ['numbers.changed users 7', 'numbers.changed users 4']);
@@ -186,7 +186,7 @@ test('put (P6: one entry that won by the version order): the local holder of its
   assert.deepEqual([numbers.device(3)?.name, numbers.deviceByKey(`key_${second}`)?.n], ['Studio', 6], 'the earlier holder moved to the next free number');
   assert.equal(db.get<{ id: string }>(`SELECT id FROM conversations WHERE title = 'From the notebook'`)?.id, '1.6.9', "the notebook's stamp moved with it");
   assert.equal(chat, '1.1.1');
-  assert.deepEqual(heard.slice(2), ['numbers.changed devices 6', 'numbers.changed devices 3']);
+  assert.deepEqual(heard.slice(2), ['numbers.changed devices 6', 'numbers.changed devices 3', 'ids.moved [["1.3","1.6"]]'], 'the windows hear which ids moved');
   numbers.put({ list: 'devices', entry: { ...numbers.device(3)!, name: 'Studio 2' } });
   assert.equal(numbers.device(3)?.name, 'Studio 2', 'a rename that arrives is taken');
 });

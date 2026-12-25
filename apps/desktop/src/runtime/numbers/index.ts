@@ -3,7 +3,8 @@
 // per user is written before a stamp leaves. Numbers come in at the doors where a user or device comes in today – a hire,
 // a person added, a device row stored (devices/repo.ts upsert: pairing, accepting a phone, a browser, the devices list) – through
 // giveUser / giveDevice; the start numbers what still has none (ensure.ts, the converter of §4 as built). Every number given
-// or moved here is announced on the bus as 'numbers.changed' (the sync stamps it). New synced things take a stamp as their
+// or moved here is announced on the bus as 'numbers.changed' (the sync stamps it), and ids that moved with one as 'ids.moved'
+// (the windows follow, ui/lib/moved-ids.ts). New synced things take a stamp as their
 // id through syncedId once the sync takes the lists first (`stampIds`, below); old ids stay valid for ever. Fallback: while
 // stamps are off or this device has no number (a database before migration 121, a fake), syncedId hands out an old-shape
 // id and nothing waits. Another device's lists come in through take or put (lists.ts), and a company's lists at a pairing
@@ -28,6 +29,8 @@ export { selfNumbers } from './store.ts';
 export { mergeNumbers } from './merge.ts';
 
 type Announce = (list: 'users' | 'devices', n: number) => void;
+/** A stamp's source, `u.d` (shared/stamp.ts). */
+const sourceOf = (id: string): string => id.slice(0, id.lastIndexOf('.'));
 
 /**
  * Per database (runtimes in one process never share them): whether new synced things take stamps as ids, and who hears a
@@ -92,7 +95,7 @@ export function syncedId(db: Db, prefix: IdPrefix, now: number, by?: string): st
 
 export interface NumbersDeps {
   db: Db; clock: Clock; log?: Logger; ownerName?: () => string | undefined;
-  /** 'numbers.changed' goes out on it for every number given or moved here. */
+  /** 'numbers.changed' goes out on it for every number given or moved here, 'ids.moved' when ids moved with one. */
   bus?: Pick<Bus, 'emit'>;
   /** Where an agent's folders lie (<root>/agents/<id>): they move with a re-stamped agent id. */
   paths?: { data?: string; workspace?: string };
@@ -125,9 +128,19 @@ export function createNumbers(deps: NumbersDeps): Numbers {
   const fromRow = (row: DeviceRow | undefined): DeviceEntry | undefined => (row?.n !== undefined ? deviceEntry(row as DeviceRow & { n: number }, ownerN()) : undefined);
   const self = () => selfNumbers(db);
   const roots = [deps.paths?.data, deps.paths?.workspace].filter((root): root is string => Boolean(root));
-  /** After take or join: an agent's folders follow its moved id, every moved number is announced. */
+  /**
+   * Ids moved: an agent's folders follow its new id, and the windows hear it before anything else comes in under the old one.
+   * A stamp keeps its counter (restamp.ts), so the sources (`u.d`) say it for every id, also one that only a window still holds.
+   */
+  const followed = (ids: Renumbered['ids']): void => {
+    if (!ids.length) return;
+    moveFolders(roots, ids, deps.log);
+    const sources = [...new Map(ids.map(([from, to]): [string, string] => [sourceOf(from), sourceOf(to)]))];
+    try { deps.bus?.emit('ids.moved', { sources }); } catch (error) { deps.log?.warn('numbers: an announcement failed', { error: String(error) }); }
+  };
+  /** After take or join: the moved ids are followed, every moved number is announced. */
   const settled = (result: Renumbered, what: string): Renumbered => {
-    if (result.ids.length) moveFolders(roots, result.ids, deps.log);
+    followed(result.ids);
     for (const [, to] of result.users) announce('users', to);
     for (const [, to] of result.devices) announce('devices', to);
     if (result.users.length || result.devices.length || result.restamped) deps.log?.info(what, { users: result.users, devices: result.devices, restamped: result.restamped });
@@ -163,9 +176,6 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     },
     setCommOnly(n, on) { if (writeCommOnly(db, n, on)) announce('devices', n); },
     setSecurity(n, security, at) { if (writeSecurity(db, n, security, at)) announce('devices', n); },
-    put(input) {
-      const ids = put(db, input, announce);
-      if (ids.length) moveFolders(roots, ids, deps.log);
-    },
+    put: (input) => followed(put(db, input, announce)),
   };
 }

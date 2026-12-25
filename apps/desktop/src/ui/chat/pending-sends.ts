@@ -16,8 +16,9 @@ import type { Attachment, Message, MessageLevel, SpeechMeta } from '../../shared
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import { UploadRefused, toAttachment, uploadRef, type UploadRpc } from '../lib/files.ts';
 import { isLocalFile, saveLocalFile, uploadLocalFile } from '../lib/local-files.ts';
-import { ownFiles, pickedScope, withPickedLock } from '../lib/local-file-store.ts';
+import { movePicked, ownFiles, pickedScope, withPickedLock } from '../lib/local-file-store.ts';
 import { pushToast } from '../lib/toasts.ts';
+import { onIdsMoved, type IdMover } from '../lib/moved-ids.ts';
 import { session, sessionConfirmed } from '../lib/session.ts';
 import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
@@ -282,6 +283,7 @@ async function tryLine(stored: OutboxLine | EarlierLine): Promise<Delivered> {
 }
 
 async function attempt(line: OutboxLine): Promise<Delivered> {
+  const tried = line.conversationId;
   const staged = line.attachments.some((file) => isLocalFile(file.fileId));
   const connection = session.peek();
   const ready = () => !staged || (session.peek() === connection && sessionConfirmed() && here(line) && rpc.status.peek() === 'open');
@@ -305,6 +307,7 @@ async function attempt(line: OutboxLine): Promise<Delivered> {
     const sent = inList(line.conversationId, line.id);
     if (sent && !isSending(sent)) { settle(line, sent); return 'sent'; }
     if (refusal(error)) {
+      if ((waiting.get(line.id)?.conversationId ?? tried) !== tried) return 'waiting'; // its chat took another id meanwhile: it goes out again there (moveLines)
       if (!(await still(line))) return 'refused';
       leave(line);
       const back = { ...line, refused: notSentText(error) };
@@ -332,6 +335,29 @@ const flush = (): Promise<void> => delivery.run();
 
 /** The last line of each chat still being kept (queueLine). */
 const preparing = new Map<string, Promise<void>>();
+
+/** This PC's chats took other ids (lib/moved-ids.ts): a line on its way goes to the same chat, by the id it has now. */
+async function moveLines(to: IdMover): Promise<void> {
+  const moved = (line: OutboxLine): OutboxLine => ({ ...line, conversationId: to(line.conversationId), mentions: line.mentions.map(to) });
+  const turns = [...preparing];
+  preparing.clear();
+  for (const [chat, turn] of turns) preparing.set(to(chat), turn);
+  const was = new Map([...waiting.values()].map((line) => [line.id, line.conversationId]));
+  for (const line of waiting.values()) {
+    removePending(line.conversationId, line.id);
+    Object.assign(line, moved(line)); // the same object: what queueLine still does with it finds the chat
+    if (here(line)) show(line);
+  }
+  for (const stored of await box.list()) {
+    const line = upgrade(stored), chat = was.get(line.id) ?? line.conversationId;
+    const next = line.conversationId === chat ? moved(line) : line; // else it is moved already: the same object, or another window's work
+    if (!here(line) || next.conversationId === chat) continue;
+    for (const file of next.attachments) await movePicked(file.fileId, next.conversationId);
+    await box.put(next);
+  }
+  await flush();
+}
+onIdsMoved((to) => { void moveLines(to).catch(() => undefined); });
 
 /** The held chips' pieces for the line (they leave the take store once the outbox holds the line – queueLine). */
 async function heldOf(files: readonly Attachment[]): Promise<Record<string, Blob> | undefined> {

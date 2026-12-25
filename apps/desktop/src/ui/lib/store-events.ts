@@ -13,20 +13,23 @@
 // held (its notes, files and mentions); what is live only (who works, notices, calls, settings, accounts) still comes as events.
 // 04.12.2026: "the open chat" is the chat on screen (store.ts shownConversationId) – an open task's room too: its topic is held
 // here (no view holds one of its own) and a toast from it counts as seen.
-// Never: fetches big snapshots on every event (only on reconnect, see store.loadAll).
+// 25.12.2026: a PC that joins a company gives what it made before other ids ('ids.moved'): the open page, the lists and the
+// tasks move here, everything else a window keeps under an id follows in lib/moved-ids.ts.
+// Never: fetches big snapshots on every event (only on reconnect and after moved ids, see store.loadAll).
 
 import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, chatsLoading, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, loadingSign, models, signInFailures,
+  accounts, activity, allAgents, chatsLoading, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, loadingSign, messages, models, signInFailures,
   putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, upsertChats, usage,
 } from './store.ts';
-import { dropTask, putTask, taskViews } from './task-map.ts';
+import { dropTask, moveTasks, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
-import { navigate, roomOpensTask, type Route } from './router.ts';
+import { moveRoutes, navigate, roomOpensTask, type Route } from './router.ts';
+import { movedIn, moveIds } from './moved-ids.ts';
 import { dismissToastsWhere, settleStartNotice, toastNotification, toastStartNotice, type StartedPc } from './toasts.ts';
 import { wirePeople } from './people.ts';
 import { dayClock, wireDay } from './day-store.ts';
@@ -112,6 +115,19 @@ export function wireEvents(): void {
   // A linked device's chats come together: one change of the list. The single events after it say nothing new (upsertChat).
   rpc.on('chats.loaded', ({ chats }) => { if (stored()) upsertChats(chats); });
   rpc.on('chats.loading', ({ loading }) => { chatsLoading.value = loading && stored(); });
+  rpc.on('ids.moved', ({ sources }) => {
+    if (!stored()) return; // a phone app shows its local store's ids
+    moveIds(sources, (to) => {
+      moveRoutes(to); // before the reload: it keeps the open chat, by its id
+      conversations.value = movedIn(conversations.peek(), to);
+      allAgents.value = movedIn(allAgents.peek(), to);
+      activity.value = movedIn(activity.peek(), to);
+      openWork.value = movedIn(openWork.peek(), to);
+      moveTasks(to);
+      for (const id of [...messages.keys()]) if (to(id) !== id) forgetChat(id); // read again under the new id
+    });
+    void loadAll();
+  });
   effect(() => { if (rpc.status.value !== 'open') chatsLoading.value = false; }); // the next connection is told anew (runtime/rpc/server.ts KEPT)
   effect(() => {
     if (!chatsLoading.value) { loadingSign.value = false; return; }

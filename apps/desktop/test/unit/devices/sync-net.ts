@@ -229,7 +229,7 @@ export function link(a: Pc, b: Pc, person?: string): void {
  */
 export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mine?: Pc[]; at?: number } = {}): void {
   const net = nets.get(a)!;
-  const { db, clock, services } = pc.h;
+  const { bus, db, clock, services } = pc.h;
   const user = person ? net.member(person) : OWNER;
   const hers = (options.mine ?? []).map((other) => {
     const own = other.h.db.get<{ at: number; by: number | null }>('SELECT added_at AS at, added_by AS by FROM devices WHERE self = 1')!;
@@ -237,7 +237,7 @@ export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mi
   });
   const theirs = [{ ...a.device, ref: a.id, addedAt: 1000 }, { ...a.device, n: 90, name: 'Office', key: 'key_office', ref: 'dev_office', addedAt: 2000 }, ...hers];
   const me = { ...pc.device, user: user.n, ref: pc.id, addedAt: options.at ?? clock.now(), addedBy: (options.by ?? a).device.n };
-  const numbers = createNumbers({ db, clock, stampIds: true });
+  const numbers = createNumbers({ bus, db, clock, stampIds: true });
   numbers.join({ users: [...net.users.values()], devices: [...theirs, me] }, { user: user.n, device: me.n });
   settleRows(db, numbers, theirs, services.log);
   const rows = (): string[] => db.all<{ id: string; at: number }>(`SELECT id, paired_at AS at FROM devices WHERE self = 0 AND json_extract(allow, '$.joinedAs') IS ${person ? '' : 'NOT '}'employee' ORDER BY id`).map((row) => `${row.id} ${row.at}`);
