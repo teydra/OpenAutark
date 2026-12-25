@@ -80,6 +80,20 @@ reviewer account and enable **Prevent self-review** if available; a shared accou
 a GitHub-enforced two-person approval. Never grant approval just to unblock a job whose
 source or provenance you have not checked.
 
+### Google's first scan of the Android files
+
+Google Play Protect asks "Scan app" on every phone that installs one of our files from the website, until one phone has
+scanned **exactly that file**. After that it lets the file through on the next phones without the question; the next
+release has new files and starts again (tested 24.12.2026 with new emulated Android 16 phones, runs 51656157232 and 51667452369).
+So **Android first scan** starts by itself after each run of `publish-release.yml` that published a release: two new emulated
+phones install Lite and the whole version through Chrome, as a person does, and tap "Scan app". It is a run of its own, so the
+release run never waits for it. By hand: `gh workflow run android-first-scan.yml --ref main -f tag=vX.Y.Z`.
+
+Look at that run after each release: `gh run list --workflow android-first-scan.yml`. Green: the next phone is spared the
+question. Red: the release is public all the same, but phones may still be asked, or Google blocks the file. Look at the
+pictures in `screens-<file>`, then rerun the failed job. Until the run is green, phones can still be asked: about a quarter
+of an hour, longer when GitHub has no free machine.
+
 ## Windows
 
 The tag push still runs `windows-release-unpacked.yml`. Verify the resulting unsigned
@@ -114,7 +128,7 @@ version also replaces its betas on the devices of beta users.
    (Stanislaus, 22.12.2026). The waiting "Sign" job of a beta's `android-release.yml` run is covered by the same word: whoever
    cuts the beta approves it after comparing its commit with the tag's: `gh api repos/teydra/OpenAutark/actions/runs/RUN_ID/pending_deployments`
    names the environment id, then `gh api -X POST` on the same path with `-F "environment_ids[]=ID" -f state=approved -f comment="…"`.
-   Only `android-release`, only on a run of a `-beta.N` tag.
+   Only `android-release`, only on a run of a `-beta.N` tag. Then look at [Google's first scan](#googles-first-scan-of-the-android-files).
 5. The official version later: the same steps with `X.Y.Z`, the next `versionCode`, a draft **without** `--prerelease`, and
    the Mac run; publish with `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z` and his approval.
 
