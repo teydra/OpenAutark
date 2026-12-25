@@ -116,10 +116,15 @@ test('a Gemini Live session: setup, audio both ways, quiet transcripts, the hand
   await fake.until(() => fake.received.some((message) => message.clientContent));
   assert.deepEqual(fake.received.find((message) => message.clientContent)!.clientContent, { turns: [{ role: 'user', parts: [{ text: 'Earlier line' }] }], turnComplete: false });
 
+  // A moment of silence goes with the history: until some sound came, the model says nothing it is told (tried 25.12.2026).
+  const sounds = () => fake.received.filter((message) => message.realtimeInput);
+  await fake.until(() => sounds().length > 0);
+  assert.ok(Buffer.from(sounds()[0].realtimeInput.audio.data, 'base64').every((byte) => byte === 0));
+
   // Microphone: 24 kHz in, 16 kHz out (3 samples → 2).
   h.calls.send(opened.sessionId, PC.key, Buffer.alloc(600).toString('base64'));
-  await fake.until(() => fake.received.some((message) => message.realtimeInput));
-  const audio = fake.received.find((message) => message.realtimeInput)!.realtimeInput.audio;
+  await fake.until(() => sounds().length > 1);
+  const { audio } = sounds()[1].realtimeInput;
   assert.equal(audio.mimeType, 'audio/pcm;rate=16000');
   assert.equal(Buffer.from(audio.data, 'base64').byteLength, 400);
 
@@ -214,8 +219,21 @@ test('7.1.39: a refused key is told at once, no second model is tried', async (t
   const fake = await fakeLive({ refuse: 1008, why: 'API key not valid. Please pass a valid API key.' });
   t.after(() => fake.close());
   const h = setup(fake.base, undefined, BOTH);
-  await assert.rejects(h.calls.open(h.solo.id, PC), /check the API key/);
+  await assert.rejects(h.calls.open(h.solo.id, PC), /refused the API key/);
   assert.deepEqual(asked(fake), ['models/gemini-live-1']);
+});
+
+test('7.1.39: the newest model\'s quota is used up → the call opens with the tested one; both used up → the call says so', async (t) => {
+  const why = 'You exceeded your current quota, please check your plan and billing details.'; // Google's own words on 25.12.2026, with 1011
+  for (const only of [['gemini-live-1'], undefined]) {
+    const fake = await fakeLive({ refuse: 1011, why, ...(only ? { only } : {}) });
+    t.after(() => fake.close());
+    const h = setup(fake.base, undefined, BOTH);
+    t.after(() => h.calls.stop());
+    if (only) assert.equal((await h.calls.open(h.solo.id, PC)).model, 'gemini-4-live');
+    else await assert.rejects(h.calls.open(h.solo.id, PC), /used up its quota/);
+    assert.deepEqual(asked(fake), ['models/gemini-live-1', 'models/gemini-4-live']);
+  }
 });
 
 test('the resampler keeps what a chunk leaves over', () => {

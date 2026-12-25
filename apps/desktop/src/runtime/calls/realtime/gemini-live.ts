@@ -22,7 +22,7 @@
 // a provider body, keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
-import { openSocketSession, SocketAdapter } from './open-socket.ts';
+import { KEY_REFUSED, openSocketSession, SocketAdapter } from './open-socket.ts';
 import { ModelRefused, type SocketFactory, type VoiceEngine, type VoiceEngineConfig, type VoiceEngineEvents, type VoiceEngineSession, type VoiceFunction } from './engine.ts';
 import { HAND_OVER_TOOL, QUIET_LINE } from './openai.ts';
 import { Pcm24To16 } from './pcm.ts';
@@ -31,6 +31,7 @@ export const GEMINI_LIVE_MODEL = VOICE_DEFAULTS.google;
 export const GEMINI_VOICE = 'Kore';
 /** Since gemini-live-1 (tried 25.12.2026) a setup with historyConfig is refused and the history is taken without it; gemini-4-live and before need it. */
 const NO_HISTORY_CONFIG = /^(models\/)?gemini-live-(?!2\.5-)/i;
+const SILENCE_BYTES = 4_800; // 100 ms at 24 kHz
 const LIVE_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
 /** A Google account's base URL (its OpenAI-compatible endpoint) → the Live socket of the same origin. */
@@ -123,10 +124,13 @@ class GeminiSession extends SocketAdapter implements VoiceEngineSession {
     });
   }
 
-  /** setupComplete: the history as context (no turn end: nothing is answered). */
+  /** setupComplete: the history as context (no turn end: nothing is answered). After one the model says nothing it is told until some sound arrived (tried
+   *  25.12.2026), so a moment of silence goes with it: who joined muted hears the voice too. */
   started(config: VoiceEngineConfig): void {
     const turns = config.history.map((line) => ({ role: line.role === 'assistant' ? 'model' : 'user', parts: [{ text: line.text.slice(0, 4000) }] }));
-    if (turns.length) this.send({ clientContent: { turns, turnComplete: false } });
+    if (!turns.length) return;
+    this.send({ clientContent: { turns, turnComplete: false } });
+    this.sendAudio(new Uint8Array(SILENCE_BYTES));
   }
 
   sendAudio(pcm: Uint8Array): void {
@@ -235,8 +239,9 @@ class GeminiSession extends SocketAdapter implements VoiceEngineSession {
   }
 }
 
-/** Why a session closed before setupComplete, as a safe sentence (never the provider's reason text): the key's fault, or else this model's. */
+/** Why a session closed before setupComplete, as a safe sentence (never the provider's reason text): the key's fault, or else this model's (each has its own quota). */
 function closeError(code: number, reason: string): Error {
-  const text = code === 1008 ? 'Gemini Live refused the session: check the API key and the model.' : code === 1007 ? 'Gemini Live refused the session setup.' : 'The realtime connection closed.';
-  return new (/api.?key/i.test(reason) ? Error : ModelRefused)(text);
+  if (/api.?key/i.test(reason)) return new Error(KEY_REFUSED);
+  if (/quota/i.test(reason)) return new ModelRefused('The Google key has used up its quota for Gemini Live for now.');
+  return new ModelRefused(code === 1008 ? 'Gemini Live refused the session: check the API key and the model.' : code === 1007 ? 'Gemini Live refused the session setup.' : 'The realtime connection closed.');
 }
