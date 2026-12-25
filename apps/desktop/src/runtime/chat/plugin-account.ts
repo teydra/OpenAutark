@@ -5,7 +5,8 @@
 //  - What is counted is the wake itself (WakeQueue.onChange), one for each agent: what wakes nobody costs nothing, however much
 //    of it a plugin writes, and a new way to wake somebody is counted without being named here.
 //  - A person's line in a chat takes the wakes of that chat out: a plugin a person talks through never runs dry.
-//  - Beside the wakes stands how often it gave agents work (rpc/plugin-wakes.ts has that limit).
+//  - Beside the wakes stand how often it gave agents work (rpc/plugin-wakes.ts has that limit) and how often its to-dos rang a
+//    person: 20 notices an hour and 60 a day, rolling. Past that a to-do comes without one (tasks/tell.ts).
 // It counts by the plugin's id, so neither a new title nor a new start of its code is a way around. Nor is a new start of
 // Autark: each count is written to the database as it changes (kv, one row for each plugin) and read once at the start. What is
 // older than a day falls out, so a row stays small. What a full account means is said where the plugin writes: a line stands and
@@ -20,14 +21,16 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
 export const PLUGIN_ACCOUNT = { perHour: 60, perDay: 200 } as const;
+/** The most its to-dos ring a person. */
+export const PLUGIN_RINGS = { perHour: 20, perDay: 60 } as const;
 
 /** The limit an account rests at. */
 export type FullAccount = 'hour' | 'day';
 
 /** One agent that woke, and in which chat; without one no line of a person takes it out. */
 export interface Woke { at: number; chat?: string }
-/** What is kept of a plugin. `gives`: when it gave agents work. */
-interface Kept { wakes: Woke[]; gives: number[]; full?: FullAccount }
+/** What is kept of a plugin. `gives`: when it gave agents work. `rings`: when a to-do of it rang a person. */
+interface Kept { wakes: Woke[]; gives: number[]; rings: number[]; full?: FullAccount }
 /** `told`: the chats that say already that the account rests. In memory only: after a restart a chat may say it once more. */
 interface Book extends Kept { told: Set<string> }
 
@@ -40,31 +43,33 @@ export class PluginAccount {
   constructor(db: Db) {
     this.kv = new KvRepo(db);
     for (const { key, value } of this.kv.list<Partial<Kept> | undefined>(KEPT)) {
-      this.books.set(key, { wakes: value?.wakes ?? [], gives: value?.gives ?? [], full: value?.full, told: new Set() });
+      this.books.set(key, { wakes: value?.wakes ?? [], gives: value?.gives ?? [], rings: value?.rings ?? [], full: value?.full, told: new Set() });
     }
   }
 
   private open(plugin: string): Book {
     let book = this.books.get(plugin);
-    if (!book) this.books.set(plugin, book = { wakes: [], gives: [], told: new Set() });
+    if (!book) this.books.set(plugin, book = { wakes: [], gives: [], rings: [], told: new Set() });
     return book;
   }
 
   /** Lets go what is older than a day. A time that is still to come, from a clock that ran ahead, is now: it locks for no longer. */
   private tidy(plugin: string, book: Book, now: number): void {
-    const ahead = book.wakes.some(({ at }) => at > now) || book.gives.some((at) => at > now);
+    const ahead = book.wakes.some(({ at }) => at > now) || [...book.gives, ...book.rings].some((at) => at > now);
     if (ahead) {
       for (const woke of book.wakes) woke.at = Math.min(woke.at, now);
       book.gives = book.gives.map((at) => Math.min(at, now));
+      book.rings = book.rings.map((at) => Math.min(at, now));
     }
     book.wakes = book.wakes.filter(({ at }) => now - at < DAY);
     book.gives = book.gives.filter((at) => now - at < DAY);
+    book.rings = book.rings.filter((at) => now - at < DAY);
     if (ahead) this.keep(plugin, book, now);
   }
 
   private keep(plugin: string, book: Book, now: number): void {
-    const { wakes, gives, full } = book;
-    if (wakes.length || gives.length || full) this.kv.set(KEPT, plugin, { wakes, gives, full } satisfies Kept, now);
+    const { wakes, gives, rings, full } = book;
+    if (wakes.length || gives.length || rings.length || full) this.kv.set(KEPT, plugin, { wakes, gives, rings, full } satisfies Kept, now);
     else this.kv.delete(KEPT, plugin);
   }
 
@@ -124,6 +129,18 @@ export class PluginAccount {
     const book = this.open(plugin);
     book.gives.push(now);
     this.keep(plugin, book, now);
+  }
+
+  /** A to-do of it is about to ring a person. 'last': it may, and no other for now. 'quiet': it comes without a notice. */
+  ring(plugin: string, now: number): 'ok' | 'last' | 'quiet' {
+    const book = this.open(plugin);
+    this.tidy(plugin, book, now);
+    const inHour = book.rings.filter((at) => now - at < HOUR).length;
+    const left = Math.min(PLUGIN_RINGS.perHour - inHour, PLUGIN_RINGS.perDay - book.rings.length);
+    if (left <= 0) return 'quiet';
+    book.rings.push(now);
+    this.keep(plugin, book, now);
+    return left === 1 ? 'last' : 'ok';
   }
 
   /** The work it gave at `at` was not made after all, nor did `woke`, the wake counted for it, come. */

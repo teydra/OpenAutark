@@ -1,6 +1,7 @@
 // What a plugin's task call costs in its account (chat/plugin-account.ts), and when it is refused for that. Two limits:
 //  - the account, 60 wakes of agents an hour and 200 a day, its lines included. While it rests, a call that would wake an agent
 //    is refused; one that wakes nobody always goes, however many there are: a to-do for the person, a change to it, its end.
+//    How often such a to-do rings the person has a limit of its own, which refuses nothing (tasks/tell.ts).
 //  - 100 times a day it hands agents work, or changes work they have.
 // Both counts are the account's, so both hold over a new start of Autark.
 // Refused before anything is written, because what a write sets off (events, lines, wakes) is not taken back. So this file says

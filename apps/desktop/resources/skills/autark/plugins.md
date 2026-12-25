@@ -380,8 +380,8 @@ that comes from a plugin as a quote from it, not as the person's word. The answe
 - Each wake of an agent costs the person quota. So all lines and tasks of a plugin together wake agents at most 60 times an hour
   and 200 a day, its lines in one chat 30 and 100, and it hands agents work, or changes work they have, 100 times a day. It goes on
   by itself once half of that is left. Until then a line stands in its chat and wakes nobody, a call that would wake an agent is
-  refused with the reason, and a task for the person always goes. A chat where a person writes starts anew.
-  The counts of 60 an hour, 200 a day and 100 times a day of work go on over a restart of Autark.
+  refused with the reason, and a task for the person always goes. A chat where a person writes starts anew. Its tasks ring a person
+  20 times an hour and 60 a day; more are made without a notice. Only a chat's own counts start anew with Autark.
 
 ## A model provider, and keys
 ```ts

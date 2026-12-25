@@ -152,7 +152,7 @@ export class TaskLifecycle {
       if (giver === by || giver === owner || giver === SYSTEM_ID || giver === alreadyTold) return;
       if (giver === askerOf(this.t.s, task) && answeredTodo(this.t, task)) return; // the asker reads the person's own line
       if (isHumanActor(giver)) {
-        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${noticeTitle(task)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
+        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${noticeTitle(task)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id }, task);
         return;
       }
       const handedTo = index === 0 ? owner : chain[index - 1]; // nearest first: each gave it to the one before it in this list
