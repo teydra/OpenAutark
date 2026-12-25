@@ -43,6 +43,7 @@ async function shopOnBoth(label: string) {
   const { one, two, a1, a2, a1Dir, a2Dir, b } = pcs;
   assert.ok('ok' in await two.offers(a2Dir).addHere(b));
   await settle(20);
+  writeFileSync(path.join(two.dir('company-2'), 'settings.json'), JSON.stringify({ profile: { name: OWNER, company: SHOP } })); // the app takes the name as it joins (devices/connect.ts joinedCompany)
   await one.list(a1Dir); // what Laptop has is kept
   const phone = new Phone('Pixel');
   await phone.accepted(a1);
