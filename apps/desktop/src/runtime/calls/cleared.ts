@@ -25,13 +25,14 @@ const CALLS = `kind = 'status' AND json_extract(meta, '$.call.lines') IS NOT NUL
 const LIVE = `(json_extract(meta, '$.call.endedAt') IS NULL AND (json_extract(meta, '$.call.ring') IS NULL OR json_extract(meta, '$.call.ring.answeredAt') IS NOT NULL
   OR (json_extract(meta, '$.call.ring.declined') IS NULL AND json_extract(meta, '$.call.ring.until') > ?)))`;
 
-/** The newest listed call rows, newest first. What was taken out goes before the limit counts, so older calls fill the list. */
-export function listedCallIds(s: Pick<RuntimeServices, 'db' | 'clock'>, limit: number): string[] {
+/** The newest listed call rows, newest first. What was taken out and the chats `without` go before the limit counts, so older calls fill the list. */
+export function listedCallIds(s: Pick<RuntimeServices, 'db' | 'clock'>, limit: number, without: readonly string[] = []): string[] {
+  const rest = without.length ? ' AND messages.conversation_id NOT IN (SELECT value FROM json_each(?))' : '';
   return s.db.all<{ id: string }>(
     `WITH cleared AS MATERIALIZED (SELECT key AS chat, value AS moment FROM json_each(?))
      SELECT messages.id AS id FROM messages LEFT JOIN cleared ON cleared.chat = messages.conversation_id
-     WHERE ${CALLS} AND (cleared.moment IS NULL OR messages.created_at > cleared.moment OR ${LIVE})
-     ORDER BY messages.created_at DESC LIMIT ?`, [JSON.stringify(clearedCalls(s.db)), s.clock.now(), limit]).map((row) => row.id);
+     WHERE ${CALLS}${rest} AND (cleared.moment IS NULL OR messages.created_at > cleared.moment OR ${LIVE})
+     ORDER BY messages.created_at DESC LIMIT ?`, [JSON.stringify(clearedCalls(s.db)), ...(rest ? [JSON.stringify(without)] : []), s.clock.now(), limit]).map((row) => row.id);
 }
 
 /**

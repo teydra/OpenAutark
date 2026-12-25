@@ -7,6 +7,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { running } from '../../devices/sync/pull.ts';
 import { lineReceipts, MAX_LINES } from '../../devices/sync/receipts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { actorOf } from '../actor.ts';
 import { id, ids, input } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
@@ -23,7 +24,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
-    if (!ctx.services.chats.get(conversationId)) return {};
+    if (!actorOf(ctx).access(conversationId)) return {};
     return lineReceipts(ctx.services, conversationId, ids(o, 'ids', MAX_LINES));
   });
 

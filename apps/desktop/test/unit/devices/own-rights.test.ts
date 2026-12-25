@@ -18,13 +18,15 @@ import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { PushService } from '../../../src/runtime/pwa/push.ts';
 import { PwaService } from '../../../src/runtime/pwa/service.ts';
-import { ownerHeld, ownerSubs, type HeldSub } from '../../../src/runtime/pwa/held.ts';
+import { ownerHeld, ownerSubs, SUBS_NS, type HeldSub } from '../../../src/runtime/pwa/held.ts';
+import { pushPeopleMessages } from '../../../src/runtime/pwa/person-push.ts';
 import { TokenService } from '../../../src/runtime/pwa/tokens.ts';
 import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
 import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { register as devices } from '../../../src/runtime/rpc/handlers/devices.ts';
 import { myPcs } from '../../../src/runtime/rpc/handlers/phone-use.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
@@ -293,4 +295,31 @@ test('notifications held from other PCs go to this PC\'s own user; with one CEO 
   assert.deepEqual(held(pcOf(1, [LENA, OTHER, MEMBER])), ['1']);
   assert.deepEqual(held(pcOf(2, [LENA, OTHER, MEMBER])), ['2']);
   assert.deepEqual(held(pcOf(1, [LENA, MEMBER])), ['1', 'none']);
+});
+
+test('a chat line for the other CEO rings the phone paired at that CEO\'s own PC, and only that one', async (t) => {
+  const rings = async (users: UserEntry[], personId: string, kind: 'reply' | 'todo' = 'reply', conversationId: string | undefined = '1.1.7') => {
+    const pc = pcOf(1, users);
+    const [clock, host, { bus }] = [new ManualClock(), fakeHost(), recordingBus()];
+    const { publicKey: key } = await VapidKeys.load({ db: pc.db, host, clock });
+    const kv = new KvRepo(pc.db);
+    for (const n of [1, 2, 3]) {
+      const data = subscription(String(n));
+      kv.set(SUBS_NS, data.endpoint, { endpoint: data.endpoint, data, key, device: pc.numbers.deviceByRef(`dev_phone${n}`)!.n } satisfies HeldSub, 1);
+    }
+    const sent: string[] = [];
+    const fetched = t.mock.method(globalThis, 'fetch', (async (url: string) => { sent.push(url); return { ok: true, status: 201 }; }) as never);
+    const stop = pushPeopleMessages({ db: pc.db, host, clock, bus, log: silentLog, numbers: pc.numbers }, { sendToPerson: async () => 0 });
+    bus.emit('person.notice', { personId, kind, title: 'Otto', body: 'Done', ...(conversationId ? { conversationId } : {}) });
+    for (let i = 0; i < 20; i++) await settle();
+    stop();
+    fetched.mock.restore();
+    return sent.map((url) => url.split('/').at(-1));
+  };
+  assert.deepEqual(await rings([LENA, OTHER, MEMBER], MAX), ['2']);
+  assert.deepEqual(await rings([LENA, OTHER, MEMBER], BEN), [], 'a member\'s devices are reached by their own token (sendToPerson)');
+  assert.deepEqual(await rings([LENA, OTHER, MEMBER], 'human'), [], 'this PC\'s own CEO hears it by the ordinary notification');
+  assert.deepEqual(await rings([LENA, { ...OTHER, role: 'member' }, MEMBER], MAX), []);
+  assert.deepEqual(await rings([LENA, OTHER, MEMBER], MAX, 'todo'), [], 'a to-do rings from the PC of its own person');
+  assert.deepEqual(await rings([LENA, OTHER, MEMBER], MAX, 'reply', ''), [], 'no chat, no line');
 });

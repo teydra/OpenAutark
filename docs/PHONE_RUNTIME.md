@@ -775,9 +775,10 @@ anywhere else in the Linux.
   taps "Stop" before the restart: then it stays off;
 - on Android 16, the switch on top (`switch.mjs`): an agent of the PC looks at the phone's screen while the switch is tapped on the
   phone's page. Off refuses the look on the phone although the PC was made to allow it, on lets it through, and both survive the app's
-  end. With `--before` (an app without the switch), `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows
-  the update, an agent asking for a phone nobody decided about and the "Don't ask" that ends it, the older PC, and that those versions
-  have no such switch; the workflow runs it without these three;
+  end. At the end the meeting server goes: first it refuses every line, then it takes them and never answers. The app is ended and
+  opened again each time, and the agent looks at the screen over the emulator's own Wi-Fi. With `--before` (an app without the switch),
+  `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows the update, an agent asking for a phone nobody
+  decided about and the "Don't ask" that ends it, the older PC, and that those versions have no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
   a server of one's own, and the Manager writes, commits and reads back a file – then again after the page's own process ended several
   times at one place (in front the app opens that place once more, then leaves it for the start page and never goes round in a
