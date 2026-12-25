@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 import { withoutPlugin } from '../../shared/model/plugins.ts';
-import type { RuntimeServices } from '../contracts.ts';
+import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
 import { sendSignal } from '../library/hub.ts';
 import { OwnEvents } from '../rpc/own-events.ts';
@@ -22,6 +22,10 @@ import { PluginTools } from './tools.ts';
 /** The runner of each store's plugins, once startPluginCode has made it. */
 const runners = new WeakMap<PluginStore, PluginRunner>();
 
+/** The store switched a plugin off. A to-do's kind: it always arrives, and waits for the morning in quiet hours, as one with a tag of its own would not. */
+export const offNotice = ({ id, title, body }: { id: string; title: string; body: string }): NotificationInput =>
+  ({ kind: 'todo', title, body, route: `#/settings/plugins/${encodeURIComponent(id)}` });
+
 /** <data>/plugins: one folder each, read where it lies, and the store some of them come from. Stop step 'plugins'. */
 export function createPlugins(s: RuntimeServices): Plugins {
   const forgetChoice = (id: string): void => {
@@ -32,8 +36,7 @@ export function createPlugins(s: RuntimeServices): Plugins {
   const store: PluginStore = new PluginStore({
     dataDir: s.paths.data, kv: new KvRepo(s.db), now: () => s.clock.now(), plugins: () => plugins, code: () => runners.get(store),
     trusts: () => modeOf(s.security) === 'trust', trash, forgetChoice, signal: (row) => sendSignal(s, row), log: s.log,
-    // a to-do's kind: it always arrives, and waits for the morning in quiet hours
-    tell: ({ id, title, body }) => s.notifications?.notify({ kind: 'todo', title, body, route: `#/settings/plugins/${encodeURIComponent(id)}`, tag: `plugin-off:${id}` }),
+    tell: (notice) => s.notifications?.notify(offNotice(notice)),
   });
   const plugins: Plugins = new Plugins({
     dataDir: s.paths.data, root: s.rootWatcher, bus: s.bus, log: s.log, paused: () => s.settings.get().plugins?.paused ?? [],

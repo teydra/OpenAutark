@@ -1,6 +1,6 @@
 // Which dashboard shows: the one rule the bar, the dashboard itself, Settings and the runtime read.
-// Several plugins run side by side and one dashboard shows. The person's choice counts while its plugin is there and not
-// paused; without one it is the oldest dashboard, so the first one somebody builds shows without a setting.
+// Several plugins run side by side and one dashboard shows. The person's choice counts while its plugin is there, not
+// paused and not taken out of the store; without one it is the oldest dashboard, so the first one somebody builds shows without a setting.
 // Owns: this rule and the choice's empty value. Never: storage (runtime/settings), the folders (runtime/plugins) or views.
 
 import type { PluginInfo } from '../api/methods-plugins.ts';
@@ -11,7 +11,7 @@ export type PluginChoice = NonNullable<Settings['plugins']>;
 /** The dashboards that can show now, oldest first. */
 export function dashboardsOf(plugins: readonly PluginInfo[]): PluginInfo[] {
   return plugins
-    .filter((plugin) => plugin.dashboard !== undefined && !plugin.paused)
+    .filter((plugin) => plugin.dashboard !== undefined && !plugin.paused && !plugin.store?.out)
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
 }
 

@@ -129,6 +129,24 @@ test('Install first shows what it can access; with a program nothing goes on bef
   assert.doesNotMatch(at.text(), /Install Tides by/);
 });
 
+test('installed in another window while the question stands here: the question goes, and does not come back once it is removed', async () => {
+  const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look()] });
+  await at.click('Install Tides');
+  assert.match(at.text(), /Install Tides by maria-k\?/);
+  await at.hear([fromStore()]);
+  assert.doesNotMatch(at.text(), /Install Tides by/);
+  assert.match(at.group('settings-plugin-search'), /Installed$/);
+  await at.hear([]);
+  assert.doesNotMatch(at.text(), /Install Tides by/);
+  assert.equal(at.sent('plugins.install').length, 1);
+});
+
+test('the only dashboard was taken out: none shows, and the line under the switch says why instead of "none yet"', async () => {
+  const at = await page({ list: [fromStore({ out: 'broken' })], store: () => answer([]) });
+  assert.doesNotMatch(at.text(), /Tides shows now|You have none yet/);
+  assert.match(at.text(), /Switched off, because the store took it out\. Its row below says more\./);
+});
+
 test('without a program and internet there is no box, Cancel installs nothing, and in Secure mode one more yes is announced', async () => {
   const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look(), look(), done] });
   await at.click('Install Tides');

@@ -3,7 +3,7 @@
 // here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx).
 // Owns: this search and its rows. Never: orders what was found, or counts a number as proof of anything.
 
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import type { StorePlugin } from '../../shared/api/methods-plugin-store.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
@@ -48,6 +48,8 @@ function useStore(text: string, hold: boolean) {
 function StoreRow(props: { plugin: StorePlugin; here: boolean; entry: PluginEntry }) {
   const { plugin, here, entry } = props;
   const inline = useInline();
+  const { cancel } = inline;
+  useEffect(() => { if (here) cancel(); }, [here]); // installed, maybe in another window: the question is over
   const lands = plugin.id === entry.id;
   return (
     <Row class={`${lands ? 'plugin-here' : ''}${inline.asking ? ' plugin-wide' : ''}`} inline={inline.asking ? inline : undefined}

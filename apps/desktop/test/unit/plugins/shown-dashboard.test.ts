@@ -27,6 +27,15 @@ test('a choice that is paused, gone or shows nothing gives way to the oldest, an
   assert.equal(shows(LIST, chosen), 'weather');
 });
 
+test('one the store took out neither shows nor can be picked, until the person switches it on again', () => {
+  const store = { id: 'ada.weather', owner: 'ada', url: 'https://github.com/ada/weather', since: '2026-12-20' };
+  const list = (out?: 'harmful') => LIST.map((entry) => (entry.id === 'weather' ? { ...entry, store: { ...store, ...(out ? { out } : {}) } } : entry));
+  const chosen = choice({ dashboard: 'weather' });
+  assert.equal(shows(list('harmful'), chosen), 'my-day', 'its page would not open');
+  assert.deepEqual(dashboardsOf(list('harmful')).map(({ id }) => id), ['my-day', 'sales']);
+  assert.equal(shows(list(), chosen), 'weather', 'the choice holds again');
+});
+
 test('switched off, none shows, whatever is chosen; without a dashboard that can show there is none', () => {
   assert.equal(shows(LIST, choice({ showDashboard: false })), undefined);
   assert.equal(shows(LIST, choice({ showDashboard: false, dashboard: 'weather' })), undefined);

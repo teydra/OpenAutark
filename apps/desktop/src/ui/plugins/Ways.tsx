@@ -88,7 +88,7 @@ export function Ways() {
     work().catch((error: unknown) => toastError(error, failed)).finally(() => setBusy(false));
   };
   const intro = barIcon.value === 'plus';
-  const there = mayChange() ? (plugins.value ?? []).filter((plugin) => plugin.dashboard !== undefined) : [];
+  const there = mayChange() ? (plugins.value ?? []).filter((plugin) => plugin.dashboard !== undefined && !plugin.store?.out) : []; // the store switched it off: its way back is in Settings
   const canBuild = can('chats.direct');
   const canAdd = can('plugins.add');
   const pickFolder = canAdd ? bridge?.files.pickFolder : undefined; // the PC's own window: a folder dialog

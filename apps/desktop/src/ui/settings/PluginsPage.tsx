@@ -125,6 +125,7 @@ function dashboardLine(on: boolean, list: readonly PluginInfo[] | undefined): Co
   if (!list) return listError.value ? 'Your plugins could not be read' : <Spinner inline />;
   if (shown.value) return `${shown.value.title} shows now`;
   if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one.' : 'Paused';
+  if (list.some((plugin) => plugin.store?.out && plugin.dashboard !== undefined)) return 'Switched off, because the store took it out. Its row below says more.';
   return mayChange() ? 'You have none yet. The first one you add shows by itself.' : 'There is none yet';
 }
 
