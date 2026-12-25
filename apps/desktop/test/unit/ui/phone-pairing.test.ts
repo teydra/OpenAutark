@@ -78,6 +78,7 @@ const STAYS: Array<[string, unknown]> = [
   ['owner-draft:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/1', text: 'not on a PC yet', attachments: [] }], ['person-draft:per_nils:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/2', text: 'a member’s only copy', attachments: [] }],
   ['device-draft:device%3Adev_1:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/3', text: 'typed on a paired phone', attachments: [] }],
   ['draft-answered:owner-draft:ch_5', { rev: 'req_1/0', at: 1 }],
+  ['picked/owner/up_1', { blob: new Blob(['a photo']), name: 'garden.jpg', conversationId: 'ch_0', scope: 'owner' }],
   ['taskdraft:line', { text: 'a to-do' }], ['feedback:f1', { text: 'a report' }],
 ];
 const ENTRIES_STAY = { 'wf.token': 'x', 'feedback-draft': 'half a report', 'wf.draft.form': '{}', 'wf.revoked': '1', 'autark.size': '2' };

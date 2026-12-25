@@ -295,11 +295,19 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
 
   /** The camera app (photo, a phone's video) or, where nothing records live, the system's recorder or picker. */
   const capture = (what: 'image' | RecordKind, replaces?: TakeRef) => {
-    const owner = pickedScope(); // the camera can stay open while this page changes to another person or company
+    const owner = pickedScope(); // the camera can stay open while this page changes to another chat, person or PC
     void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => {
-      if (what === 'image' || pickedScope() === owner) picked(what, file, replaces); // a photo: Composer's addFiles decides
-      else if (file) pushToast({ title: 'Not added: the connection changed in the meantime. Please add it again.', tone: 'info' }, 5000);
+      if (!file) return;
+      if (what === 'image') addPhotos([file]); // Composer's addFiles adds it to the draft of its chat, or says why not
+      else if (here() && pickedScope() === owner) show(what, file, replaces);
+      else void keep(file, replaces);
     });
+  };
+  /** A finished recording whose chat, person or PC is not the one on the page any more: it waits for its author. */
+  const keep = async (file: File, replaces?: TakeRef) => {
+    const why = await saveTake(key, newTake(file, file.type, 0), replaces);
+    if (why) pushToast({ title: 'Recording not saved', body: why, tone: 'error' }, 0);
+    look.current(); // the author still has this chat open, on another PC: offered here, attached only by a click
   };
   const start = (mode: RecordKind) => {
     if (!here()) return;
@@ -310,18 +318,6 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
     }
     if ((mode === 'video' && phoneCamera()) || !canRecordLive(mode)) capture(mode);
     else show(mode);
-  };
-  const picked = (what: 'image' | RecordKind, file: File | undefined, replaces?: TakeRef) => {
-    if (!file || !key) return;
-    if (!here()) {
-      // The camera returned to a different person or chat. Save for its original owner only.
-      if (what !== 'image') void saveTake(key, newTake(file, file.type, 0), replaces).then((why) => {
-        if (why) pushToast({ title: 'Recording not saved', body: why, tone: 'error' }, 0);
-      });
-      return;
-    }
-    if (what === 'image') addPhotos([file]);
-    else show(what, file, replaces);
   };
 
   const slot = open?.key === key ? open.slot : undefined;

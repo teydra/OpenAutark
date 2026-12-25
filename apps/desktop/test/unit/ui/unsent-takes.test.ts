@@ -5,7 +5,8 @@
 // never records over a take that still waits. recordTake (recorder.ts) with a fake MediaRecorder: a
 // widget that leaves mid-recording still stores the take (and a mount right after waits for it),
 // a discard mid-take stores nothing, and a take counts from the recorder's late 'start' event. A take has its own id, even
-// in the same millisecond. Retake drops the old one only once the new one is stored.
+// in the same millisecond. Retake drops the old one only once the new one is stored. What the phone's camera app brings back
+// after the page changed is not lost: a recording waits for its author, a photo goes to the Composer.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
+import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { StoredTake } from '../../../src/ui/pwa/takes.ts';
 import type { RecorderLike } from '../../../src/ui/blocks/ui/recorder.ts';
 import { build } from '../../../scripts/esbuild-api.mjs';
@@ -663,3 +665,106 @@ test('a mounted record slot follows the person as well as the chat', async () =>
   });
   await dropTake(key, mine);
 });
+
+// ------------------------------------------------------------------ the phone's camera app is open while the page changes
+
+const signIn = async (who: object) => {
+  const { loadSession } = await import('../../../src/ui/lib/session.ts');
+  await loadSession(async () => ({ secure: true, allowedMethods: [], ...who }) as unknown as SessionInfo);
+};
+const member = (id: string) => signIn({ kind: 'person', person: { id } });
+
+interface CameraApp {
+  slot(): ReturnType<typeof useRecordSlot>;
+  draw(): void;
+  leave(): void;
+  /** The person comes back from the camera app with the file. */
+  back(): void;
+  /** The names of the photos handed to the Composer. */
+  photos: string[];
+}
+/** The record slot of a chat on a phone whose camera app will answer with `file`. */
+async function withCameraApp(chat: string, file: File, check: (app: CameraApp) => Promise<void>): Promise<void> {
+  const matchMedia = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  Object.defineProperty(globalThis, 'matchMedia', { configurable: true, value: () => ({ matches: true }) }); // a touch screen
+  try {
+    await withCamera(async () => {
+      let back = () => {};
+      const input = { setAttribute() {}, click() {}, files: [file], addEventListener: (name: string, run: () => void) => { if (name === 'change') back = run; } };
+      Object.assign(document, { createElement: () => input });
+      const root = { childNodes: [] } as unknown as Element, photos: string[] = [];
+      let slot!: ReturnType<typeof useRecordSlot>;
+      const Slot = () => { slot = useRecordSlot(chat, (files) => { photos.push(...files.map(({ name }) => name)); }); return null; };
+      const leave = () => { act(() => render(null, root)); };
+      try {
+        await check({ slot: () => slot, draw: () => { act(() => render(h(Slot, {}), root)); }, leave, back: () => back(), photos });
+      } finally { leave(); }
+    });
+  } finally {
+    if (matchMedia) Object.defineProperty(globalThis, 'matchMedia', matchMedia); else Reflect.deleteProperty(globalThis, 'matchMedia');
+  }
+}
+
+for (const same of [true, false]) {
+  test(`a video of the camera app ${same ? 'goes into the bar while its author is still there' : 'waits for its author when the page changed to another person meanwhile'}`, async () => {
+    const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
+    const chat = `ch_camera_${same}`, video = new File(['new video'], 'VID_2.mp4', { type: 'video/mp4' });
+    await member('per_a');
+    const key = recordKey(chat), old = { ...take('old video', 1), mime: 'video/webm' };
+    await saveTake(key, old); // it brings the bar back, whose Retake opens the camera app
+    await withCameraApp(chat, video, async (app) => {
+      app.draw();
+      await until(() => !!app.slot().bar);
+      app.slot().bar!.props.onCapture(old);
+      if (!same) { await member('per_b'); app.draw(); await settle(); }
+      app.back();
+      if (same) {
+        await until(() => app.slot().bar?.props.file === video);
+        assert.equal(app.slot().bar?.props.file, video);
+        assert.equal((await loadTake(key))?.id, old.id, 'the old take goes only when the bar has the new one');
+        return;
+      }
+      await until(() => (data.get(`take:${key}`) as StoredTake).id !== old.id);
+      assert.equal(await (await loadTake(key))?.blob.text(), 'new video');
+      assert.deepEqual(rows(key), [`take:${key}`], 'in place of the one it was retaken for');
+      assert.equal(app.slot().bar, null, 'the other person sees nothing of it');
+      assert.deepEqual([...data.keys()].filter((row) => row.includes('per_b')), []);
+    });
+    await dropOffered(key);
+  });
+}
+
+test('a video of the camera app is offered, not attached, when the same chat is open on another PC meanwhile', async () => {
+  const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
+  await signIn({ kind: 'device', device: 'dev_a' });
+  const chat = 'ch_camera_pc', key = recordKey(chat);
+  await withCameraApp(chat, new File(['new video'], 'VID_3.mp4', { type: 'video/mp4' }), async (app) => {
+    app.draw(); await settle();
+    app.slot().actions.recordVideo();
+    await settle();
+    assert.equal(app.slot().bar, null, 'the camera app is open, not the bar');
+    await signIn({ kind: 'device', device: 'dev_b' });
+    app.draw(); await settle();
+    assert.equal(recordKey(chat), key, 'the same author');
+    app.back();
+    await until(() => !!app.slot().bar);
+    assert.equal(await (await loadTake(key))?.blob.text(), 'new video');
+    assert.deepEqual([app.slot().bar?.props.recovered, app.slot().bar?.props.file], [true, undefined], 'Attach is the person\'s click');
+  });
+  await dropOffered(key);
+});
+
+for (const meanwhile of ['nothing changed', 'another person came', 'the chat was left']) {
+  test(`a photo of the camera app reaches the Composer, which adds it to its chat or says why not: ${meanwhile}`, async () => {
+    await member('per_a');
+    await withCameraApp(`ch_photo_${meanwhile}`, new File(['photo'], 'p.jpg', { type: 'image/jpeg' }), async (app) => {
+      app.draw(); await settle();
+      assert.ok(app.slot().actions.takePhoto, 'this device has a camera app');
+      app.slot().actions.takePhoto!();
+      if (meanwhile === 'another person came') { await member('per_b'); await settle(); }
+      if (meanwhile === 'the chat was left') { app.leave(); await settle(); }
+      app.back(); await settle();
+      assert.deepEqual(app.photos, ['p.jpg']);
+    });
+  });
+}
