@@ -1,5 +1,5 @@
 // Where a message's fences stand, by the one rule its readers share: the screen (blocks/parse.ts), the lines an agent
-// reads (elideApps) and the key finder (secrets/token-patterns.ts appRanges).
+// reads (elideApps), the key finder (secrets/token-patterns.ts appRanges) and the files a message brings (media/outputs.ts).
 // A fence opens at the start of a line and closes on a line that holds nothing but the same mark, at least as long. A
 // sentence that only names one ("write ```app at the start") opens nothing.
 // Owns: that rule, appFences and elideApps. Never: what stands inside a fence (blocks/parse.ts).
@@ -21,7 +21,7 @@ export interface AppFence { from: number; to: number; info: string; closed: bool
 
 /** Every mini-app fence of `text` in reading order; one that stands inside another fence is that fence's text. */
 export function appFences(text: string): AppFence[] {
-  if (!/(?:`{3}|~{3})[ \t]*(?:wf-)?app/i.test(text)) return [];
+  if (!/(?:`{3}|~{3})\s*(?:wf-)?app/i.test(text)) return [];
   const LINE_END = /[\r\n]/g;
   const found: AppFence[] = [];
   let open: { mark: string; from: number; info: string; app: boolean } | undefined;

@@ -32,7 +32,7 @@ test('a real mini-app is still shortened to its title, and the text around it st
 test('it finds the mini-apps the screen shows, no other', () => {
   const bodies = [
     APP, `a ${APP}`, `a\n${APP}\n${APP}\nb`, `  ${APP}`, `${F}App\nx\n${F}`, `${F}application\nx\n${F}`, `${F}md\n${APP}`, `${F}${F}md\n${APP}\n${F}${F}\nz`,
-    `${F}app\nx`, `${F}app`, `${F}app x${F}`, `~~~app\n${F}\n~~~`, `${F}js\nconst a = 1;\n${F}\n${APP}`, `x ${F}app\ny\n${F}\nz`, `a\r${F}app\rb\r${F}\rc`, 'an app', '',
+    `${F}app\nx`, `${F}app`, `${F}app x${F}`, `~~~app\n${F}\n~~~`, `${F}js\nconst a = 1;\n${F}\n${APP}`, `x ${F}app\ny\n${F}\nz`, `a\r${F}app\rb\r${F}\rc`, 'an app', '', `${F}\u00a0app title="T"\n<b>x</b>\n${F}\nrest`,
   ];
   for (const body of bodies) {
     const shown = parseMessage(body).flatMap((part) => (part.kind === 'app' ? [part.closed] : []));
