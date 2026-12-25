@@ -27,7 +27,7 @@ export interface Pending {
 interface Held { open?: number[]; sent?: number }
 
 /** The app keeps a way it left at most this long (relay/Leaving.java LIMIT_MS). */
-export const OLD_WAY_MS = 200_000;
+export const OLD_WAY_MS = 215_000;
 
 export class WayCheck {
   private readonly calls: Map<number, Pending>;

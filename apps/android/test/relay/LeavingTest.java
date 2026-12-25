@@ -48,11 +48,11 @@ public final class LeavingTest {
 
     private interface Case { void run() throws Exception; }
 
-    /** The limit is how long a device waits at most for a phone's answer (a recording), the grace how long one keeps its own end of a replaced tunnel. */
+    /** The grace is how long a device keeps its own end of a replaced tunnel; the limit adds how long one waits at most for a phone's answer (a recording), so a call that comes at the end of the grace has its whole time. */
     private static void theRuntimesNumbers() throws Exception {
         String record = source("../secrets/input-sequence.ts");
         check(record.contains("const RECORD_SECONDS = 90;") && record.contains("const RECORD_WAIT_MS = (2 * RECORD_SECONDS + 20) * 1000;")
-            && Leaving.LIMIT_MS == (2 * 90 + 20) * 1000, "the limit is the runtime's RECORD_WAIT_MS");
+            && Leaving.LIMIT_MS == Leaving.GRACE_MS + (2 * 90 + 20) * 1000, "the limit is the grace and the runtime's RECORD_WAIT_MS");
         check(source("phones/link.ts").contains("return Math.min(Math.max(CALL_MS, deadlineMs), RECORD_WAIT_MS);"), "and no call to a phone waits longer");
         check(source("mesh-direct.ts").contains("const GRACE_MS = 15_000;") && Leaving.GRACE_MS == 15_000, "the grace is the runtime's GRACE_MS");
         check(Leaving.graceMs == Leaving.GRACE_MS && Leaving.limitMs == Leaving.LIMIT_MS, "and both are in use");

@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit;
 final class Leaving {
     /** The least a replaced tunnel stays: as long as a device keeps its own end of one (mesh-direct.ts GRACE_MS). */
     static final long GRACE_MS = 15_000;
-    /** The longest it stays for a call: so long a device waits for a phone's slowest answer, a recording (desktop runtime/secrets/input-sequence.ts RECORD_WAIT_MS). */
-    static final long LIMIT_MS = 200_000;
+    /** The longest it stays for a call: one may still come at the end of the grace, and so long a device waits for a phone's slowest answer, a recording (desktop runtime/secrets/input-sequence.ts RECORD_WAIT_MS). */
+    static final long LIMIT_MS = GRACE_MS + 200_000;
     /** Those in use (host tests shorten them). */
     static volatile long graceMs = GRACE_MS, limitMs = LIMIT_MS;
 
