@@ -1,4 +1,4 @@
-// Two PCs of one person whose plans and logins travel by the real sync, for plan-offers.test.ts and two-plans.test.ts: each runs
+// Two PCs of one person whose plans and logins travel by the real sync, for plan-offers, plans-two-ceos and two-plans.test.ts: each runs
 // the company Team, with Studio beside it when asked, in folders of its own under the temp folder.
 // Owns: these PCs and their helpers. Never: an assertion about the app, a real CLI, account, login or network; every login here is invented.
 
@@ -15,7 +15,7 @@ import { PlanOffers } from '../../../src/runtime/remote/plan-offers.ts';
 import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { LOCAL_PROFILE_FILE } from '../../../src/shared/model/companies.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
-import type { FoundLogin } from '../../../src/shared/model/providers.ts';
+import type { Account, FoundLogin } from '../../../src/shared/model/providers.ts';
 import { makePc, quietWatch, settle, type Net } from '../devices/sync-net.ts';
 import { until } from '../devices/sync-kinds-rig.ts';
 import { harness, row } from './harness.ts';
@@ -60,7 +60,8 @@ export function plansPc(t: { after(fn: () => void): void }, net: Net, id: string
     own: () => accounts.service.ownOffers(),
     use: (key, everyone) => accounts.service.useFound(key, everyone),
     removed: () => accounts.service.removedPlans(),
-    takeRemoved: (logins) => accounts.service.takeRemoved(logins),
+    removedRows: () => accounts.service.removedRows(),
+    takeRemoved: (logins, rows) => accounts.service.takeRemoved(logins, rows),
     now: () => accounts.clock.now(),
   });
   accounts.service.setOtherPcs(offers);
@@ -83,13 +84,13 @@ export function plansPc(t: { after(fn: () => void): void }, net: Net, id: string
       try { migrate(db); new AccountRepo(db).save(row(plan, { provider: 'claude', auth: 'cli', home, email })); } finally { db.close(); }
     },
     /** A plan signed in to in Team on this PC; it goes to the PCs Team shares it with. */
-    teamPlan: (plan: string, refresh: string, { signer = 'own', email = EMAIL, thisPcOnly = true, org, expires = T1 + 5 * HOUR }: { signer?: 'own' | 'unclear'; email?: string; thisPcOnly?: boolean; org?: string; expires?: number } = {}) => {
+    teamPlan: (plan: string, refresh: string, { signer = 'own', email = EMAIL, thisPcOnly = true, onlyFor, org, expires = T1 + 5 * HOUR }: { signer?: 'own' | 'unclear'; email?: string; thisPcOnly?: boolean; onlyFor?: Account['onlyFor']; org?: string; expires?: number } = {}) => {
       const home = claimHome(app, logins, 'claude', plan, false);
       mkdirSync(home, { recursive: true });
       writeFileSync(path.join(home, '.credentials.json'), claudeLogin(refresh, expires));
       if (org) writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email, organizationUuid: org } }));
       writeNote(home, { email, signer });
-      accounts.repo.save(row(plan, { provider: 'claude', auth: 'cli', home, email, thisPcOnly, createdAt: accounts.clock.now() }));
+      accounts.repo.save(row(plan, { provider: 'claude', auth: 'cli', home, email, thisPcOnly, ...(onlyFor ? { onlyFor } : {}), createdAt: accounts.clock.now() }));
       pc.h.bus.emit('account.upserted', accounts.repo.get(plan)!);
     },
     later: (ms: number) => { accounts.clock.advance(ms); pc.h.clock.advance(ms); },
@@ -101,9 +102,9 @@ export function plansPc(t: { after(fn: () => void): void }, net: Net, id: string
   });
 }
 
-/** Waits until `check` holds and fails when it never does (`until` alone gives up in silence). */
-export async function soon(check: () => boolean): Promise<void> {
-  await until(check);
+/** Waits until `check` holds, at most `ms`, and fails when it never does (`until` alone gives up in silence). */
+export async function soon(check: () => boolean, ms?: number): Promise<void> {
+  await until(check, ms);
   assert.ok(check(), `never came: ${check}`);
 }
 
