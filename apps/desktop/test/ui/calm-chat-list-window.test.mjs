@@ -53,7 +53,7 @@ const record = () => {
 
 /** The list as a PC's runtime has it, written like `record` does. */
 const listOf = async (client) => (await client.call('chats.list')).filter((chat) => /^Chat \d+$/.test(chat.title ?? ''))
-  .sort((x, y) => Date.parse(y.lastMessageAt) - Date.parse(x.lastMessageAt)).map((chat) => (chat.unread ? `${chat.title} (${chat.unread})` : chat.title));
+  .sort((x, y) => (y.lastMessageAt ?? y.createdAt) - (x.lastMessageAt ?? x.createdAt)).map((chat) => (chat.unread ? `${chat.title} (${chat.unread})` : chat.title));
 
 test('a PC that is new or was away: its chat list changes once, with the right dots, and says that it loads', { timeout: 600_000 }, async (t) => {
   const profile = await realpath(await mkdtemp(path.join(os.tmpdir(), 'workforce-calm-list-')));
@@ -85,8 +85,8 @@ test('a PC that is new or was away: its chat list changes once, with the right d
   const shot = async (page, name) => { if (shots) { await mkdir(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
   const sign = (page) => page.locator('[title="Loading chats"]');
 
-  // The other PC: many chats, quiet lines written across all of them, answers in some, a few of these read there. A chat that gets
-  // an answer has an agent of its own, and every agent is paused but while it answers: an idle one picks quiet lines up after two minutes
+  // The other PC: many chats, lines written across all of them, answers in some, a few of these read there. A chat that gets an
+  // answer has an agent of its own, and every agent is paused but while it answers: an idle one picks quiet lines up after two minutes
   // and answers in all its chats (runtime/chat/quiet-pickup.ts).
   const a = other.client;
   const manager = (await a.call('agents.list')).find((agent) => agent.template === 'manager');
@@ -102,11 +102,16 @@ test('a PC that is new or was away: its chat list changes once, with the right d
   }
   const write = async (rounds, word, to = chats) => {
     for (let round = 1; round <= rounds; round++) {
-      const from = (round * 37) % to.length; // each round begins with another chat, so on the way every order is a different one
-      const together = round < rounds ? 20 : 1; // the last round one by one, each in a millisecond of its own: two chats with the same time have no order between them
+      const from = (round * 37) % to.length; // each round begins with another chat
+      // A quiet line leaves its chat where it is. The last round's lines are not quiet and put every chat in a new place, one by one:
+      // chats with the same time have no order between them. Not where an agent answers later – it would answer this line too.
+      const last = round === rounds, together = last ? 1 : 20;
       for (let i = 0; i < to.length; i += together) {
-        await Promise.all(to.slice(i, i + together).map((_, k) => a.call('messages.send', { conversationId: to[(from + i + k) % to.length], body: `${word} ${round}`, silent: true })));
-        if (together === 1) await new Promise((resolve) => setTimeout(resolve, 2));
+        await Promise.all(to.slice(i, i + together).map((_, k) => {
+          const id = to[(from + i + k) % to.length];
+          return a.call('messages.send', { conversationId: id, body: `${word} ${round}`, silent: !last || helpers.has(chats.indexOf(id)) });
+        }));
+        if (last) await new Promise((resolve) => setTimeout(resolve, 2));
       }
     }
   };
@@ -192,6 +197,8 @@ test('a PC that is new or was away: its chat list changes once, with the right d
   await readThere(60);
   const second = await listOf(a);
   assert.deepEqual(dots(second), ['Chat 011', 'Chat 091', 'Chat 171'], 'there: one read since, one new');
+  const stayed = second.filter((row, i) => row.slice(0, 8) === first[i].slice(0, 8)).length;
+  assert.ok(stayed < CHATS / 4, `there: the order is another one (${stayed} chats in the same place)`);
   page = await start();
   await shot(page, '4-back-before');
   const states = await settled(second, 'back after a while');
