@@ -6,17 +6,18 @@
 //   --apk <apk>   on the emulator with a microphone and a loudspeaker: tapped, spoken to and listened to (voice-phone.mjs)
 // The voice service is a stand-in that knows a few sentences by their sound (voice-stand-in.mjs): it gives no text and no answer to
 // anything else, and what comes back is compared with the answer it sent. So a green step means that this very sound went the whole way.
-// Beside each step stands its counter-check: a room in which nobody speaks gives no line, no text and no answer.
+// Beside each step stands its counter-check: a room in which nobody speaks gives no line, no text and no answer, and neither does a
+// sentence the service does not know, which must have arrived there: with a dead microphone that step is red.
 // Not shown here: a call over the ChatGPT login (codex-live, WebRTC to a fixed address); that needs a real login.
 // Owns: the sentences, the order of the steps and what must hold after each. Never: a real company, account, key or a person's voice.
 // Run: node voice.mjs --out <empty folder> (--process --runtime <folder with app/> | --apk <apk>) --relay <services/remote-relay, for its ws>
-//      --python <python with piper-tts> --voice <a piper voice, .onnx> [--break sound|phone]
+//      --kit <what voice/kit.sh made, or VOICE_KIT> [--break sound|phone]
 //      --break: to see it fail. sound: nobody speaks where somebody should; phone: the phone's runtime is ended before the steps.
 //      It ends red either way; summary.txt says "red where it should be" only when the steps failed for that reason and the rest held.
 
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -24,15 +25,17 @@ import { arg, proof, until } from './company.mjs';
 import { rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
 import { alike, bare, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
 
-const [out, appRoot, apk, relay, voice] = ['out', 'runtime', 'apk', 'relay', 'voice'].map((name) => arg(name) && path.resolve(arg(name)));
+const [out, appRoot, apk, relay] = ['out', 'runtime', 'apk', 'relay'].map((name) => arg(name) && path.resolve(arg(name)));
+const kit = path.resolve(arg('kit') ?? process.env.VOICE_KIT ?? ''), inKit = (...names) => path.join(kit, ...names);
 const broken = arg('break');
 const onProcess = process.argv.includes('--process');
-if (!out || !relay || !voice || !(onProcess ? appRoot : apk) || ![undefined, 'sound', 'phone'].includes(broken)) {
-  console.error('usage: node voice.mjs --out <folder> (--process --runtime <folder> | --apk <apk>) --relay <folder> --python <python> --voice <onnx> [--break sound|phone]');
+if (!out || !relay || !['voice.onnx', 'sound.jar'].every((name) => existsSync(inKit(name))) || !(onProcess ? appRoot : apk) || ![undefined, 'sound', 'phone'].includes(broken)) {
+  console.error('usage: node voice.mjs --out <folder> (--process --runtime <folder> | --apk <apk>) --relay <folder> --kit <what voice/kit.sh made> [--break sound|phone]');
   process.exit(2);
 }
 const { log, fact, step, cleanup, run } = proof(out);
 const need = (ok, what) => { if (!ok) throw new Error(what); };
+const NOT_ARRIVED = 'did not reach the voice service';
 
 const TEXTS = {
   dictated: 'Please buy two bottles of milk and some fresh bread.',
@@ -50,7 +53,7 @@ function spokenTexts() {
   const folder = path.join(out, 'sound'); mkdirSync(folder, { recursive: true });
   return Object.fromEntries(Object.entries(TEXTS).map(([name, text]) => {
     const file = path.join(folder, `${name}.wav`);
-    execFileSync(arg('python') ?? 'python3', ['-m', 'piper', '-m', voice, '--noise-scale', '0', '--noise-w', '0', '-f', file, '--', text], { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120_000 });
+    execFileSync(inKit('python', 'bin', 'python'), ['-m', 'piper', '-m', inKit('voice.onnx'), '--noise-scale', '0', '--noise-w', '0', '-f', file, '--', text], { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120_000 });
     return [name, wavSamples(readFileSync(file))];
   }));
 }
@@ -169,11 +172,11 @@ async function main() {
   cleanup.push(() => { service.close(); judge.close(); });
   const model = await standIn({ plan: () => [], log });
   cleanup.push(() => model.close());
-  const phone = onProcess ? new OnProcess(WebSocket) : new (await import('./voice-phone.mjs')).SpokenTo({ apk, out, log, fact });
+  const phone = onProcess ? new OnProcess(WebSocket) : new (await import('./voice-phone.mjs')).SpokenTo({ apk, out, log, fact, soundJar: inKit('sound.jar') });
   // The loudspeaker also gives the call's own sounds, and the phone changes what passes it; the runtime alone gives the answer or nothing.
   const least = onProcess ? 0.95 : 0.7;
-  const failed = new Set();
-  const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { failed.add(title); await phone.failed?.(title).catch((gone) => log(`nothing kept: ${gone.message}`)); throw error; } }, must);
+  const failed = new Map();
+  const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { failed.set(title, String(error?.message ?? error)); await phone.failed?.(title).catch((gone) => log(`nothing kept: ${gone.message}`)); throw error; } }, must);
   cleanup.push(() => phone.close());
   const lines = async () => (await phone.call('messages.list', { conversationId: phone.chat, limit: 50 })).map((message) => message.body ?? '');
   const speak = (samples) => (broken === 'sound' ? room(samples.length / RATE * 1000) : joined(room(400), samples, room(400)));
@@ -215,16 +218,18 @@ async function main() {
 
   await part(silent, async () => {
     const before = (await lines()).length;
-    for (const [what, samples] of [['a quiet room', room(4000)], ['another sentence', joined(room(400), sound.other, room(400))]]) {
-      const { sound: back } = await phone.talk(samples, 4000);
+    for (const [what, samples, loud] of [['a quiet room', room(4000)], ['another sentence', speak(sound.other), true]]) {
+      const { sound: back } = await phone.talk(samples, 4000), inCall = service.seen.calls.at(-1)?.sentences ?? [];
       const like = alike(sound.answer, back);
       need(onProcess ? !back.length : like < least, `after ${what} ${(back.length / RATE).toFixed(1)} s of sound came back, ${like.toFixed(2)} like the answer`);
-      const text = await phone.dictate(samples);
+      const sent = service.seen.dictated.length, text = await phone.dictate(samples), dictated = service.seen.dictated.slice(sent);
       need(!text, `${what} was dictated as ${JSON.stringify(text)}`);
+      // Silence proves something only where sound would have come through.
+      if (loud) for (const [where, heard] of [['call', inCall], ['dictation', dictated]]) need(heard.some((one) => one.loud > 300 && one.s > sound.other.length / RATE / 2 && !one.text), `${what} ${NOT_ARRIVED} by ${where}: ${JSON.stringify(heard)}`);
     }
     const after = await lines();
     need(!after.slice(before).some((line) => Object.values(TEXTS).includes(line)), 'a line nobody said stands in the chat');
-    fact('a quiet room and an unknown sentence: no answer in the call, no text from the dictation, no line in the chat');
+    fact('a quiet room, and an unknown sentence that reached the voice service by call and by dictation: no answer, no text, no line in the chat');
   });
 
   if (!onProcess) await part(named, async () => {
@@ -245,7 +250,7 @@ async function main() {
   // nobody (apps/desktop/src/shared/voice/voiced.ts); without the runtime nothing reaches it.
   const reached = [service.seen.calls.length > 0, service.seen.dictated.length > 0];
   const works = [called, dictated, ...(onProcess ? [] : [named])].every((title) => failed.has(title));
-  const as = { sound: works && !failed.has(silent) && reached[0], phone: works && failed.has(silent) && !reached.some(Boolean) };
+  const as = { sound: works && failed.get(silent)?.includes(NOT_ARRIVED) && reached[0] && !reached[1], phone: works && failed.has(silent) && !reached.some(Boolean) };
   if (broken) fact(as[broken] ? `--break ${broken}: red where it should be` : `--break ${broken}: NOT as it should be; failed: ${[...failed].join('; ') || 'nothing'}; the service was reached by a call: ${reached[0]}, by a dictation: ${reached[1]}`);
 }
 

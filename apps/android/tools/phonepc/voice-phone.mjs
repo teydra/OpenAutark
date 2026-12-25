@@ -1,26 +1,28 @@
 // The emulator with ears and a mouth, for voice.mjs: OnAndroid (own-phone.mjs) holds the company alone, and this one speaks to it and
 // listens at its loudspeaker, with a person's taps between: the microphone in the composer, Call, Hang up.
-// The sound goes through the emulator's control port (emulator-sound.mjs).
+// The sound goes in and out through Android's own mixer (phone-sound.mjs), not through the emulator's sound card.
 // For "Hey Autark" it is locked with a PIN and dark, as it lies on a table.
 // Owns: those taps, the lock, the playing and the recording. Never: what must hold after them (voice.mjs says that).
 
 import { until } from './company.mjs';
 import { adb, APP, look, quoted, shell } from './emulator-page.mjs';
-import { ear, say } from './emulator-sound.mjs';
 import { need, OnAndroid } from './own-phone.mjs';
+import { PhoneSound } from './phone-sound.mjs';
 import { clip, sleep } from './stand-in.mjs';
-import { RATE } from './voice-stand-in.mjs';
 
 const PIN = '1234';
 const HANG_UP = 'button.call-control.hang-up'; // the call page's own: the chat's header under it has an "End voice" as well
 
 export class SpokenTo extends OnAndroid {
+  /** `soundJar`: voice/PhoneSound.java, built (voice/kit.sh). */
+  constructor({ soundJar, ...rest }) { super(rest); this.soundJar = soundJar; this.sound = new PhoneSound(); }
   /** `service`, `judge`: the stand-ins beside the model, which the phone reaches at the same port numbers. */
   async begin(part, model, service, judge) {
     this.service = service;
     await super.begin(part, model);
     await shell(`pm grant ${APP} android.permission.RECORD_AUDIO`);
     for (const { port } of [service, judge]) await adb('reverse', `tcp:${port}`, `tcp:${port}`);
+    await part('the phone’s microphone and loudspeaker lead here', () => this.sound.open(this.soundJar), true);
   }
 
   /** A call as the person on this phone: over the link the app holds for its page, sent beside the page's own next one (own-app.mjs). */
@@ -50,7 +52,8 @@ export class SpokenTo extends OnAndroid {
   }
 
   /** Said to the phone; back when it has heard the last of it. */
-  speak(samples) { return say(samples, RATE); }
+  speak(samples) { return this.sound.say(samples); }
+  close() { this.sound.close(); return super.close(); }
 
   async inTheChat() {
     need(this.page, 'the app is not running: nobody can be spoken to on this phone');
@@ -85,7 +88,7 @@ export class SpokenTo extends OnAndroid {
     try {
       await until(() => this.service.seen.calls.length, (now) => now > calls, 'the call to reach the voice service', 60_000);
       await sleep(3000); // the call's own sounds are over
-      const heard = ear(RATE);
+      const heard = this.sound.ear();
       await this.speak(samples);
       await this.phone.picture('call');
       await sleep(ms);
