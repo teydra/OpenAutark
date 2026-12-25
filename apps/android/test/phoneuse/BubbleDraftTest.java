@@ -71,6 +71,11 @@ public final class BubbleDraftTest {
         check(queue.size() == 1, "a later change queues again");
         queue.remove(0).run();
         check("abcd".equals(new Outbox(folder).draft().text), "and is written");
+        bubble.changed("older", 1, null, null, null);
+        check(bubble.commitPick("picked", 6, null, null, java.util.Map.of("place", "a")), "commit without waiting for the worker");
+        check("picked".equals(new Outbox(folder).draft().text), "restart immediately after the pick sees the new index");
+        queue.remove(0).run();
+        check("picked".equals(new Outbox(folder).draft().text), "queued text cannot undo the pick");
         BubbleDraft closed = new BubbleDraft(new Outbox(folder), job -> { throw new java.util.concurrent.RejectedExecutionException(); });
         closed.changed("last words", 10, null, null, null);
         check("last words".equals(new Outbox(folder).draft().text), "a closed bubble's last change is written on the caller's thread, never dropped");
@@ -104,6 +109,7 @@ public final class BubbleDraftTest {
     private static void fullDisk(File folder) throws Exception {
         Files.write(folder.toPath(), new byte[1]); // a file where the folder belongs: nothing can be written
         BubbleDraft bubble = new BubbleDraft(new Outbox(folder), Runnable::run);
+        check(!bubble.commitPick("pick", 1, null, null, java.util.Map.of("place", "a")), "no acceptance when the draft write fails");
         int[] gone = { 0 };
         bubble.changed("dictated", 8, null, null, null);
         bubble.onDisk(() -> gone[0]++);

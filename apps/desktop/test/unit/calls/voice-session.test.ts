@@ -176,6 +176,47 @@ test('the start of the call opens the session, and the first line runs in it', a
   child.exit(0);
 });
 
+test('a session whose process has ended before the first line is replaced when it is opened again, and not inside that line', { timeout: 10_000 }, async () => {
+  const h = claudeSetup({ exit: false, turn: (_call, session) => [done('Hallo.', session)] });
+  let now = 1_000;
+  const chat = createChatOpener({ ...claudeDeps(h), clock: { now: () => now } as unknown as EngineRunnerDeps['clock'] })({ purpose: 'spoken', system: 'x' });
+  const processes = () => h.cli.of('turn').length;
+  const when = async (is: () => boolean) => { while (!is()) await new Promise((resolve) => setTimeout(resolve, 1)); }; // opening makes a folder: the event itself, not a count of ticks
+  assert.equal(chat.openFor?.(), undefined, 'nothing is open yet');
+  chat.open();
+  await when(() => chat.openFor?.() !== undefined);
+  now += 7_000;
+  assert.equal(chat.openFor?.(), 7_000);
+  chat.open(); // it runs: nothing new
+  await until(() => false, 10);
+  h.cli.of('turn')[0].child.exit(0); // memory relief, room for another one, a new version of the program
+  await when(() => chat.openFor?.() === undefined);
+  assert.equal(processes(), 1);
+  chat.open();
+  await when(() => chat.openFor?.() === 0);
+  assert.equal(processes(), 2, 'before anything is said');
+  const said = await chat.say({ input: 'eins' });
+  assert.deepEqual([said.text, said.kept, processes()], ['Hallo.', true, 2]);
+  chat.close();
+  assert.equal(chat.openFor?.(), undefined);
+  h.cli.of('turn')[1].child.exit(0);
+});
+
+test('a session that could not start is started when it is opened again, and not inside the first line', async () => {
+  const h = claudeSetup({ exit: false, turn: (_call, session) => [done('Hallo.', session)] });
+  let starts = 0;
+  const engine = Object.assign(Object.create(h.engine), {
+    keepOpen: (request: Parameters<NonNullable<typeof h.engine.keepOpen>>[0]) => { starts += 1; return starts === 1 ? Promise.reject(new Error('no such program')) : h.engine.keepOpen!(request); },
+  });
+  const chat = createChatOpener({ ...claudeDeps(h), engines: { get: () => engine } as unknown as EngineRunnerDeps['engines'] })({ purpose: 'spoken', system: 'x' });
+  chat.open();
+  chat.open();
+  const said = await chat.say({ input: 'eins' }); // behind both openings on the chat's queue
+  assert.deepEqual([said.text, said.kept, starts, h.cli.of('turn').length], ['Hallo.', true, 2, 1]);
+  chat.close();
+  h.cli.of('turn')[0].child.exit(0);
+});
+
 // ------------------------------------------------------------------ a lane that runs out in the middle of a call (review r2-4 finding 5)
 
 function laneDeps(answer: (accountId: string) => EngineTurnResult, accounts: string[]): { deps: EngineRunnerDeps; ran: string[] } {
@@ -220,6 +261,51 @@ test('a lane that runs out and none other can run: the line fails as unavailable
   const both = laneDeps(() => limited, ['acc_1', 'acc_2']);
   await assert.rejects(createChatOpener(both.deps)({ purpose: 'call voice', system: 'x' }).say({ input: 'eins' }), unavailable);
   assert.deepEqual(both.ran, ['acc_1', 'acc_2'], 'tried once on the other account');
+});
+
+test('a conversation that may never cost (allowPaid false) leaves a paid key out, although the setting allows it', async () => {
+  const both = laneDeps((id) => ({ text: id, stop: 'done', session: { ref: `s-${id}`, generation: 1 } }), ['acc_key', 'acc_free']);
+  const of = both.deps.accounts.get.bind(both.deps.accounts);
+  Object.assign(of('acc_key')!, { provider: 'openai', auth: 'api_key' });
+  Object.assign(of('acc_free')!, { provider: 'ollama', auth: 'local' });
+  assert.equal((await createChatOpener(both.deps)({ purpose: 'spoken', system: 'x' }).say({ input: 'eins' })).text, 'acc_key', 'without the option the setting decides');
+  assert.equal((await createChatOpener(both.deps)({ purpose: 'spoken', system: 'x', allowPaid: false }).say({ input: 'eins' })).text, 'acc_free');
+
+  // a router that names the paying account all the same: refused, and nothing ran on it
+  const paying = laneDeps(() => ({ text: 'no', stop: 'done' }), ['acc_key']);
+  Object.assign(paying.deps.accounts.get('acc_key')!, { provider: 'openai', auth: 'api_key' });
+  paying.deps.router.route = async () => ({ ...route, accountId: 'acc_key' });
+  await assert.rejects(createChatOpener(paying.deps)({ purpose: 'spoken', system: 'x', allowPaid: false }).say({ input: 'eins' }));
+  assert.deepEqual(paying.ran, []);
+});
+
+test('a conversation that may never cost opens nothing on a paying account, and one whose plan runs out never goes on with a key', async () => {
+  const { deps: d, ran } = laneDeps((id) => (id === 'acc_plan' ? limited : { text: 'paid', stop: 'done' }), ['acc_plan', 'acc_key']);
+  Object.assign(d.accounts.get('acc_plan')!, { provider: 'ollama', auth: 'local' });
+  Object.assign(d.accounts.get('acc_key')!, { provider: 'openai', auth: 'api_key' });
+  await assert.rejects(createChatOpener(d)({ purpose: 'spoken', system: 'x', allowPaid: false }).say({ input: 'eins' }));
+  assert.deepEqual(ran, ['acc_plan']);
+
+  const opened: string[] = [];
+  const paying = laneDeps(() => ({ text: 'no', stop: 'done' }), ['acc_key']);
+  Object.assign(paying.deps.accounts.get('acc_key')!, { provider: 'openai', auth: 'api_key' });
+  Object.assign(paying.deps.engines.get('fake')!, { keepOpen: async (input: { account: Account }) => { opened.push(input.account.id); return { ref: 's', generation: 1 }; } });
+  paying.deps.router.route = async () => ({ ...route, accountId: 'acc_key' });
+  const chat = createChatOpener(paying.deps)({ purpose: 'spoken', system: 'x', allowPaid: false });
+  chat.open();
+  await assert.rejects(chat.say({ input: 'eins' })); // runs after the opening on the chat's queue
+  assert.deepEqual([opened, paying.ran], [[], []]);
+});
+
+test('a conversation that needs the form asks the route for a model that can give it; one that only wishes for it does not', async () => {
+  const asked: unknown[] = [];
+  const { deps: d } = laneDeps(() => ({ text: '{}', stop: 'done' }), ['acc_1']);
+  const of = d.router.route.bind(d.router);
+  d.router.route = async (request) => { asked.push(request.needs?.structured); return of(request); };
+  const schema = { type: 'object' };
+  await createChatOpener(d)({ purpose: 'spoken', system: 'x', schema, needs: { structured: true } }).say({ input: 'eins' });
+  await createChatOpener(d)({ purpose: 'call voice', system: 'x', schema }).say({ input: 'eins' });
+  assert.deepEqual(asked, [true, undefined]);
 });
 
 test('a line that runs once more tells the caller first, so its text starts anew (review 3)', async () => {

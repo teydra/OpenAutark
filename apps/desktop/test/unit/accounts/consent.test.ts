@@ -144,6 +144,8 @@ function handlers(mode?: 'trust' | 'secure', more: object = {}) {
     ...(mode ? { settings: { get: () => ({ security: { mode } }) } } : {}),
     ...more,
     accounts: {
+      get: (id: string) => id === 'acc_x' ? { id, provider: 'codex', onlyFor: { ref: 'human', at: 1 } }
+        : id === 'acc_shared' ? { id, provider: 'codex', onlyFor: { was: 'per_lena000001', at: 1 } } : undefined,
       detect: async () => ({ clis: [], envKeys: [], found: [CODEX], notMine: [{ device: 'dev_laptop000001', name: 'Laptop' }] }),
       useFound: async (key: string, everyone?: boolean) => { log.push(`use ${key}${everyone ? ' for everyone' : ''}`); return { id: 'acc_x' }; },
       remove: async (id: string, options?: { everywhere?: boolean }) => { log.push(`remove ${id}${options?.everywhere ? ' everywhere' : ''}`); },
@@ -267,7 +269,12 @@ test('a plan of the person\'s other PC is used by the person alone, and only the
 
 test('Use says for whom, and Remove takes a plan from all the person\'s companies only by their own click: an agent\'s, a script\'s or another CEO\'s stays in this company (23.12.2026)', async () => {
   const users: Record<string, number> = { dev_full00000001: 1, dev_ceo000000001: 2 };
-  const numbers = { self: () => ({ user: 1 }), deviceByRef: (ref: string) => (ref in users ? { user: users[ref] } : undefined) };
+  const ceos = ['human', 'per_lena000001'].map((ref, i) => ({ n: i + 1, ref, role: 'ceo', kind: 'human', status: 'active' }));
+  const numbers = {
+    self: () => ({ user: 1 }), deviceByRef: (ref: string) => (ref in users ? { user: users[ref] } : undefined),
+    users: () => ceos, user: (n: number) => ceos.find(user => user.n === n), userOf: (ref: string) => ceos.find(user => user.ref === ref),
+    devices: () => ceos.map(({ n }) => ({ kind: 'pc', user: n })),
+  };
   const CEO_PHONE: ClientScope = { kind: 'device', deviceId: 'dev_ceo000000001', secure: true };
   for (const mode of ['trust', 'secure'] as const) {
     const { call, log } = handlers(mode, { numbers });
@@ -282,6 +289,10 @@ test('Use says for whom, and Remove takes a plan from all the person\'s companie
       await removes(scope, {}, 'remove acc_x');
     }
     for (const scope of [OWNER, MAIN, AGENT_WF, CEO_PHONE, PHONE_ASIDE]) await removes(scope, { everywhere: true }, 'remove acc_x');
+    for (const everywhere of [true, false]) {
+      await assert.rejects(call('accounts.remove', { id: 'acc_shared', everywhere }, WINDOW), { code: 'forbidden' });
+      assert.deepEqual(log, [], 'sharing a plan never gives the other CEO the right to remove it');
+    }
   }
 });
 

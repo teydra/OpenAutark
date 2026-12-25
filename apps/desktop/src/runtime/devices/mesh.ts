@@ -19,7 +19,7 @@ import type { Device, DeviceCaps } from '../../shared/model/devices.ts';
 import { acceptSecure, type SocketLike } from './channel.ts';
 import type { DeviceIdentity } from './identity.ts';
 import { b64url, fingerprintOf, fromB64url } from './keys.ts';
-import { validAddress, type PeerInfo } from './pair-proof.ts';
+import { deviceName, validAddress, type PeerInfo } from './pair-proof.ts';
 import { DevicesRepo, publicDevice, type DeviceRecord } from './repo.ts';
 import { MAX_ADDRESSES, addressesPatch, openChannel, seenText, waysTo, type MeshCompany, type MeshMeeting, type Via } from './reach.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -33,7 +33,7 @@ import { capsTold, helperWaits, sendWake, startResting, wakeKey, type Asked, typ
 import { lanWakeOf, ownMacs, wakeOwn } from './wol.ts';
 import { EVERY_LINK, MeshMethods, kindOf, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
-import { behindOf, waitsOf } from './sync/health.ts';
+import { behindOf, waitsOf } from './sync/health.ts'; import { underCompany } from './sync/seat.ts';
 
 export type { Timers };
 export { CEO_LINKS, EVERY_LINK, type LinkKind } from './mesh-methods.ts';
@@ -149,8 +149,9 @@ export class DeviceMesh implements DeviceService {
   setCompany(company: MeshCompany | undefined): void { this.company = company; } // P5: rows in my hellos, trust by a row
   bye(reason: ByeReason, rests?: true): Promise<void> { return sayBye([...this.links.values()].filter((link) => !link.peer.channel.closed).map((link) => link.peer), reason, rests); } // before a deliberate stop: why this PC goes, to every live link (away.ts, at most BYE_MS)
   waiting(deviceId: string): Promise<boolean> { return helperWaits(this.waker, this.mine(deviceId)); } // is a linked own PC on, with only its app closed? wake() starts it (wake.ts)
-  wake(deviceId: string): Promise<{ packet: boolean; helper: boolean }> { const record = this.mine(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // Wake-on-LAN, then the helper's signed wake (wol.ts)
+  wake(deviceId: string): Promise<{ packet: boolean; helper: boolean }> { const record = this.mine(deviceId), now = this.deps.clock.now(); return wakeOwn(this, record, now, () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), now)); } // the helper's signed wake, then Wake-on-LAN (wol.ts); my other PCs: sync/wake-near.ts
   lanWake(deviceId: string): Promise<boolean> { return lanWakeOf(this, this.mine(deviceId), this.deps.clock.now()); } // 8-L3: my own PC a call could not reach (call-ends.ts)
+  restWakeReady(): boolean { return Boolean(this.waker && (!this.waker.state || this.waker.state().status === 'connected')); }
   startResting(deviceId: string): Promise<Asked> { const record = this.mine(deviceId); return startResting(record, this.online(deviceId), () => sendWake(this.waker, record, (data) => this.deps.identity.sign(data), this.deps.clock.now(), true)); } // rest-wake.ts: marked, only a resting company starts
   private mine(id: string): DeviceRecord | undefined { const record = this.repo.get(id); return kindOf(this.deps.db, record) === 'ceo' ? record : undefined; } // only this PC's own person's
 
@@ -203,7 +204,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   rename(id: string, name: string): Device {
-    const clean = name.trim().slice(0, 60);
+    const clean = deviceName(name);
     if (!clean) throw new WorkforceError('bad_request', 'Name is empty.');
     const next = this.repo.patch(id, { name: clean });
     if (!next) throw new WorkforceError('not_found', 'Device not found.');
@@ -420,7 +421,7 @@ export class DeviceMesh implements DeviceService {
 
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const user = record.user, userName = user === undefined ? undefined : this.deps.userName?.(user), member = user !== undefined && this.deps.userRole?.(user) === 'member'; // 2.1.83: a member's security is the CEO's word
-    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
+    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...(member && record.self && underCompany(this.deps.db) ? { seat: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
     const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via, ...waitsOf(this.deps.db, record.id, link.via) } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
     return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }

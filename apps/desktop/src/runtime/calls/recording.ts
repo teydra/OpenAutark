@@ -78,7 +78,9 @@ export class Recordings {
   private readonly pauses = new Map<unknown, () => void>();
   /** Recordings on their way from the end to the chat. */
   private readonly ending = new Set<Promise<void>>();
-  private stopped = false;
+  // Ending a meeting still finishes its last turn. Only closing the recorder stops all its hearings.
+  private readonly hearing = new AbortController();
+  private get stopped(): boolean { return this.hearing.signal.aborted; }
 
   constructor(options: RecordingsOptions) { this.options = options; }
 
@@ -173,7 +175,7 @@ export class Recordings {
 
   /** The runtime stops, or this device was removed from the company: everything stays on the disk for the next start. */
   close(): void {
-    this.stopped = true;
+    this.hearing.abort();
     for (const rec of this.all.values()) this.options.timers.clear(rec.idle);
     this.waitNoMore();
     this.waitNoMore(this.pauses);
@@ -327,7 +329,7 @@ export class Recordings {
     let text = '';
     try {
       if (this.stopped) return ''; // stopped, or removed from the company, while its sound was read and stored: nobody hears it, and hear() leaves the turn for the next start
-      text = flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId, wordsOnly: true })).text, 20_000);
+      text = flat((await this.s.stt.hearFile(file.id, { purpose: 'dictation', chatId: rec.start.conversationId, wordsOnly: true, signal: this.hearing.signal })).text, 20_000);
       return text;
     } finally {
       const again = this.better(rec, turn, file.id, text).catch(() => undefined).then(async () => {
@@ -343,7 +345,7 @@ export class Recordings {
    */
   private async better(rec: Recording, turn: Turn, fileId: string, fast: string): Promise<void> {
     if (fast.split(/\s+/).length < BETTER_WORDS || rec.missedInARow >= DEAF_AFTER || this.stopped) return;
-    const heard = await retakeOf(this.s)?.best(fileId, { fast, conversationId: rec.start.conversationId, what: 'turn of one person in a recorded meeting' });
+    const heard = await retakeOf(this.s)?.best(fileId, { fast, signal: this.hearing.signal, conversationId: rec.start.conversationId, what: 'turn of one person in a recorded meeting' });
     rec.missedInARow = heard?.missed ? rec.missedInARow + 1 : 0;
     const text = heard?.better ? flat(heard.better.text, 20_000) : '';
     if (text && !this.stopped && this.all.get(rec.start.id) === rec) await this.jot(rec, { heard: turn.turn, text });

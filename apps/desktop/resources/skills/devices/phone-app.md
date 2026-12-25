@@ -58,6 +58,12 @@ same code as Android, through the meeting server, in any network:
    can accept with `devices.decide` once they tell me the code). From then on the
    iPhone shows the company's own screens, end to end encrypted, and belongs to the company like the Android app.
 4. Notifications: they turn them on when iOS asks.
+
+**Nobody needs a PC for that:** the company can live on an Android phone. With the app from the website (not the Play version) a 64-bit
+phone that has no company yet offers **Start without a PC**; the iPhone then joins with the My ID that phone shows, as above, and Accept is
+on that phone. The iPhone is a screen of the company and keeps no copy of it, so the Android phone stays on and online, best on its
+charger. If it goes offline, the iPhone tries to reconnect automatically. An iPhone alone cannot hold a company.
+
 To take a company off the iPhone: the ⋯ behind it in the app's profile menu, **Delete…**, as in the Android app.
 
 There is no other way in: a browser on a PC's own web app went with identity-sync P5 (such a page says how phones

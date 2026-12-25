@@ -14,9 +14,19 @@ import { sameStay } from './stay.ts';
 /** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). `asks`: the audio epoch in which it asked for its person's sound (call-attach.ts soundOnOther). */
 export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; asks?: number; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
 
+// A phone changes channels without changing its RPC connection. Keep its process marker in memory only, even when
+// the call has not started yet. An older app and other callers have none: their redial works as before (3.1.237).
+const phoneRuns = new WeakMap<AbortSignal, string>();
+export function relinkLegs(legs: Member[], signal: AbortSignal, run?: string): void {
+  if (run) phoneRuns.set(signal, run);
+  for (const leg of legs) leg.relink?.(signal);
+}
+
 /** A leg of `device` whose connection (`signal`) closing makes it `leave` – a person's device after DROP_GRACE_MS, unless `back` comes with its new connection first; a leg that is no person (the Audio Port: its socket is the leg) at once. A phone's link is redialed whenever its app probes it: the new connection (CallLog.relinked) or the next request into the call takes the leg up again, so a silent call holds too. */
 export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave: () => void, timers: Timers): Member {
+  let released = false; // holderOut keeps the place, not its connection. Join creates a new leg.
   let bound = signal;
+  let run = signal && phoneRuns.get(signal);
   let timer: unknown;
   let spare: AbortSignal | undefined; // the device's newest other connection: on a network change it comes up before the old one is found dead
   const stop = () => { if (timer !== undefined) { timers.clear(timer); timer = undefined; } };
@@ -24,13 +34,15 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
     stop();
     if (device.personId === undefined) return leave();
     const next = spare; spare = undefined;
-    if (next !== undefined && !next.aborted) return back(next);
+    if (next && !next.aborted && (!run || phoneRuns.get(next) === run)) return back(next);
     timer = timers.set(() => { timer = undefined; leave(); }, DROP_GRACE_MS);
   };
   bound?.addEventListener('abort', drop, { once: true });
   const back = (next?: AbortSignal) => {
+    if (released) return;
     stop();
-    if (next === spare) spare = undefined;
+    run = next && phoneRuns.get(next);
+    if (next === spare || (spare && run && phoneRuns.get(spare) !== run)) spare = undefined;
     if (next === bound) return;
     bound?.removeEventListener('abort', drop);
     bound = next;
@@ -39,10 +51,31 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
   };
   return {
     device,
-    off: () => { bound?.removeEventListener('abort', drop); stop(); spare = undefined; },
+    off: () => { released = true; bound?.removeEventListener('abort', drop); stop(); spare = undefined; },
     back,
     /** A new connection of the device comes up: a leg that waits out its grace goes on with it; a leg whose connection is alive keeps it as its spare. */
-    relink: (next) => { if (next.aborted || next === bound) return; if (timer !== undefined) back(next); else spare = next; },
+    relink: (next) => {
+      if (released || next.aborted) return;
+      const incoming = phoneRuns.get(next);
+      if (next === bound) {
+        if (!run) run = incoming;
+        if (incoming && incoming !== run) {
+          // A fresh Android process on an overlapping channel. Its service alone cannot speak for the old page.
+          bound.removeEventListener('abort', drop);
+          bound = spare = undefined;
+          drop();
+        }
+        return;
+      }
+      // An attachment precedes its marker: neither that bare attachment nor a different process rescues a
+      // tagged leg. A real Join goes through back(), cancels the grace and binds the new stay instead.
+      if (run && incoming !== run) {
+        if (next === spare) spare = undefined;
+        return;
+      }
+      if (timer !== undefined) back(next);
+      else spare = next;
+    },
   };
 }
 /** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it; `notes`: which notes of it counted. */
@@ -74,10 +107,26 @@ export const replaced = (members: readonly Member[], mine: Member): Member[] => 
 
 /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
 export class Gone {
-  private entries: string[] = [];
+  protected entries: string[] = [];
   has(callId: string, key: string): boolean { return this.entries.includes(`${callId} ${key}`); }
   add(callId: string, key: string): void { this.drop(callId, key); this.entries = [...this.entries, `${callId} ${key}`].slice(-50); }
   drop(callId: string, key: string): void { this.entries = this.entries.filter((entry) => entry !== `${callId} ${key}`); }
+}
+
+/** The devices of this PC whose connection closed for good in a call, and which holders of the call were told so: each of them once (call-leave.ts strays). */
+export class Lost extends Gone {
+  /** `pc`: the one that holds the call now; the leave note is on its way there. */
+  override add(callId: string, key: string, pc?: string): void {
+    this.entries = this.entries.filter((entry) => !entry.startsWith(`${callId} ${key} told `));
+    super.add(callId, key);
+    if (pc) this.tell(callId, key, pc);
+  }
+  /** True once for each holder `pc`. */
+  tell(callId: string, key: string, pc: string): boolean {
+    if (this.has(callId, `${key} told ${pc}`)) return false;
+    super.add(callId, `${key} told ${pc}`);
+    return true;
+  }
 }
 
 /** The stays that are over, as this PC heard it, and by which stay the device of one went on, when its end said so: that device only moved. */

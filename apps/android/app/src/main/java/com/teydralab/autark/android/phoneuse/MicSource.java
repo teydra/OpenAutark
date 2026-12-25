@@ -14,6 +14,9 @@ public interface MicSource {
     /** A listener's microphone, read seldom to spare the battery, hands its sound on at once from now on (the words were heard). */
     default void quick() { }
 
+    /** The phone itself speaks from now on, or no longer: that much of its sound is not the person (Lift). */
+    default void own(boolean on) { }
+
     /** Why it could not start or was lost, a few words for the log; null: not known. */
     default String why() { return null; }
 

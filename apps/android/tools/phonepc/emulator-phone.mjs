@@ -140,8 +140,8 @@ export class EmulatorPhone {
     await shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`).catch(() => undefined);
   }
   async uninstall() { this.page?.close(); this.page = undefined; await shell('settings delete secure enabled_accessibility_services'); await adb('uninstall', APP); }
-  /** Its app ends as when Android needs the memory; Android brings the app's phone use back by itself. */
-  async killed() { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})`); await sleep(3000); }
+  /** Its app ends as when Android needs the memory; Android brings the app's phone use back by itself. `then`: shell words that run before it is back. */
+  async killed(then = '') { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})${then && `; ${then}`}`); await sleep(3000); }
   /** How often this Android has drawn the app's own window, by its own count. Unchanged: nobody opened the app, and Android did not either. */
   async drawn() { return Number(await look("logcat -d -b events | grep -c 'on_create_called.*autark.android.MainActivity'")); }
   /** The process numbers of the phone's Linux. */

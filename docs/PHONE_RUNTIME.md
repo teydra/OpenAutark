@@ -675,7 +675,7 @@ company with single jobs, not hold the only copy of one. Two homes are left:
 
 | Home | Cost per person and month, without the AI plan | What is there today |
 | --- | --- | --- |
-| **An Android phone** that stays plugged in | nothing | "A company that lives only on the phone" is built. An iPhone as its second device goes through Settings › Devices like any other, and reaches it through the meeting server only (`--peer self`); nobody has tried that pair yet. |
+| **An Android phone** that stays plugged in | nothing | "A company that lives only on the phone" is built. An iPhone as its second device goes through Settings › Devices like any other, and reaches it through the meeting server only (`--peer self`). See "Testing the pair". |
 | **A small Linux server** the person rents, 2 processors, 4 GB | [OVH VPS-1][ovh] from €3.81, a weekly backup included; [Hetzner CX23][hetzner] €5.99, marked "not available" that day; [netcup VPS 500][netcup] €9.50 by the month (the first two without VAT, the third with 19 %) | `install-runtime.sh` installs and starts the runtime, but only to join a company that a PC already holds |
 
 4 GB are enough: the runtime with three agents took under 300 MB and one turn of Claude Code 140 MB ("What was measured"). Large builds
@@ -709,7 +709,18 @@ data comes from the company. A reviewer may still ask, so the review notes say i
 outside in-app purchase in most countries, so the app says "a small Linux server" and names no shop, price or link; those belong on the
 website.
 
-**Which first.** The Android phone needs one test and one line of help. The server needs the four steps above.
+**Which first.** The Android phone has a test and help for the person, see below. The server needs the four steps above.
+
+**Testing the pair** (`ios-e2e.yml` with `[phone-home]`). The company lives only in the runtime an Android phone carries, started
+the way its app starts it (`--own --peer self`, key and phone over stdin; `own-home.mjs`), with no PC and a stand-in model. The iPhone app
+joins with My ID and is accepted over the Android phone's own link, as a tap on Accept there does. It writes to an agent and gets the answer.
+Then the runtime goes away for 10 seconds and starts again. The open app must reconnect by itself, write once more and get the second answer.
+The runtime's counters must show traffic through the meeting server after restart and no direct traffic at any point. The test runs with
+the app's Swift core on Linux and, separately, the iPhone app in Apple's simulator. Neither covers a real iPhone, a real Android phone or
+Android putting that phone to sleep in between ("It keeps going" has what is known there). The meeting server runs on the same machine.
+
+What the person has to know, and agents are told in the skill `devices/phone-app.md`: the iPhone keeps no copy, so the Android phone stays on
+and online, and a lost one is still a lost company until a PC is added.
 
 ## What only a real phone will show
 
@@ -743,7 +754,7 @@ anywhere else in the Linux.
    *It is back by itself after a restart.*
 5. **Your code on the phone.** Built, see "Your code on the phone": clone, commit and push with the stored GitHub sign-in, folders reachable
    from the phone's Files app. *Work on a repository from the train.*
-6. **iPhone without a PC.** The company lives on an Android phone or a small server, and the iPhone is its screen: see "iPhone: the company on
+6. **iPhone without a PC.** The company lives on an Android phone (see "Testing the pair") or a small server (not built), and the iPhone is its screen: see "iPhone: the company on
    a small server or an Android phone". *The same company, on an iPhone.*
 7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
 8. **A screen of their own for agents, without a PC.** Built, see the paragraph of that name under "The switch". *Agents work in your
@@ -808,6 +819,8 @@ in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators. 
 fetches it, and its server has to start on a file and open no port.
 `join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place;
 `own.mjs --process` starts the runtime alone, the way the app starts it.
+`.github/workflows/ios-e2e.yml` with `[phone-home]` in the commit message, or its input, pairs the iPhone app with a company of that kind:
+beside `[pc]` on Linux only, beside `[e2e-macos]` in the simulator too.
 
 The iPhone prototype has its own, `.github/workflows/iphone-inside.yml`. It runs by hand, or for a push to `ci/iphone-*` whose message says
 `[inside]`: a prototype costs no place in anybody's pull request. A Linux job packs the runtime and tests the shell in a Node without JIT and

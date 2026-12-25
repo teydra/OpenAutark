@@ -14,7 +14,7 @@ import { navigate, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { conversationMap } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Button, Icon } from '../lib/ui.tsx';
 import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
 import { Control } from './MeetingControls.tsx';
 import { meetingName } from './open-meeting.ts';
@@ -80,7 +80,7 @@ export function RecordSheet(props: { conversationId: string }) {
             onInput={(event) => setWish(event.currentTarget.value)}
           />
         </label>
-        <button type="submit" class="button primary" disabled={busy}>{busy ? 'Starting…' : 'Start recording'}</button>
+        <Button type="submit" variant="primary" busy={busy}>Start recording</Button>
       </form>
     </SheetFrame>
   );

@@ -613,6 +613,33 @@ test('an order somebody tells about rings nobody and writes to nobody; one that 
   ]) assert.equal((await read({ words, places: true }, says('call', 'Thomas'))).kind, 'call', words);
 });
 
+test('a past call behind a quote is not a fresh order, even when the subject was lost', async () => {
+  const quote = 'Yesterday, I told the phone. Call Thomas.';
+  for (const tail of ['And called somebody else.', 'And phoned Thomas.', 'And rang Thomas.', 'And dialled him.']) {
+    const words = quote + ' ' + tail;
+    for (const final of [false, true]) {
+      const found = await read({ words, places: true, final }, says('call', 'Thomas'));
+      assert.ok(['ask', 'more', 'request'].includes(found.kind), words + ' -> ' + found.kind);
+    }
+  }
+  for (const tail of ['Now call him again.', 'And call Thomas again.']) {
+    assert.equal((await read({ words: quote + ' ' + tail, places: true }, says('call', 'Thomas'))).kind, 'call', tail);
+  }
+});
+
+test('a name the model invents beside a reported order gets neither a message nor a call', async () => {
+  for (const words of [
+    'Gestern habe ich dem Handy gesagt. Ruf Thomas an. Und es hat jemand anderen angerufen.',
+    'Yesterday I told the phone. Call Thomas and tell him we are ready.',
+  ]) for (const want of ['tell', 'add', 'call'] as const) for (const final of [false, true]) {
+    const found = await read({ words, places: true, locked: true, final }, says(want, 'Hanna', { sure: 0.86 }));
+    assert.ok(['ask', 'more', 'request'].includes(found.kind), want + ': ' + words + ' -> ' + JSON.stringify(found));
+  }
+  const words = 'Tell Hanna what I said to the phone. Call Thomas.';
+  const found = await read({ words, places: true }, says('tell', 'Hanna'));
+  assert.equal(found.kind === 'note' && found.to?.id, 'c-hanna', 'Hanna is the stated recipient');
+});
+
 test('a time or repetition can still introduce a quote: ask before ringing', async () => {
   for (const words of ['She said it twice. Call Thomas.', 'Me escribió ayer. Llama a Thomas.', 'She wrote to me yesterday. Call Thomas.']) {
     for (const final of [false, true]) {

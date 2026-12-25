@@ -327,7 +327,8 @@ watcher's ring and morning-pass timers §4.3).
 * **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
   open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
 * **Rest** (23.12.2026): a company that stands completely still ends itself, and the wake helper starts it again at its next due
-  time or on a start from another device. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
+  time, on a start from another device or for a call of another company on this PC (`root/companies.ts callResting`). A company
+  without any linked device has the helper too, for its open and due work. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
   awake (`compose/rest-readiness.ts`, `system.restReadiness`), the rule is `shared/model/company-rest.ts`: 30 minutes without
   a break, the next due time more than an hour away, anything unproven counts as busy. **Whatever only a running company
   notices (a watcher, a hook, a listener) needs its word in `CHECKS` there**, or it is missed while the company rests. The end
@@ -1047,7 +1048,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
   text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
   the provider request as sent for the HTTP engines, Claude Code (its own request bodies, `engines/claude/bodies.ts`; they go
-  with the turn) and Codex (each app-server process records its threads in the company's temp folder,
+  with the turn; Claude Code writes no thoughts down there, so the summary it hands out for each stands in its place, found by the
+  thought's signature and named `thinking_summary`) and Codex (each app-server process records its threads in the company's temp folder,
   `engines/codex/recording.ts`; a thread's folder goes when the thread leaves the process, all of it with the process) – what a
   crash left of either goes at the next start –, the app's own record for ACP agents, which don't hand theirs out, and where
   nothing was recorded – the row says so and what is missing, and its parts have plain names, no provider's.
@@ -1647,6 +1649,17 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   the newer account row wins, but not for mark and yes: `accounts.key_no` (migration 156) counts the swaps of a key and the words
   about it, the PC with more of them is right, and at a draw only what both say stands (`keyWord`). A PC on an app older than
   0.3.76-beta.7 counts nothing, so its newer row still brings them whole.
+* **Whose a plan login is** (`accounts/only-me.ts`, 24.12.2026): Everyone – `accounts.this_pc_only` off; CEOs – on, nobody
+  named: every CEO's PC has it, no member's device does; Only me – on, and `accounts.only_for` (migration 158, `Account.onlyFor`)
+  names the person by their users `ref`: their own PCs alone. A new plan starts as its person's alone (`accounts/switches.ts
+  firstWord`). In a company with several CEOs only whoever signed in to a plan keeps it to themselves, on the PC where they did or,
+  once it was theirs alone, on each of their PCs (`mayKeep`); plans from before stay the CEOs' there until somebody chooses.
+  Between two PCs the later choice counts (`onlyFor.at`, `onlyWord`), not the newer row. Another CEO's PC gets the row's removal
+  under the row's own version, only from the owner's PCs (`devices/sync/access.ts outgoing`), and drops the row, the login it copied and
+  the readings; on the owner's PCs neither that removal nor a change the other CEO made before they heard counts
+  (`devices/sync/plan-owner.ts`). A person's PC asks their other PCs once for the plans whose choice an older app passed over
+  (`position.ts plans`). Known limits: a PC on an app from before 158 can still pass the plan on or drop it until it is updated;
+  a login the other CEO's PC renewed just before it hears the choice can sign the owner out once.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -1680,8 +1693,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   `model-priors`/`feed`, and a copy not older than the priors in use is adopted in place into the one priors object
   (`Priors.shipped`, held by the catalog, routing and turn pricing; `Priors.adopt`), then the catalog rebuilds. The shipped
   file stays the fallback (no copy, or an app update with newer priors); at start `compose/services.ts` puts the stored
-  copy in (`useStoredCopy`). A failure is logged and retried after 6 h; the fake engine and tests (`priceFeed: false`)
-  fetch nothing.
+  copy in (`useStoredCopy`). Both downloads may take two minutes, as a busy runtime reads them slowly and nobody waits
+  for them (24.12.2026). A failure is logged and retried after 1 h at the earliest; the fake engine and tests
+  (`priceFeed: false`) fetch nothing.
 * **Routing** (`routing/router.ts`, whose header is the rule). A turn runs on the model named for it, else the agent's own, else
   the company's, else the one its session is on, else the best connected one (14.12.2026). 22.12.2026 (2.1.112): when none of
   the chosen model's accounts can run it, another connected model of any maker **stands in at once** (`routing/stand-in.ts`: on a
@@ -2205,14 +2219,15 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   ended ones) stay on the PC that started it. *Channel* (`cloud/claude/channel.ts`, behind the interface `cloud/channel.ts`):
   `claude --cloud` in a window starts it, because Claude Code's folder and upload questions are the person's; `claude -p --cloud
   <session>` with the message on stdin sends; `claude -p --teleport <session>` reads the transcript, calls no model and wakes
-  nothing. *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
+  nothing. Its prompt is `/model`, because `/cost` reads every session saved under the plan first (3.6 GB a look, 24.12.2026); the
+  copy it saves is deleted after the look, and one that a cut-off look left behind with a later look (`stale.ts` `deleteLeft`). *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
   hooks do what the `<autark-job>` blocks of a message say, in the prompt's place, so no model reads a script or a file, and
   answer with one signed line (`marker.ts`, HMAC with the machine's key). Every state and result comes from such a line, never
   from what a model wrote. *A job* (`jobs.ts`): files, then the script; a model turn that only runs a waiting command keeps the
   VM awake (idle, it sleeps after five minutes and a running job is lost); at the end the named files come back in pieces,
   each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
   that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
-  or on Check again. While it works the pauses between two looks grow from 15 to 60 s; while a job waits that it could take next
+  on Check again, or, out of reach, while a job waits in the line (`look-again.ts`: one machine at a time, after 1, 2, 4 … 30 minutes). While it works the pauses between two looks grow from 15 to 60 s; while a job waits that it could take next
   they stay at 15 s (`line.ts` `lookIn`), and a job that comes in shortens the pause that runs (`naps.ts`). *Several* (6.1.12): queued jobs belong to no machine; the first usable one that is free takes the oldest
   (`line.ts`), and one with `after` goes to the machine of the job it builds on, whose disk has the files. An agent starts a
   further machine with `machine: "new"` in `cloud.run` or `cloud.job` (`further.ts`), on the plan of the machine the person set
@@ -2335,7 +2350,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   claim raises its source past it until it is here (`engine.holes`), so the next link-up brings it again – nothing is
   dropped silently. **The vector is the receipt**: every answer carries the receiver's vector, vectors are passed on
   (`sync.seen`), and a chat line is on device n when n's vector holds its stamp – the chat's second tick
-  (`sync.receipts`, `ui/chat/line-receipts.ts`, the devices' names in its title). **Tombstones** go once every device
+  (`sync.receipts`, `ui/chat/line-receipts.ts`). The page keeps the highest tick each line reached (`ui/lib/kept-ticks.ts`,
+  a small IndexedDB row per chat), so a page that starts again draws it before any answer. **Tombstones** go once every device
   that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
   by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,
   the company-wide plans, and the users and devices lists – in their own terms (`employee.ts asPerson`: in a row `human`
@@ -2383,7 +2399,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   kind's merge rule is in its write (`kinds/*`; one that keeps something here answers 'kept' and what is here goes back as
   this device's change, to the sender too). A pull goes on from its saved position (`pull.ts`, kv `sync.pos`); what an older
   app left out behind it is asked for by its key: since the agents switch of a member's PC is taken (up to 0.3.75 a CEO's PC
-  left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). **Live work** (16.11.2026,
+  left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). What is no table row
+  has to be looked through first (`pull.ts look`), so a pull between PCs waits for that look, at the start and after each
+  link-up: one at a time, at most one waiting (`looks.ts`), and one that stands at a kind for 60 s says so in the log. A phone
+  or browser takes only kinds that are noted at once and is answered without it (25.12.2026). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
   running runs – the one source of who is working (§4.2). The receiving PC asks (`sync.live.follow` `{look}`, 24.12.2026)
   and gets the whole list with a number; from then on `feed.changed` `{live}` brings the changed runs and the ids of ended
@@ -2447,8 +2466,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `agents/**`, `memory/**`, `connectors/mcp.json` and `mail.json`, security topic texts and the workspace's `skills/**` – one
   unit per file (`data:<path>` → sha256 and size, removals as tombstones); the bytes come through the one file engine
   (pieces by `sync.file` get, from the sender first), a change goes within a second through the watcher's tap and the
-  owners' events, and every root is scanned again before each link-up; a file saved here later than an arriving change
-  stays and goes back, one saved while its pull ran too. An agent's `SYSTEM.md` travels only here. **Settings**
+  owners' events, and every root is scanned again before each link-up; one pass runs and at most one waits, however many are
+  asked for, as when Windows loses the names of what changed (`kinds/scans.ts`, 25.12.2026); a file saved here later than an
+  arriving change stays and goes back, one saved while its pull ran too. An agent's `SYSTEM.md` travels only here. **Settings**
   (`kinds/settings.ts`, `settings.ts`): one unit per section with its frozen keys, per other key and per free section – all
   but `devices`, `pwa`, `security` (per PC, §7.6), `usage` and the window layout; a winning unit becomes a `settings.update`
   patch, at the first sync the joiner merges (an empty text never clears one it has) and what it kept goes back; a unit of
@@ -2860,7 +2880,8 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
   over 10 MB (about 5 min 27 s of a 16 kHz dictation) or in another format than WAV/MP3 is decoded, cut at quiet places into
   pieces of at most 5 minutes and heard one after another, each told how the one before ended (`voice/hear-pieces.ts`,
-  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole, over 2 hours nothing is heard again.
+  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole. Over 2 hours
+  (30 minutes in a format the app window decodes: `AUDIO_DECODE_LIMITS.wholeMs`) nothing is heard again.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
   voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
@@ -3268,8 +3289,9 @@ rows that open as what they are in the tab's place, on a file tab "Create <name>
 media-by-path tab without Create – while app-own files meant to be made, Settings and an agent's SYSTEM.md, open
 straight into the editor (`openFileTab` `create`); a picture, video, audio file or PDF met as a file has "Show", the
 Media tab, also for a linked PC's file) and **custom views**
-from `<data>/pages/<name>.html|js` (`PageView.tsx`, `wf-sandbox://page/<name>`, the mini-tools' bridge; `rpc.methods`
-lists what they may call). Ways in: the chat header's "Chat tabs" cell (the chat's area), the frame's Browser cell
+from `<data>/pages/<name>.html|js` (`PageView.tsx`, `wf-sandbox://page/<name>`, the mini-tools' bridge; a page calls over its own
+connection beside the window's, `rpc/page-client.ts`, with the calls and events of `security/page-calls.ts`; `rpc.methods` marks
+those calls with `page`). Ways in: the chat header's "Chat tabs" cell (the chat's area), the frame's Browser cell
 at the far right (the global pane), a link (`openWebsite`), Chat details › Notes, an image, file or path in a message
 (§11), a video (`chat/side-pane.ts`). A way in that names no space lands by one rule (`attention.ts` `setOpener`): on desktop
 in global; in the phone layout in the open chat's area, else the global sheet; a panel asked from a tab in the space
@@ -3461,7 +3483,12 @@ area). On the phone, files open with the system app.
   never as a message from the person. Neither text grants permission. The optional company marker
   `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
   `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
-  agents in Trust AI see it on the company page and can update it through settings.change. An older installation
+  agents in Trust AI see it on the company page and can update it through settings.change. Beside it stands
+  `profile.companyNote`, for everyone in the company: it syncs between the CEOs' PCs like any company setting, and
+  `devices/company-card.ts` brings it with the name and the logo to a member's PC that is only their seat. There it is
+  read-only (`Device.seat`, `security/pc-security.ts` `refuseOnMemberPc`). It travels with the version of its line in
+  the change list, so a CEO's PC that was off does not bring an older one back while the PC that gave the newer one is
+  still in the company. An older installation
   with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
@@ -3709,7 +3736,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, the two digits a person's new device proves (`digit-proof.ts` over `cpace.ts` and `elligator.ts`), on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java` and `ProofVectorsTest.java`, Swift `DesktopVectors.swift` and `ProofVectors.swift`) |
 | A person's device list (My ID) | `shared/person/*`: what an entry must hold (`entries.ts`), who is in and what may still come (`list.ts`), taking and giving entries and joining two lists (`taking.ts`), keys and signatures (`keys.ts`), the meeting server's proof and the nine digits (`proof.ts`). The Android app has the same rule as plain Java in `apps/android` `person/` (`Entry`, `DeviceList`, `Taking`, `Keys`, `PersonProof`). The iPhone app has it in Swift in `apps/ios` `Autark/Core/` (`PersonEntries`, `PersonList`, `PersonTaking`, `PersonKeys`, `PersonPoint`, `PersonProof`). All must answer every list alike, so a rule changes on all three sides together with its case in `test/link-vectors/person.ts`, which writes `person-v1.json` (desktop `test/unit/person/vectors.test.ts`, Android `test/person/PersonVectorsTest.java`, iPhone `Tests/CoreTests/PersonVectorTests.swift`, which reads the copy that `apps/ios/Tools/embed-vectors.mjs` writes) |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
-| Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
+| Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (long voice messages as Ogg Opus), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |
 | First run, repair | `ui/onboarding/*`, `ui/tour/*` (the spotlight tour), `runtime/onboarding/*`, `runtime/repair/*`, `ui/repair/*` |
