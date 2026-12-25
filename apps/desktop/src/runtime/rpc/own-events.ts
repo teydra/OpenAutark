@@ -5,6 +5,7 @@
 // removal passes: it names an id and nothing else. Whose a chat is is asked once and kept until that chat, a task (its room
 // has the task's id), a person or a device changes, because every line of a running turn comes by here; where nothing is told
 // apart (a member's PC, or before the numbers are given) that is asked again each time.
+// A page in that window (rpc/page-client.ts) hears no more of it than the window does.
 // Owns: that answer for one event. Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
 // (people/events.ts); an agent's own session hears what it did before.
 
@@ -14,7 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { isPersonScope } from '../security/rpc-guard.ts';
+import { showsPerson } from './page-client.ts';
 
 const CHAT = 'chat:';
 /** What can change whose a chat is, for every chat; and for the one whose id it names. */
@@ -72,7 +73,7 @@ export class OwnEvents {
   /** Whether this event stays away from a connection of `scope`. */
   hides(scope: ClientScope, topic: Topic, event: EventName, data: unknown): boolean {
     const inChat = topic.startsWith(CHAT);
-    if ((!inChat && !TELLS.has(event)) || !isPersonScope(scope)) return false;
+    if ((!inChat && !TELLS.has(event)) || !showsPerson(scope)) return false;
     const own = this.own();
     if (!own || (inChat && own.me === HUMAN_ID)) return false;
     const chats = inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data);
@@ -81,14 +82,14 @@ export class OwnEvents {
 
   /** agent.activity for a connection of `scope`: the same object when nothing in it is another CEO's own. */
   work<T extends { active: AgentActivity[] }>(scope: ClientScope, work: T): T {
-    const own = work.active.length && isPersonScope(scope) ? this.own() : null;
+    const own = work.active.length && showsPerson(scope) ? this.own() : null;
     const active = own ? withoutTheirs(work.active, (chat) => this.other(own, chat)) : work.active;
     return active === work.active ? work : { ...work, active };
   }
 
   /** Whether a chat is another CEO's own, for a connection of `scope`; undefined: nothing is kept from it. */
   theirsFor(scope: ClientScope): ((chat: string) => boolean) | undefined {
-    const own = isPersonScope(scope) ? this.own() : null;
+    const own = showsPerson(scope) ? this.own() : null;
     return own ? (chat) => this.other(own, chat) : undefined;
   }
 

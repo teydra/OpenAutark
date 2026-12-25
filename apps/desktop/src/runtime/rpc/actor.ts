@@ -18,7 +18,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
 import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
-import { isPersonScope } from '../security/rpc-guard.ts';
+import { showsPerson } from './page-client.ts';
 import { maySubscribe } from './scopes.ts';
 import { selfId } from '../devices/sync/home.ts';
 import type { HandlerContext } from './table.ts';
@@ -104,9 +104,9 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   const s = ctx.services;
   const scope = ctx.scope;
   if (scope?.kind === 'person') return personActor(s, personOf(ctx)!);
-  // Only for the person themselves: an agent's own session works in the chats of whichever CEO it serves.
+  // Only where the person themselves reads (a page in their window too): an agent's own session works in the chats of whichever CEO it serves.
   let rule: OwnChats | null | undefined;
-  const own = (): OwnChats | null => (rule === undefined ? (rule = (scope && isPersonScope(scope) ? ownChats(s) : null) ?? null) : rule);
+  const own = (): OwnChats | null => (rule === undefined ? (rule = (scope && showsPerson(scope) ? ownChats(s) : null) ?? null) : rule);
   const whole = (conversationId: string): ReadChat | undefined => {
     const chat = s.chats.get(conversationId);
     if (!chat || !own()?.others(chat, s.chats.members(conversationId))) return chat && { chat, from: 0 };

@@ -338,10 +338,11 @@ export class RpcServer {
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
-    if (isPages(client)) { if (PAGES_HEAR.has(event)) this.send(client, { event, data: forPage(data) }); return; } // security/page-calls.ts
+    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
+    const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
+    if (isPages(client)) { if (PAGES_HEAR.has(event)) this.send(client, { event, data: forPage(event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
-    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
     if (event === 'calls.signal') {
       const visible = callSignalFor(this.deps.services(), client.scope, data);
       if (visible) this.send(client, { event, data: visible });
@@ -357,8 +358,7 @@ export class RpcServer {
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
-      : event === 'agent.activity' ? this.ownEvents.work(client.scope, data as { active: AgentActivity[] })
-      : joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+      : event === 'agent.activity' ? work() : joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 
