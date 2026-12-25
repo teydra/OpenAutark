@@ -30,7 +30,7 @@ import { NoticedMarks, noticeKey } from '../calendar/noticed.ts';
 import { CalendarRepo } from '../calendar/repo.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { wordsOf } from '../../shared/text/plugin-label.ts';
+import { saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { addFacts } from './changes.ts';
 import { tell } from './give.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -230,7 +230,7 @@ const NOTE_MAX = 400;
  */
 export function wakeNote(task: Task, now: number, zone: string, tail: readonly string[] = []): string {
   const set = timeSetOf(task);
-  const title = `"${excerpt(task.title, 80)}"`;
+  const title = saidTitle(task.createdBy, task.title, 80);
   if (set.by !== ownerOf(task)) return [`It is time for ${title} (${task.id}).`, ...tail].join(' ');
   const words = excerpt(wordsOf(task.createdBy, task.notes), NOTE_MAX);
   const notes = words && isPluginAuthor(task.createdBy) ? `the notes of ${externalMemberLabel(task.createdBy)}: ${words}` : words; // never as mine

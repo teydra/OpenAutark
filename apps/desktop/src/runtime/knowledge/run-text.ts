@@ -7,7 +7,9 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
 import { rowAuthor, rowWords, type AuthorRow } from './row-author.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { outcome, outputText, wholeOutput } from '../context/items.ts';
+import { roomTitle } from '../context/plugin-lines.ts';
 import { dueText, profileZone, stampText } from '../context/time.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 import type { RunPlace } from './acl.ts';
@@ -119,9 +121,9 @@ function whyLines(services: RuntimeServices, run: SavedRunRow): string[] {
   const { db } = services;
   const lines: string[] = [];
   const chat = run.conversation_id ? db.get<{ title: string | null }>('SELECT title FROM conversations WHERE id = ?', [run.conversation_id]) : undefined;
-  if (chat) lines.push(`Chat: ${run.conversation_id}${chat.title ? ` "${oneLine(chat.title)}"` : ''}`);
-  const task = run.task_id ? db.get<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [run.task_id]) : undefined;
-  if (task) lines.push(`Task: ${run.task_id} "${oneLine(task.title)}"`);
+  if (chat) lines.push(`Chat: ${run.conversation_id}${chat.title ? ` ${roomTitle(services, run.conversation_id!, oneLine(chat.title))}` : ''}`);
+  const task = run.task_id ? db.get<{ title: string; created_by: string }>('SELECT title, created_by FROM tasks WHERE id = ?', [run.task_id]) : undefined;
+  if (task) lines.push(`Task: ${run.task_id} ${saidTitle(task.created_by, oneLine(task.title))}`);
   const asked = chat && run.initiator_message_seq !== null ? db.get<AuthorRow & { body: string }>(
     'SELECT m.body, m.author_kind, m.author_id, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id WHERE m.conversation_id = ? AND m.seq = ?', [run.conversation_id, run.initiator_message_seq]) : undefined;
   const brief = run.split_id ? db.get<{ brief: string }>('SELECT brief FROM splits WHERE id = ?', [run.split_id]) : undefined;

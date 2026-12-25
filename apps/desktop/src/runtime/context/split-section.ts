@@ -17,6 +17,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { ACTIVE_SHOWN, TOLD_ORIGIN, isSplitThread, splitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
 import { displayTitle, excerpt } from '../../shared/text/chat-names.ts';
 import { answerOf } from '../splits/results.ts';
+import { roomTitle } from './plugin-lines.ts';
 
 /** Sections a part's turn leaves out: its origin's own work, and the receipts its origin is told once (context/read-receipts.ts). */
 export const SPLIT_SKIP: ReadonlySet<string> = new Set(['quests', 'people-lists', 'related', 'read']);
@@ -97,7 +98,7 @@ function chatTitle(services: ActiveServices, agentId: string, conversationId: st
 /** B-080: where a group was split, when that is not this turn's thread – '' for this thread (and for this chat's other threads). */
 function splitWhere(services: ActiveServices, agentId: string, group: SplitProgress, thread: string, conversationId: string | undefined): string {
   if (group.thread === thread) return '';
-  if (group.conversationId) return group.conversationId === conversationId ? '' : ` (split in "${excerpt(chatTitle(services, agentId, group.conversationId), 80)}")`;
+  if (group.conversationId) return group.conversationId === conversationId ? '' : ` (split in ${roomTitle(services, group.conversationId, excerpt(chatTitle(services, agentId, group.conversationId), 80))})`;
   return ' (split outside a chat)';
 }
 

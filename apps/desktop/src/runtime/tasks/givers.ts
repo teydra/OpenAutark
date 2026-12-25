@@ -10,6 +10,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { giverOf, isFinished, isPaused, ownerOf, type Task } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -39,7 +40,7 @@ export function stoodStill(t: TaskServiceImpl, task: Task, by: string, how: stri
     const own = parent && parent.assigneeKind === 'agent' && parent.assigneeId === giver && !isFinished(parent.status) ? parent : undefined;
     if (own && isPaused(own)) return;
     const handedTo = index === 0 ? owner : chain[index - 1];
-    tell(t.s, giver, { reason: 'child', ...(own ? { taskId: own.id } : {}), key: keyOf(task), note: `"${excerpt(task.title, 120)}" (${task.id}), which I gave ${nameOf(t.s, handedTo)}, ${how}` });
+    tell(t.s, giver, { reason: 'child', ...(own ? { taskId: own.id } : {}), key: keyOf(task), note: `${saidTitle(task.createdBy, task.title, 120)} (${task.id}), which I gave ${nameOf(t.s, handedTo)}, ${how}` });
   });
 }
 

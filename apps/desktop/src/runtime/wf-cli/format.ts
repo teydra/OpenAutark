@@ -19,7 +19,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { chatName, excerpt, previewText } from '../../shared/text/chat-names.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
-import { pluginQuote, wordsOf } from '../../shared/text/plugin-label.ts';
+import { pluginQuote, said, wordsOf } from '../../shared/text/plugin-label.ts';
 
 /** C0 controls except \t and \n, DEL and C1 (ESC, CSI, OSC, BEL, backspace …). */
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -153,7 +153,7 @@ export function formatTodos(todos: readonly TaskView[], now: number): string[] {
 }
 
 function todoLine(todo: TaskView, when: string | undefined, now: number): string {
-  const parts = [`• ${todo.title}`];
+  const parts = [`• ${said(todo.createdBy, todo.title)}`];
   if (todo.widget?.type) parts.push(todo.widget.type);
   if (todo.conversationTitle) parts.push(`in ${todo.conversationTitle}`);
   if (when) parts.push(when);
@@ -173,7 +173,7 @@ export function formatTasks(tasks: readonly TaskView[], name: NameOf, now: numbe
   if (!tasks.length) return ['No tasks.'];
   const width = Math.max(...tasks.map((task) => task.status.length));
   return tasks.map((task) => {
-    const parts = [`${task.status.padEnd(width)}  ${task.title}`, assignee(task, name)];
+    const parts = [`${task.status.padEnd(width)}  ${said(task.createdBy, task.title)}`, assignee(task, name)];
     if (task.conversationTitle) parts.push(task.conversationTitle);
     if (task.progress.total) parts.push(`${task.progress.done}/${task.progress.total} to-dos`);
     if (task.running) parts.push('running');
@@ -228,7 +228,7 @@ function eventSummary(event: string, data: unknown, name: NameOf): string {
     }
     case 'task.upserted': {
       const task = value as unknown as TaskView;
-      return `${task.title} · ${task.status}`;
+      return `${said(task.createdBy, task.title)} · ${task.status}`;
     }
     case 'agent.upserted': {
       const agent = value as unknown as Agent;

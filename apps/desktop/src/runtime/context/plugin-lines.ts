@@ -1,0 +1,55 @@
+// Where a plugin's words reach an agent through a chat: the title of its task's room, and the status lines there ("Part: …",
+// "Title: … · Done when: …", "Done · <what came out>"). Such a line is stored in the runtime's name with the words inside it, because
+// the person's window shows it so; for a model it says whose words it holds. A line that holds none – a day, "Notes updated" –
+// stays as it is, so nothing a person did reads as the plugin's.
+// Owns: whose words a room's title and a status line hold. Never: changes a stored line, or anything the window shows.
+
+import type { RuntimeServices } from '../contracts.ts';
+import type { Message } from '../../shared/model/chat.ts';
+import type { Task } from '../../shared/model/tasks.ts';
+import { externalName, isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+import { lineOf, saidTitle } from '../../shared/text/plugin-label.ts';
+import { endedBy } from '../tasks/taken.ts';
+
+type Tasks = Partial<Pick<RuntimeServices, 'tasks'>>;
+
+function taskOf(services: Tasks, id: unknown): Task | undefined {
+  if (typeof id !== 'string') return undefined;
+  try { return services.tasks?.get(id); } catch { return undefined; }
+}
+
+/** The plugin that made the task whose room `chatId` is (a room has its task's id); undefined for every other chat. */
+export function roomMaker(services: Tasks, chatId: string): string | undefined {
+  const by = taskOf(services, chatId)?.createdBy;
+  return isPluginAuthor(by) ? by : undefined;
+}
+
+/** A chat's title in quotation marks, with the plugin in front when it is the title of a plugin's task. */
+export const roomTitle = (services: Tasks, chatId: string, title: string): string => saidTitle(roomMaker(services, chatId), title);
+
+/** The parts of a status line that carry a title, a done-when or why it waits (tasks/lifecycle.ts, owners.ts, depends.ts). */
+const WORDS = /(?:^| · )(?:Part|Title|Done when|Waiting|Reopened|Open again|Open again with its quest|Ready|Paused|Resumed): /;
+/** The ones that carry what came out (stateWord, result-again.ts, a repeating to-do's round). */
+const RESULT = /(?:^| · )(?:(?:Done|Verified|Check failed|Dropped|New result) · |Round done: )/;
+
+/** The plugin whose words the status line `text` about `task` can hold. */
+function makerIn(services: Tasks, task: Task, text: string): string | undefined {
+  const holds = (item: Task | undefined) => !!item?.title && text.includes(excerpt(item.title, 60).replace(/…$/, ''));
+  if (isPluginAuthor(task.createdBy) && (WORDS.test(text) || holds(task))) return task.createdBy;
+  if (RESULT.test(text) && isPluginAuthor(endedBy(task))) return endedBy(task);
+  const others = [ // a line about one task that names another by its title
+    ...(text.includes('Moved to quest "') ? [task.parentId] : []),
+    ...(text.includes('After: ') ? [...(task.waitingOn?.ids ?? []), ...(task.dependsOn ?? [])] : []),
+  ];
+  return others.map((id) => taskOf(services, id)).find((other) => isPluginAuthor(other?.createdBy))?.createdBy;
+}
+
+/** A status line on one line, as an agent reads it. */
+export function statusText(services: Tasks, message: Pick<Message, 'authorId' | 'body' | 'meta'>): string {
+  const text = message.meta.status?.text ?? message.body;
+  const details = message.meta.status?.details;
+  const task = details?.quote ? undefined : taskOf(services, details?.taskId); // a quoted line of a person is that person's
+  const by = isPluginAuthor(message.authorId) ? message.authorId : task && makerIn(services, task, text);
+  return by ? `[holds words of the plugin "${externalName(by)}"] "${lineOf(by, text, 300)}"` : excerpt(text, 300);
+}

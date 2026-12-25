@@ -120,7 +120,7 @@ test('a result: what a plugin ended is claimed by no agent', () => {
   const make = (createdBy: string) => f.services.tasks.create({ title: 'Check', assigneeKind: 'agent', assigneeId: f.vid.id, createdBy });
   const ended = (createdBy: string, by: string) => f.services.tasks.finish(make(createdBy).id, { status: 'done', summary: 'All green' }, by);
   const text = renderTask(f.services, ended(WATCH, WATCH), 'UTC', '## To-do');
-  assert.match(text, /Result: All green \(claimed, not checked\)/);
+  assert.match(text, /Result: \[words of the plugin "Build Watch"\] "All green" \(claimed by the plugin "Build Watch", not checked\)/);
   assert.equal(resultWord(ended(WATCH, f.vid.id)), 'claimed by agent');
   assert.equal(resultWord(ended(f.vid.id, f.vid.id)), 'claimed by agent');
 });

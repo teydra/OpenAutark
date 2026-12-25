@@ -15,6 +15,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { lineOf, saidTitle } from '../../shared/text/plugin-label.ts';
 import { linkWords } from '../../shared/text/clean.ts';
 import { noticeButtons } from '../../shared/blocks/answer-text.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
@@ -430,11 +431,11 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
 export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const owner = ownerOf(task);
   if (!owner || task.assigneeKind === 'team' || (task.status === 'waiting' && task.waitingOn?.on === 'task')) return; // after other tasks: they hear it once it is free (tasks/depends.ts)
-  const title = excerpt(task.title, 120);
+  const title = by === task.createdBy ? `"${lineOf(by, task.title, 120)}"` : saidTitle(task.createdBy, task.title, 120); // its maker stands in front already
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
     if (task.ledger.watch || (task.at !== undefined && task.at > t.s.clock.now())) return; // for later: its time or watch wakes its owner
-    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
+    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me ${title}.` }) });
     return;
   }
   if (owner === by) return; // the person's own to-do

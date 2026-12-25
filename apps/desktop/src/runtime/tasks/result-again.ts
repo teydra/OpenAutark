@@ -5,6 +5,7 @@
 // or ended, changes how a task ended, or opens it.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { isFinished, type Task, type TaskResult, type TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { recordChange } from './changes.ts';
@@ -21,10 +22,10 @@ export function agentsWord(status: Task['status'], evidence: TaskResult['evidenc
 }
 
 /** Why the result of the finished `task` stays although `agentId` gives another (`status`: how it says the task ended); undefined when it may replace it. */
-export function resultStands(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title' | 'status' | 'ledger' | 'result' | 'assigneeId'>, agentId: string, status?: string): string | undefined {
+export function resultStands(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title' | 'status' | 'ledger' | 'result' | 'assigneeId' | 'createdBy'>, agentId: string, status?: string): string | undefined {
   // the change log keeps the last ten changes: without the end in it, an agent's result is its owner's
   const by = task.ledger.changes?.findLast((change) => change.kind === 'finish')?.by ?? (task.result?.verification === 'reported_by_human' ? undefined : task.assigneeId);
-  const said = `Nothing was changed: ${task.id} "${excerpt(task.title, 80)}" is already ${task.status}`;
+  const said = `Nothing was changed: ${task.id} ${saidTitle(task.createdBy, task.title, 80)} is already ${task.status}`;
   const instead = 'What I have to add goes into its chat or into a new to-do.';
   if (task.result?.answer !== undefined) return `${said}, and its result is the answer that was given. ${instead}`;
   if (by !== agentId) return `${said}${by ? ` by ${nameOf(s, by)}` : ''}, and that result stays. ${instead}`;

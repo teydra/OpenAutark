@@ -23,7 +23,10 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { goalChain, resultWord } from './task-text.ts';
+import { said } from '../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { endedBy } from '../tasks/taken.ts';
+import { goalChain, resultWord, waitWhy } from './task-text.ts';
 import { roomOf } from '../tasks/thread.ts';
 
 
@@ -145,26 +148,28 @@ function buildCheckpoint(services: RuntimeServices, input: { agentId: string; ta
     };
   }
 
-  const chain = goalChain(services, task);
-  const goal = chain.length ? `${task.title} (part of: ${excerpt(chain[0], 160)})` : task.title;
+  const chain = goalChain(services, task, 160);
+  const own = said(task.createdBy, task.title);
+  const goal = chain.length ? `${own} (part of: ${chain[0]})` : own;
+  const why = task.waitingOn ? waitWhy(services, task.waitingOn) : '';
   const verified: string[] = [];
   const open: string[] = [];
   for (const piece of task.steps) {
-    if (piece.status === 'done') verified.push(`Piece done: ${excerpt(piece.title, 160)}${piece.result?.summary ? ` – ${excerpt(piece.result.summary, 160)}` : ''}`);
-    else if (piece.status !== 'dropped') open.push(`Piece: ${excerpt(piece.title, 160)}${piece.status !== 'open' ? ` (${piece.status})` : ''}`);
+    if (piece.status === 'done') verified.push(`Piece done: ${said(piece.createdBy, piece.title, 160)}${piece.result?.summary ? ` – ${said(endedBy(piece), piece.result.summary, 160)}` : ''}`);
+    else if (piece.status !== 'dropped') open.push(`Piece: ${said(piece.createdBy, piece.title, 160)}${piece.status !== 'open' ? ` (${piece.status})` : ''}`);
   }
   if (task.result) {
-    verified.push(`Result (${resultWord(task)}): ${excerpt(task.result.summary, 300)}`);
+    verified.push(`Result (${resultWord(task)}): ${said(endedBy(task), task.result.summary, 300)}`);
     for (const item of task.result.evidence.slice(0, 8)) verified.push(`Evidence – ${item.kind}: ${excerpt(item.label, 160)}${item.ref ? ` (${item.ref})` : ''}`);
   }
   const done = task.status === 'done' || task.status === 'dropped';
-  if (!done && task.doneWhen) open.push(`Meet the done-condition: ${task.doneWhen}`);
-  if (task.waitingOn) open.push(`Waiting on ${task.waitingOn.who ?? task.waitingOn.on}: ${excerpt(task.waitingOn.why, 200)}`);
+  if (!done && task.doneWhen) open.push(isPluginAuthor(task.createdBy) ? `Done-condition: ${said(task.createdBy, task.doneWhen)}` : `Meet the done-condition: ${task.doneWhen}`);
+  if (task.waitingOn) open.push(`Waiting on ${task.waitingOn.who ?? task.waitingOn.on}: ${excerpt(why, 200)}`);
   if (human && human.createdAt >= task.createdAt) open.push(`Latest request in the chat: ${excerpt(human.body, 300)}`);
 
   let next: string;
   if (done) next = task.status === 'done' ? 'Report the result and set up follow-ups.' : 'Nothing – the task was dropped.';
-  else if (task.waitingOn) next = `Check whether this is resolved: ${excerpt(task.waitingOn.why, 160)}.`;
+  else if (task.waitingOn) next = `Check whether this is resolved: ${excerpt(why, 160)}.`;
   else next = task.doneWhen ? 'Finish the work, check the done-condition and finish the task with evidence.' : 'Do the work and finish the task with evidence.';
 
   const constraints = (task.ledger?.facts ?? []).slice(-5).map((fact) => `Known: ${excerpt(fact, 200)}`);

@@ -13,7 +13,9 @@ import type { ToolContext } from '../types.ts';
 import { WHEN_PROPERTY } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { isPluginAuthor } from '../../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
+import { saidTitle } from '../../../shared/text/plugin-label.ts';
 import { UNFINISHED, type Task, type TaskView, ownerOf } from '../../../shared/model/tasks.ts';
 import { findTimes, wallOf } from '../../../shared/text/when.ts';
 import { keepLine } from '../../tasks/thread.ts';
@@ -51,22 +53,25 @@ export function personTimeRefused(ctx: ToolContext, owner: string, at: number, p
   const now = ctx.services.clock.now();
   if (named) {
     const taken = holderOf(ctx, owner, at, place);
-    return taken ? `${named.allDay ? dayName(at, zone, now) : dueText(at, zone, now)} already stands on "${clip(taken, 80)}"; the steps before it carry no time unless their words give one – my suggestion goes into the notes.` : undefined;
+    return taken ? `${named.allDay ? dayName(at, zone, now) : dueText(at, zone, now)} already stands on ${taken}; the steps before it carry no time unless their words give one – my suggestion goes into the notes.` : undefined;
   }
   const words = phrases.map((phrase) => `"${phrase.text}" = ${phrase.allDay ? `${dayName(phrase.at, zone, now)} (the day)` : dueText(phrase.at, zone, now)}`);
   return words.length ? `${PERSON_TIME} Their words name ${words.join(', ')}.` : PERSON_TIME;
 }
 
-/** The title of another open to-do of `owner` that holds `at` – in quest `place.quest`, or without a quest one this turn made or changed. */
+/** A task's title in quotation marks, cut as the tools cut it; a plugin's with its maker in front. */
+export const titleOf = (by: string, title: string, max: number): string => (isPluginAuthor(by) ? saidTitle(by, title, max) : `"${clip(title, max)}"`);
+
+/** The title (titleOf) of another open to-do of `owner` that holds `at` – in quest `place.quest`, or without a quest one this turn made or changed. */
 function holderOf(ctx: ToolContext, owner: string, at: number, place: { quest?: string; id?: string }): string | undefined {
   let scope: string | number | undefined = place.quest; // the quest, else the turn's start
   if (scope === undefined) { try { scope = ctx.services.runs.get(ctx.runId)?.startedAt; } catch { scope = undefined; } }
   if (scope === undefined) return undefined; // outside a quest with the turn's start unknown
-  const row = ctx.services.db.get<{ title: string }>(
-    `SELECT title FROM tasks WHERE assignee_kind = 'human' AND COALESCE(assignee_id, 'human') = ? AND status IN ('open', 'waiting') AND "at" = ?
+  const row = ctx.services.db.get<{ title: string; created_by: string }>(
+    `SELECT title, created_by FROM tasks WHERE assignee_kind = 'human' AND COALESCE(assignee_id, 'human') = ? AND status IN ('open', 'waiting') AND "at" = ?
        AND id IS NOT ? AND ${place.quest ? 'parent_id = ?' : 'parent_id IS NULL AND updated_at >= ?'} ORDER BY created_at LIMIT 1`,
     [owner, at, place.id ?? null, scope]);
-  return row?.title;
+  return row && titleOf(row.created_by, row.title, 80);
 }
 
 /** A person's id ('human' or a colleague's per_…). */
@@ -76,7 +81,7 @@ export const isPerson = (id: string): boolean => id === HUMAN_ID || isPersonId(i
 function myOpenWork(ctx: ToolContext): string {
   let open: TaskView[] = [];
   try { open = ctx.services.tasks.list({ assigneeKind: 'agent', assigneeId: ctx.agent.id, status: [...UNFINISHED], includeSteps: true, limit: 5 }); } catch { open = []; }
-  return open.length ? `My open work: ${open.map((task) => `${task.id} "${clip(task.title, 60)}"`).join(', ')} (tasks.list has all).` : 'I have nothing open (tasks.list shows the work).';
+  return open.length ? `My open work: ${open.map((task) => `${task.id} ${titleOf(task.createdBy, task.title, 60)}`).join(', ')} (tasks.list has all).` : 'I have nothing open (tasks.list shows the work).';
 }
 
 /** The line of a call without an id in a turn about no task of its own (a chat line's turn – turnTask). */

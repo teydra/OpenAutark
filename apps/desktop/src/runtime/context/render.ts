@@ -21,7 +21,8 @@ import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { pluginLineLabel, pluginQuote, wordsOf } from '../../shared/text/plugin-label.ts';
+import { pluginLineLabel, pluginQuote, saidInLabel, wordsOf } from '../../shared/text/plugin-label.ts';
+import { roomMaker, statusText } from './plugin-lines.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
@@ -347,14 +348,15 @@ function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string,
   return parts.join('\n');
 }
 
-/** A chat's title as this agent sees it, for a label: quotes and brackets left out, cut at 60 characters. */
-export function labelTitle(ctx: RenderContext, conversationId: string): string {
+/** A chat's title as this agent sees it, for a label ("" or ` "Title"`): no quotes and brackets in it, cut at 60 characters, a plugin's under its name. */
+function labelTitle(ctx: RenderContext, conversationId: string): string {
   let titles = TITLES.get(ctx);
   if (!titles) TITLES.set(ctx, titles = new Map());
   let title = titles.get(conversationId);
   if (title === undefined) {
     try { title = chatTitleFor(ctx.services, conversationId, ctx.agentId); } catch { title = ''; }
-    title = excerpt(title.replace(/["\[\]\n]/g, ' ').replace(/\s+/g, ' ').trim(), 60);
+    const maker = title && roomMaker(ctx.services, conversationId);
+    title = maker ? ` ${saidInLabel(maker, title, 60)}` : excerpt(title.replace(/["\[\]\n]/g, ' ').replace(/\s+/g, ' ').trim(), 60).replace(/^(.+)$/, ' "$1"');
     titles.set(conversationId, title);
   }
   return title;
@@ -371,7 +373,7 @@ export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversati
   const name = authorName(ctx, message);
   const who = message.authorId === HUMAN_ID && name === ctx.humanName && name !== 'CEO' ? `${name} (CEO)` : name;
   const quiet = message.kind !== 'status' && messageLevel(message as Message) === 'silent' ? ' (quiet)' : '';
-  const parts = [`${message.conversationId}${title ? ` "${title}"` : ''}`, ...(author ? [`${who}${sentOn(ctx, message)}${quiet}`] : []), `${stampText(message.createdAt, ctx.zone, ctx.now)} #${message.seq}`, ...(tag ? [tag] : [])];
+  const parts = [`${message.conversationId}${title}`, ...(author ? [`${who}${sentOn(ctx, message)}${quiet}`] : []), `${stampText(message.createdAt, ctx.zone, ctx.now)} #${message.seq}`, ...(tag ? [tag] : [])];
   return `[${parts.join(' · ')}]`;
 }
 
@@ -395,7 +397,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     if (message.kind === 'status') {
       const notice = changeNotice(ctx, message, byId, latest, (id) => edits.set(lines.length, id));
       if (notice === null) continue; // nothing to add: the lines go on as if it were not there
-      const text = notice ?? excerpt(message.meta.status?.text ?? message.body, 300);
+      const text = notice ?? statusText(ctx.services, message);
       const own = notice === undefined && message.authorKind === 'agent' && message.meta.status?.details?.by === 'agent'; // an agent's own note names it
       if (!text.trim()) continue;
       ids.push(message.id);

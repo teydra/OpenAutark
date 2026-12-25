@@ -11,6 +11,8 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { said, saidTitle } from '../../shared/text/plugin-label.ts';
+import { endedBy } from './taken.ts';
 import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { Db } from '../db/database.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -161,15 +163,16 @@ function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
 
 /** The owner hears how `ended` went and which of its tasks are free now: one task – with that task; several – in one wake. */
 function tellOpened(t: TaskServiceImpl, owner: string, ended: Task, how: 'done' | 'dropped' | 'removed', opened: Task[]): void {
-  const word = how === 'done' ? `done${ended.result?.summary ? `: ${excerpt(ended.result.summary, 400)}` : ''}` : how;
+  const word = how === 'done' ? `done${ended.result?.summary ? `: ${said(endedBy(ended), ended.result.summary, 400)}` : ''}` : how;
+  const title = (task: Task) => saidTitle(task.createdBy, task.title, 80);
   const [first] = opened;
   if (opened.length === 1) {
-    tell(t.s, owner, { reason: 'child', taskId: first.id, note: `"${excerpt(ended.title, 80)}", which my task "${excerpt(first.title, 80)}" waited on, is ${word}. Nothing else is ahead of it.` });
+    tell(t.s, owner, { reason: 'child', taskId: first.id, note: `${title(ended)}, which my task ${title(first)} waited on, is ${word}. Nothing else is ahead of it.` });
     return;
   }
   const quest = opened.every((task) => task.parentId && task.parentId === first.parentId) ? first.parentId : undefined; // their one quest, else none
-  const list = opened.map((task) => `"${excerpt(task.title, 80)}" (${task.id})`).join(', ');
-  tell(t.s, owner, { reason: 'child', key: `after:${ended.id}`, ...(quest ? { taskId: quest } : {}), note: `"${excerpt(ended.title, 80)}", which ${opened.length} of my tasks waited on, is ${word}. Nothing else is ahead of them: ${list}.` });
+  const list = opened.map((task) => `${title(task)} (${task.id})`).join(', ');
+  tell(t.s, owner, { reason: 'child', key: `after:${ended.id}`, ...(quest ? { taskId: quest } : {}), note: `${title(ended)}, which ${opened.length} of my tasks waited on, is ${word}. Nothing else is ahead of them: ${list}.` });
 }
 
 /** A person's to-do that is free now: they hear it once, with what came out before it – the notice opens the task. */
