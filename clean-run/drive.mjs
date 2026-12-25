@@ -531,13 +531,19 @@ async function end() {
   await turn(agents.Dan, `[[tool:context.restore ${JSON.stringify({ id: kept.callItem })}]]`); const beginning = fs.readFileSync(blobPath(kept.id), 'utf8').split('\n').slice(0, 5); const said = (await answer).body;
   results.finish.restored = { asked: kept.callItem, lines: beginning.length, found: beginning.filter((line) => said.includes(line)).length };
   const now = look(); const ageOf = (id) => (now.marks.has(id) ? Math.round((now.clock - now.marks.get(id).last) / DAY) : undefined);
+  // The restore above is a turn of Dan's after the last round: it pushes his oldest protected turn out of the newest 60, and no round follows that could take it.
+  const nameOf = (agentId) => Object.keys(agents).find((name) => agents[name].id === agentId) ?? agentId;
+  const slid = new Set([...last.newest].filter((run) => !now.newest.has(run) && now.runs.get(run)?.agent_id === agents.Dan.id));
+  const about = (id) => { const run = now.runs.get(id); return { run: id, agent: nameOf(run?.agent_id), endedDaysAgo: run?.ended_at ? Math.round((now.clock - run.ended_at) / DAY) : null, protectedAfterLastRound: last.newest.has(id), protectedNow: now.newest.has(id) }; };
+  results.finish.slidOut = [...last.newest].filter((run) => !now.newest.has(run)).map(about); const otherRows = new Map();
   const left = {}; const unexplained = [];
   for (const id of now.disk.files.keys()) {
     const owners = now.owners.get(id) ?? []; const mark = now.marks.get(id);
-    const why = fixtures.unmarked.has(id) ? 'there before the update' : !mark ? 'no tool output' : mark.first === 0 ? 'saved by a person' : now.named.has(id) ? 'named somewhere' : owners.some((owner) => now.newest.has(owner.run)) ? 'newest 60 turns' : owners.some((owner) => now.open.has(owner.run)) ? 'open group' : id === kept.id ? 'kept by its agent' : ageOf(id) < 3 ? 'younger than 3 days' : 'unexplained';
-    left[why] = (left[why] ?? 0) + 1; if (why === 'unexplained') unexplained.push({ id, days: ageOf(id), owners });
+    const why = fixtures.unmarked.has(id) ? 'there before the update' : !mark ? 'no tool output' : mark.first === 0 ? 'saved by a person' : now.named.has(id) ? 'named somewhere' : owners.some((owner) => now.newest.has(owner.run)) ? 'newest 60 turns' : owners.some((owner) => now.open.has(owner.run)) ? 'open group' : owners.some((owner) => slid.has(owner.run)) ? 'newest 60 turns until the turn after the last round' : id === kept.id ? 'kept by its agent' : ageOf(id) < 3 ? 'younger than 3 days' : 'unexplained';
+    left[why] = (left[why] ?? 0) + 1; if (why === 'unexplained') unexplained.push({ id, days: ageOf(id), owners, runs: owners.map((owner) => about(owner.run)) });
   }
-  const rowsLeft = {}; for (const row of now.rows.values()) { const run = now.runs.get(row.run); const why = now.newest.has(row.run) ? 'newest 60 turns' : now.open.has(row.run) ? 'open group' : ['unknown', 'pending'].includes(row.effect) ? 'outcome unknown' : row.run === kept.run ? 'kept by its agent' : ['Answer', 'To my origin'].includes(row.name) ? 'an answer' : now.clock - run.ended_at < 30 * DAY ? 'younger than 30 days' : `other: ${row.kind} ${row.name ?? ''}`; rowsLeft[why] = (rowsLeft[why] ?? 0) + 1; }
+  const rowsLeft = {}; for (const row of now.rows.values()) { const run = now.runs.get(row.run); const why = now.newest.has(row.run) ? 'newest 60 turns' : now.open.has(row.run) ? 'open group' : slid.has(row.run) ? 'newest 60 turns until the turn after the last round' : ['unknown', 'pending'].includes(row.effect) ? 'outcome unknown' : row.run === kept.run ? 'kept by its agent' : ['Answer', 'To my origin'].includes(row.name) ? 'an answer' : now.clock - run.ended_at < 30 * DAY ? 'younger than 30 days' : `other: ${row.kind} ${row.name ?? ''}`; rowsLeft[why] = (rowsLeft[why] ?? 0) + 1; if (why.startsWith('other')) otherRows.set(row.run, about(row.run)); }
+  results.finish.otherRowsOf = [...otherRows.values()].slice(0, 20);
   const quietSame = fixtures.quietRows.filter(([id, hash]) => now.rows.get(id)?.hash === hash).length;
   const goneSample = [...fixtures.mustGo]; const goneNow = goneSample.map((one) => ({ key: one.key, gone: !now.disk.files.has(one.id) })); const sampleRead = await call('files.read', { id: goneSample[0].id }).then(() => 'still readable', (error) => `${error.code}: ${error.message}`);
   Object.assign(results.finish, { readThroughApp: { asked: must.length + fixtures.unmarked.size, different: through }, steps: stillNamed.filter((one) => !/newest 60/.test(one.key)), quietStepsShown: stillNamed.filter((one) => /newest 60/.test(one.key)).every((one) => one.fullText === true), quietRowsSame: `${quietSame} of ${fixtures.quietRows.length}`, filesLeft: left, unexplained: unexplained.slice(0, 20), rowsLeft, mustGo: goneNow, readingAGoneOne: sampleRead });
@@ -559,6 +565,7 @@ function unproven({ settings, rounds: done, finish }) {
   expect(finish.quietStepsShown === true && /^([1-9]\d*) of \1$/.test(finish.quietRowsSame ?? ''), 'the newest 60 turns of the quiet agent are unchanged');
   expect(finish.restored?.lines > 0 && finish.restored.found === finish.restored.lines, 'the call an agent kept comes back in full');
   expect(finish.mustGo?.every((one) => one.gone), 'what nobody needs is gone');
+  expect(finish.slidOut?.length <= 1, 'at most one turn left the newest 60 after the last round');
   expect(finish.unexplained?.length === 0, 'every file that is left has a reason');
   expect(finish.lastStart?.wrong === 0 && finish.integrity?.join() === 'ok' && finish.everyFileIsItsName === true, 'a clean last start, a sound database, every file matches its checksum');
   return open;
