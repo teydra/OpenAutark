@@ -54,7 +54,7 @@ export interface OrderWorkerDeps {
 /** An order stopped counting while it was being done. */
 class CountsNoMore extends Error {}
 /** `changed` is undefined when it was so already. `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store cannot be reached. `wait`: what it names is not here yet. */
-type Outcome = { is: 'done'; changed: Changed | undefined; folder?: string } | { is: 'again' | 'later' | 'wait' } | { is: 'ended'; why?: Why } | { is: 'failed'; why: Why };
+type Outcome = { is: 'done'; changed: Changed | undefined; folder?: string } | { is: 'again' } | { is: 'later' } | { is: 'wait' } | { is: 'ended'; why?: Why } | { is: 'failed'; why: Why };
 
 /** An order that waits for a yes, and the mark a yes to exactly it names. `installs`: what that yes puts on this PC. */
 export interface Waiting { order: Order; passer?: string; mark: string; installs?: First }

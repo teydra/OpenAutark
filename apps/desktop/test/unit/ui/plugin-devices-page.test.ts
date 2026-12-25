@@ -142,7 +142,7 @@ test('after the yes each device says how far it is, without a click; many fold i
     [ordered({ ...laptop, install: 'ask' }, 'waits'), 'Laptop: asks for a yes there when it is back online'],
     [ordered(online, 'failed', 'other'), 'Laptop: not installed: something went wrong there. Order it again; that PC wrote the reason into its log'],
     [ordered(online, 'ended', 'no'), 'Laptop: not installed: somebody there said no'], [ordered(online, 'ended'), 'Laptop: not installed: another order counts there'],
-    [{ ...online, orders: [{ plugin: ID, want: 'install', stage: 'done', now: 'absent' }] }, 'Laptop: installed, but it is not there any more'],
+    [{ ...online, orders: [{ plugin: ID, want: 'install', stage: 'done', now: 'absent' }] as PluginDevice['orders'] }, 'Laptop: installed, but it is not there any more'],
     [ordered(online, 'done'), 'Laptop: installed'],
   ] as const) {
     await at.hearDevices(having([desk, one]));
