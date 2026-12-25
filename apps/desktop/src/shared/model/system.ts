@@ -46,6 +46,8 @@ export interface Preferences {
   betaVersions?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
+  /** The person has read what the plus above Tasks is for (ui/plugins); it never comes back, on none of their devices. Absent = not yet. */
+  pluginsIntroSeen?: boolean;
   /**
    * The plan logins the person said "Not here" to (accounts.declineFound), as the offer's keys such as "codex:default": one
    * list for the whole company – the settings sync carries it between their PCs, so none of them offers the login again.
@@ -148,6 +150,11 @@ export interface Settings {
   apps?: { resultProjection: boolean };
   /** Opt in to matching and ranking partial queries of the agent's chat.read with a query (chat.search before 19.12.2026). */
   chat?: { rankedSearch: boolean };
+  /**
+   * The plugins of <data>/plugins, by their folder's name: whether a dashboard shows at all, which one ('' = the oldest;
+   * shared/model/plugins.ts shownDashboard) and which plugins are paused.
+   */
+  plugins?: { showDashboard: boolean; dashboard: string; paused: string[] };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */

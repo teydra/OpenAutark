@@ -1,0 +1,54 @@
+// RPC contract part: the plugins in <data>/plugins (runtime/plugins), one folder each, and the dashboard a plugin shows.
+// Which dashboard shows and which plugins are paused is the settings section `plugins` (shared/model/system.ts); which one
+// that means for the plugins there are is shared/model/plugins.ts.
+// Owns: these shapes. Never: behaviour.
+
+export interface PluginInfo {
+  /** The folder's name in <data>/plugins. */
+  id: string;
+  /** plugin.json "title", else the dashboard's <title>, else the folder's name. */
+  title: string;
+  about?: string;
+  /** The name of one of the app's icons, or a picture as a data: address (icon.svg or icon.png in the folder). */
+  icon?: string;
+  /** The HTML file it shows, from its folder; absent: a plugin without a picture of its own. */
+  dashboard?: string;
+  /** plugin.json "internet": its dashboard asks to load from the web. */
+  internet: boolean;
+  /** The web is held back from it because this company runs in Secure mode. */
+  internetHeld?: true;
+  paused: boolean;
+  /** What is wrong with it, for whoever builds it: what and where, in one line. The last good version stays in use. */
+  problem?: string;
+  /** Its folder on the PC. */
+  path: string;
+  createdAt: number;
+  /** The newest time in its folder in ms: a new one reloads an open dashboard. */
+  updatedAt: number;
+}
+
+declare module '../api/methods.ts' {
+  interface Methods {
+    'plugins.list': { params: void; result: PluginInfo[] };
+    /** A dashboard as one document with everything it links from its folder, and the policy (Content-Security-Policy) it runs under. */
+    'plugins.open': { params: { id: string }; result: { html: string; policy: string } };
+    /** The same document at a short-lived address of this runtime, for a browser. */
+    'plugins.link': { params: { id: string }; result: { url: string; expiresAt: number } };
+    /** Copies a plugin's folder from anywhere on the PC into <data>/plugins; a taken name gets a number. */
+    'plugins.add': { params: { path: string }; result: { id: string } };
+    /** Takes a plugin away: its folder goes to the Recycle Bin; what its dashboard kept stays for a folder of the same name. */
+    'plugins.remove': { params: { id: string }; result: { ok: true } };
+    /** What a dashboard keeps (wf.state): one value per plugin, the same on every device. */
+    'plugins.state': { params: { id: string }; result: { state: unknown } };
+    'plugins.keep': { params: { id: string; state: unknown }; result: { ok: true } };
+    /** An error a dashboard ran into on a screen; it stands in `problem` until its folder changes or it runs without one. */
+    'plugins.failed': { params: { id: string; error: string }; result: { ok: true } };
+  }
+}
+
+declare module '../api/events.ts' {
+  interface EventMap {
+    /** Something in <data>/plugins changed, or a plugin was paused, resumed or ran into an error (topic 'system'). */
+    'plugins.updated': { plugins: PluginInfo[] };
+  }
+}

@@ -19,7 +19,7 @@ type Keys<S extends keyof Settings> = Record<keyof NonNullable<Settings[S]> & st
 export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope | Keys<S> } = {
   profile: { name: 'user', company: 'company', avatarFileId: 'user', logoFileId: 'company', timezone: 'user', notes: 'user', deviceUse: 'user' },
   preferences: {
-    theme: 'user', enterSends: 'user', navOrder: 'user', betaVersions: 'user',
+    theme: 'user', enterSends: 'user', navOrder: 'user', betaVersions: 'user', pluginsIntroSeen: 'user',
     sidebarOpen: 'here', sidebarWidth: 'here', workspaceOpen: 'here', workspaceWidth: 'here',
     openAtLogin: 'device', keepPcAwake: 'device', wakeForWork: 'device', closeUnused: 'device', relistCodexOnQuickRestart: 'device',
     declinedLogins: 'company',
@@ -45,6 +45,7 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   day: 'user',
   calendar: 'company',
   lifecycle: 'company',
+  plugins: 'here', // the folders they name are this company's on this PC
   ai: { taskSpendUsd: 'company' },
   calls: { floor: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
 };

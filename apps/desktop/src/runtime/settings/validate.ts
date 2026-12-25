@@ -20,7 +20,7 @@ import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { meetingAddressesProblem } from '../../shared/model/meeting-addresses.ts';
-import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
+import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, PAUSED_MAX, PLUGIN_NAME_MAX, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
 import { validateSecurity } from './security-keys.ts';
@@ -144,6 +144,7 @@ export function validateSettings(s: Settings): void {
   if (ui.wakeForWork !== undefined) boolean(ui.wakeForWork, 'preferences.wakeForWork');
   if (ui.closeUnused !== undefined) boolean(ui.closeUnused, 'preferences.closeUnused');
   if (ui.betaVersions !== undefined) boolean(ui.betaVersions, 'preferences.betaVersions');
+  if (ui.pluginsIntroSeen !== undefined) boolean(ui.pluginsIntroSeen, 'preferences.pluginsIntroSeen');
   for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'openAtLogin', 'keepPcAwake'] as const) boolean(ui[key], `preferences.${key}`);
   if (ui.navOrder !== undefined && (!Array.isArray(ui.navOrder) || ui.navOrder.length > NAV_ORDER_MAX || ui.navOrder.some((key) => typeof key !== 'string' || !NAV_KEY.test(key)))) {
     bad('preferences.navOrder', `a list of up to ${NAV_ORDER_MAX} destination keys such as "tasks"`);
@@ -213,6 +214,7 @@ export function validateSettings(s: Settings): void {
   if (s.calls !== undefined) validateCalls(s.calls, bad); // Calls rebuilt 07.12.2026 (call-keys.ts)
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days
   if (s.day !== undefined) validateDay(s.day);
+  if (s.plugins !== undefined) validatePlugins(s.plugins);
   if (s.calendar !== undefined) {
     if (!isPlain(s.calendar)) bad('calendar', 'an object');
     if (s.calendar.googleClientId !== undefined && (typeof s.calendar.googleClientId !== 'string' || !GOOGLE_CLIENT_ID.test(s.calendar.googleClientId))) bad('calendar.googleClientId', 'a Google OAuth client id');
@@ -231,6 +233,15 @@ function validateProviders(providers: NonNullable<Settings['providers']>): void 
     if ('problem' in connection || !connection.baseUrl) continue;
     try { endpointFor(connection); } catch (error) { bad(`providers.${id}.url`, error instanceof Error ? error.message : 'a valid server URL'); }
   }
+}
+
+/** 25.12.2026 settings.plugins: names of folders, whether they are there or not – a folder that comes back finds its place again. */
+function validatePlugins(plugins: NonNullable<Settings['plugins']>): void {
+  if (!isPlain(plugins)) bad('plugins', 'an object');
+  const named = (value: unknown): boolean => typeof value === 'string' && value.length <= PLUGIN_NAME_MAX && !/[\u0000-\u001f]/.test(value);
+  boolean(plugins.showDashboard, 'plugins.showDashboard');
+  if (!named(plugins.dashboard)) bad('plugins.dashboard', 'a folder name in plugins/, or ""');
+  if (!Array.isArray(plugins.paused) || plugins.paused.length > PAUSED_MAX || !plugins.paused.every((name) => name && named(name))) bad('plugins.paused', `a list of up to ${PAUSED_MAX} folder names in plugins/`);
 }
 
 /** B-041 Settings › day: working hours (start before end), the buffer, the end of the night, the switches. */

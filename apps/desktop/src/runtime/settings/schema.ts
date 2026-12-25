@@ -35,6 +35,9 @@ export const NAV_ORDER_MAX = 20;
 /** preferences.declinedLogins: the most keys kept, and the longest key. */
 export const DECLINED_LOGINS_MAX = 100;
 export const DECLINED_LOGIN_CHARS = 200;
+/** settings.plugins: the longest folder name (the file system's own limit) and the most paused ones kept. */
+export const PLUGIN_NAME_MAX = 255;
+export const PAUSED_MAX = 200;
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 
@@ -142,6 +145,7 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'navOrder', about: 'Your order of the main destinations in the left rail and the phone tabs (drag them in the rail, or right-click › Reset order)', type: 'array',
       allowed: `a list of destination keys such as "tasks", "chats", "team" (up to ${NAV_ORDER_MAX}), or [] (the default order)`, default: [],
       schema: { maxItems: NAV_ORDER_MAX, items: { type: 'string', pattern: PATTERNS.navKey } } },
+    flag('pluginsIntroSeen', 'You have read what the plus above Tasks is for; true takes it away (Settings › Plugins stays)', false),
     // 0.3.20 (owner 24.11.2026): "Not here" on a found plan login holds on every PC of the company – this list travels with the settings sync.
     { key: 'declinedLogins', about: 'Plan logins you said "Not here" to or removed (accounts › Found); the list holds on all your PCs – "Use" or "Add again" takes one out', type: 'array',
       allowed: `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default", or [] (none)`, default: [],
@@ -185,6 +189,13 @@ export const SECTIONS: readonly SectionDef[] = [
     text('googleClientId', 'Your own Google OAuth client id for Google Calendar', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }),
     text('googleSecretId', 'The vault id of that client\'s secret – never the secret itself', 'a secret id, or null (none)', { maxLength: 80 }),
     text('microsoftClientId', 'Your own Microsoft app (client) id for Outlook / Microsoft 365 calendars (a public client, no secret)', 'a GUID, or null (none)', { pattern: PATTERNS.microsoftClientId }),
+  ] },
+  { key: 'plugins', title: 'Plugins – the folders in plugins/, by name', keys: [
+    flag('showDashboard', 'A dashboard has its place above Tasks (false: none shows; the plugins keep running)', true),
+    text('dashboard', 'The plugin whose dashboard shows', 'a folder name in plugins/, or "" (the oldest one)', { maxLength: PLUGIN_NAME_MAX, default: '' }),
+    { key: 'paused', about: 'Plugins that are paused: they do not run and do not show; their files and what they keep stay', type: 'array',
+      allowed: `a list of folder names in plugins/ (up to ${PAUSED_MAX}), or [] (none)`, default: [],
+      schema: { maxItems: PAUSED_MAX, items: { type: 'string', minLength: 1, maxLength: PLUGIN_NAME_MAX } } },
   ] },
   { key: 'devices', title: 'Linked PCs', keys: [
     choice('peer', 'Where this PC listens for linked PCs: lan = every network, tailscale = the tailnet only, off = never', ['lan', 'tailscale', 'off'], 'lan'),
