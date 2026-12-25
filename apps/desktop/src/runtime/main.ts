@@ -17,6 +17,7 @@ import type { PowerEvent } from '../shared/api/host-bridge.ts';
 import type { RuntimeServices } from './contracts.ts';
 import type { Host } from './host.ts';
 import type { RpcConnection } from './rpc/connection.ts';
+import { answersFirst } from './system/answers-first.ts';
 import { createPaths, ensurePaths } from './system/paths.ts';
 import { laps } from './system/laps.ts';
 import { FileLogger } from './system/log.ts';
@@ -102,7 +103,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     ensurePaths(paths);
   }
   const log = new FileLogger({ dir: paths.logs, clock: systemClock, console: options.consoleLog ?? false });
-  log.info('runtime starting', { version: options.version, host: options.host.kind });
+  // 6.1.50: on a full PC it goes before the builds and shells of its agents. Not in a test, which may share the PC with the app in use.
+  const first = !options.fakeEngine && answersFirst();
+  log.info('runtime starting', { version: options.version, host: options.host.kind, first });
   // task_ss5jx8n6: which bash works on this Windows PC (Git Bash, else WSL, else none – engines/posix-shell.ts), once per
   // start and beside the start steps below, so the first turns' shell line and Settings already have the answer.
   if (process.platform === 'win32' && !options.fakeEngine) {

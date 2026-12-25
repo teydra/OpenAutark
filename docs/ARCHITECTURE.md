@@ -2185,6 +2185,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   shows the request (`shown.ts`, rules `mayShow`: a Company ID join – every device of the company; a My ID join – that person's
   devices and every CEO user's): the holder sends each online linked device its list on every change and at link-up, Accept or
   Decline there is peer `remote.decide` on the holder (first answer wins; a later one hears the request is no longer open).
+  Each device that shows a request also tells its person, once, in its own windows and on the phones linked to it, and takes
+  the notice back when the request is answered or over (`devices/join-notices.ts`, 11.1.30).
   Requests live 5 minutes, at most 3 open, 5 per address in 10 minutes (`requests.ts` – the endpoint faces the internet).
   Accept (`accept.ts`): the accepting device makes the user (if new, once, `people.save`) and the device number, signs the
   certificate and hands the company key and the devices list in a sealed answer that opens with the session key only
