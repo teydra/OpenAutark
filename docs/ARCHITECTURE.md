@@ -303,7 +303,7 @@ watcher's ring and morning-pass timers §4.3).
   which reason a merged row keeps (lower runs first, a tie keeps the older). A kind of wake is a field, never its note's
   words: a quiet pickup carries the origin `quiet` (`chat/quiet-pickup.ts` `isQuietWake`; Einfach-Runde 2 point 25).
 * **The idle mark and the check-in** (`runtime/idle/`, 04.12.2026): an agent that has nothing left to move ends its turn
-  with `<idle/>` on a line of its own (`agents/chat-out.ts` reads it, `turn-finish.ts` puts it on the outcome; nobody
+  with `<idle/>` on a line of its own (`agents/chat-blocks.ts` reads it, `turn-finish.ts` puts it on the outcome; nobody
   reads the mark). The check-in is one calm last resort: ONE wake per agent (key `check-in`, origin `check-in`, labelled
   "my check-in"), armed at every end of a main-lane turn that leaves the agent not idle with nothing else to bring it
   back – a turn that ended without the mark, or with it over open work, and a failed, crashed or cut one included –, due
@@ -326,6 +326,7 @@ watcher's ring and morning-pass timers §4.3).
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
 * **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
   open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
+  A part that rests in the chat or task where it stays (`splits/stays.ts`) is not open work until something is there for it.
 * **Rest** (23.12.2026): a company that stands completely still ends itself, and the wake helper starts it again at its next due
   time or on a start from another device. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
   awake (`compose/rest-readiness.ts`, `system.restReadiness`), the rule is `shared/model/company-rest.ts`: 30 minutes without
@@ -406,7 +407,9 @@ watcher's ring and morning-pass timers §4.3).
   normal; a `task_…` id writes into that task's thread and makes or joins it (§4.3). An agent's @mention of the person makes its line a `reply` notification; only `push` rings (B-092: 14 pushes in
   three days came only from an "@Name" salutation; a chat the person set to "Mentions and tasks" still hears a mention; an
   `@` inside an e-mail address names nobody). A block to a chat the agent is not in is not posted; the run log and the next
-  turn's repair notes say so. Ask blocks and ```app todo blocks in a posted text become to-dos. At the end
+  turn's repair notes say so. One into a chat where a part of the agent stays is held (`chat-out-stay.ts`): the turn reads who
+  answers there and may write it again; once it can no longer be told, that part gets the words. The block format is
+  `chat-blocks.ts`. Ask blocks and ```app todo blocks in a posted text become to-dos. At the end
   (`turn-finish.ts`): a call turn's answer is spoken and posted in the call's chat – only while that call runs
   (`callState(record) === 'running'`, B-092; a call that ended during the turn gets what the turn addressed to its chat as
   a normal line, and the lines of an ended call read as said in a call that has ended); the one safety net – a person's line

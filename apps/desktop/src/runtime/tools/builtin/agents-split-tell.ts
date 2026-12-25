@@ -4,7 +4,7 @@
 //     a folded line), else – or when that turn ends without having taken it – it wakes the origin there with it ('child',
 //     the group's coalesce key – notes not yet read join one wake);
 //   origin → part, part → another part ('all': every other part): a working part reads it at its next step
-//     (dispatcher.tell on its lane; a turn that ends without it hands it to the part's retry), a part not started yet at
+//     (agents/note-part.ts; a turn that ends without it hands it to the part's retry), a part not started yet at
 //     its start (SplitService.noteFor); model, effort and temperature go on the part's row for its next start
 //     (SplitService.tune – checked like agents.split's) and a working part switches model or effort inside its turn where
 //     its engine and account allow (dispatcher.continueNow with its run and the model its turn runs on now);
@@ -35,6 +35,7 @@ import type { Effort } from '../../../shared/model/providers.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, TOLD_ORIGIN, type Split, type SplitGroupView, type SplitView } from '../../../shared/model/splits.ts';
 import { askEnd } from '../../agents/chat-tool.ts';
 import { lineTarget } from '../../agents/chat-line.ts';
+import { notePart } from '../../agents/note-part.ts';
 import { seenOf } from '../../agents/pre-send.ts';
 import { journalAnswer } from '../../agents/publishing.ts';
 import { STAYS_NOWHERE, partIn, partName, placeText, staysFromNow } from '../../context/stay-words.ts';
@@ -92,14 +93,6 @@ async function toOrigin(ctx: ToolContext, group: SplitGroupView, note: string): 
   return 'it wakes my origin';
 }
 
-/** A note into part `splitId`: its running turn at its next step, else its start – tried again when that turn ends without it. */
-async function notePart(ctx: ToolContext, splitId: string, note: string): Promise<string | undefined> {
-  const { dispatcher, splits } = ctx.services;
-  const lane = dispatcher.splitLanes?.(ctx.agent.id).find((item) => item.splitId === splitId);
-  const lost = () => { void notePart(ctx, splitId, note); }; // a retry's lane, else its start; an ended part has its result instead
-  if (lane && (await dispatcher.tell?.(ctx.agent.id, lane.runId, note, lost) ?? 'held') !== 'held') return 'it reads it at its next step';
-  return splits?.noteFor?.(splitId, note) ? 'it reads it when it starts' : undefined;
-}
 
 /** Gives a part the place `stay` names (a chat of mine, a task's room), or with '' lets go of the one it has. `error`: why not, with my way on. */
 function settle(ctx: ToolContext, splitId: string, stay: string): { place?: string; error?: string } {
@@ -132,7 +125,7 @@ const tuneText = (tune: Tune): string => [tune.model, tune.effort, tune.temperat
 async function callBack(ctx: ToolContext, part: SplitView, end: End, text?: string): Promise<Record<string, unknown>> {
   if (part.status !== 'running' && !resting(ctx.services.db, part)) return { idx: part.idx, error: 'It has not started, so it has nothing to bring back. stop: true ends it.' };
   const note = `My origin calls me back now${text ? `: ${text}` : '.'}\nI start nothing new and end at once: agents.split_tell {to: "origin", end: "${end}", text}, with what I have so far first, then what is still open.`;
-  const told = await notePart(ctx, part.id, note);
+  const told = await notePart(ctx.services, ctx.agent.id, part.id, note);
   if (!told) return { idx: part.idx, error: 'Its engine takes nothing while it works: it comes back when it is done. stop: true ends it now.' };
   ctx.services.splits?.callBack?.(part.id, end === 'wake');
   return { idx: part.idx, note: `${told}, ends and comes back` };
@@ -175,7 +168,7 @@ async function toPart(ctx: ToolContext, part: SplitView, args: Args, from: strin
   const placed = args.stay !== undefined && part.status === 'running' ? stayLine(place) : ''; // a part that starts reads it in its own section
   const note = [text ? `${from} tells me: ${text}` : '', placed, changed ? `${from} set me to ${changed}.` : ''].filter(Boolean).join('\n');
   if (!note) return out;
-  out.note = (await notePart(ctx, part.id, note)) ?? 'not delivered: its engine takes nothing mid-turn – I tell it through its next start or read its result';
+  out.note = (await notePart(ctx.services, ctx.agent.id, part.id, note)) ?? 'not delivered: its engine takes nothing mid-turn – I tell it through its next start or read its result';
   return out;
 }
 

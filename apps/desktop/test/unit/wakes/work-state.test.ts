@@ -1,7 +1,7 @@
 // 23.12.2026 (12.1.3) the work state (runtime/wakes/work-state.ts), on a real database with the real dispatcher, clock and stop steps:
 // - open: a running turn, a due wake, a queued part, a background command; not a held wake, a paused agent, one whose work
 //   runs on another PC, or a device on which agents may not work (its due time stays); a task gone silent, until its owner
-//   was reminded (24.12.2026);
+//   was reminded (24.12.2026); nor a part that rests in the chat where it stays, until something is there for it (25.12.2026);
 // - a device that was removed from the company: nothing open and nothing due, until it is let in again (12.1.6); so it is when
 //   the removal comes while the company ends itself to rest, and then nothing starts it again;
 // - work that waits for a usage limit is due when the limit ends;
@@ -23,6 +23,7 @@ import type { Network } from '../../../src/runtime/compose/network.ts';
 import { Journal, recordShutdownRuns } from '../../../src/runtime/runs/journal.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { beginStay, callStay, noteStay, ring, startStay, turnRead } from '../../../src/runtime/splits/stays.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import { QUIET_MS } from '../../../src/runtime/tasks/ownership.ts';
@@ -282,6 +283,48 @@ test('a queued part is open while its split runs and its task is not paused; a c
   w.bus.emit('agent.activity', { active: [] });
   await w.later();
   assert.equal((await w.read()).open, false);
+});
+
+test('a part that stays in a chat and rests there is not open; a new line, a note, a call back and word of its command are, and so is a turn that failed', async () => {
+  const w = world();
+  w.db.run(`INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES ('ag_a', 'Ada', '{}', 'human', 0, 0)`);
+  const splits = new SplitRepo(w.db);
+  splits.saveGroup({ id: 'sg_1', agentId: 'ag_a', parentRunId: 'run_p', thread: 'chat', goal: 'x', ultra: false, status: 'running', parts: 1, createdAt: 0 } as SplitGroup);
+  splits.saveSplit({ id: 'sp_1', groupId: 'sg_1', agentId: 'ag_a', idx: 1, of: 1, title: 'Part', brief: 'x', context: 'brief', after: [], worktree: false, status: 'queued', attempts: 0, createdAt: 0 } as Split);
+  const chat = w.chats.create({ agentIds: ['ag_a'], createdBy: 'human', title: 'Backups' }).id;
+  const open = async () => { w.bus.emit('agent.activity', { active: [] }); await w.later(); return (await w.read()).open; };
+  const reads = () => { startStay(w.services, 'sp_1'); return turnRead(w.services, 'sp_1', undefined, true); };
+
+  beginStay(w.services, { splitId: 'sp_1', agentId: 'ag_a', conversationId: chat });
+  await w.boot(false);
+  assert.equal(await open(), true, 'its first turn is still to come');
+  reads();
+  assert.equal(await open(), false, 'it rests: nothing would go on at a start');
+
+  w.chats.send({ conversationId: chat, authorId: 'human', authorKind: 'human', body: 'Did the backup run?', silent: true });
+  ring(w.services, 'ag_a', chat);
+  assert.equal(await open(), true, 'a line it has not read');
+  reads();
+  assert.equal(await open(), false);
+
+  noteStay(w.services, 'sp_1', 'The disk is new.');
+  assert.equal(await open(), true, 'a note');
+  startStay(w.services, 'sp_1'); // the turn with it fails: no turnRead
+  assert.equal(await open(), true, 'its turn failed, so it goes on with the same note');
+  reads();
+  assert.equal(await open(), false);
+
+  const kv = new KvRepo(w.db);
+  const command = { splitId: 'sp_1', id: 'bg_1', command: 'build' };
+  kv.set('split.command', 'sp_1 bg_1', command, w.now());
+  assert.equal(await open(), false, 'its command says nothing yet');
+  kv.set('split.command', 'sp_1 bg_1', { ...command, note: 'bg_1 ended: exit 0' }, w.now());
+  assert.equal(await open(), true, 'the end of its command');
+  kv.delete('split.command', 'sp_1 bg_1');
+  assert.equal(await open(), false);
+
+  callStay(w.services, 'sp_1', false);
+  assert.equal(await open(), true, 'called back: its last turn is to come');
 });
 
 /** An open task of Ada's that nothing will wake: the wake it was given with is gone, as after a turn that failed. */
