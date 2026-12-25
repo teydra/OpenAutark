@@ -104,7 +104,8 @@ test('a name or an ending on the border of two pieces is read as one', async () 
   }
 });
 
-test('nothing a frame would draw passes as unseen', async () => {  const cells = '<td>1</td>'.repeat(300_000);
+test('nothing a frame would draw passes as unseen', async () => {
+  const cells = '<td>1</td>'.repeat(300_000);
   for (const start of ['', '<title><script></title>', '<textarea><script></textarea>', '<!-->', '<!--->', '<!-- a --><style></style>', '<script/>', '<svg><style/></svg>', '<p ">', '<p a="', "<p a='>", '<script><!-- <script></script>', '<styles>', '</ a="', '<xmp><style></xmp>', '<noscript><!--</noscript>']) {
     const html = page(`${start}<table>${cells}`);
     const read = await pageText(held(written(html, 'utf8')).file, PAGE_LIMIT_PHONE, nothing, always);
@@ -133,6 +134,7 @@ test('a page that draws itself with a script says so, though all of it is there'
   for (const [body, seen, script] of [
     [`<div><script>${code}</script>\n<div id="chart" class="plotly-graph-div" style="height:100%"></div><script>x()</script></div>`, false, true], // a chart saved as a page
     [`<noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div><script type="module">${code}</script>`, false, true], // an app in one file
+    [`<script>${code}</script><style>body{margin:0}</style><div id="root"></div>`, false, true], // a test report: its style stands behind its script
     [`<h1>Umsatz</h1><div id="chart"></div><script>${code}</script>`, true, true],
     [`<style>${code}</style><div style="background:red;height:9em"></div>`, false, false], // drawn without a word, and without a script
   ] as const) {

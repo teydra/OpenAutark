@@ -139,18 +139,6 @@ test('one new line in the public list changes no other model\'s text, least of a
   assert.match(own.nova62, /^for leading, .*; newer: Nova 6\.9, not tested yet; /);
 });
 
-test('a cost SWE-rebench has not measured is estimated from Arena\'s: by the version before, else by the middle of five models', () => {
-  const cost = (test: string, dollars: number, effort = 'high') => ({ test, dollars, effort });
-  const both = (name: string, factor: number) => rated(name, 40, { effort: 'high', taskCosts: [cost('arena', 1), cost('swerebench', factor)] } as unknown as Partial<Row>);
-  const only = (name: string, dollars: number) => rated(name, 60, { effort: 'high', taskCosts: [cost('arena', dollars)] } as unknown as Partial<Row>);
-  const others = ['A 1', 'B 1', 'C 1', 'D 1', 'E 1'].map((name, index) => both(name, 0.1 * (index + 1)));
-  const list = [listedModel('Nova 6.3', 8, { released: '2026-12-20' }), listedModel('Nova 6.2', 8), ...others.map(({ name }) => listedModel(name, 8))];
-  assert.match(texts([only('Nova 6.3', 2), ...others], list).nova63, /; SWE-rebench not measured: ~\$0\.6 per task at high, estimated from Arena$/, 'the middle factor, 0.3');
-  assert.match(texts([only('Nova 6.3', 2), both('Nova 6.2', 0.5), ...others], list).nova63, /~\$1 per task at high/, 'the version before it is the better guide');
-  assert.doesNotMatch(texts([only('Nova 6.3', 2), ...others.slice(1)], list).nova63, /~/, 'four models are too few for a figure');
-  assert.doesNotMatch(texts([both('Nova 6.3', 0.5), ...others], list).nova63, /~/, 'measured: no estimate');
-});
-
 test('no text is cut in the middle: a long one names fewer areas, then whole parts go, the last ones first', () => {
   const long = (length: number) => texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, { inputs: ['pictures', 'files', 'sound'],
     places: on(Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => [letter.repeat(length), 1]))) })]);

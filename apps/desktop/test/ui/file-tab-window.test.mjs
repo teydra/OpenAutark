@@ -364,22 +364,31 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await long.getByRole('button', { name: 'End', exact: true }).click();
   await block.filter({ hasText: 'Erste Worte' }).waitFor();
 
-  // ---- a page that draws itself with a script (a chart saved as a page) is there whole, and nothing of it shows: it says why
+  // ---- a page that draws itself with a script (a chart saved as a page) is there whole, and nothing to see is found in it: it
+  // says why, and the page itself is one press away all the same, because a box with a colour alone is something to see
   const drawing = path.join(elsewhere, 'chart.html');
-  await writeFile(drawing, `<!doctype html><title>Umsatz</title><body><noscript>Turn on JavaScript</noscript><div><script>draw("<p>Wien</p>");${'if (a < b) move(a);\n'.repeat(150_000)}</script><div id="chart" style="height:100%"></div></div></body>`);
+  await writeFile(drawing, `<!doctype html><title>Umsatz</title><body><noscript>Turn on JavaScript</noscript><div><script>draw("<p>Wien</p>");${'if (a < b) move(a);\n'.repeat(150_000)}</script><div id="chart" style="height:9em;background:rgb(34, 136, 102)"></div></div></body>`);
   await openPath(drawing);
-  const why = long.locator('.b-media-note', { hasText: "needs its scripts to show anything, and scripts don't run here" });
+  const why = long.locator('.b-media-note', { hasText: "seems to need its scripts to show anything, and scripts don't run here" });
   await why.waitFor({ timeout: 60_000 });
   assert.equal(await page.locator('.pane-file iframe.pane-html').count(), 0, 'no white page');
-  assert.deepEqual(await why.getByRole('button').allTextContents(), ['Open with system', 'Show as text']);
+  assert.deepEqual(await why.getByRole('button').allTextContents(), ['Open with system', 'Show as page', 'Show as text']);
   await shot('08f-chart-page-light');
   await why.getByRole('button', { name: 'Show as text', exact: true }).click();
   await block.filter({ hasText: 'Umsatz' }).waitFor();
-  assert.equal(await long.getByRole('button', { name: 'Show as page', exact: true }).count(), 0, 'there is no page to go back to');
+  await long.getByRole('button', { name: 'Show as page', exact: true }).click();
+  const chart = page.frameLocator('.pane-file .long-text iframe.pane-html').locator('#chart');
+  await chart.waitFor();
+  assert.equal(await chart.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(34, 136, 102)', 'what it shows without its script');
+  assert.equal(await why.count(), 0);
+  assert.match(await long.locator('.pane-foot-text').textContent(), /^[\d.]+ MB · Scripts don't run here · Read only$/);
+  await shot('08g-chart-anyway-light');
+  await long.locator('.pane-foot').getByRole('button', { name: 'Show as text', exact: true }).click();
+  await block.filter({ hasText: 'Umsatz' }).waitFor();
 
   // ---- on a phone's width the words and every button under a large file have their room, and scrolling moves none of it
   const longPage = path.join(elsewhere, 'long.html');
-  await writeFile(longPage, `<!doctype html><meta charset="utf-8">${'<p>Eine Zeile</p>\n'.repeat(260_000)}`);
+  await writeFile(longPage, `<!doctype html><meta charset="utf-8"><script>let a = 1;</script>${'<p>Eine Zeile</p>\n'.repeat(260_000)}`);
   const narrow = async (target, ready) => {
     await size(1280, 800);
     await openPath(target);
@@ -396,18 +405,28 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
       const words = foot.querySelector('.pane-foot-text');
       const box = foot.getBoundingClientRect();
       const buttons = [...foot.querySelectorAll('button')].map((el) => el.getBoundingClientRect());
-      const seen = { text: words.textContent, cut: words.scrollWidth - words.clientWidth, buttons: buttons.length, left: Math.min(...buttons.map((el) => el.left)), right: Math.max(...buttons.map((el) => el.right)),
+      const seen = { text: words.textContent, wide: innerWidth, cut: words.scrollWidth - words.clientWidth, buttons: buttons.length, left: Math.min(...buttons.map((el) => el.left)), right: Math.max(...buttons.map((el) => el.right)),
         above: Math.min(...buttons.map((el) => el.top)) - box.top, below: box.bottom - Math.max(...buttons.map((el) => el.bottom)), under: innerHeight - box.bottom, height: box.height };
       save.remove();
       return seen;
     });
     t.diagnostic(`${what}: ${JSON.stringify(line)}`);
-    assert.ok(line.cut <= 0 && line.left >= 0 && line.right <= 390 && line.above >= 0 && line.below >= 0 && line.under >= 0, `${what}: all of the line is there (${JSON.stringify(line)})`);
+    assert.ok(line.cut <= 0 && line.left >= 0 && line.right <= line.wide && line.above >= 0 && line.below >= 0 && line.under >= 0, `${what}: all of the line is there (${JSON.stringify(line)})`);
     return line.height;
   };
   await narrow(longPage, () => foot('The first').waitFor({ timeout: 60_000 }));
-  await lineHolds('a page of which the start stands');
-  await shot('08f-phone-long-page-light');
+  await lineHolds('a page with a script, of which the start stands');
+  await shot('08h-phone-long-page-light');
+  await size(360, 800);
+  assert.match(await long.locator('.pane-foot-text').textContent(), /^The first [\d.]+ MB of [\d.]+ MB · Scripts don't run here · Read only$/);
+  await lineHolds('the same on a narrow phone');
+  await shot('08h-phone-360-long-page-light');
+  await narrow(drawing, () => why.waitFor({ timeout: 60_000 }));
+  await shot('08i-phone-chart-light');
+  await why.getByRole('button', { name: 'Show as page', exact: true }).click();
+  await foot("Scripts don't run here").waitFor();
+  await lineHolds('a page with a script');
+  await shot('08j-phone-chart-anyway-light');
   await narrow(large, () => foot('Read only').waitFor());
   const atStart = await lineHolds('a text at its start');
   await long.getByRole('button', { name: 'End', exact: true }).click();
@@ -416,7 +435,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await appendFile(large, logLine(50_001));
   await foot('Changed on disk').waitFor();
   await lineHolds('a text that changed');
-  await shot('08g-phone-text-light');
+  await shot('08k-phone-text-light');
   await size(1280, 800);
 
   // ---- a path that holds nothing is the not-found page (similar paths, the nearest folder last, Create); Create makes a new file; a typed folder opens as a folder
