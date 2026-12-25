@@ -50,8 +50,10 @@ export class Page {
   static async open(until) {
     const pid = await until(() => shell(`pidof ${APP}`), (text) => /^\d+$/.test(text), 'the app’s process', 30_000);
     const port = await adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`);
-    const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === 'page' && /^http/.test(entry.url)), (found) => Boolean(found?.webSocketDebuggerUrl), 'the page in the WebView', 60_000);
+    const there = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === 'page' && /^http/.test(entry.url));
+    const target = await until(there, (found) => Boolean(found?.webSocketDebuggerUrl), 'the page in the WebView', 60_000);
     const page = new Page();
+    page.there = there; // whether the app has any page open, also after this one has ended
     page.waiting = new Map(); page.next = 1; page.errors = [];
     page.socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
