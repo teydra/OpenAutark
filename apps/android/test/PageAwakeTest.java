@@ -25,12 +25,22 @@ public final class PageAwakeTest {
         check(page.asleep(), "hung up, failed or never come: the wake is over");
         check(page.pauses(false, true), "and a late 'off' pauses again");
 
+        page.woken();
+        check(!page.waits(false), "20 seconds on, no call came: it sleeps");
+        check(page.waits(true), "20 seconds on, the call still connects: it stays seen");
+        check(page.asleep(), "until the call stands or is over");
+        check(!page.waits(true), "a call that stands, or an app in front, waits for nothing");
+
         String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(main.contains("if (awake.pauses(on, paused) && web != null) web.onPause();"), "the page's word goes through it");
         String behind = part(main, "public static boolean callBehind(String route)");
         check(behind.contains("here.awake.woken();"), "the bubble's call wakes the page");
         check(behind.contains("removeCallbacks(here.asleep)") && behind.indexOf("removeCallbacks(here.asleep)") < behind.indexOf("postDelayed(here.asleep"),
                 "a second call is not hidden by the first one's wait");
+        check(main.contains("Runnable asleep = this::noCallCame;"), "the wait for a call ends there");
+        String none = part(main, "private void noCallCame()");
+        check(none.contains("if (awake.waits(voiceLive)) keys.postDelayed(asleep, DotCall.START_MS);") && none.contains("else sleepBehind();"),
+                "a call still on its way is asked for again later, else the page sleeps");
         String resumed = part(main, "private void resumed()");
         check(resumed.contains("removeCallbacks(asleep)") && resumed.contains("awake.asleep();"), "in front the wake is over, nothing hides the page later");
         System.out.println("PageAwakeTest: " + assertions + " assertions passed");

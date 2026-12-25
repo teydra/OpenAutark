@@ -11,7 +11,7 @@ import type { Db } from '../db/database.ts';
 import type { Candidate, HelloAnswer } from '../devices/discovery.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { PeerInfo } from '../devices/pair-proof.ts';
-import type { Numbers } from '../numbers/types.ts';
+import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import type { Company } from '../company/index.ts';
 import type { Found } from './find.ts';
 import type { ShownMesh } from './shown.ts';
@@ -47,6 +47,8 @@ export interface RemoteDeps {
   isDevice?(key: string, mark: string): boolean;
   /** Whether this removed row went because another one took its place (marks.ts mergedAway), not because a person took the device out. */
   mergedAway?(key: string): boolean;
+  /** Whether this device of this company's own person, which is out, was taken out by nobody but them (company/own-removals.ts). Absent: nobody can say. */
+  ownRemoval?(row: DeviceEntry): boolean;
   /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
   twins?(name: string): NonNullable<RemoteIncoming['replaces']>;
   /** settings.devices.findable, the peer listener may open, the company exists. */

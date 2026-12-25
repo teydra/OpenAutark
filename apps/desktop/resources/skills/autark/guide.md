@@ -99,8 +99,10 @@ would; a guess at how they would answer carries its sources.
 - A device joins with the Company ID or a person's My ID (Settings › Devices; `devices.connect`; skill `devices`).
   `devices.requests` lists the devices asking to join; in Trust AI mode `devices.decide` accepts one with the code its
   device shows, which I get from the joining side – the person reads it there – never from the list (Secure mode: the
-  person accepts in Settings › Devices). `devices.remove` {n} takes any device of the company out, another user's too;
-  it comes back only after Accept.
+  person accepts in Settings › Devices). `devices.remove` {n} takes any device of the company out, another user's too.
+  A person adds a company they have on another device in the profile menu, under "On your other devices". A device its own
+  person removed comes back the same way with one tap; one that another person or an agent removed has to be let in again
+  on a device of the company, unless its person is alone in it.
   "Where I am" numbers the devices; `device: <n>` runs a tool on that PC, `files.send` moves a
   file there. A communication-only device runs no tools or agents. An agent stays on its PC, also while that PC
   is off – its work waits there; it moves to another of the person's PCs only when moved (`agents.update` device).

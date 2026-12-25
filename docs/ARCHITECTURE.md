@@ -2184,14 +2184,19 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   company to remove it, for a person alone, never for an agent (`company/remove-self.ts`). The page shows the person's
   own devices open and the company's other users with theirs in one closed list (`ui/settings/device-people.ts`).
 * **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
-  `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
-  Companies lists what the person's other PCs hold and this device does not, and the profile menu shows the same as tiles under
-  its companies (`shell/CompanyTiles.tsx`; both from `settings/company-offers.ts`): `companies.offers` asks the linked PCs of the same
+  `profile-phone.ts`, UI `shell/CompanyTiles.tsx`): a new company comes to no other device by itself. The profile menu shows what
+  the person's other PCs hold and this device does not as tiles under its companies, "On your other devices" (from
+  `settings/company-offers.ts`), and nowhere else: `companies.offers` asks the linked PCs of the same
   person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
   (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
-  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that
-  somebody took out sends an ordinary request and waits for an Accept (`service.ts standing`). A phone that deleted its only
-  company keeps the goodbye and shows it with its request (`shared/company/about.ts` `back`).
+  key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way, and so
+  does one its own person took out, or any of theirs in a company nobody else is in (`remote/standing.ts`; whose word a removal
+  was: `company/own-removals.ts`, told to the person's own PCs alone). One that another person or an agent took out sends an
+  ordinary request and waits for an Accept. A phone that deleted its only company keeps the goodbye and shows it with its
+  request (`shared/company/about.ts` `back`); there only a device that left by itself needs no Accept. Remove names the
+  person's other companies on this PC that have the device too and can take it out of them as well
+  (`remote/remove-elsewhere.ts`). A company that cannot tell is named as one that may have it: a PC has its own key in each
+  company, and what a device says it is (`devices/marks.ts`) is known only for a phone that linked since this PC started.
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
   (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the
@@ -3146,13 +3151,14 @@ Remote-PC", "auch am Handy"):
   from a later file or window layout. The window's layout only orders websites and remote panels: it never adds or
   drops one. Quitting the app and a PC going offline close nothing.
 * **Files live where they came from** (`devices/sync/paths.ts`, mesh `files.path`, CEO only): `files.readPath`,
-  `writePath`, `listPath` and `uploadPath` take `device` and run on that PC (stamp conflicts unchanged; an offline PC
-  answers at once "<pc> is offline."); a media file is stored on its PC and its `files` row comes back, the bytes are
-  pulled on first view (`needBlob`). The four methods are open to the owner's paired phones on a secure transport
+  `piecePath`, `writePath`, `listPath` and `uploadPath` take `device` and run on that PC (stamp conflicts unchanged; an
+  offline PC answers at once "<pc> is offline."); a media file is stored on its PC and its `files` row comes back, the
+  bytes are pulled on first view (`needBlob`). The five methods are open to the owner's paired phones on a secure transport
   (`manage` + `secure`; `side.*` need `todo` + `secure`; `tabs.get`/`tabs.set`/`tabs.position(s)` and the events
   `tabs.changed`/`tabs.position` need only `manage`, so over plain LAN http a phone sees and changes the pane but gets no
   file content and no live picture – the file tab says "Open the HTTPS address to do this."); a save over
-  7 MiB to another PC is refused before sending, a larger read answers `large` (one mesh frame is 8 MiB). A path that
+  7 MiB to another PC is refused before sending, a larger read answers `large` (one mesh frame is 8 MiB), and
+  `piecePath` reads such a file from any place in it, 1 MiB at a time. A path that
   holds nothing answers `near` (B-081, `runtime/files/near-paths.ts`: up to 5 similar existing paths, best first, the
   nearest existing folder last), found on the PC that holds the path – a linked PC's answer travels unchanged – for
   the tabs' not-found page (Tab kinds, below). Op `root` gives a linked CEO PC's `<data>`, workspace and map
@@ -3275,10 +3281,12 @@ pointer line (§8).
 **Tab kinds**: a blank tab (the new-tab page lists the panels it can become, `NewTabPage.tsx`), a website tab (lives in
 main), and the app's own panels: **Tasks** (the one Tasks page, §4.7), **Activity**, **Notes** (a chat's shared notes,
 `NotesView.tsx`/`notes-sync.ts`), **Media** (one stored file or a file on the PC: image, player, PDF head –
-`MediaView.tsx`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
+`MediaView.tsx`; a text over 2 MB, also one inside a zip or one whose type nothing names, is read piece by piece where the person
+looks, `long-text/LongText.tsx`, chosen in `file-view/long-text.ts`, and a web page over 2 MB is drawn as a page up to what one frame holds, `long-text/LongPage.tsx`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
 versions v1…vN, `VideoView.tsx`, `video-versions.ts`), **Screen** (this PC's live picture while agents use it,
 `ScreenView.tsx`), an agent's own browser, **a file or folder** by its path (`FileView.tsx`, `FolderView.tsx` over
-`files.readPath/writePath/listPath`; Skills & memory and every settings page open their files here; B-081: a path that
+`files.readPath/piecePath/writePath/listPath`; a text over 2 MB opens for reading only, `long-text/LongFile.tsx`: just the
+part in view is read, whatever its size (a web page: `LongPage.tsx`), and a log that grew meanwhile offers Reload; Skills & memory and every settings page open their files here; B-081: a path that
 holds nothing shows the not-found page – `PathMissing.tsx`: "<name> was not found[ on <PC>].", the similar paths as
 rows that open as what they are in the tab's place, on a file tab "Create <name>" (Ctrl+S makes the file), in a
 media-by-path tab without Create – while app-own files meant to be made, Settings and an agent's SYSTEM.md, open

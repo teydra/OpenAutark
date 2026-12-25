@@ -1,12 +1,13 @@
 // A file, folder or media tab from another of a person's own PCs reads and writes there (mesh method 'files.path'):
-// files.readPath / writePath / listPath / uploadPath name that PC in `device`, and this PC asks it – a PC whose link is
-// down answers "<name> is offline" at once. The other PC answers with its own file-tab rules (rpc/handlers/files-path.ts
-// PATH_OPS). A stored media file comes back with its `files` row, taken like a synced unit (apply.ts); its bytes follow
+// files.readPath / piecePath / writePath / listPath / uploadPath name that PC in `device`, and this PC asks it – a PC
+// whose link is down answers "<name> is offline" at once. The other PC answers with its own file-tab rules
+// (rpc/handlers/files-path.ts PATH_OPS). A stored media file comes back with its `files` row, taken like a synced unit (apply.ts); its bytes follow
 // when first shown (blobs.ts needBlob). One mesh frame holds at most 8 MiB (channel.ts), so a save that cannot fit stays
-// here with a clear answer and a read that would not fit answers 'large'. 'root' answers that PC's <data>, workspace
-// and map; a missing path's `near` comes back as it is.
+// here with a clear answer and a read that would not fit answers 'large'; 'piece' reads such a file bit by bit (a PC
+// whose Autark is from before 25.12.2026 does not know it, and the answer says so). 'root' answers that PC's <data>,
+// workspace and map; a missing path's `near` comes back as it is.
 // The request names who asks (`by`); this PC gates it like a forwarded tool call (security/tool-gate.ts gateForwarded):
-// an agent's read/list/store passes `read`, its write `write`; a call naming neither passes only what is open; the
+// an agent's read/piece/list/store passes `read`, its write `write`; a call naming neither passes only what is open; the
 // person's passes as it is. Every request but the person's is refused while agents are off here (comm-only.ts), and a
 // network path (`\\host\share\…`) from an agent or a script until the person confirmed that host here (files/net-hosts.ts).
 // An employee's PC, another CEO's or the company's PC (pane/relay.ts) gets a path only inside a path shared with that person
@@ -36,15 +37,17 @@ import { plain } from '../basics.ts';
 /** How a stored file's row comes along (the units of the sync, apply.ts). */
 export interface FileRows { item(id: string): unknown; take(item: unknown, from: string): unknown }
 
-export type PathOp = 'read' | 'write' | 'list' | 'store' | 'root';
+export type PathOp = 'read' | 'piece' | 'write' | 'list' | 'store' | 'root';
 type Obj = Record<string, unknown>;
 /** This PC's own operations on checked parameters (files-path.ts PATH_OPS). */
-export type PathOps = Record<'read' | 'write' | 'list', (o: Obj) => Promise<unknown>>;
+export type PathOps = Record<'read' | 'piece' | 'write' | 'list', (o: Obj) => Promise<unknown>>;
 /** Who asks for another PC's file: the person, one of the company's agents, or a session that names neither (a script). */
 export type PathCaller = { person: true } | { agentId: string; agentName?: string } | Record<string, never>;
 
 /** What a request or an answer between PCs may hold, under the mesh's 8 MiB frame (channel.ts) with room for the rest. */
 const FRAME_ROOM = 7 * 1024 * 1024;
+/** What a PC answers to an operation it does not know (also one from before it had 'piece'). */
+const UNKNOWN = 'Unknown file request.';
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? '', 'utf8');
 
 export class RemotePaths {
@@ -68,7 +71,10 @@ export class RemotePaths {
     if (op === 'write' && bytesOf(params) > FRAME_ROOM) throw new WorkforceError('bad_request', `This text is too large to save on ${name} (about 7 MB at most between PCs).`, { details: { deviceId: device } });
     const waits = !('person' in by); // that PC may ask the person first (up to WAIT_MS)
     const sent = { ...params, op, by };
-    const answer = await callPc(this.s, device, 'files.path', sent, undefined, waits ? WAIT_MS + 30_000 : undefined);
+    const answer = await callPc(this.s, device, 'files.path', sent, undefined, waits ? WAIT_MS + 30_000 : undefined).catch((error: unknown) => {
+      if (op !== 'piece' || (error as Error | undefined)?.message !== UNKNOWN) throw error;
+      throw new WorkforceError('bad_request', `${name} needs a newer Autark to show a file this large.`, { details: { deviceId: device } });
+    });
     if (op !== 'store') return answer;
     const { ref, item } = (plain(answer) ? answer : {}) as { ref?: FileRef; item?: unknown };
     if (!ref) throw new WorkforceError('unavailable', `${name} did not send the file.`);
@@ -93,9 +99,9 @@ export class RemotePaths {
       const { text: _text, ...facts } = answer;
       return out({ ...facts, state: 'large' });
     }
-    if (op === 'write' || op === 'list') return out(await this.ops[op](rest));
+    if (op === 'piece' || op === 'write' || op === 'list') return out(await this.ops[op](rest));
     if (op === 'root') return this.root();
-    if (op !== 'store') throw new WorkforceError('bad_request', 'Unknown file request.');
+    if (op !== 'store') throw new WorkforceError('bad_request', UNKNOWN);
     if (Object.keys(rest).some((key) => key !== 'path') || typeof rest.path !== 'string' || !path.isAbsolute(rest.path)) throw new WorkforceError('bad_request', 'A stored file needs its absolute path.');
     const ref = await this.s.files.putPath(rest.path);
     return { ref, item: await this.rows?.item(ref.id) };

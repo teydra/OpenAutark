@@ -6,7 +6,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { DROP_GRACE_MS, type CallShare, type CallShareKind } from '../../shared/model/call-share.ts';
-import type { CallDevice } from '../../shared/model/call.ts';
+import type { CallDevice, CallJoin } from '../../shared/model/call.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import type { HeardNotes } from './heard-notes.ts';
 import { sameStay } from './stay.ts';
@@ -115,11 +115,20 @@ export class Gone {
 
 /** The devices of this PC whose connection closed for good in a call, and which holders of the call were told so: each of them once (call-leave.ts strays). */
 export class Lost extends Gone {
-  /** `pc`: the one that holds the call now; the leave note is on its way there. */
-  override add(callId: string, key: string, pc?: string): void {
+  private readonly others = new Map<string, readonly string[]>();
+  /** `others`: the stays a hang-up on it would have ended with its own (quiet-out.ts quietStays). `pc`: the one that holds the call now; the leave note is on its way there. */
+  override add(callId: string, key: string, others: readonly string[] = [], pc?: string): void {
+    this.others.delete(`${callId} ${key}`);
+    this.others.set(`${callId} ${key}`, others);
+    if (this.others.size > 50) this.others.delete(this.others.keys().next().value!);
     this.entries = this.entries.filter((entry) => !entry.startsWith(`${callId} ${key} told `));
     super.add(callId, key);
     if (pc) this.tell(callId, key, pc);
+  }
+  /** What its hang-up says of its person's other devices. */
+  along(callId: string, key: string): Pick<CallJoin, 'along'> {
+    const others = this.others.get(`${callId} ${key}`) ?? [];
+    return others.length ? { along: [...others] } : {};
   }
   /** True once for each holder `pc`. */
   tell(callId: string, key: string, pc: string): boolean {
