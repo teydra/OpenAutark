@@ -10,6 +10,24 @@ profile displacement, starting fresh and bringing back an old profile. A restore
 version staged in place stops startup and remains pending. Ordinary opens and backups still use leases.
 A lock conflict is a reason to stop, never permission to delete a lock or start empty.
 
+## The copy before an update
+
+Before older data is migrated, `backups/pre-upgrade/<version>-s<schema>.db` keeps it as it was, with a `.json` manifest.
+Up to 128 MB the file is copied before the migration. A larger one is held instead (`runtime/db/held-copy.ts`): the WAL is
+emptied into the database file, and a second connection keeps a read transaction open on it. While that is open, SQLite lets
+no checkpoint of any connection write to the database file, so the migration and all later writes stay in `workforce.db-wal`.
+Once the runtime is ready, the file is copied beside the running app and the read transaction ends.
+
+Until then `<version>-s<schema>.pending` says that the copy is still owed, and **`workforce.db` alone is the old state**:
+
+- An orderly quit and a failed migration finish the copy before the connection closes.
+- After a kill the next start finishes it before it opens the database. Without enough disk space that start stops
+  (`backup_failed`) and changes nothing.
+- Do not open `workforce.db` with an older version or another tool while a `.pending` file is there: the last close of a
+  writing connection writes the WAL into the database file, and the old state is gone. The next start notices this (another
+  size, schema or `user_version`, which the hold raised in the WAL), logs "pre-update copy lost" and keeps no false copy.
+  Work on a private copy of `workforce.db`, `-wal` and `-shm` instead.
+
 ## A backup opens as a new company
 
 Settings › About › Restore and Import a company do not replace anything, so they do not wait

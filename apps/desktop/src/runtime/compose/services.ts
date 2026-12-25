@@ -169,7 +169,7 @@ export interface Core {
 export async function createCore(options: CoreOptions): Promise<Core> {
   const { host, paths, log } = options;
   const clock = systemClock;
-  // Upgrade safety: one pre-update copy (VACUUM INTO) before migrating older data; a failure is an UpgradeError (repair screen).
+  // Upgrade safety: one pre-update copy of older data (or the old file held for it) before migrating; a failure is an UpgradeError (repair screen).
   // A large database takes longer to copy than main waits for ready: ask for the long boot wait (as for a restore).
   if (upgradePending(databasePath(paths))) await host.extendBoot?.('restore').catch(() => undefined);
   const db = openDatabase({ file: databasePath(paths), dataDir: paths.data, version: options.version, now: () => clock.now(), log });

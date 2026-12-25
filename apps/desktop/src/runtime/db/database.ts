@@ -15,6 +15,7 @@ export class Db {
   readonly raw: DatabaseSync;
   private cache = new Map<string, StatementSync>();
   private depth = 0;
+  private guard?: { before(): void; after(): void };
   /** What waits for the open transaction to be kept (afterCommit). */
   private later: Array<() => void> = [];
 
@@ -113,10 +114,16 @@ export class Db {
     else this.later.push(act);
   }
 
+  /** 25.12.2026 (3.1.8): what has to happen right before and right after this connection closes (the pre-update copy, upgrade.ts). */
+  guardClose(guard: { before(): void; after(): void }): void {
+    this.guard = guard;
+  }
+
   close(): void {
+    this.guard?.before();
     try { this.raw.exec('PRAGMA optimize'); } catch { /* best effort */ }
     this.cache.clear();
-    this.raw.close();
+    try { this.raw.close(); } finally { this.guard?.after(); }
     this.ownership?.close();
   }
 }

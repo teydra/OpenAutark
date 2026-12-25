@@ -2,31 +2,33 @@
 // before anything migrates and refuses data written by a newer app; before the first migration of
 // an older schema it takes ONE consistent copy of the data as it was – one per app version: a retry
 // of the same version after a failed migration takes none (the database file copied with the WAL emptied and the write
-// lock held, else `VACUUM INTO`; 20.12.2026: VACUUM INTO alone kept starts empty for minutes)
-// <data>/backups/pre-upgrade/<version>-s<schema>.db plus a .json manifest; written to .part and
-// renamed, only with enough free disk space) and then migrates; a finished migration stamps the
-// copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
-// Pruning keeps the newest KEEP_BACKUPS copies and always the newest clean (not partial) one – the
-// real rollback point a released version can open. Data this version cannot open or update – a failed migration, a
-// damaged file, a schema older than MIN_UPGRADE_SCHEMA or newer than it knows – is carried table by table into a fresh
+// lock held, else `VACUUM INTO`; 20.12.2026: VACUUM INTO alone kept starts empty for minutes; 25.12.2026, 3.1.8: a file
+// larger than WHOLE_BYTES is held still instead and copied once the runtime is ready – held-copy.ts, later-copy.ts):
+// <data>/backups/pre-upgrade/<version>-s<schema>.db plus a .json manifest, written to .part and renamed, only with enough
+// free disk space. Then it migrates; a finished migration stamps the copy's `migratedAt`. A copy made from data an
+// incomplete update left behind is `partial`. Data this version cannot open or update – a failed migration, a damaged
+// file, a schema older than MIN_UPGRADE_SCHEMA or newer than it knows – is carried table by table into a fresh
 // database while the old files stay whole in quarantine (quarantine.ts, D2 20.12.2026: no repair screen, no Try again);
 // a first start in "Autark" while the folder of the old name still holds data starts fresh beside it and notes that folder.
 // Only what keeps the data from being kept aside (no disk space, the copy failing) still throws an UpgradeError.
-// Owns: the pre-migration copies, their manifests and pruning, the failure stages.
-// Never: migrates without the copy, overwrites an existing copy, deletes the newest clean copy or
-// live data, or puts SQL text or paths of the person's files into an error message beyond the data
-// folder's own names.
+// Owns: when a copy is made and how, the failure stages; the copies on disk are upgrade-copies.ts.
+// Never: migrates without the copy or the hold, overwrites an existing copy, deletes live data, or puts SQL text or paths
+// of the person's files into an error message beyond the data folder's own names.
 
 import { privateFile, companyOwnership } from '../../host/company-ownership.ts';
-import { execFileSync } from '../../host/child-process.ts';
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
-import type { Logger } from '../contracts.ts';
 import { Db } from './database.ts';
+import { copyNow, fileSize, withWholeFile } from './held-copy.ts';
+import { copyLater, finishPending, laterMigrated, pendingFiles, UnfinishedCopy, type LaterOptions } from './later-copy.ts';
 import { MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, SCHEMA_VERSION } from './migrate.ts';
 import { listQuarantine, noteLegacyFolder, salvage, type QuarantineReason } from './quarantine.ts';
+import { backupDir, KEEP_BACKUPS, listUpgradeBackups, message, needRoom, pruneBackups, writeManifest } from './upgrade-copies.ts';
+
+export { finishPreUpdateCopy, preUpdateCopyWaiting } from './later-copy.ts';
+export { backupDir, listUpgradeBackups, upgradeBackupFile } from './upgrade-copies.ts';
 
 type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';
 
@@ -49,30 +51,16 @@ export function isUpgradeError(error: unknown): error is UpgradeError {
   return error instanceof UpgradeError || (error instanceof Error && error.name === 'UpgradeError' && typeof (error as { stage?: unknown }).stage === 'string');
 }
 
-/** How many pre-update copies stay (each is a full copy of the database). */
-export const KEEP_BACKUPS = 2;
-/** Room left on the disk after the copy, on top of its own size. */
-const SPARE_BYTES = 64 * 1024 * 1024;
+/** Up to this size the copy is made before the migration (a second or two); a larger file is held and copied later. */
+const WHOLE_BYTES = 128 * 1024 * 1024;
 const UNREADABLE = /malformed|not a database|file is encrypted|SQLITE_(?:CORRUPT|NOTADB)/i;
 const PASSING = /database or disk is full|disk I\/O error|database is locked|SQLITE_(?:FULL|IOERR|BUSY|LOCKED)/i;
 
-interface OpenOptions {
-  /** The database file (<data>/workforce.db). */
-  file: string;
-  dataDir: string;
-  /** This app's version (names the copy). */
-  version: string;
-  now?: () => number;
-  /** Free bytes on the disk of `dir`; undefined = unknown (the copy is tried anyway). */
-  freeBytes?: (dir: string) => number | undefined;
-  keep?: number;
-  log?: Logger;
+interface OpenOptions extends LaterOptions {
+  /** Tests: from which size the old file is held and copied later. */
+  wholeBytes?: number;
   /** Tests: a migration step in place of migrate() (e.g. one that fails). */
   migrateFn?: (db: Db) => void;
-}
-
-export function backupDir(dataDir: string): string {
-  return path.join(dataDir, 'backups', 'pre-upgrade');
 }
 
 /** The schema stored in the database (0 = new or empty file). */
@@ -84,16 +72,8 @@ export function storedSchema(db: Db): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-function message(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 300);
-}
-
 function closeQuietly(db: Db | undefined): void {
   try { db?.close(); } catch { /* already closed */ }
-}
-
-function defaultFree(dir: string): number | undefined {
-  try { const stats = statfsSync(dir); return Number(stats.bavail) * Number(stats.bsize); } catch { return undefined; }
 }
 
 /**
@@ -109,6 +89,11 @@ export function openDatabase(options: OpenOptions): Db {
     options.log?.warn('the folder of the old name still holds data; starting fresh beside it (the Manager gets a task)');
   }
   privateFile(options.file);
+  try {
+    finishPending(options); // before anything here opens the database: the last close of a writing connection changes the file
+  } catch (error) {
+    throw new UpgradeError('backup_failed', `The safety copy of the last update could not be finished: ${message(error)}`, { dataSchema: error instanceof UnfinishedCopy ? error.schema : undefined, cause: error });
+  }
   const salvaged = (reason: QuarantineReason, detail: string, fromSchema: number): Db => {
     try {
       salvage({ file: options.file, dataDir: options.dataDir, reason, detail, fromSchema, now: options.now, log: options.log, freeBytes: options.freeBytes });
@@ -158,13 +143,14 @@ export function openDatabase(options: OpenOptions): Db {
     if (UNREADABLE.test(message(error))) return salvaged('data_unreadable', message(error), reached);
     return salvaged('migration_failed', `Updating the data from schema ${reached} failed: ${message(error)}`, reached);
   }
-  if (from > 0 && from < SCHEMA_VERSION) markMigrated(options);
+  if (from > 0 && from < SCHEMA_VERSION) markMigrated(db, options);
   return db;
 }
 
-/** True when `file` holds older data this version will copy and migrate (read-only peek; false when unreadable, new or refused). */
+/** True when `file` holds older data this version will copy and migrate, or a copy is still to be finished (read-only peek; false when unreadable, new or refused). */
 export function upgradePending(file: string): boolean {
   if (!existsSync(file)) return false;
+  if (pendingFiles(path.dirname(file)).length) return true; // the last start's copy is finished first (finishPending)
   try {
     using ownership = companyOwnership(path.dirname(file), 'shared');
     privateFile(file);
@@ -208,29 +194,10 @@ function safeVersion(version: string): string {
   return version.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40) || 'unknown';
 }
 
-function readManifest(file: string): UpgradeBackupInfo | undefined {
-  try {
-    const value = JSON.parse(readFileSync(file, 'utf8')) as Partial<UpgradeBackupInfo>;
-    if (typeof value.id !== 'string' || typeof value.appVersion !== 'string' || typeof value.schema !== 'number' || typeof value.createdAt !== 'number') return undefined;
-    return {
-      id: value.id, appVersion: value.appVersion, schema: value.schema, bytes: Number(value.bytes) || 0, createdAt: value.createdAt,
-      ...(typeof value.migratedAt === 'number' ? { migratedAt: value.migratedAt } : {}),
-      ...(value.partial === true ? { partial: true as const } : {}),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-function writeManifest(dataDir: string, info: UpgradeBackupInfo): void {
-  const file = path.join(backupDir(dataDir), `${info.id}.json`);
-  writeFileSync(`${file}.part`, `${JSON.stringify({ ...info, targetSchema: SCHEMA_VERSION }, null, 2)}\n`, { mode: 0o600 });
-  renameSync(`${file}.part`, file);
-}
-
 /** The migration of this version finished: its copy is a state the migration started from cleanly. */
-function markMigrated(options: OpenOptions): void {
+function markMigrated(db: Db, options: OpenOptions): void {
   try {
+    if (laterMigrated(db, (options.now ?? Date.now)())) return;
     const own = listUpgradeBackups(options.dataDir).find((info) => info.appVersion === options.version);
     if (own && own.migratedAt === undefined) writeManifest(options.dataDir, { ...own, migratedAt: (options.now ?? Date.now)() });
   } catch (error) {
@@ -238,31 +205,8 @@ function markMigrated(options: OpenOptions): void {
   }
 }
 
-/** The pre-update copies whose database file exists, newest first. */
-export function listUpgradeBackups(dataDir: string): UpgradeBackupInfo[] {
-  const dir = backupDir(dataDir);
-  let names: string[];
-  try { names = readdirSync(dir); } catch { return []; }
-  const list: UpgradeBackupInfo[] = [];
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue;
-    const info = readManifest(path.join(dir, name));
-    if (info && info.id === name.slice(0, -5) && existsSync(path.join(dir, `${info.id}.db`))) list.push(info);
-  }
-  return list.sort((a, b) => b.createdAt - a.createdAt || b.schema - a.schema);
-}
-
-/** The database file of copy `id` (validated: one of listUpgradeBackups). */
-export function upgradeBackupFile(dataDir: string, id: string): string | undefined {
-  return listUpgradeBackups(dataDir).some((info) => info.id === id) ? path.join(backupDir(dataDir), `${id}.db`) : undefined;
-}
-
-function fileSize(file: string): number {
-  try { return statSync(file).size; } catch { return 0; }
-}
-
-/** How the copy was made: the database file as it is, VACUUM INTO, or none (this version's copy was there already). */
-type CopyHow = 'file' | 'vacuum' | 'kept';
+/** How the copy is made: the database file as it is, VACUUM INTO, none (this version's copy was there already), or held and copied later. */
+type CopyHow = 'file' | 'vacuum' | 'kept' | 'later';
 
 /**
  * A copy of the data as it is now – once per app version: a retry of the same version
@@ -277,21 +221,22 @@ function ensurePreUpgradeBackup(db: Db, options: OpenOptions & { from: number })
   const existing = before.find((info) => info.appVersion === options.version) ?? before.find((info) => info.id === id);
   if (existing) return { info: existing, how: 'kept' };
   for (const name of readdirSync(dir)) if (name.endsWith('.part')) rmSync(path.join(dir, name), { force: true });
-  const needed = fileSize(options.file) + fileSize(`${options.file}-wal`);
-  const free = (options.freeBytes ?? defaultFree)(dir);
-  if (free !== undefined && free < needed * 1.1 + SPARE_BYTES) {
-    throw new Error(`not enough free disk space (about ${Math.ceil((needed * 1.1 + SPARE_BYTES) / 1048576)} MB needed, ${Math.floor(free / 1048576)} MB free)`);
-  }
+  needRoom(options, dir);
   const part = `${target}.part`;
   rmSync(target, { force: true });
-  const how = copyDatabase(db, options.file, part);
-  renameSync(part, target);
   // The newest earlier copy whose migration never finished: the data now is what that update left behind.
   const partial = before.length > 0 && before[0].migratedAt === undefined;
-  const info: UpgradeBackupInfo = {
-    id, appVersion: options.version, schema: options.from, bytes: fileSize(target), createdAt: (options.now ?? Date.now)(),
+  const made: UpgradeBackupInfo = {
+    id, appVersion: options.version, schema: options.from, bytes: 0, createdAt: (options.now ?? Date.now)(),
     ...(partial ? { partial: true as const } : {}),
   };
+  if (fileSize(options.file) > (options.wholeBytes ?? WHOLE_BYTES)) {
+    const later = copyLater(db, options, made);
+    if (later) return { info: later, how: 'later' };
+  }
+  const how = copyDatabase(db, options.file, part);
+  renameSync(part, target);
+  const info: UpgradeBackupInfo = { ...made, bytes: fileSize(target) };
   writeManifest(options.dataDir, info);
   pruneBackups(options.dataDir, options.keep ?? KEEP_BACKUPS, id);
   return { info, how };
@@ -314,53 +259,5 @@ function copyDatabase(db: Db, file: string, part: string): 'file' | 'vacuum' {
 }
 
 function copyFile(db: Db, file: string, part: string): boolean {
-  let locked = false;
-  let wait = 5000;
-  try {
-    wait = Number(db.get<{ timeout: number }>('PRAGMA busy_timeout')?.timeout ?? 5000);
-    db.exec('PRAGMA busy_timeout = 0'); // someone else busy with the file: VACUUM INTO at once, no waiting on them first
-    const done = db.get<{ busy: number }>('PRAGMA wal_checkpoint(TRUNCATE)');
-    if (!done || Number(done.busy) !== 0) return false;
-    db.exec('BEGIN IMMEDIATE');
-    locked = true;
-    if (fileSize(`${file}-wal`) !== 0) return false; // a write came between the checkpoint and the lock
-    copyLiveFile(file, part);
-    const handle = openSync(part, 'r+');
-    try {
-      // The copy as a plain rollback-journal file, as VACUUM INTO wrote it (header bytes 18/19, what journal_mode=DELETE
-      // writes): a WAL-mode header would leave -wal/-shm beside it at every open, and no open from a read-only folder.
-      writeSync(handle, Buffer.from([1, 1]), 0, 2, 18);
-      fsyncSync(handle);
-    } finally { closeSync(handle); }
-    return true;
-  } catch {
-    return false;
-  } finally {
-    if (locked) { try { db.exec('ROLLBACK'); } catch { /* nothing was written */ } }
-    try { db.exec(`PRAGMA busy_timeout = ${Number.isFinite(wait) ? wait : 5000}`); } catch { /* the connection's default stays */ }
-  }
-}
-
-/**
- * Copies the open database file. On macOS and Linux closing ANY descriptor of a file drops all of this process's POSIX
- * locks on it (sqlite.org/howtocorrupt.html 2.2) – a copy in this process would leave the runtime's connection without
- * its lock, and the next other connection to close would delete the WAL under it. So there `cp` copies, in its own
- * process; on Windows a lock belongs to its handle, and the copy here touches none of SQLite's.
- */
-function copyLiveFile(file: string, part: string): void {
-  if (process.platform === 'win32') copyFileSync(file, part);
-  else execFileSync('cp', [file, part], { stdio: 'ignore', timeout: 10 * 60_000 });
-}
-
-/** Keeps the newest `keep` copies, always `current`, and always the newest clean copy (the real rollback point). */
-function pruneBackups(dataDir: string, keep: number, current: string): void {
-  const dir = backupDir(dataDir);
-  const list = listUpgradeBackups(dataDir);
-  const clean = list.find((info) => !info.partial)?.id;
-  let kept = 0;
-  for (const info of list) {
-    if (info.id === current || info.id === clean || kept < keep - 1) { if (info.id !== current) kept++; continue; }
-    rmSync(path.join(dir, `${info.id}.db`), { force: true });
-    rmSync(path.join(dir, `${info.id}.json`), { force: true });
-  }
+  return withWholeFile(db, file, () => { copyNow(file, part); return true; }) ?? false;
 }
