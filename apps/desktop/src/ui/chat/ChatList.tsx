@@ -27,6 +27,7 @@ import { findAgents, teamLine } from './people-search.ts';
 import { RECENT_DAYS, splitRecent } from './recent.ts';
 import { runsIn } from '../lib/working.ts';
 import { focusMessage } from '../lib/shell-state.ts';
+import { movedIn, onIdsMoved } from '../lib/moved-ids.ts';
 import { listTime } from '../lib/format.ts';
 import { listSection, type ListSection } from './archive.ts';
 import { useFindInChat } from './details/find-in-chat.ts';
@@ -47,11 +48,11 @@ function hitAuthor(message: Message): string {
 /** The search of the list, shared by its header (field in the title's place) and the rows. */
 const search = signal({ open: false, query: '' });
 
-/** The Chats side header: "Chats" and the magnifier, whose field takes the title's place; before it the sign while a linked device's chats come in. */
+/** The Chats side header: "Chats" and the magnifier, whose field takes the title's place; while a linked device's chats come in it says so, with a sign. */
 export function chatListHeader(): HeaderProps {
   const state = search.value;
   return {
-    title: DESTINATIONS.chats,
+    title: loadingSign.value ? 'Loading chats…' : DESTINATIONS.chats,
     cells: loadingSign.value ? [{ id: 'loading', slot: <span title="Loading chats"><Spinner size={16} label="Loading chats" /></span> }] : undefined,
     search: {
       label: 'Search chats and people', placeholder: 'Name, role or chat', open: state.open, query: state.query,
@@ -97,6 +98,17 @@ const lately = (id: string): boolean => Date.now() - (recent[id] ?? 0) < RECENT_
 /** Sub-chats once shown under a closed parent (unread, open, lately used): they stay until its caret is used, so moving
  * between chats never takes a row away under the pointer. */
 const keptChildren = new Set<string>();
+
+onIdsMoved((to) => {
+  treeChoice.value = movedIn(treeChoice.peek(), to);
+  remember(TREE_KEY, JSON.stringify(treeChoice.peek()));
+  const opened = movedIn({ ...recent }, to), kept = movedIn([...keptChildren], to);
+  for (const id of Object.keys(recent)) delete recent[id];
+  Object.assign(recent, opened);
+  saveRecent();
+  keptChildren.clear();
+  for (const id of kept) keptChildren.add(id);
+});
 
 function setTree(id: string, open: boolean, children: readonly { id: string }[] = []): void {
   for (const child of children) {

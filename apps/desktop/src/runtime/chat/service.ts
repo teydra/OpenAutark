@@ -44,6 +44,7 @@ import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim
 import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
 import { ChatLive, handedChat } from './live.ts';
+import { heldBack } from '../devices/sync/chat-hold.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
@@ -327,7 +328,7 @@ export class ChatServiceImpl implements ChatService {
     const moved = this.convs.advanceRead(conversationId, memberId, seq, device);
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
     if (!moved) return;
-    this.emitConversation(conversationId);
+    if (!heldBack(this.s, conversationId)) this.emitConversation(conversationId);
     // A phone does not get the agent's cursor in a summary (its chats are its own store's): it reads "had it in a model call" per line from sync.receipts, so the ticks read again here (ui/chat/line-receipts.ts).
     if (memberId !== HUMAN_ID && !isPersonId(memberId)) this.s.bus.emit('sync.seen', {});
   }

@@ -147,6 +147,15 @@ export function upsertChats(chats: readonly ConversationSummary[]): void {
   });
 }
 
+/**
+ * The person reads a chat while a linked device's chats come in: its dot goes now. The PC tells the chat's row only with the
+ * others (runtime/devices/sync/chat-hold.ts heldBack), so the chat does not jump up under the person's hand.
+ */
+export function readWhileLoading(id: string): void {
+  const row = chatsLoading.peek() ? conversationMap.peek().get(id) : undefined;
+  if (row?.unread) upsertById(conversations, { ...row, unread: 0 });
+}
+
 /** What the PC said before, said again. */
 const same = (held: unknown, next: unknown): boolean => JSON.stringify(held) === JSON.stringify(next);
 

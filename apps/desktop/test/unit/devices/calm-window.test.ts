@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { unreadHere } from '../../../src/ui/chat/catch-up.ts';
+import { orderChats } from '../../../src/ui/chat/list-order.ts';
 import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { chatsLoading, conversationMap, conversations, messages, messagesFor, putMessage, upsertChat, upsertChats } from '../../../src/ui/lib/store.ts';
+import { chatsLoading, conversationMap, conversations, messages, messagesFor, putMessage, readWhileLoading, upsertChat, upsertChats } from '../../../src/ui/lib/store.ts';
 import { agent } from '../chat/harness.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
@@ -90,4 +91,36 @@ test('a chat the person reads while the others still come in has no dot afterwar
   const other = chats.find((chat) => chat !== read)!;
   assert.deepEqual([row(read).unread, row(other).unread], [0, 8]);
   assert.deepEqual([a.h.chats.summary(read).unread, a.h.chats.summary(other).unread], [0, 8], 'the read mark went there');
+});
+
+test('the chat the person opens while the others still come in keeps its place until all are here', async () => {
+  const { a, b, chats: [garden], back } = await away();
+  const orders: string[] = [];
+  let read = 0;
+  const look = () => {
+    const now = orderChats(conversations.value).map((chat) => chat.title).join();
+    if (orders.at(-1) !== now) orders.push(now);
+  };
+  const view = () => { // it is lower in the list; its read mark goes with each line that comes, a moment behind it as a call does
+    const lines = messagesFor(garden).peek();
+    if (lines.length < 2 || !unreadHere(row(garden), lines, chatsLoading.value)) return;
+    if (chatsLoading.value) read++;
+    b.h.chats.markRead(garden, 'human', lines.at(-1)!.seq);
+  };
+  windowOf(b, () => { look(); queueMicrotask(view); });
+  await back();
+  assert.ok(read, 'it was read while the others came');
+  assert.deepEqual(orders, ['House,Garden']);
+  assert.deepEqual([row(garden).unread, a.h.chats.summary(garden).unread], [0, 0]);
+});
+
+test('its dot goes as it is opened; when nothing is loading the PC says it', async () => {
+  const { b, chats: [garden] } = await away();
+  windowOf(b, () => undefined);
+  upsertChat({ ...row(garden), unread: 2 });
+  readWhileLoading(garden);
+  assert.equal(row(garden).unread, 2);
+  chatsLoading.value = true;
+  readWhileLoading(garden);
+  assert.equal(row(garden).unread, 0);
 });

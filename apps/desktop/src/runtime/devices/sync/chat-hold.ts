@@ -5,7 +5,8 @@
 // (chats.loaded) and then one by one, as an app from before that event and the listeners in the runtime know it. Who takes in
 // many says so before the first line comes (chats.loading), so the windows keep their rows as they are meanwhile. A list held
 // for long changes every now and then, so a catch-up that never ends keeps nothing back for good.
-// What this PC changes itself does not come by here: a line written while the list is held is in it at once.
+// What this PC changes itself does not come by here: a line written while the list is held is in it at once. Only a read mark
+// waits when its chat is kept (heldBack): it would show the lines that came with it, and the chat would jump as it is opened.
 // Owns: when the windows hear of a chat that changed by the sync. Never: what a chat's row says (chat/service.ts).
 
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
@@ -30,6 +31,12 @@ export function chatChanged(s: RuntimeServices, id: string): void {
   const held = heldOf(s);
   held.chats.add(id);
   if (!held.holders) tell(s, held);
+}
+
+/** The windows do not know yet what came into this chat: they hear of it with the others. */
+export function heldBack(s: Pick<RuntimeServices, 'bus'>, id: string): boolean {
+  const held = LISTS.get(s.bus);
+  return !!held?.holders && held.chats.has(id);
 }
 
 /** Holds the list until the returned function is called (once counts). `loading`: the windows hear of it at once. */

@@ -66,6 +66,8 @@ test('unreadHere: while chats come in the lines say it, since the summary is the
   assert.equal(unreadHere(chat(0, 12), lines, true), true);
   assert.equal(unreadHere(chat(0, 13), lines, true), false, 'read up to the last one');
   assert.equal(unreadHere(chat(0, 12), [msg('human', { seq: 13 }), status('note', 'x', { seq: 14 })], true), false, 'the person\'s own and silent ones');
+  const done = [status('task_done', 'Done: x', { seq: 14 })];
+  assert.deepEqual([unreadHere(chat(0, 12), done, true), unreadHere(chat(0, 14), done, true)], [true, false], 'a finished task counts, as in the summary');
   assert.equal(unreadHere(chat(0, 12, { members: [member('ag_manager', 0)] }), lines, true), false, 'the person is not in it');
   assert.deepEqual(captureStart(chat(0, 12), true), { seq: 12 }, 'so the divider has its place too');
 });
