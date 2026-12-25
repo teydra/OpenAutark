@@ -30,14 +30,18 @@ Object.assign(pageStorage!, {
   async remove(key: string) { disk.delete(key); },
   async values(prefix: string) {
     const rows = [...disk].filter(([key]) => key.startsWith(prefix)).map(([, value]) => structuredClone(value));
-    if (prefix === 'draft:') await boot.promise;
+    if (prefix === 'owner-draft:') await boot.promise;
     return rows;
   },
 });
 
+const { loadSession } = await import('../../../src/ui/lib/session.ts');
+const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+rpc.status.value = 'open';
+await connect();
 const { clearDraft, draftFor, flushDraft, seedDrafts, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
-const stale = (conversationId: string, text: string) => disk.set(`draft:${conversationId}`, { conversationId, at: 10, text, attachments: [] });
+const stale = (conversationId: string, text: string) => disk.set(`owner-draft:${conversationId}`, { conversationId, at: 10, text, attachments: [] });
 
 test('D: a change made here while the recovery read is pending wins – typing and a saved clear – and the old text never reaches the PC; an untouched field takes the offline draft', async () => {
   stale('typed', 'old'); stale('cleared', 'old'); stale('fresh', 'offline');

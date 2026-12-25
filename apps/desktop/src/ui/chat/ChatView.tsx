@@ -9,7 +9,8 @@
 // the list can show the "New messages" divider.
 // 04.12.2026 (owner: a task opens as the normal chat): a task's room is this view too (tasks/TaskChat.tsx – the same
 // header, list, ask strip, live bar, composer and details panel; no second layout); ChatPlaceholder is the frame while
-// a chat is not there yet or is gone.
+// a chat is not there yet or is gone; NotHere says which of the two (24.12.2026: a phone away from its PC says in words that it
+// does not hold the chat, instead of loading forever, and shows no sign while it still reads its own store).
 // Owns: chat layout, read marking and the catch-up start. Never: message rendering details (MessageList/Item).
 
 import type { ComponentChildren } from 'preact';
@@ -17,6 +18,7 @@ import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
 import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
+import { readsLocal, storeRead } from '../lib/local-store.ts';
 import { atDevice } from '../lib/at-device.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
@@ -33,6 +35,7 @@ import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
+import { down } from '../shell/connection-line.ts';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
 import { useSignal } from '@preact/signals';
 
@@ -44,6 +47,14 @@ export function ChatPlaceholder(props: { lead?: HeaderCell; children: ComponentC
       <div class="chat-body"><div class="chat-column"><div class="chat-missing">{props.children}</div></div></div>
     </div>
   );
+}
+
+/** What stands in place of a chat or a task's room the page does not have: that it is gone; nothing while this phone still reads its own store (a moment); that this phone does not hold it, once the PC was away for its grace (a link still being made claims nothing); else that it is on its way. */
+export function NotHere(props: { task?: boolean; gone?: boolean }) {
+  if (props.gone) return <EmptyState>{props.task ? 'This task is gone.' : 'This chat is no longer available.'}</EmptyState>;
+  if (!storeRead.value) return null;
+  if (readsLocal() && down.value) return <EmptyState>{props.task ? 'This task is not on this phone yet. It comes as soon as the phone reaches the PC.' : 'This chat is not on this phone yet. It comes as soon as the phone reaches the PC.'}</EmptyState>;
+  return <Spinner />;
 }
 
 /** `embedded`: the column only (list and composer) – beside a meeting (meeting/MeetingView.tsx), which has its own head. */
@@ -67,21 +78,25 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   }, [conversationId]);
 
   // Not in the store (hidden from chats.list, or dropped by a reconnect reload): fetch it.
-  // A failed fetch (connection lost) is tried again once the connection is back.
+  // A failed fetch (connection lost) is tried again once the connection is back. A phone reads its own store to the end first.
   const missing = !chat;
   const online = rpc.status.value === 'open';
+  const whole = storeRead.value;
   useEffect(() => {
     gone.value = false;
-    if (!missing || !online) return;
+    if (!missing || !online || !whole) return;
     let alive = true;
     ensureConversation(conversationId).then((found) => { if (alive) gone.value = !found; }, () => undefined);
     return () => { alive = false; };
-  }, [conversationId, missing, online]);
+  }, [conversationId, missing, online, whole]);
 
-  // Capture the read cursor before the read effect below moves it (effects run in this order).
+  // Capture the read cursor before the read effect below moves it (effects run in this order). A phone's first summary can be
+  // older than its store: "nothing new" counts once that is read.
   useEffect(() => {
-    if (chat && start.peek() === undefined) start.value = captureStart(chat);
-  }, [conversationId, missing]);
+    if (!chat || start.peek() !== undefined) return;
+    const from = captureStart(chat);
+    if (from || whole) start.value = from;
+  }, [conversationId, missing, whole]);
 
   // Mark read when new messages arrive while the person is at this chat, else when they are back (lib/at-device.ts) –
   // once this connection's PC gave the lines (a phone shows its own copy first, whose seqs may be another PC's:
@@ -94,7 +109,7 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   }, [conversationId, lastSeq, chat?.unread, live]);
 
   if (!chat) {
-    const why = gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />;
+    const why = <NotHere gone={gone.value} />;
     return embedded ? <div class="chat-missing">{why}</div> : <ChatPlaceholder lead={chatLead()}>{why}</ChatPlaceholder>;
   }
 

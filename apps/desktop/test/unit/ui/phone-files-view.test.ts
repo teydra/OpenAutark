@@ -1,0 +1,360 @@
+// 24.12.2026: what a person sees of a message's picture and recording in a phone app (chat/PhoneFiles.tsx with
+// chat/VoicePlayer.tsx): a recording is not loaded because it is drawn, one tap loads and plays it, what the phone holds is
+// there at the next start without a connection, and what it does not hold says so and comes with the connection. The same for
+// a picture inside an agent's block (blocks/ui/media-link.tsx).
+// The real views, file calls (lib/files.ts) and store (pwa/kept-files.ts) run here, bundled with esbuild, in node:vm over a small
+// DOM stand-in; the connection and the icons are stood in. A new page on the same storage is the app's next start.
+// Owns: these assertions. Never: styles, sound or a WebView (test/e2e).
+
+import { build, test } from '../../helpers/esbuild-gate.ts';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { Node, tinyDocument } from '../../helpers/dom-node.ts';
+import { memoryIdb } from './memory-idb.ts';
+
+const UI = path.resolve(import.meta.dirname, '../../../src/ui');
+
+/** The modules replaced, by their path under src/ui. `lab` is this test's side of them. */
+const STUBS: Record<string, string> = {
+  'lib/rpc.ts': `import { signal } from '@preact/signals';
+    const opened = new Set();
+    export class RpcError extends Error {}
+    export const errorText = (error) => String(error?.message ?? error);
+    export const rpc = { status: signal(lab.online ? 'open' : 'connecting'), call: (method, params) => lab.call(method, params), on: () => () => {},
+      onOpen: (fn) => { lab.listening = true; opened.add(fn); return () => opened.delete(fn); } };
+    lab.opens = () => { rpc.status.value = 'open'; for (const fn of [...opened]) fn(); };
+    lab.closes = () => { rpc.status.value = 'connecting'; };`,
+  'lib/people.ts': 'export const isPersonSession = () => false;',
+  'lib/platform.ts': `export const platform = 'pwa';`,
+  'lib/ui.tsx': `import { h } from 'preact';
+    export const IconButton = (props) => h('button', { 'aria-label': props.label, onClick: props.onClick });
+    export const Icon = () => null;
+    export const Spinner = (props) => h('spinner', { 'aria-label': props.label });`,
+  'workspace/SaveButton.tsx': 'export const SaveButton = () => null;',
+};
+
+const bundle = await build({
+  stdin: { resolveDir: UI, loader: 'ts', contents: `import { h } from 'preact'; import { useLinkFile } from './blocks/ui/media-link.tsx';
+    export function BlockPicture({ fileId }) { const { url, note } = useLinkFile(fileId, 'image'); return url ? h('img', { src: url }) : note; }
+    export { h, render } from 'preact'; export { PhonePicture, PhoneRecording, pictureBox } from './chat/PhoneFiles.tsx';
+    export { fileFacts, uploadFile } from './lib/files.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
+  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
+  plugins: [{
+    name: 'stubs',
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /^\.\.?\/.*\.tsx?$/ }, (args) => {
+        const file = path.resolve(args.resolveDir, args.path);
+        const name = path.relative(UI, file).split(path.sep).join('/');
+        return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
+      });
+      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: UI }));
+    },
+  }],
+});
+
+const SIZE = 2048;
+const voice = { fileId: 'voice-1', name: 'Recording.webm', mime: 'audio/webm', size: SIZE, durationMs: 65_000 };
+const picture = { fileId: 'picture-1', name: 'garden.png', mime: 'image/png', size: SIZE, width: 720, height: 360 };
+const ON_PC = 'On your PC – comes when this phone is connected';
+const wait = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
+
+/** Waits for the state itself, not for a time. */
+async function until(what: string, holds: () => boolean): Promise<void> {
+  const end = Date.now() + 5_000;
+  while (!holds()) {
+    if (Date.now() > end) assert.fail(`never: ${what}`);
+    await wait(5);
+  }
+}
+
+/** An element as far as these views touch it; a player counts how often it was started. */
+class Element extends Node {
+  style: Record<string, string> = {};
+  paused = true;
+  currentTime = 0;
+  duration = Number.NaN;
+  plays = 0;
+  load() { /* takes the tap, nothing to load yet */ }
+  play() { this.paused = false; this.plays++; return Promise.resolve(); }
+  pause() { this.paused = true; }
+}
+
+/** One start of the app on `storage`: `asked` are the files it asked its PC for. An ask without a connection waits for it, as the page's own queue does. */
+function start(t: { after(fn: () => void): void }, { online = true, offlineKnown = false } = {}) {
+  const spinners: Element[] = [];
+  /** Every text that stood on the page, also for a blink. */
+  const said: string[] = [];
+  const queue: Array<() => void> = [];
+  const urls = new Map<string, Blob>();
+  const lab = {
+    online, listening: false, opens: () => undefined, closes: () => undefined,
+    asked: [] as string[],
+    /** The files it asked its PC about: name, kind and size, no bytes. */
+    facts: [] as string[],
+    gone: new Set<string>(),
+    /** Set: an answer waits for it. */
+    hold: undefined as Promise<void> | undefined,
+    /** Set: an ask without a connection is given up once this comes, as the page's own queue does after a few seconds. */
+    givesUp: undefined as Promise<void> | undefined,
+    call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string }) => {
+      if (method === 'files.upload') return { id: `sent-${params.name}`, name: params.name, mime: params.mime, size: Buffer.from(params.dataBase64, 'base64').length, createdAt: 1 };
+      const online = () => (lab.online ? undefined : new Promise<void>((go) => { queue.push(go); }));
+      if (method === 'files.get') { lab.facts.push(params.id); if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
+      assert.equal(method, 'files.piece');
+      lab.asked.push(params.id);
+      await online();
+      await lab.hold;
+      if (lab.gone.has(params.id)) throw Object.assign(new Error('gone'), { code: 'not_found' });
+      return { data: Buffer.alloc(SIZE, params.id).toString('base64'), size: SIZE, mime: params.id.startsWith('picture') ? 'image/png' : 'audio/webm' };
+    },
+  };
+  const { indexedDB, IDBKeyRange } = globalThis;
+  const createTextNode = (text: string) => {
+    const node = tinyDocument.createTextNode(text);
+    said.push(text);
+    let now = text;
+    Object.defineProperty(node, 'data', { get: () => now, set: (next: string) => { now = next; said.push(next); } });
+    return node;
+  };
+  const document = { ...tinyDocument, createTextNode, createElementNS: (_: string, name: string) => { const node = new Element(name); if (name === 'spinner') spinners.push(node); return node; } };
+  const context = vm.createContext({
+    lab, document, console, indexedDB, IDBKeyRange, Blob, atob, btoa, setTimeout, clearTimeout, queueMicrotask,
+    URL: { createObjectURL: (blob: Blob) => { const url = `blob:page/${urls.size + 1}`; urls.set(url, blob); return url; }, revokeObjectURL: () => undefined },
+    requestAnimationFrame: (fn: () => void) => setTimeout(fn, 5), cancelAnimationFrame: (id: NodeJS.Timeout) => clearTimeout(id),
+    navigator: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l', onLine: !offlineKnown, storage: { estimate: async () => ({ quota: 1e12 }) } },
+  });
+  vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
+  const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const chip = (more: { why?: string; length?: number; busy?: boolean; onOpen?: () => void }) => page.h('chip', { length: more.length, busy: more.busy ? 'yes' : undefined, onClick: more.onOpen }, more.why ?? 'a file');
+  const draw = (view: string, props: object) => {
+    const root = new Element('root');
+    page.render(page.h(page[view], { chip, ...props }), root);
+    t.after(() => page.render(null, root));
+    const button = () => root.all('button')[0]!;
+    return {
+      root,
+      button,
+      sound: () => root.all('audio')[0] as Element,
+      image: () => root.all('img')[0],
+      text: () => root.textContent,
+      src: () => (root.all('audio')[0] ?? root.all('img')[0])?.attributes.src,
+      tap: () => (root.all('chip')[0] ?? button()).fire('Click'),
+    };
+  };
+  return {
+    page, lab, spinners, urls, said,
+    voice: (attachment: object = voice) => draw('PhoneRecording', { attachment, voice: true }),
+    recording: (attachment: object = voice) => draw('PhoneRecording', { attachment }),
+    picture: (attachment: object = picture) => draw('PhonePicture', { attachment, alone: true, onOpen: () => undefined }),
+    block: (fileId: string) => draw('BlockPicture', { fileId }),
+    connect: () => { lab.online = true; lab.opens(); for (const go of queue.splice(0)) go(); },
+    cut: () => { lab.online = false; lab.closes(); },
+  };
+}
+const kept = (idb: ReturnType<typeof memoryIdb>, id: string) => until(`${id} is on the phone`, () => idb.rows.has(`file:${id}`));
+
+test('a voice message stands there with its length and is not loaded for it; one tap loads it and plays it once', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  const view = app.voice();
+  assert.equal(view.text(), '1:05', 'the length its line names');
+  await wait(100);
+  assert.deepEqual(app.lab.asked, [], 'drawing it costs no data');
+  assert.equal(view.src(), undefined);
+
+  let answer = () => undefined as void;
+  app.lab.hold = new Promise((done) => { answer = done; });
+  view.tap();
+  await until('a loading sign while it comes', () => view.root.all('spinner').length === 1);
+  answer();
+  await until('it plays', () => view.sound().plays === 1);
+  assert.match(view.src()!, /^blob:/);
+  assert.deepEqual(app.lab.asked, ['voice-1']);
+  assert.equal(view.root.all('spinner').length, 0);
+});
+
+test('a recording whose line names no length shows its size, and the length as soon as the media library names it', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  const view = app.voice({ ...voice, durationMs: undefined });
+  assert.equal(view.text(), '2 KB');
+  app.page.recordingLengths.value = new Map([['voice-1', 9_000]]);
+  await until('the length', () => view.text() === '0:09');
+  assert.deepEqual(app.lab.asked, []);
+});
+
+test('at the next start without a connection the picture and the voice message are there, with no loading sign and no word', async (t) => {
+  const idb = memoryIdb();
+  const before = start(t);
+  before.picture();
+  before.voice().tap();
+  await Promise.all([kept(idb, 'picture-1'), kept(idb, 'voice-1')]);
+
+  const after = start(t, { online: false, offlineKnown: true });
+  const [seen, heard] = [after.picture(), after.voice()];
+  await until('the picture', () => !!seen.image());
+  await until('the voice message', () => !!heard.src());
+  assert.deepEqual([after.lab.asked, after.spinners.length, seen.text()], [[], 0, '']);
+  assert.equal(after.said.includes(ON_PC), false, 'also not for a blink');
+  assert.equal(after.urls.get(seen.src()!)!.type, 'image/png');
+  heard.tap();
+  assert.equal(heard.sound().plays, 1, 'it plays without a connection');
+  assert.equal(heard.text(), '1:05');
+});
+
+test('what the phone does not hold says where it is, and comes with the connection – a recording without starting to sound by itself', async (t) => {
+  memoryIdb();
+  const app = start(t, { online: false, offlineKnown: true });
+  const [seen, heard] = [app.picture(), app.voice()];
+  await until('the picture says it', () => seen.text() === 'On your PC – comes when this phone is connected');
+  assert.equal(heard.text(), '1:05', 'nothing is wrong with a recording nobody asked for');
+  heard.tap();
+  await until('the recording says it', () => /^On your PC – comes when this phone is connected/.test(heard.text()));
+  heard.tap(); // tapping again while offline must not start playback when the connection returns
+  app.connect();
+  await until('the picture', () => !!seen.image());
+  await until('the recording', () => !!heard.src());
+  await wait(50);
+  assert.equal(heard.sound().plays, 0);
+  heard.tap();
+  assert.equal(heard.sound().plays, 1);
+});
+
+test('a kept picture whose bytes the phone lost says at once where it is, and comes with the connection', async (t) => {
+  const idb = memoryIdb();
+  start(t).picture();
+  await kept(idb, 'picture-1');
+  idb.rows.delete('file:picture-1'); // its small row stands
+  assert.ok(idb.rows.has('file-facts:picture-1'));
+  // The missing bytes are reported after the view has seen the small row, not during the first draw.
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  let reading = false;
+  idb.late = (key) => { if (key !== 'file:picture-1') return undefined; reading = true; return held; };
+  const after = start(t, { online: false, offlineKnown: true });
+  const seen = after.picture();
+  await until('the view is listening and the phone is looking for the bytes', () => after.lab.listening && reading);
+  answer();
+  await until('it says so', () => seen.text() === ON_PC);
+  await wait(300);
+  assert.deepEqual([seen.text(), seen.root.all('spinner').length], [ON_PC, 0]);
+  after.connect();
+  await until('the picture', () => !!seen.image());
+});
+
+test('a phone slow to read its own storage shows its kept picture without a connection', async (t) => {
+  const idb = memoryIdb();
+  start(t).picture();
+  await kept(idb, 'picture-1');
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
+  const seen = start(t, { online: false, offlineKnown: true }).picture();
+  await until('nothing is known of it yet', () => seen.text() === ON_PC);
+  answer();
+  await until('the picture', () => !!seen.image());
+});
+
+test('the same for what a view asks of a file before it shows it (an opened file’s page): the phone’s late word counts', async (t) => {
+  const idb = memoryIdb();
+  start(t).block('picture-1');
+  await kept(idb, 'picture-1');
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
+  const { page, lab } = start(t, { online: false, offlineKnown: true });
+  const told: string[] = [];
+  void page.fileFacts('picture-1').then((ref: { id: string }) => { told.push(ref.id); });
+  await until('the storage is silent, so the PC is asked, too', () => lab.facts.length === 1);
+  assert.deepEqual(told, [], 'neither has answered');
+  answer();
+  await until('the phone’s own answer', () => told.length === 1);
+  assert.deepEqual(told, ['picture-1']);
+});
+
+test('the phone’s late word counts also after the ask at the PC was given up for want of a connection; a file it does not hold is refused then', async (t) => {
+  const idb = memoryIdb();
+  start(t).block('picture-1');
+  await kept(idb, 'picture-1');
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
+  const { page, lab } = start(t, { online: false, offlineKnown: true });
+  let giveUp = () => undefined as void;
+  lab.givesUp = new Promise<void>((go) => { giveUp = go; });
+  const told: string[] = [];
+  for (const id of ['picture-1', 'picture-2']) {
+    void page.fileFacts(id).then((ref: { id: string }) => { told.push(`${ref.id} is here`); }, (error: { code: string }) => { told.push(`${id}: ${error.code}`); });
+  }
+  await until('the storage is silent, so the PC is asked for both', () => lab.facts.length === 2);
+  giveUp();
+  await wait(50);
+  assert.deepEqual(told, [], 'nobody has answered yet: no connection says nothing of the file');
+  answer();
+  await until('the phone’s own answers', () => told.length === 2);
+  assert.deepEqual(told.sort(), ['picture-1 is here', 'picture-2: unavailable']);
+  await assert.rejects(page.fileFacts('picture-2'), { code: 'unavailable' }, 'and at once when the storage is quick to say so');
+});
+
+test('a kept picture in an agent’s block is there without a connection, and no word says otherwise first', async (t) => {
+  const idb = memoryIdb();
+  start(t).block('picture-1');
+  await kept(idb, 'picture-1');
+  const after = start(t, { online: false, offlineKnown: true });
+  const seen = after.block('picture-1');
+  await until('the picture', () => !!seen.image());
+  assert.deepEqual([after.said.filter(Boolean), after.spinners.length, after.lab.asked], [[], 0, []]);
+  const other = after.block('picture-2');
+  await until('one the phone does not hold says so', () => other.text() === ON_PC);
+});
+
+test('a recording the PC does not give says so, and the next tap asks again', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.gone.add('voice-1');
+  const view = app.voice();
+  view.tap();
+  await until('it says so', () => /^Could not be loaded – tap to try again/.test(view.text()));
+  app.lab.gone.clear();
+  view.tap();
+  await until('it plays', () => view.sound().plays === 1);
+  assert.deepEqual(app.lab.asked, ['voice-1', 'voice-1']);
+});
+
+test('a recording sent from this phone is ready without a load', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  const view = app.voice({ ...voice, fileId: 'sent-take.webm' });
+  await wait(30);
+  await app.page.uploadFile(new Blob([Buffer.alloc(SIZE, 'x')], { type: 'audio/webm' }), 'take.webm');
+  await until('it is ready', () => !!view.src());
+  assert.deepEqual([app.lab.asked, view.sound().plays], [[], 0]);
+});
+
+test('another recording is a chip until it is tapped, then the plain player', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  const view = app.recording();
+  await wait(50);
+  assert.deepEqual([view.root.all('chip')[0]!.attributes.length, app.lab.asked], ['65000', []]);
+  view.tap();
+  await until('the player', () => !!view.src());
+  assert.equal(view.root.all('chip').length, 0);
+});
+
+test('a picture’s box has its final size before the picture is there', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  assert.deepEqual({ ...app.page.pictureBox({ width: 720, height: 360 }) }, { width: '360px', aspectRatio: '720 / 360' });
+  assert.deepEqual({ ...app.page.pictureBox({ width: 400, height: 800 }) }, { width: '160px', aspectRatio: '400 / 800' }, 'at most 320 high');
+  assert.deepEqual({ ...app.page.pictureBox({ width: 40, height: 20 }) }, { width: '40px', aspectRatio: '40 / 20' }, 'a small one is not blown up');
+  assert.equal(app.page.pictureBox({ width: undefined, height: undefined }), undefined);
+});
+
+test('only a phone app has these views: a PC’s window and a browser keep theirs', () => {
+  const source = readFileSync(path.join(UI, 'chat/Attachments.tsx'), 'utf8');
+  assert.match(source, /if \(!onPhoneLink\(\)\) return <ImageThumb attachment=\{attachment\}/);
+  assert.match(source, /if \(!onPhoneLink\(\)\) return <AudioPlayer \{\.\.\.props\} \/>;/);
+});

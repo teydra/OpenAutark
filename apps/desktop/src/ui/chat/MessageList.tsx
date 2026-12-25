@@ -24,6 +24,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
+import { storeRead } from '../lib/local-store.ts';
 import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { receiptFor } from './receipts.ts';
 import { useLineReceipts } from './line-receipts.ts';
@@ -55,6 +56,13 @@ function elementFor(root: HTMLElement, rows: Row[], messageId: string): Element 
   return find(messageId) ?? (line ? find(line) : null);
 }
 
+/** The topmost line on screen and where it stands. */
+function lineInView(scroller: HTMLElement): { el: Element; at: number } | undefined {
+  const edge = scroller.getBoundingClientRect().top;
+  const el = [...scroller.querySelectorAll('[data-message-id]')].find((line) => line.getBoundingClientRect().bottom > edge);
+  return el && { el, at: el.getBoundingClientRect().top };
+}
+
 export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null }) {
   const { conversationId } = props;
   const list = messagesFor(conversationId).value;
@@ -66,7 +74,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const slip = useRef<number | null>(null);
   /** The scroller's size as the resize observer last saw it ("w x h"). */
   const box = useRef('');
-  const anchor = useRef<{ height: number; top: number } | null>(null);
+  const anchor = useRef<{ height: number; top: number; line?: { el: Element; at: number } } | null>(null);
   /** A finger is on the list: the person holds it, and nothing sticks it to the newest line under them. */
   const touching = useRef(false);
   /** The oldest rendered line, and how many lines were rendered. */
@@ -83,7 +91,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const room = conversationMap.value.get(conversationId)?.task === true;
   const live = listIsLive(conversationId);
   /** The room's first line is here: its history ended, or it holds none (a phone's own copy never says it ended). */
-  const complete = historyComplete.has(conversationId) || (live && !list.some((message) => !isSending(message)));
+  const complete = historyComplete.has(conversationId) || (live && storeRead.value && !list.some((message) => !isSending(message)));
   // Away from the newest line, and under a finger, the window keeps its oldest line: new lines below grow it instead of
   // sliding it, which took a line off the top above the one being read – the browser's own scroll anchoring missed that at
   // times (2.1.88). It grows to MAX_WINDOW lines (or the window paged up to) and slides beyond; a kept line deleted keeps the count.
@@ -94,6 +102,12 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     start = Math.max(0, list.length - Math.max(windowSize, MAX_WINDOW), Math.min(kept === -1 ? list.length - shownCount.current : kept, slid));
   }
   const visible = list.slice(start);
+  // Lines coming in above the ones on screen while the person is away from the end or holds the list – a phone's history right
+  // after its first screen (24.12.2026, pwa/local-page.ts), an older page – move nothing the person sees, also where the browser
+  // itself keeps no line in place (WKWebView).
+  if (scroller.current && first.current && !anchor.current && (!atBottom.current || touching.current) && visible.findIndex((message) => message.id === first.current) > 0) {
+    anchor.current = { height: scroller.current.scrollHeight, top: scroller.current.scrollTop, line: lineInView(scroller.current) }; // the line itself: new ones may come in below at the same moment
+  }
   first.current = visible[0]?.id ?? null;
   shownCount.current = visible.length;
   const rows = groupRows(visible);
@@ -142,7 +156,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     const el = scroller.current;
     if (!el) return;
     if (anchor.current) {
-      scrollTo(el, el.scrollHeight - anchor.current.height + anchor.current.top);
+      const { height, top, line } = anchor.current;
+      scrollTo(el, line?.el.isConnected ? el.scrollTop + line.el.getBoundingClientRect().top - line.at : el.scrollHeight - height + top);
       anchor.current = null;
     } else if (atBottom.current && !touching.current) {
       scrollTo(el, el.scrollHeight);
@@ -337,8 +352,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   return (
     <div class="message-scroller" ref={scroller} onScroll={onScroll}>
       <div class="message-column" role="log" aria-live="polite" aria-relevant="additions">
-        {loadingOlder && <div class="older-loading"><Spinner size={14} /></div>}
-        {props.loading && <div class="older-loading"><Spinner size={16} /></div>}
+        {loadingOlder && storeRead.value && <div class="older-loading"><Spinner size={14} /></div>}
+        {props.loading && storeRead.value && <div class="older-loading"><Spinner size={16} /></div>}
         {room && start === 0 && complete && <TaskStart taskId={conversationId} roomId={conversationId} lines={list} />}
         {nodes}
         <NewPill count={below} onClick={toNewest} />

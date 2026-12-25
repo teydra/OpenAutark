@@ -76,6 +76,18 @@ public final class ShellWiringTest {
                 && downloads.contains("DISK.execute(() -> {") && downloads.contains("PartFiles.sweepOnce(cache, System.currentTimeMillis())"), "the start sweeps old cache parts off the main thread");
         check(downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") > 0 && downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") < downloads.indexOf("File.createTempFile(\"download\"")
                 && downloads.contains("PartFiles.begin(part);") && downloads.contains("PartFiles.end(part);") && downloads.contains("PartFiles.end(done);"), "the first download of a process sweeps before it creates a part; a running part is registered until it ends");
+        // 24.12.2026: captures, bubble files and parts of shared files went only when the same thing was used again; now once after
+        // the start too, away from the main thread – and nothing of the running process ever goes (it may wait in a draft).
+        int tidy = opened.indexOf("private static void tidy(Context app)");
+        String tidying = tidy < 0 ? "" : opened.substring(tidy, opened.indexOf("\n    }\n", tidy));
+        check(opened.indexOf("optional(() -> tidy(app));", appStart) > appStart && opened.indexOf("optional(() -> tidy(app));", appStart) < opened.indexOf("createWebView();", appStart)
+                && tidying.contains("if (tidied) return;") && tidying.contains("new Thread(") && tidying.contains("TIDY_AFTER_MS")
+                && tidying.contains("CaptureFiles.sweep(app)") && tidying.contains("BubblePick.sweep(app)") && tidying.contains("SharedFiles.sweep(app)"), "the start clears old leftovers late and off the main thread");
+        String pick = source("phoneuse/BubblePick.java"), shared = source("phoneuse/SharedFiles.java");
+        for (String keeper : new String[] { capture, pick, shared })
+            check(keeper.contains("static final OldFiles OLD = new OldFiles(") && keeper.contains("OLD.once(") && !keeper.contains("lastModified()") && !keeper.contains("getLastModifiedTime("), "old files go by OldFiles alone, once per process");
+        check(capture.indexOf("sweep(context);") > 0 && capture.indexOf("sweep(context);") < capture.indexOf("file.createNewFile()")
+                && pick.indexOf("sweep(context);") > 0 && pick.indexOf("sweep(context);") < pick.indexOf("file.createNewFile()"), "and before the process' first own file");
         // 18.12.2026: a saved file opens from the page, read by the app Android picks and by no other.
         check(port.contains("case \"open\": openSaved(text(in, \"file\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
         check(downloads.contains("Intent.ACTION_VIEW).setDataAndType(kept.uri, type)") && downloads.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK") && !downloads.contains("Uri.fromFile(")

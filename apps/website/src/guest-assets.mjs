@@ -20,7 +20,7 @@ export async function guestAssets(root) {
   const read = (file) => readFile(join(root, file), 'utf8');
   const styles = (name) => read(`../desktop/src/ui/styles/${name}.css`);
   const files = {
-    'app.css': (await Promise.all([styles('tokens'), styles('base'), styles('meeting'), read('src/assets/meet.css')])).join('\n'),
+    'app.css': (await Promise.all([styles('tokens'), styles('base'), styles('loader'), styles('meeting'), read('src/assets/meet.css')])).join('\n'),
     'vendor/preact.js': await read('src/vendor/preact/preact.js'),
     'vendor/hooks.js': (await read('src/vendor/preact/hooks.js')).replace('from"preact"', 'from"./preact.js"'),
     'vendor/LICENSE': await read('src/vendor/preact/LICENSE'),

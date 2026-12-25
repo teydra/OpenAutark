@@ -2,9 +2,9 @@
 // the ready request (FeedbackReport.body: already redacted, its screenshot in it); the file's name is the document's id, so a
 // retry never makes a second report – then sent, and the file goes once Firebase has it. What stayed goes in later rounds,
 // oldest first; a dead connection ends the round. What Firebase refuses for good (a 4xx that is no "busy") is not kept when it
-// is new – its text stays in the form, with the reason – and one that waited goes REFUSED_KEPT_MS after it was written, so it
-// is not sent again for ever; the next one still goes. A phone that can keep nothing (no space) still sends. One thread at a
-// time (FeedbackSend's worker).
+// is new – its text stays in the form, with the reason. One that waited stays (24.12.2026: it is the only copy; until then it
+// was deleted, unseen) and is tried once a day from REFUSED_KEPT_MS after it was written; the next one still goes. A phone that
+// can keep nothing (no space) still sends. One thread at a time (FeedbackSend's worker).
 // Never: Android classes, the network itself (Sender), the form's draft, or a company's data.
 package com.teydralab.autark.android.feedback;
 
@@ -37,8 +37,9 @@ final class FeedbackOutbox {
         Sent(boolean safe, String error) { this.safe = safe; this.error = error; }
     }
 
-    /** How long a report that waited is tried again although Firebase refuses it: its rules may be put right meanwhile. */
-    static final long REFUSED_KEPT_MS = 3 * 24 * 60 * 60_000L;
+    private static final long DAY_MS = 24 * 60 * 60_000L;
+    /** How long a report that waited is tried in every round although Firebase refuses it; after that once a day. */
+    static final long REFUSED_KEPT_MS = 3 * DAY_MS;
     private static final String NAME = "[0-9]{13}-[0-9a-f-]{36}\\.json";
     private final File folder;
 
@@ -88,17 +89,20 @@ final class FeedbackOutbox {
     private static boolean refused(int status) { return status >= 400 && status < 500 && status != 408 && status != 429 && !FeedbackReport.arrived(status); }
 
     /** Sends what waits at `now`. True when another round soon may bring more: the connection died, or Firebase is busy; a report
-     *  it refuses waits for the app's next start or return, and goes once it is REFUSED_KEPT_MS old. */
+     *  it refuses waits for the app's next start or return, once it is REFUSED_KEPT_MS old for the next day. */
     boolean round(Sender sender, long now) {
         boolean soon = false;
         for (String id : waiting()) {
+            boolean old = now - Long.parseLong(id.substring(0, 13)) >= REFUSED_KEPT_MS;
+            long rested = now - file(id).lastModified(); // since its last refusal; negative after the clock was set back
+            if (old && rested >= 0 && rested < DAY_MS) continue;
             String body;
             try { body = new String(Files.readAllBytes(file(id).toPath()), StandardCharsets.UTF_8); } catch (IOException unreadable) { continue; }
             try {
                 int status = sender.send(id, body).status;
                 if (FeedbackReport.arrived(status)) file(id).delete();
                 else if (!refused(status)) soon = true;
-                else if (now - Long.parseLong(id.substring(0, 13)) >= REFUSED_KEPT_MS) file(id).delete();
+                else file(id).setLastModified(now);
             } catch (IOException dead) {
                 return true;
             }

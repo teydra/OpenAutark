@@ -1,5 +1,5 @@
 // B-082 (decision 6): a dictation piece whose upload failed (link down, phone offline) waits here – in the page's one
-// outbox (lib/outbox.ts, 'dictation:<key>'), so it plays at once and survives a reload. flush() uploads the held
+// outbox (lib/outbox.ts, 'held-dictation:<author>:<key>'), so it plays at once and survives a reload. flush() uploads the held
 // pieces, oldest first, once the link is back; each one uploaded leaves the store and is reported (composer/voice.ts
 // swaps its chip for the uploaded file). In a draft a held piece is an audio chip whose fileId is HELD_PREFIX + key
 // (no file id: the runtime never stores it in a draft) and whose type is the piece's own (a WAV – the one format, Einfach-
@@ -11,11 +11,14 @@
 
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
+import { localAuthor } from './draft-author.ts';
 import { Outbox, pageStorage, type Delivered, type Delivery, type KeyValue } from './outbox.ts';
 
 /** A held piece's chip fileId starts with this ('/' never occurs in a file id). */
 export const HELD_PREFIX = 'held/';
-const KEY_PREFIX = 'dictation:';
+// The old dictation:<key> entries have no trustworthy author. Keep them intact, never guess.
+type Upload = (blob: Blob, name: string, owner: string | undefined, key: string) => Promise<FileRef>;
+type Report = (held: HeldTake, ref: FileRef) => unknown; // false: the draft has not been saved; keep the bytes
 
 export interface HeldTake {
   key: string;
@@ -39,21 +42,24 @@ function valid(value: unknown): value is Stored {
 
 const view = ({ blob, ...held }: Stored): HeldTake => ({ ...held, mime: blob.type || 'audio/wav' });
 
-export class TakeStore {
+class AuthorTakes {
   private readonly box: Outbox<Stored>;
   private readonly urls = new Map<string, string>();
+  /** Deleted, or handed to a Send: no list shows it and no flush uploads it. */
   private readonly dropped = new Set<string>();
+  /** Of those, the ones a Send has: their bytes stay until it drops them itself. */
+  private readonly taken = new Set<string>();
   private readonly delivery: Delivery;
   /** How the last flush() said to upload and to report (the loop's own rounds use it; none before the first flush). */
-  private way: { upload: (blob: Blob, name: string) => Promise<FileRef>; onUploaded: (held: HeldTake, ref: FileRef) => void } | undefined;
+  private way: { upload: Upload; onUploaded: Report; ready: () => boolean } | undefined;
   private seq = 0;
   private readonly now: () => number;
 
-  constructor(kv: KeyValue | null, now: () => number = Date.now) {
-    this.box = new Outbox({ prefix: KEY_PREFIX, key: (entry) => entry.key, at: (entry) => entry.at, valid }, kv);
+  constructor(scope: string, kv: KeyValue | null, now: () => number) {
+    this.box = new Outbox({ prefix: `held-dictation:${scope}:`, key: (entry) => entry.key, at: (entry) => entry.at, valid }, kv);
     this.now = now;
     // a dropped piece is passed by, and nothing is tried before a caller said how to upload and report
-    this.delivery = this.box.delivery((entry) => this.upload(entry), { list: async () => (this.way ? this.entries() : []) });
+    this.delivery = this.box.delivery((entry) => this.upload(entry), { list: async () => (this.way?.ready() ? this.entries() : []) });
   }
 
   /** Holds a piece (memory at once, IndexedDB when it can). */
@@ -72,6 +78,7 @@ export class TakeStore {
   async take(key: string): Promise<{ blob: Blob; name: string } | undefined> {
     if (this.dropped.has(key)) return undefined;
     this.dropped.add(key);
+    this.taken.add(key);
     const entry = await this.box.get(key);
     return entry && { blob: entry.blob, name: entry.name };
   }
@@ -95,6 +102,7 @@ export class TakeStore {
   /** Deletes a held piece (the person removed its chip, or its take was discarded). */
   async drop(key: string): Promise<void> {
     this.dropped.add(key);
+    this.taken.delete(key);
     await this.forget(key);
   }
 
@@ -103,22 +111,30 @@ export class TakeStore {
    * deleted meanwhile). The first failed upload ends the round: the link is still down. One round at a time, by the
    * outbox's one loop – which, once a caller has said how to upload, also runs it after every (re)connect and after a wait.
    */
-  flush(upload: (blob: Blob, name: string) => Promise<FileRef>, onUploaded: (held: HeldTake, ref: FileRef) => void): Promise<void> {
-    this.way = { upload, onUploaded };
+  flush(upload: Upload, onUploaded: Report, ready: () => boolean): Promise<void> {
+    this.way = { upload, onUploaded, ready };
     this.delivery.start();
     return this.delivery.run();
   }
 
-  /** One piece to the PC: 'sent' once uploaded (or deleted meanwhile), 'waiting' when the upload failed. */
+  /** One piece to the PC: 'sent' once uploaded and reported (or deleted meanwhile: the next piece goes on), 'waiting' when
+   * the upload failed, its author is not at this page any more, its draft was not saved, or a Send has it. */
   private async upload(entry: Stored): Promise<Delivered> {
     const way = this.way;
-    if (!way || this.dropped.has(entry.key)) return 'sent';
-    let ref: FileRef;
-    try { ref = await way.upload(entry.blob, entry.name); } catch { return 'waiting'; }
-    if (this.dropped.has(entry.key)) return 'sent';
-    await this.forget(entry.key);
-    way.onUploaded(view(entry), ref);
-    return 'sent';
+    // A take() in flight is the Send's to drop, only once its own copy is safe; a deleted piece holds nobody up.
+    const gone = (): Delivered | undefined => (!this.dropped.has(entry.key) ? undefined : this.taken.has(entry.key) ? 'waiting' : 'sent');
+    if (!way?.ready()) return 'waiting';
+    if (gone()) return gone()!;
+    try {
+      const ref = await way.upload(entry.blob, entry.name, entry.owner, entry.key);
+      if (gone()) return gone()!;
+      if (!way.ready()) return 'waiting';
+      const kept = await way.onUploaded(view(entry), ref) === false;
+      if (gone()) return gone()!;
+      if (kept) return 'waiting';
+      await this.forget(entry.key);
+      return 'sent';
+    } catch { return gone() ?? 'waiting'; }
   }
 
   private async entries(): Promise<Stored[]> {
@@ -129,6 +145,48 @@ export class TakeStore {
     const url = this.urls.get(key);
     if (url) { this.urls.delete(key); try { URL.revokeObjectURL(url); } catch { /* gone already */ } }
     await this.box.remove(key);
+  }
+}
+
+/** Every author has a separate outbox, send loop, object URLs and in-flight claims. A delayed
+ * write or handover to Send uses the author captured before the first await. */
+export class TakeStore {
+  private readonly authors = new Map<string, AuthorTakes>();
+  private readonly kv: KeyValue | null;
+  private readonly now: () => number;
+
+  constructor(kv: KeyValue | null, now: () => number = Date.now) {
+    this.kv = kv;
+    this.now = now;
+  }
+
+  private for(scope: string): AuthorTakes {
+    if (!this.authors.has(scope)) this.authors.set(scope, new AuthorTakes(scope, scope ? this.kv : null, this.now));
+    return this.authors.get(scope)!;
+  }
+
+  hold(blob: Blob, name: string, owner?: string, scope = localAuthor()): Promise<HeldTake> {
+    return this.for(scope).hold(blob, name, owner);
+  }
+
+  take(key: string, scope = localAuthor()) { return this.for(scope).take(key); }
+  drop(key: string, scope = localAuthor()) { return this.for(scope).drop(key); }
+
+  async list(): Promise<HeldTake[]> {
+    const scope = localAuthor();
+    const held = await this.for(scope).list();
+    return scope === localAuthor() ? held : [];
+  }
+
+  async url(key: string): Promise<string | undefined> {
+    const scope = localAuthor();
+    const url = await this.for(scope).url(key);
+    return scope === localAuthor() ? url : undefined;
+  }
+
+  flush(upload: Upload, onUploaded: Report, ready = () => true): Promise<void> {
+    const scope = localAuthor();
+    return this.for(scope).flush(upload, onUploaded, () => localAuthor() === scope && ready());
   }
 }
 

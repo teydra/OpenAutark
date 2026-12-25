@@ -21,6 +21,7 @@ export interface AppPaths {
   previewPage: string;
   picturePage: string; // what an agent shows in a call (main/picture-window.ts)
   bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
+  loaderCss: string; // the loader's movement for the bubble's page (main/float-bar-page.ts)
   data: string; // userData
   /** Main's folder for the preview copies being written (the runtime stores each and removes it). */
   previews: string;
@@ -50,6 +51,7 @@ export function appPaths(input: PathInput): AppPaths {
     previewPage: path.join(build, 'media-preview-page.js'),
     bridgePage: path.join(build, 'meeting-bridge-page.js'),
     picturePage: path.join(build, 'call-picture-page.js'),
+    loaderCss: path.join(build, 'loader.css'),
     data,
     previews: path.join(data, 'previews'),
     blobs: path.join(data, 'blobs'),

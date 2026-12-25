@@ -1,5 +1,5 @@
 // Owns: the screens – the native connect levels (1 "Connect to Autark" with the big "Scan QR code", "Choose from gallery" (QRPicture) and the small "Enter a code
-// instead"; 2 the full-height scanner with "Choose from gallery"; 2b "Enter a code": a Company ID or My ID, 9 digits grouped 3-3-3 with "Connect"; 3 the wait with
+// instead"; 2 the full-height scanner with "Choose from gallery"; 2b "Enter a code": a Company ID or My ID, 9 digits grouped 3-3-3 with "Connect"; 3 the wait with the loader (AutarkLoader),
 // "Joining <company> …" and the 4-digit code both screens show, and Cancel – Android's PairScreens), the entrance level (the company's local port is taken) and the page's frame (the phone UI the app
 // carries itself, edge to edge, with the bar areas in the page's own colours; no native cover: the page shows its own connection
 // state), and over any of them the AI data question (ConsentScreen: what is sent, where it goes, Agree / Not now). Light and dark follow
@@ -273,7 +273,7 @@ struct WaitingScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image("BrandMark").resizable().scaledToFit().frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).accessibilityHidden(true)
+            AutarkLoader(size: 72, color: Look.ink)
             Text(model.waiting.line).font(.system(size: 18, weight: .semibold)).foregroundStyle(Look.ink).multilineTextAlignment(.center).padding(.top, 24).padding(.horizontal, 24)
             Text(spacedCode).font(.system(size: 44, weight: .bold, design: .monospaced)).foregroundStyle(Look.ink).padding(.top, 16).frame(minHeight: 56).accessibilityIdentifier("pair-code")
             Spacer()
@@ -325,7 +325,7 @@ struct EntranceScreen: View {
     var body: some View {
         VStack(spacing: 14) {
             Spacer()
-            ProgressView()
+            AutarkLoader(size: 56, color: Look.ink)
             Text("Autark is opening").font(.system(size: 22, weight: .bold)).foregroundStyle(Look.ink).accessibilityIdentifier("title")
             Text("Another app on this phone is using the address Autark needs. Autark tries again by itself.")
                 .font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center)

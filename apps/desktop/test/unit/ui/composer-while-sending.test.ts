@@ -22,13 +22,14 @@ const gates: Array<{ body: string; release: (ok: boolean) => void }> = [];
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { messagesFor } = await import('../../../src/ui/lib/store.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
 
 const send = (id: string) => sendDraft({ conversationId: id, body: draftFor(id).peek().text, level: 'normal', mentions: () => [] });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test('the draft is empty right after Send, and a second line can be written and sent while the first is on its way', async () => {
-  session.value = { kind: 'owner', capabilities: [], secrets: true, secure: true, allowedMethods: [] } as never;
+  negotiated.value = session.value = { kind: 'owner', capabilities: [], secrets: true, secure: true, allowedMethods: [] } as never;
+  rpc.status.value = 'open'; // the PC is there and has said whose page this is
   sent.length = 0; gates.length = 0;
   updateDraft('ch_busy', { text: 'first line' });
   const first = send('ch_busy');

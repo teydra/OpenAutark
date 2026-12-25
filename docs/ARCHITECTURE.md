@@ -487,8 +487,8 @@ watcher's ring and morning-pass timers §4.3).
   with state `sending` (drawn with the clock by `MessageItem.tsx`; no separate renderer, no filter of unsent lines), the
   field is free at once, and the outbox gives it to the connected PC again after every reconnect, oldest first, until a
   PC has it – its row with the same id then simply replaces the line (`putMessage`). The outbox entry is the composer's
-  `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is an
-  entry of the same outbox (`draft:<chat>`, latest per chat), so after a reload nothing compares saved drafts with waiting
+  `Draft` that was sent (the same object plus id, time and what goes out); a field's own unanswered `ui.saveDraft` is
+  this device's row `owner-draft:<chat>` (`ui/chat/composer/draft-rows.ts`), so after a reload nothing compares saved drafts with waiting
   lines: the lines show again as `sending` and the emptied field reaches the PC with them. A chat's draft lives only in
   its field's signal (Einfach-Runde 2, `ui/chat/composer/draft.ts`): the PC's saved drafts (ui.state) and this device's copy
   fill the fields nobody changed on the page (`seedDrafts`), and the chat list's "Draft: …" reads the field itself. A
@@ -513,6 +513,11 @@ watcher's ring and morning-pass timers §4.3).
   one restore at start, one keep-current watcher, one handler for 4403 = this device was removed → drop everything), keeps
   the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
   snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
+  In a phone app the page reads its own units instead (`ui/pwa/units.ts`, `local-page.ts`), and a start has two steps
+  (24.12.2026): the first screen – the chat list and the newest 40 lines of the open or tapped chat, found by the small
+  rows `first:list` and `first:chat/<id>` (`first-screen.ts`), whatever the phone holds – and then the whole store, read in
+  parts beside the page and put in place in one step. `storeRead` (`ui/lib/local-store.ts`) says when that is done: until
+  then no view shows a loading sign, calls something missing or asks a PC for it. The rows are only a hint: the store wins.
 * **What an agent reads** (13.11.2026, `context/render.ts` lineLabel): every chat line it receives – delta, fold,
   chat.read (also with `query`), the ledger – carries `[ch_… "Title" · Author · HH:MM #seq]` (the owner "Name (CEO)", a quiet
   author "(quiet)", a system line without author); its volatile prompt has "## My chats" (`context/chat-overview.ts`:
@@ -2864,6 +2869,15 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   the float bar's takes and guests' dictation. A recorded call is heard turn by turn, and each turn of four words or more gets
   the hearing model's words (`calls/recording.ts better`); its webm keeps that transcript, which knows who spoke;
   the feedback report and live call audio stay outside.
+* **Files a phone keeps** (16.1.20, owner 24.12.2026; phone apps only). What was shown, played, opened or sent on a phone is
+  read from it from then on, also without a connection: `lib/files.ts` asks `ui/pwa/kept-files.ts` first and hands it what it
+  loaded. The bytes lie in the page's own database (one per company), a file's id is the sha256 of its bytes, so nothing is
+  ever out of date. Pictures have 256 MB, everything else 512 MB, each at most a tenth of what the storage grants; a file
+  above 32 MB is not kept. Over that, or 90 days unused, a few files go at a time while the page is idle. `file-lines.ts`
+  fetches a picture when its line arrives (at most 60 and 24 MiB in the 24 hours from the first one on, a third more on
+  the way through the meeting server: half of what a phone may take there from midnight to midnight, so two such shares can
+  meet in one of those days) and takes a file away with the last chat line that names it; a removed device drops all. Voice, video and other files load when they are played or opened. What is not on the phone says so in words
+  (`pwa/away.ts`) and loads by itself once the connection is back.
 * **The hearing model's words everywhere a person speaks** (2.1.114, owner 20./21.12.2026). One path from a take to its best
   text: the plain service's words stand at once, the hearing model's take their place – in a chat's field after Stop
   (`composer/draft-takes.ts`), in the task line (`tasks/line-takes.ts`), in a sent message (`voice/retake.ts`). Only the words of

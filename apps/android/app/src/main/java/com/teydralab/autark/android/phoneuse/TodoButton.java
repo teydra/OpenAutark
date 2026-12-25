@@ -130,6 +130,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.teydralab.autark.android.AutarkLoader;
 import com.teydralab.autark.android.KeepAlive;
 import com.teydralab.autark.android.MainActivity;
 import com.teydralab.autark.android.OwnIntent;
@@ -2250,7 +2251,7 @@ final class TodoButton {
         int before = pick.getVisibility() == View.VISIBLE ? panelHeight() : -1;
         pick.removeAllViews(); // no heading (Stanislaus, 20.12.2026): the rows say what they are
         if (problem != null) pick.addView(quickRow(problem, null, false));
-        else if (rows == null) pick.addView(quickRow("…", null, false));
+        else if (rows == null) pick.addView(loadingRow());
         else if (rows.isEmpty()) pick.addView(quickRow("No chats yet.", null, false));
         UseLink link = UseLink.linked();
         if (link != null) pick.addView(quickRow((autoOn(link.deviceId()) ? "✓ " : "") + BubbleTarget.AUTO_ROW, this::chooseAuto, true));
@@ -2621,7 +2622,7 @@ final class TodoButton {
         if (quickProblem != null) {
             quick.addView(quickRow(quickProblem, null, false));
         } else if (up == null) {
-            quick.addView(quickRow("…", null, false));
+            quick.addView(loadingRow());
         } else if (up.isEmpty()) {
             quick.addView(quickRow(BubbleNow.NOTHING, null, false));
             listScroll = null;
@@ -2651,7 +2652,7 @@ final class TodoButton {
         quick.addView(back);
         List<BubbleNow.Row> all = allRows;
         if (quickProblem != null) { quick.addView(quickRow(quickProblem, null, false)); return; }
-        if (all == null) { quick.addView(quickRow("…", null, false)); return; }
+        if (all == null) { quick.addView(loadingRow()); return; }
         if (all.isEmpty()) { quick.addView(quickRow(listing == CHATS ? "No chats yet." : "No open to-dos.", null, false)); return; }
         long now = System.currentTimeMillis();
         listScroll = longList(all.size(), (i) -> nowRow(all.get(i), now), listScroll);
@@ -2699,7 +2700,7 @@ final class TodoButton {
         }
         if (lines) for (BubbleNow.Line line : openLines) talk.addView(message(author(row, line), line.text, Integer.MAX_VALUE, null));
         if (openProblem != null) talk.addView(quickRow(openProblem, null, false));
-        else if (openLines == null) talk.addView(quickRow("…", null, false));
+        else if (openLines == null) talk.addView(loadingRow());
         boolean follow = openScroll == null || !openScroll.lines || !openScroll.canScrollVertically(1);
         openScroll = new RowScroll(service, talk, rowsHeight(), !lines ? 0 : follow ? RowScroll.END : openScroll.place());
         openScroll.lines = lines;
@@ -2888,6 +2889,15 @@ final class TodoButton {
         if (action != null) view.setOnClickListener((v) -> { if (!busy) action.run(); });
         view.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         return view;
+    }
+
+    /** The place of rows that are still being fetched: Autark's loader where the first row's words begin. */
+    private View loadingRow() {
+        AutarkLoader mark = new AutarkLoader(service, Color.WHITE);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(20), dp(20)); // with its margins as high as a row of words
+        at.setMargins(dp(4), dp(4), 0, dp(4));
+        mark.setLayoutParams(at);
+        return mark;
     }
 
     /** A word to tap at the end of a row (Done, Open); `says` for who cannot see it. */

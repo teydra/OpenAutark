@@ -21,7 +21,7 @@ let fail = false;
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { parseSlash, runSlash } = await import('../../../src/ui/chat/composer/slash.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
 
 const FILE: Attachment = { fileId: 'b'.repeat(64), name: 'report.pdf', mime: 'application/pdf', size: 12 };
 const send = (conversationId: string, body: string, level: SendLevel) => sendDraft({ conversationId, body, level, mentions: () => [] });
@@ -45,7 +45,8 @@ async function enter(conversationId: string): Promise<void> {
 }
 
 test('"/important text" sends the draft\'s file, secret and reply, then the draft is fresh – the next message carries none of them', async () => {
-  session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+  negotiated.value = session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+  rpc.status.value = 'open'; // the PC is there and has said whose page this is
   sent.length = 0;
   fill('ch_slash', '/important see attached');
   await enter('ch_slash');

@@ -2,16 +2,19 @@
 // page has no streaming route, only its link (lib/media-stream.ts): the bytes come first. Up to PREVIEW_MAX they load by
 // themselves; a bigger file waits for a tap ("Load video · 12.0 MB") – it costs data and the meeting server's daily budget
 // – and shows how far it is; over PHONE_FILE_MAX, or when it cannot be read or played, one line says so and what to do.
+// 24.12.2026: a file the phone holds (pwa/kept-files.ts) shows at once, whatever its size and without a connection. One it
+// does not hold says that it is on the PC while there is no connection, and is asked for again when that opens.
 // Owns: that state and its words (MediaNote: the line in place of a player or picture, never a bare icon).
 // Never: reads bytes itself (lib/files.ts), or loads a big file nobody asked for.
 
 import type { ComponentChildren, VNode } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { fileUrlReady, holdFileUrl, loadProgress, overLimit, PHONE_FILE_MAX, PREVIEW_MAX } from '../../lib/files.ts';
+import { fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, overLimit, PHONE_FILE_MAX, PREVIEW_MAX } from '../../lib/files.ts';
 import { fileSize } from '../../lib/format.ts';
 import { platform } from '../../lib/platform.ts';
-import { errorText, rpc } from '../../lib/rpc.ts';
+import { errorText } from '../../lib/rpc.ts';
 import { Icon, Spinner } from '../../lib/ui.tsx';
+import { ON_PC, useAgain, useAway, useLate, useNotHere } from '../../pwa/away.ts';
 import { isPhoneApp } from '../../pwa/native.ts';
 import { SaveButton } from '../../workspace/SaveButton.tsx';
 
@@ -45,15 +48,27 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   const own = state && state.id === fileId ? state : null;
   const put = (id: string, next: { size?: number; url?: string; error?: string; asked?: boolean }) =>
     setState((old) => ({ ...(old?.id === id ? old : {}), ...next, id }));
+  const waiting = !!fileId && !own?.url;
+  const away = useAway();
+  const onPc = useNotHere(waiting && away ? fileId : null);
+  const late = useLate(waiting);
+  const again = useAgain(waiting);
   useEffect(() => (fileId ? holdFileUrl(fileId) : undefined), [fileId]);
+  useEffect(() => {
+    if (!fileId) return undefined;
+    let alive = true;
+    void heldFileUrl(fileId).then((url) => { if (alive && url) put(fileId, { url }); });
+    return () => { alive = false; };
+  }, [fileId]);
   // the facts first: one small call, no bytes
   useEffect(() => {
     if (!fileId) return undefined;
     let alive = true;
-    rpc.call('files.get', { id: fileId }).then((ref) => { if (alive) put(fileId, { size: ref.size }); },
+    if (again) put(fileId, { error: undefined }); // the connection is back
+    fileFacts(fileId).then((ref) => { if (alive) put(fileId, { size: ref.size }); },
       (error: unknown) => { if (alive) put(fileId, { error: errorText(error) }); });
     return () => { alive = false; };
-  }, [fileId, attempt]);
+  }, [fileId, attempt, again]);
   const size = own?.size;
   const wanted = size !== undefined && size <= PHONE_FILE_MAX && (size <= PREVIEW_MAX || own?.asked === true);
   useEffect(() => {
@@ -62,17 +77,19 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
     fileUrlReady(fileId, PHONE_FILE_MAX).then((url) => { if (alive) put(fileId, { url }); },
       (error: unknown) => { if (alive) put(fileId, { error: errorText(error) }); });
     return () => { alive = false; };
-  }, [fileId, wanted, attempt]);
+  }, [fileId, wanted, attempt, again]);
 
   if (!fileId) return { url: null, note: null };
   if (own?.url) return { url: own.url, note: null };
   const noun = NOUN[kind];
   let note: VNode;
-  if (own?.error) {
-    const again = () => { put(fileId, { error: undefined }); setAttempt((n) => n + 1); };
-    note = <MediaNote text={`Couldn't load this ${noun}. ${own.error}`}><button type="button" class="button secondary" onClick={again}>Try again</button></MediaNote>;
-  } else if (size === undefined) note = <Spinner label={`Loading ${noun}`} />;
-  else if (size > PHONE_FILE_MAX) note = <MediaNote text={`This ${noun} is too large for the phone: ${overLimit(size, PHONE_FILE_MAX)}. Open it on your PC, or ask for a smaller copy.`} />;
+  if (size !== undefined && size > PHONE_FILE_MAX) note = <MediaNote text={`This ${noun} is too large for the phone: ${overLimit(size, PHONE_FILE_MAX)}. Open it on your PC, or ask for a smaller copy.`} />;
+  else if (onPc || (away && own?.error)) note = <MediaNote text={ON_PC} />;
+  else if (own?.error) {
+    const retry = () => { put(fileId, { error: undefined }); setAttempt((n) => n + 1); };
+    note = <MediaNote text={`Couldn't load this ${noun}. ${own.error}`}><button type="button" class="button secondary" onClick={retry}>Try again</button></MediaNote>;
+  } else if (!late) note = <MediaNote text="" />; // what the phone holds is here sooner than a loading sign
+  else if (size === undefined || away) note = <Spinner label={`Loading ${noun}`} />; // away: the phone's own storage takes long
   else if (!wanted) {
     note = (
       <button type="button" class="b-media-load" onClick={() => put(fileId, { asked: true })}>

@@ -215,10 +215,10 @@ test('a take with words, a cancelled one and a cancelled transcription do not sa
 test('the composer sends through settleTake; the model chip shows no stuck hover box on touch', () => {
   const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
   const composer = read('src/ui/chat/Composer.tsx');
-  assert.match(composer, /if \(!\(await settleTake\(chat\.id\)\)\) return;/);
+  assert.match(composer, /if \(!\(await settleTake\(chat\.id\)\) \|\| !sameAuthor\(\)\) return;/, 'and not for somebody who came to this page meanwhile');
   assert.match(composer, /const sendable = hasContent \|\| isDictating \|\| transcribingHere;/, 'Send is live while a take records or is transcribed, an empty field too');
   assert.match(composer, /disabled=\{!sendable \|\| sending/);
-  assert.doesNotMatch(composer, /if \(preparingSend\.current \|\| record\.held \|\| transcribing/, 'no early return while a take is transcribed');
+  assert.doesNotMatch(composer, /preparingSend\.current \|\| record\.held \|\| transcribing/, 'no early return while a take is transcribed');
   assert.match(read('src/ui/styles/composer.css'), /@media \(hover: none\) \{\s*\.composer-actions \.chip:hover:not\(\[aria-expanded=true\]\)/);
 });
 

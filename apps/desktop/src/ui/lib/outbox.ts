@@ -13,7 +13,7 @@
 // or how it goes to a PC (each user's `send` does that and says what became of the entry).
 
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { idbDelete, idbGet, idbSet, idbSweep } from '../pwa/idb.ts';
+import { idbDelete, idbGet, idbSetOnly, idbSweep } from '../pwa/idb.ts';
 import { rpc } from './rpc.ts';
 
 /** The storage underneath (IndexedDB in the page, a map in tests). */
@@ -28,7 +28,7 @@ export interface KeyValue {
 /** This page's IndexedDB (null where there is none). */
 export const pageStorage: KeyValue | null = typeof indexedDB === 'undefined' ? null : {
   get: (key) => idbGet(key),
-  set: (key, value) => idbSet(key, value),
+  set: (key, value) => idbSetOnly(key, value), // on a full disk files a PC can give again make room (24.12.2026)
   remove: (key) => idbDelete(key),
   values: async (prefix) => {
     const out: unknown[] = [];
