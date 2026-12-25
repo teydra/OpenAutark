@@ -18,11 +18,12 @@ import { PLUGIN_WEB_CSP, Plugins } from '../../../src/runtime/plugins/service.ts
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { register } from '../../../src/runtime/rpc/handlers/plugins.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
+import { pluginData, resolveNeed } from '../../../src/runtime/security/rpc-needs.ts';
 import { clock, memoryDb, recordingBus, tempDir } from '../store/helpers.ts';
 
 const PERSON = { kind: 'owner', person: true, desktop: true };
 
-function setup(t: TestContext, options: { watch?: boolean } = {}) {
+function setup(t: TestContext, options: { watch?: boolean; buildMs?: number } = {}) {
   const temp = tempDir('wf-plugins-');
   const dataDir = path.join(temp.dir, 'data');
   mkdirSync(dataDir);
@@ -34,7 +35,7 @@ function setup(t: TestContext, options: { watch?: boolean } = {}) {
   const plugins = new Plugins({
     dataDir, root, bus: recorder.bus, paused: () => state.paused, webHeld: () => state.held,
     trash: () => state.noBin ? undefined : async (folder) => { state.bin.push(folder); renameSync(folder, path.join(temp.dir, `bin-${state.bin.length}`)); },
-    forgetChoice: (id) => { state.forgotten.push(id); },
+    forgetChoice: (id) => { state.forgotten.push(id); }, buildMs: options.buildMs,
   });
   plugins.start();
   const db = memoryDb();
@@ -60,6 +61,26 @@ const until = async (what: () => boolean, ms = 5000): Promise<void> => {
   }
 };
 const code = (expected: string) => (error: unknown): boolean => (error as { code?: string }).code === expected;
+
+test('a page that ran into its time limit is not built again on every open, only when its folder changes or after a while', async (t) => {
+  const { write, call, list, plugins } = setup(t, { buildMs: 40 });
+  const slow = (title: string): string => `<title>${title}</title>${'<div class="a" style="color:red"><img src="data:,"></div>'.repeat(120_000)}`;
+  write('slow/index.html', slow('Slow'));
+  assert.match((await list())[0].problem!, /takes too long to put together/);
+  const known = (plugins as unknown as { known: Map<string, { late?: number }> }).known;
+  const first = known.get('slow')!.late!;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let i = 0; i < 3; i++) await assert.rejects(call('plugins.open', { id: 'slow' }), /takes too long to put together/);
+  assert.equal(known.get('slow')!.late, first, 'no open tried again');
+
+  known.get('slow')!.late = Date.now() - 61_000;
+  await assert.rejects(call('plugins.open', { id: 'slow' }), /takes too long to put together/);
+  assert.ok(known.get('slow')!.late! >= first, 'after a while it is tried again');
+
+  write('slow/index.html', '<title>Quick</title>quick now');
+  assert.equal((await list())[0].title, 'Quick');
+  assert.match((await call<{ html: string }>('plugins.open', { id: 'slow' })).html, /quick now/);
+});
 
 test('one plugin never takes the list from the others: a page with faults without end, and a folder that cannot be read', async (t) => {
   const { list, write, call, plugins, state } = setup(t);
@@ -367,7 +388,10 @@ test('a folder with a program of its own is not copied before the person has rea
 test('who may call: a dashboard is open, removing is a setup step, adding is the person at this PC', async (t) => {
   const { table, call, temp } = setup(t);
   const rules = (method: string) => [table.needOf(method), table.get(method)?.rule.secure];
-  for (const method of ['plugins.list', 'plugins.open', 'plugins.link', 'plugins.state', 'plugins.keep', 'plugins.failed']) assert.deepEqual(rules(method), ['open', true], method);
+  for (const method of ['plugins.list', 'plugins.open', 'plugins.link', 'plugins.state', 'plugins.failed']) assert.deepEqual(rules(method), ['open', true], method);
+  assert.deepEqual(rules('plugins.keep'), [pluginData, true]);
+  assert.deepEqual(resolveNeed(pluginData, { id: 'a', state: 1 }), { kind: 'open' }, 'the plugin itself writes what it keeps');
+  assert.deepEqual(resolveNeed(pluginData, { id: 'a', state: 1 }, '2.1.1'), { kind: 'switch', capability: 'setup' }, 'an agent changes a plugin with it');
   assert.deepEqual(rules('plugins.remove'), ['setup', true]);
   assert.deepEqual(rules('plugins.add'), ['person', true]);
   for (const scope of [{ kind: 'device' }, { kind: 'owner', agentId: '2.1.1' }, { kind: 'owner', person: true }]) await assert.rejects(call('plugins.add', { path: temp.dir }, scope), code('forbidden'));

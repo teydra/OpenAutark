@@ -8,7 +8,9 @@
 /** What every dashboard reads. `pc`: how the reader calls the PC the plugin is on. */
 export const dashboardReads = (pc: string): string => `A dashboard can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what ${pc} and Autark's folder on it are called. The page can't change any of it or write as you.`;
 export const DASHBOARD_WEB = 'It could also send out what it reads, even one without internet: a click in it can open a website. So add only plugins you trust.';
-const DASHBOARD_ONLINE = 'Its dashboard uses the internet: it loads from websites and can send out what it reads.';
+/** Autark keeps such a page out of nothing (test/ui/plugins-network-window.test.mjs shows both); "may": a browser on another device can refuse it. */
+export const NEARBY = 'devices in your home network and other programs on the device it is open on';
+const DASHBOARD_ONLINE = `Its dashboard uses the internet: it loads from websites and can send out what it reads. It may also reach ${NEARBY}.`;
 const DASHBOARD_OFFLINE = 'Its dashboard asks for no internet. It could still send out what it reads: a click in it can open a website.';
 
 /** True of every plugin with a program, in every mode. */

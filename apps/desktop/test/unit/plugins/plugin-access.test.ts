@@ -18,7 +18,7 @@ test('a dashboard alone: what it reads, and that a click can still send it out',
 test('a dashboard with the internet says so', () => {
   const said = accessOf(parts(true, false, true));
   assert.equal(said.length, 2);
-  assert.match(said[1] ?? '', /uses the internet.*can send out what it reads/);
+  assert.match(said[1] ?? '', /uses the internet.*can send out what it reads\. It may also reach devices in your home network and other programs on the device/);
 });
 
 test('a program comes first and names the PC as the reader calls it', () => {

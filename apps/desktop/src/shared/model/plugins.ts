@@ -13,7 +13,7 @@ export type PluginChoice = NonNullable<Settings['plugins']>;
 /** The bar of this PC's own window. A phone or a browser has its row in devices.list instead (session.info `device`). */
 export const OWN_BAR = 'self';
 
-/** The dashboards that can show now, oldest first. */
+/** The dashboards that can show now, oldest first: not paused, and not taken out of the store. */
 export function dashboardsOf(plugins: readonly PluginInfo[]): PluginInfo[] {
   return plugins
     .filter((plugin) => plugin.dashboard !== undefined && !plugin.paused && !plugin.store?.out)

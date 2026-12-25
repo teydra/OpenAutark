@@ -444,5 +444,5 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const ask = permission && by === SYSTEM_ID;
   // a one-tap ask is answered from the notice itself; a permission ask, handed on or not, only in the app: a notice's button works on a locked phone too
   const buttons = permission ? undefined : noticeButtons(task.widget);
-  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }, task); // a Markdown link is its words in a push
 }

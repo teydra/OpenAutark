@@ -22,6 +22,7 @@ import { forgetLooks, lookAt, looksDir } from '../../plugins/look.ts';
 import type { Plugins } from '../../plugins/service.ts';
 import { readTheme } from '../../root/theme.ts';
 import { atThisPc, isPersonClick } from '../../security/rpc-guard.ts';
+import { pluginData } from '../../security/rpc-needs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { bad, capJson, input, optBool, optNum, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -124,7 +125,7 @@ export function register(table: HandlerTable): void {
     return { state: new KvRepo(ctx.services.db).get<unknown>(STATE_NS, id) ?? null };
   });
 
-  table.add('plugins.keep', { agent: 'open', secure: true, params: {
+  table.add('plugins.keep', { agent: pluginData, secure: true, params: {
     type: 'object', properties: { id: ID, state: {} }, required: ['id', 'state'], additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);

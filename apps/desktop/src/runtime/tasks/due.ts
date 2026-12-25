@@ -32,7 +32,7 @@ import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { addFacts } from './changes.ts';
-import { tell } from './give.ts';
+import { ringsStill, tell } from './tell.ts';
 import { noticeTitle } from './names.ts';
 import type { TaskServiceImpl } from './service.ts';
 
@@ -109,7 +109,7 @@ export class TaskTimes implements ClockSource {
       }
     }
     this.soon(now, rings);
-    for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice); // one due notice per person
+    for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice, 'counted'); // one due notice per person
     for (const { task, from } of this.unplaced()) {
       if (from > now) continue;
       this.tried.set(task.id, task.rev);
@@ -193,8 +193,8 @@ export class TaskTimes implements ClockSource {
       if (auto) draft.at = deadline; // "Later" reminded before the deadline: that is its time again
     }));
     const item = { who: ownerOf(task)!, title: noticeTitle(task), body: excerpt(task.notes, 160), taskId: task.id };
-    if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });
-    else rings.push(item);
+    if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id }, task);
+    else { const last = ringsStill(this.s, task); if (last !== undefined) rings.push({ ...item, last }); }
   }
 
   private wake(task: Task, now: number): void {

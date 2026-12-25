@@ -9,8 +9,8 @@
 //   linked PC, a restore of old data, whose a profile or device is) –, an agent's `wf` in Trust AI mode as any other call;
 // - a function: a need that depends on the call – a file method's path (filePath), chats.export into a folder
 //   (exportNeed), the outside link of a chat's meeting (chatNeed), a change of my own agent (ownAgent), a company's
-//   removal (crossCompany), the security part of settings.update and paid use switched on there (settingsNeed),
-//   the GitHub sign-in for git (githubGitNeed);
+//   removal (crossCompany), what a plugin keeps (pluginData), the security part of settings.update and paid use switched on
+//   there (settingsNeed), the GitHub sign-in for git (githubGitNeed);
 // - `click` beside a switch: while paid use is off, only the person's own click switches it on, in every mode (person-click.ts).
 // Owns: the vocabulary and resolveNeed. Never: decides open/ask (policy.ts), asks or refuses (rpc-guard.ts).
 
@@ -75,6 +75,9 @@ export const ownAgent = (other: SecuritySwitch): RpcNeed => (params, agentId) =>
  * started there – open. From an agent's own `wf` (named) it is this company's setup.
  */
 export const crossCompany: RpcNeed = (_params, agentId) => (agentId ? { kind: 'switch', capability: 'setup' } : OPEN);
+
+/** plugins.keep: a plugin's page and program (no agent's name) write what is their own – open. From an agent's own `wf` it changes a plugin: setup. */
+export const pluginData: RpcNeed = crossCompany;
 
 /** settings.update: its `security` section is the person's own in every mode; any other section is setup, and paid use switched on there is asked for by itself. */
 export const settingsNeed: RpcNeed = (params) => (Object.hasOwn(params, 'security') ? { kind: 'person', always: true } : { kind: 'switch', capability: 'setup', ...paidPart(params) });

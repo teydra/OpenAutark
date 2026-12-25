@@ -9,8 +9,11 @@ import assert from 'node:assert/strict';
 import { registerMessages } from '../../../src/runtime/rpc/handlers/messages.ts';
 import { finishAsPlugin, giveAsPlugin, ownLine, updateAsPlugin, type PluginWriter } from '../../../src/runtime/rpc/plugin-writes.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
+import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { externalMemberLabel, isPluginAuthor, pluginAuthor, pluginOf } from '../../../src/shared/model/external-contacts.ts';
+import { agent } from '../chat/harness.ts';
 import { link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
@@ -214,4 +217,58 @@ test('the same line given by the plugin of two CEOs in their chat is two lines, 
   await settled();
   assert.equal(said[0]!.id, said[2]!.id, 'one person, one line, whichever PC');
   for (const pc of [a, a2, tom]) assert.deepEqual(pc.h.chats.messages(chat).map((line) => line.body).sort(), ['From Tom', 'From the first'], pc.id);
+});
+
+/** A company chat with Lena and the agent Tom, on both PCs; `woken`: how many lines of it wait for Tom at the company. */
+async function room() {
+  const { net, a, lena } = company();
+  const tom = agent('ag_tom', 'Tom', { createdAt: a.h.clock.now() - 20_000 });
+  new AgentRepo(a.h.db).save(tom);
+  a.h.org.add(tom);
+  await settled();
+  if (!lena.h.org.get(tom.id)) lena.h.org.add(agent('ag_tom', 'Tom', { deviceId: 'dev_a' }));
+  const chat = a.h.chats.create({ agentIds: [tom.id], people: [LENA], createdBy: 'human', title: 'Plants' }).id;
+  await settled();
+  assert.ok(lena.h.chats.get(chat), 'the chat is on her PC too');
+  return { net, a, lena, chat, woken: (pc: Pc) => pc.h.wakes.list(tom.id).filter((wake) => wake.reason === 'message').length };
+}
+const lines = (pc: Pc, chat: string) => pc.h.chats.messages(chat).filter((line) => line.kind === 'text');
+
+test('a line of a plugin on a member\'s PC reaches the company chat under its own name, and wakes its agent there once', async () => {
+  const { a, lena, chat, woken } = await room();
+  const said = await say(lena, chat, 'The soil is dry.');
+  await settled();
+  const there = a.h.chats.message(said.id);
+  assert.equal(there?.body, 'The soil is dry.', 'it reached the company');
+  assert.deepEqual([there!.authorKind, there!.authorId], ['external', `ext:plugin:focus@${LENA}:focus`], 'as her plugin\'s, not as hers');
+  assert.equal(pluginOf(there!.authorId), undefined, 'and it is none of the company\'s own');
+  assert.deepEqual([woken(a), homeElsewhere(a.h.services, 'ag_tom'), homeElsewhere(lena.h.services, 'ag_tom')], [1, undefined, 'dev_a'], 'Tom wakes once, at the company, and never runs on her PC');
+  const { author } = plugin('focus');
+  assert.equal(lena.h.chats.message(said.id)?.authorId, author, 'on her PC it stays the plugin\'s own line');
+  later(lena, () => lena.h.chats.edit(said.id, 'The soil is wet again.', author));
+  await settled();
+  assert.equal(a.h.chats.message(said.id)?.body, 'The soil is wet again.', 'its change arrives');
+  assert.throws(() => ownLine(on(a), 'focus', said.id), forbidden, 'a plugin of the same name at the company does not change it');
+});
+
+test('a member\'s PC writes a plugin\'s line only as a plugin of hers, in her chats, and changes nobody else\'s', async () => {
+  const { net, a, lena, chat } = await room();
+  const mine = a.h.chats.send({ conversationId: chat, authorId: FOCUS, authorKind: 'external', body: 'From the company.' });
+  await settled();
+  for (const by of ['ext:plugin:focus@human:Focus', `ext:plugin:focus@${TOM}:Focus`]) {
+    const { id } = lena.h.chats.send({ conversationId: chat, authorId: by, authorKind: 'external', body: `As ${by}` });
+    await settled();
+    assert.equal(a.h.chats.message(id)?.authorId ?? `ext:plugin:focus@${LENA}:Focus`, `ext:plugin:focus@${LENA}:Focus`, by);
+  }
+  const mail = lena.h.chats.send({ conversationId: chat, authorId: 'ext:mail:boss@example.com', authorKind: 'external', body: 'From outside.' });
+  later(lena, () => { lena.h.db.run('UPDATE messages SET author_id = ? WHERE id = ?', [FOCUS, mine.id]); lena.h.chats.edit(mine.id, 'Changed on her PC.', FOCUS); });
+  relink(net);
+  await settled();
+  assert.equal(a.h.chats.message(mail.id), undefined, 'any other writer from outside stays on her PC');
+  assert.deepEqual([a.h.chats.message(mine.id)?.body, a.h.chats.message(mine.id)?.authorId], ['From the company.', FOCUS]);
+  a.h.chats.setMembers(chat, { remove: [LENA] }, 'human');
+  const count = lines(a, chat).length;
+  const late = lena.h.chats.send({ conversationId: chat, authorId: FOCUS, authorKind: 'external', body: 'After she left.' });
+  await settled();
+  assert.deepEqual([a.h.chats.message(late.id), lines(a, chat).length], [undefined, count], 'she is no member any more');
 });

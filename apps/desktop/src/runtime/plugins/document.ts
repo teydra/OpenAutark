@@ -23,6 +23,8 @@ export interface PluginDocument {
   title?: string;
   /** What could not be built in, one sentence each, for whoever builds the plugin. */
   notes: string[];
+  /** It was stopped at the time limit: each further try costs that time again. */
+  late?: true;
 }
 
 /** Script types that are a script (any other type is data the page reads itself). */
@@ -42,17 +44,19 @@ const FILE_ATTRIBUTES = new Map<string, readonly string[]>(Object.entries({
 export function buildDocument(files: PluginFiles, page: string, options: { internet: boolean; limitMs?: number }): PluginDocument | undefined {
   const read = files.bytes(page);
   if ('why' in read || !files.take(read.bytes.length)) return undefined;
+  let late = false;
   let note = `${page} takes too long to put together, so it cannot be shown. Make its files smaller or simpler.`;
   try {
     const built = withLimit(options.limitMs ?? BUILD_MS, () => (
       new Page({ files, notes: new Notes(options.internet), root: folderOf(page) }, page).build(decodeText(read.bytes).replace(/^\ufeff/, ''))
     ));
     if (built !== 'late') return built.value;
+    late = true;
   } catch (error) {
     const why = error instanceof RangeError ? 'its files lead into one another too deep, or grow too large' : short(error instanceof Error ? error.message : String(error));
     note = `${page} cannot be put together: ${why}.`;
   }
-  return { html: '', notes: [note] };
+  return { html: '', notes: [note], ...(late ? { late } : {}) };
 }
 
 class Page {
