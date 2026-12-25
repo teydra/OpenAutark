@@ -3,7 +3,7 @@
 // by the broker service the same way, as the person, whenever neither the app nor a helper runs – resources/broker/Waker.cs).
 // It reads the helper's file, ends at once when the app is running already (run-state.json 'running' with a live pid,
 // sleeper-life.ts) or another helper holds this data folder (sleeper.json), and otherwise runs the helper (sleeper.ts)
-// until a wake starts the app, the app starts by itself (run-state.json turns 'running': a directory watch, no polling)
+// until a wake starts the app, the app starts by itself (run-state.json turns 'running': a directory watch)
 // or another helper takes its key over. 12.1.3 (23.12.2026): it also starts the app when its company is needed – AI work was
 // still open or a due time came, also one that passed while the PC was off (work-state.json, next-due.json of an older version;
 // the rule: shared/model/company-need.ts). It looks at its start and when work-state.json or run-state.json changes, and arms one
@@ -15,7 +15,12 @@
 // 12.1.8 (23.12.2026): when the meeting server's name lookup fails or hangs, it connects to the server's last address that worked
 // (relay-address.json, relay-address.ts); only for a wss:// one, and not with a proxy from the environment.
 // 12.1.3 (24.12.2026): a wake another PC sent by itself starts the app only while run-state.json says that the company rests, read at
-// that wake (sleeper-life.ts resting). Unlike the native helper (WakeHelper.cs) it holds no power request: this PC may fall asleep.
+// that wake (shared/model/company-rest.ts resting). Unlike the native helper (WakeHelper.cs) it holds no power request: this PC may fall asleep.
+// 12.1.21 (24.12.2026): a company nobody could wake (no linked device or no meeting server, wake-sign.ts wakeable) has a helper too, for
+// what is open or due. It connects to nothing, and on a Mac or Linux it ends with nothing planned unless a conditional start was handed off:
+// only a run of the app plans something, and
+// that run's end starts the next helper. Until then such a company takes no memory. On Windows it stays, like the small native helper: the
+// broker starts one whenever none runs, but later each time one ended soon (Waker.cs), and what is planned meanwhile would wait for that.
 // Owns: the helper process – its file, its mark, its app start (the Node switch removed, so the app starts as the app) and its end.
 // Never: loads the runtime, the database or a window, or starts the app for anything but a wake, open work or work that came due.
 
@@ -26,16 +31,18 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { REMOVED_FILE } from '../../shared/model/companies.ts';
-import { needOf } from '../../shared/model/company-need.ts';
+import { needOf, type Need } from '../../shared/model/company-need.ts';
 import { NEXT_DUE_FILE, RUN_STATE_FILE, SLEEPER_FILE, WORK_STATE_FILE, type NextDue, type RunState, type SleeperMark, type WorkState } from '../../shared/model/launch.ts';
 import { RELAY_ADDRESS_FILE, RelayAddresses } from './relay-address.ts';
 import { Sleeper } from './sleeper.ts';
-import { appRunning, companyGone, dueDelay, launchOnce, otherHelper, resting } from './sleeper-life.ts';
-import { parseWakeFile } from './wake-sign.ts';
+import { resting } from '../../shared/model/company-rest.ts';
+import { appRunning, companyGone, dueDelay, DUE_TICK_MS, launchOnce, otherHelper } from './sleeper-life.ts';
+import { parseWakeFile, wakeable } from './wake-sign.ts';
 import { proxied } from '../http/env-proxy.ts';
 
 const [file = '', ...rest] = process.argv.slice(2);
 const backgroundArgs = [...(rest[0] === '--' ? rest.slice(1) : rest), '--background']; // every start by the helper: no window
+const restArgs = [...backgroundArgs, '--rest-only']; // Quit may replace rest before the app gets the single-instance lock
 const dir = path.dirname(path.resolve(file || '.'));
 const wakeName = path.basename(file);
 const startedAt = Date.now();
@@ -74,11 +81,27 @@ try { write(SLEEPER_FILE, `${JSON.stringify({ pid: process.pid, at: startedAt } 
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE; // the app starts as the app
-const startApp = launchOnce(() => running() || gone(), (args: string[]) => { // a removed company is never started again
+const spawn = (args: string[]) => {
   const child = spawnDesktopApp(process.execPath, args, { detached: true, stdio: 'ignore', env });
   child.on('error', (error) => log(`app launch failed: ${error.name}`));
   child.unref();
-});
+};
+const startOnce = launchOnce(() => running() || gone(), spawn);
+// A conditional start can lose to Quit. Without a broker this helper is the only one left
+// to take a later wake. Hold back repeats, but never a person's start or scheduled work.
+let retryFilesAt = 0;
+function startApp(restOnly: boolean): void {
+  if (!restOnly) {
+    needed = true;
+    startOnce(backgroundArgs);
+    return;
+  }
+  const now = Date.now();
+  if (needed || now < retryFilesAt || running() || gone()) return;
+  retryFilesAt = now + DUE_TICK_MS;
+  lookIn(CHANGED_MS); // re-arm for the earlier of the next task and a retry
+  spawn(restArgs);
+}
 const addresses = new RelayAddresses({
   read: () => read(path.join(dir, RELAY_ADDRESS_FILE)),
   write: (text) => { try { if (!gone()) write(RELAY_ADDRESS_FILE, text); } catch { /* not kept: the next connection tries again */ } },
@@ -95,8 +118,8 @@ const sleeper = new Sleeper({
     if (kept) ws.on('upgrade', (response) => { remote = response.socket.remoteAddress; });
     return ws;
   },
-  ready: () => addresses.worked(wake!.relay, remote),
-  startApp: () => startApp(backgroundArgs),
+  ready: () => addresses.worked(wake!.relay!, remote), // only a file with a meeting server connects
+  startApp,
   exit: () => { log('ending'); unmark(); process.exit(0); },
   gone,
   rests: () => resting(runState()),
@@ -106,7 +129,9 @@ const sleeper = new Sleeper({
 // When the company is needed (needOf): one look, one timer
 const session = sessionStart(startedAt - os.uptime() * 1_000, process.platform === 'win32' ? windowsSignedInAt : () => undefined); // when this PC started or the person signed in
 const CHANGED_MS = 200; // one change of a file comes as several events
-let armed: { at: number; what: string } | undefined;
+const IDLE_MS = 20_000; // nothing planned and nobody to wait for: a state written late, or one that could not be read at the first look, still counts
+let idle = false; // the look after that time
+let armed: (Need & { what: string }) | undefined;
 let planned = '';
 let needed = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -117,14 +142,25 @@ function look(): void {
   if (running() || gone()) { sleeper.end(); return; }
   const now = Date.now();
   // a start whose time has come is kept: without a run state the rule takes a time that just passed for an old one
-  if (!armed || now < armed.at) {
+  if (!armed || now < armed.at || armed.why === 'files') { // recheck rest even at the file slot: Quit cancels it
     const work = json<WorkState>(WORK_STATE_FILE);
+    if (now < retryFilesAt && typeof work?.filesAt === 'number') work.filesAt = Math.max(work.filesAt, retryFilesAt);
     const nextDue = json<NextDue>(NEXT_DUE_FILE)?.at;
     const run = runState();
     const need = needOf({ work, nextDue, run, now, since: session(run?.at) });
-    armed = need && { at: need.at, what: need.why === 'open' ? 'open work' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
+    armed = need && { ...need, what: need.why === 'open' ? 'open work' : need.why === 'files' ? 'files' : `scheduled work of ${iso(Number(work ? work.next : nextDue))}` };
   }
-  if (!armed) return;
+  if (!armed) {
+    // The Windows broker sees a live helper and leaves it alone. After a conditional handoff keep
+    // watching on every platform too: a failed read need not be followed by a file change.
+    if (process.platform === 'win32' || retryFilesAt > 0) { lookIn(DUE_TICK_MS); return; }
+    if (wakeable(wake!)) return;
+    if (idle) { sleeper.end(); return; }
+    clearTimeout(timer);
+    timer = setTimeout(() => { idle = true; look(); }, IDLE_MS); // a change of a file looks again instead
+    return;
+  }
+  idle = false;
   if (now < armed.at) {
     const plan = `${armed.what} starts the app at ${iso(armed.at)}`;
     if (plan !== planned) log(plan);
@@ -132,10 +168,9 @@ function look(): void {
     lookIn(dueDelay(armed.at, now));
     return;
   }
-  needed = true;
   log(`${armed.what}: starting the app`);
-  startApp(backgroundArgs);
-  setTimeout(() => sleeper.end(), 1_000);
+  startApp(armed.why === 'files');
+  if (needed) setTimeout(() => sleeper.end(), 1_000);
 }
 
 try {

@@ -105,6 +105,8 @@ export interface Device {
   security?: PcSecurity;
   /** 2.1.83: the device's user is a member, not a CEO – read when the row goes out (devices/mesh.ts view), never stored. */
   member?: true;
+  /** This PC is a member's and nothing but their seat: its company note is a CEO's word – read when the row goes out, never stored. */
+  seat?: true;
   name: string; // "Laptop Küche"
   kind: DeviceKind;
   role: DeviceRole;

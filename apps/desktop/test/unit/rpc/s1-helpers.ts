@@ -77,6 +77,7 @@ export function fakeExtras(): RpcExtras & { policyStore: Map<string, ModelPolicy
         return { token: 'device-token', deviceId: 'dev_new' };
       },
     },
+    door: { open: async () => ({ addresses: [] }) }, // a PC
   };
   return extras as unknown as RpcExtras & { policyStore: Map<string, ModelPolicy>; exchanges: Array<{ secret: string; name?: string }> };
 }

@@ -17,7 +17,7 @@ import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone } from '../../lib/microphone.ts';
 import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
 import { shownConversationId } from '../../lib/store.ts';
-import { Button } from '../../lib/ui.tsx';
+import { Button, Spinner } from '../../lib/ui.tsx';
 import { duration } from '../ask.ts';
 import { isFileId } from '../host.ts';
 import { Markdown } from '../markdown.tsx';
@@ -250,7 +250,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
       {parsed.cues === undefined && <p class="w-record-error" role="alert">The lines of this voice-over could not be read: {parsed.problem}</p>}
       {media.url
         ? <video ref={video} class="w-voice-video" src={media.url} muted playsInline preload="auto" aria-label="Video to speak to" controls={idle || phase === 'ready'} {...playerGuard(media.url)} />
-        : media.note ?? <div class="b-media-missing"><span>{media.failed ? 'The video could not be opened.' : 'Loading the video…'}</span></div>}
+        : media.note ?? <div class="b-media-missing">{media.failed ? <span>The video could not be opened.</span> : <Spinner size={18} label="Loading the video" />}</div>}
       {showStage && <CueStage cues={cues} time={time} running={recording} wpm={words.wpm} count={phase === 'countdown' ? count : 0} />}
       {idle && cues.length > 0 && (
         <ol class="w-voice-lines" aria-label="Lines to speak">

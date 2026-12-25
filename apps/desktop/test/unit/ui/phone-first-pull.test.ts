@@ -15,7 +15,8 @@ import { loaded } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
 import { down, notLoaded } from '../../../src/ui/shell/connection-line.ts';
 
-const WAITS = /^(Loading…|Waiting for .+…)$/;
+/** '' is the loader (shell/NotLoaded.tsx), words name the PC the lists wait for; null, the lists' own empty words, is neither. */
+const WAITS = /^(|Waiting for .+…)$/;
 const POS = 'units.pos';
 
 function memoryBackend(): UnitBackend & { data: Map<string, unknown> } {
@@ -90,7 +91,7 @@ test('the link lost before the first pull ended: the lists wait for the PC', asy
   const page = await open(t, memoryBackend(), async () => { throw new Error('link lost'); });
   t.after(() => { down.value = false; });
   await assert.rejects(page.units.pull(), /link lost/);
-  assert.equal(notLoaded.value, 'Loading…');
+  assert.equal(notLoaded.value, '', 'the loader');
   down.value = true; // away for longer than the grace
   assert.match(notLoaded.value ?? '(nothing)', /^Waiting for .+…$/);
 });

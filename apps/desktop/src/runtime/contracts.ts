@@ -266,7 +266,7 @@ export interface Dispatcher {
   /** 06.12.2026: running turns per account id on this PC (accounts.running – owner-only, never in activity()). */
   accountsInUse?(): Record<string, number>;
   /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
-  tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<unknown>;
+  tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void | (() => void)): Promise<unknown>;
   /** A person waits on the running turn `runId` (awaited-line.ts): its heavy commands never queue for memory (agents/heavy-queue.ts). */
   awaited?(runId: string): boolean;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */

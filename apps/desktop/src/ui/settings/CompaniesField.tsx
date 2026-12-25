@@ -6,6 +6,7 @@
 
 import { useState } from 'preact/hooks';
 import { Icon } from '../lib/icons.tsx';
+import { Spinner } from '../lib/ui.tsx';
 import { Badge } from '../shell/LocalProfile.tsx';
 import { addingOne, addOffer, canAdd, isAdding, offerLine, offerRows, offersFailed, offersHere, offerSteps, openAdded, useOffers, type OfferRow } from './company-offers.ts';
 import { act, ActionButton, Row } from './controls.tsx';
@@ -31,7 +32,7 @@ function Field() {
         <p class="set-group-hint">On your other devices and not on this device yet</p>
         <div class="set-rows">
           {rows?.map((row) => <CompanyOffer key={row.key} row={row} />)}
-          {!rows?.length && <p class="companies-none" role="status">{offersFailed.value ?? (rows ? 'No other companies found.' : 'Looking on your other devices…')}</p>}
+          {!rows?.length && <p class="companies-none" role="status">{offersFailed.value ?? (rows ? 'No other companies found.' : <><Spinner inline label="" /> Looking on your other devices</>)}</p>}
         </div>
       </>}
     </section>

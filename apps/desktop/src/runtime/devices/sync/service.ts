@@ -5,6 +5,7 @@
 // firstPulled says when a PC that was off has what the person's other PCs changed meanwhile (accounts/monitor.ts waits for it).
 // Owns: this wiring and that wait. Never: decides who may have what (access.ts) or logs content.
 
+import { followPerson } from './plan-person.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
@@ -21,8 +22,10 @@ import { FOLLOW_METHOD } from './live-wire.ts';
 import { chatLiveOf } from '../../chat/live.ts';
 import { cancelRunHere } from '../../rpc/handlers/org.ts';
 import { UPDATE_METHOD, serveUpdate } from './update.ts';
+import { WAKE_NEAR_METHOD, serveWake } from './wake-near.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, running } from './pull.ts';
 import { startLane } from './lane.ts';
+import { withFileTransfer } from './lane-activity.ts';
 import { syncKinds } from './kinds/index.ts';
 import { servePiece, type WatcherTap } from './kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from './kinds/folders.ts';
@@ -65,7 +68,9 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   const core = new DeviceSync(s, numbers, syncKinds(s, numbers, { files: { tap } }));
   const wakes = new WakeHandOver(s, core);
   // One company: the lists reach every device, a member's too – each device row takes the relation its user has to mine.
+  const plans = followPerson(core);
   const settle = () => {
+    plans.look();
     try { settleAll(s.db, numbers); } catch (error) { s.log.warn('device relations not settled', { error: errorText(error) }); }
     try { adoptMembers(s, numbers); } catch (error) { s.log.warn('listed members not adopted', { error: errorText(error) }); }
   };
@@ -74,9 +79,9 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   register(CHANGED_METHOD, async (params, from) => core.notices.changed(params, from), EVERY_LINK);
   register(LISTS_METHOD, async (params, from) => receiveLists(core, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
   register(WAKES_METHOD, (params, from) => wakes.receive(params, from), EVERY_LINK);
-  register('sync.file', (params, from) => servePiece(s, params, from), CEO_LINKS); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
+  register('sync.file', (params, from) => withFileTransfer(s, () => servePiece(s, params, from)), CEO_LINKS); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   if (s.paths) register(FOLDER_METHOD, (params, from) => serveFolders(core, params, from), ['ceo']);
-  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
+  const offs = [plans.stop, core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
   running.set(s, core);
   offs.push(startLane(core));
   offs.push(tellRemovals(s, numbers, core));
@@ -98,6 +103,7 @@ export function startSync(input: SyncInput): Sync {
   const paths = new RemotePaths(s, core ? { item: (id) => core.itemOf('files', id), take: (item, from) => { const peer = core.peer(from); return peer ? core.apply([item], peer, false) : undefined; } } : undefined, PATH_OPS);
   mesh.register('files.path', async (params, from) => { if (isCeoPc(s.db, from)) await core?.agree(from); return paths.serve(params, from); }, EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
   mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo'], { floor: true }); // Update pressed on another own PC – also over an update-only link (floor.ts)
+  mesh.register(WAKE_NEAR_METHOD, (params, from) => serveWake(s, params, from), ['ceo'], { floor: true }); // another own PC asks for a wake-up packet into this network
   const chatLive = chatLiveOf(s.bus);
   const live = chatLive ? new LiveSync(s, chatLive, (runId) => cancelRunHere(s, runId)) : undefined;
   if (live) {

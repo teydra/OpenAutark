@@ -5,6 +5,7 @@ export const localUsersStyle = `
   color-scheme: light dark;
   --surface: #fff; --text: #1a1c1f; --secondary: #55595e; --hover: #e9eaec;
   --line: #dadcde; --subtle: #f5f5f5; --danger: #a3403c; --focus: #72767c;
+  --signal: #ff4f00;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -28,7 +29,8 @@ h2 { font-size: 14px; font-weight: 600; margin-top: 12px; }
 small { font-size: 13px; white-space: nowrap; font-weight: 400; }
 .empty { padding: 27px 12px; text-align: center; color: var(--secondary); background: var(--subtle);
   border-radius: 12px; margin: 6px 0; }
-[role=status] { margin-top: 12px; text-align: center; }
+[role=status] { margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .spinner * { animation: none !important; } }
 [role=alert], label:has([aria-invalid=true]) + .hint { color: var(--danger); }
 button, input {
   font: inherit; color: inherit; background: var(--surface); border-radius: 10px;

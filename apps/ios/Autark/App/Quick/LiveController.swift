@@ -108,10 +108,15 @@ final class LiveController {
 
     /// One phone, one activity: every other one that still runs goes at once. Without push also one that an earlier start of the app left there:
     /// nothing else would end it, and its buttons would take the watch off the run that is on. With push the PC ends those it started.
+    /// Retry an end if the old activity still stands. Leave a finished activity its few seconds to say goodbye.
     private func endOthers(than kept: String?) {
         let shown = pushEnabled ? [activity].compactMap { $0 } : Activity<AutarkAgentActivityAttributes>.activities
-        for old in shown where old.id != kept && ending.insert(old.id).inserted {
-            Task { await old.end(nil, dismissalPolicy: .immediate) }
+        for old in shown where old.id != kept && LiveController.stands(old) {
+            ending.insert(old.id)
+            Task { @MainActor in
+                guard LiveController.stands(old) else { return }
+                await old.end(nil, dismissalPolicy: .immediate)
+            }
         }
     }
 

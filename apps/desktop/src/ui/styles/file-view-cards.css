@@ -1,0 +1,24 @@
+/* A short list of entries, one column on a phone, labels beside their values where they fit.
+   Owns: the contact and calendar cards. Never: changes the surrounding file view. */
+.cards-page { background: var(--sidebar); color: var(--text); font-size: calc(15px * var(--ui-text, 1)); line-height: 1.45; }
+.cards-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 660px; margin: 0 auto; container-type: inline-size; }
+.cards-entry { padding: 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
+.cards-head { display: flex; align-items: center; gap: 14px; color: var(--secondary); }
+.cards-head > div { min-width: 0; }
+.cards-head h2 { margin: 3px 0; color: var(--text); font-size: calc(21px * var(--ui-text, 1)); line-height: 1.25; }
+.cards-kind, .cards-detail dt, .cards-search span { font-size: calc(13px * var(--ui-text, 1)); color: var(--secondary); }
+.cards-kind strong { color: var(--text); }
+.cards-photo { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.cards-entry dl, .cards-entry dd { margin: 0; }
+.cards-detail { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cards-detail dd { min-width: 0; white-space: pre-wrap; }
+.cards-detail a { display: flex; align-items: center; min-height: 44px; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.cards-detail a:hover { background: var(--hover); }
+.cards-search { display: flex; align-items: center; gap: 12px; }
+.cards-search input { flex: 1; min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: var(--r-md); font-size: calc(16px * var(--ui-text, 1)); padding: 0 12px; color: var(--text); background: var(--surface); }
+.cards-list .button { min-height: 44px; }
+.cards-entry .button { margin-top: 12px; }
+@container (min-width: 460px) {
+  .cards-entry { padding: 24px; }
+  .cards-detail { display: grid; grid-template-columns: 25% 1fr; gap: 12px; align-items: baseline; }
+}

@@ -33,6 +33,7 @@ import { byAddress } from '../../accounts/address-home.ts';
 import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
 import { isTakingOut, takingOut } from '../../accounts/taking-out.ts';
 import { keyWord } from '../../accounts/new-key.ts';
+import { onlyWord } from '../../accounts/only-me.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
@@ -294,15 +295,17 @@ const accounts: Table = {
   // A plan's login travels (kinds/logins.ts), also one this PC found in a CLI's default home; its home on another PC is that
   // PC's own folder for it (or the default home of a CLI with one sign-in per PC), and a login the other PC has itself
   // stays one account there. What else a PC found (an environment key, a local model server) stays on it.
-  // CEO order U14: a plan always goes to all of its user's own PCs; `this_pc_only` now means not shared with others and
-  // travels with the row – a member's PC is sent a removal instead (access.ts withdrawn).
+  // CEO order U14: a plan always goes to all of its user's own PCs; `this_pc_only` now means not shared with the members and
+  // travels with the row, as `only_for` does: whose alone it is among several CEOs. A PC that may not have it any more is
+  // sent a removal instead (access.ts outgoing).
   view: ({ detected, ...row }) => (detected && row.auth !== 'cli' ? undefined : row), // whether a PC found it is that PC's
   write: (row, { s }, existed) => {
     const { home, ...rest } = row;
-    if (existed) { // the mark and the yes to a key go by the key they were given for (3.1.42); what stays of them here goes back
-      const own = keyWord(s.db.get<Row>('SELECT * FROM accounts WHERE id = ?', [sqlValue(row.id)])!, row as Row);
-      upsert(s.db, 'accounts', { ...rest, ...own });
-      return own ? 'kept' : undefined;
+    if (existed) { // the mark and the yes to a key go by the key they were given for (3.1.42), whose alone a plan is by the later choice (only-me.ts); what stays of them here goes back
+      const here = s.db.get<Row>('SELECT * FROM accounts WHERE id = ?', [sqlValue(row.id)])!;
+      const [key, only] = [keyWord(here, row as Row), onlyWord(here, row as Row)];
+      upsert(s.db, 'accounts', { ...rest, ...key, ...only });
+      return key || only ? 'kept' : undefined;
     }
     const provider = row.provider as ProviderId;
     if (row.auth === 'cli' && isTakingOut(s.db, provider)) throw new Error('a plan of its CLI is just being taken out here'); // asked for again (engine retry)

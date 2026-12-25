@@ -111,11 +111,11 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
   const { services } = ctx;
   if (asideScope(ctx.scope) && clickDue(paidPart(patch as Record<string, unknown>).click, services.settings)) throw new WorkforceError('forbidden', ASIDE_CLICK); // the guard looks at owner sessions only
-  if (!isPersonScope(ctx.scope) && (patch.profile === null || Object.hasOwn(patch.profile ?? {}, 'deviceUse')) && securityOf(services.settings.get()).mode === 'secure') {
-    throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note.');
+  if (!isPersonScope(ctx.scope) && (patch.profile === null || ['deviceUse', 'companyNote'].some((key) => Object.hasOwn(patch.profile ?? {}, key))) && securityOf(services.settings.get()).mode === 'secure') {
+    throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note and the company note.');
   }
   if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
-  refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse is a CEO's word (security/pc-security.ts)
+  refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse, and the company note, are a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
   const mode = securityOf(services.settings.get()).mode;
   const updated = actingAs(by, patch, () => services.settings.update(patch));

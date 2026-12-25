@@ -173,9 +173,9 @@ namespace AutarkWakeTests
         }
 
         /// The answer to a frame, opened – "ok", or the code of its refusal ("none" without an answer) –, and whether it starts the app.
-        static string Answer(World w, string frame, PairCipher cipher, out bool woke)
+        static string Answer(World w, string frame, PairCipher cipher, out bool woke, out bool restOnly)
         {
-            string reply = w.Core.OnFrame(frame, out woke);
+            string reply = w.Core.OnFrame(frame, out woke, out restOnly);
             if (reply == null) return "none";
             Dictionary<string, object> said = (Dictionary<string, object>)cipher.OpenJson((string)((Dictionary<string, object>)MiniJson.Parse(reply))["c"]);
             return true.Equals(said["ok"]) ? "ok" : MiniJson.Str((Dictionary<string, object>)said["error"], "code");
@@ -183,8 +183,8 @@ namespace AutarkWakeTests
 
         static string Drop(World w, string frame)
         {
-            bool woke;
-            string reply = w.Core.OnFrame(frame, out woke);
+            bool woke, restOnly;
+            string reply = w.Core.OnFrame(frame, out woke, out restOnly);
             return reply == null && !woke ? null : "expected a silent drop, got " + (woke ? "a wake" : "") + (reply ?? "");
         }
 
@@ -351,11 +351,24 @@ namespace AutarkWakeTests
                 string[] bad =
                 {
                     good.Replace("\"v\":1", "\"v\":2"), good.Replace("wss://meeting.example/autark", "https://meeting.example"), good.Replace("wss://meeting.example/autark", "wss://a b"),
-                    good.Replace("wss://meeting.example/autark", "wss://"), good.Replace("\"pkcs8\":\"", "\"pkcs8\":\"AA"), FileText(Random32()), "{}", "[]", "nope",
-                    good.Replace(phone.Fp, new string('0', 64)), good.Replace("\"pins\":[", "\"pins\":{\"x\":["), good + new string(' ', 70000),
+                    good.Replace("wss://meeting.example/autark", "wss://"), good.Replace("\"pkcs8\":\"", "\"pkcs8\":\"AA"), good.Replace("\"wss://meeting.example/autark\"", "null"), "{}", "[]", "nope",
+                    good.Replace("\"pins\":[", "\"pins\":{\"x\":["), good + new string(' ', 70000),
                 };
                 foreach (string text in bad) if (WakeRules.Parse(text) != null) return "accepted: " + text.Substring(0, Math.Min(60, text.Length));
                 return null;
+            });
+
+            Case("wake file: without a meeting server or without a valid pin it counts, but nobody could wake this PC", () =>
+            {
+                Waker phone = new Waker();
+                string good = FileText(Random32(), phone);
+                WakeFile noServer = WakeRules.Parse(good.Replace("\"relay\":\"wss://meeting.example/autark\",", ""));
+                WakeFile noPin = WakeRules.Parse(FileText(Random32()));
+                WakeFile foreign = WakeRules.Parse(good.Replace(phone.Fp, new string('0', 64)));
+                return Ok(WakeRules.Parse(good).Wakeable, "a full file")
+                    ?? Ok(noServer != null && noServer.Relay == null && noServer.Pins.Count == 1 && !noServer.Wakeable, "no meeting server")
+                    ?? Ok(noPin != null && noPin.Pins.Count == 0 && !noPin.Wakeable, "no pin")
+                    ?? Ok(foreign != null && foreign.Pins.Count == 0 && !foreign.Wakeable, "a pin whose fingerprint is another key's");
             });
 
             // ---- the wake check -------------------------------------------------------------------------------------------------
@@ -426,8 +439,8 @@ namespace AutarkWakeTests
             Case("core: a challenge is answered with hello – signed with the helper key, findable, no peers, box signed", () =>
             {
                 World w = new World();
-                bool woke;
-                string reply = w.Core.OnFrame("{\"t\":\"challenge\",\"n\":\"c0ffee\"}", out woke);
+                bool woke, restOnly;
+                string reply = w.Core.OnFrame("{\"t\":\"challenge\",\"n\":\"c0ffee\"}", out woke, out restOnly);
                 if (reply == null || woke) return "no hello";
                 Dictionary<string, object> hello = (Dictionary<string, object>)MiniJson.Parse(reply);
                 byte[] pub = B64.Dec((string)hello["pub"]);
@@ -440,11 +453,11 @@ namespace AutarkWakeTests
             Case("core: a challenge without a nonce or with a long one is not answered; ready sets ready", () =>
             {
                 World w = new World();
-                bool woke;
-                if (w.Core.OnFrame("{\"t\":\"challenge\"}", out woke) != null) return "no nonce";
-                if (w.Core.OnFrame("{\"t\":\"challenge\",\"n\":\"" + new string('a', 65) + "\"}", out woke) != null) return "long nonce";
+                bool woke, restOnly;
+                if (w.Core.OnFrame("{\"t\":\"challenge\"}", out woke, out restOnly) != null) return "no nonce";
+                if (w.Core.OnFrame("{\"t\":\"challenge\",\"n\":\"" + new string('a', 65) + "\"}", out woke, out restOnly) != null) return "long nonce";
                 if (w.Core.Ready) return "ready too early";
-                w.Core.OnFrame("{\"t\":\"ready\"}", out woke);
+                w.Core.OnFrame("{\"t\":\"ready\"}", out woke, out restOnly);
                 return Ok(w.Core.Ready, "ready");
             });
             Case("remote id: the helper derives the same 9-digit Remote ID as remote/id.ts remoteIdOf (vectors from the TypeScript)", () =>
@@ -458,10 +471,10 @@ namespace AutarkWakeTests
                 World w = new World();
                 Dictionary<string, object> first = (Dictionary<string, object>)MiniJson.Parse(w.Core.ProbeFrame());
                 Dictionary<string, object> second = (Dictionary<string, object>)MiniJson.Parse(w.Core.ProbeFrame());
-                bool woke;
+                bool woke, restOnly;
                 // whatever the server answers (found, error) is ignored without any reply, and never a wake
-                string a = w.Core.OnFrame("{\"t\":\"found\",\"ref\":1,\"entries\":[]}", out woke);
-                string b = w.Core.OnFrame("{\"t\":\"error\",\"code\":\"rate_limited\",\"ref\":2}", out woke);
+                string a = w.Core.OnFrame("{\"t\":\"found\",\"ref\":1,\"entries\":[]}", out woke, out restOnly);
+                string b = w.Core.OnFrame("{\"t\":\"error\",\"code\":\"rate_limited\",\"ref\":2}", out woke, out restOnly);
                 return Expect(first["t"], "find", "type") ?? Expect(first["id"], WakeRules.RemoteIdOf(w.File.Fp), "id") ?? Expect(((string)first["id"]).Length, 9, "nine digits")
                     ?? Expect(first["ref"], 1.0, "first ref") ?? Expect(second["ref"], 2.0, "second ref")
                     ?? Expect(a, null, "found is not answered") ?? Expect(b, null, "error is not answered") ?? Ok(!woke, "no wake");
@@ -470,8 +483,8 @@ namespace AutarkWakeTests
             {
                 World w = new World();
                 PairCipher sender;
-                bool woke;
-                string reply = w.Core.OnFrame(w.Valid(out sender), out woke);
+                bool woke, restOnly;
+                string reply = w.Core.OnFrame(w.Valid(out sender), out woke, out restOnly);
                 if (!woke || reply == null) return "not taken";
                 Dictionary<string, object> frame = (Dictionary<string, object>)MiniJson.Parse(reply);
                 object answer = sender.OpenJson((string)frame["c"]);
@@ -482,8 +495,8 @@ namespace AutarkWakeTests
             {
                 World w = new World();
                 PairCipher sender;
-                bool woke;
-                string reply = w.Core.OnFrame(w.Valid(out sender, ",\"exe\":\"C:\\\\Windows\\\\System32\\\\cmd.exe\",\"args\":[\"/c\",\"calc\"],\"cmd\":\"calc.exe\",\"company\":\"company-1\""), out woke);
+                bool woke, restOnly;
+                string reply = w.Core.OnFrame(w.Valid(out sender, ",\"exe\":\"C:\\\\Windows\\\\System32\\\\cmd.exe\",\"args\":[\"/c\",\"calc\"],\"cmd\":\"calc.exe\",\"company\":\"company-1\""), out woke, out restOnly);
                 return Ok(woke && reply != null, "taken (its signature covers only time and nonce)");
             });
             Case("core: a repeated wake (same frame again, or the same nonce in a new seal) is dropped without an answer", () =>
@@ -491,8 +504,8 @@ namespace AutarkWakeTests
                 World w = new World();
                 PairCipher sender;
                 string frame = w.Valid(out sender);
-                bool woke;
-                if (w.Core.OnFrame(frame, out woke) == null || !woke) return "first";
+                bool woke, restOnly;
+                if (w.Core.OnFrame(frame, out woke, out restOnly) == null || !woke) return "first";
                 w.Clock += 40000; // past the 30 s hold, inside the freshness window, before the throttle matters
                 string again = Drop(w, frame);
                 if (again != null) return "same frame: " + again;
@@ -502,7 +515,7 @@ namespace AutarkWakeTests
                 PairCipher c1, c2;
                 string body = WakeBody(w2.Phone, w2.HelperFp, w2.Core.BoxText, Now, nonce);
                 bool woke2;
-                if (w2.Core.OnFrame(w2.Pair(w2.Phone.Fp, body, out c1), out woke2) == null || !woke2) return "first of the pair";
+                if (w2.Core.OnFrame(w2.Pair(w2.Phone.Fp, body, out c1), out woke2, out restOnly) == null || !woke2) return "first of the pair";
                 w2.Clock += 40000;
                 body = WakeBody(w2.Phone, w2.HelperFp, w2.Core.BoxText, Now, nonce); // fresh enough? at = Now, clock = Now+40 s
                 return Drop(w2, w2.Pair(w2.Phone.Fp, body, out c2));
@@ -511,28 +524,28 @@ namespace AutarkWakeTests
             {
                 World w = new World();
                 PairCipher sender;
-                bool woke;
-                if (w.Core.OnFrame(w.Valid(out sender), out woke) == null || !woke) return "first";
+                bool woke, restOnly;
+                if (w.Core.OnFrame(w.Valid(out sender), out woke, out restOnly) == null || !woke) return "first";
                 w.Clock += 10000;
                 string held = Drop(w, w.Valid(out sender));
                 if (held != null) return "within 30 s: " + held;
                 w.Clock += 25000;
-                return w.Core.OnFrame(w.Valid(out sender), out woke) != null && woke ? null : "after 30 s a new wake must be taken";
+                return w.Core.OnFrame(w.Valid(out sender), out woke, out restOnly) != null && woke ? null : "after 30 s a new wake must be taken";
             });
             Case("core: a wake another PC sends by itself starts a company that rests, and only that one; a person's start works right after", () =>
             {
                 World w = new World();
                 PairCipher sender;
-                bool woke;
-                string answer = Answer(w, w.ByItself(out sender), sender, out woke);
+                bool woke, restOnly;
+                string answer = Answer(w, w.ByItself(out sender), sender, out woke, out restOnly);
                 string wrong = Ok(!woke, "closed: nothing starts") ?? Expect(answer, "closed", "closed: said so");
                 if (wrong != null) return wrong;
-                answer = Answer(w, w.Valid(out sender), sender, out woke); // in the same second: the refused one holds nothing up
-                if (!woke || answer != "ok") return "a person's start of a closed company: " + answer;
+                answer = Answer(w, w.Valid(out sender), sender, out woke, out restOnly); // in the same second: the refused one holds nothing up
+                if (!woke || restOnly || answer != "ok") return "a person's start of a closed company: " + answer;
                 w = new World();
                 w.Rests = true;
-                answer = Answer(w, w.ByItself(out sender), sender, out woke);
-                return Ok(woke, "resting: it starts") ?? Expect(answer, "ok", "resting");
+                answer = Answer(w, w.ByItself(out sender), sender, out woke, out restOnly);
+                return Ok(woke && restOnly, "resting: it starts only if still resting") ?? Expect(answer, "ok", "resting");
             });
             Case("core: whether the company rests is asked at the wake – a rest that a person turned into a quit is closed", () =>
             {
@@ -541,8 +554,8 @@ namespace AutarkWakeTests
                 PairCipher sender;
                 string frame = w.ByItself(out sender);
                 w.Rests = false; // between the start of the helper and this wake
-                bool woke;
-                string answer = Answer(w, frame, sender, out woke);
+                bool woke, restOnly;
+                string answer = Answer(w, frame, sender, out woke, out restOnly);
                 return Ok(!woke, "nothing starts") ?? Expect(answer, "closed", "said so");
             });
             Case("core: the mark is part of the signature – taken out or added on the way, the wake is dropped without an answer", () =>
@@ -614,16 +627,16 @@ namespace AutarkWakeTests
                     string noise = Drop(w, w.Pair(w.Stranger.Fp, WakeBody(w.Stranger, w.HelperFp, w.Core.BoxText, Now, NewNonce()), out c));
                     if (noise != null) return noise;
                 }
-                bool woke;
+                bool woke, restOnly;
                 // the pin's tokens are intact: a real wake still passes
-                if (w.Core.OnFrame(w.Valid(out c), out woke) == null || !woke) return "stranger flood used the pin's tokens";
+                if (w.Core.OnFrame(w.Valid(out c), out woke, out restOnly) == null || !woke) return "stranger flood used the pin's tokens";
                 World f = new World();
                 for (int i = 0; i < 30; i++) Drop(f, f.Pair(f.Phone.Fp, WakeBody(f.Stranger, f.HelperFp, f.Core.BoxText, Now, NewNonce()), out c));
                 // after the burst, even a real wake waits for the next token
                 string late = Drop(f, f.Valid(out c));
                 if (late != null) return "a real wake right after a flood of fakes must wait: " + late;
                 f.Clock += 5000;
-                return f.Core.OnFrame(f.Valid(out c), out woke) != null && woke ? null : "a token later it passes";
+                return f.Core.OnFrame(f.Valid(out c), out woke, out restOnly) != null && woke ? null : "a token later it passes";
             });
             Case("core: a new session (reconnect) gets a new box key; the old session's wake no longer verifies", () =>
             {

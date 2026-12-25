@@ -126,7 +126,9 @@ public final class DirectAgainTest {
      */
     private static void tunnelMovesToDirectWithoutResume(Map<String, Object> h) throws Exception {
         long[] steps = DirectAgain.steps;
+        long grace = Leaving.graceMs;
         DirectAgain.steps = new long[] { 300, 300, 300, 300 }; // the real ones are 30 s … 5 min
+        Leaving.graceMs = 200; // the real one is 15 s (LeavingTest)
         byte[] pcSeed = hex(Json.str(h, "pcSeed")), pcPub = hex(Json.str(h, "pcPublic"));
         String fp = Crypto.fingerprint(pcPub);
         try (FakeWs relay = new FakeWs(FakeWs.Mode.RELAY_ANSWERS); FakeWs pcLan = new FakeWs(FakeWs.Mode.UPGRADE_ONLY)) {
@@ -168,6 +170,7 @@ public final class DirectAgainTest {
             } finally {
                 connection.stop();
                 DirectAgain.steps = steps;
+                Leaving.graceMs = grace;
             }
         }
     }

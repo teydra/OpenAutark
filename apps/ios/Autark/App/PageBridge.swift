@@ -49,6 +49,8 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     """
 
     let webView: WKWebView
+    /// Autark's loader in the pull-to-refresh, in place of the system's: the whole logo while pulled, moving while the page loads.
+    private let pullMark = UIHostingController(rootView: AutarkLoader(moves: false))
     private(set) var origin: String?
     private var lastCompanies: String?
     private(set) var lastOffers: String?
@@ -115,6 +117,15 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         webView.scrollView.bounces = true
         webView.isOpaque = true
         let refresh = UIRefreshControl()
+        refresh.tintColor = .clear // the system's own spinner stays unseen
+        refresh.clipsToBounds = true
+        if let mark = pullMark.view {
+            mark.backgroundColor = .clear
+            mark.isUserInteractionEnabled = false
+            mark.frame = refresh.bounds
+            mark.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            refresh.addSubview(mark)
+        }
         refresh.addTarget(self, action: #selector(pullToRefresh(_:)), for: .valueChanged)
         webView.scrollView.refreshControl = refresh
         #if DEBUG
@@ -180,8 +191,15 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     @objc private func pullToRefresh(_ control: UIRefreshControl) {
+        pullMark.rootView = AutarkLoader(moves: true)
         reload()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { control.endRefreshing() } }
+        // 1.7 s: the dot has drawn the A and landed in its middle, so the mark stops as the whole logo (LoaderMotion, 60 % of a round)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
+            MainActor.assumeIsolated {
+                control.endRefreshing()
+                self?.pullMark.rootView = AutarkLoader(moves: false)
+            }
+        }
     }
 
     // MARK: app → page

@@ -75,8 +75,9 @@ export interface OpenFloatBar {
  * Opens the button. `closing`: the app quits or installs an update – then the window may be closed. `kill` ends a process
  * (default SIGKILL; a fake in tests).
  */
-export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closing?(): boolean; kill?(pid: number): void; mac?: boolean }): OpenFloatBar {
+export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closing?(): boolean; kill?(pid: number): void; mac?: boolean; loaderCss?(): string }): OpenFloatBar {
   const mac = deps.mac ?? process.platform === 'darwin';
+  const loaderCss = () => { try { return deps.loaderCss?.() ?? ''; } catch (error) { deps.log(`the bubble's loader stands still: ${(error as Error).message}`); return ''; } };
   const session = electron.fromPartition(FLOAT_PARTITION, { cache: false });
   session.setPermissionRequestHandler((_contents, permission, callback, details) => {
     const media = details as { mediaTypes?: string[] };
@@ -160,7 +161,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
     const url = new URL(request.url);
     if (url.host !== 'float') return new Response(null, { status: 404 });
     if (url.pathname === '/' && request.method === 'GET') {
-      return new Response(floatPage(), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+      return new Response(floatPage(loaderCss()), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     }
     if (url.pathname === '/act' && request.method === 'POST') {
       const body = await request.text();
@@ -234,6 +235,7 @@ export function startFloatBar(
     tray: { setBubble(shown: boolean | null): void };
     home?: FloatDeps['home']; // 15.12.2026: the rail icon's middle on the screen – the dot snaps onto it
     closing(): boolean;
+    loaderCss?(): string; // the loader's movement (app/loader.css)
   },
 ): OpenFloatBar {
   const { window, renderer } = deps;
@@ -255,6 +257,7 @@ export function startFloatBar(
     primaryArea: () => screen.getPrimaryDisplay().workArea,
     home: deps.home,
     closing: deps.closing,
+    loaderCss: deps.loaderCss,
     log: deps.log,
   });
   window.onPageGone(() => opened.bar.pageGone()); // the window closed or its renderer died: the call it held is over

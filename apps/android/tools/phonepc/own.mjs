@@ -15,12 +15,12 @@
 // key, a token or the company's keys – it compares them here and says where one stands.
 // Run: node own.mjs --out <empty folder> (--apk <apk> [--minutes <until that to-do is due, 3>] | --process --runtime <folder with app/>)
 
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { arg, proof, until } from './company.mjs';
+import { OwnHome } from './own-home.mjs';
 import { need, OnAndroid, seconds, WORDS, wrote } from './own-phone.mjs';
-import { clip, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
+import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
 const appRoot = arg('runtime') && path.resolve(arg('runtime'));
 const out = arg('out') && path.resolve(arg('out'));
@@ -34,14 +34,12 @@ const { log, fact, step, cleanup, run } = proof(out);
 
 // ---- the runtime without Android --------------------------------------------------------------------------------------------
 
-/** What the app does with the runtime, done by this script: see PhonePc.java for the same command and PcRun.java for the lines. */
+/** What the app does with the runtime, done by this script (own-home.mjs). */
 class OnProcess {
   constructor() {
-    this.home = path.join(out, 'phone'); this.data = path.join(this.home, '.autark'); this.dir = path.join(this.home, 'autark-proof'); this.starts = 0; this.errors = '';
-    mkdirSync(this.data, { recursive: true });
-    writeFileSync(path.join(this.data, 'settings.json'), JSON.stringify({ devices: { peerPort: 0 } })); // never the port of an Autark that runs here
-    this.key = randomBytes(32).toString('base64');
-    this.identity = { id: 'dev_testphoneapp', name: 'Test phone', pub: generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x };
+    // port 9 of this machine: a meeting server where nothing answers
+    this.runs = new OwnHome({ appRoot, home: path.join(out, 'phone'), relay: 'ws://127.0.0.1:9', says: (names) => log(`   the runtime says: ${names}`) });
+    this.home = this.runs.home; this.data = this.runs.data; this.dir = path.join(this.home, 'autark-proof');
   }
   async begin(part, model) {
     await part('the runtime starts as the app starts it, with no company and no PC', () => this.open(), true);
@@ -51,41 +49,20 @@ class OnProcess {
       this.chat = (await this.call('onboarding.start')).conversationId;
     }, true);
   }
-  async open() {
-    const said = [];
-    // port 9 of this machine: a meeting server where nothing answers
-    const running = startRuntime({ appRoot, data: this.data, cwd: this.home, stdin: 'pipe', env: { WORKFORCE_WORKSPACE: path.join(this.home, 'Workforce'), WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2' },
-      args: ['--peer', 'self', '--attended', '--key-in', '--name', 'Test phone (Linux)', '--own', '--phone', this.identity.id, '--relay', 'ws://127.0.0.1:9'],
-      says: (line) => { said.push(line); log(`   the runtime says: ${Object.keys(line).join(', ')}`); } }); // the names alone: a line may hold the company's keys
-    this.child = running.child; this.stderr = running.stderr; this.starts += 1;
-    this.child.stdin.on('error', () => undefined);
-    this.child.stdin.write(`${JSON.stringify({ key: this.key })}\n${JSON.stringify({ phone: this.identity })}\n`);
-    await running.ready;
-    const { grant, why } = await until(() => said.find((line) => 'grant' in line), Boolean, 'the phone’s place in the company', 60_000);
-    need(grant, `no place for the phone: ${why}`);
-    this.company = grant.company.key;
-    const { port, token } = JSON.parse(readFileSync(path.join(this.data, 'runtime.json'), 'utf8'));
-    this.token = token; this.rpc = rpcTo(port, token);
-  }
-  async end() {
-    const gone = new Promise((resolve) => this.child.once('exit', resolve));
-    this.child.stdin.end();
-    const code = await Promise.race([gone, sleep(30_000).then(() => 'nothing')]);
-    this.errors += this.stderr();
-    need(code === 0, `the runtime ended with ${code} after its pipe closed`);
-  }
-  async call(...asked) { return this.rpc(...asked); }
+  open() { return this.runs.open(); }
+  end() { return this.runs.end(); }
+  async call(...asked) { return this.runs.call(...asked); }
   say(text) { return this.call('messages.send', { conversationId: this.chat, body: text }); }
   readFile(name) { const file = path.join(this.dir, name); return existsSync(file) ? readFileSync(file, 'utf8') : undefined; }
   files() { return readdirSync(this.home, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)); }
   async logs() {
     // the runtime's door is described in runtime.json, for programs on this machine: its code belongs there
     const files = this.files().filter((file) => file.startsWith(this.data) && !/\.db(?:-wal|-shm)?$|runtime\.json$/.test(file));
-    return [['what the runtime printed', this.errors + this.stderr(), true], ...files.map((file) => [path.relative(this.home, file), readFileSync(file, 'latin1'), /\.log(?:\.|$)/.test(file)])];
+    return [['what the runtime printed', this.runs.printed(), true], ...files.map((file) => [path.relative(this.home, file), readFileSync(file, 'latin1'), /\.log(?:\.|$)/.test(file)])];
   }
-  async secrets() { return [this.key, this.token, ...Object.entries(this.company).filter(([name, value]) => name !== 'pub' && String(value).length >= 40).map(([, value]) => value)]; }
+  async secrets() { return this.runs.secrets(); }
   async keyFiles() { return this.files().filter((file) => path.basename(file) === 'runtime.key').join(', '); }
-  async close() { if (this.stderr) writeFileSync(path.join(out, 'phone.log'), this.errors + this.stderr()); if (this.child?.exitCode === null) this.child.kill('SIGKILL'); }
+  async close() { writeFileSync(path.join(out, 'phone.log'), this.runs.printed()); this.runs.kill(); }
 }
 
 // ---- the agent's work -------------------------------------------------------------------------------------------------------

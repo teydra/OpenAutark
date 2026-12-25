@@ -35,6 +35,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the Lock Screen test with known replies
+        run: bash Tools/test_quick_open_sim.sh
+
       - name: Select Xcode and show the toolchain
         run: |
           if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi

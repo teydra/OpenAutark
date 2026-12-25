@@ -41,13 +41,13 @@
 // call's start (keepOpen) or its first line starts it (no transcript on disk), each later line with its ref is one more
 // user message there, a ref whose process is gone answers 'conflict', and unload() at the call's end lets it end by itself.
 // 18.12.2026 (bodies.ts): a turn that is recorded for the context view has the CLI write its request bodies into a temp folder of
-// its own; they are read while it runs and go with it.
+// its own; they are read while it runs and go with it. The summaries of earlier turns' thoughts come from the transcript it resumes.
 // 19.12.2026 (history.ts): a fresh session's earlier chat turns come in as a transcript of our own in the temp folder, forked into the
 // new session (`--resume <file> --fork-session`); a CLI that cannot read it gets the same turns as text in the first message.
 // 0.3.19 (managed-session.ts): a session resumes natively only while ManagedSessions trusts it – an own turn marks it pending at
 // its start and seals its transcript at its end (so does a fork's first turn); else it is renewed (details.rebase).
 // Never: reads CLAUDE_CONFIG_DIR files or tokens but the transcript of a session the app created (its size and tail hash, for the
-// mark), writes there, or deletes there anything but a session of ours nothing resumes (stale.ts) and what the person purges
+// mark, and its thoughts' summaries, for the context view), writes there, or deletes there anything but a session of ours nothing resumes (stale.ts) and what the person purges
 // (purge.ts); passes API keys in the env (they would silently override the user's subscription login); keeps session state a restart would lose;
 // never lets project-level config in the workspace (.claude/settings*.json, .mcp.json, project
 // skills/agents/commands) add permissions, hooks, plugins or MCP servers to a turn.
@@ -217,7 +217,8 @@ export class ClaudeEngine implements Engine {
     const { transcript, rest } = claudeHistory(resume ? [] : input.earlier ?? [], { cwd: input.cwd, uuid: this.uuid, now: this.now });
     const historyFile = transcript ? `${base}.history.jsonl` : undefined;
     const temp = [promptFile, historyFile, input.mcp ? mcpFile : undefined].filter((file): file is string => Boolean(file));
-    const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest) : undefined;
+    const bodies = input.onRequest ? new RequestBodies(this.files, `${base}.bodies`, agentTurn, input.onRequest,
+      target && (async () => (path.isAbsolute(target.resume) ? target.resume : this.transcriptOf(input.account, target.resume)))) : undefined;
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
     const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note, summary) => { addAppNote(input.runId, gateNote(note, summary)); }) : input.mcp && this.deps.onPhone ? openTurn() : undefined; // 11.12.2026: a step that waited too, told as an app note (CEO 19.12.2026)
@@ -386,7 +387,11 @@ export class ClaudeEngine implements Engine {
   async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
     if (!stale || !account.home || account.detected) return 'kept';
     const outcome = await deleteStale(this.files, account.home, ref, stale, () => this.forks.reads(ref));
-    if (outcome !== 'kept') { this.trust.forget(account, ref); this.folders.delete(ref); }
+    if (outcome === 'kept') return outcome;
+    // The mark may have been renewed, or the session bound again, during the last file operation.
+    if (this.forks.reads(ref) || !stale.free()) return outcome === 'missing' ? 'kept' : outcome;
+    this.trust.forget(account, ref);
+    this.folders.delete(ref);
     return outcome;
   }
 

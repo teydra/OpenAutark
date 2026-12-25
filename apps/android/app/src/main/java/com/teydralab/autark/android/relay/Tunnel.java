@@ -29,6 +29,7 @@ public final class Tunnel implements Pipe {
     private final ByteArrayOutputStream parts = new ByteArrayOutputStream();
     private volatile Pipe.Listener listener;
     private volatile boolean closed;
+    private volatile String why = Ended.HERE;
     /** The server's `held: "quota"` at its opening (RelayLink.open). */
     volatile boolean small;
 
@@ -45,6 +46,8 @@ public final class Tunnel implements Pipe {
     @Override public boolean isClosed() { return closed; }
 
     @Override public boolean small() { return small; }
+
+    @Override public String why() { return why; }
 
     @Override public synchronized void sendText(String text) {
         byte[] sealed = Crypto.seal(sendKey, sent++, text.getBytes(StandardCharsets.UTF_8));
@@ -73,29 +76,32 @@ public final class Tunnel implements Pipe {
         if (closed || frame.length < HEADER) return;
         int flags = frame[4];
         parts.write(frame, HEADER, frame.length - HEADER);
-        if (parts.size() > MAX_MESSAGE) { close(); return; }
+        if (parts.size() > MAX_MESSAGE) { close(Ended.BROKEN); return; }
         if ((flags & MORE) != 0) return;
         byte[] whole = parts.toByteArray();
         parts.reset();
         boolean text = (flags & TEXT) != 0;
         if (text) {
             whole = Crypto.open(receiveKey, received, whole, 0, whole.length);
-            if (whole == null) { close(); return; }
+            if (whole == null) { close(Ended.BROKEN); return; }
             received++;
         }
         Listener target = listener;
         if (target != null) target.message(whole, text);
     }
 
-    public void close() {
+    @Override public void close() { close(Ended.HERE); }
+
+    private void close(String why) {
         if (closed) return;
         try { link.close(tid); } catch (RuntimeException ignored) { /* relay gone */ }
-        ended();
+        ended(why);
     }
 
-    /** The server or the connection ended the tunnel. */
-    void ended() {
+    /** The server or the connection ended the tunnel; why is one of Ended's kinds. */
+    void ended(String why) {
         if (closed) return;
+        this.why = why;
         closed = true;
         Listener target = listener;
         if (target != null) target.closed();

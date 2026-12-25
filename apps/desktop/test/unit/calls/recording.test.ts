@@ -72,7 +72,8 @@ function setup() {
   h.org.add(agent('ag_jonas', 'Jonas'));
   h.org.add(agent('ag_lin', 'Lin'));
   const heard: string[] = [];
-  const hearings: unknown[] = [];
+  type Options = Parameters<RuntimeServices['stt']['hearFile']>[1];
+  const hearings: Options[] = [];
   const asked: Array<{ system: string; input: string }> = [];
   const state = { free: ROOM_MIN * 4, hear: (): string => `words ${heard.length}`, summary: async () => 'Anna sends the offer by Friday.' };
   Object.assign(h.services, {
@@ -80,7 +81,7 @@ function setup() {
     paths: { data: temp.dir }, log: logger,
     settings: { get: () => ({ profile: { name: 'Dominik' } }) },
     devices: { online: () => false, call: async () => ({ ok: true }) },
-    stt: { hearFile: async (fileId: string, options: unknown) => { assert.ok(existsSync(blobs.path(fileId))); heard.push(fileId); hearings.push(options); return { text: state.hear() }; } },
+    stt: { hearFile: async (fileId: string, options: Options) => { assert.ok(existsSync(blobs.path(fileId))); heard.push(fileId); hearings.push(options); return { text: state.hear() }; } },
   });
   const s = h.services as RuntimeServices;
   new DevicesRepo(h.db).upsert({ id: 'dev_ceo', name: 'ceo', kind: 'pc', role: 'home', fingerprint: 'fp', addresses: [], caps: {}, status: 'online', self: true } as DeviceRecord);
@@ -135,7 +136,9 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   assert.equal(more.length, 0);
   assert.equal(message!.authorId, HUMAN_ID);
   assert.deepEqual(message!.meta.recording, { id }, 'marked as a recording, also after the summary came: nobody takes it for the person\'s own words');
-  assert.deepEqual(h.hearings[0], { purpose: 'dictation', chatId: h.chat.id, wordsOnly: true }, 'the transcript asks for the words only');
+  const { signal, ...request } = h.hearings[0]!;
+  assert.equal(signal?.aborted, false, 'ending a meeting lets its last turn finish');
+  assert.deepEqual(request, { purpose: 'dictation', chatId: h.chat.id, wordsOnly: true }, 'the transcript asks for the words only');
   assert.match(message!.body, /\*\*Recording of this meeting\*\* · .*2026.* · 1 min\n\nSpoke: Anna, Jonas, Ben Jonas\n\nAnna sends the offer by Friday\.$/);
   assert.equal(message!.attachments.length, 2, 'the summary\'s edit kept both files');
   assert.equal(message!.attachments[0]!.durationMs, 70_000);
@@ -164,6 +167,7 @@ test('2.1.114: a model that hears writes each turn\'s words again; the better on
   const retake = new VoiceRetake(() => h.s);
   retake.best = async (fileId, ask) => {
     assert.ok(existsSync(h.blobs.path(fileId)), 'the turn\'s sound is still there');
+    assert.ok(ask.signal && ask.signal === h.hearings[0]?.signal, 'the second hearing stops with the recorder too');
     asked.push({ fast: ask.fast, what: ask.what });
     await new Promise((done) => { setTimeout(done, 20); });
     answers++;
@@ -414,12 +418,20 @@ test('5.1.22: a turn whose hearing is refused after the recorder stopped is not 
   let begun = (): void => undefined;
   const refused = new Promise<void>((resolve) => { refuse = resolve; });
   const inFlight = new Promise<void>((resolve) => { begun = resolve; });
-  h.s.stt.hearFile = (async () => { begun(); await refused; throw new WorkforceError('forbidden', 'the key is refused'); }) as typeof hearFile;
+  h.s.stt.hearFile = async (_fileId, options) => {
+    h.hearings.push(options);
+    begun();
+    await refused;
+    throw new WorkforceError('forbidden', 'the key is refused');
+  };
   const { id } = await recorded(h);
   await h.recordings.stop(id, 'pc');
   await inFlight;
+  const signal = h.hearings[0]?.signal;
+  assert.equal(signal?.aborted, false);
   h.recordings.close();
   refuse();
+  assert.equal(signal?.aborted, true, 'the stop reached the hearing already in flight');
   await h.recordings.settled();
   const kept = readFileSync(path.join(h.folder, id, 'log.jsonl'), 'utf8');
   assert.deepEqual([/"heard"/.test(kept), h.posted().length, existsSync(path.join(h.folder, id, '1.pcm'))], [false, 0, true]);

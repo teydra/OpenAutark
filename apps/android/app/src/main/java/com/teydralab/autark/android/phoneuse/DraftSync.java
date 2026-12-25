@@ -5,7 +5,7 @@
 // newer words go between its pieces. A save whose answer got lost is known by its id. The agreement is kept per company in the
 // same draft.json as the words (state/restore): one company's line never goes to another's PC, and a line sent here while
 // another company was linked leaves the first one's PC when that links again.
-// Photos, picked files and screenshots of the draft stay on this phone: they live in its memory and cache only.
+// Picks live in the private outbox folder. Stage their uploads for Send only: they never join the shared Tasks line.
 // All state belongs to the main thread (Main); the calls run on the caller's thread. Pure, so a host test pins it.
 // Never: Android classes, a send, the words in a log, or a word or recording taken from the line that the PC did not have.
 package com.teydralab.autark.android.phoneuse;
@@ -74,6 +74,8 @@ final class DraftSync {
     private final Map<String, Side> sides = new LinkedHashMap<>();
     /** The company the line belongs to; read from a send's thread, too. */
     private volatile String place;
+    // Private attachment metadata is parked outside the editable line until its owner opens that row.
+    private final List<Map<String, Object>> parked = new ArrayList<>();
     /** The PC's line may be another one than the agreed one. */
     private boolean stale = true;
     /** The PC has no such line (an older one). */
@@ -110,6 +112,20 @@ final class DraftSync {
     /** Whether the files' ids of this line are the ones of `company`'s PC (any thread). */
     boolean isFor(String company) { return company != null && company.equals(place); }
 
+    /** Pin a new pick even when the link is down and there is no text. Don't mix companies. */
+    boolean bindPick(String company) {
+        if (company == null || company.isEmpty()) return false;
+        if (place == null || parked.isEmpty() && line.text().isEmpty() && line.files().isEmpty()) {
+            if (!company.equals(place)) {
+                generation++; // a reply still in flight for a previous empty line cannot change this one
+                stale = true;
+                off = false;
+            }
+            place = company;
+        }
+        return isFor(company);
+    }
+
     /** The PC's file of a recording that comes back from the disk, or null when it was never uploaded. */
     Map<String, Object> known(String fileName) { return awaited.remove(fileName); }
 
@@ -126,6 +142,7 @@ final class DraftSync {
     /** The phone forgot a company: every agreement goes, so the line it clears now clears none on a PC. */
     void forget() {
         generation++;
+        parked.clear();
         sides.clear();
         awaited.clear();
         stay.clear();
@@ -148,13 +165,20 @@ final class DraftSync {
             entry.put("sent", sent);
             known.put(one.getKey(), entry);
         }
-        boolean waits = !line.text().isEmpty(); // words or a recording the PC may not have yet: they keep their company
+        List<Object> picks = new ArrayList<>(parked);
+        boolean waits = !parked.isEmpty() || !line.text().isEmpty(); // words or a recording the PC may not have yet: they keep their company
         for (TodoPost.Item item : line.files()) {
+            if (item.pickChat != null) {
+                picks.add(pick(item));
+                waits = true;
+                continue;
+            }
             if (item.pc == null) { waits |= TodoPost.Item.AUDIO.equals(item.kind) && item.here(); continue; }
             if (item.here()) up.put(new File(item.path).getName(), item.pc); else here.add(item.pc);
         }
         if (known.isEmpty() && up.isEmpty() && here.isEmpty() && (place == null || !waits)) return null;
         Map<String, Object> state = Json.map("sides", known, "up", up, "here", here);
+        if (!picks.isEmpty()) state.put("picks", picks);
         if (place != null) state.put("place", place);
         return state;
     }
@@ -164,6 +188,7 @@ final class DraftSync {
         List<TodoPost.Item> here = new ArrayList<>();
         if (state == null) return here;
         place = Json.str(state, "place");
+        if (place != null && !place.isEmpty()) parked.addAll(objects(state.get("picks")));
         for (Map.Entry<String, Object> one : object(state.get("sides")).entrySet()) {
             Map<String, Object> entry = object(one.getValue());
             Side side = new Side();
@@ -178,19 +203,63 @@ final class DraftSync {
         return here;
     }
 
+    private static Map<String, Object> pick(TodoPost.Item item) {
+        Map<String, Object> pick = Json.map("file", new File(item.path).getName(), "kind", item.kind,
+                "name", item.name, "mime", item.mime, "size", item.bytes, "chat", item.pickChat,
+                "task", item.pickTask, "title", item.pickTitle);
+        if (item.pc != null) pick.put("pc", item.pc);
+        return pick;
+    }
+
+    void park(TodoPost.Item item) { parked.add(pick(item)); }
+    boolean parked() { return !parked.isEmpty(); }
+    /** Whether "Return to draft" stands for parked files: only there do they hold typed words back. From the locked phone, in
+     *  another company or after "Hey Autark" the words go alone, and the files stay in their draft. */
+    boolean offers(String active, boolean locked) { return !locked && isFor(active) && parked(); }
+
+    /** The original target can be offered even without the PC's list. Never assume that only agents read it. */
+    BubbleNow.Row destination(String active, boolean locked) {
+        if (!offers(active, locked)) return null;
+        Map<String, Object> first = parked.get(0);
+        String id = Json.str(first, "chat"), title = Json.str(first, "title");
+        if (id == null || id.isEmpty()) return null; // new task
+        return new BubbleNow.Row(Boolean.TRUE.equals(first.get("task")), id, title == null ? "" : title, "",
+                0, false, 0, false, false, true, false);
+    }
+
+    /** Only the active company's open destination may claim these private copies. */
+    List<TodoPost.Item> picks(Outbox outbox, String active, BubbleNow.Row row, boolean locked) {
+        List<TodoPost.Item> here = new ArrayList<>();
+        if (locked || !isFor(active)) return here;
+        for (java.util.Iterator<Map<String, Object>> it = parked.iterator(); it.hasNext();) {
+            Map<String, Object> pick = it.next();
+            String kind = Json.str(pick, "kind"), name = Json.str(pick, "name"), chat = Json.str(pick, "chat");
+            boolean task = Boolean.TRUE.equals(pick.get("task"));
+            if (!(row == null ? "" : row.id).equals(chat) || task != (row != null && row.task)) continue;
+            File file = outbox.picked(Json.str(pick, "file"), Json.num(pick, "size", -1));
+            it.remove();
+            if (file == null || name == null || !(TodoPost.Item.FILE.equals(kind) || TodoPost.Item.PHOTO.equals(kind))) continue;
+            TodoPost.Item item = new TodoPost.Item(kind, file.getPath(), name, Json.str(pick, "mime"), file.length(), 0,
+                    chat, task, Json.str(pick, "title"), null);
+            if (pick.get("pc") instanceof Map) item.pc = object(pick.get("pc"));
+            here.add(item);
+        }
+        return here;
+    }
+
     private Side side() { return sides.computeIfAbsent(place, at -> new Side()); }
 
     /** The line as the PC can have it: its words, and its files there. */
     private Body mine() {
         List<Map<String, Object>> files = new ArrayList<>();
-        for (TodoPost.Item item : line.files()) { Map<String, Object> pc = item.pc; if (pc != null) files.add(pc); }
+        for (TodoPost.Item item : line.files()) { Map<String, Object> pc = item.pc; if (pc != null && item.pickChat == null) files.add(pc); }
         return new Body(line.text(), files);
     }
 
-    /** The next recording that is on this phone only, or null. */
+    /** The next recording or pick that is on this phone only, or null. */
     private TodoPost.Item next() {
         for (TodoPost.Item item : line.files())
-            if (TodoPost.Item.AUDIO.equals(item.kind) && item.here() && item.pc == null && !stay.contains(item)) return item;
+            if ((item.pickChat != null || TodoPost.Item.AUDIO.equals(item.kind)) && item.here() && item.pc == null && !stay.contains(item)) return item;
         return null;
     }
 
@@ -206,6 +275,7 @@ final class DraftSync {
     private boolean ready(String at) {
         if (off || !back || line.held()) return false;
         if (at.equals(place)) return true;
+        if (parked()) return false;
         List<TodoPost.Item> files = line.files();
         if (place != null && (!line.text().isEmpty() || !files.isEmpty())) {
             Body now = mine();
@@ -232,7 +302,7 @@ final class DraftSync {
         List<TodoPost.Item> came = new ArrayList<>(), went = new ArrayList<>();
         Set<String> stand = new HashSet<>();
         for (TodoPost.Item item : line.files()) {
-            if (item.pc == null) continue;
+            if (item.pickChat != null || item.pc == null) continue;
             if (merged.has(DraftMerge.id(item.pc))) stand.add(DraftMerge.id(item.pc)); else went.add(item);
         }
         for (Map<String, Object> file : merged.files) if (stand.add(DraftMerge.id(file))) came.add(TodoPost.Item.onPc(file));
@@ -248,7 +318,7 @@ final class DraftSync {
         agree(side(), String.valueOf(Json.str(answer, "store")), Json.num(answer, "rev", 0), new Body(body.text, there));
         List<TodoPost.Item> lost = new ArrayList<>();
         for (TodoPost.Item item : line.files()) {
-            if (item.pc == null || !missing.contains(DraftMerge.id(item.pc))) continue;
+            if (item.pickChat != null || item.pc == null || !missing.contains(DraftMerge.id(item.pc))) continue;
             if (item.here()) item.pc = null; else lost.add(item);
         }
         if (!lost.isEmpty()) { line.show(line.text(), Collections.emptyList(), lost); line.gone(lost.size()); }
@@ -337,13 +407,15 @@ final class DraftSync {
             try (InputStream in = new FileInputStream(file)) {
                 id = Outbox.store((method, piece) -> {
                     words();
-                    if (!on(() -> line.files().contains(item))) throw new Stop();
+                    if (!on(() -> isFor(at) && line.files().contains(item) && (item.pickChat == null || !line.held()))) throw new Stop();
+                    if (item.pickChat != null && !item.pickChat.isEmpty()) piece.put("conversationId", item.pickChat);
                     try { return wire.call(method, piece); }
                     catch (Outbox.Refused refused) { throw new Stop(); }
                 }, in, file.length(), item.name, item.mime);
             } catch (Stop | IOException unsent) { /* it stays as it is */ }
             String fileId = id;
             on(() -> {
+                if (!line.files().contains(item) || !isFor(at)) return true;
                 if (fileId == null) { stay.add(item); return true; }
                 Map<String, Object> pc = Json.map("fileId", fileId, "name", item.name, "mime", item.mime, "size", item.bytes);
                 if (item.durationMs > 0) pc.put("durationMs", item.durationMs);

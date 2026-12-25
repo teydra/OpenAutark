@@ -1,9 +1,14 @@
 // Owns: the isolated picker document. A row is good for one snapshot. Main holds the selection;
 // changing it replaces the whole view, never just the heading above someone's companies.
-// Never: access to the company renderer, its data or storage. All labels are text, not markup.
+// Never: access to the company renderer, its data or storage. All labels are text, not markup; the one markup is the
+// app's own loading sign (shared/brand/loader.ts).
+import { loaderHtml } from '../shared/brand/loader.ts';
 import type { PickerAction, PickerResult } from '../shared/model/local-user-picker.ts';
 import { button, face, node, userForm, type FormKind } from './local-users-form.ts';
 import { localUsersStyle } from './local-users-style.ts';
+
+/** The loader's movement (ui/styles/loader.css), built in by scripts/build.mjs: this page may load nothing. */
+declare const __LOADER_CSS__: string | undefined;
 
 type List = Extract<PickerResult, { view: 'list' }>;
 type Home = Extract<PickerResult, { view: 'home' }>;
@@ -44,9 +49,19 @@ function identity({ name, photo }: Home, compact = false) {
   return header;
 }
 
+/** The app's loading sign beside what is being done; alone it says so to a screen reader itself. */
+function waiting(words: string) {
+  const sign = node('span');
+  sign.innerHTML = loaderHtml(words ? 14 : 28);
+  if (words) return [sign, node('span', '', words)];
+  sign.role = 'img';
+  sign.ariaLabel = 'Loading';
+  return [sign];
+}
+
 export function mountLocalUsers(invoke: (action: PickerAction) => Promise<PickerResult>) {
   document.title = title + ' – Autark';
-  document.head.append(node('style', '', localUsersStyle));
+  document.head.append(node('style', '', (typeof __LOADER_CSS__ === 'string' ? __LOADER_CSS__ : '') + localUsersStyle));
   const main = node('main');
   const status = node('p');
   status.role = 'status';
@@ -124,8 +139,8 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
       if (draft || op === 'back') main.replaceChildren();
       draft = undefined;
     }
-    status.textContent = looking ? 'Looking for the company…' : op === 'open' ? 'Opening company…'
-      : op === 'create' || op === 'newCompany' ? 'Saving…' : 'Loading…';
+    status.replaceChildren(...waiting(looking ? 'Looking for the company…' : op === 'open' ? 'Opening company…'
+      : op === 'create' || op === 'newCompany' ? 'Saving…' : ''));
     let result = await request;
     // Cancel/Back can overtake a lookup. Once main has already dispatched the start, though, only
     // the original result counts. Never retry a write, not even after a lost reply.
@@ -133,7 +148,7 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
     if (active !== request) return;
     active = undefined;
     looking = false;
-    status.textContent = '';
+    status.replaceChildren();
     const problem = result.view === 'error' ? inForm[result.reason] : undefined;
     if (draft && problem) {
       draft.progress(false, problem);

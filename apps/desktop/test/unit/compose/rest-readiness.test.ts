@@ -17,6 +17,7 @@ import { receivePiece } from '../../../src/runtime/devices/receive-file.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
+import { fileActivity, withFileTransfer } from '../../../src/runtime/devices/sync/lane-activity.ts';
 import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
@@ -181,6 +182,7 @@ const CASES: Record<string, (c: Company) => unknown> = {
   people: (c) => c.tower({ personId: 'per_anna' } as Partial<DeviceRecord>),
   'old-pc': (c) => c.tower({ caps: {} }),
   'no-helper': (c) => c.s.settings.update({ devices: { wakeHelper: false } } as never),
+  unreachable: (c) => c.s.settings.update({ devices: { relay: '' } } as never),
   setup: (c) => { c.s.settings.update({ onboarding: { step: 'tour' } } as never); c.kv.delete('company.state', 'setUp'); },
   linking: (c) => { c.from.held = true; },
 };
@@ -198,6 +200,37 @@ for (const [word, make] of Object.entries(CASES)) {
     if (word === 'file') await receivePiece(c.s, { id: '0'.repeat(36), abort: true }, 'dev_phone'); // its idle timer ends
   });
 }
+
+test('a file keeps the company up until the last overlapping piece ends; only progress changes the mark', async (t) => {
+  const c = stillCompany(t);
+  const before = c.read().mark;
+  const piece = Promise.withResolvers<string>();
+  const serving = withFileTransfer(c.s, () => piece.promise);
+  assert.deepEqual(c.read(true).busy, ['file']);
+  await assert.rejects(withFileTransfer(c.s, async () => { throw new Error('not here'); }), /not here/);
+  assert.deepEqual(c.busy(), ['file'], 'another request ending did not release this one');
+  assert.equal(c.read().mark, before);
+  piece.resolve('bytes');
+  assert.equal(await serving, 'bytes');
+  const after = c.read();
+  assert.deepEqual(after.busy, []);
+  assert.notEqual(after.mark, before);
+  await assert.rejects(withFileTransfer(c.s, () => { throw new Error('gone'); }), /gone/);
+  assert.deepEqual(c.read(), after, 'no hold or new pulse from a failed retry');
+});
+
+test('file progress between looks starts the still time again even in the same clock tick', (t) => {
+  const c = stillCompany(t);
+  let mark = c.read().mark;
+  for (let i = 0; i < 2; i++) {
+    fileActivity(c.s);
+    const after = c.read();
+    assert.deepEqual(after.busy, []);
+    assert.notEqual(after.mark, mark);
+    mark = after.mark;
+  }
+  assert.equal(c.read().mark, mark);
+});
 
 test('a call keeps it awake while it runs and no longer', (t) => {
   const c = stillCompany(t);
@@ -333,6 +366,36 @@ test('a PC that was taken out of the company does not rest: it has no wake helpe
   assert.deepEqual(c.busy(), ['no-helper']);
   clearRemovedHere(c.f.db);
   assert.deepEqual(c.busy(), []);
+});
+
+test('a meeting server and one pinned phone are not enough: every linked phone and PC must be able to wake it', (t) => {
+  const c = stillCompany(t);
+  c.device('dev_second', 'phone');
+  c.tower();
+  assert.deepEqual(c.busy(), [], 'all three pinned');
+  for (const id of ['dev_second', 'dev_tower']) {
+    const key = c.repo.get(id)!.publicKey!;
+    c.f.db.run('UPDATE devices SET public_key = NULL WHERE id = ?', [id]);
+    assert.deepEqual(c.busy(), ['unreachable'], id);
+    c.f.db.run('UPDATE devices SET public_key = ? WHERE id = ?', [key, id]);
+    assert.deepEqual(c.busy(), [], 'key restored');
+  }
+  c.f.db.run("UPDATE devices SET public_key = 'bad' WHERE id = 'dev_second'");
+  assert.deepEqual(c.busy(), ['unreachable'], 'the helper discards an invalid pin');
+});
+
+test('without a meeting server a linked phone or PC could not start it again, so it does not rest; with no device linked it may', (t) => {
+  const c = stillCompany(t);
+  c.s.settings.update({ devices: { relay: '' } } as never);
+  assert.deepEqual(c.busy(), ['unreachable'], 'a phone');
+  c.f.db.run("UPDATE devices SET public_key = NULL WHERE id = 'dev_phone'");
+  assert.deepEqual(c.busy(), ['unreachable'], 'a phone the wake file cannot name');
+  c.f.db.run("DELETE FROM devices WHERE id = 'dev_phone'");
+  assert.deepEqual(c.busy(), [], 'nobody is linked: only what is open or due starts it, and that needs no server');
+  c.tower();
+  assert.deepEqual(c.busy(), ['unreachable'], 'a PC');
+  c.s.settings.update({ devices: { relay: 'wss://meet.example/autark' } } as never);
+  assert.deepEqual(c.busy(), [], 'with a server it can be reached');
 });
 
 test('programs: a kept engine server and a short look hold nothing, a turn and everything unnamed do', () => {

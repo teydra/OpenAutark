@@ -207,6 +207,18 @@ export class WakeQueueImpl implements WakeQueue {
     this.changed(agentId);
   }
 
+  /** What the unclaimed wake under `coalesceKey` has to say, without the line of a cut turn; undefined when none waits. */
+  noteKey(agentId: string, coalesceKey: string): string | undefined {
+    const row = this.db.get<Row>('SELECT * FROM wakes WHERE id = ? AND claimed_at IS NULL', [coalesceId(agentId, coalesceKey)]);
+    return (row && withoutRestart(toWake(row).note).join('\n\n')) || undefined;
+  }
+
+  /** The agent has read `note` under `coalesceKey`: its unclaimed wake goes as outdateKey says, unless a newer word stands there. */
+  readKey(agentId: string, coalesceKey: string, note: string): void {
+    const read = withoutRestart(note).join('\n\n');
+    if (read && `\n\n${this.noteKey(agentId, coalesceKey) ?? ''}`.endsWith(`\n\n${read}`)) this.outdateKey(agentId, coalesceKey, note);
+  }
+
   /** Hands the unclaimed wake of `agentId` under `coalesceKey` to `to`, note and due time kept (merged into theirs). */
   moveKey(agentId: string, coalesceKey: string, to: string): void {
     const id = coalesceId(agentId, coalesceKey);
@@ -417,11 +429,11 @@ export class WakeQueueImpl implements WakeQueue {
   }
 }
 
+/** The parts of a note that no failed turn left in it. */
+const withoutRestart = (note: string | undefined): string[] => (note ?? '').split('\n\n').filter((part) => part.trim() && !isRestartNote(part));
+
 /** `note` with `line` as its one restart line: older restart lines go – each try says only what went wrong last. */
-function withRestart(note: string | undefined, line: string): string {
-  const kept = (note ?? '').split('\n\n').filter((part) => part.trim() && !isRestartNote(part));
-  return [...kept, line].join('\n\n');
-}
+const withRestart = (note: string | undefined, line: string): string => [...withoutRestart(note), line].join('\n\n');
 
 function joinNotes(a: string | undefined, b: string | undefined): string | undefined {
   if (!a) return b;

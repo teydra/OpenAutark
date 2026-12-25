@@ -21,7 +21,7 @@ export function stopHarness(dir: string, overrides: Partial<Parameters<typeof de
     startSleeper: () => calls.push('helper'),
     releasePower: () => calls.push('power'), destroyTray: () => calls.push('tray'),
     armDueStart: async by => { calls.push('due:' + by); },
-    again: window => calls.push(window ? 'again:window' : 'again:background'),
+    again: window => calls.push(window === 'rest' ? 'again:rest' : window ? 'again:window' : 'again:background'),
     quit: () => { stop.beforeQuit(event); calls.push('finished'); done.resolve(); },
     exit: () => calls.push('exit'),
     setTimer: (fn, ms) => timers.push({ fn, ms }), clearTimer: () => {},

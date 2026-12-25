@@ -108,7 +108,7 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
     if (end && 'goesOn' in end) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: FROM_HANDOVER });
       out.requeued++;
-    } else if (over && !end && core.commands.open(split.id) && waitsForCommand(core.deps.runs, split.id, last.id)) {
+    } else if (over && core.commands.open(split.id) && waitsForCommand(core.deps.runs, split.id, last.id)) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });
       out.requeued++;
     } else if (over) { // journaled as done, or its own end was; the app stopped before the part was told (or committed)

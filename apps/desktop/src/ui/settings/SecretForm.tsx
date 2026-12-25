@@ -11,7 +11,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { SecretFileEntry, SecretGroup, SecretGroupKind, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { Button } from '../lib/ui.tsx';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { Select, useSubmit, type Option } from './controls.tsx';
 import {
   addField, CVC_HINT, draftFields, FIELD_KINDS, fieldLabel, groupBlocked, groupPayload, masked, TOTP_HINT, type FieldDraft, type GroupDraft,
@@ -97,7 +97,7 @@ function InputRecordingLog(props: { id: string }) {
     return () => { live = false; };
   }, [props.id]);
   if (error) return <p class="secret-field-hint">{error}</p>;
-  if (!log) return <p class="secret-field-hint">Loading…</p>;
+  if (!log) return <p class="secret-field-hint"><Spinner inline /></p>;
   return (
     <div class="secret-input-log">
       <span class="field-label">Input recording · {log.device}</span>

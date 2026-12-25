@@ -118,6 +118,43 @@ export function planFrom(db: Db, accountId: string, strict = false): string | un
   try { return cameFrom(db, `accounts/${accountId}`); } catch (error) { if (strict) throw error; return undefined; }
 }
 
+/** kv, on an employee's PC: the version of a company plan's row, or of its removal, that this PC followed last. */
+const FOLLOWED = 'sync.plan';
+interface Version { l: number; at: number; by: string; gone?: boolean }
+
+/**
+ * The version of a plan a member heard as "not for you", not a company deletion. It may have been raised locally
+ * above a change on the member's PC (apply.ts). Older apps saved only FOLLOWED, never use that for a different line.
+ */
+export function withdrawnAt(db: Db, line: Version & { id: string; h: string }): number | undefined {
+  if (!line.gone) return undefined;
+  if (line.h.startsWith('member:')) return Number(line.h.slice(7));
+  if (line.h) return undefined;
+  const last = new KvRepo(db).get<Version>(FOLLOWED, line.id);
+  return last?.gone && last.at === line.at && last.by === line.by && last.l <= line.l ? last.l : undefined;
+}
+
+/**
+ * On an employee's PC: whether what the company says of a plan of its own counts, though the row here has a newer version. That
+ * version is from here (a state, a name), or says the plan was taken off this PC; it says nothing of whether the company still
+ * shares it. So only the company's word this PC followed before is weighed against it. A plan the person took off this PC
+ * comes back when the company shares it once more, not for a mere change of it.
+ */
+export function companyCounts(db: Db, word: Version & { id: string; s: unknown }, here: { at: number; gone: boolean }): boolean {
+  const last = new KvRepo(db).get<Version>(FOLLOWED, word.id);
+  if (!last && planFrom(db, word.id) === undefined) return false; // a plan of this person's own
+  if (!last) return !word.s || (!here.gone && word.at > here.at);
+  if (word.s && here.gone && !last.gone) return false;
+  if (word.l !== last.l) return word.l > last.l;
+  return word.at !== last.at ? word.at > last.at : word.by > last.by;
+}
+
+/** The company's word on a plan is written here. One that took it back ends its mark as the company's only now, so a removal that failed is still known as the company's. */
+export function followed(db: Db, { id, l, at, by, s }: Version & { id: string; s: unknown }, peer: string, now: number): void {
+  new KvRepo(db).set(FOLLOWED, id, { l, at, by, gone: !s } satisfies Version, now);
+  if (!s) markOrigin(db, { t: 'accounts', id, gone: true }, peer, now);
+}
+
 /**
  * Konrad 26.11.2026 (company move) on the employee's PC: the agent the company moved here (its row names this PC) brings its
  * SYSTEM.md in its row (asPerson) – it becomes the file here, so the agent runs with its own instructions. No other row does.

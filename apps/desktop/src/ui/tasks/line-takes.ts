@@ -23,6 +23,9 @@ interface LineTake extends TakeSound { words: string; best?: true }
 
 let takes: LineTake[] = [];
 
+/** A new identity must not hear or send the previous field's takes. */
+export function clearLineTakes(): void { takes = []; }
+
 /** A line goes out at most this much later for its recordings: on a slow network it goes with its words alone. */
 export const SOUND_WAIT_MS = 8_000;
 
@@ -55,7 +58,7 @@ async function better(line: Line, take: LineTake): Promise<void> {
 function replace(line: Line, take: LineTake, words: string): void {
   const before = line.text.peek();
   const at = place(before, take);
-  if (!at || line.giving.peek()) return;
+  if (!at || line.giving.peek() || !takes.includes(take)) return;
   const next = putSpan(before, undefined, at, { text: words.replace(/\s*\n\s*/g, ' ').trim() }).text; // a line break would make two tasks of it
   const by = next.length - before.length;
   if (next.length > LINE_TEXT_MAX) return;

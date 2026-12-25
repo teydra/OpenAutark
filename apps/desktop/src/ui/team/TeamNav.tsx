@@ -15,7 +15,7 @@ import { agentName, agents, allAgents, upsertById } from '../lib/store.ts';
 import { AddPanel } from '../settings/AddPanel.tsx';
 import { TEAM_ADD_HELP } from '../settings/connect-text.ts';
 import { useLoad } from '../lib/use-load.ts';
-import { notLoaded } from '../shell/connection-line.ts';
+import { NotLoaded } from '../shell/NotLoaded.tsx';
 import { agentMenu, personMenu } from './menus.ts';
 import { agentLine, AgentStatusAvatar, AiTag } from './parts.tsx';
 import { statusLabel, teamRows } from './people-model.ts';
@@ -93,7 +93,7 @@ export function TeamNav(props: { query?: string; showAdd?: boolean }) {
     <div class="team-nav">
       {shown.map((row) => row.agent ? <AgentRow key={row.agent.id} agent={row.agent} depth={row.depth} />
         : <PersonRow key={row.person!.id} person={row.person!} depth={row.depth} />)}
-      {!shown.length && <p class="empty-state team-empty">{query ? 'Nobody found' : notLoaded.value ?? 'No agents yet'}</p>}
+      {!shown.length && <p class="empty-state team-empty">{query ? 'Nobody found' : <NotLoaded>No agents yet</NotLoaded>}</p>}
       <Archived query={query} />
       {props.showAdd && !query && can('remote.state') && <AddPerson />}
     </div>

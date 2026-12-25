@@ -181,9 +181,9 @@ export function onPc(action: ActionDescription, target: DeviceTarget): ActionDes
 /** B-075: the argument naming another company on this PC, on any call (registry.ts takes it off before validation). */
 export const COMPANY_ARG = 'company';
 
-/** Another company on this PC a call runs in: its data folder, its name, the name of the company that sends the call, and
- *  `unknown`: what the asked name hears where no such company is (call-ends.ts, when that company says so). */
-export interface CompanyTarget { dir: string; name: string; from: string; unknown: string }
+/** Another company on this PC a call runs in: its id (null: the first one), its data folder, its name, the name of the company that
+ *  sends the call, and `unknown`: what the asked name hears where no such company is (call-ends.ts, when that company says so). */
+export interface CompanyTarget { id: string | null; dir: string; name: string; from: string; unknown: string }
 
 const THIS_COMPANY = /^this(?: company| one)?$/i;
 
@@ -220,7 +220,7 @@ function resolveCompany(services: RuntimeServices, value: string): CompanyTarget
   const dir = app && companyFolder(app, company.id);
   if (company.current || !dir) return null;
   return {
-    dir, name: names[companies.indexOf(company)], from: companies.find((entry) => entry.current)?.label ?? 'another company',
+    id: company.id, dir, name: names[companies.indexOf(company)], from: companies.find((entry) => entry.current)?.label ?? 'another company',
     unknown: unknownCompany(companies.filter((entry) => entry !== company), shown),
   };
 }

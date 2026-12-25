@@ -10,8 +10,10 @@ import { World, settle, type Dev } from '../company/rig.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { taken, type Self } from '../../../src/runtime/devices/sync/access.ts';
 import {
-  CEO_SETS_TEXT, memberPcName, notSaidText, refuseOnMemberPc, securityChanged, setMemberPcSecurity, sharePcSecurity,
+  CEO_SETS_TEXT, companyNoteChanged, memberNoteText, memberPcName, notSaidText, refuseOnMemberPc, securityChanged, setMemberPcSecurity, sharePcSecurity,
 } from '../../../src/runtime/security/pc-security.ts';
+import { underCompany } from '../../../src/runtime/devices/sync/seat.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import type { RuntimeServices, SettingsService } from '../../../src/runtime/contracts.ts';
 import { securityOf, type Settings, type SettingsPatch } from '../../../src/shared/model/system.ts';
@@ -130,6 +132,31 @@ test('2.1.83: on a member\'s PC its own change of the mode or a switch is refuse
   const ceoOn = { db: ceo.db, numbers: ceo.numbers, settings: settingsOn(ceo, securityDefaults('trust')).service };
   assert.doesNotThrow(() => refuseOnMemberPc(ceoOn, { security: { mode: 'secure' } }));
   assert.doesNotThrow(() => refuseOnMemberPc(ceoOn, 'full-autark'));
+});
+
+test('19.1.9: the note for the whole company is a CEO\'s word on a member\'s seat; a member with a company of their own writes theirs', async () => {
+  const { ceo, member } = await company();
+  assert.equal(underCompany(member.db), true, 'only a seat: nothing of their own was made here before');
+  const memberSettings = settingsOn(member, secure());
+  const on = { db: member.db, numbers: member.numbers, settings: memberSettings.service };
+  const change = (profile: unknown) => () => refuseOnMemberPc(on, { profile } as SettingsPatch);
+  const refused = (error: Error & { code?: string }) => error.code === 'forbidden' && error.message === memberNoteText('DESKTOP-LUKAS');
+
+  assert.throws(change({ companyNote: 'The office PC is mine.' }), refused, 'a first text');
+  assert.doesNotThrow(change({ name: 'Lukas', deviceUse: 'My phone is private.' }), 'their own note stays theirs');
+  memberSettings.service.update({ profile: { name: 'Lukas', companyNote: 'Customer files stay on the office PC.' } } as SettingsPatch); // the company's card
+  assert.doesNotThrow(change({ companyNote: 'Customer files stay on the office PC.' }), 'the same text is no change');
+  assert.throws(change({ companyNote: null }), refused, 'taking it out');
+  assert.throws(change(null), refused, 'the whole profile back to its defaults takes it out too');
+  assert.equal(companyNoteChanged(memberSettings.service.get(), {}), false);
+
+  const ceoOn = { db: ceo.db, numbers: ceo.numbers, settings: settingsOn(ceo, securityDefaults('trust')).service };
+  assert.doesNotThrow(() => refuseOnMemberPc(ceoOn, { profile: { companyNote: 'The office PC is for the team.' } } as SettingsPatch), 'a CEO writes it');
+
+  new KvRepo(member.db).set('sync.own_company', 'held', true, 0);
+  assert.equal(underCompany(member.db), false);
+  assert.doesNotThrow(change({ companyNote: 'My own company.' }), 'theirs');
+  assert.throws(() => refuseOnMemberPc(on, { security: { mode: 'trust' } }), /set by a CEO/, 'the mode stays a CEO\'s word there');
 });
 
 test('2.1.83: devices.setSecurity – only a CEO\'s device, only for a member\'s PC that said its section, every key checked', async () => {

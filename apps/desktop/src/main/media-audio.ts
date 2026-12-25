@@ -39,7 +39,7 @@ export const PCM_BYTES_PER_MS = (AUDIO_DECODE_LIMITS.rate * 2) / 1000;
 /** One posted chunk of PCM: 1 MiB (about 33 s). */
 export const PCM_CHUNK_BYTES = 1024 * 1024;
 /** The most sound one job decodes from a file's start: MP4/M4A/MOV whole, other formats up to their span's end (about 0.7 GB of decoded stereo floats at 48 kHz). */
-export const WHOLE_MS = 30 * 60_000;
+export const WHOLE_MS = AUDIO_DECODE_LIMITS.wholeMs;
 const MARGIN_MS = 30_000;
 const META_MS = 10_000;
 const MAX_MS = 48 * 3_600_000;

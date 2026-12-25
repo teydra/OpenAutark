@@ -266,3 +266,18 @@ test('no manager and no computer-mode agent: the first active agent gets the sig
   r.fail('acc_a');
   assert.equal(r.relogin.openWork('acc_a')?.assigneeId, 'ag_dev');
 });
+
+test('two CEOs: a plan one of them keeps to themselves is named by its provider alone, and is their own to-do beside another CEO\'s', () => {
+  const LENA = 'per_lena000001';
+  const r = rig([account('acc_a', { email: 'alex@example.com', label: 'Codex · alex@example.com', thisPcOnly: true, onlyFor: { ref: HUMAN_ID, at: 1 } })]);
+  const ceo = (n: number, ref: string) => ({ n, kind: 'human', role: 'ceo', ref, status: 'active' });
+  Object.assign(r.services, { numbers: { self: () => ({ user: 1, device: 1 }), users: () => [ceo(1, HUMAN_ID), ceo(2, LENA)], user: (n: number) => ceo(n, n === 1 ? HUMAN_ID : LENA), userOf: (ref: string) => ceo(ref === LENA ? 2 : 1, ref), device: () => undefined } });
+  r.db.run("INSERT INTO tasks (id, title, notes, status, assignee_kind, assignee_id, created_by, source_label, created_at, updated_at) VALUES ('tsk_hers', 'Sign in to Codex again', '', 'open', 'human', ?, ?, ?, 1, 1)", [LENA, SYSTEM_ID, RELOGIN_ORIGIN.label]);
+  r.fail('acc_a');
+  const own = r.relogin.openWork('acc_a');
+  assert.ok(own, 'hers is about another plan that reads the same');
+  assert.deepEqual([own.title, own.assigneeKind, own.assigneeId ?? HUMAN_ID], ['Sign in to Codex again', 'human', HUMAN_ID]);
+  assert.doesNotMatch(JSON.stringify(own), /alex@example/, 'to-dos go to every CEO\'s PC');
+  r.set('acc_a', { state: 'ok' });
+  assert.doesNotMatch(JSON.stringify(r.tasks.get(own.id)), /alex@example/);
+});

@@ -18,11 +18,12 @@ import { hearFormat, hostDecodes, pcmOf } from '../media/hear-any.ts';
 
 /** One piece: five minutes of 16 kHz PCM16 are 9.6 MB, below AUDIO_INPUT_BYTES. */
 export const HEAR_PIECE_MS = 5 * 60_000;
-/** A longer recording is not heard again: its pieces would run for a quarter of an hour, and nobody waits for them. */
+/** A longer recording is not heard again: its pieces would run for a quarter of an hour, and nobody waits for them. In a format
+ *  the app window decodes the limit is AUDIO_DECODE_LIMITS.wholeMs: no later part of it comes, and pieces heard before that would be for nothing. */
 export const HEAR_LONGEST_MS = 2 * 60 * 60_000;
 
-/** The reason of a recording over HEAR_LONGEST_MS (retake.ts logs it). */
-export const TOO_LONG = 'the recording is longer than 2 hours – the plain text stays';
+/** The reason of a recording over that (retake.ts logs it). */
+export const TOO_LONG = 'the recording is too long to be heard again – the plain text stays';
 
 type Recorded = { mime: string; name: string; size: number };
 
@@ -46,7 +47,8 @@ export async function inPieces(
   sizes: { pieceMs?: number; spanMs?: number; longestMs?: number } = {},
 ): Promise<string> {
   const pieceMs = sizes.pieceMs ?? HEAR_PIECE_MS;
-  const longest = sizes.longestMs ?? HEAR_LONGEST_MS;
+  const ref = s.files.get(fileId);
+  const longest = Math.min(sizes.longestMs ?? HEAR_LONGEST_MS, ref && hearFormat(ref.mime, ref.name) === 'host' ? AUDIO_DECODE_LIMITS.wholeMs : Infinity);
   const temp = path.join(s.paths.temp, 'hear-pieces');
   await mkdir(temp, { recursive: true });
   const folder = await mkdtemp(path.join(temp, 'take-'));

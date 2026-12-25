@@ -19,7 +19,7 @@ import { b64url, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25
 import { PAIR_INFO, helloText, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
 import { Sleeper, type SleeperSocket } from '../../../src/runtime/devices/sleeper.ts';
 import { helperWaits, sendWake, wakeFileFor, wakeKey, writeWakeFile, type Waker } from '../../../src/runtime/devices/wake.ts';
-import { checkWake, parseWakeFile, signWake, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
+import { checkWake, parseWakeFile, signWake, wakeable, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { idOf, linkedPair, settle, statusOf } from './mesh-nodes.ts';
 
@@ -63,13 +63,17 @@ test('the wake key: made once, announced in the caps at start, sent to linked PC
   assert.equal(b.mesh.list().find((device) => device.id === idOf(a))?.caps.wakeKey, key.pub);
 });
 
-test('the helper\'s file: only my own linked PCs are pinned; none or no meeting server – no file', async () => {
+test('the helper\'s file: only my own linked PCs are pinned; none or no meeting server – a file nobody could wake this PC by', async () => {
   const { a, b } = await linkedPair({ personOfTower: 'pe_1' }); // Tower is an employee's PC on Laptop
   const key = wakeKey(a.db);
-  assert.equal(wakeFileFor({ relay: 'wss://meet.example', key, devices: new DevicesRepo(a.db).list() }), undefined, 'an employee\'s PC does not wake mine');
+  const nobody = wakeFileFor({ relay: 'wss://meet.example', key, devices: new DevicesRepo(a.db).list() });
+  assert.deepEqual([nobody.pins, wakeable(nobody)], [[], false], 'an employee\'s PC does not wake mine');
   const own = wakeFileFor({ relay: 'wss://meet.example', key, devices: new DevicesRepo(b.db).list() });
   assert.deepEqual(own?.pins, [{ fp: a.identity.fingerprint, pub: b64url(a.identity.publicKey) }]);
-  assert.equal(wakeFileFor({ relay: undefined, key, devices: new DevicesRepo(b.db).list() }), undefined);
+  const noServer = wakeFileFor({ relay: undefined, key, devices: new DevicesRepo(b.db).list() });
+  assert.deepEqual(['relay' in noServer, noServer.pins.length, wakeable(noServer), wakeable(own)], [false, own.pins.length, false, true]);
+  for (const file of [nobody, noServer]) assert.deepEqual(parseWakeFile(JSON.stringify(file)), file, 'a file nobody could wake it by still counts');
+  for (const relay of [null, '', 'https://meet.example', 7]) assert.equal(parseWakeFile(JSON.stringify({ ...own, relay })), undefined, 'a broken address is no missing one');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wake-'));
   try {
     assert.equal(writeWakeFile(dir, own), true);

@@ -5,8 +5,9 @@
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
-/** Why a machine is `failed`: every one has its sentence in shared/text/cloud-text.ts. */
-export type MachineWhy = 'no_answer' | 'no_session' | 'no_git' | 'window_closed' | 'gone' | 'offline' | 'setup' | 'other';
+/** Why a machine is `failed`: every one has its sentence in shared/text/cloud-text.ts. slow: Claude Code on this PC did not finish
+ *  asking it, which says nothing about the machine. */
+export type MachineWhy = 'no_answer' | 'slow' | 'no_session' | 'no_git' | 'window_closed' | 'gone' | 'offline' | 'setup' | 'other';
 
 export interface CloudMachine {
   id: string; // 'cm_…'
@@ -93,6 +94,8 @@ export const hasSession = (machine: Pick<CloudMachine, 'session' | 'why'>): bool
 export const standsSince = (machine: Pick<CloudMachine, 'state' | 'since' | 'off'>): number | undefined => (machine.state === 'signed_out' ? machine.since : machine.off);
 
 export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
+/** The key of the wake that brings a job's word to its agent. */
+export const jobWakeKey = (id: string): string => `cloud:${id}`;
 
 const LATE_MS = 2 * 60_000;
 /** From when on a job without a word counts as late. */

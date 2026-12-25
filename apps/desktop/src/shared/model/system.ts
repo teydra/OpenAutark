@@ -18,6 +18,8 @@ export interface Profile {
   notes?: string;
   /** Which devices are shared and what stays private. Trust AI guidance only, never permissions. */
   deviceUse?: string;
+  /** What holds for everyone in the company, on every PC of it, a member's too (devices/company-card.ts). Trust AI guidance only. */
+  companyNote?: string;
 }
 
 /** B-078 (D13): the public skill library (runtime/knowledge, track T3). */

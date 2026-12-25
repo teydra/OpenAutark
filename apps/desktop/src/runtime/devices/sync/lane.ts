@@ -26,6 +26,7 @@ import { NoWay } from '../../flow/ways.ts';
 import { pull, pullBytes, type Holder } from '../files/index.ts';
 import { allowanceOf } from '../folders/allowance.ts';
 import type { Wire } from './kinds/kind.ts';
+import { withFileTransfer } from './lane-activity.ts';
 import { Lane, type WaitingFile, type Want } from './lane-files.ts';
 import type { DeviceSync } from './pull.ts';
 
@@ -39,6 +40,21 @@ export class Waits extends Error {
 }
 
 const lanes = new WeakMap<object, Lane>();
+const stoppedAt = new WeakMap<RuntimeServices, number>();
+
+/** Reading or applying a piece, not waiting for a link or the next day's allowance. */
+export const laneBusy = (s: RuntimeServices): boolean => lanes.get(s)?.transferring === true;
+
+/** Only when stopping: a resting company can come back to try again. Never a task time or a reason to wake a PC. */
+export function filesAt(s: RuntimeServices): number | undefined {
+  const lane = lanes.get(s);
+  if (!lane) return stoppedAt.get(s);
+  try { return lane.filesAt(); }
+  catch (error) {
+    s.log.warn('could not read when to try waiting files again', { error: String(error) });
+    return s.clock.now() + 24 * 60 * 60_000; // still write the work state, and try again tomorrow
+  }
+}
 
 /** Starts what waits on this device (sync/service.ts); returns the off switch. Without a data folder every file comes at once. */
 export function startLane(sync: DeviceSync): () => void {
@@ -46,7 +62,16 @@ export function startLane(sync: DeviceSync): () => void {
   if (!s.paths) return () => {};
   const lane = new Lane(sync);
   lanes.set(s, lane).set(s.db, lane);
-  return () => { lane.stop(); lanes.delete(s); lanes.delete(s.db); };
+  stoppedAt.delete(s);
+  return () => {
+    if (lanes.get(s) !== lane) return lane.stop();
+    // The last work state is written after the mesh has closed. Keep only the time, not the queue.
+    const at = filesAt(s);
+    if (at !== undefined) stoppedAt.set(s, at);
+    lane.stop();
+    lanes.delete(s);
+    lanes.delete(s.db);
+  };
 }
 
 /** How many files wait here for a straight way to `device`, and what is left of them (health.ts); undefined: none. */
@@ -81,10 +106,10 @@ async function onItsWay<T>(s: RuntimeServices, want: Want, run: (holders: Holder
   const waits = async () => new Waits({ ...want, old: want.base ? (await stat(want.base).catch(() => undefined))?.size : undefined });
   if (lane?.has(want)) throw await waits(); // its bytes come there already
   try {
-    return await run(want.peers.map((peer) => ({ name: peer, get: async (offset, ask) => {
+    return await withFileTransfer(s, () => run(want.peers.map((peer) => ({ name: peer, get: async (offset, ask) => {
       if (lane && allowance.far(peer)) throw new Error('only the tunnel is left'); // also when the link moved there meanwhile
       return s.devices.call(peer, 'sync.file', { ...want.ask, offset, ...ask });
-    } })));
+    } }))));
   } catch (error) {
     if (lane && error instanceof NoWay && want.peers.some((peer) => allowance.far(peer))) throw await waits();
     throw error;

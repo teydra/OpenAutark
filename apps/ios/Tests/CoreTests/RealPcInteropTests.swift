@@ -5,6 +5,8 @@
 // PhoneBridge (identity-sync P8: link protocol 3, the one frame set), attaches (phoneUse.attach: its answer lists the company's PCs)
 // and makes RPC calls over the link (chats.list, a message into a chat the harness made). Skipped unless AUTARK_REAL_RELAY,
 // AUTARK_REAL_CODE and AUTARK_REAL_LOG are set (Tools/interop-linux.sh sets them).
+// With AUTARK_REAL_RESTART (e2e-pc.mjs's restart file; AUTARK_E2E_HOME=phone, a company that lives only on an Android phone) the runtime
+// ends and starts again at the end: the open connection must link again by itself, and the agent answers a second message.
 // Not an iPhone test (no CryptoKit, no iOS URLSession) and not the production meeting server.
 import XCTest
 import Foundation
@@ -57,6 +59,12 @@ final class RealPcInteropTests: XCTestCase {
         print("AUTARK-INTEROP attach listed \(pcs.value.count) PC(s); the grant pinned \(paired.pcs.count)")
         XCTAssertFalse(pcs.value.isEmpty, "attach listed the desktop's own PC")
         XCTAssertTrue(paired.pcs.allSatisfy { pin in pcs.value.contains { $0.fingerprint == pin.fingerprint } }, "the listed PCs include the grant's pins")
+        // Linux has no WebView: check the answer that decides whether the phone shows the chat or the terms card instead.
+        func checkPhoneTerms() throws {
+            let terms = try XCTUnwrap(try use.request("terms.state", [:], timeoutMs: 20_000) as? JSONObject)
+            XCTAssertTrue(terms["accepted"] as? Bool == true && terms["version"] != nil, "the iPhone must see the Android phone's terms answer")
+        }
+        if env["AUTARK_REAL_RESTART"] != nil { try checkPhoneTerms() }
         let chats = try use.request("chats.list", [:], timeoutMs: 20_000)
         XCTAssertNotNil(chats as? [Any], "chats.list answered over the link: \(String(describing: chats))")
         if let chat = Json.str(ready, "chatId") {
@@ -75,5 +83,27 @@ final class RealPcInteropTests: XCTestCase {
         connection.pageLink.fromPage(["id": 1.0, "method": "chats.list", "params": [:] as JSONObject])
         eventually(20, "the page's call answered") { page.frames.value.contains { PageLink.id($0["id"]) == 1 && $0["result"] != nil } }
         XCTAssertTrue(harnessEvents(log).contains { Json.str($0, "event") == "phone-listed" }, "the desktop lists the phone among its devices")
+        print("AUTARK-INTEROP reached linked-and-written")
+
+        guard let restart = env["AUTARK_REAL_RESTART"], let chat = Json.str(ready, "chatId") else { return }
+        eventually(20, "the phone reached the meeting server before restart") {
+            self.harnessEvents(log).contains { Json.str($0, "event") == "phone-way" && $0["relay"] as? Bool == true }
+        }
+        let before = statuses.value.count
+        XCTAssertTrue(FileManager.default.createFile(atPath: restart, contents: nil))
+        eventually(60, "the runtime ended and started again") { self.harnessEvents(log).contains { Json.str($0, "event") == "home-back" } }
+        eventually(60, "linked again by itself") { statuses.value.dropFirst(before).drop { $0.hasPrefix("+") }.contains { $0.hasPrefix("+Connected to") } } // gone, then back
+        XCTAssertTrue(use.waitLinked(timeoutMs: 20_000), "attached again after the restart")
+        try checkPhoneTerms()
+        _ = try use.request("messages.send", ["conversationId": chat, "body": "Nochmal vom Linux-Telefon", "clientId": "interop-2"], timeoutMs: 20_000)
+        eventually(30, "the agent answered the second message") { self.harnessEvents(log).contains { Json.str($0, "event") == "message" && Json.str($0, "author") == "agent" && (Json.str($0, "body") ?? "").contains("Nochmal vom Linux-Telefon") } }
+        let ways = harnessEvents(log).filter { Json.str($0, "event") == "phone-way" }
+        guard ways.contains(where: { $0["afterRestart"] as? Bool == true && $0["relay"] as? Bool == true }),
+              !ways.contains(where: { $0["direct"] as? Bool == true }) else {
+            XCTFail("the phone did not use only the meeting server after restart")
+            return
+        }
+        print("AUTARK-INTEROP reached relay-only-after-restart")
+        print("AUTARK-INTEROP reached linked-again-after-restart")
     }
 }

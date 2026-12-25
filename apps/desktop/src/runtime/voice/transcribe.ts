@@ -219,6 +219,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
     if (!audio) return { text: '' };
     let heard: Hearing;
     try {
+      options.signal?.throwIfAborted();
       heard = await this.chain(audio.ref, options, alone);
     } finally {
       // Only the derived copy is disposable on failure. Cache and release by the original id.
@@ -259,13 +260,15 @@ export class Transcriber implements VoiceApi, SpeechToText {
       plan: { // B-088: whenever the plan's login is here, one request; its text is the text
         name: 'plan',
         skip: () => (plan ? undefined : planMissing(s) ?? 'no plan transcription'),
-        run: async () => {
+        run: async (signal) => {
+          signal.throwIfAborted();
           const asked = Date.now();
           try {
-            const heard = await plan!(s, ref, hint, this.deps.fetch);
+            const heard = await plan!(s, ref, hint, this.deps.fetch, signal);
             s.log.info('plan transcription heard', { ms: Date.now() - asked, chars: heard.text.length, ...upload }); // measured, never the words
             return heard;
           } catch (error) {
+            signal.throwIfAborted();
             s.log.info('plan transcription falls back', { code: error instanceof WorkforceError ? error.code : 'internal', ms: Date.now() - asked, ...upload });
             throw error;
           }
@@ -274,20 +277,21 @@ export class Transcriber implements VoiceApi, SpeechToText {
       listener: { // a model that hears: it transcribes by itself – nothing corrects it afterwards
         name: 'listener',
         skip: () => listenSkip(s, ref, !options.live),
-        run: async () => worded(await listenTranscript(s, ref, hint, this.deps.listener, context(), !options.live)),
+        run: async (signal) => worded(await listenTranscript(s, ref, hint, this.deps.listener, context(), !options.live, signal)),
       },
       login: { // a plan login that hears (Google Antigravity): asked like a listening model, in its CLI
         name: 'login',
         skip: () => (!login ? 'no plan login that hears' : audioExtension(ref.mime, ref.name) && ref.size <= login.login.maxBytes ? undefined : 'cannot read this recording'),
-        run: async () => {
+        run: async (signal) => {
           const take = { path: await s.files.local(ref.id), extension: audioExtension(ref.mime, ref.name)!, ...transcriptionAsk(hint, context()) };
-          return worded(spokenText(await login!.login.run(s, login!.account, take)));
+          signal.throwIfAborted();
+          return worded(spokenText(await login!.login.run(s, login!.account, take, { signal })));
         },
       },
       service: {
         name: 'service',
         skip: () => (status.off ? 'turned off' : status.choice ? undefined : 'no speech-to-text model chosen'),
-        run: () => this.endpoint(s, ref, status.choice!, hint, dictation),
+        run: (signal) => this.endpoint(s, ref, status.choice!, hint, dictation, signal),
       },
       linked: { // 7.1.15: the same recording, heard by another PC of the person with its own ways
         name: 'linked',
@@ -297,7 +301,8 @@ export class Transcriber implements VoiceApi, SpeechToText {
       local: {
         name: 'local',
         skip: () => (local && model ? undefined : 'no local speech model'),
-        run: async () => {
+        run: async (signal) => {
+          signal.throwIfAborted();
           if (!readsTake(model!, ref.mime, ref.name, decodes)) {
             throw new WorkforceError('bad_request', decodes ? "This device's speech model cannot read this recording format." : "This device's speech model reads WAV recordings only; this recording is compressed.");
           }
@@ -320,8 +325,9 @@ export class Transcriber implements VoiceApi, SpeechToText {
     let won: WaysResult<Answer>;
     try {
       // The local model answering with a non-WorkforceError (a bug) ends the chain; every other failure moves on.
-      won = await tryWays(order.map((name) => all[name]), { log: { info: (message, data) => s.log?.info?.(message, data), line: (way) => `transcribe via ${route(way)}` }, movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
+      won = await tryWays(order.map((name) => all[name]), { signal: options.signal, log: { info: (message, data) => s.log?.info?.(message, data), line: (way) => `transcribe via ${route(way)}` }, movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
     } catch (error) {
+      options.signal?.throwIfAborted();
       if (!(error instanceof NoWay)) throw error;
       skipped(error.misses);
       const doubted = doubtedHearing(error.misses); // 2.1.84: no other way heard it again – a person may have said these words
@@ -352,7 +358,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */
-  private async endpoint(s: RuntimeServices, ref: FileRef, choice: { accountId: string; model: string }, language: string | undefined, dictation: boolean): Promise<Heard> {
+  private async endpoint(s: RuntimeServices, ref: FileRef, choice: { accountId: string; model: string }, language: string | undefined, dictation: boolean, signal: AbortSignal): Promise<Heard> {
     const account: Account | undefined = s.accounts.get(choice.accountId);
     if (!account || !account.enabled) throw new WorkforceError('unavailable', 'The speech-to-text account is not available. Turn it on or connect another one (Settings › Models).');
     if (NO_TRANSCRIPTION.has(account.provider)) throw new WorkforceError('bad_request', 'This account offers no transcription endpoint. Connect an OpenAI or OpenAI-compatible account (Settings › Models).');
@@ -362,7 +368,10 @@ export class Transcriber implements VoiceApi, SpeechToText {
     }
     const way = uploadWay(s, ref); // as it is, or decoded (over 25 MB, a format the endpoint does not take)
     // the setting and the account as they are right before each request; first before the key is read
-    const check = () => assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'transcription', { now: s.clock?.now() ?? Date.now(), model: choice.model });
+    const check = () => {
+      signal.throwIfAborted();
+      assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'transcription', { now: s.clock?.now() ?? Date.now(), model: choice.model });
+    };
     check();
     let key: string | undefined;
     try { key = await s.accounts.apiKey(account.id); } catch { key = undefined; }

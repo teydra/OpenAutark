@@ -41,6 +41,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
   const none = chosen.length > others.length; // the person who is left keeps a device
   const ready = target !== undefined && !none && (!asksName || name.trim() !== '');
   const back = given.data?.back;
+  const plans = 'Plans not shared with the new owner will be removed from the PC, even if you signed in there.';
   const give = () => ready && void form.submit(async () => {
     await rpc.call('devices.give', { devices: chosen.map((entry) => entry.id), to: target.id, ...(ceo ? { ceo } : {}), ...(asksName ? { name: name.trim() } : {}) });
     props.onClose();
@@ -51,7 +52,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
   return (
     <>
       {back && (
-        <Row label="Give back" hint={giveBackText(back, left, listTime)}>
+        <Row label="Give back" hint={`${giveBackText(back, left, listTime)} ${plans}`}>
           <ActionButton label="Give back" busy={form.busy} onClick={giveBack} />
         </Row>
       )}
@@ -73,7 +74,7 @@ function GiveForm(props: { device: Device; onClose: () => void }) {
           <input class="set-input" aria-label="Name of the person who is left" maxLength={80} value={name} onInput={(event) => setName(event.currentTarget.value)} />
         </Row>
       )}
-      <FormFoot form={form} label="Give" note={note} warn={none} disabled={!ready} onSubmit={give} onCancel={props.onClose} />
+      <FormFoot form={form} label="Give" note={note && ready && chosen.some((entry) => entry.kind === 'pc') ? `${note} ${plans}` : note} warn={none} disabled={!ready} onSubmit={give} onCancel={props.onClose} />
     </>
   );
 }

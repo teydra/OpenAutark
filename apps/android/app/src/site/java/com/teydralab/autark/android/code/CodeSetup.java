@@ -4,7 +4,7 @@
 // the app is linked to right now.
 package com.teydralab.autark.android.code;
 
-import android.app.Activity;
+import com.teydralab.autark.android.phoneuse.ApprovalPage;
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -15,7 +15,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.SystemClock;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -24,7 +23,7 @@ import android.widget.TextView;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.phoneuse.UseService;
 
-public final class CodeSetup extends Activity {
+public final class CodeSetup extends ApprovalPage {
     private static final int LOCK = 91;
     private static final String SAID = "said";
     private static final String TITLE = "Code from agents", NO_LOCK = "Set up a screen lock in Android's settings first.";
@@ -47,7 +46,6 @@ public final class CodeSetup extends Activity {
         super.onCreate(saved);
         device = getIntent().getStringExtra("device");
         if (!current()) { finish(); return; }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if (saved != null) said = saved.getCharSequence(SAID, "");
         AgentCode.settled(this);
     }

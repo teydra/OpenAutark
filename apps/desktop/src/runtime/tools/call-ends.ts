@@ -9,10 +9,11 @@ import type { ToolContext, ToolDef, ToolOutput } from './types.ts';
 import { failure } from './types.ts';
 import { safeSelfId, type CompanyTarget } from './placement.ts';
 import { safeRedact } from './outputs.ts';
-import { callCompany } from '../root/companies.ts';
+import { callResting } from '../root/companies.ts';
 import { NO_COMPANY, signedAs } from '../root/company-caller.ts';
 import { missed } from '../devices/back-wake.ts';
 import { wakeResting } from '../devices/rest-wake.ts';
+import { askNearOnce } from '../devices/sync/wake-near.ts';
 
 /** A known error as it is; a plain throw by its own words, masked and logged ("Something went wrong" leaves nothing to fix). */
 export function thrownText(services: RuntimeServices, name: string, error: unknown): string {
@@ -37,6 +38,7 @@ export function backLater(ctx: ToolContext, error: unknown, forwardedTo?: string
   if (!id || id === safeSelfId(ctx.services)) return '';
   // 8-L3: my own linked PC may sleep – a Wake-on-LAN packet by its learned MACs (devices/wol.ts), at most once per RESEND_MS
   void (ctx.services.devices as { lanWake?: (deviceId: string) => Promise<boolean> } | undefined)?.lanWake?.(id).catch(() => false);
+  if (ctx.services.devices) void askNearOnce(ctx.services, id); // the same from my other PCs, one of which may stand in its network
   if (ctx.services.devices) wakeResting(ctx.services, id); // perhaps its company stood still and ended itself: asked to start for this
   return missed(ctx.services, id, { agentId: ctx.agent.id, conversationId: ctx.conversationId, taskId: ctx.taskId }) ? ' I hear it here when it is back.' : '';
 }
@@ -46,13 +48,14 @@ const PEER_REFUSALS: ReadonlySet<string> = new Set(['forbidden', 'bad_request'])
 /** Nothing ran there: the call never reached it (reachable: false) or it refused before its tool ran (PEER_REFUSALS). */
 export const nothingRan = (error: unknown): error is WorkforceError => error instanceof WorkforceError && (error.details?.reachable === false || PEER_REFUSALS.has(error.code));
 
-/** B-075: runs a call in another company's runtime on this PC (its companies.tool), signed where this PC has several users
- *  (root/company-caller.ts); the result names that company, unless it says that it is not there. */
+/** B-075: runs a call in another company's runtime on this PC (its companies.tool), started for it where that company rests, and
+ *  signed where this PC has several users (root/company-caller.ts); the result names that company, unless it says that it is not
+ *  there. The target is one of the same user's companies already (placement.ts): no other is started for a call. */
 export async function forward(company: CompanyTarget, tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
   let result: unknown;
   try {
     const call = { name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, mode: ctx.mode, from: company.from };
-    result = await callCompany(company.dir, 'companies.tool', { ...call, ...signedAs(ctx.services.host.app, company.dir, call) }, { signal: ctx.signal });
+    result = await callResting(ctx.services.host, company, 'companies.tool', { ...call, ...signedAs(ctx.services.host.app, company.dir, call) }, { signal: ctx.signal });
   } catch (error) {
     if (!nothingRan(error)) throw error;
     return failure(error.message === NO_COMPANY ? company.unknown : `${company.name}: ${error.message}`);

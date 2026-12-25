@@ -35,14 +35,16 @@ export const LEAN_MS = 30_000;
 /** In the decisions, the share of a request's deadline this way may use: a hanging request leaves the next way its time. */
 export const LEAN_SHARE = 0.6;
 
+export type LeanTier = 'small' | 'strong' | 'frontier';
+
 export interface LeanCall {
   /** The whole system text: the model reads no other instructions. */
   system: string;
   input: string;
   /** Stored files (ids): pictures go as pictures, documents as their text. */
   files?: readonly string[];
-  /** 'strong' (default): the plan's best strong-tier model; 'small': its newest small one (Luna). */
-  tier?: 'small' | 'strong';
+  /** 'strong' (default): the plan's best strong-tier model; 'small': its newest small one (Luna); 'frontier': its smartest (Astra). */
+  tier?: LeanTier;
   effort?: Effort;
   /** A JSON schema the answer follows. */
   schema?: Record<string, unknown>;
@@ -81,13 +83,13 @@ const RANK: Record<ModelInfo['tier'], number> = { local: 0, small: 1, strong: 2,
 const newestFirst = (a: ModelInfo, b: ModelInfo) => b.model.localeCompare(a.model, 'en', { numeric: true });
 
 /** The model of `tier` among a plan's models: that tier, else the nearest one (the higher of two); the smartest, then the newest. */
-export function leanModel(models: readonly ModelInfo[], tier: 'small' | 'strong'): ModelInfo | undefined {
+export function leanModel(models: readonly ModelInfo[], tier: LeanTier): ModelInfo | undefined {
   const away = (model: ModelInfo) => Math.abs(RANK[model.tier] - RANK[tier]);
   return [...models].sort((a, b) => away(a) - away(b) || RANK[b.tier] - RANK[a.tier] || (b.smarts ?? 0) - (a.smarts ?? 0) || newestFirst(a, b))[0];
 }
 
 /** The plan logins that may answer now, each with its model, in the accounts' own order. */
-function routes(s: LeanServices, tier: 'small' | 'strong'): Array<{ account: Account; model: ModelInfo }> {
+function routes(s: LeanServices, tier: LeanTier): Array<{ account: Account; model: ModelInfo }> {
   const plans = helperPlans(s);
   if (!plans.size) return [];
   const models = s.catalog.list().filter((model) => model.provider === 'codex' && model.available && isChatModel(model) && !model.functions?.length);
@@ -232,9 +234,10 @@ export async function hedged<T>(start: (signal: AbortSignal) => Promise<T>, hedg
  * The decisions this way answers, each with its tier. The endpoint is undocumented, so a job joins only with the owner's
  * yes: the router's picks (07.12.2026) and the call gate's question who is spoken to (08.12.2026: a new kept thread took
  * 2.5–6.2 s, over the gate's limit). 'spoken' is the router's pick for words said after "Hey Autark" (22.12.2026,
- * calls/spoken-model.ts). The company picture's digest asks leanCodex itself (router/digest-model.ts).
+ * calls/spoken-model.ts), 'spoken closing' the smartest model, which says whether such words end in an order (24.12.2026,
+ * calls/spoken-closing.ts). The company picture's digest asks leanCodex itself (router/digest-model.ts).
  */
-export const LEAN_DECISIONS: ReadonlyMap<string, 'small' | 'strong'> = new Map([['route', 'strong'], ['call gate', 'small'], ['spoken', 'small']]);
+export const LEAN_DECISIONS: ReadonlyMap<string, LeanTier> = new Map<string, LeanTier>([['route', 'strong'], ['call gate', 'small'], ['spoken', 'small'], ['spoken closing', 'frontier']]);
 
 /**
  * Whether a decision of `purpose` goes this way now: a job of LEAN_DECISIONS, a plan login that can answer, and the

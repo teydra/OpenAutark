@@ -217,7 +217,7 @@ export class FloatBar {
       case 'app': this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}); break;
       case 'hangup': this.hangUp(); break;
       case 'go': { const to = quickTarget(action.to); if (to) this.deps.open(to); break; }
-      case 'details': { const round = ++this.detailsRound; this.details = this.details ? null : [{ text: QUICK_WORDS.loading, kind: 'row' }]; // the head's arrow
+      case 'details': { const round = ++this.detailsRound; this.details = this.details ? null : [{ text: QUICK_WORDS.loading, kind: 'wait' }]; // the head's arrow
         if (this.details) { this.window.redraw(); const lines = await quickLines(this.deps.rpc); if (round === this.detailsRound && this.details) this.details = lines; } break; }
       case 'shot': await this.takeShot(); break;
       case 'drop': this.shots.splice(action.index, 1); break;

@@ -24,7 +24,7 @@ export const UPDATE_GRACE_MS = 10 * 60_000;
 
 /**
  * 23.12.2026 (12.1.3, owner: "ob gerade alle Arbeit fertig ist und wann der nächste Cronjob kommt … pro Company, auf jedem
- * Gerät"): <data>/work-state.json – the two things that say whether a closed company is needed (company-need.ts reads them).
+ * Gerät"): <data>/work-state.json – whether and when a closed company is needed (company-need.ts).
  * The runtime writes it at its start and at every change (runtime/wakes/work-state.ts), so a kill, a power cut or a restart
  * of the PC leaves the last true word behind. next-due.json stays beside it for a helper of an older version.
  */
@@ -34,6 +34,7 @@ export interface WorkState {
   at: number; // when this was written
   open: boolean; // agent work on this device runs, is queued for now, or was cut off and goes on at the next start
   next: number | null; // the next task time or wake (epoch ms); null when nothing is due
+  filesAt?: number; // next own-PC file exchange (epoch ms), only after the company put itself to rest; never a task or PC wake
   removed?: true; // this PC was taken out of the company: "Keep agents running" doesn't start it either (main/launcher-companies.ts)
 }
 /** When the earliest schedule or wake is due (epoch ms); null when nothing is. */

@@ -7,12 +7,13 @@
 import { useEffect } from 'preact/hooks';
 import type { FolderConflict, FolderMember, FolderView } from '../../shared/model/folders.ts';
 import { fileSize, listTime } from '../lib/format.ts';
+import { lookAgain } from '../lib/look-again.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from './connect-text.ts';
 import { Group, Row, useAsync, useInline } from './controls.tsx';
 
-/** How often the open page looks again: files arrive and conflicts are settled on other devices too. */
+/** How long after an answer the open page looks again: files arrive and conflicts are settled on other devices too. */
 const LOOK_MS = 5000;
 /** Files that cannot travel, named one by one. */
 const NAMED = 5;
@@ -66,10 +67,7 @@ function FolderRows(props: { view: FolderView; reload: () => Promise<void> }) {
 
 export function SyncedFolders() {
   const folders = useAsync(() => rpc.call('folders.list'));
-  useEffect(() => {
-    const timer = setInterval(() => { void rpc.call('folders.list').then(folders.set).catch(() => undefined); }, LOOK_MS);
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => lookAgain(() => rpc.call('folders.list'), folders.set, LOOK_MS), []);
   if (!folders.data?.length) return null;
   return (
     <Group title="Synced folders" id="settings-folders">

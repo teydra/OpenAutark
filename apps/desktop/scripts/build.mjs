@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { swPrecacheDefines } from './sw-precache.mjs';
 import { addLicences } from './bundle-licences.mjs';
+import { pdfFiles } from './pdf-files.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'app');
@@ -68,9 +69,14 @@ const calendarRuntime = {
 };
 
 const targets = {
-  main: () => build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal }),
+  // loader.css beside it: the floating button's page is no part of the UI's stylesheet and shows the same loader (main/float-bar-page.ts).
+  main: async () => {
+    await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal });
+    await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
+  },
+  // __LOADER_CSS__: the user picker's page loads nothing, so the loader's movement is built into it (preload/local-users-page.ts).
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
-  preload: () => build({ ...common, entryPoints: {
+  preload: () => build({ ...common, define: { ...common.define, __LOADER_CSS__: JSON.stringify(readFileSync(path.join(root, 'src/ui/styles/loader.css'), 'utf8')) }, entryPoints: {
     preload: 'src/preload/index.ts', 'local-users': 'src/preload/local-users.ts',
     meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts',
   }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
@@ -129,6 +135,7 @@ const targets = {
     await cp('assets/badge.png', output('badge.png')); // the notices' status-bar badge (ui/pwa/sw.ts)
     await cp('assets/icon.png', output('icon.png'));
     await cp('assets/icon-maskable.png', output('icon-maskable.png'));
+    await pdfFiles(path.join(root, 'node_modules'), output('pdf')); // 24.12.2026: what the PDF view reads (workspace/file-view/pdf)
   },
   // 17.11.2026: the page of main's hidden video preview window (main/media-preview.ts reads it as wf-file://media-preview/page.js), with mediabunny inside.
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),

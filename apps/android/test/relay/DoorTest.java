@@ -32,9 +32,10 @@ public final class DoorTest {
 
     public static void main(String[] args) throws Exception {
         long[] steps = DirectAgain.steps;
-        long answer = Door.answerMs, calm = Door.calmMs, handshake = Door.handshakeMs;
+        long answer = Door.answerMs, calm = Door.calmMs, handshake = Door.handshakeMs, grace = Leaving.graceMs;
         Supplier<List<int[]>> nets = Door.nets;
         DirectAgain.steps = new long[] { 150, 150, 150, 150 }; // the real ones are 30 s … 5 min
+        Leaving.graceMs = 100; // a replaced tunnel closes after 15 s (LeavingTest)
         try {
             whatMayBeDialed();
             noWallClock();
@@ -50,7 +51,7 @@ public final class DoorTest {
                 Route.forget();
                 one.run();
             }
-        } finally { DirectAgain.steps = steps; Door.answerMs = answer; Door.calmMs = calm; Door.handshakeMs = handshake; Door.nets = nets; }
+        } finally { DirectAgain.steps = steps; Door.answerMs = answer; Door.calmMs = calm; Door.handshakeMs = handshake; Door.nets = nets; Leaving.graceMs = grace; }
         System.out.println(assertions + " door assertions passed.");
     }
 

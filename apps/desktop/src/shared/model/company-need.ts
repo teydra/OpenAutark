@@ -10,12 +10,13 @@
 //   CLOCK_SLIP_MS ahead – a mark further off is damaged and holds nothing for ever;
 // - an update keeps UPDATE_GRACE_MS;
 // - a company that ended itself because it stood still (by: 'rest', company-rest.ts) is held by nothing: open work or a due time
-//   starts it at once;
+//   starts it at once. Only then does a file exchange count too, even if its time passed before the company finished closing;
 // - an app that keeps dying is started ever more rarely: from the CRASH_ENDS-th unexpected end in a row (`fails`, main/launcher.ts
 //   counts them) the next start waits 30 minutes from the last one, then 1, 2, 4 and at most 8 hours. A start by hand, a quit, a
 //   run of 30 minutes and a restart of the PC each begin anew.
 // Owns: that rule. Never: reads files, looks at processes or starts anything.
 
+import { resting } from './company-rest.ts';
 import { UPDATE_GRACE_MS, type RunState, type WorkState } from './launch.ts';
 
 export const PERSON_SETTLE_MS = 5 * 60_000;
@@ -34,7 +35,7 @@ export interface NeedInput {
 }
 
 /** When to start the company (now or later) and why. */
-export interface Need { at: number; why: 'open' | 'due' }
+export interface Need { at: number; why: 'open' | 'due' | 'files' }
 
 const time = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 const count = (value: unknown): number => Math.max(0, Math.floor(time(value) ?? 0));
@@ -54,14 +55,17 @@ export function needOf(input: NeedInput): Need | undefined {
   const held = run?.state === 'quit' && run.by === 'person' && marked !== undefined && marked >= since && marked - now < CLOCK_SLIP_MS;
   const from = Math.max(now, holdUntil(run, stopped, since));
 
-  const open: Need | undefined = work?.open === true && !held ? { at: from, why: 'open' } : undefined;
+  if (work?.open === true && !held) return { at: from, why: 'open' }; // nothing can start earlier
   const next = time(work ? work.next : input.nextDue);
   // Due before the last start or quit: the running app had it already – what is left of it is open work. But a runtime that got
   // to it has written a later word; a word older than that time means it never did (the app died while it was starting).
   const word = time(work?.at);
   const fresh = next !== undefined && (stopped === undefined ? next > now : next > stopped || (word !== undefined && word < next));
   const due: Need | undefined = fresh ? { at: Math.max(next, from, held && stopped !== undefined ? stopped + PERSON_SETTLE_MS : 0), why: 'due' } : undefined;
-  return open && due ? (due.at < open.at ? due : open) : open ?? due;
+  const filesAt = resting(run) && work?.removed !== true ? time(work?.filesAt) : undefined;
+  if (filesAt === undefined) return due;
+  const at = Math.max(filesAt, from);
+  return due && due.at <= at ? due : { at, why: 'files' };
 }
 
 /** Until when nothing starts it: an update still installing, or too many unexpected ends in a row. */

@@ -228,8 +228,8 @@ test('lists never loaded say they wait instead of claiming nothing; shown data (
   const base = { loaded: false, status: 'closed' as ConnectionStatus, down: true, pc: 'Office-PC', desktop: false };
   assert.equal(unloadedText(base), 'Waiting for Office-PC…');
   assert.equal(unloadedText({ ...base, pc: '' }), 'Waiting for your PC…');
-  assert.equal(unloadedText({ ...base, down: false }), 'Loading…', 'within the grace: a neutral loading word');
-  assert.equal(unloadedText({ ...base, status: 'open' }), 'Loading…', 'connected, the first load on its way');
-  assert.equal(unloadedText({ ...base, desktop: true }), 'Loading…', 'the desktop window names no PC');
+  assert.equal(unloadedText({ ...base, down: false }), '', 'within the grace: the loader, no words');
+  assert.equal(unloadedText({ ...base, status: 'open' }), '', 'connected, the first load on its way');
+  assert.equal(unloadedText({ ...base, desktop: true }), '', 'the desktop window names no PC');
   assert.equal(unloadedText({ ...base, loaded: true }), null, 'data shown (a live load or this device\'s copy): the lists speak for themselves');
 });

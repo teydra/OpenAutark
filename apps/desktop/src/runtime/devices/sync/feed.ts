@@ -116,6 +116,11 @@ export class Feed {
     this.db.run("UPDATE feed SET gone = 0, l = 0, at = 0, by = '' WHERE kind = ? AND id = ?", [kind, id]);
   }
 
+  /** What hung on `id` here went with it, and `id` is back: the lines of `kinds` stay, but whatever another PC has for them now wins, also under the version they had. */
+  giveWay(kinds: readonly string[], id: string): void {
+    for (const kind of kinds) this.db.run("UPDATE feed SET gone = 0, l = -1, at = 0, by = '', h = '' WHERE kind = ? AND id = ?", [kind, id]);
+  }
+
   /** Sends lines again (same version): the ids of `kinds` that are `id` or start with `id:`; without one, all. */
   bump(kinds: readonly string[], id = ''): void {
     this.db.run(

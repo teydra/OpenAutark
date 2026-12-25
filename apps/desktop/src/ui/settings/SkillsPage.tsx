@@ -9,6 +9,7 @@ import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { agentName, agents, settings, updateSettings } from '../lib/store.ts';
+import { Spinner } from '../lib/ui.tsx';
 import { skillTitle } from '../team/agent-core-model.ts';
 import { openFileTab, openWithSystem, pathMenu } from '../workspace/file-tabs.ts';
 import { useLoad } from '../lib/use-load.ts';
@@ -80,7 +81,7 @@ export function SkillsPage() {
         {selected && <SkillView key={selected.id} skill={selected} onClose={() => setSelected(undefined)} />}
         <InlineForm open={adding} onClose={() => setAdding(false)} title="New skill"><NewSkillForm onClose={() => setAdding(false)} onCreated={() => void list.reload()} /></InlineForm>
         {list.error && <Row label="Unavailable" hint={list.error} reserve />}
-        {list.loading && !list.data && !list.error && <Row label={<Note>Loading…</Note>} reserve />}
+        {list.loading && !list.data && !list.error && <Row label={<Note><Spinner inline /></Note>} reserve />}
         {skills.map((skill) => <SkillRow key={skill.path} skill={skill} open={open} onView={viewer && skill.id ? () => setSelected(skill) : undefined} deletable={deletable(skill)} onDeleted={() => void list.reload()} />)}
       </Group>
       {can('modes.list') && <ModesGroup />}

@@ -3,7 +3,7 @@
 // one hint line (provider, address, when a paused plan is back, models), a line only when something is wrong, a plan's
 // windows one short line each with its reset clock, and one Details disclosure for its models and switches (paid extra
 // usage – "Paid extra usage on" also shows closed). Where the company has other people a plan says who uses it, always in
-// sight: "Only me" (Account.thisPcOnly: all of the person's own devices) or "Everyone" (CEO 23.12.2026). Then a plan login's "+ API key" or, at a key no person entered
+// sight: "Only me" (Account.thisPcOnly: all of the person's own devices), "CEOs" or "Everyone" (CEO 23.12.2026, plan-users.ts). Then a plan login's "+ API key" or, at a key no person entered
 // while paid use is off, "Let agents use it" (22.12.2026, charge.ts keyWaits), one action slot (Sign in /
 // Replace key / Use reset / Plan credits), On/Off and the "…" menu (also the right-click menu). Another login of a plan
 // is its tile in ModelSetup.tsx, not a menu item here. The ChatGPT Live voice switch lives in Settings › Models › Calling.
@@ -32,6 +32,7 @@ import { extraUsageView } from './extra-usage.ts';
 import { ActionButton, Row, Segmented, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
 import { cliInstalls, getCli, installingText } from './phone-clis.ts';
+import { planUsers, usersPatch } from './plan-users.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
 const CREDITS_HINT = 'Prepaid credits, used after plans and before paid keys';
@@ -98,7 +99,6 @@ function hintOf(account: Account, title: string, repair: string | undefined, cou
 
 /** Whether a plan of this provider can go to the company's other people, and there are some (devices/sync/plan-peers.ts personPlan). */
 export const canShare = (provider: ProviderId): boolean => isPlanProvider(provider) && colleagues().length > 0;
-const USERS = [{ value: 'me', label: 'Only me' }, { value: 'everyone', label: 'Everyone' }] as const;
 
 /**
  * `siblings`: the same provider's accounts in the router's order (providers.ts groupAccounts; Move up / down swaps the
@@ -111,7 +111,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const [busy, run] = useBusy();
   const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
   const listed = notRunning ? [] : modelsOf(account, models.value);
-  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
+  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
   const index = siblings.indexOf(account);
   // swap priorities with the neighbour so the order is explicit and stable
   const move = (dir: -1 | 1) => {
@@ -185,7 +185,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
     : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
   const tier = cli ? planLabel(account.plan) : undefined;
-  const share = cli && canShare(account.provider);
+  const share = cli && canShare(account.provider) ? planUsers(account) : undefined;
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
@@ -200,9 +200,9 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {plan && signedIn && <LimitBars account={account} />}
         {extra?.possible && account.extraUsage === true && <div class="account-paid">Paid extra usage on</div>}
         {share && (
-          <div class="account-share" title="Only me: all of your own devices. Everyone: the others in this company too.">
+          <div class="account-share" title={share.title}>
             <span>Who uses it</span>
-            <Segmented label={`Who uses ${account.label}`} value={account.thisPcOnly ? 'me' : 'everyone'} options={USERS} disabled={busy} onChange={(who) => update({ thisPcOnly: who === 'me' })} />
+            <Segmented label={`Who uses ${account.label}`} value={share.value} options={share.options} disabled={busy} onChange={(who) => update(usersPatch(who))} />
           </div>
         )}
         {(listed.length > 0 || extra?.possible) && (

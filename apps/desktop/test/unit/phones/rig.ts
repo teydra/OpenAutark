@@ -1,4 +1,4 @@
-// Test rig for a phone's link (identity-sync P8): a PC with a real RPC server (the system and files handler modules and a
+// Test rig for a phone's link (identity-sync P8): a PC with a real RPC server (the system, files and direct handler modules and a
 // test method that says who calls), the phones island (devices/phones) and the phone bridge (rendezvous/phone.ts), and a
 // phone that dials it over an in-memory socket pair with the real handshake and channel and speaks the one frame set –
 // its calls with ids, the answers and live frames it hears, and the PC's calls it answers with its own handlers.
@@ -18,6 +18,7 @@ import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as system } from '../../../src/runtime/rpc/handlers/system.ts';
 import { register as files } from '../../../src/runtime/rpc/handlers/files.ts';
+import { register as direct } from '../../../src/runtime/rpc/handlers/direct.ts';
 import type { Timers } from '../../../src/runtime/flow/timers.ts';
 import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -40,7 +41,7 @@ function storedFile(size: number): { ref: FileRef; file: string; remove(): void 
   return { ref: { id, name: 'clip.mp4', mime: 'video/mp4', size, createdAt: 1 } as FileRef, file, remove: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) };
 }
 
-export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers; numbers?: () => Numbers | undefined; out?: () => boolean } = {}) {
+export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers; numbers?: () => Numbers | undefined; out?: () => boolean; door?: () => RpcExtras['door'] } = {}) {
   const db = memoryDb();
   const { bus, events } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name: 'Desk' });
@@ -52,8 +53,9 @@ export async function pc(options: { beatMs?: number; fileSize?: number; timers?:
   const table = new HandlerTable();
   system(table);
   files(table);
+  direct(table);
   table.add('test.who' as never, { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => ({ scope: ctx.scope }) as never);
-  const rpc = new RpcServer({ services: () => services, extras: () => ({}) as RpcExtras, table, log: silentLog });
+  const rpc = new RpcServer({ services: () => services, extras: () => ({ door: options.door?.() }) as RpcExtras, table, log: silentLog });
   const whose = { db, numbers: options.numbers ?? (() => undefined) };
   const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), ...(options.out ? { out: options.out } : {}), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
   const repo = new DevicesRepo(db);

@@ -34,10 +34,12 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.widget.Toast;
 import com.teydralab.autark.android.R;
+import com.teydralab.autark.android.relay.Json;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -301,6 +303,28 @@ final class Dictation {
         if (ended.compareAndSet(false, true)) main.post(() -> { if (!cancelled) full.run(); });
     }
 
+    /** Set only by a second, deliberate tap on the panel mic before finish(). The question carries
+     *  only this take, never a copy of the draft. No retry as an ordinary wake command on older PCs. */
+    private boolean checkClosing, hasDraft;
+    private volatile SpokenTurn.Closing closing;
+
+    void checkClosing(boolean draft) {
+        checkClosing = true;
+        hasDraft = draft;
+    }
+
+    SpokenTurn.Closing closing() { return closing; }
+
+    private SpokenTurn.Closing readClosing(String words) {
+        if (!checkClosing || called || cancelled || ended.get() || smallModel || words.trim().isEmpty()
+                || link == null || !link.reachable() || UseLink.linked() != link) return null;
+        Map<String, Object> question = Json.map("words", words, "final", true, "places", true, "closingOnly", true);
+        if (hasDraft) question.put("draft", true);
+        try { return SpokenTurn.Closing.read(link.request("calls.said", question, 10_000), words, hasDraft); }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return null; }
+        catch (UseLink.Refused | RuntimeException unavailable) { return null; }
+    }
+
     /** The person ends the take (main thread): the rest is heard too, done gets the whole text. */
     void finish() {
         mic.stop();
@@ -323,7 +347,9 @@ final class Dictation {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
             String heard = called ? check.after(text(), firstSaid) : held.words();
-            if (!called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held); // a called take's sound begins with the call
+            if (line == null && kept.isEmpty()) closing = readClosing(heard);
+            // An order's recording contains words that do not belong to the message.
+            if (closing == null && !called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held);
             String why = line;
             main.post(() -> {
                 if (cancelled) return;

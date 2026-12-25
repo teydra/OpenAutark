@@ -5,11 +5,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { appRunning, companyGone, dueDelay, DUE_TICK_MS, launchOnce, otherHelper } from '../../../src/runtime/devices/sleeper-life.ts';
 import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
-import { keepWakeFile, wakeHelperOn, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
+import { keepWakeFile, wakeHelperOn, WAKE_KEEP_AGAIN_MS, WAKE_KEEP_DELAY_MS } from '../../../src/runtime/devices/wake-keeper.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { parseWakeFile, WAKE_FILE, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
@@ -76,10 +76,10 @@ test('keepWakeFile: written at start, again after a device change (bundled, only
   const bus = new Bus();
   const stop = keepWakeFile({
     s: { ...s, bus },
-    write: (_dir, file) => { writes.push(file); return Boolean(file); },
+    write: (_dir, file) => { writes.push(file); return true; },
     timers: { set: (fn, ms) => { assert.equal(ms, WAKE_KEEP_DELAY_MS); timers.push(fn); return timers.length; }, clear: () => undefined },
   });
-  assert.deepEqual(writes, [undefined], 'nobody linked yet: no file (removed)');
+  assert.deepEqual(writes.map((file) => file?.pins), [[]], '12.1.21: nobody linked yet: the file is there, and names nobody who could wake this PC');
   const record = tower();
   new DevicesRepo(s.db).upsert(record as never);
   bus.emit('device.upserted', record as never);
@@ -109,6 +109,66 @@ test('keepWakeFile: written at start, again after a device change (bundled, only
   stop();
   bus.emit('device.upserted', record as never);
   assert.equal(timers.length, 0, 'stopped: no more writes');
+});
+
+test('keepWakeFile: a file that could not be written is tried again a minute later, once it is there no more', (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const timers: Array<{ fn: () => void; ms: number }> = [];
+  let disk = false, writes = 0;
+  const stop = keepWakeFile({
+    s: f.services,
+    write: (_dir, file) => { writes++; return disk && Boolean(file); },
+    timers: { set: (fn, ms) => timers.push({ fn, ms }), clear: () => undefined },
+  });
+  t.after(stop);
+  assert.deepEqual([writes, timers.map(({ ms }) => ms)], [1, [WAKE_KEEP_AGAIN_MS]]);
+  timers.shift()!.fn();
+  assert.deepEqual([writes, timers.length], [2, 1], 'the disk is still full');
+  disk = true;
+  timers.shift()!.fn();
+  assert.deepEqual([writes, timers.length], [3, 0], 'written');
+});
+
+test('keepWakeFile: switching off replaces a failed write retry with the usual short delay', (t) => {
+  const f = rpcFixture();
+  t.after(f.cleanup);
+  const timers = new Map<unknown, { fn: () => void; ms: number }>();
+  const writes: boolean[] = [];
+  const stop = keepWakeFile({
+    s: f.services,
+    write: (_dir, file) => { writes.push(Boolean(file)); return !file; },
+    timers: { set: (fn, ms) => { const id = Symbol(); timers.set(id, { fn, ms }); return id; }, clear: (handle) => timers.delete(handle) },
+  });
+  t.after(stop);
+  assert.deepEqual([...timers.values()].map(({ ms }) => ms), [WAKE_KEEP_AGAIN_MS]);
+  f.services.settings.update({ devices: { wakeHelper: false } } as never);
+  assert.deepEqual([...timers.values()].map(({ ms }) => ms), [WAKE_KEEP_DELAY_MS]);
+  const [id, timer] = [...timers][0]!;
+  timers.delete(id);
+  timer.fn();
+  assert.deepEqual(writes, [true, false]);
+  assert.equal(timers.size, 0);
+});
+
+test('keepWakeFile: a failed removal is retried until the old file is gone', (t) => {
+  const f = rpcFixture();
+  t.after(f.cleanup);
+  f.services.settings.update({ devices: { wakeHelper: false } } as never);
+  const target = path.join(f.paths.data, WAKE_FILE);
+  mkdirSync(target); // blocks non-recursive removal on every platform, unlike an open file
+  const timers: Array<{ fn: () => void; ms: number }> = [];
+  const stop = keepWakeFile({
+    s: f.services,
+    timers: { set: (fn, ms) => timers.push({ fn, ms }), clear: () => undefined },
+  });
+  t.after(stop);
+  assert.deepEqual(timers.map(({ ms }) => ms), [WAKE_KEEP_AGAIN_MS]);
+  rmdirSync(target);
+  writeFileSync(target, 'stale');
+  timers.shift()!.fn();
+  assert.equal(existsSync(target), false);
+  assert.equal(timers.length, 0);
 });
 
 test('keepWakeFile with the real writer: the file on disk is the helper file', (t) => {

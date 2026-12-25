@@ -156,8 +156,8 @@ export function createNumbers(deps: NumbersDeps): Numbers {
       if (parts && mine && parts.device === mine.device) raiseCounter(db, parts.user, parts.counter);
     },
     take: (theirs, kept) => settled(take(db, theirs, ownerN(), kept), 'numbers taken'),
-    join(theirs, me) {
-      const result = settled(join(db, theirs, me, ownerN(), deps.clock.now()), 'numbers joined');
+    join(theirs, me, along) {
+      const result = settled(join(db, theirs, me, ownerN(), deps.clock.now(), along), 'numbers joined');
       announce('devices', me.device);
       return result;
     },

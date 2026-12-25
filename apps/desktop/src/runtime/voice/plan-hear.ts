@@ -45,6 +45,7 @@ async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps): P
   try { open = ways(s, input.avoid ?? []); } catch { return undefined; }
   if (!open.length) return undefined;
   const sound = await readFile(input.audio.path);
+  input.signal?.throwIfAborted();
   if (sound.length > AUDIO_INPUT_BYTES) return undefined;
   const audio = { type: 'input_audio' as const, audio_url: `data:audio/wav;base64,${sound.toString('base64')}` };
   const said = { system: s.secrets.redact(input.system), input: s.secrets.redact(input.prompt), effort: input.effort };
@@ -93,5 +94,9 @@ export async function planVoices(s: LeanServices, ask: VoicesAsk, signal: AbortS
 
 /** `listener` behind the direct request: it hears what the plan's own model did not. */
 export function planFirst(s: LeanServices, listener: Listener, deps: LeanDeps = {}): Listener {
-  return async (input) => await planHeard(s, input, deps).catch((error: unknown) => { input.signal?.throwIfAborted(); void error; return undefined; }) ?? listener(input);
+  return async (input) => {
+    const heard = await planHeard(s, input, deps).catch(() => undefined);
+    input.signal?.throwIfAborted();
+    return heard ?? listener(input);
+  };
 }

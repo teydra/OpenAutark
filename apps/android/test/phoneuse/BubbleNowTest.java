@@ -168,13 +168,21 @@ public final class BubbleNowTest {
         check(method(button, "private void enter(").contains("!BubbleLock.readable(locked())) return;") && method(button, "private void finish(").contains("!BubbleLock.readable(locked())) return;")
                 && method(button, "private void markSeen(").contains("!BubbleLock.readable(locked())) return;"), "opened, done and read only unlocked");
         String sync = method(button, "private void sync()");
-        check(sync.contains("!quickPlace.equals(company())") && sync.contains("if (moved) { quickPlace = null; closeRow(); }"), "another company closes the row");
+        String direct = method(button, "private void enter(BubbleNow.Row row, String origin)");
+        check(direct.contains("quickReadable = true;") && direct.contains("quickPlace = origin;")
+                && direct.indexOf("quickPlace = origin;") < direct.indexOf("renderQuick();"), "returning directly to a parked draft owns the row even with details closed");
+        String clear = sync.substring(sync.indexOf("if (locked || moved) {"), sync.indexOf("if (strip != null) renderStrip();"));
+        check(sync.contains("!quickPlace.equals(company())") && clear.contains("closeRow();") && clear.contains("quickRound++;")
+                && clear.contains("quick.removeAllViews();") && !clear.contains("getVisibility()"),
+                "lock and company change remove even a visible restored chat and invalidate late lists");
+        check(sync.indexOf("sendOutbox();") >= 0 && sync.indexOf("sendOutbox();") < sync.indexOf("place.getBoolean(HIDDEN"),
+                "offline sends resume on restart and reconnect even with the bubble hidden");
         check(method(button, "private void show(Look next)").contains("if (next != Look.PANEL) { dropRow();") && method(button, "private void remove()").contains("dropRow();"), "a folded panel has no open row");
         check(method(button, "private void toggleQuick(boolean settings)").contains("if (!on || settings) closeRow();") && method(button, "private void togglePick()").contains("if (on) { closeRow();"), "nor has a closed area");
         check(method(button, "private void finish(").contains("aiTap()"), "Done stays the person's");
         check(method(button, "private void open()").contains("place.getBoolean(QUICK_OPEN, true)"), "it stands open until the person closes it");
         // the destination: what the head says at the tap, also when the words are still being heard; nothing else decides it
-        String tap = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {");
+        String tap = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {");
         check(tap.contains("BubbleNow.Row to = placed ? said.to : openRow;") && tap.contains("String toPlace = placed ? company() : openPlace;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
                 && tap.contains("submit(text, picture, to, toPlace, marks, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
         String heard = method(button, "private void dictated(");
@@ -187,7 +195,7 @@ public final class BubbleNowTest {
         check(put.contains("SDK_INT < 30 && (to == null || !to.people)) body"), "nobody else reads about a missing picture");
         String head = method(button, "private void renderHead()");
         check(head.contains("openRow == null ? \"Write a task\" : \"Write a message\"") && head.contains("openRow == null ? \"Send task\" : \"Send message\""), "the field and Send say what they do");
-        check(method(button, "private void enter(").contains("renderHead();") && method(button, "private void closeRow()").contains("renderHead();"), "at once");
+        check(method(button, "private void enter(BubbleNow.Row row, String origin)").contains("renderHead();") && method(button, "private void closeRow()").contains("renderHead();"), "at once");
         // the AI's order: only over a list that stands untouched at its top, and no tap right after it moved
         String rank = method(button, "private void rankRows(");
         check(rank.contains("Json.map(\"rank\", true)") && rank.contains("round != quickRound || !quickReadable || showingSettings || openRow != null || !BubbleNow.ranked(answer)) return;")

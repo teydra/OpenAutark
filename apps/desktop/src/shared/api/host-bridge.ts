@@ -141,8 +141,9 @@ export interface Keyframes { durationMs: number; width: number; height: number; 
 /**
  * B-058 G6: limits of `media.audio` – output rate, the longest span decoded per call (longer: partial), one job's
  * time, decodes waiting behind the analyzer's running job (more: conflict; T2), the most bytes of a file read whole.
+ * `wholeMs`: the most sound one job decodes from a file's start, so a later part of a longer file is refused.
  */
-export const AUDIO_DECODE_LIMITS = { rate: 16_000, maxMs: 20 * 60_000, jobMs: 120_000, waiting: 3, inputBytes: 512 * 1024 * 1024 } as const;
+export const AUDIO_DECODE_LIMITS = { rate: 16_000, maxMs: 20 * 60_000, wholeMs: 30 * 60_000, jobMs: 120_000, waiting: 3, inputBytes: 512 * 1024 * 1024 } as const;
 
 /**
  * B-058 G6: decoded sound of one stored file – `pcm` holds 16-bit signed little-endian mono samples at 16 kHz

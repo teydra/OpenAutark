@@ -70,9 +70,14 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <application android:requestLegacyExternalStorage="true">
-        <activity android:name=".phoneuse.FilesDisclosure" android:exported="false" />
-        <activity android:name=".shell.ShellSetup" android:exported="false" android:launchMode="singleTop" />
-        <activity android:name=".code.CodeSetup" android:exported="false" android:launchMode="singleTop" />
+        <!-- Each approval is the root of its own excluded task, never the thumbnail of the main app.
+             Unlike singleInstance this still lets older phones return a credential result to CodeSetup. -->
+        <activity android:name=".phoneuse.FilesDisclosure" android:exported="false" android:launchMode="singleTask"
+            android:taskAffinity="" android:excludeFromRecents="true" />
+        <activity android:name=".shell.ShellSetup" android:exported="false" android:launchMode="singleTask"
+            android:taskAffinity="" android:excludeFromRecents="true" />
+        <activity android:name=".code.CodeSetup" android:exported="false" android:launchMode="singleTask"
+            android:taskAffinity="" android:excludeFromRecents="true" />
         <activity android:name=".code.CodeAsk" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity=""
             android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode" />
         <service android:name=".code.CodeService" android:exported="false" android:process=":code" />

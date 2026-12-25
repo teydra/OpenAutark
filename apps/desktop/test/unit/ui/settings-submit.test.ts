@@ -127,7 +127,7 @@ test('Add CalDAV: one submit at a time; a rejection shows its error, empties the
   add.fire('click'); add.fire('click'); // the second click lands before the first one rendered busy
   await settle();
   assert.equal(form.calls.length, 1, 'a double submit sends once');
-  assert.equal(form.button('Adding…').attributes.disabled, 'true');
+  assert.equal(form.button('Add').attributes.disabled, 'true');
   await form.settle(new Error('The server refused this app password'));
   assert.match(form.text(), /The server refused this app password/);
   assert.equal(form.value('App password'), '');

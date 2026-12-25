@@ -42,6 +42,9 @@ test('the helper: the app\'s own executable as Node, its unpacked script, the wa
     return Object.assign(new EventEmitter(), { unref: () => undefined });
   }) as unknown as NonNullable<Parameters<typeof startSleeper>[0]['spawn']>;
   const dataDir = path.join('C:', 'Users', 'me', 'AppData', 'Roaming', 'Autark');
+  for (const helper of [undefined, 'AutarkWakeHelper.exe']) {
+    assert.equal(startSleeper({ testMode: true, exe: 'Autark.exe', script, helper, dataDir, args: [], spawn, exists: () => true }), false);
+  }
   const started = startSleeper({ exe: 'Autark.exe', script, dataDir, args: ['--company=co_1'], spawn, exists: () => true });
   assert.equal(started, true);
   assert.deepEqual(calls[0].args, [script, path.join(dataDir, WAKE_FILE), '--', '--company=co_1']);

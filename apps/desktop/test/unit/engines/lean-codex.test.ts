@@ -169,6 +169,8 @@ test('the stream must complete; the headers give the plan’s windows; a tier pi
   assert.equal(leanLimits(new Headers(), NOW), undefined);
   assert.equal(leanModel(MODELS, 'small')?.model, 'gpt-6-luna');
   assert.equal(leanModel([MODELS[0], MODELS[2]], 'strong')?.model, 'gpt-6.2-sol'); // one step away either way: the stronger one
+  assert.equal(leanModel(MODELS, 'frontier')?.tier, 'frontier');
+  assert.equal(leanModel(MODELS.filter((one) => one.tier !== 'frontier'), 'frontier')?.tier, 'strong');
 });
 
 test('leanDecides: only the allowed jobs, with a plan; on "auto" or the very model this way runs, never another pick', () => {

@@ -18,6 +18,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { AppFrame } from './AppFrame.tsx';
 import { AskBlock } from './AskBlock.tsx';
 import { todos } from '../lib/store.ts';
+import { Spinner } from '../lib/ui.tsx';
 import { TaskChip } from '../tasks/TaskChip.tsx';
 import { askTaskIds } from '../tasks/ask-task-row.ts';
 import { Boundary } from './Boundary.tsx';
@@ -90,7 +91,7 @@ const SKELETON: Record<string, string> = {
 };
 
 function Skeleton(props: { label: string }) {
-  return <div class="block-skeleton" aria-busy="true">Preparing {props.label}…</div>;
+  return <div class="block-skeleton" aria-busy="true"><Spinner size={20} label="" />Preparing {props.label}</div>;
 }
 
 /** Earlier version of a block that a later message replaced: one quiet line, history on demand. */

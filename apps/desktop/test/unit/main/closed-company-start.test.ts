@@ -11,7 +11,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { companiesDir } from '../../../src/main/companies.ts';
+import { companiesDir, startingCompany } from '../../../src/main/companies.ts';
 import { beginLaunch, writeRunState } from '../../../src/main/launcher.ts';
 import { launchFlags } from '../../../src/main/app-paths.ts';
 import { helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from '../../../src/main/launcher-companies.ts';
@@ -196,4 +196,20 @@ test('beside a running company: the helper of each closed one with the switch on
   const helped: string[] = [];
   helpClosedCompanies({ first, dir }, 'company-4', BOOT, (folder) => { helped.push(path.basename(folder)); });
   assert.deepEqual(helped, ['Autark', 'company-3', 'company-5']);
+});
+
+test('the Windows task and its siblings keep only file starts conditional, never agent work', () => {
+  const run = { state: 'quit', by: 'rest', at: BOOT - MIN } as const;
+  const files = { open: false, next: null, filesAt: NOW - MIN };
+  const first = company(path.join(tmp, 'file-wake', 'Autark'), { run, work: files }), dir = companiesDir(first);
+  company(path.join(dir, 'company-2'), { run, work: files });
+  company(path.join(dir, 'company-3'), { run, work: NEEDS.passed });
+  const started: string[][] = [];
+  const mode = launchWindowsCompanies({ companies: { first, dir }, current: null, dataDir: first, bootAt: BOOT, now: NOW, start: args => { started.push(args); } });
+  assert.deepEqual(started, [['--background', '--rest-only', '--company=company-2'], ['--background', '--company=company-3']]);
+  const input = { dataDir: first, source: 'task', mode, now: NOW, bootAt: BOOT, pid: 1 } as const;
+  assert.deepEqual(beginLaunch(input), { start: true, reason: 'needed', handoff: true, restOnly: true });
+  writeFileSync(path.join(first, REMOVED_FILE), '');
+  assert.equal(startingCompany(null, { first, dir }, true), undefined, 'no redirect to the next company');
+  assert.equal(beginLaunch({ ...input, source: 'person', restOnly: true }).start, false);
 });

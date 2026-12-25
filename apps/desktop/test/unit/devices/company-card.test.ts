@@ -8,28 +8,43 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { CompanyCard } from '../../../src/runtime/devices/company-card.ts';
+import { CompanyCard, type CardDeps } from '../../../src/runtime/devices/company-card.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { blobPiece } from '../../../src/runtime/devices/sync/blobs.ts';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { COMPANY_NOTE_MAX } from '../../../src/shared/model/settings-scope.ts';
 import { tempDir } from '../store/helpers.ts';
 import { silentLog } from './fakes.ts';
-import { idOf, linkedPair, settle, until, type Node } from './mesh-nodes.ts';
+import { idOf, linkedPair, makeNode, settle, until, type Node } from './mesh-nodes.ts';
+
+/** The cards' own calls that have no answer yet: `quiet` waits for them, however slow the machine is. */
+const calls = new Set<Promise<unknown>>();
+const counted = ({ mesh }: Node): CardDeps['mesh'] => ({
+  register: (...args) => mesh.register(...args),
+  online: (id) => mesh.online(id),
+  call: (...args) => {
+    const call = mesh.call(...args);
+    calls.add(call);
+    void call.catch(() => undefined).finally(() => calls.delete(call));
+    return call;
+  },
+});
 
 /** A picture of `size` bytes that begins like a PNG. */
 const png = (mark: number, size = 64) => { const bytes = new Uint8Array(size).fill(mark); bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); return bytes; };
 
 function withCard(node: Node, dir: string, company: string) {
-  const { db, bus, clock, mesh } = node;
+  const { db, bus, clock } = node;
   const settings = new SettingsStore({ db, bus, clock, env: { locale: 'en-US', timezone: 'UTC' } });
   const files = new Blobs({ db, blobs: path.join(dir, node.name), clock, log: silentLog });
   settings.update({ profile: { company, name: `${node.name}'s person` } });
   const waits: Array<{ fn: () => void; ms: number }> = [];
   const timers = { set: (fn: () => void, ms: number) => { const wait = { fn, ms }; waits.push(wait); return wait; }, clear: (handle: unknown) => { const at = waits.indexOf(handle as never); if (at >= 0) waits.splice(at, 1); } };
-  const card = new CompanyCard({ s: { db, bus, log: silentLog, settings, files } as unknown as Pick<RuntimeServices, 'db' | 'bus' | 'log' | 'settings' | 'files'>, mesh, timers });
+  const card = new CompanyCard({ s: { db, bus, log: silentLog, settings, files } as unknown as Pick<RuntimeServices, 'db' | 'bus' | 'log' | 'settings' | 'files'>, mesh: counted(node), timers });
   return { node, settings, files, card, waits, profile: () => settings.get().profile };
 }
 
@@ -43,7 +58,10 @@ async function pair(t: TestContext, { seat = true, own = false } = {}) {
   if (seat) join(b, a);
   t.after(async () => { company.card.stop(); member.card.stop(); a.mesh.close(); b.mesh.close(); await settle(); temp.cleanup(); });
   /** Until what the last step started has run out on both sides. */
-  const quiet = async () => { await settle(); await member.card.settled(); await settle(); };
+  const quiet = async () => {
+    await settle();
+    do { await Promise.allSettled(calls); await member.card.settled(); await settle(); } while (calls.size > 0);
+  };
   const relink = async () => {
     b.cut?.(); a.cut?.();
     b.mesh.unlink(); a.mesh.unlink();
@@ -86,6 +104,144 @@ test("a member's PC takes the company's name and logo as it links, keeps its own
   assert.deepEqual([member.profile().company, member.profile().logoFileId ?? null], ['Northlight & Co', null], 'a logo taken away is gone there too');
 });
 
+test("the note for the whole company comes with it, also without a name or a logo, follows each change and goes when it is emptied; the person's own note stays", async (t) => {
+  const { b, company, member, quiet } = await pair(t);
+  company.settings.update({ profile: { company: '', companyNote: 'The office PC is for the team.', deviceUse: "Olga's laptop is private." } });
+  member.settings.update({ profile: { deviceUse: "Ben's tablet is private." } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual([member.profile().company, member.profile().companyNote, member.profile().deviceUse], ['Old name', 'The office PC is for the team.', "Ben's tablet is private."]);
+  company.settings.update({ profile: { companyNote: 'Nobody works after eight.\nCustomer files stay here.' } });
+  await quiet();
+  assert.equal(member.profile().companyNote, 'Nobody works after eight.\nCustomer files stay here.', 'at once');
+  company.settings.update({ profile: { companyNote: null as unknown as undefined } });
+  await quiet();
+  assert.equal(member.profile().companyNote || null, null);
+  assert.equal(member.profile().deviceUse, "Ben's tablet is private.");
+});
+
+test("a PC of the company from before the note leaves the one that is there; what the settings would refuse is taken as they take it", async (t) => {
+  const { a, b, member, quiet } = await pair(t);
+  let answer: Record<string, unknown> = { company: 'Northlight Studio', logo: null, note: `\u0007One\r\ntwo ${'x'.repeat(5000)}` };
+  a.mesh.register('company.card', async () => answer, ['employee']);
+  member.card.start();
+  lists(b);
+  await quiet();
+  const taken = member.profile().companyNote!;
+  assert.ok(taken.startsWith('One\ntwo xxx'), 'without the control characters');
+  assert.equal(taken.length, COMPANY_NOTE_MAX);
+  assert.equal(member.waits.length, 0, 'and is not asked for again');
+  answer = { company: 'Northlight & Co', logo: null };
+  await a.mesh.call(idOf(b), 'company.card.changed', {});
+  await quiet();
+  assert.deepEqual([member.profile().company, member.profile().companyNote], ['Northlight & Co', taken]);
+});
+
+/** The note's line in a company PC's change list: no sync runs in this rig, which would keep it. */
+const noted = (node: Node, l: number, at: number) => new Feed(node.db, () => 0).put('settings', 'profile.companyNote', { l, at, by: idOf(node) });
+
+/** Another PC of the company starts and links to the member's; nothing syncs it with the first one. */
+async function otherPc(t: TestContext, b: Node) {
+  const temp = tempDir();
+  const c = await makeNode('Studio', 'http://10.0.0.3:47811');
+  const studio = withCard(c, temp.dir, 'Northlight Studio');
+  t.after(async () => { studio.card.stop(); c.mesh.close(); await settle(); temp.cleanup(); });
+  studio.card.start();
+  b.mesh.add(c.mesh.selfInfo(), { side: 'joiner' });
+  c.mesh.add(b.mesh.selfInfo(), { side: 'inviter', personId: 'per_ben' });
+  new DevicesRepo(b.db).patch(idOf(c), { joinedAs: 'employee' });
+  await until(() => b.mesh.online(idOf(c)) && c.mesh.online(idOf(b)), 'the link to the other PC');
+  return { c, studio };
+}
+
+test('a PC of the company that was off does not bring its older note back; every newer one counts, also an emptied one', async (t) => {
+  const { a, b, company, member, quiet } = await pair(t);
+  const note = () => member.profile().companyNote || null;
+  noted(a, 50, 5_000);
+  company.settings.update({ profile: { companyNote: 'The office PC is for the team.' } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.equal(note(), 'The office PC is for the team.');
+
+  // The other PC starts: it never had a note, then holds the older one, each with a new name of the company.
+  const { c, studio } = await otherPc(t, b);
+  studio.settings.update({ profile: { company: 'Northlight One' } });
+  await quiet();
+  assert.deepEqual([member.profile().company, note()], ['Northlight One', 'The office PC is for the team.'], 'never had one');
+  noted(c, 40, 4_000);
+  studio.settings.update({ profile: { company: 'Northlight Two', companyNote: 'The office PC is for everyone.' } });
+  await quiet();
+  assert.deepEqual([member.profile().company, note()], ['Northlight Two', 'The office PC is for the team.'], 'an older one');
+
+  // A change on a PC that had not synced: later by one of the two times is enough, its clock may be behind.
+  noted(c, 41, 6_000);
+  studio.settings.update({ profile: { companyNote: 'Nobody works after eight.' } });
+  await quiet();
+  assert.equal(note(), 'Nobody works after eight.');
+  noted(a, 51, 5_500);
+  company.settings.update({ profile: { companyNote: 'Nobody works after seven.' } });
+  await quiet();
+  assert.equal(note(), 'Nobody works after seven.');
+
+  // Synced, then emptied there: it goes here too, and the first PC does not bring it back.
+  noted(c, 52, 7_000);
+  studio.settings.update({ profile: { companyNote: null as unknown as undefined } });
+  await quiet();
+  assert.equal(note(), null);
+  company.settings.update({ profile: { company: 'Northlight Three' } });
+  await quiet();
+  assert.deepEqual([member.profile().company, note()], ['Northlight Three', null]);
+
+  // The PC that gave the last one went back to a backup: what it says counts.
+  noted(c, 30, 3_000);
+  studio.settings.update({ profile: { companyNote: 'From the backup.' } });
+  await quiet();
+  assert.equal(note(), 'From the backup.');
+
+  // This PC joined another company since: what it took before says nothing about the notes there.
+  noted(c, 60, 8_000);
+  studio.settings.update({ profile: { companyNote: 'Of the first company.' } });
+  await quiet();
+  b.db.run('UPDATE devices SET added_at = added_at + 1000, paired_at = paired_at + 1000 WHERE self = 1');
+  noted(a, 2, 20);
+  company.settings.update({ profile: { companyNote: 'Of the next company.' } });
+  await quiet();
+  assert.equal(note(), 'Of the next company.');
+});
+
+for (const [way, remove] of [
+  ['as the list says so', (b: Node, c: Node) => { b.db.run('UPDATE devices SET revoked_at = ? WHERE id = ?', [b.clock.now(), idOf(c)]); lists(b); }], // numbers/lists.ts put
+  ['as a signed removal ends it here', (b: Node, c: Node) => b.mesh.revoke(idOf(c), b.clock.now())], // company/compose.ts removeHere; the list row after it says nothing new
+] as const) test(`the note of a PC that was removed before it synced goes ${way}; one that is only off keeps it`, async (t) => {
+  const { a, b, company, member, quiet } = await pair(t);
+  noted(a, 50, 5_000);
+  company.settings.update({ profile: { companyNote: 'The office PC is for the team.' } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  const { c, studio } = await otherPc(t, b);
+  noted(c, 60, 8_000);
+  studio.settings.update({ profile: { companyNote: 'Nobody works after eight.' } });
+  await quiet();
+  assert.equal(member.profile().companyNote, 'Nobody works after eight.');
+
+  c.mesh.unlink();
+  await settle();
+  company.settings.update({ profile: { company: 'Northlight One' } });
+  lists(b);
+  await quiet();
+  assert.deepEqual([member.profile().company, member.profile().companyNote], ['Northlight One', 'Nobody works after eight.'], 'only off');
+
+  remove(b, c);
+  await quiet();
+  assert.equal(member.profile().companyNote, 'The office PC is for the team.', "the company's own again, on the same link");
+});
+
 test('a change while the PC was away is there with the next link', async (t) => {
   const { a, b, company, member, quiet, relink } = await pair(t);
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
@@ -119,18 +275,18 @@ test('linked before the PC knows it joined: taken when the lists arrive', async 
   assert.equal(member.profile().company, 'Northlight Studio');
 });
 
-test('a company of their own keeps its own name and logo', async (t) => {
+test('a company of their own keeps its own name, logo and note', async (t) => {
   const { b, company, member, quiet, relink } = await pair(t, { own: true });
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
   const mine = await member.files.put(png(9), 'mine.png', 'image/png');
-  member.settings.update({ profile: { logoFileId: mine.id } });
+  member.settings.update({ profile: { logoFileId: mine.id, companyNote: 'The workshop PC is mine.' } });
   company.card.start();
   member.card.start();
   lists(b);
-  company.settings.update({ profile: { logoFileId: logo.id } });
+  company.settings.update({ profile: { logoFileId: logo.id, companyNote: 'The office PC is for the team.' } });
   await quiet();
   await relink();
-  assert.deepEqual([member.profile().company, member.profile().logoFileId], ["Ben's Bikes", mine.id]);
+  assert.deepEqual([member.profile().company, member.profile().logoFileId, member.profile().companyNote], ["Ben's Bikes", mine.id, 'The workshop PC is mine.']);
   assert.equal(member.files.get(logo.id), undefined);
 });
 
@@ -188,7 +344,7 @@ test("the company's PC says once more that something changed when that did not a
   company.settings.update({ profile: { company: 'Northlight & Co' } });
   await quiet();
   assert.equal(heard, 2);
-  company.settings.update({ profile: { name: 'Olga Owner', notes: 'short lines' } });
+  company.settings.update({ profile: { name: 'Olga Owner', notes: 'short lines', deviceUse: "Olga's laptop is private." } });
   await quiet();
   assert.equal(heard, 2);
 });
@@ -197,11 +353,11 @@ test("the company's PC gives a member's PC its logo and no other file, and a mem
   const { a, b, company, member } = await pair(t);
   const logo = await company.files.put(png(1), 'logo.png', 'image/png');
   const secret = await company.files.put(png(3), 'contract.png', 'image/png');
-  company.settings.update({ profile: { logoFileId: logo.id } });
+  company.settings.update({ profile: { logoFileId: logo.id, deviceUse: "Olga's laptop is private." } });
   company.card.start();
   member.card.start();
   const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
-  assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id });
+  assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id, note: '', noteAt: { l: 0, at: 0 } }, "and not the owner's own note");
   assert.ok(await ask({ logo: logo.id, offset: 0 }));
   for (const params of [{ logo: secret.id, offset: 0 }, { logo: null, offset: 0 }, { logo: logo.id, offset: -1 }, { logo: logo.id }, { logo: `${logo.id}/../x`, offset: 0 }]) {
     assert.equal(await ask(params), null, JSON.stringify(params));

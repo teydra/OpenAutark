@@ -7,7 +7,8 @@ import { CLOUD_FACTS, limitUntil, OPEN_JOB, type CloudJob, type CloudMachine, ty
 import { cleanText } from './clean.ts';
 
 const MACHINE_WHY: Record<MachineWhy, string> = {
-  no_answer: 'No answer after 2 minutes. Check again looks once more; Try again starts a new one.',
+  no_answer: 'No answer after 2 minutes. Autark asks again by itself while a job waits; Check again asks now. Try again starts a new one.',
+  slow: 'Claude Code on this PC took longer than 2 minutes to ask it. Autark asks again by itself while a job waits; Check again asks now.',
   no_session: 'Claude Code made no cloud session.',
   no_git: 'Git is missing on this PC; Claude Code needs it too.',
   window_closed: 'The window was closed before it finished.',

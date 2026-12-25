@@ -5,7 +5,8 @@
 // them: it was no call, and the listener goes on as if nothing had been. As long as the words' net stays sure it is asked again
 // with every block, and only the new sound is heard then. Between the hits it does not run at all, but for its first two seconds'
 // worth, on silence: a listener ends with the call it hears, so its first hit is mostly its only one, and has to be answered fast.
-// It is generous: a call that is lost is worse than a wrong start (hotword/README.md, "Only with a voice").
+// It is generous: a call that is lost is worse than a wrong start. But the voice has to be where the words were, not somewhere in the two
+// seconds: a breath or a cough before them is no call (25.12.2026; hotword/README.md, "Only with a voice").
 // Never: keeps sound beyond those two seconds, says what was heard, touches Android, or is used by two threads at once.
 package com.teydralab.autark.android.phoneuse;
 
@@ -13,13 +14,19 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 final class VoiceGate implements WakeEar.Spotter {
-    /** How far back it listens, in blocks of 32 ms: two seconds, the words and a moment before them. */
+    /** How far back it listens, in blocks of 32 ms: two seconds, the words and a run-up for the net that knows voices. */
     static final int LOOK = 62;
-    /** So many of these blocks have to reach LIKELY. One alone says little: a breath's start looks like a voice for a moment. */
-    static final int ENOUGH = 8;
-    /** From how likely on a block counts, far below VoiceEar.LIKELY: a whisper hardly has a voice. Chosen on one half of the sounds
-     *  and calls of 23.12.2026, looked at on the other (hotword/README.md). */
-    static final float LIKELY = 0.15f;
+    /** Of these only the newest count: 0.8 s, the words themselves. */
+    static final int WORDS = 24;
+    /** A voice is there where this many of them are likely to CLEAR or more. One alone says little: a breath's start looks like a
+     *  voice for a moment. */
+    static final int ENOUGH = 5;
+    static final float CLEAR = 0.4f;
+    /** A whisper hardly has a voice. So a trace, this many blocks likely to FAINT or more, is enough too, but only where the words' net
+     *  is sure to GOOD or more. Chosen on one half of the calls and of 40 hours without any, looked at on the other. */
+    static final int TRACE = 6;
+    static final float FAINT = 0.15f;
+    static final float GOOD = 0.7f;
     /** Where the words' net is this sure, no voice is asked for: of the whispers without any voice half are kept by it, and of the
      *  sounds that were no call hardly one gets there. */
     static final float SURE = 0.9f;
@@ -65,7 +72,7 @@ final class VoiceGate implements WakeEar.Spotter {
         for (int i = 0; i < count; i++) ring[(int) (total++ % ring.length)] = sound[i];
         ready();
         boolean sure = words.heard(sound, count);
-        if (sure && (words.sure() >= SURE || look())) {
+        if (sure && (words.sure() >= SURE || look(words.sure()))) {
             if (without >= 0) gone--; // it was a call after all
             without = -1;
             return true;
@@ -93,18 +100,18 @@ final class VoiceGate implements WakeEar.Spotter {
     }
 
     /** voiced(), and for the log how long a hit's first look took: the phone answers that much later. */
-    private boolean look() {
+    private boolean look(float sure) {
         if (voice == null) return true;
         boolean first = !looked, again = without >= 0;
         looked = true;
         long from = System.nanoTime();
-        boolean voiced = voiced();
+        boolean voiced = voiced(sure);
         if (!again) log.accept("the look for a voice took " + (System.nanoTime() - from) / 1_000_000 + " ms, " + (first ? "first" : "later"));
         return voiced;
     }
 
-    /** Whether somebody spoke in the last two seconds. */
-    private boolean voiced() {
+    /** Whether somebody spoke just now, at a hit of which the words' net is this sure. */
+    private boolean voiced(float sure) {
         if (heardTo == 0 || total - heardTo > ring.length) { // not lately: from two seconds ago on
             voice.clear();
             java.util.Arrays.fill(likely, 0);
@@ -115,8 +122,17 @@ final class VoiceGate implements WakeEar.Spotter {
             likely[next] = voice.all(block)[0];
             next = (next + 1) % LOOK;
         }
-        int blocks = 0;
-        for (float one : likely) if (one >= LIKELY) blocks++;
-        return blocks >= ENOUGH;
+        return spoken(likely, next, sure);
+    }
+
+    /** The rule itself: `likely` is a ring of LOOK blocks whose newest stands before `next`. */
+    static boolean spoken(float[] likely, int next, float sure) {
+        int clear = 0, faint = 0;
+        for (int back = 1; back <= WORDS; back++) {
+            float one = likely[(next - back + LOOK) % LOOK];
+            if (one >= CLEAR) clear++;
+            if (one >= FAINT) faint++;
+        }
+        return clear >= ENOUGH || faint >= TRACE && sure >= GOOD;
     }
 }

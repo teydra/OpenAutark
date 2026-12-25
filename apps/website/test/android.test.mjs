@@ -49,6 +49,16 @@ test('in Google Play: its button comes first and is the main one, the direct dow
   inOrder(main, [`href="${PLAY}"`, '/get/android"', 'class="small android-id"', 'What happens next', 'In Google Play', 'My ID', '<details', androidDialogs.keep[0], 'id="full"', '/get/android-full"']);
 });
 
+test('a Samsung phone that blocks the app: whose choice it is, off, install, on again; with Google Play that way comes first', () => {
+  const steps = ['The choice is yours.', 'Switch Auto Blocker off.', 'Settings › Security and privacy › Auto Blocker', `Install ${release.app.name}.`, 'Switch Auto Blocker on again.', 'Only an update'];
+  const today = mainOf(pages('').android);
+  inOrder(today, ['Unbekannte App gesperrt', 'That is Samsung’s', ...steps, '</details>', 'id="full"', 'the Samsung steps above']);
+  inOrder(mainOf(pages(PLAY).android), ['<details', 'Use the Google Play button above instead.', 'If you still want the direct download', ...steps, '</details>', 'id="full"', 'the Samsung steps above']);
+  // The page's HowTo data for search engines keeps the main steps only.
+  const howTo = JSON.parse(pages('').android.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.doesNotMatch(JSON.stringify(howTo), /Auto Blocker/);
+});
+
 test('today the app is not in Google Play, and no page of the site says it is', () => {
   if (stores.play) { assert.equal(stores.play, PLAY); return; }
   assert.doesNotMatch(platformPages(rel).map((p) => p.html).join('') + download(rel), /play\.google\.com/);

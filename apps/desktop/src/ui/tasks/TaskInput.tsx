@@ -8,7 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
-import { choiceAfter, choiceAfterEdit, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
+import { choiceAfter, choiceAfterEdit, drop, NO_CHOICE, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { holdField } from '../chat/composer/take-targets.ts';
@@ -17,6 +17,7 @@ import { agentName, isMobile, todoClock } from '../lib/store.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { addLineFiles, FileChips, LinePlus } from './LineExtras.tsx';
 import { dropLineTakes, lineSounds } from './line-takes.ts';
+import { activeLineSync, queueLine } from './line-sync.ts';
 import { sendLine } from './page-actions.ts';
 import { isMine } from '../../shared/model/person-lists.ts';
 import { clearLine, lineOf, micKey, type PageScope } from './page-state.ts';
@@ -61,21 +62,38 @@ export function TaskInput(props: { scope: PageScope }) {
 
   const submit = async () => {
     if (busy || uploads > 0 || line.giving.peek()) return;
+    const owner = activeLineSync();
     line.giving.value = true; // claimed before the dictated words are awaited: a second Give meanwhile would send the line twice
     try {
-      if (!await give()) return;
-    } finally { line.giving.value = false; setBusy(false); }
+      if (!await give(owner)) return;
+    } finally { if (owner === activeLineSync()) line.giving.value = false; setBusy(false); }
     field.current?.focus();
   };
   /** False: there was nothing to give. */
-  const give = async (): Promise<boolean> => {
+  const give = async (owner: ReturnType<typeof activeLineSync>): Promise<boolean> => {
     const said = await mic.settle();
+    if (owner !== activeLineSync()) return false;
     if (said) line.text.value = joinSaid(line.text.peek(), said);
     if (!line.text.peek().trim() && !line.files.peek().length) return false;
     setBusy(true);
-    const [given0, files0] = [line.text.peek(), line.files.peek()];
+    const [given0, files0, choice0] = [line.text.peek(), line.files.peek(), line.choice.peek()];
     const sound = await lineSounds(given0);
-    const sent = await sendLine(given0, line.choice.peek(), [...files0, ...sound.files], sound.marks);
+    if (owner !== activeLineSync()) return false;
+    if (await queueLine(given0, files0, sound, choice0)) { setGiven(''); return true; }
+    if (owner !== activeLineSync()) return false;
+    const sent = await sendLine(given0, choice0, [...files0, ...sound.files], sound.marks,
+      async (id) => owner === activeLineSync() && queueLine(given0, files0, sound, choice0, id));
+    if (owner !== activeLineSync()) return false;
+    if (sent === 'waits') { setGiven(''); return true; }
+    if (owner && (!sent || sent.failed.length) && (line.text.peek() !== given0 || line.files.peek() !== files0)) {
+      // The pane already holds another task. Even a failed text row would steal its files as the first row.
+      await owner.park(given0, choice0, sent?.failed ?? [given0]);
+      if (owner === activeLineSync() && line.text.peek() === given0) {
+        line.text.value = '';
+        line.choice.value = NO_CHOICE;
+      }
+      return true;
+    }
     if (sent) {
       if (!sent.keepFiles) dropLineTakes(given0);
       const others = sent.tasks.filter((task) => !isMine(task));
@@ -102,14 +120,14 @@ export function TaskInput(props: { scope: PageScope }) {
   // Files in the clipboard (a screenshot, a copied picture) go with the line; plain text pastes as text.
   const onPaste = (event: ClipboardEvent) => {
     const files = [...(event.clipboardData?.files ?? [])];
-    if (files.length) { event.preventDefault(); void addLineFiles(line, files, onBusy); }
+    if (files.length) { event.preventDefault(); addLineFiles(line, files); }
   };
   const onDrop = (event: DragEvent) => {
     setDragOver(false);
     const files = [...(event.dataTransfer?.files ?? [])];
     if (!files.length) return; // dragged text lands in the field as usual
     event.preventDefault();
-    if (!busy) void addLineFiles(line, files, onBusy);
+    if (!busy) addLineFiles(line, files);
   };
   const has = text.trim().length > 0 || line.files.value.length > 0;
   return (

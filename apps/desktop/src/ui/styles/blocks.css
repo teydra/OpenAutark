@@ -27,11 +27,9 @@
 .mermaid-block svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 
 .block-skeleton {
-  display: grid; place-items: center; min-height: 120px; margin: 14px 0; padding: 16px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 120px; margin: 14px 0; padding: 16px;
   border-radius: var(--r-md); background: var(--sidebar); color: var(--muted); font-size: calc(12px * var(--ui-text, 1));
-  animation: wf-skeleton 1.6s ease-in-out infinite;
 }
-@keyframes wf-skeleton { 50% { opacity: .55; } }
 .block-fallback { margin: 6px 0; }
 .block-fallback > .text-button { padding: 2px 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline dotted; text-underline-offset: 3px; }
 .block-fallback > .text-button:hover { color: var(--secondary); }
@@ -235,13 +233,11 @@ figure.b-chart { margin-inline: 0; container-type: inline-size; }
 .b-file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .b-file-actions .button { min-height: 32px; padding: 5px 12px; font-size: calc(12px * var(--ui-text, 1)); }
 
-/* progress: label, thin bar (indeterminate hint), status, detail */
+/* progress: label, thin bar, status, detail */
 .b-progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .b-progress-meta { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-transform: capitalize; }
 .b-bar { position: relative; height: 4px; overflow: hidden; border-radius: 4px; background: var(--hover); }
 .b-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--text); transition: width .3s ease-out; }
-.b-bar.indeterminate > span { width: 32% !important; animation: wf-indeterminate 1.4s ease-in-out infinite; }
-@keyframes wf-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(320%); } }
 .b-progress.is-done .b-bar > span { background: var(--success); }
 .b-progress.is-failed .b-bar > span { background: var(--danger); }
 .b-progress.is-blocked .b-bar > span { background: var(--warn); }

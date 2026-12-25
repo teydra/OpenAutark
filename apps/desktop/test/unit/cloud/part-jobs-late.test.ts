@@ -102,5 +102,7 @@ test('the word that a job stands still, offered again after the job ended, does 
   offered[0].take();
   assert.equal(rowsOf(a).length, 1, 'the end is still to be read');
   offered[1].take();
-  assert.deepEqual([rowsOf(a).length, jobWakes(a)], [0, []]);
+  assert.deepEqual([offered[1].read(), rowsOf(a).length], ['', 1], 'told once; read for good only when this attempt comes to its end');
+  a.w.lanes.end(id, 'done', { answer: 'The tests failed; it stands in my report.' });
+  assert.deepEqual([statusOf(a, id), rowsOf(a).length, jobWakes(a)], ['done', 0, []]);
 });

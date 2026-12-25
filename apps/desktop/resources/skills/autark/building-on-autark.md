@@ -3,7 +3,7 @@ description: "I open this before I build a view, script, bridge or integration o
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.9
 -->
 
 # Building on this app
@@ -84,16 +84,18 @@ tab. Editing it reloads the open tab; deleting it removes it. It runs in a frame
 </script>
 ```
 
-- `wf.rpc(method, params)`: anything from `rpc.methods`, as the window itself; it rejects with the app's message.
-- `wf.listen(event, fn)`: the window's events. Chats, tasks, the team, providers and the system are always on; a chat's
-  messages come for the chat that is open, and `wf.rpc('events.subscribe', { topics: ['chat:<id>'] })` adds another.
+- `wf.rpc(method, params)`: the calls that `rpc.methods` marks with `page`. They read: tasks, a chat's lines (`messages.list`),
+  agents and their runs, people, files, media, skills, models and usage. Every other call rejects with a message that says so.
+  What is said, written, answered or decided here stays the person's, so a button of the page leads them there:
+  `wf.openChat(id)` and `wf.openTask(id)` show that chat or task in the main window, `wf.open('#/settings/models')` any other place.
+- `wf.listen(event, fn)`: `task.upserted`, `task.removed`, `message.created`, `message.updated`, `message.removed`, `agent.upserted`,
+  `agent.activity`, `run.upserted` and the changes of the other things a page reads. A chat's messages come for the chat that
+  is open, and `wf.rpc('events.subscribe', { topics: ['chat:<id>'] })` adds another.
   `wf.state.get()` and `wf.state.set(value)`: a small state kept per page.
   `wf.theme` and CSS variables such as `--wf-fg` follow the app's look; `wf.chart(element, spec)` draws a small chart.
 - The frame loads and fetches what it likes, so a chart library from a CDN works, and so does an API that allows other
-  origins (the frame's own is opaque). `wf.openChat(id)` and `wf.openTask(id)` show that chat or task in the main window, so a
-  dashboard's button leads to where the person answers; `wf.open('#/settings/models')` opens any other place in the app.
-  `wf.open(url)` opens a link in a tab of the same area; each rejects with the reason when it cannot. A plain `<a href>` stays where it is
-  and an inner frame shows no website, so a site goes in a tab.
+  origins (the frame's own is opaque). `wf.open(url)` opens a link in a tab of the same area; like every `wf.open…` it rejects with
+  the reason when it cannot. A plain `<a href>` stays where it is and an inner frame shows no website, so a site goes in a tab.
 - `side-tabs.json` can open one: `{"id":"page:<name>","panel":"page","name":"<name>"}`. Pages are for the desktop window.
 
 I check a new page by opening it and looking at a screenshot, then tell the person where it is.

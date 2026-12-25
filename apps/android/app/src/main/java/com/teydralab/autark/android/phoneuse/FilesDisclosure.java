@@ -2,7 +2,6 @@
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.Intent;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -11,9 +10,8 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.widget.*;
-import android.view.WindowManager;
 
-public final class FilesDisclosure extends Activity {
+public final class FilesDisclosure extends ApprovalPage {
     private String device;
     private CancellationSignal auth;
     private TextView status;
@@ -22,7 +20,6 @@ public final class FilesDisclosure extends Activity {
         super.onCreate(saved);
         device = getIntent().getStringExtra("device");
         if (!SharedFiles.available(this) || !current()) { finish(); return; }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         SharedFiles.cancel(this);
     }
 

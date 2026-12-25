@@ -18,7 +18,7 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { shownConversationId, agents, conversations, isMobile } from '../lib/store.ts';
-import { notLoaded } from '../shell/connection-line.ts';
+import { NotLoaded } from '../shell/NotLoaded.tsx';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { AgentAvatar, EmptyState, Icon, type IconName } from '../lib/ui.tsx';
 import { canOpenChat } from '../tasks/jump.ts';
@@ -66,7 +66,7 @@ function PcCells(props: { id: string; space: string }) {
 
 function ChatList(props: { id: string; space: string }) {
   const chats = conversations.value.filter((chat) => canOpenChat(chat.id) && !isTaskRoom(chat)).sort(byActivity).slice(0, 40);
-  if (!chats.length) return <EmptyState>{notLoaded.value ?? 'No chats yet.'}</EmptyState>;
+  if (!chats.length) return <EmptyState><NotLoaded>No chats yet.</NotLoaded></EmptyState>;
   return <ul class="new-tab-list">{chats.map((chat) => <Row key={chat.id} icon="file-text" label={chatTitle(chat)} onClick={() => openPanel({ kind: 'notes', conversationId: chat.id }, props.id, props.space)} />)}</ul>;
 }
 
@@ -74,7 +74,7 @@ function AgentList(props: { id: string; space: string }) {
   browserSessionsLoad.use();
   const list = agents.value.filter((agent) => agent.archivedAt === undefined);
   const browsing = new Set(browserSessions.value.map((session) => session.agentId));
-  if (!list.length) return <EmptyState>{notLoaded.value ?? 'No agents yet.'}</EmptyState>;
+  if (!list.length) return <EmptyState><NotLoaded>No agents yet.</NotLoaded></EmptyState>;
   return (
     <ul class="new-tab-list">
       {list.map((agent) => <Row key={agent.id} lead={<AgentAvatar agentId={agent.id} size={20} />} label={agent.name} hint={browsing.has(agent.id) ? 'Browsing now' : agent.role}

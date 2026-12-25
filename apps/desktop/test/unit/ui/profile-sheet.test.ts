@@ -489,7 +489,7 @@ test('Connect to an existing company: what it says is scrolled into view, below 
     await settle(50);
     assert.deepEqual(seen, [], 'typing moves nothing');
     it.fire(it.form, 'submit');
-    await shown(/^Looking for the company/);
+    await shown(/^\s*Looking for the company/); // the moving mark stands before the words
     refuse();
     await shown(/^No device with this code is online\.$/);
   } finally { delete scrolls.scrollIntoView; }

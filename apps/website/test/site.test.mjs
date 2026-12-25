@@ -108,7 +108,7 @@ test('Android main button is Lite, the whole version is separate, Samsung’s Au
   const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
   assert.ok(html.includes(`href="${site.url}/get/android" data-dl="android"`));
   assert.ok(html.includes(`href="${site.url}/get/android-full" data-dl="android-full"`));
-  // Samsung Auto Blocker: where to check, in English and German, not advice to disable it.
+  // Samsung Auto Blocker: where it is, in English and German. What the page says to do there: android.test.mjs.
   assert.match(html, /Unbekannte App gesperrt/);
   assert.match(html, /Settings › Security and privacy › Auto Blocker/);
   assert.match(html, /Einstellungen › Sicherheit und Datenschutz › Automatische Sperre/);
@@ -314,7 +314,7 @@ test('Android never asks to disable Play Protect and Windows explains how to ver
   const pages = platformPages(rel);
   const android = pages.find((p) => p.slug === 'download/android').html;
   assert.ok(android.includes('Keep Google Play Protect on. If it blocks the app, stop.'));
-  assert.doesNotMatch(android, /(?:disable|turn off|switch off) (?:Google )?(?:Play Protect|Auto Blocker)|switch it off/i);
+  assert.doesNotMatch(android, /(?:disable|turn off|switch off) (?:Google )?Play Protect|Play Protect off|switch it off/i);
   const win = pages.find((p) => p.slug === 'download/windows').html;
   assert.match(win, /Get-AuthenticodeSignature/);
   assert.match(win, /Status must be <strong>Valid<\/strong>/);

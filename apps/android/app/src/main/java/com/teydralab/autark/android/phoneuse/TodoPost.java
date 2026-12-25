@@ -5,7 +5,7 @@
 // rebuild tasks P7) and the upload frames. Since the attach menu (owner 24.11.2026, task_r0y9wcex: "Foto
 // aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy anhängen") also its
 // files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
-// phone's picker – each a file in the app's cache (BubblePick; recordings: BubbleSound) with its name for the agent; they go up in
+// phone's picker – each a file in the app's private storage (Outbox; recordings: BubbleSound) with its name for the agent; they go up in
 // files.uploadChunk pieces of CHUNK bytes (a whole file never sits in memory or in one socket frame). A recording or file of the
 // line shared with the Tasks page that this phone does not have is an Item without a path (onPc, DraftSync): its id goes along.
 // Pure, so a host test pins it.
@@ -69,8 +69,31 @@ final class TodoPost {
         final long bytes;
         /** An audio recording's length (ms), else 0. */
         final long durationMs;
+        /** A local pick is for this chat only (empty: a new task; null: not a pick). */
+        final String pickChat;
+        final boolean pickTask;
+        final String pickTitle;
+        // Only a camera opened during this lock session can contribute a shot on the lock screen.
+        // Never serialized: even that shot becomes private on restart.
+        final Object lockSession;
+
+        boolean fits(String chat, boolean task, boolean locked, Object session) {
+            return pickChat == null || pickChat.equals(chat) && pickTask == task
+                    && (!locked || chat.isEmpty() && lockSession != null && lockSession == session);
+        }
         volatile Map<String, Object> pc;
         Item(String kind, String path, String name, String mime, long bytes, long durationMs) {
+            this(kind, path, name, mime, bytes, durationMs, null);
+        }
+        Item(String kind, String path, String name, String mime, long bytes, long durationMs, String pickChat) {
+            this(kind, path, name, mime, bytes, durationMs, pickChat, false, "", null);
+        }
+        Item(String kind, String path, String name, String mime, long bytes, long durationMs,
+             String pickChat, boolean pickTask, String pickTitle, Object lockSession) {
+            this.pickChat = pickChat;
+            this.pickTask = pickTask;
+            this.pickTitle = pickTitle;
+            this.lockSession = lockSession;
             this.kind = kind;
             this.path = path;
             this.name = name;
@@ -156,10 +179,10 @@ final class TodoPost {
     /** Whether nothing goes with the words: no shot and no file. */
     synchronized boolean bare() { return shots.isEmpty() && files.isEmpty(); }
 
-    /** Whether a restart would lose something of the draft: a shot, or a file that is none of its recordings on the disk. */
+    /** A shot, or a file that is neither a kept pick nor one of the recordings on disk. */
     synchronized boolean unsaved(BubbleSound sound) {
         if (!shots.isEmpty()) return true;
-        for (Item file : files) if (file.here() && !sound.holds(new File(file.path))) return true;
+        for (Item file : files) if (file.here() && file.pickChat == null && !sound.holds(new File(file.path))) return true;
         return false;
     }
 

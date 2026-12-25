@@ -20,8 +20,9 @@ export const PRIORS_FEED_URL = 'https://openautark.com/model-priors.json';
 export const PRIORS_FEED_MS = 2 * 60 * 60_000;
 /** After a failure, the next try waits this long. */
 const RETRY_MS = 60 * 60_000;
-const TIMEOUT_MS = 20_000;
-/** The generated file is ~20 kB; anything this large is not it. */
+/** Nobody waits for this answer, and a busy runtime reads it slowly (price-feed.ts TIMEOUT_MS). */
+const TIMEOUT_MS = 120_000;
+/** The generated file is ~0.1 MB; anything this large is not it. */
 const MAX_CHARS = 2_000_000;
 const KV = { ns: 'model-priors', key: 'feed' } as const;
 const DATED = /^\d{4}-\d{2}-\d{2}/;
@@ -80,7 +81,6 @@ export async function refreshPriorsFeed(deps: PriorsFeedDeps): Promise<boolean> 
   const now = deps.clock.now();
   if (!priorsFeedDue(deps.db, now)) return false;
   const kv = new KvRepo(deps.db);
-  const before = stored(deps.db);
   try {
     const get = deps.fetch ?? ((url, init) => fetch(url, init));
     const response = await get(PRIORS_FEED_URL, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: 'application/json' } });
@@ -96,6 +96,7 @@ export async function refreshPriorsFeed(deps: PriorsFeedDeps): Promise<boolean> 
     return changed;
   } catch (error) {
     deps.log.warn('model priors skipped', { error: error instanceof Error ? error.message : String(error) });
+    const before = stored(deps.db); // read now: another download may have stored a newer copy meanwhile
     try { kv.set(KV.ns, KV.key, { at: before?.at ?? 0, tried: now, ...(before?.copy !== undefined ? { copy: before.copy } : {}) } satisfies Stored, now); } catch { /* the next refresh tries again */ }
     return false;
   }

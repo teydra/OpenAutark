@@ -171,6 +171,8 @@ final class Outbox {
 
     private static final String ENTRY = "entry.json";
     private final File folder;
+    // A worker can still hold a draft snapshot from before Send. Do not write its picks back.
+    private final java.util.Set<String> claimed = new java.util.HashSet<>();
 
     Outbox(File folder) { this.folder = folder; }
 
@@ -193,6 +195,11 @@ final class Outbox {
                 String stored = files.size() + ".bin";
                 File target = new File(dir, stored);
                 if (part.bytes != null) write(target, part.bytes);
+                else if (picked(part.file)) {
+                    // Until entry.json commits, even a process kill must leave the draft's one copy intact.
+                    try { Files.createLink(target.toPath(), part.file.toPath()); }
+                    catch (IOException | UnsupportedOperationException unsupported) { Files.copy(part.file.toPath(), target.toPath()); }
+                }
                 else if (part.file.renameTo(target)) moved.add(new File[] { part.file, target });
                 else Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 files.add(new Item(stored, part.name, part.mime, part.fileId, part.file == null ? null : part.file.getPath()));
@@ -200,6 +207,7 @@ final class Outbox {
             Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text == null ? "" : text, now, files,
                     forChat(chat) ? "chat" : "task", null, chat == null ? null : new java.util.LinkedHashMap<>(chat)); // its marks are its own
             save(entry);
+            claim(entry);
             for (Part part : parts) if (part.file != null) part.file.delete(); // a copied one; a moved one is gone already
             return entry;
         } catch (IOException | RuntimeException error) {
@@ -224,12 +232,15 @@ final class Outbox {
                 out.add(put(place, out.isEmpty() ? text : forChat(chat) ? BubbleChat.MORE_HERE : BubbleChat.MORE, parts.subList(from, to), now + out.size(), chat));
                 from = to;
             } while (from < parts.size());
+            // Clear the old draft before a round can deliver and remove the last proof of ownership.
+            if (parts.stream().anyMatch(part -> part.file != null && picked(part.file))) draft();
             return out;
         } catch (IOException | RuntimeException error) {
             int part = 0;
             for (Entry entry : out) { // the draft gets its files back
                 for (Item item : entry.files) {
                     File back = parts.get(part++).file;
+                    if (back != null) claimed.remove(back.getPath());
                     if (back != null) Files.move(new File(new File(folder, entry.id), item.stored).toPath(), back.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 }
                 remove(entry);
@@ -296,6 +307,7 @@ final class Outbox {
     /** The owner sends it himself: it goes with the next round, as any entry. */
     synchronized void release(Entry entry) throws IOException {
         for (String mark : new String[] { WAIT, NOTE, ASK }) if (entry.fields != null) entry.fields.remove(mark);
+        if (entry.fields != null) entry.fields.remove("rejected");
         save(entry);
     }
 
@@ -312,7 +324,9 @@ final class Outbox {
     /** task_7h78g0xj: the phone forgot the company at `place` – its entries go unsent, so none reaches a company paired later
      *  on the same local origin (Forget's words say so before). */
     synchronized void forget(String place) {
-        dropDraft(); // the draft goes with any Forget, as the bubble's own draft does (TodoButton.forgetDraft)
+        dropDraft();
+        File[] picks = folder.listFiles(file -> pickName(file.getName()));
+        if (picks != null) for (File file : picks) file.delete();
         if (place == null) return;
         for (Entry entry : entries()) if (entry.place.equals(place)) remove(entry);
     }
@@ -330,6 +344,20 @@ final class Outbox {
                 round.sent.add(entry);
                 round.results.add(result);
             } catch (Refused refused) {
+                // A permanent refusal must not destroy a picked file or put it into a different chat.
+                // Keep the entire entry for the existing Send/Delete buttons, without automatic retries.
+                if (entry.files.stream().anyMatch(item -> item.from != null && picked(new File(item.from)))) {
+                    try {
+                        Map<String, Object> fields = new java.util.LinkedHashMap<>();
+                        if (entry.fields != null) fields.putAll(entry.fields);
+                        fields.put(WAIT, true);
+                        fields.put("rejected", true);
+                        Entry held = new Entry(entry.id, entry.place, entry.clientId, entry.text, entry.at, entry.files, entry.kind, entry.event, fields);
+                        synchronized (this) { save(held); }
+                        round.held.add(held);
+                    } catch (IOException failed) { round.waiting = true; break; }
+                    continue;
+                }
                 giveBack(entry);
                 remove(entry);
                 round.refused.add(entry);
@@ -473,7 +501,12 @@ final class Outbox {
             if (item.fileId == null) {
                 File file = new File(new File(folder, entry.id), item.stored);
                 String fileId;
-                try (InputStream in = new FileInputStream(file)) { fileId = store(wire, in, file.length(), item.name, item.mime); }
+                try (InputStream in = new FileInputStream(file)) {
+                    fileId = store((method, piece) -> {
+                        if ("chat".equals(entry.kind)) piece.put("conversationId", Json.str(entry.fields, "chat"));
+                        return wire.call(method, piece);
+                    }, in, file.length(), item.name, item.mime);
+                }
                 if (fileId == null) throw new Refused("Autark did not take “" + item.name + "”.");
                 item.fileId = fileId;
                 item.fresh = true;
@@ -547,8 +580,30 @@ final class Outbox {
 
     static final String DRAFT = "draft.json";
 
+    /** Adopt the picker's cache copy, never the original, in one rename. Only the generated basename
+     *  is kept in draft.json, never an address supplied by a picker or a PC. */
+    File pick(File cached) throws IOException {
+        if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) throw new IOException("no outbox folder");
+        File file = new File(folder, "pick-" + UUID.randomUUID() + ".bin");
+        if (!cached.renameTo(file)) throw new IOException("cannot keep attachment");
+        return file;
+    }
+
+    private static boolean pickName(String name) { return name != null && name.matches("pick-[0-9a-f-]{36}\\.bin"); }
+
+    private boolean picked(File file) { return folder.equals(file.getParentFile()) && pickName(file.getName()); }
+
+    /** Restore only this store's own complete files. A file already moved to a queued Send is not a second draft. */
+    synchronized File picked(String name, long size) {
+        if (!pickName(name)) return null;
+        File file = new File(folder, name);
+        if (claimed.contains(file.getPath())) return null;
+        return file.isFile() && file.length() == size ? file : null;
+    }
+
     /** The draft on the disk now, whole (temp file and rename); one without words and agreement removes it. */
     synchronized void keepDraft(Draft draft) throws IOException {
+        draft = withoutSent(draft);
         if (draft == null || (draft.text.isEmpty() && draft.sync == null)) { dropDraft(); return; }
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no outbox folder");
         Map<String, Object> json = Json.map("text", draft.text, "caret", draft.caret);
@@ -556,6 +611,39 @@ final class Outbox {
         if (draft.recipient != null) json.put("recipient", draft.recipient);
         if (draft.sync != null) json.put("sync", draft.sync);
         commit(new File(folder, DRAFT + ".tmp"), new File(folder, DRAFT), Json.write(json).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Only an entry with its own complete copy can claim a generated path inside this store. */
+    private void claim(Entry entry) {
+        for (Item item : entry.files) {
+            if (item.from != null && item.stored != null && picked(new File(item.from))) claimed.add(item.from);
+        }
+    }
+
+    /** The entry owns the words too, even if the process died between its rename and unlinking
+     *  the source. Keep other parked picks and the sync base (the PC must still learn the clear). */
+    private Draft withoutSent(Draft draft) {
+        if (draft == null || draft.sync == null || claimed.isEmpty() || !(draft.sync.get("picks") instanceof List)) return draft;
+        List<Object> left = new ArrayList<>();
+        boolean sent = false;
+        for (Object value : (List<?>) draft.sync.get("picks")) {
+            Object name = value instanceof Map ? ((Map<?, ?>) value).get("file") : null;
+            if (name instanceof String && pickName((String) name)) {
+                File file = new File(folder, (String) name);
+                if (claimed.contains(file.getPath())) {
+                    sent = true;
+                    file.delete();
+                    continue;
+                }
+            }
+            left.add(value);
+        }
+        if (!sent) return draft;
+        Map<String, Object> sync = new java.util.LinkedHashMap<>(draft.sync);
+        sync.remove("up");
+        sync.remove("here");
+        if (left.isEmpty()) sync.remove("picks"); else sync.put("picks", left);
+        return new Draft("", -1, null, null, sync);
     }
 
     /** The draft kept on the disk, or null (none, or unreadable). */
@@ -567,7 +655,14 @@ final class Outbox {
             String text = Json.str(json, "text");
             @SuppressWarnings("unchecked") Map<String, Object> sync = json.get("sync") instanceof Map ? (Map<String, Object>) json.get("sync") : null;
             if (text == null || (text.isEmpty() && sync == null)) return null;
-            return new Draft(text, (int) Math.max(-1, Math.min(Integer.MAX_VALUE, Json.num(json, "caret", -1))), Json.str(json, "device"), Json.str(json, "recipient"), sync);
+            Draft before = new Draft(text, (int) Math.max(-1, Math.min(Integer.MAX_VALUE, Json.num(json, "caret", -1))), Json.str(json, "device"), Json.str(json, "recipient"), sync);
+            if (sync == null || !sync.containsKey("picks")) return before;
+            for (Entry entry : entries()) claim(entry);
+            Draft now = withoutSent(before);
+            if (now != before) {
+                try { keepDraft(now); } catch (IOException failed) { /* still never restore the queued copy */ }
+            }
+            return now;
         } catch (IOException | RuntimeException unreadable) {
             return null;
         }

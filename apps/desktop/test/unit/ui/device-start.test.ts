@@ -16,7 +16,7 @@ import { session } from '../../../src/ui/lib/session.ts';
 import { cachedAt, loaded, systemInfo } from '../../../src/ui/lib/store.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { COLD_GRACE_MS, CONNECTION_ACTIONS, DOWN_GRACE_MS, connectionAway, connectionFacts, connectionLine, connectionStart, down, watchConnection } from '../../../src/ui/shell/connection-line.ts';
-import { ASK_PAUSE_MS, FRESH_MS, LOOK_AGAIN_MS, ONLINE_WAIT_MS, askWaiting, askable, followWaiting, forgetFailure, lateText, startPc, startView } from '../../../src/ui/settings/device-start.ts';
+import { ASK_PAUSE_MS, FRESH_MS, LOOK_AGAIN_MS, ONLINE_WAIT_MS, askWaiting, askable, elsewhereText, followWaiting, forgetFailure, lateText, startPc, startView } from '../../../src/ui/settings/device-start.ts';
 import { watchKept, type WakeDeps } from '../../../src/ui/settings/device-wake.ts';
 
 /** The shared device list as the views read it: here the test writes it, in place of the runtime. */
@@ -219,7 +219,17 @@ test('not online within 90 s: one sentence with what is known, and Start again',
   assert.equal(await late('taken', () => ({ waiting: false }), () => ({ ok: true })), 'Autark was started on Tower, but Tower has not connected yet.');
   assert.equal(await late('packet', () => ({ waiting: false }), () => ({ ok: true, packet: true })), 'Tower did not answer within 90 seconds. It may be off, asleep or offline.', 'a packet into the network proves nothing');
   assert.equal(await late('both', () => ({ waiting: false }), () => ({ ok: true, packet: true, helper: true })), 'Autark was started on Tower, but Tower has not connected yet.', 'its helper took the start');
-  assert.doesNotMatch([lateText('Tower', true, true), lateText('Tower', false, true), lateText('Tower', undefined, false)].join(' '), /Tower is off/);
+  assert.equal(await late('sent', () => ({ waiting: false }), () => ({ ok: true, packet: true, by: ['Desk', 'Laptop'] })),
+    'Desk and Laptop sent a wake-up signal, but Tower did not answer within 90 seconds. It may have no power or network, or not be set up to wake.', 'who tried, and what may be missing');
+  assert.equal(await late('hung', () => ({ waiting: true }), () => ({ ok: true, packet: true, by: ['Desk'] })), 'Autark did not start on Tower. Try again, or open it there.', 'its helper waits by now: the PC is on');
+  assert.doesNotMatch([lateText('Tower', true, true), lateText('Tower', false, true), lateText('Tower', undefined, false), lateText('Tower', false, false, ['Desk']), elsewhereText('Tower', ['Desk'])].join(' '), /Tower is off/);
+});
+
+test('the signal went out only where the PC is not: said at once, nobody waits 90 s for it', async (t) => {
+  const tower = pc('elsewhere');
+  page(t, [tower], { 'devices.wake': () => ({ ok: true, packet: true, by: ['Desk'], there: false }) });
+  await startPc(tower);
+  assert.deepEqual(startView(tower), { button: true, busy: false, waiting: false, error: 'Desk sent a wake-up signal, but it only works in the same network, and none of your PCs that are on seems to be where Tower is.' });
 });
 
 test('a start that is refused, or has no meeting server: its real reason at once', async (t) => {

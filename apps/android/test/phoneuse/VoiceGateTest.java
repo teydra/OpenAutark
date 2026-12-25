@@ -1,7 +1,8 @@
 // Owns: host checks of VoiceGate with the app's own two nets: a real hiss without a voice that the words' net alone takes for "Hey
 // Autark" starts nothing, and the call right after it is heard as ever; every call the ear hears it still hears, near, far, in noise
-// and softly; it asks the voice net at hits only and hears no sound twice; the net has run before the first hit comes, and the log
-// says how long a look took; a phone without the voice net listens as before.
+// and softly; a voice counts where the words were and not before them, a trace of one only where the words' net is sure; it asks the
+// voice net at hits only and hears no sound twice; the net has run before the first hit comes, and the log says how long a look took;
+// a phone without the voice net listens as before.
 // The calls are WordEarTest's clips, hiss.wav is a recording of a hiss by Zabuhailo (Freesound 146963, CC0).
 // Never: the measurement the limit was chosen by (hotword/README.md has it), or a real person on a real phone.
 package com.teydralab.autark.android.phoneuse;
@@ -182,6 +183,41 @@ public final class VoiceGateTest {
         }
     }
 
+    /** A ring of LOOK blocks, the newest before `next`: `many` of them likely to `likely`, the newest of those `ago` blocks back. */
+    private static float[] ring(int next, int ago, int many, float likely) {
+        float[] out = new float[VoiceGate.LOOK];
+        for (int i = 0; i < many; i++) out[(next - 1 - ago - i + 2 * VoiceGate.LOOK) % VoiceGate.LOOK] = likely;
+        return out;
+    }
+
+    /** What counts as a voice: enough clear blocks among the newest, or a trace where the net of the words is sure to GOOD; wherever the
+     *  ring begins. */
+    private static void rule() {
+        int clear = VoiceGate.ENOUGH, trace = VoiceGate.TRACE, last = VoiceGate.WORDS;
+        for (int next : new int[] { 0, 7, 30, VoiceGate.LOOK - 1 }) {
+            check(VoiceGate.spoken(ring(next, 0, clear, VoiceGate.CLEAR), next, 0), "a clear voice needs no sure ear, ring at " + next);
+            check(!VoiceGate.spoken(ring(next, 0, clear - 1, 1), next, 0.89f), "a voice for a moment is none, ring at " + next);
+            check(VoiceGate.spoken(ring(next, last - clear, clear, 1), next, 0), "the whole 0.8 s count, ring at " + next);
+            check(!VoiceGate.spoken(ring(next, last - clear + 1, clear, 1), next, 0), "and nothing before them, ring at " + next);
+            check(!VoiceGate.spoken(ring(next, last, VoiceGate.LOOK - last, 1), next, 0.89f), "however long somebody spoke before, ring at " + next);
+            check(VoiceGate.spoken(ring(next, 0, trace, VoiceGate.FAINT), next, VoiceGate.GOOD), "a trace is enough for a sure ear, ring at " + next);
+            check(!VoiceGate.spoken(ring(next, 0, last, 0.39f), next, 0.69f), "and not for an unsure one, ring at " + next);
+            check(!VoiceGate.spoken(ring(next, 0, trace - 1, 0.39f), next, 0.89f), "less than a trace is nothing, ring at " + next);
+            check(!VoiceGate.spoken(ring(next, 0, last, 0.14f), next, 0.89f), "nor is what is hardly likely, ring at " + next);
+        }
+    }
+
+    /** With the real net: a hit while somebody speaks has a voice, one a good second after the last word has none, though that voice is
+     *  still in the two seconds the gate keeps. */
+    private static void before() throws Exception {
+        for (String name : new String[] { "vctk-3.wav", "kerstin-1.wav", "libritts-1.wav" }) {
+            short[] words = java.util.Arrays.copyOf(sound(name), 20_800), call = in(5, 11, words, 1, 3 * RATE);
+            int end = (3 * RATE + words.length) / LiveMic.BLOCK, late = end + 1_200 * RATE / 1_000 / LiveMic.BLOCK;
+            check(heard(new VoiceGate(cue(end, end + 1, 0.6f), () -> new VoiceEar(voice), (line) -> {}), call).size() == 1, name + ": the voice is where the words were");
+            check(heard(new VoiceGate(cue(late, late + 1, 0.89f), () -> new VoiceEar(voice), (line) -> {}), call).isEmpty(), name + ": a voice before is no call");
+        }
+    }
+
     /** The net runs on silence before the first look, a block at a time, and that changes nothing in what it then says: a hit comes at
      *  the 1st, the 10th or the 200th block to the same end. */
     private static void warm() throws Exception {
@@ -210,7 +246,9 @@ public final class VoiceGateTest {
         voice = Files.readAllBytes(ROOT.resolve("app/src/main/res/raw/silero_vad.bin"));
         hiss();
         calls();
+        rule();
         asked();
+        before();
         warm();
         withoutNet();
         String hotword = new String(Files.readAllBytes(ROOT.resolve("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java")), StandardCharsets.UTF_8);

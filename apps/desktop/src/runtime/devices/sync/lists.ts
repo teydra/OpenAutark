@@ -16,6 +16,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
 import { addedInTime, endedByOther, noteBrought } from '../../company/heard.ts';
+import { joinCompany } from '../../company/joined.ts';
 import { liveDevice, placeable } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
 import { current } from '../../numbers/lists.ts';
@@ -121,7 +122,7 @@ function joined(core: DeviceSync, id: string, answer: Join): boolean {
   if (!mayJoin(core, id, answer)) return false;
   core.s.db.run('DELETE FROM feed WHERE kind = ?', [ASSIGNED]); // decided in a company of its own: the one it joins decides now
   new KvRepo(core.s.db).deletePrefix(ASSIGNED, '');
-  const moved = core.numbers.join({ users: answer.users, devices: answer.devices }, answer.me);
+  const moved = joinCompany(core.s.db, core.numbers, { users: answer.users, devices: answer.devices }, answer.me);
   renumber(core, moved, true);
   core.onLists?.();
   core.s.log.info('this PC is a device of the company now', { user: answer.me.user, device: answer.me.device, users: moved.users.length, devices: moved.devices.length });

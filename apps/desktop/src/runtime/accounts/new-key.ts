@@ -6,12 +6,13 @@
 // the person's other PC, an entry deleted and made again): the id is the same, the key is not. A person who writes the value here keeps
 // their yes to the key (rpc/handlers/security.ts keepYes); the credits mark is about one organisation at the provider and always starts anew.
 // 22.12.2026 (3.1.42): and between two PCs that were apart the approvals go by the key they were given for, not by the newer row (keyWord).
-// Owns: swapping the key, the yes to it, whose of two rows is right about them. Never: reads the old key, touches a plan or a key variable, or decides who is a person
+// Owns: swapping the key, the yes to it, whose of two rows is right about them, whether a running turn takes the new one. Never: reads the old key, touches a plan or a key variable, or decides who is a person
 // (rpc/handlers/providers.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { keyOf } from '../../shared/model/charge.ts';
+import { enteredKey, keyOf } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
+import { keyMismatch } from '../../shared/model/providers-connect.ts';
 import type { Row } from '../db/database.ts';
 import { connection, handleId } from './connect.ts';
 
@@ -31,6 +32,28 @@ export const UNMARKED = { credits: undefined, prepaidOnly: undefined } as const;
 export function keyYes(account: Account, yes: boolean): Account {
   const personKey = yes ? keyOf(account) : undefined;
   return personKey === account.personKey ? account : { ...account, personKey };
+}
+
+/**
+ * 25.12.2026 (6.1.45): whether a turn that began on `began` may take the key its connection holds `now`, renewed while it ran: only at
+ * the same address – a changed entry can name another server (provider-file.ts), whose key must never reach the one the turn talks to –
+ * only from the same catalog entry or variable – a key put in its place (newKey) may be another organisation's, which cannot read what the
+ * turn carries from the first one (OpenAI's encrypted reasoning) – and only with the approval the turn began with (the person's yes, the
+ * prepaid mark). Else the turn stays on the key it has.
+ */
+export function sameUse(began: Account, now: Account | undefined): boolean {
+  return now !== undefined && now.provider === began.provider && now.baseUrl === began.baseUrl && now.auth === began.auth && keyOf(now) === keyOf(began)
+    && (!enteredKey(began) || enteredKey(now)) && (!began.prepaidOnly || now.prepaidOnly === true);
+}
+
+/** The key as the engines read it (compose/services.ts): for a turn that is `running` only while sameUse holds and the key does not name
+ *  another maker than the turn's address (somebody changes the value first and the address after it); else undefined – it keeps the one it has. */
+export function keyReader(accounts: { get(id: string): Account | undefined; apiKey(id: string): Promise<string | undefined> }) {
+  return async (account: Account, running = false): Promise<string | undefined> => {
+    if (running && !sameUse(account, accounts.get(account.id))) return undefined;
+    const key = await accounts.apiKey(account.id);
+    return running && keyMismatch(key, account) ? undefined : key;
+  };
 }
 
 /** The accounts whose key is the catalog entry `id`, without what was approved for the value it held before; only those that had something. */

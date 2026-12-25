@@ -185,7 +185,7 @@ const wf = {
     const result = await callTool(APP_TOOLS.record, options);
     return { fileId: String(result.fileId ?? ''), name: String(result.name ?? ''), mime: String(result.mime ?? ''), size: Number(result.size ?? 0) };
   },
-  /** A view in <data>/pages: one call of the app's RPC (`rpc.methods` lists them); rejects with the app's message. */
+  /** A view in <data>/pages: one of the app's calls a page has (`rpc.methods` marks them with `page`); rejects with the app's message. */
   async rpc<T = unknown>(method: string, params?: Json): Promise<T> {
     return (await callTool(APP_TOOLS.rpc, { method, params: params ?? null })).result as T;
   },

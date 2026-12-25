@@ -9,8 +9,8 @@
 // app's: an unsubscribe of one never drops a topic the other holds. linked() says which channel the page's frames take
 // now; a move to another device of the company, or a new channel after the shown one ended, tells the page its link went
 // down and up again (it reconnects and reloads) – also when no one reported "down" because another channel carried on at
-// once; a better way to the same device only moves the frames. Every write leaves on one thread of its own (`out`), never on
-// Android's main thread.
+// once; a better way to the same device only moves the frames, and whenQuiet() says when no call runs any more on the channel it
+// left (Leaving). Every write leaves on one thread of its own (`out`), never on Android's main thread.
 // Never: reads, keeps or logs a frame's content, or answers a call for the device.
 package com.teydralab.autark.android.relay;
 
@@ -67,6 +67,10 @@ public final class PageLink {
     private final Map<Long, Answer> appCalls = new ConcurrentHashMap<>();
     private final Map<Long, PeerChannel> callChannel = new ConcurrentHashMap<>();
     private final Map<Long, PeerChannel> pcCalls = new ConcurrentHashMap<>();
+    /** The device's calls the app serves, each by its reply, until the answer is written: it goes back on the channel the call came on. */
+    private final Map<Reply, PeerChannel> serving = new ConcurrentHashMap<>();
+    /** Channels a better way took the place of, and what to do once no call runs on one any more (whenQuiet). */
+    private final Map<PeerChannel, Runnable> leaving = new ConcurrentHashMap<>();
     private final Map<String, Server> served = new ConcurrentHashMap<>();
     private final List<Live> lives = new CopyOnWriteArrayList<>();
     private final List<Runnable> linkedListeners = new CopyOnWriteArrayList<>();
@@ -113,8 +117,9 @@ public final class PageLink {
         long n = ((Number) id).longValue();
         String method = Json.str(frame, "method");
         if (method == null) { // the page's answer to a call of the device
-            PeerChannel back = pcCalls.remove(n);
-            send(back != null ? back : channels.used(), frame);
+            PeerChannel back = pcCalls.get(n);
+            if (back == null) send(channels.used(), frame);
+            else send(back, frame, () -> pcCalls.remove(n, back));
             return;
         }
         Map<String, Object> outgoing = topics(frame, method, pageTopics, appTopics);
@@ -183,7 +188,13 @@ public final class PageLink {
         Object method = message.get("method");
         if (id instanceof Number && method == null) { // an answer or an error
             long n = ((Number) id).longValue();
-            if (n < 0) { callChannel.remove(n); Answer answer = appCalls.remove(n); if (answer != null) answered(answer, message); return; }
+            if (n < 0) { // it comes on the device's newest channel, whichever the call went on
+                callChannel.remove(n);
+                Answer answer = appCalls.remove(n);
+                if (!leaving.isEmpty()) out.execute(this::quiet);
+                if (answer != null) answered(answer, message);
+                return;
+            }
             deliver(message);
             return;
         }
@@ -207,7 +218,19 @@ public final class PageLink {
             if (answer != null) answer.error(UNLINKED, "unavailable");
         }
         pcCalls.values().removeIf(each -> each == channel);
+        serving.values().removeIf(each -> each == channel);
+        leaving.remove(channel);
     }
+
+    /** `then` runs on `out` once no call runs on `channel` either way – the app's without an answer yet, the device's with its
+     *  answer not written – and everything given to it before is sent; at once when none runs. Not when the channel ends first. */
+    void whenQuiet(PeerChannel channel, Runnable then) {
+        leaving.put(channel, then);
+        out.execute(this::quiet);
+    }
+
+    /** `then` runs on `out`, behind every frame given to a channel before. */
+    void afterWrites(Runnable then) { out.execute(then); }
 
     /** The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device. A new session
      *  there (another device, or the shown channel ended) tells the page down and up: it reconnects and reloads. */
@@ -243,12 +266,15 @@ public final class PageLink {
         @SuppressWarnings("unchecked") Map<String, Object> args = params instanceof Map ? (Map<String, Object>) params : Json.map();
         if (server != null) {
             boolean[] once = new boolean[1];
-            server.serve(args, new Reply() {
+            Reply reply = new Reply() {
                 @Override public Object peer() { return from; }
                 @Override public boolean connected() { return !from.isClosed(); }
-                @Override public void result(Object result) { if (take(once)) send(from, Json.map("id", id, "result", result)); }
-                @Override public void error(String code, String message) { if (take(once)) send(from, Json.map("id", id, "error", Json.map("code", code, "message", message == null ? "" : message))); }
-            });
+                @Override public void result(Object result) { if (take(once)) back(Json.map("id", id, "result", result)); }
+                @Override public void error(String code, String message) { if (take(once)) back(Json.map("id", id, "error", Json.map("code", code, "message", message == null ? "" : message))); }
+                private void back(Map<String, Object> frame) { send(from, frame, () -> serving.remove(this)); }
+            };
+            serving.put(reply, from);
+            server.serve(args, reply);
             return;
         }
         Page now = page;
@@ -305,5 +331,20 @@ public final class PageLink {
     private void send(PeerChannel channel, Map<String, Object> frame) {
         if (channel == null) return;
         out.execute(() -> { if (!channel.isClosed()) channel.send(frame); });
+    }
+
+    /** The answer to a call of the device: `written` takes the call off its channel's list only once the answer is out. */
+    private void send(PeerChannel channel, Map<String, Object> frame, Runnable written) {
+        send(channel, frame);
+        out.execute(() -> { written.run(); quiet(); });
+    }
+
+    /** On `out`: every channel that was left and carries no call any more is done. */
+    private void quiet() {
+        for (PeerChannel each : leaving.keySet()) {
+            if (callChannel.containsValue(each) || pcCalls.containsValue(each) || serving.containsValue(each)) continue;
+            Runnable then = leaving.remove(each);
+            if (then != null) then.run();
+        }
     }
 }

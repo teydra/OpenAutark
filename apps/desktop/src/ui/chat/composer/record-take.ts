@@ -11,11 +11,9 @@
 import { signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { heldTakes } from '../../blocks/ui/media-devices.ts';
-import { CHUNK_BYTES, toAttachment, uploadBlob } from '../../lib/files.ts';
+import { uploadMedia } from '../../lib/files.ts';
 import type { UploadRpc } from '../../lib/files.ts';
-import { isPersonSession } from '../../lib/people.ts';
 import { platform } from '../../lib/platform.ts';
-import { rpc } from '../../lib/rpc.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
 import { dropTake } from '../../pwa/idb.ts';
 import { draftFor, flushDraft, updateDraft } from './draft.ts';
@@ -47,14 +45,7 @@ export function phoneCamera(): boolean {
   return platform === 'pwa' && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 }
 
-/** What one chunked upload may carry (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES): a larger file is refused before it goes. */
-export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
-
-/** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1. */
-export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc): Promise<Attachment> {
-  if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
-  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined));
-}
+export { MEDIA_MAX_BYTES, uploadMedia } from '../../lib/files.ts';
 
 /** Chats whose take is being attached right now. */
 export const attachingIn = signal<ReadonlySet<string>>(new Set());

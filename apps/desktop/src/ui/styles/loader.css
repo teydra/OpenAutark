@@ -1,0 +1,100 @@
+/* The one sign for "this is loading" (lib/ui.tsx Spinner, shapes and markup in shared/brand/loader.ts): the Autark A,
+   drawn by its own dot, the same at every size (owner 24.12.2026; the turning ring of small places is gone). One round is
+   2.8 s: the dot draws the A in one stroke – up the left leg, over the apex without stopping, down the right one
+   (0.10–1.22 s) – crouches, hops into its place (1.28–1.68 s) and lands with one soft squash; the A fades (2.15–2.45 s)
+   while the dot hops back to the left foot (2.20–2.60 s). The film's times 0.2 s earlier (demo-video/src/logo/Trace.tsx,
+   strokeUp and strokeDown in logo/motion.ts are the two pen curves).
+   Only transform and opacity move, on boxes as large as the loader: the browser shifts finished pictures and never paints
+   again, so a loader may run for hours on a phone. A leg stands still behind a window that slides over it (the window
+   moves, the leg moves back by as much), cut at the height of the dot's middle, where the dot covers the cut.
+   100 % is the loader's box: 46 units of the logo's 64 grid, from 9, 8. The dot's way is told from its resting place
+   (32, 41.7): the left foot (15.75, 50) is -35.326 %, 18.043 %; the apex (32, 15.6) is 0, -56.739 %.
+   No animation, reduced motion (base.css): everything stands at home, the whole logo.
+   Owns: the loader's look and movement; no other file has a loading sign (test/unit/ui/one-loader.test.ts).
+   Never: who shows it, a progress bar with a real share (.b-bar, .ring), a state such as "recording" or "online". */
+
+.spinner { position: relative; display: inline-block; flex: none; line-height: 0; }
+.spinner.in-line { margin-block: -4px; vertical-align: 2px; } /* in a line of text: beside the letters, the line keeps its height */
+.spur, .spur i, .spur svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.spur svg { overflow: visible; }
+.spur-l, .spur-r { overflow: hidden; }
+.spur path { fill: currentColor; }
+.spur-dot { fill: var(--signal); transform-origin: 50% 82.6%; } /* the dot's bottom */
+/* on a coloured ground the orange dot would drown: it takes the A's colour */
+.button.danger-fill .spur-dot, .update-button .spur-dot { fill: currentColor; }
+
+.spur-a, .spur-l, .spur-l-in, .spur-r, .spur-r-in, .spur-x, .spur-y, .spur-dot { animation: 2.8s linear infinite; }
+.spur-a { animation-name: spur-a; }
+.spur-l { animation-name: spur-l; }
+.spur-l-in { animation-name: spur-l-in; }
+.spur-r { animation-name: spur-r; }
+.spur-r-in { animation-name: spur-r-in; }
+.spur-x { animation-name: spur-x; }
+.spur-y { animation-name: spur-y; }
+.spur-dot { animation-name: spur-dot; }
+.spur.small .spur-dot { animation: none; } /* a squash of a quarter pixel nobody sees */
+
+@keyframes spur-a { 0%, 76.786% { opacity: 1; } 87.5%, 100% { opacity: 0; } }
+/* the left leg shows from its foot up to the dot, the right one from the apex down to it */
+@keyframes spur-l {
+  0%, 3.571% { transform: translateY(91.304%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: translateY(16.522%); }
+  24.2%, 100% { transform: none; }
+}
+@keyframes spur-l-in {
+  0%, 3.571% { transform: translateY(-91.304%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: translateY(-16.522%); }
+  24.2%, 100% { transform: none; }
+}
+@keyframes spur-r {
+  0%, 23.57% { transform: translateY(-100%); }
+  23.571% { transform: translateY(-83.478%); animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571% { transform: translateY(-8.696%); }
+  44.2%, 100% { transform: none; }
+}
+@keyframes spur-r-in {
+  0%, 23.57% { transform: translateY(100%); }
+  23.571% { transform: translateY(83.478%); animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571% { transform: translateY(8.696%); }
+  44.2%, 100% { transform: none; }
+}
+/* the dot: x and y on two boxes, so a hop is a true arc (x even, y out to the top and back in) */
+@keyframes spur-x {
+  0%, 3.571% { transform: translateX(-35.326%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: none; animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571%, 45.714% { transform: translateX(35.326%); }
+  60%, 78.571% { transform: none; }
+  92.857%, 100% { transform: translateX(-35.326%); }
+}
+@keyframes spur-y {
+  0%, 3.571% { transform: translateY(18.043%); animation-timing-function: cubic-bezier(.5, 0, .7, .75); }
+  23.571% { transform: translateY(-56.739%); animation-timing-function: cubic-bezier(.3, .25, .5, 1); }
+  43.571%, 45.714% { transform: translateY(18.043%); animation-timing-function: cubic-bezier(.33, .67, .67, 1); }
+  54.504% { transform: translateY(-11.583%); animation-timing-function: cubic-bezier(.33, 0, .67, .33); }
+  60%, 78.571% { transform: none; animation-timing-function: cubic-bezier(.33, .67, .67, 1); }
+  84.067% { transform: translateY(-11.583%); animation-timing-function: cubic-bezier(.33, 0, .67, .33); }
+  92.857%, 100% { transform: translateY(18.043%); }
+}
+/* squash and stretch, from the dot's bottom: a soft crouch, taller in the air, one squash on landing that fades
+   without a wobble */
+@keyframes spur-dot {
+  0%, 41.071% { transform: none; animation-timing-function: cubic-bezier(.37, 0, .63, 1); }
+  45.714% { transform: scale(1.14, .877); }
+  47.857% { transform: scale(.964, 1.037); }
+  52.857% { transform: scale(.92, 1.087); }
+  58.571% { transform: scale(.975, 1.025); }
+  60% { transform: none; }
+  61.786% { transform: scale(1.16, .862); }
+  63.571% { transform: scale(1.118, .895); }
+  65.357% { transform: scale(1.065, .939); }
+  68.929% { transform: scale(1.015, .985); }
+  72.5%, 75% { transform: none; animation-timing-function: cubic-bezier(.37, 0, .63, 1); }
+  78.571% { transform: scale(1.1, .909); }
+  80.714% { transform: scale(.97, 1.031); }
+  85.714% { transform: scale(.93, 1.075); }
+  91.429% { transform: scale(.975, 1.025); }
+  92.857% { transform: none; }
+  94.643% { transform: scale(1.12, .893); }
+  97.143% { transform: scale(1.04, .962); }
+  100% { transform: none; }
+}

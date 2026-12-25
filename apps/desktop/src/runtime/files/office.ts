@@ -12,7 +12,7 @@
 // embedded objects, follows external relationships, or throws for a damaged document (it yields '').
 
 import { OFFICE_MIMES } from './mime.ts';
-import { attr, resolvePart, xmlTokens } from './xml-scan.ts';
+import { attr, resolvePart, xmlTokens } from '../../shared/files/xml-scan.ts';
 import { Full, OFFICE_LIMITS, Out, Package, cells, folderOf } from './office-package.ts';
 import { xlsxText } from './office-sheets.ts';
 import { pptxText } from './office-slides.ts';

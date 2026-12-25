@@ -156,6 +156,12 @@ test('a tool, a call, a result and thinking carry one line to stand folded: the 
   assert.ok(rows[7]![2]!.length === 300 && /^Grep .*start xxx/.test(rows[7]![2]!) && rows[7]![2]!.endsWith('…'), 'a long line is cut');
   assert.ok(pieceText(blocks[7]!).includes(long), 'the folded part keeps its whole text');
   assert.equal(oneLine(`${'a'.repeat(298)}😀b`).length, 299, 'never cut inside a character');
+  // Of a Claude Code thought the app has a summary only (engines/claude/bodies.ts): folded and open, the row says so.
+  const [summary, bare] = read({ messages: [{ role: 'assistant', content: [{ type: 'thinking', thinking_summary: 'I look\nit up.', signature: 's'.repeat(200) }, { type: 'thinking', thinking: '<REDACTED>', signature: 's'.repeat(200) }] }] });
+  assert.deepEqual([summary!.kind, summary!.name, summary!.head], ['work', 'thinking summary', 'messages 1 · role: assistant · content 1 · type: thinking · thinking_summary:']);
+  assert.match(summary!.line!, /^I look it up\./);
+  assert.match(summary!.body, /^I look\nit up\.\n/);
+  assert.deepEqual([bare!.name, /^<REDACTED>/.test(bare!.line!)], ['thinking', true]);
 });
 
 test('what the overlay does not know stands there as open, plain text; a kind it can tell by its name is drawn like one', () => {

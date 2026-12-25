@@ -41,13 +41,22 @@ const androidFile = (button, file) => `
       <li><strong>Allow it, only the first time.</strong> If Android asks whether your browser may install apps, tap ${tap('settings')}, switch on ${tap('allow')} and go back.</li>`;
 const androidConnect = `
       <li><strong>Connect your phone.</strong> Open ${app.name}, tap <em>Enter ID</em>, type your <em>My ID</em> from <em>Settings › Devices</em> on your computer and tap <em>Connect</em>. If the 4 digits match, tap <em>Accept</em> on the computer.<br><span class="step-aside">Joining someone else’s company? Enter its <em>Company ID</em> instead, choose or create your account and ask them to accept.</span></li>`;
-const androidSamsung = (play) => `<p>Samsung’s <em>Auto Blocker</em> can prevent a direct install. You can check under <em>Settings › Security and privacy › Auto Blocker</em> (<em>Einstellungen › Sicherheit und Datenschutz › Automatische Sperre</em>). Leave protection on.${play ? ' Use the Google Play button above instead.' : ' You can keep using Autark on your computer.'}</p>`;
+// Samsung's Auto Blocker refuses every app that is not from a store, and its later updates. Samsung's own help says: if the app
+// is safe, switch it off for a moment and try again (samsung.com, uk and de, read 25.12.2026). Google Play Protect is another
+// check, and nothing here ever asks to switch that one off.
+const androidSamsung = (play) => `
+      <p>${play ? 'On a Samsung phone, <em>Auto Blocker</em> can stop the direct download. Use the Google Play button above instead. If you still want the direct download, Samsung’s own advice is' : 'That is Samsung’s <em>Auto Blocker</em>. It stops apps that do not come from Google Play or the Galaxy Store. Samsung’s own advice'}: if you are sure the app is safe, switch Auto Blocker off for a moment and try again. The choice is yours.</p>
+      <ol>
+        <li><strong>Switch Auto Blocker off.</strong> Open <em>Settings › Security and privacy › Auto Blocker</em> (<em>Einstellungen › Sicherheit und Datenschutz › Automatische Sperre</em>).</li>
+        <li><strong>Install ${app.name}.</strong> Open the downloaded file again and follow the steps above.</li>
+        <li><strong>Switch Auto Blocker on again.</strong> ${app.name} keeps working. Only an update${play ? ' of the direct download' : ''} needs these steps once more.</li>
+      </ol>`;
 
 /** The whole Android version, further down on /download/android/: a normal install, plus the one switch it is for. */
 export const androidFullSteps = (button) => `
     <ol>
       <li><strong>Tap “${button}”.</strong> If Chrome asks whether to keep <code>${files.androidFull}</code>, check the name and tap ${tap('keep')}.</li>
-      <li><strong>Open the file.</strong> Tap ${tap('install')}. If you installed Lite from this website, tap ${tap('update')} instead. Keep protection on. If Android blocks the app, stop.</li>
+      <li><strong>Open the file.</strong> Tap ${tap('install')}. If you installed Lite from this website, tap ${tap('update')} instead. Keep Google Play Protect on. If it blocks the app, stop. If Samsung’s Auto Blocker stops it, the Samsung steps above help here too.</li>
       <li><strong>Switch it on when you want it.</strong> ${app.name} asks before an agent can use the screen, and opens the right Android setting for you. If Android blocks screen access, leave it off.</li>
     </ol>`;
 

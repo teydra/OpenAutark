@@ -3,10 +3,12 @@
 // its late answer must open no voice any more. One start counts at a time: the one tapped last.
 // 7.1.13: a start may wait for a broken link, so the phone's app hears of the call from its tap on (startingChat, reported by
 // boot/voice-live.ts): a hang-up outside the page then reaches it. And it waits only so long in all, however many breaks it meets.
-// Owns: that turn and its time, and that one chat's call is asked for once at a time (startOnce). Never: a call, a
+// 7.1.30: a call whose live voice ended goes on in the chat's voice conversation by a start of its own (call-start.ts goOn). Until that
+// one talks this device is in the call without a voice, and goesOnIn says so: the page and the phone's app keep the call.
+// Owns: that turn and its time, which conversations still open their microphone, and that one chat's call is asked for once at a time (startOnce). Never: a call, a
 // voice or a microphone (call-start.ts, realtime-call.ts ask here and do the rest).
 
-import { signal, type ReadonlySignal } from '@preact/signals';
+import { batch, signal, type ReadonlySignal } from '@preact/signals';
 
 let turn = 0;
 let hungThrough = 0; // the newest turn a hang-up ended, and with it all before
@@ -16,6 +18,9 @@ const stillAt = (mine: number): Still => Object.assign(() => turn === mine, { hu
 const starting = signal<string | null>(null);
 /** The chat whose start is on its way now (null: none). */
 export const startingChat: ReadonlySignal<string | null> = starting;
+const goesOn = signal<string | null>(null);
+/** The chat whose start on its way goes on with a call this device is in (null: none). */
+export const goesOnIn: ReadonlySignal<string | null> = goesOn;
 
 /** How long after its tap a new call is still asked for when the link broke: as long as a PC keeps a device whose link is down
  *  (DROP_GRACE_MS). A phone's page that just went behind another app needed more than 15 s for one break (24.12.2026). */
@@ -23,15 +28,27 @@ export const START_ASK_MS = 30_000;
 let began = 0;
 let longest = START_ASK_MS;
 
-/** Runs a start of `conversationId` from its tap. It ends one on its way in another chat like a hang-up there. `askMs`: how long its questions may wait for the link, in all. */
-export async function inTurn<T>(conversationId: string, run: (still: Still) => Promise<T>, askMs = START_ASK_MS): Promise<T> {
-  if (starting.peek() !== null && starting.peek() !== conversationId) hungThrough = turn;
+/** Both at once: between them the call would be gone for a moment. */
+function show(chat: string | null, inCall = false): void { batch(() => { starting.value = chat; goesOn.value = inCall ? chat : null; }); }
+
+/** Runs a start of `conversationId` from its tap. It ends one on its way in another chat like a hang-up there, but never a call that goes on by itself. `askMs`: how long its questions may wait for the link, in all. `inCall`: it goes on with the call this device is in (goesOnIn). */
+export async function inTurn<T>(conversationId: string, run: (still: Still) => Promise<T>, askMs = START_ASK_MS, inCall = false): Promise<T> {
+  if (starting.peek() !== null && starting.peek() !== conversationId && goesOn.peek() === null) hungThrough = turn;
   const mine = ++turn;
   began = Date.now();
   longest = askMs;
-  starting.value = conversationId;
-  try { return await run(stillAt(mine)); } finally { if (turn === mine) starting.value = null; }
+  show(conversationId, inCall);
+  try { return await run(stillAt(mine)); } finally { if (turn === mine) show(null); }
 }
+
+let opening = 0;
+/** Runs the start of a chat's voice conversation: it opens its microphone also when a newer start came meanwhile, so nothing may lift its Mute until it talks or gave up (7.1.30). */
+export async function whileOpening<T>(open: () => Promise<T>): Promise<T> {
+  opening++;
+  try { return await open(); } finally { opening--; }
+}
+/** A voice conversation here still opens its microphone. */
+export const conversationOpens = (): boolean => opening > 0;
 
 /** How long the start on its way may still wait for the link, in ms; a voice that starts outside a turn has START_ASK_MS for each break. */
 export function startLeft(): number {
@@ -65,5 +82,5 @@ export function cancelStart(conversationId?: string): void {
   if (conversationId === undefined) asked.clear(); else asked.delete(conversationId);
   if (conversationId !== undefined && conversationId !== starting.peek()) return;
   hungThrough = turn++;
-  starting.value = null;
+  show(null);
 }

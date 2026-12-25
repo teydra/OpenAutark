@@ -127,7 +127,7 @@ final class FakeMeeting implements AutoCloseable {
         private void end(int tid) {
             Tunnel tunnel = tunnels.remove(tid);
             if (owners.remove(tid) != null) say(Json.map("t", "closed", "tid", tid, "code", "closed"));
-            if (tunnel != null) tunnel.ended();
+            if (tunnel != null) tunnel.ended(Ended.HERE);
         }
 
         @Override public void run() {
@@ -164,7 +164,7 @@ final class FakeMeeting implements AutoCloseable {
                 for (Pc pc : new ArrayList<>(pcs)) online.add(pc.entry());
                 say(Json.map("t", "ready", "online", online));
             } else if ("open".equals(frame.get("t"))) open(frame);
-            else if ("close".equals(frame.get("t"))) { closed.incrementAndGet(); int tid = (int) Json.num(frame, "tid", -1); owners.remove(tid); Tunnel tunnel = tunnels.remove(tid); if (tunnel != null) tunnel.ended(); }
+            else if ("close".equals(frame.get("t"))) { closed.incrementAndGet(); int tid = (int) Json.num(frame, "tid", -1); owners.remove(tid); Tunnel tunnel = tunnels.remove(tid); if (tunnel != null) tunnel.ended(Ended.HERE); }
         }
 
         private void open(Map<String, Object> frame) {

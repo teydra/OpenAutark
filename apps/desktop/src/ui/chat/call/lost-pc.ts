@@ -72,9 +72,10 @@ export async function heldElsewhere(call: typeof rpc.call, callId: string, holde
 export const START_LOST = 'The connection dropped, so the call did not start here. Please try again.';
 /** A given-up start's error as the person reads it: the toast layer keeps quiet about the connection's own errors (rpc-error.ts). */
 export const startError = (error: unknown): unknown => (connectionFailure(error) ? new Error(START_LOST) : error);
-/** What the person reads when the chat's voice conversation did not start; `goesOn`: a call whose live voice ended was to go on in it, so that call is over (7.1.19). */
-export const notStarted = (error: unknown, goesOn: boolean): { error: unknown; title: string; stays: boolean } => (goesOn && error instanceof Error && error.message === START_LOST
-  ? { error: new Error(CALL_LOST), title: 'Call ended', stays: true } : { error, title: 'Conversation could not start', stays: false });
+/** What the person reads when the chat's voice conversation did not start; `goesOn`: a call whose live voice ended was to go on in it, so that call is over here (7.1.19), whatever kept it from starting (7.1.30). */
+export const notStarted = (error: unknown, goesOn: boolean): { error: unknown; title: string; stays: boolean } => (goesOn
+  ? { error: error instanceof Error && error.message === START_LOST ? new Error(CALL_LOST) : error, title: 'Call ended', stays: true }
+  : { error, title: 'Conversation could not start', stays: false });
 
 /** How often what a line needs sent goes out again: a line that brings the PC down must not do it for ever. */
 const REPEATS = 2;

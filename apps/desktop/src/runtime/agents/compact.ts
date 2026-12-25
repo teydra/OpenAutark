@@ -104,6 +104,12 @@ export function readFold(db: Db, agentId: string, thread: string): Fold | undefi
 
 export const foldPending = (fold: Fold | undefined): boolean => Boolean(fold && fold.at > (fold.applied ?? 0));
 
+/** Did the turn that began at `since` compact already? Its handover does not know what it reads after that, and the next turn starts from the handover. */
+export function foldedSince(db: Db, agentId: string, thread: string, since: number): boolean {
+  const fold = readFold(db, agentId, thread);
+  return fold !== undefined && foldPending(fold) && fold.at >= since;
+}
+
 /** A session took the fold as it stood at `at`. A newer change stays pending. */
 export function markApplied(db: Db, agentId: string, thread: string, at: number): void {
   const fold = readFold(db, agentId, thread);

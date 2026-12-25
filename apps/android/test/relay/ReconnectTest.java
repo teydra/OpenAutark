@@ -1,11 +1,14 @@
 // Owns: the phone's reconnect pieces on a host JVM against a loopback stand-in (B-084) – the backoff steps, every frame
 // (pings included) counting as traffic, kill() freeing a writer stuck in a send, probe() ending a silent meeting-server
-// connection within 2 s and leaving an answering one up, and check() cutting a long backoff short.
+// connection within 2 s and leaving an answering one up, check() cutting a long backoff short, and a listener that has its
+// socket before the first frame.
 // Never: a network test against the real meeting server or a claim about Android's own sockets (a phone does that).
 package com.teydralab.autark.android.relay;
 
 import java.io.IOException;
 import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -26,6 +29,7 @@ public final class ReconnectTest {
         checkCutsBackoff();
         refusalInWords();
         beatEchoed();
+        socketBeforeFrames();
         System.out.println(assertions + " reconnect assertions passed.");
     }
 
@@ -66,6 +70,25 @@ public final class ReconnectTest {
             check(echo != null && Json.str(Json.object(echo), "t").equals("beat") && Json.object(echo).size() == 1, "the beat is echoed as is (" + echo + ")");
             check(link.isUp(), "the link stays up");
             link.close();
+        }
+    }
+
+    /** The challenge waits while the listener takes its socket: only then is it read, so the hello always has a socket to go out on (24.12.2026). */
+    private static void socketBeforeFrames() throws Exception {
+        try (FakeWs server = new FakeWs(FakeWs.Mode.RELAY_ANSWERS)) {
+            List<String> order = Collections.synchronizedList(new ArrayList<>());
+            CountDownLatch read = new CountDownLatch(1);
+            WebSocketClient client = WebSocketClient.connect(server.url(), new WebSocketClient.Listener() {
+                @Override public void opened(WebSocketClient socket) {
+                    try { Thread.sleep(300); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                    order.add("opened");
+                }
+                @Override public void text(String text) { order.add("text"); read.countDown(); }
+                @Override public void binary(byte[] data) {}
+                @Override public void closed(String reason) {}
+            });
+            check(read.await(10, TimeUnit.SECONDS) && order.equals(Arrays.asList("opened", "text")), "the listener has its socket before the first frame: " + order);
+            client.close();
         }
     }
 

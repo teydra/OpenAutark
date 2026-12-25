@@ -2,7 +2,7 @@
 // link targets and code spans are absolute paths (local-network paths and file: URLs too, never a public host), the
 // marked tokenizers and renderers that make them a chip with data-path (never an href; Windows targets as written; the
 // enclosing link or control wins), and what a click opens – on the author agent's home PC first, then this PC, as a
-// folder, media or file tab in the global pane, on the phone a file that is no text saved like an attachment; on neither
+// folder, media or file tab in the global pane, on the phone an unsupported binary saved; on neither
 // PC the tab on the PC asked first (its not-found page); an offline or unlinked home PC one toast; without
 // files.readPath nothing asked, one toast why. The file block's and review's Open use it on every device (16.11.2026).
 // Bare paths in text: path-text.test.ts.
@@ -203,8 +203,8 @@ test('openPathLink: an offline or unlinked home PC is one toast, no tab; without
 });
 
 // 20.11.2026 (FCMWO5R5): on the phone a path to a file that is no text goes the way such an attachment goes – the PC
-// that holds it stores it (files.uploadPath, served like an attachment) and the phone saves it; the desktop keeps its tab.
-test('openPathLink on the phone: a file that is no text is saved to the phone, no tab; a picture or PDF still opens in the area', async (t) => {
+// that holds it stores it (files.uploadPath, served like an attachment) and its Media tab decides by the bytes. A save is a separate tap.
+test('openPathLink: on the phone a binary or large file opens in the pane without an automatic save', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const real = rpc.call;
   t.after(() => { (rpc as unknown as { call: unknown }).call = real; session.value = null; toasts.value = []; });
@@ -213,20 +213,23 @@ test('openPathLink on the phone: a file that is no text is saved to the phone, n
   const asked: string[] = [];
   (rpc as unknown as { call: unknown }).call = async (method: string, params: { path: string }) => {
     asked.push(`${method} ${params.path}`);
-    if (method === 'files.uploadPath') throw new Error('stored, then the phone saves it');
-    return { path: params.path, size: 9, stamp: '1:9', state: params.path.endsWith('.txt') ? 'text' : 'binary' };
+    if (method === 'files.uploadPath') throw new Error('unexpected automatic save');
+    const state = /\.(xlsx|log)$/.test(params.path) ? 'large' : /\.(txt|html|csv|md)$/.test(params.path) ? 'text' : 'binary';
+    return { path: params.path, size: 9, stamp: '1:9', state };
   };
-  const before = tabsOf('global').length;
-  await openPathLink('C:\\w\\Vertrag.docx', undefined, false);
-  assert.deepEqual(asked, ['files.readPath C:\\w\\Vertrag.docx', 'files.uploadPath C:\\w\\Vertrag.docx']);
-  assert.equal(tabsOf('global').length, before, 'no tab');
-  assert.deepEqual(toasts.value.map((toast) => [toast.title, toast.body]), [['Could not open Vertrag.docx', 'stored, then the phone saves it']], 'a failed save says so');
-  await openPathLink('C:\\w\\Vertrag.pdf', undefined, false);
-  assert.equal(lastTab()?.kind, 'media', 'a PDF: the Media tab, as an attachment');
-  await openPathLink('C:\\w\\notes.txt', undefined, false);
-  assert.equal(lastTab()?.kind, 'file', 'text: the file tab');
-  await openPathLink('C:\\w\\Vertrag.docx', undefined, true);
-  assert.deepEqual(lastTab(), { id: 'file:C:\\w\\Vertrag.docx', kind: 'file', path: 'C:\\w\\Vertrag.docx' }, 'the desktop: the file tab (Open with system there)');
+  for (const name of ['data.bin', 'download', 'large.log', 'Vertrag.docx', 'Plan.xlsx', 'Files.zip', 'Vertrag.pdf']) {
+    const path = 'C:\\w\\' + name;
+    await openPathLink(path, undefined, false);
+    assert.deepEqual(lastTab(), { id: 'media:' + path, kind: 'media', path }, name);
+  }
+  for (const name of ['notes.txt', 'letter.html', 'report.md', 'plan.csv']) {
+    const path = 'C:\\w\\' + name;
+    await openPathLink(path, undefined, false);
+    assert.deepEqual(lastTab(), { id: 'file:' + path, kind: 'file', path }, 'keeps the editor: ' + name);
+  }
+  await openPathLink('C:\\w\\Report.docx', undefined, true);
+  assert.equal(lastTab()?.id, 'media:C:\\w\\Report.docx', 'the desktop uses the same view');
+  assert.ok(asked.every((call) => call.startsWith('files.readPath ')), 'no automatic download, even for an unknown format');
 });
 
 // 20.11.2026 (review): a network host the runtime has not been told yes for is one question naming the host; no opens

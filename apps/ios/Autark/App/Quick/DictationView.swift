@@ -102,12 +102,16 @@ struct DictationView: View {
         NavigationStack {
             VStack(spacing: 24) {
                 Spacer()
-                Button(action: dictation.toggle) {
-                    Image(systemName: dictation.recording ? "stop.circle.fill" : "mic.circle.fill")
-                        .resizable().frame(width: 120, height: 120)
-                        .foregroundStyle(dictation.recording ? Color.red : Color.accentColor)
+                if dictation.busy {
+                    AutarkLoader(size: 72, label: "Sending").frame(width: 120, height: 120) // the button's place: nothing moves
+                } else {
+                    Button(action: dictation.toggle) {
+                        Image(systemName: dictation.recording ? "stop.circle.fill" : "mic.circle.fill")
+                            .resizable().frame(width: 120, height: 120)
+                            .foregroundStyle(dictation.recording ? Color.red : Color.accentColor)
+                    }
+                    .accessibilityLabel(dictation.recording ? "Stop" : "Record")
                 }
-                .accessibilityLabel(dictation.recording ? "Stop" : "Record")
                 Text(dictation.recording ? "\(dictation.seconds) s" : " ").font(.title3.monospacedDigit())
                 Text(dictation.line).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Spacer()

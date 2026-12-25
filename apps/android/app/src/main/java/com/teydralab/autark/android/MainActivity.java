@@ -844,6 +844,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
         if (front) {
             CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
+            PickedFiles.clear(context); // and the copies of what was picked for the page
             AppNotices.clear(context);
             CallNotice.clear(context);
         }

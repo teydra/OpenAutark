@@ -113,44 +113,68 @@ table, counts a little more of them for this net. That talk and music chose the 
 On a real phone in a still room a soft hiss or a breath out was enough to start it, though nobody spoke (23 December 2026). The phone
 vibrated, and only then the text check found no words. The net was hardly taught such sounds, and it sets every sound against the room, so
 in a still one a small sound counts as much as a loud one elsewhere. Since then a hit alone starts nothing: before anything vibrates,
-`VoiceGate` lets the second net (`VoiceEar`) hear the last two seconds, which it keeps in memory. A hit counts when at least 8 of those 62
-blocks of 32 ms are likely to 0.15 or more to be a voice, or when the net of the words is sure to 0.9 or more. Else the listener goes on as
-if nothing had been, without closing the microphone, and asks again with every block as long as the net stays sure, so a call right behind a
-breath is heard. The phone's log then says `Hey Autark: a hit let go, there was no voice in it`, nothing more. A phone that cannot load the
-second net listens as before.
+`VoiceGate` lets the second net (`VoiceEar`) hear the last two seconds, which it keeps in memory. Of these only the newest 24 blocks of
+32 ms count, the 0.8 s of the words themselves (25 December 2026). A hit counts when one of these holds:
 
-Measured with the app's own classes. Hits, without the gate → with it:
+- at least 5 of the 24 are likely to 0.4 or more to be a voice;
+- at least 6 are likely to 0.15 or more, a trace of a voice as in a whisper, and the net of the words is sure to 0.7 or more;
+- the net of the words is sure to 0.9 or more.
+
+Else the listener goes on as if nothing had been, without closing the microphone, and asks again with every block as long as the net stays
+sure, so a call right behind a breath is heard. The phone's log then says `Hey Autark: a hit let go, there was no voice in it`, nothing more.
+A phone that cannot load the second net listens as before.
+
+The first rule (23 December) took 8 of all 62 blocks at 0.15, so a cough or a voiced breath up to two seconds before was enough. 32 hours
+of quiet sounds showed how much still came through: public recordings (mostly Coswara and FSD50K), softly laid into still rooms, with nobody
+calling. Wrong starts in them, counted with the app's own classes (what comes within 4 seconds is one start):
+
+| Sound | Hours | Locked phone (0.56): first rule → now | Lit phone (0.66): first rule → now |
+|---|---|---|---|
+| breathing | 8 | 29 → **12** | 18 → **9** |
+| coughs | 4 | 14 → **10** | 12 → **8** |
+| rooms | 4 | 6 → **5** | 3 → **3** |
+| the phone being handled | 6 | 2 → **1** | 2 → **1** |
+| other small sounds | 4 | 1 → **0** | 0 → **0** |
+| hiss | 6 | 0 → 0 | 0 → 0 |
+| **all**, 32 hours | | **52 → 28** | **35 → 21** |
+
+Without any gate there were 89 on the locked phone and 60 on the lit one. That is far more than a day at home gives: these hours hold little but such
+sounds. Soft calls did not pay for it. Of 37 calls laid into the quiet of the owner's phone, the same classes hear, locked, 30 with the first rule and 30 now
+where a call is 5 dB louder than the room, 19 and 20 where it is as loud as the room, 1 and 1 where it is 5 dB softer.
+
+The table the first rule was made with, 7.6 hours of other sounds and louder calls. Hits, without the gate → with it:
 
 | Sound | Tries | Lit phone (0.66) | Locked phone (0.56) |
 |---|---|---|---|
 | calls of a live AI voice, through the air into a microphone: 16 accents, whispering, yawning, a child | 68 | 54 → **54** | 55 → **55** |
 | the owner's own calls on his phone | four recordings | 49 → **49** | 47 → **47** |
-| the 68 calls with every trace of a voice computed out, a whisper at its worst | 68 | 56 → **51** | 59 → **54** |
+| the 68 calls with every trace of a voice computed out, a whisper at its worst | 68 | 56 → **50** | 59 → **53** |
 | breathing | 270 | 3 → **0** | 4 → **0** |
 | hiss, recorded and generated | 240 | 3 → **0** | 5 → **0** |
-| sighs | 180 | 0 → 0 | 3 → **2** |
-| coughs, sneezes | 135 | 2 → **2** | 2 → **2** |
+| sighs | 180 | 0 → 0 | 3 → **1** |
+| coughs, sneezes | 135 | 2 → **1** | 2 → **1** |
 | chewing | 60 | 1 → **0** | 1 → **0** |
 | gasps, cloth, tearing, crumpling, typing, tapping, steps, zips, water, wind, machines | 945 | 0 → 0 | 0 → 0 |
-| breaths, hisses, sighs, gasps, coughs, sneezes and chewing once more: slower and faster, softer | 1,260 | 4 → **1** | 7 → **3** |
+| breaths, hisses, sighs, gasps, coughs, sneezes and chewing once more: slower and faster, softer | 1,260 | 4 → **1** | 7 → **2** |
 | the quiet of the owner's phone, from half as loud to 32 times | 7 | 0 → 0 | 0 → 0 |
-| **all that is no call**, 7.6 hours | | **13 → 3** | **22 → 7** |
+| **all that is no call**, 7.6 hours | | **13 → 2** | **22 → 4** |
 
-A call it hears is heard at the same block as before. What still starts the phone mostly has a voice in it: a cough, a sneeze, sighs with a tone.
-The text check behind takes those back, as before. Two sounds from outside this table, played at six places in a room's noise, show the
-rest: a man's sigh (Freesound 215380) at 0.12 of its loudness came through once lit and four times locked, a breath in through the nose
-(219176) at 0.3 once each; at full loudness and at 0.1 every hit of that breath was let go.
+The second numbers here are reckoned from what the voice net had said of every block at each hit, written down on 23 December, not from the sounds
+once more. For the first rule that way gives 3 and 8 wrong starts, the app itself had counted 3 and 7. The first rule kept one of the voiceless calls
+more, 51 and 54. A call through the air or of the owner's is heard at the same block as before; of the voiceless ones 8 of 53 come one or two blocks of
+64 ms later on the locked phone.
 
-The rule was chosen on one half of the sounds and calls, all versions of a recording in the same half, and then looked at on the other: lit 8 → 1
-and 5 → 2, locked 13 → 2 and 9 → 5, whispers 29 → 26 and 27 → 25. So few hits say that it helps, not how often in a hundred. Because the
-net takes such a sound so rarely, the rules were also compared at a limit of 0.40, where it took 50. Milder rules (0.10 instead of 0.15) kept
-three whispers more and let two breaths through. Without the part for a very sure net ten whispers were lost instead of five.
+The rule was chosen on one half of the calls and of all these hours, every version of a recording in the same half, and then looked at on the other, on the locked
+phone: quiet sounds 28 → 14 and 25 → 13 (first rule → now), other sounds 6 → 4 and 2 → 0, no call lost and one voiceless one. It does not hang on
+one exact number: with its neighbours 26 to 30 of the quiet sounds are left in this reckoning instead of 27, but 20 blocks instead of 24 lose three voiceless calls more,
+and 32 leave 35 sounds. What still starts the phone mostly has a voice in it: a cough, a sneeze, a sigh with a tone. The text check behind takes those back,
+as before.
 
-All these numbers belong to this net. Another net is sure in another way: with a new one the 0.9 and both limits are measured again, with this table,
-before it goes into the app.
+All these numbers belong to this net. Another net is sure in another way: for one that was only tried, the rule let more through on the lit phone than the
+first one had, 28 instead of 23. So with a new net the 0.7, the 0.9 and both limits are measured again, with these tables, before it goes into the app.
 
-Would a lower limit now pay? At 0.60 on the lit phone the 68 calls give 55 instead of 54, and 6 wrong starts are left instead of 3. So the
-limits stay: what the net does not know it does not know at 0.60 either.
+Would a lower limit now pay? At 0.60 on the lit phone the 68 calls give 55 instead of 54, but 4 wrong starts are left instead of 2, and 23 instead
+of 21 of the quiet sounds. So the limits stay: what the net does not know it does not know at 0.60 either.
 
 It costs nothing between hits. The look itself takes time: on two PCs 60 to 140 ms for the two seconds, 2 for each further block, and up to 430
 where the net was fetched and run for the very first time. A listener ends with the call it hears, so nearly every hit is its first. The net is
@@ -160,7 +184,7 @@ as a pause. The microphone's own buffer holds two seconds; a look longer than ab
 measured yet: the phone's log says it at every hit that needs one, `Hey Autark: the look for a voice took 123 ms, first` (the listener's first
 look, or `later`).
 
-The calls and sounds lay over the quiet of a real phone, at a loudness of 120, 500 and 2,000 (RMS of 16-bit samples; 60 and 250 for the slower
+The calls and sounds of this second table lay over the quiet of a real phone, at a loudness of 120, 500 and 2,000 (RMS of 16-bit samples; 60 and 250 for the slower
 and faster ones). The sounds are 570 clips of FSD50K (Zenodo 4060432) under CC0 or CC BY, used to measure only; the one hiss in the tests is
 CC0. Not measured: a real person's whisper, breath by breath beside the phone, and the time on a phone.
 

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { settleRead } from '../../../src/runtime/agents/read-wakes.ts';
 import { bindWorkStop, type WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { cloudAccount, createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
 import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Network } from '../../../src/runtime/compose/network.ts';
@@ -110,12 +112,12 @@ test('the plan a machine runs on: signed in, of this PC\'s Claude Code, one with
 test('STATUS.md says how the machine stands, and devices.list keeps it apart from the devices', async (t) => {
   const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ state: 'failed', why: 'no_answer', since: now }), now));
   const line = () => statusLines(statusFacts(f.services)).filter((one) => one.part === 'Cloud machine').map((one) => `${one.word}: ${one.reason}`);
-  assert.deepEqual(line(), ['needs you: Cloud machine: Not reachable: No answer after 2 minutes. Check again looks once more; Try again starts a new one.']);
+  assert.deepEqual(line(), ['needs you: Cloud machine: Not reachable: No answer after 2 minutes. Autark asks again by itself while a job waits; Check again asks now. Try again starts a new one.']);
   const self = { id: 'dev_self', name: 'Tower', kind: 'pc', self: true, status: 'online', caps: {} };
   const ctx = { agent: { id: 'ag_one' }, signal: new AbortController().signal, services: Object.assign(Object.create(f.services), { devices: { self: () => self, list: () => [self] } }) } as unknown as ToolContext;
   const out = (await devicesList().run({}, ctx)).structured as { devices: Array<{ name: string }>; cloud: unknown; cloudNote: string };
   assert.deepEqual(out.devices.map((one) => one.name), ['Tower'], 'no device');
-  assert.deepEqual(out.cloud, [{ name: 'Cloud machine', state: 'failed', why: 'No answer after 2 minutes. Check again looks once more; Try again starts a new one.' }], 'and no number that a tool could take');
+  assert.deepEqual(out.cloud, [{ name: 'Cloud machine', state: 'failed', why: 'No answer after 2 minutes. Autark asks again by itself while a job waits; Check again asks now. Try again starts a new one.' }], 'and no number that a tool could take');
   assert.match(out.cloudNote, /is no device/);
 });
 
@@ -146,6 +148,29 @@ test('an end nobody was told of wakes its agent once after a start, on its task'
   assert.deepEqual(wakes.map((wake) => [wake.taskId, wake.note?.split('\n')[0]]), [['task_one', 'My cloud job "Build" (cj_old) ended: exit 0 after 2 min.']]);
   f.services.cloud!.jobs.recover();
   assert.equal(f.services.wakes.list('ag_one').length, 1);
+});
+
+test('6.1.39: an end the agent read with cloud.job wakes it no more once that turn is done; what a part of it reads takes nothing away', async (t) => {
+  const f = app(t, (kv, now) => {
+    kv.set('cloud.machines', 'cm_one', machineRow({ since: now }), now);
+    for (const id of ['cj_read', 'cj_stop', 'cj_left']) kv.set('cloud.jobs', id, jobRow(id, { state: 'done', exit: 0, ms: 90_000, out: 5, tail: 'fine\n', told: undefined }), now);
+  });
+  const control: { wakesRead: Map<string, string> } = { wakesRead: new Map() };
+  Object.assign(f.services, { dispatcher: { wakesRead: (run: string) => (run === 'run_one' ? control.wakesRead : undefined) } });
+  const waiting = () => f.services.wakes.list('ag_one').map((wake) => /cj_\w+/.exec(wake.note ?? '')?.[0]).sort();
+  const look = async (args: Record<string, unknown>, more: object = {}) => {
+    const out = await cloudTools.find((tool) => tool.name === 'cloud.job')!.run(args, { agent: { id: 'ag_one' }, runId: 'run_one', services: f.services, signal: new AbortController().signal, ...more } as unknown as ToolContext);
+    return out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+  };
+  assert.deepEqual(waiting(), ['cj_left', 'cj_read', 'cj_stop']);
+  assert.match(await look({ id: 'cj_read' }, { split: { splitId: 'sp_one' } }), /exit 0/);
+  assert.equal(control.wakesRead.size, 0, 'its origin has not read it');
+  assert.match(await look({ id: 'cj_read' }), /exit 0[\s\S]*fine/);
+  assert.match(await look({ id: 'cj_stop', stop: true }), /had ended already[\s\S]*fine/);
+  await look({});
+  assert.equal(waiting().length, 3, 'until that turn is done');
+  settleRead(f.services, 'ag_one', control);
+  assert.deepEqual(waiting(), ['cj_left'], 'the list says no output, so that end still comes');
 });
 
 test('a job that is open counts as what will wake its task, and ends with it', (t) => {

@@ -261,6 +261,8 @@ export interface CliHomeDeps {
   /** The service's sign-in; `url`: the sign-in page it printed. */
   login(id: string, away: boolean, fresh?: boolean, ask?: AwayAsk): Promise<SignInStart>;
   require(id: string): Account;
+  /** Whether an entry nobody signed in to yet may take this person's next sign-in (switches.ts); without it every one may. */
+  reusable?(account: Account): boolean;
   mkdir?: (dir: string) => Promise<void>;
 }
 
@@ -303,6 +305,7 @@ export class CliHomes {
     const file = loginFiles(provider)[0];
     return this.deps.repo.list().find((account) => {
       if (account.provider !== provider || account.auth !== 'cli' || account.state !== 'needs_login' || account.detected || account.email || !account.home) return false;
+      if (this.deps.reusable?.(account) === false) return false;
       const note = readNote(account.home);
       return !note.email && note.signedOut === undefined && !(file && loginIn(provider, loginDir(account)!, file));
     });
@@ -322,7 +325,8 @@ export class CliHomes {
   /** The account moves to `home`, else to a new one of its own with no sign-in in it yet; the one it ran in stays as it is. */
   async leave(account: Account, synced = false, home = this.homeFor(account.provider, account.id, synced)): Promise<Account> {
     await this.mkdir(home);
-    const moved = this.deps.save({ ...account, home, detected: false }); // no longer the sign-in found on this PC (retake)
+    // As it is now, for a sync may have changed it meanwhile or taken it out; `detected`: no longer the sign-in found on this PC (retake).
+    const moved = this.deps.save({ ...this.deps.require(account.id), home, detected: false });
     byAddress.clear(this.deps.db, account.id);
     return moved;
   }

@@ -25,7 +25,7 @@ import type { Db } from '../db/database.ts';
 import { OPEN_JOB } from '../../shared/model/cloud-machine.ts';
 import { SPLIT_TERMINAL, splitThread, type Split, type SplitGroup } from '../../shared/model/splits.ts';
 import { jobNote } from '../../shared/text/cloud-text.ts';
-import { foldPending, readFold } from '../agents/compact.ts';
+import { foldedSince } from '../agents/compact.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { KvRepo } from '../store/kv.ts';
 import { afterRestart, cloudWaitWords, waitWords } from '../../shared/text/wait-words.ts';
@@ -88,7 +88,7 @@ export function waitOf(db: Db | undefined, split: Pick<Split, 'id' | 'status' | 
 
 export class PartCommands {
   private readonly deps: CommandDeps;
-  private readonly noteRead: (runId: string, splitIds: readonly string[]) => void;
+  private readonly noteRead: (runId: string, splitIds: readonly string[]) => () => void;
   /** The commands of this process that run, by their id. */
   private readonly live = new Map<string, Live>();
   /** The words (wordOf) the running attempt of a part has in its input, by their row: read once that attempt ran (ran). */
@@ -98,7 +98,7 @@ export class PartCommands {
   /** Parts that go on after they waited (goesOn): the input of that attempt says so. */
   private readonly waited = new Set<string>();
 
-  constructor(deps: CommandDeps, noteRead: (runId: string, splitIds: readonly string[]) => void) {
+  constructor(deps: CommandDeps, noteRead: (runId: string, splitIds: readonly string[]) => () => void) {
     this.deps = deps;
     this.noteRead = noteRead;
   }
@@ -266,14 +266,18 @@ export class PartCommands {
         const row = this.row(split.id, id);
         return row && wordOf(row) === text && this.given.get(keyOf(row)) !== text && !this.compacted(split.agentId, splitThread(split.id), runId) ? row : undefined;
       };
-      dispatcher.tell?.(split.agentId, runId, () => (unread() ? text : ''), undefined, () => { const row = unread(); if (row) this.settled(row); }).catch(lost);
+      dispatcher.tell?.(split.agentId, runId, () => (unread() ? text : ''), undefined, () => {
+        const row = unread();
+        if (!row) return undefined;
+        this.given.set(keyOf(row), text); // read for good once its attempt comes to its end (ran)
+        return () => { if (this.given.get(keyOf(row)) === text) this.given.delete(keyOf(row)); };
+      }).catch(lost);
     } catch (reason) { lost(reason); }
   }
 
   /** Did this turn compact already? Its handover does not know what it reads after that (as gather.ts compacted). */
   private compacted(agentId: string, thread: string, runId: string): boolean {
-    const fold = readFold(this.deps.db, agentId, thread);
-    return fold !== undefined && foldPending(fold) && fold.at >= (this.deps.runs.get(runId)?.startedAt ?? 0);
+    return foldedSince(this.deps.db, agentId, thread, this.deps.runs.get(runId)?.startedAt ?? 0);
   }
 
   // ---------------------------------------------------------------- its origin
@@ -342,7 +346,10 @@ export class PartCommands {
       const unread = () => { const row = this.row(split.id, id); return row && !this.shown.has(keyOf(row)) && !this.compacted(split.agentId, group.thread, runId) ? row : undefined; };
       dispatcher.tell?.(split.agentId, runId, () => { const row = unread(); return row ? `${lateLead([row])}\n${lateLine(group, split, row)}` : ''; }, undefined, () => {
         const row = unread();
-        if (row) { this.shown.add(keyOf(row)); this.noteRead(runId, [split.id]); }
+        if (!row) return undefined;
+        this.shown.add(keyOf(row));
+        const untell = this.noteRead(runId, [split.id]);
+        return () => { this.shown.delete(keyOf(row)); untell(); };
       }).catch(lost);
     } catch (reason) { lost(reason); }
   }

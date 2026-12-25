@@ -64,7 +64,8 @@ test('the first group names this PC and holds what counts for every company on i
   assert.ok(page.includes('title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}'));
   assert.match(page, /<AgentsHere \/>\s*\{security.mode === 'secure' && <SwitchRow [^>]*name="pcUse"/, 'the PC choice stays in Secure');
   assert.match(page, /security.mode === 'trust' && <DeviceUseGroup settings=\{props.settings\} editable=\{editable\}/, 'a person edits their own text, not the switches of a member PC');
-  assert.ok(searchSections('who uses which devices').some((section) => section.id === 'security'));
+  assert.match(page, /security.mode === 'trust' && <CompanyNoteGroup settings=\{props.settings\} editable=\{editable\} ceoSets=\{seat\}/, 'the company\'s text: a CEO\'s word on a member\'s seat');
+  for (const words of ['who uses which devices', 'for the whole company']) assert.ok(searchSections(words).some((section) => section.id === 'security'), words);
   assert.match(page, /title=\{`\$\{company\} on \$\{thePc\}`\} hint=\{memberPc \? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'\}>\s*<ModeRow /);
   const row = read('settings/agents-here.tsx');
   assert.equal(AGENTS_TEXT.exec(row)?.[0], "`Agents may work on ${PLACE === 'pc' ? 'this device' : thePc}`", 'on a phone "this device" would be the phone');

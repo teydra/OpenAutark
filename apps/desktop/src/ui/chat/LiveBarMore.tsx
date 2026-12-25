@@ -12,7 +12,7 @@
 
 import { useEffect, useRef } from 'preact/hooks';
 import type { AgentActivity } from '../../shared/model/runs.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Icon, Spinner } from '../lib/ui.tsx';
 import { UNKNOWN_TASK, taskTitle } from '../lib/chat-naming.ts';
 import { can } from '../lib/session.ts';
 import { RunItemList, useRunItems } from '../team/run-items.tsx';
@@ -46,7 +46,7 @@ export function LiveBarMore(props: { run: AgentActivity; name: string }) {
       <div class="live-bar-steps" ref={box} onScroll={onScroll} tabIndex={0} aria-label={`What ${name} did`}>
         {!here ? <p class="live-bar-note">This runs on {pcLabel(run.deviceId!)}; its steps are there.</p>
           : error ? <p class="live-bar-note">{error}</p>
-          : items === null ? <p class="live-bar-note">Loading…</p>
+          : items === null ? <p class="live-bar-note"><Spinner inline /></p>
           : items.length === 0 ? <p class="live-bar-note">No steps yet.</p>
           : <RunItemList items={items} live window={WINDOW} />}
       </div>

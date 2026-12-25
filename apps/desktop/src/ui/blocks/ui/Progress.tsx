@@ -1,9 +1,10 @@
 // `progress` block: status of long work (agents reuse the block id to tick it forward).
-// Owns: label, thin bar (indeterminate without a value), status and detail line.
-// Never: animates beyond the CSS indeterminate hint (reduced motion turns it static).
+// Owns: label, thin bar (empty without a value, the loader beside the label then), status and detail line.
+// Never: moves a bar whose share nobody knows.
 
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
 import { Inline } from '../markdown.tsx';
+import { Spinner } from '../../lib/ui.tsx';
 import { s } from './util.ts';
 
 export function Progress(props: { block: UiBlock }) {
@@ -15,10 +16,10 @@ export function Progress(props: { block: UiBlock }) {
       <div class="b-progress-head">
         <Inline text={s(props.block.label)} class="b-step-title" />
         <span class="b-progress-meta tabular">
-          {value !== undefined ? `${Math.round(value * 100)} %` : status !== 'running' ? status : ''}
+          {value !== undefined ? `${Math.round(value * 100)} %` : status !== 'running' ? status : <Spinner inline label="" />}
         </span>
       </div>
-      <div class={`b-bar${value === undefined && status === 'running' ? ' indeterminate' : ''}`}
+      <div class="b-bar"
         role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value !== undefined ? Math.round(value * 100) : undefined}
         aria-label={s(props.block.label)}>
         <span style={{ width: `${Math.round(filled * 100)}%` }} />

@@ -12,9 +12,8 @@
 // Owns: this loop. Never: decides a conflict, or compares times.
 
 import { randomBytes } from 'node:crypto';
-import { setImmediate } from 'node:timers/promises';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { errorText, unref } from '../basics.ts';
+import { errorText, givingWay, unref } from '../basics.ts';
 import type { Piece } from '../files/index.ts';
 import { decided, found, lost, secondName, step, token, type Count, type Head, type Row } from './core.ts';
 import { Bringer, RETRY_MS, type BringOptions } from './bring.ts';
@@ -26,8 +25,6 @@ import type { Note } from './store.ts';
 const SETTLE_MS = 2000;
 /** One pass hashes or brings for this long, then looks and the other files have their turn. */
 const SLICE_MS = 30_000;
-/** So long a pass may hold the whole process: files that only wait cost no real wait, and there may be thousands. */
-const BLOCK_MS = 20;
 /** How often what is left over goes although nothing moved. */
 const TIDY_MS = 60 * 60_000;
 /** From here on reading what is new takes a while, and is said. */
@@ -61,8 +58,6 @@ export class Engine {
   /** The earliest next look: a big folder is not read without a pause. */
   private rested = 0;
   private began = 0;
-  /** When the pass last gave way. */
-  private gave = 0;
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
   private behind = false;
@@ -340,20 +335,25 @@ export class Engine {
   private async act(): Promise<void> {
     if (!this.listing) return;
     const { store, source } = this.o;
-    this.began = this.gave = now();
+    this.began = now();
+    const giveWay = givingWay(); // files that only wait cost no real wait, and there may be thousands
     const notes = store.notes();
     const todo: Array<{ rel: string; size: number; sha: string; holders: string[] }> = [];
     const wanted = new Map<string, string>();
-    for (const rel of store.open()) {
-      await this.giveWay();
+    for (const open of store.open()) {
+      await giveWay(); // also past a stretch where nothing is open
       if (this.stopped) return;
-      const rows = store.rows(rel);
-      const next = step(rows, store.me);
-      if (next.do !== 'take' && next.do !== 'remove') continue;
-      const { sha, size } = next.head;
-      wanted.set(rel, sha);
-      if (this.pending.has(rel) || notes.has(rel) || hidden(this.listing!, rel)) continue;
-      todo.push(next.do === 'take' ? { rel, size, sha, holders: this.bringer.holders(rows, sha) } : { rel, size: -1, sha, holders: [] });
+      for (const rel of open) {
+        await giveWay();
+        if (this.stopped) return;
+        const rows = store.rows(rel);
+        const next = step(rows, store.me);
+        if (next.do !== 'take' && next.do !== 'remove') continue;
+        const { sha, size } = next.head;
+        wanted.set(rel, sha);
+        if (this.pending.has(rel) || notes.has(rel) || hidden(this.listing!, rel)) continue;
+        todo.push(next.do === 'take' ? { rel, size, sha, holders: this.bringer.holders(rows, sha) } : { rel, size: -1, sha, holders: [] });
+      }
     }
     const due = new Set(todo.map(({ rel }) => rel));
     for (const rel of this.troubles.keys()) if (!due.has(rel)) this.troubles.delete(rel); // the others stay said until their turn
@@ -363,7 +363,7 @@ export class Engine {
     this.bringer.begin(this.wants);
     let moved = false;
     for (const { rel, size, sha, holders } of todo.sort((a, b) => a.size - b.size)) {
-      await this.giveWay();
+      await giveWay();
       if (this.stopped) return;
       if (now() - this.began > SLICE_MS) { this.poke(0); return; }
       // What this pass knows already is said without the records and the disk: thousands may wait for the same member.
@@ -384,12 +384,6 @@ export class Engine {
     if (!moved && now() < this.tidyAt) return; // a look at a phone's folder stays one short answer, also while something waits
     await source.tidy(new Set(wanted.values()));
     this.tidyAt = now() + TIDY_MS;
-  }
-
-  private async giveWay(): Promise<void> {
-    if (now() - this.gave < BLOCK_MS) return;
-    await setImmediate();
-    this.gave = now();
   }
 
   private async place(rel: string): Promise<string | undefined> {

@@ -2,7 +2,7 @@
 // text and its content:// files, and keeps those files for the page's next file chooser (PhoneChrome answers it with them
 // instead of opening a picker) – until they are taken, a newer share replaces them, or ten minutes passed (a share the
 // person dropped never lands in a later, unrelated attach). The page itself hears `share {text, files}` (NativePort).
-// Never: reads the files, keeps them on disk, or takes a file:// path.
+// Never: reads the files, keeps them on disk (PickedFiles copies them once the page takes them), or takes a file:// path.
 package com.teydralab.autark.android;
 
 import android.content.ClipData;

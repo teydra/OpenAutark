@@ -25,7 +25,7 @@ import { StepEntry, entryKey } from './run-steps.tsx';
 
 /**
  * The run's items in order, each tool call with its result, as compact lines (D5). `live`: the run
- * still runs (spinners on open calls, the newest thought shimmers). `window`: show only the newest
+ * still runs (the loader on open calls and on the newest thought). `window`: show only the newest
  * that many, with "+N earlier steps" above them (the chat's live block); the newest stays at the bottom.
  */
 export function RunItemList(props: { items: RunItem[]; live?: boolean; window?: number; class?: string }) {

@@ -7,7 +7,9 @@ import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -15,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * A switched-on phone PC with a played runtime: what the switch shows, that the key is the first line of every start and that it, the
  * join code and a grant travel only where they belong, when it starts again and when it does not, that a start without a sign of life
- * ends and a slow one does not, that the runtime hears this phone's networks, and that nothing is left running.
+ * ends and a slow one does not, that the runtime hears this phone's networks and none that ended, and that nothing is left running.
  * Run by apps/android/test.ps1 and .github/workflows/phone-pc.yml; the real runtime at the other end of these lines is apps/desktop
  * test/unit/remote/attended.test.ts.
  */
@@ -50,6 +52,8 @@ public final class PcRunTest {
         deafRuntime();
         newNetwork();
         tellsItsNetworks();
+        endedNetwork();
+        endedUnseen();
         programs();
         ownCompany();
         keyFirst();
@@ -283,10 +287,9 @@ public final class PcRunTest {
         same(1, phone.names, "and asks that network's name servers");
         run.nets(null);
         phone.read(3);
-        phone.nets = "[1]";
+        phone.nets = nets("- wlan0 192.0.2.23/24", "cellular rmnet0 198.51.100.4/30");
         run.network("wlan0");
-        same("{\"reconnect\":true,\"nets\":[1]}", phone.runtime.hears(), "one line with both; nothing was told while the list could not be read");
-        same("null null null wlan0", String.join(" ", phone.gone), "the network before is not one of them any more");
+        same("{\"reconnect\":true,\"nets\":[cellular rmnet0 198.51.100.4/30]}", phone.runtime.told(), "one line with both, without the network before; nothing was told while the list could not be read");
         same(2, phone.names, "the name servers go with a new network, not with every address");
         run.stop();
         phone.runtime.ends(0);
@@ -297,21 +300,20 @@ public final class PcRunTest {
     /** Its Linux cannot see them: told after the key, when they change, and when the runtime asks – without ever keeping the reader of its lines waiting. */
     private static void tellsItsNetworks() throws Exception {
         Phone phone = new Phone();
-        phone.nets = "[1]";
+        phone.nets = nets(WIFI);
         PcRun run = phone.on(null);
-        same("{\"nets\":[1]}", phone.runtime().hears(), "the start's networks come right after the key");
+        same("{\"nets\":[" + WIFI + "]}", phone.runtime().told(), "the start's networks come right after the key");
         CountDownLatch slow = new CountDownLatch(1);
         phone.slow = slow;
         phone.runtime.says("{\"nets\":true}");
         phone.runtime.says("{\"company\":\"1\"}");
         same("STARTING, STARTING, ON", phone.said(3), "reading them takes long: the runtime's next line is heard all the same, and the question changes no state");
         phone.read(2);
-        phone.nets = "[]";
+        phone.nets = nets();
         run.nets("wlan0");
         slow.countDown();
-        same("{\"nets\":[1]}", phone.runtime.hears(), "the answer");
-        same("{\"nets\":[]}", phone.runtime.hears(), "and what came after it was read after it: the last line is the last list");
-        same("null null wlan0", String.join(" ", phone.gone), "with the network that ended");
+        same("{\"nets\":[" + WIFI + "]}", phone.runtime.told(), "the answer");
+        same("{\"nets\":[]}", phone.runtime.told(), "and what came after it was read after it: the last line is the last list");
         run.stop();
         phone.runtime.ends(0);
         same("OFF", phone.said(1), "off");
@@ -319,6 +321,83 @@ public final class PcRunTest {
         run.nets(null); run.network(null); // Android may still call for a moment
         same("nothing", phone.runtime.hears(200), "nobody is told anything after the end");
         check(!phone.log.toString().contains("nets"), "no list in a log: " + phone.log);
+    }
+
+    /** A Wi-Fi that ended may leave its address standing, and nobody says so when the runtime asks: it is no hotspot. A real one is, also on that interface. */
+    private static void endedNetwork() throws Exception {
+        Phone phone = new Phone();
+        phone.nets = nets(WIFI);
+        PcRun run = phone.on(null);
+        same("{\"nets\":[" + WIFI + "]}", phone.runtime().told(), "Wi-Fi");
+        phone.nets = nets(LEFT);
+        run.nets("wlan0");
+        same("{\"nets\":[]}", phone.runtime.told(), "it ended, its address still stands there");
+        same("[]", phone.asked(), "and is no hotspot when the runtime asks a moment later");
+        phone.nets = nets(WIFI);
+        run.network("wlan0");
+        same("{\"reconnect\":true,\"nets\":[" + WIFI + "]}", phone.runtime.told(), "the same Wi-Fi is back, with the same address");
+        phone.nets = nets(LEFT);
+        same("[]", phone.asked(), "it ends again, and the runtime asks before Android said so");
+
+        phone.nets = nets("- wlan0 10.0.0.1/24", "- wlan1 10.0.1.1/24");
+        same("[hotspot wlan0 10.0.0.1/24, hotspot wlan1 10.0.1.1/24]", phone.asked(), "an hour later the phone gives its Wi-Fi on, and nothing read its networks in between");
+        run.network("wlan0");
+        same("{\"reconnect\":true,\"nets\":[hotspot wlan0 10.0.0.1/24, hotspot wlan1 10.0.1.1/24]}", phone.runtime.told(), "mobile data comes, and Android's word is still the Wi-Fi of an hour ago");
+        phone.nets = nets("- wlan0 192.0.2.23/24");
+        same("[hotspot wlan0 192.0.2.23/24]", phone.asked(), "an address that left counts when it comes again");
+
+        phone.nets = nets(WIFI, "vpn tun0 198.51.100.4/32");
+        same("[" + WIFI + ", vpn tun0 198.51.100.4/32]", phone.asked(), "Wi-Fi with a VPN over it");
+        phone.nets = nets(LEFT, "- wlan1 10.0.1.1/24");
+        run.nets("tun0");
+        same("{\"nets\":[hotspot wlan1 10.0.1.1/24]}", phone.runtime.told(), "both end and Android names the VPN: the Wi-Fi is left out, the hotspot is not");
+        run.stop();
+        phone.runtime.ends(0);
+        same("STARTING, STARTING, OFF", phone.said(3), "off");
+        phone.over();
+    }
+
+    /** No reading found the Wi-Fi: Android's word for the one that ended is all there is, and it may be an old one. */
+    private static void endedUnseen() throws Exception {
+        Phone phone = new Phone();
+        PcRun run = phone.on(null);
+        phone.runtime();
+        phone.read(1);
+        phone.nets = nets(LEFT);
+        run.nets("wlan0");
+        same("{\"nets\":[]}", phone.runtime.told(), "it ended before its networks could be read");
+        same("[]", phone.asked(), "and stays out when the runtime asks");
+        phone.nets = nets("- wlan0 10.0.0.1/24");
+        same("[hotspot wlan0 10.0.0.1/24]", phone.asked(), "a hotspot on the same interface is one");
+        run.stop();
+        phone.runtime.ends(0);
+        same("STARTING, STARTING, OFF", phone.said(3), "off");
+        phone.over();
+
+        Phone other = new Phone();
+        other.nets = nets("- wlan0 10.0.0.1/24");
+        run = other.on(null);
+        same("{\"nets\":[hotspot wlan0 10.0.0.1/24]}", other.runtime().told(), "the hotspot is there before the runtime");
+        run.network("wlan0");
+        same("{\"reconnect\":true,\"nets\":[hotspot wlan0 10.0.0.1/24]}", other.runtime.told(), "and stays in the list when Android's word is a Wi-Fi from before the start");
+        run.stop();
+        other.runtime.ends(0);
+        same("STARTING, STARTING, OFF", other.said(3), "off");
+        other.over();
+    }
+
+    private static final String WIFI = "wifi wlan0 192.0.2.23/24", LEFT = "- wlan0 192.0.2.23/24";
+
+    /** A reading, each network as "kind interface address"; "-": Android has none there. */
+    private static EndedNets.Reading nets(String... each) {
+        Map<String, List<String>> up = new LinkedHashMap<>();
+        Map<String, NetList.Known> known = new LinkedHashMap<>();
+        for (String one : each) {
+            String[] words = one.split(" ");
+            up.put(words[1], List.of(words[2]));
+            if (!words[0].equals("-")) known.put(words[1], new NetList.Known(words[0], null));
+        }
+        return new EndedNets.Reading(up, known);
     }
 
     /** Claude Code and Codex in there: each line reaches the page, a tap reaches the runtime, and nothing else gets into its stdin. */
@@ -568,11 +647,10 @@ public final class PcRunTest {
         /** The runtime's stdin is closed from the start. */
         volatile boolean deaf;
         volatile boolean awake, joined;
-        volatile int starts, setups, setupCalls, killed, names;
+        volatile int starts, setups, setupCalls, killed, names, reads;
         /** Null: they cannot be read. `slow`: the next reading ends only then. */
-        volatile String nets;
+        volatile EndedNets.Reading nets;
         volatile CountDownLatch slow;
-        final java.util.Queue<String> gone = new java.util.concurrent.ConcurrentLinkedQueue<>();
         long quiet = PcRun.QUIET, loads = PcRun.LOADS, joins = PcRun.JOINS;
         /** Its output ends once its leftover programs are gone. */
         volatile Runtime held;
@@ -604,8 +682,13 @@ public final class PcRunTest {
         }
         /** The networks were asked for this often. */
         void read(int times) throws InterruptedException {
-            for (int at = 0; at < 500 && gone.size() < times; at++) Thread.sleep(10);
-            same(times, gone.size(), "readings of the networks");
+            for (int at = 0; at < 500 && reads < times; at++) Thread.sleep(10);
+            same(times, reads, "readings of the networks");
+        }
+        /** The list the runtime hears when it asks for it. */
+        String asked() throws Exception {
+            runtime.says("{\"nets\":true}");
+            return runtime.told().replaceFirst("^\\{\"nets\":(.*)\\}$", "$1");
         }
         void over() throws InterruptedException { over(true); }
         void over(boolean silent) throws InterruptedException {
@@ -625,11 +708,11 @@ public final class PcRunTest {
             if (now != null) try { now.out.close(); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
         }
         @Override public void newNames() { names++; }
-        @Override public String nets(String ended) {
-            String now = nets;
+        @Override public EndedNets.Reading nets() {
+            EndedNets.Reading now = nets;
             CountDownLatch wait = slow;
             slow = null;
-            gone.add(String.valueOf(ended));
+            reads++;
             if (wait != null) try { wait.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); }
             return now;
         }
@@ -668,6 +751,10 @@ public final class PcRunTest {
         void says(String line) throws IOException { out.write((line + "\n").getBytes(StandardCharsets.UTF_8)); out.flush(); }
         String hears() throws InterruptedException { return hears(5_000); }
         String hears(long millis) throws InterruptedException { String line = heard.poll(millis, TimeUnit.MILLISECONDS); return line == null ? "nothing" : line; }
+        /** The same, with each network as nets() takes it. */
+        String told() throws InterruptedException {
+            return hears().replaceAll("\\{\"name\":\"([^\"]+)\",\"kind\":\"([a-z]+)\",\"addresses\":\\[\"([^\"]+)\"\\]\\}", "$2 $1 $3").replaceAll("(?<=\\d),(?=[a-z])", ", ");
+        }
         boolean inputEnds() throws InterruptedException { return closed.await(5, TimeUnit.SECONDS); }
         void ends(int code) throws IOException { exit = code; over.countDown(); out.close(); }
         void kill() { try { ends(137); } catch (IOException e) { throw new java.io.UncheckedIOException(e); } }

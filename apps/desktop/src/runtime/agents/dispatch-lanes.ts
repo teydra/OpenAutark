@@ -24,7 +24,7 @@ import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
 import { newId } from '../../shared/ids.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { abortTurn, runEntry, setModelInTurn, type RunEntry, type RunningTurns } from './dispatch-runs.ts';
-import { steerNote, type SteerResult } from './dispatch-steer.ts';
+import { steerNote, type SteerResult, type Taken } from './dispatch-steer.ts';
 import type { FoldRetries } from './dispatch-fold.ts';
 
 export type LaneStart = 'started' | 'busy' | 'refused';
@@ -38,7 +38,9 @@ declare module '../contracts.ts' {
      * say ('held'). `onTold` (a part's result: splits/gather.ts arrive) runs once a model request of that turn has the
      * text – 'all' alone may mean offered –, and calls the model already chose still run.
      */
-    tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<'all' | 'refused' | 'held'>;
+    tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: Taken): Promise<'all' | 'refused' | 'held'>;
+    /** 6.1.39: what the running turn `runId` read of wakes that still wait, by their key, to be added to (read-wakes.ts); undefined: it does not run. */
+    wakesRead?(runId: string): Map<string, string> | undefined;
   }
 }
 
@@ -156,11 +158,11 @@ export function switchLane(services: RuntimeServices, entry: RunEntry, target: {
  * B-083: Dispatcher.tell – `input.text` into the running turn `input.runId` (main lane or a part's) at its next step
  * (dispatch-steer.ts steerNote); a refused one is tried again while that turn runs (FoldRetries, `key` its own), and
  * `onLost` runs once that turn ended without taking it (it failed before its engine, ended first, or never steers);
- * `onTold` once a model request of it has the text.
+ * `onTold` once a model request of it has the text; what that returns runs when the run goes on without the session that was told.
  */
 export async function tellRun(
   host: { services: RuntimeServices; runs: RunningTurns; folds: FoldRetries }, key: string,
-  input: { agentId: string; runId: string; text: string | (() => string) }, onLost?: () => void, onTold?: () => void,
+  input: { agentId: string; runId: string; text: string | (() => string) }, onLost?: () => void, onTold?: Taken,
 ): Promise<SteerResult> {
   const { text } = input;
   const entry = host.runs.byRunId(input.runId);

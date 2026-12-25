@@ -10,6 +10,7 @@
 // in by pwa/local-page.ts with putMessage/dropMessage/restoreList – so no page is asked for (loadMessages, the catch-up),
 // every line takes its place by its time (chat-order.ts placedLocally: a PC's seq is that PC's own), an older page is asked
 // before the oldest line by its id, and a read mark names the newest line by its id (markRead – the one door for it).
+// A line or chat that is gone takes the ticks this device kept for it along (kept-ticks.ts).
 // Owns: the lists, their pages and the read door. Never: the chats' summaries (store.ts) or renders.
 
 import { signal } from '@preact/signals';
@@ -18,6 +19,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { previewable } from '../../shared/model/call.ts';
 import { rpc } from './rpc.ts';
 import { byPlace, isSending, newestStoredSeq, placedLocally, withSending } from './chat-order.ts';
+import { forgetChatTicks, forgetLineTick } from './kept-ticks.ts';
 import { readsLocal } from './local-store.ts';
 
 /** Per-conversation message lists (loaded on demand, newest last). */
@@ -139,6 +141,7 @@ export function putMessage(message: Message, create = false, refresh = true): vo
 
 /** A line the PC removed. */
 export function dropMessage(conversationId: string, id: string): void {
+  forgetLineTick(conversationId, id);
   inFlight.get(conversationId)?.set(id, null);
   const list = messages.get(conversationId);
   if (!list?.value.some((message) => message.id === id)) return;
@@ -148,6 +151,7 @@ export function dropMessage(conversationId: string, id: string): void {
 
 /** A chat that is gone (removed, or no longer this device's): its lines go too. */
 export function forgetChat(conversationId: string): void {
+  forgetChatTicks(conversationId);
   if (!messages.delete(conversationId)) return;
   listsVersion.value = listsVersion.peek() + 1;
   listEpoch.delete(conversationId);

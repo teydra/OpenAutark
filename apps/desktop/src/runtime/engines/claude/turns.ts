@@ -147,7 +147,7 @@ export class ClaudeTurns {
     const lease = this.deps.supervisor.spawn({ command, args, owner: `claude:${input.runId}`, kind: 'heavy', turn: true, cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
     this.running.set(input.runId, lease);
     const emit = (event: EngineEvent) => { try { input.onEvent(secure?.waited ? secure.waited.stamp(event) : event); } catch { /* isolate */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
-    const parser = new ClaudeStreamParser(emit, this.deps.now);
+    const parser = new ClaudeStreamParser((event) => { bodies?.heard(event); emit(event); }, this.deps.now);
     const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map(), signal: input.signal };
     this.live.set(input.runId, turn);
     // Sicher-Runde 19.11.2026: Secure mode – the CLI's permission prompts are answered here through the gate (permissions.ts).

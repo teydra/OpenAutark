@@ -1,5 +1,5 @@
 // Base for stateless HTTP engines (openai, anthropic, compatible).
-// Owns: API key lookup (in-process only), model listing via GET /models (12 s, ≤MODEL_LIST_BYTES; more
+// Owns: API key lookup (in-process only; read again before every later request of a turn, 6.1.45), model listing via GET /models (12 s, ≤MODEL_LIST_BYTES; more
 // than MAX_LISTED_MODELS ids are cut with a warning, ids that contain the key are dropped; where that list
 // needs no key, a path that does is read first), account checks, image loading, the per-turn tool loop driver and the turn's usage: tokens (and the cached parts a request reports) summed over its requests, and a provider-reported cost (PR9:
 // OpenRouter) only when every request of the turn reported one – a partial sum would undercount,
@@ -58,8 +58,8 @@ export function audioFormat(mime: string, name = ''): AudioFormat | undefined {
 
 export interface HttpEngineDeps {
   fetch?: FetchFn;
-  /** Decrypted key for an account (AccountService.apiKey). */
-  apiKey: (account: Account) => Promise<string | undefined>;
+  /** Decrypted key for an account (AccountService.apiKey). `running`: read again during a turn; undefined then = the turn keeps the key it has. */
+  apiKey: (account: Account, running?: boolean) => Promise<string | undefined>;
   readFile?: (path: string) => Promise<Uint8Array>;
   /** A warning for the runtime log (a model list that was cut). */
   warn?: (message: string, data: Record<string, unknown>) => void;
@@ -244,8 +244,10 @@ export abstract class HttpEngine implements Engine {
     const names = new ToolNames(input.tools);
     const usage = new TurnUsage();
     const texts: string[] = [];
-    // Redact any echoed key from what reaches the UI.
-    const safeEmit = (event: EngineEvent) => emit(event.type === 'text' || event.type === 'reasoning' ? { ...event, delta: redact(event.delta, key) } : event);
+    // Redact any echoed key from what reaches the UI: every one this turn sent.
+    const keys = new Set([key]);
+    const hide = (text: string) => [...keys].reduce<string>((out, sent) => redact(out, sent), text);
+    const safeEmit = (event: EngineEvent) => emit(event.type === 'text' || event.type === 'reasoning' ? { ...event, delta: hide(event.delta) } : event);
     try {
       const convo = await this.startConversation(input, names, base);
       if (convo.addUserText && !input.outputSchema) this.steering.set(input.runId, []); // helper decisions are never steered
@@ -253,8 +255,13 @@ export abstract class HttpEngine implements Engine {
       let wasCut = false; // the last answer was cut off and is being continued
       const carried: Array<() => void> = []; // steered lines in the conversation that no request has answered yet
       // 16.12.2026: no cap of its own – the one tool-call fuse (agents/stall-watch.ts TOOL_CALL_FUSE) aborts the signal, a budget_exceeded never retried by itself.
-      for (;;) {
+      for (let first = true; ; first = false) {
         input.signal.throwIfAborted();
+        if (!first) { // 25.12.2026 (6.1.45): a key renewed while the turn runs is on its next request; a read that fails or gives nothing keeps the one it has
+          key = await this.deps.apiKey(input.account, true).catch(() => undefined) ?? key;
+          keys.add(key);
+          input.signal.throwIfAborted();
+        }
         if (!paused) this.takeSteered(input.runId, convo, carried);
         const step = await convo.step(key, safeEmit);
         for (const taken of carried.splice(0)) taken();
@@ -273,7 +280,7 @@ export abstract class HttpEngine implements Engine {
         if (step.done || !step.calls.length) {
           // A message arrived while it answered: it answers that too (not after a cut-off tool call – it has no result).
           if (!step.calls.length && this.takeSteered(input.runId, convo, carried)) continue;
-          const text = redact(texts.join('\n\n'), key).trim();
+          const text = hide(texts.join('\n\n')).trim();
           return { text, stop: 'done', usage: usage.result(), structured: input.outputSchema ? step.structured : undefined };
         }
         const results: Array<{ id: string; name: string; output: ToolOutput }> = [];
@@ -293,13 +300,13 @@ export abstract class HttpEngine implements Engine {
         }
         convo.addResults(results);
         // Beta: a chat.send with done: true ends the turn after its round; the model reads the results at its next wake.
-        if (input.ends?.()) return { text: redact(texts.join('\n\n'), key).trim(), stop: 'done', usage: usage.result() };
+        if (input.ends?.()) return { text: hide(texts.join('\n\n')).trim(), stop: 'done', usage: usage.result() };
       }
     } catch (error) {
       // A cut-off or refused answer was still billed: keep its tokens (and a reported cost) in the turn's usage.
       if (error instanceof HttpEngineError && error.usage) usage.add(error.usage as StepUsage);
       const failed = turnError(error, input.signal);
-      return { text: redact(texts.join('\n\n'), key).trim(), usage: usage.result(), ...failed };
+      return { text: hide(texts.join('\n\n')).trim(), usage: usage.result(), ...failed };
     } finally {
       this.steering.delete(input.runId); // a turn that ended without taking it: the dispatcher's cursor brings it next turn
     }

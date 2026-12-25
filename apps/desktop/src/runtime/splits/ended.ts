@@ -1,11 +1,13 @@
 // How a part ended (19.12.2026: handed-over work arrives, nobody finds an "I am not finished" later). A run that ended
 // 'done' says only that its turn is over; the part itself is finished, not finished with its reason, or it goes on:
-//   not finished – its last words open with "Not finished": it failed with that line as its reason. It does not run again
-//                  by itself; its origin decides (agents.split_tell, a new part, or it takes the rest over);
+//   not finished – its last words open with "Not finished" and nothing it started still runs: it failed with that line as
+//                  its reason. It does not run again by itself; its origin decides (agents.split_tell, a new part, or it
+//                  takes the rest over);
 //   goes on      – compacting was the last thing it did: it wrote a handover to work on from, so its next turn starts
 //                  from that. Last words that open with "Finished" end it all the same. GOES_ON turns at most;
-//   waits         – a background command it started still runs, or ended unread, and its last words open with neither
-//                  "Finished" nor "Not finished" (waitsForCommand, 2.1.177): it goes on when the command ends.
+//   waits        – a background command or cloud job it started still runs, or ended unread, and its last words do not
+//                  open with "Finished" (waitsForCommand, 2.1.177): it goes on when that ends. 6.1.43: also after "Not
+//                  finished yet: the tests still run" – 42 of the 81 parts that ever failed in one company had said so.
 // A part that ended itself (agents.split_tell {to: "origin", end}) is finished with what it said there, also when its turn
 // fails, crashes or is cut off after that call: it does not run again. The person's Stop still stops it.
 // And which ends wake the origin while the siblings still work (comesAtOnce): a part that chose so as it ended itself, or
@@ -64,7 +66,7 @@ function compactedLast(db: Db, agentId: string, splitId: string, items: readonly
   return fold !== undefined && foldPending(fold) && fold.at >= items[0]!.createdAt; // a call without changes compacts nothing
 }
 
-/** A part with an open background command (commands.ts) ended its turn: does it wait for that command? Not when it ended itself or says "Finished", nor beyond GOES_ON turns. */
+/** A part with an open background command (commands.ts) ended its turn: does it wait for that command? Not when it ended itself or says "Finished", nor beyond GOES_ON turns; "Not finished" is no end while something runs. */
 export function waitsForCommand(runs: RunJournal, splitId: string, runId: string): boolean {
   if (endedItself(runs, { id: runId }) || /^finished\b/i.test(opening(resultOf(runs, { id: runId })))) return false;
   return (runsBySplit(runs, [splitId]).get(splitId) ?? []).length < GOES_ON;

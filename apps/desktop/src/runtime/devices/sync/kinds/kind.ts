@@ -24,6 +24,8 @@ export interface Wire {
   o?: string;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
   own?: boolean;
+  /** Of a plan's removal: who made it, by their users ref (accounts/only-me.ts removalMark); a withdrawal names nobody. */
+  who?: string;
 }
 
 /** A linked device as the sync sees it: its mesh id, its number and its user – one company's, whoever they are. */

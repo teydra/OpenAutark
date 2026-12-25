@@ -1,8 +1,8 @@
 // Pane tab › a view from <data>/pages: the file in a frame of its own (opaque origin, wf-sandbox://page/<name>) that fills the tab
 // and speaks the mini-tools' bridge (shared/blocks/app-bridge.ts) with the same helper wf.js, plus the app's RPC (wf.rpc) and
-// events (wf.listen). Whoever wrote the file may do what the window may do; nothing here reviews it. A changed file reloads
+// events (wf.listen), both over the pages' own connection (rpc.page): the PC decides what it may call. A changed file reloads
 // (the frame's key is the file's time), the theme follows, and a link opens in a tab of the same surface, a chat or a task in the main zone (page-links.ts).
-// Owns: that frame and its bridge. Never: reads the file itself (main's protocol does) or limits a page's calls.
+// Owns: that frame and its bridge. Never: reads the file itself (main's protocol does), decides what a page may call (runtime/security/rpc-guard.ts) or calls for it as the window.
 
 import { useEffect, useRef } from 'preact/hooks';
 import { APP_BRIDGE_PROTOCOL, APP_METHODS, APP_TOOLS } from '../../shared/blocks/app-bridge.ts';
@@ -34,10 +34,10 @@ function PageFrame(props: { name: string }) {
     const post = (message: Record<string, unknown>) => frame.contentWindow?.postMessage({ jsonrpc: '2.0', ...message }, '*');
     const tool = async (tool: unknown, args: Record<string, unknown>): Promise<BridgeResult> => {
       switch (tool) {
-        case APP_TOOLS.rpc: return toolResult({ result: await rpc.call(String(args.method) as never, (args.params ?? undefined) as never) });
+        case APP_TOOLS.rpc: return toolResult({ result: await rpc.page.call(String(args.method), args.params ?? undefined) });
         case APP_TOOLS.listen: {
           const event = String(args.event);
-          if (!offs.has(event)) offs.set(event, rpc.on(event as never, (data: unknown) => post({ method: `event/${event}`, params: data })));
+          if (!offs.has(event)) offs.set(event, rpc.page.on(event, (data) => post({ method: `event/${event}`, params: data })));
           return toolResult({ ok: true });
         }
         case APP_TOOLS.stateGet: return toolResult({ state: readState(name) });

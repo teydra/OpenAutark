@@ -122,7 +122,7 @@ interface Heard { inline?: string; reason?: string; data?: Record<string, unknow
 /** A recording's one hearing again: running, or done with the plain `words` it gave (none: it gave no text). */
 interface Job { heard: Promise<Heard>; done?: true; failed?: true; words?: string }
 /** What its hearing is told beside the sound. */
-interface Ask { fast: string; conversationId?: string; beforeSeq?: number; what?: string; typed?: string; from?: SpokenFrom }
+interface Ask { fast: string; signal?: AbortSignal; conversationId?: string; beforeSeq?: number; what?: string; typed?: string; from?: SpokenFrom }
 
 /** How long a turn waits for a recording's hearing-again before it reads the fast transcript (the hearing goes on). */
 export const FILE_RETAKE_WAIT_MS = 60_000;
@@ -299,10 +299,12 @@ export class VoiceRetake {
    * take in a draft or a task's line, with their marks; no `better`: the plain ones stay. The line sent later finds this
    * hearing (jobs). `missed`: nothing here could hear it now – the person's phone may still ask; not for silence or 'off'.
    */
-  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from' | 'what'>): Promise<{ better?: MarkedText; missed?: true }> {
+  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from' | 'what' | 'signal'>): Promise<{ better?: MarkedText; missed?: true }> {
     const s = this.services();
     if (this.skip(s, fileId) === QUOTA_UNREAD) await this.quota(s);
+    if (ask.signal?.aborted) return {};
     const { inline, reason } = await this.worded(s, fileId, ask);
+    if (ask.signal?.aborted) return {};
     if (inline !== undefined) return { better: spansFromInline(inline) };
     return reason === SILENT || retakeChoice(s) === 'off' ? {} : { missed: true };
   }
@@ -310,7 +312,7 @@ export class VoiceRetake {
   /** The recording's hearing; none is one log line with the reason, never words. */
   private async worded(s: RuntimeServices, fileId: string, ask: Ask): Promise<Heard> {
     const heard = await this.once(s, fileId, ask);
-    if (heard.inline === undefined) s.log.info('recording not heard again', { fileId, reason: heard.reason, ...heard.data });
+    if (!ask.signal?.aborted && heard.inline === undefined) s.log.info('recording not heard again', { fileId, reason: heard.reason, ...heard.data });
     return heard;
   }
 
@@ -324,7 +326,7 @@ export class VoiceRetake {
     const why = this.skip(s, fileId);
     if (why) return Promise.resolve({ reason: why });
     const job: Job = { heard: this.listenTo(s, fileId, ask).catch((): Heard => ({ reason: FAILED })).then((heard) => {
-      if (heard.inline !== undefined) { storeHearing(s, fileId, heard.inline); job.words = spansFromInline(heard.inline).text; }
+      if (!ask.signal?.aborted && heard.inline !== undefined) { storeHearing(s, fileId, heard.inline); job.words = spansFromInline(heard.inline).text; }
       if (heard.reason === FAILED) job.failed = true;
       job.done = true;
       return heard;
@@ -333,12 +335,10 @@ export class VoiceRetake {
     if (this.jobs.size > JOBS_KEPT) for (const [id, old] of this.jobs) if (old.done) { this.jobs.delete(id); break; }
     return job.heard;
   }
-
   private remember(messageId: string): void {
     this.tried.add(messageId);
     if (this.tried.size > 500) this.tried.delete(this.tried.values().next().value!);
   }
-
   private finish(id: string, updated?: Message): void {
     const waiting = this.running.get(id) ?? [];
     this.running.delete(id);
@@ -371,7 +371,7 @@ export class VoiceRetake {
       let inline: string;
       try {
         // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays
-        inline = sureMarksOff(await listenWords(listen, { audio, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true, system: RETAKE_SYSTEM, prompt }, ask.fast));
+        inline = sureMarksOff(await listenWords(listen, { audio, signal: ask.signal, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true, system: RETAKE_SYSTEM, prompt }, ask.fast));
       } catch (error) {
         const doubted = ask.fast.trim() ? undefined : doubtedWords(error); // nothing heard before: words a person may have said stand
         if (doubted === undefined) throw error;

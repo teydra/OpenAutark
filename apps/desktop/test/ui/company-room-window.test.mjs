@@ -70,6 +70,7 @@ test('the company room: made by the setup, set and deleted like any meeting, gon
 
   const { page } = current;
   const cards = await meetings(current);
+  await cards.first().waitFor({ timeout: 15_000 }); // on a busy machine the list comes later than the page
   assert.equal(await cards.count(), 1);
   const card = page.locator(`.meeting-card[data-chat="${ROOM}"]`);
   assert.equal((await card.locator('.calls-title').textContent()).trim(), 'Company room');

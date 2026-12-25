@@ -1,6 +1,6 @@
 // RPC handler: `rpc.methods` – what can be called, for programs and AIs: every name of the finished handler table with its
 // statement (rpc/table.ts: what an agent's wf needs, whether a phone needs a secure transport, the other kinds of caller
-// it is open to) and its params as the JSON Schema the table checks every call with (Einfach-Runde 2, point 21: described
+// it is open to, whether a page of <data>/pages has it) and its params as the JSON Schema the table checks every call with (Einfach-Runde 2, point 21: described
 // once – no build step scrapes the contract any more). Like session.ts it reads the table at call time.
 // Owns: that projection. Never: grants anything (the server checks every call) or lists a method the table does not have.
 
@@ -8,6 +8,7 @@ import '../../../shared/api/methods-rpc.ts';
 import type { RpcMethodInfo, RpcMethodList } from '../../../shared/api/methods-rpc.ts';
 import type { CallRule, HandlerTable } from '../table.ts';
 import type { RpcNeed } from '../../security/rpc-needs.ts';
+import { PAGES_MAY } from '../../security/page-calls.ts';
 
 /** A method that exists for people only: they call it with their own variant's params. */
 const PERSON_ONLY = { type: 'object', description: 'For people of the organisation only (their own variant).' };
@@ -27,7 +28,7 @@ export function methodList(table: HandlerTable, match?: string): RpcMethodList {
     if (!entry) return [];
     const params = entry.params ?? PERSON_ONLY;
     if (wanted && !name.toLowerCase().includes(wanted) && !String(params.description ?? '').toLowerCase().includes(wanted)) return [];
-    return [{ name, params, ...whoOf(entry.rule, table.needOf(name)) }];
+    return [{ name, params, ...whoOf(entry.rule, table.needOf(name)), ...(PAGES_MAY.has(name) ? { page: true as const } : {}) }];
   });
   return { methods };
 }

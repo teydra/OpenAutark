@@ -21,11 +21,13 @@ import type { Account } from '../../../shared/model/providers.ts';
 type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
 
 /** What goes with a dropped account on this PC: its own login files, unless another company here is signed in with that home. */
-export function droppedLoginFiles(app: CompanyApp | undefined, accounts: string, account: Pick<Account, 'id' | 'provider' | 'auth' | 'home'>, others: ReadonlyArray<Pick<Account, 'id' | 'home'>>, leases?: DisposableStack): string[] {
+export function droppedLoginFiles(app: CompanyApp | undefined, accounts: string, account: Pick<Account, 'id' | 'provider' | 'auth' | 'home'>, others: ReadonlyArray<Pick<Account, 'id' | 'home'>>, leases?: DisposableStack, given = false): string[] {
   using local = leases ? undefined : new DisposableStack();
   const files = ownLoginFiles(accounts, account, others);
   if (!files.length || !app?.companies) return files;
-  return exclusiveHome(app, account.home!)?.synced && !usedByAnotherCompany(app, account.home!, leases ?? local!) ? files : [];
+  // When the whole PC changes hands, even a local sign-in leaves, but never one that is shared or whose owner is unclear.
+  const owner = exclusiveHome(app, account.home!);
+  return owner && (given || owner.synced) && !usedByAnotherCompany(app, account.home!, leases ?? local!) ? files : [];
 }
 
 /** The login files this PC wrote for `account` when it arrived by sync (its own folder in the accounts folder), else none. */

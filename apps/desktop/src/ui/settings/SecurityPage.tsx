@@ -13,8 +13,10 @@
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
 // 18.12.2026, device and company apart (shared/model/settings-scope.ts): the first group names this PC and holds what counts
 // for every company on it – the device switch "Agents may work on this device" (agents-here.tsx) and, in Secure, who uses
-// this PC (pcUse). The second is this company's own on this PC – its mode and the report switch. In Trust AI the person's
-// device agreement follows in its own group: it goes with their profile, not with this PC or company.
+// this PC (pcUse). The second is this company's own on this PC – its mode and the report switch. In Trust AI two
+// free texts follow, each in its own group (24.12.2026): "For you" – who uses which devices, it goes with the person's
+// profile, not with this PC or company – and "For the whole company", which every PC of the company has, a member's too; on
+// a member's PC that is only their seat it is read-only (Device.seat). None for a single device: either text can name one.
 // (4) Changes, collapsed until "Show history" (security-changes.tsx). The public library switch is the company's: Skills &
 // memory (17.12.2026); the anonymous usage count is Profile's. A session that may not change the company's settings sees
 // everything read-only (canEditOwnerSettings, as on General).
@@ -43,7 +45,7 @@ import { AgentsHere } from './agents-here.tsx';
 import { act, Group, Note, Row, Select, useAsync } from './controls.tsx';
 import { FullAutarkRow } from './full-autark-row.tsx';
 import { ChangesGroup } from './security-changes.tsx';
-import { DeviceUseGroup, ModeRow, TopicField } from './security-fields.tsx';
+import { CompanyNoteGroup, DeviceUseGroup, ModeRow, TopicField } from './security-fields.tsx';
 import { pcTitle, thePc } from './place.ts';
 import { MEMBER_PC_HINT, MEMBER_PC_NOTE, memberPcs, NOT_SAID, plainNote, rowChange, rowSection, switchMode } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
@@ -202,6 +204,7 @@ function SecurityBody(props: { settings: Settings }) {
   const security = securityOf(props.settings);
   const list = useDevices();
   const memberPc = list.find((device) => device.self)?.member === true; // a CEO sets this PC's mode and switches (2.1.83)
+  const seat = list.find((device) => device.self)?.seat === true; // and writes its note for the whole company
   const editable = canEditOwnerSettings();
   const switches = editable && !memberPc;
   const note = memberPc ? MEMBER_PC_NOTE : settingsLockNote();
@@ -226,6 +229,7 @@ function SecurityBody(props: { settings: Settings }) {
           {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={switches} />}
         </Group>
         {security.mode === 'trust' && <DeviceUseGroup settings={props.settings} editable={editable} />}
+        {security.mode === 'trust' && <CompanyNoteGroup settings={props.settings} editable={editable} ceoSets={seat} />}
         {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
         <ChangesGroup token={`${JSON.stringify(security)}|${share}`} topics={topics} />
         <RequestsGroup /> {/* last: answering one changes only the page's end, nothing above it moves (review M5) */}

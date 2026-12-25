@@ -1,6 +1,6 @@
 // Owns: a runtime's own listener for phones (/peer/phone) on 127.0.0.1, for the host tests: the upgrade, then on each socket the
-// real pinned handshake (hello, signed welcome, auth); it reads until the socket ends, answers nothing, and can drop its phones or
-// fall silent before the upgrade or before the welcome.
+// real pinned handshake (hello, signed welcome, auth); it reads until the socket ends, keeps what a phone sends, says only what a
+// test tells it to, and can drop its phones or fall silent before the upgrade or before the welcome.
 // Never: a runtime's checks of who may come in, or anything beyond loopback.
 package com.teydralab.autark.android.relay;
 
@@ -11,12 +11,16 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 final class FakePeer implements AutoCloseable {
     final ServerSocket server;
@@ -26,6 +30,10 @@ final class FakePeer implements AutoCloseable {
     volatile boolean upgrades = true, welcomes = true;
     /** How long it takes for its welcome. */
     volatile long welcomeAfterMs;
+    /** Channels that stood, the phones' frames on them, and a frame to the phone whose channel stood last. */
+    final AtomicInteger stood = new AtomicInteger();
+    final LinkedBlockingQueue<Map<String, Object>> frames = new LinkedBlockingQueue<>();
+    volatile Consumer<Map<String, Object>> say = frame -> {};
     private final List<Socket> open = Collections.synchronizedList(new ArrayList<>());
     private final byte[] seed, pub;
 
@@ -62,7 +70,21 @@ final class FakePeer implements AutoCloseable {
                 Crypto.fromB64url(Json.str(hello, "n")), pub, mine[1]));
         FakeWs.send(socket, 0x1, Json.write(Json.map("t", "welcome", "v", 1, "p", PeerChannel.PROTOCOL, "id", "dev_here", "pub", Crypto.b64url(pub), "eph", Crypto.b64url(mine[1]),
                 "sig", Crypto.b64url(Crypto.sign(seed, Crypto.concat(Crypto.utf8("server"), hash))))).getBytes(StandardCharsets.UTF_8));
-        for (;;) FakeWs.read(in, new int[1]);
+        byte[] okm = Crypto.hkdf(Crypto.x25519(mine[0], Crypto.fromB64url(Json.str(hello, "eph"))), hash, "wf-peer-v1 keys", 64), receive = Arrays.copyOfRange(okm, 0, 32), send = Arrays.copyOfRange(okm, 32, 64);
+        FakeWs.read(in, new int[1]); // its proof
+        long[] sent = new long[1];
+        say = frame -> {
+            synchronized (sent) {
+                byte[] body = Crypto.seal(send, sent[0], Crypto.utf8(Json.write(frame)));
+                try { FakeWs.send(socket, 0x2, Crypto.concat(ByteBuffer.allocate(8).putLong(sent[0]++).array(), body)); } catch (IOException gone) { /* the phone left */ }
+            }
+        };
+        stood.incrementAndGet();
+        for (;;) {
+            int[] op = new int[1];
+            byte[] data = FakeWs.read(in, op);
+            if (op[0] == 0x2) frames.offer(Json.object(new String(Crypto.open(receive, ByteBuffer.wrap(data).getLong(), data, 8, data.length - 8), StandardCharsets.UTF_8)));
+        }
     }
 
     private interface Work { void run() throws Exception; }

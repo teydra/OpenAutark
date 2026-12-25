@@ -14,6 +14,7 @@ import type { Logger, RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { certOk, rowOk, type RowDevice, type RowUser } from '../../shared/company/index.ts';
 import type { Company } from '../company/index.ts';
+import { joinCompany } from '../company/joined.ts';
 import { deviceEntryOf, settleRows, userEntryOf } from '../company/rows.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { clearRemovedHere, removedHere } from '../devices/removed-here.ts';
@@ -69,7 +70,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   if (!devices.some((device) => device?.key === holder.pub)) throw fail('the device that accepted is not in its own list');
   if (!(await deps.company.keys.take(grant.company?.key, true)) && deps.company.keys.pub() !== companyPub) throw fail('the company key does not open');
   const valid = devices.filter((device) => device && typeof device.key === 'string' && typeof device.ref === 'string' && Number.isSafeInteger(device.n));
-  numbers.join({ users: users.filter((user) => user && Number.isSafeInteger(user.n) && typeof user.ref === 'string').map(userEntryOf), devices: valid.map(deviceEntryOf) }, me);
+  joinCompany(deps.db, numbers, { users: users.filter((user) => user && Number.isSafeInteger(user.n) && typeof user.ref === 'string').map(userEntryOf), devices: valid.map(deviceEntryOf) }, me);
   const wasOut = removedHere(deps.db);
   clearRemovedHere(deps.db); // in the company again: an old mark is over, and only now – a join that failed leaves it
   if (wasOut) deps.bus.emit('numbers.changed', { list: 'devices', n: me.device }); // the join told it while the mark still stood: what waited for the agents here runs only now (dispatcher.ts)

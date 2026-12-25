@@ -36,6 +36,7 @@ public final class PeerChannel implements Pipe.Listener {
     private long receiveCounter = -1;
     private volatile boolean ready;
     private volatile boolean closed;
+    private volatile boolean broken;
     private volatile Listener listener;
     /** The protocol the PC named in its welcome (1 when it named none). */
     private int peerProtocol = 1;
@@ -131,6 +132,9 @@ public final class PeerChannel implements Pipe.Listener {
     /** True while it runs over the small tunnel (Pipe.small). */
     boolean small() { return tunnel.small(); }
 
+    /** Once closed: why, as one of Ended's kinds. */
+    String why() { return broken ? Ended.BROKEN : tunnel.why(); }
+
     /** A direct pipe pings now and ends when nothing answers (a tunnel's server link is probed by RelayLink). */
     public void probe() { tunnel.probe(); }
 
@@ -152,18 +156,24 @@ public final class PeerChannel implements Pipe.Listener {
         closed();
     }
 
+    /** A frame no Autark sends ends the channel. */
+    private void refuse() {
+        broken = true;
+        close();
+    }
+
     @Override public void message(byte[] data, boolean text) {
         if (!ready) {
             if (!text || data.length > 4096) { tunnel.close(); return; }
             handshake.offer(new String(data, StandardCharsets.UTF_8));
             return;
         }
-        if (text || data.length < 24 || data.length > MAX_FRAME) { close(); return; }
+        if (text || data.length < 24 || data.length > MAX_FRAME) { refuse(); return; }
         long counter = 0;
         for (int i = 0; i < 8; i++) counter = (counter << 8) | (data[i] & 0xff);
-        if (counter <= receiveCounter) { close(); return; }
+        if (counter <= receiveCounter) { refuse(); return; }
         byte[] plain = Crypto.open(receiveKey, counter, data, 8, data.length - 8);
-        if (plain == null) { close(); return; }
+        if (plain == null) { refuse(); return; }
         receiveCounter = counter;
         Map<String, Object> message;
         try { message = Json.object(new String(plain, StandardCharsets.UTF_8)); } catch (IllegalArgumentException error) { return; }

@@ -94,8 +94,9 @@ test('the person goes first: their input refuses steps for 2 s and is reported a
   const allowed = await driver.call({ action: 'act', agent, steps: [{ action: 'hover', ref: 's23' }] });
   assert.equal(allowed.ok, true);
 
-  dbg.report({ k: 'in', e: 'move', x: 500, y: 400, target: { role: 'link', name: 'Terms' } });
-  assert.deepEqual(points.at(-1), { surface: 'side:web-1', actor: { kind: 'person', id: 'owner', name: 'Lukas' }, x: 500, y: 400, action: 'move', target: { role: 'link', name: 'Terms' } });
+  // Away from the agent's way (from 620,464 to 140,116, with a random bend): near it a move counts as the agent's own.
+  dbg.report({ k: 'in', e: 'move', x: 900, y: 700, target: { role: 'link', name: 'Terms' } });
+  assert.deepEqual(points.at(-1), { surface: 'side:web-1', actor: { kind: 'person', id: 'owner', name: 'Lukas' }, x: 900, y: 700, action: 'move', target: { role: 'link', name: 'Terms' } });
   dbg.calls = [];
   const refused = await driver.call({ action: 'act', agent, steps: [{ action: 'click', ref: 's24' }] });
   assert.deepEqual([refused.ok, refused.personActive, refused.done], [false, true, 0]);

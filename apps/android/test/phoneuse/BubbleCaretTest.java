@@ -20,6 +20,10 @@ public final class BubbleCaretTest {
         String typing = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTyping.java");
         String reply = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         replyUpdates(reply);
+        String over = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleOver.java");
+        check(over.contains("onAttachedToWindow()") && over.contains("ScreenShare.privateWindow(this, true);")
+                && over.contains("onDetachedFromWindow()") && over.contains("ScreenShare.privateWindow(this, false);"),
+                "the draft is private before the keyboard and through the last frame of the fold");
         check(button.contains("busy && field != null && dest == field.getText()") && button.contains("if (field != null) field.setEnabled(!busy)"), "no late IME mutation during send");
         check(typing.contains("if (!protectEditor())") && typing.indexOf("if (!protectEditor())") < typing.indexOf("owner.attach(this)") && typing.contains("session = session.attached()"), "protect both editors before attachment");
         check(reply.indexOf("if (!person.mayWrite())") > 0 && reply.indexOf("if (!person.mayWrite())") < reply.indexOf("stack.sent(words)"), "lock check before consuming reply");
@@ -32,8 +36,16 @@ public final class BubbleCaretTest {
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
         check(button.contains("window.show(panel)") && !button.contains("root.addView(panel"), "the panel stands in its activity, and over the app in BubbleOver's frame");
         check(button.contains("field = window.editor()") && typing.contains("new EditText(this)"), "the activity creates the visible editor");
-        check(!button.contains("field.setOnTouchListener") && !button.contains("getOffsetForPosition")
+        check(!button.contains("field.setOnTouchListener") && !button.contains("field.getOffsetForPosition")
                 && !typing.contains("mirror(") && !typing.replace("content.setAlpha(SMALL);", "").contains("setAlpha("), "native gestures and selection"); // only the whole window fades in (grow), never the editor
+        check(typing.contains("input.setCursorVisible(false);") && typing.contains("input.post(() -> input.setCursorVisible(true));"),
+                "the editor prepares its handles with a real window, not only during the panel's off-screen measure");
+        check(button.contains("overWords.setOnLongClickListener") && button.contains("openEditor(((TextView) v).getOffsetForPosition(down.x, down.y))")
+                && button.contains("activity.holdOnOpen(field, held)") && typing.contains("editor.performLongClick(x, y);"),
+                "a hold on the stand-in reaches the real editor at the word held");
+        check(typing.contains("if (hasWindowFocus()) focusEditor();") && typing.contains("if (at >= 0) hold(editor, at);")
+                && !typing.substring(typing.indexOf("void holdOnOpen("), typing.indexOf("private void hold(")).contains("whenFocused("),
+                "the clipboard timeout must not consume a hold before the window takes focus");
         check(!typing.contains("LengthFilter") && !button.contains("LengthFilter"), "no phone length cap");
         check(button.contains("field.setSelection(BubbleCaret.at(caret, field.length()))"), "programmatic edits clamp to actual length");
         check(button.contains("field.getSelectionStart(), field.getSelectionEnd()")

@@ -34,7 +34,8 @@ const STUBS: Record<string, string> = {
       return new Promise(() => {}); // an install or a sign-in stays under way
     } };`,
   'lib/ui.tsx': `import { h } from 'preact';
-    export const Button = (p) => h('button', { class: p.class, 'aria-busy': p.busy ? 'true' : undefined, disabled: p.disabled, onClick: p.onClick }, p.children);`,
+    export const Button = (p) => h('button', { class: p.class, 'aria-busy': p.busy ? 'true' : undefined, disabled: p.disabled, onClick: p.onClick }, p.children);
+    export const Spinner = () => null;`,
   'settings/controls.tsx': `import { h } from 'preact';
     export const useBusy = () => [false, (run) => run()];
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);

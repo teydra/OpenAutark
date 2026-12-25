@@ -12,7 +12,7 @@ import { agent } from '../chat/harness.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
-import { groupWakes, nextGroup, taskFacts } from '../../../src/runtime/agents/dispatch-groups.ts';
+import { compareGroups, groupWakes, nextGroup, taskFacts, WAITED_MS } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { deliverHandedOver } from '../../../src/runtime/chat/delivery-route.ts';
 import { PARTS_AT_ONCE } from '../../../src/shared/model/splits.ts';
 import { flush, openWakes, setup } from './fakes.ts';
@@ -64,6 +64,25 @@ test('R2 (was: the split result ran first): the person\'s line of 15:30 runs bef
   assert.equal(nextGroup(both, []).group?.reason, 'message');
 });
 
+test('6.1.39 (was: a chat\'s own work never came up beside overdue tasks): what waited WAITED_MS goes by its age, below rank and priority', () => {
+  const now = Date.UTC(2026, 11, 24, 22, 0), min = 60_000;
+  const wake = (id: string, minutes: number, on: { taskId?: string; conversationId?: string }, reason: 'schedule' | 'message' = 'schedule') =>
+    ({ id, agentId: 'jonas', reason, dueAt: now - minutes * min, createdAt: now - minutes * min, attempts: 0, ...on });
+  const tasks: Record<string, { priority: 0 | 1 | 2; at?: number }> = { late: { priority: 0, at: now - 60 * min }, later: { priority: 0, at: now - 5 * min }, high: { priority: 2 } };
+  const order = (...wakes: ReturnType<typeof wake>[]) => {
+    const groups = groupWakes(wakes);
+    taskFacts(groups, (id: string) => tasks[id], now);
+    return groups.sort((a, b) => compareGroups(a, b)).map((group) => group.taskId ?? group.conversationId);
+  };
+  const late = wake('w1', 1, { taskId: 'late' }), later = wake('w2', 2, { taskId: 'later' });
+  assert.deepEqual(order(late, wake('w3', 9, { conversationId: 'chat' })), ['late', 'chat'], 'an overdue task still goes before what came a moment ago');
+  assert.equal(WAITED_MS, 10 * min);
+  const old = wake('w3', 10, { conversationId: 'chat' });
+  for (const wakes of [[late, later, old], [late, old, later], [old, late, later], [old, later, late], [later, late, old], [later, old, late]]) {
+    assert.deepEqual(order(...wakes), ['chat', 'later', 'late'], 'the one that waits longest first, in whatever order they came');
+  }
+  assert.deepEqual(order(old, wake('w4', 1, { taskId: 'high' }), wake('w5', 0, { conversationId: 'person' }, 'message')), ['person', 'high', 'chat']);
+});
 test('a normal line from another chat is folded into the running turn, framed; one status line there; that chat runs first after this turn', async () => {
   const h = team();
   const work = h.chats.create({ title: 'Kernteam', agentIds: ['ag_jonas'], createdBy: 'human' });

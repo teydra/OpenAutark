@@ -1,6 +1,6 @@
 // What the context view gets of a Claude Code turn (claude/bodies.ts), against the scripted CLI with in-memory files: the
-// request body the CLI wrote itself, only the agent's own one, the app's own record when the CLI writes none, and no body
-// left on disk after the turn – nor, on a real disk, after a crash: the next start deletes what it left, and only that.
+// request body the CLI wrote itself, only the agent's own one, the app's own record when the CLI writes none, the summaries of
+// its thoughts, which the CLI leaves out of what it writes, and no body left on disk after the turn – nor, on a real disk, after a crash: the next start deletes what it left, and only that.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -160,6 +160,100 @@ test('claude bodies: a turn that never reached the model records nothing; one no
   await h.engine.run(turn({ onRequest: undefined }).input);
   assert.equal(h.cli.of('turn')[1].options.env?.OTEL_LOG_RAW_API_BODIES, undefined);
   await h.engine.dispose();
+});
+
+/** A thought in a request as the CLI writes it down, and as the view gets it. */
+const hidden = (signature: string) => ({ type: 'thinking', thinking: '<REDACTED>', signature });
+const told = (signature: string, summary: string) => ({ type: 'thinking', thinking_summary: summary, signature });
+/** The same thought in the stream: its summary in pieces, then its signature. */
+const thinks = (signature: string, ...pieces: string[]) => [
+  { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+  ...pieces.map((thinking) => ({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking } })),
+  { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature } },
+  { type: 'content_block_stop', index: 0 },
+].map((event) => ({ type: 'stream_event', event }));
+const said = (...content: unknown[]) => ({ role: 'assistant', content });
+/** A request after `messages`: what the CLI writes down, and what the view gets of the same one. */
+const after = (...messages: unknown[]) => { const request = agents('hello'); return { ...request, messages: [...request.messages, ...messages] }; };
+const viewed = (...messages: unknown[]) => { const { metadata: _ids, ...request } = after(...messages); return ['http', request]; };
+/** The account's home holds the transcripts given here, in one project folder; `reads` names each one that was read. */
+function transcripts(h: Setup) {
+  const projects = path.join(claudeAccount().home, 'projects'), reads: string[] = [];
+  const { readFile } = h.files;
+  h.files.folders = async (dir) => (dir === projects ? ['C--work'] : []);
+  h.files.size = async (file) => h.disk.get(file)?.length;
+  h.files.readFile = async (file) => { if (file.endsWith('.jsonl') && file.startsWith(projects)) reads.push(path.basename(file, '.jsonl')); return readFile(file); };
+  return { reads, at: (id: string) => path.join(projects, 'C--work', `${id}.jsonl`), put: (id: string, ...lines: unknown[]) => { h.disk.set(path.join(projects, 'C--work', `${id}.jsonl`), lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n')); } };
+}
+
+test("claude bodies: a thought of this turn has the summary the stream brought, under a name that says so; one nobody summed up stays as the CLI wrote it", async () => {
+  const h: Setup = claudeSetup({ exit: false, turn: (call) => { writes(h, call, 'a.request.json', agents('hello')); return [started, ...thinks('sig-1', 'I look ', 'it up.'), ...thinks('sig-2')]; } });
+  const { input, records } = turn();
+  const running = h.engine.run(input);
+  await until(() => records.length === 1);
+  const [call] = h.cli.of('turn');
+  const text = { type: 'text', text: 'One moment.' };
+  writes(h, call, 'b.request.json', after(said(hidden('sig-1'), text), said(hidden('sig-2')), said(hidden('sig-3')), { role: 'user', content: '<REDACTED>' }));
+  call.child.send(started);
+  await until(() => records.length === 2);
+  call.child.send(ok(''));
+  call.child.exit(0);
+  await running;
+  assert.deepEqual(records[1], viewed(said(told('sig-1', 'I look it up.'), text), said(hidden('sig-2')), said(hidden('sig-3')), { role: 'user', content: '<REDACTED>' }));
+  assert.deepEqual(Object.keys(records[1]![1].messages[1].content[0]), ['type', 'thinking_summary', 'signature'], 'in the place of the text');
+  await h.engine.dispose();
+});
+
+test('claude bodies: a thought of an earlier turn has its summary from the transcript of the session the turn resumes, read once', async () => {
+  const big = 'x'.repeat(5 * 1024 * 1024);
+  const h: Setup = claudeSetup({ turn: (call, session) => {
+    for (const name of ['a', 'b']) writes(h, call, `${name}.request.json`, name === 'a' ? after(said(hidden('sig-1')), said(hidden('sig-2'))) : after(said(hidden('sig-1')), said(hidden('sig-2')), said(hidden('sig-9'))));
+    return [started, started, ok(session)];
+  } });
+  const { reads, put } = transcripts(h);
+  const first = await h.engine.run(turn().input);
+  assert.deepEqual(reads, [], 'a new session goes on from no transcript');
+  const ref = first.session!.ref;
+  put(ref, { type: 'user', message: { role: 'user', content: 'hello' } },
+    { type: 'assistant', message: said({ type: 'thinking', thinking: 'Größe 😀\nzwei', signature: 'sig-1' }) }, { type: 'user', message: { role: 'user', content: big } },
+    '{"half":"signature", "signature"', { type: 'assistant', message: said({ type: 'thinking', thinking: 'And then.', signature: 'sig-2' }, { type: 'thinking', thinking: '', signature: 'sig-9' }) });
+  const { input, records } = turn({ session: { ref, generation: 1 } });
+  assert.equal((await h.engine.run(input)).stop, 'done');
+  assert.deepEqual(records.at(-1), viewed(said(told('sig-1', 'Größe 😀\nzwei')), said(told('sig-2', 'And then.')), said(hidden('sig-9'))));
+  assert.deepEqual(reads, [ref], 'once, although one thought stayed without a summary');
+  await h.engine.dispose();
+});
+
+test("claude bodies: a split's first turn finds the thoughts in the transcript of the session it is forked from, also from another folder", async () => {
+  for (const cwd of ['/work', '/work/.worktrees/wf-split-1']) {
+    const h: Setup = claudeSetup({ turn: (call, session) => { writes(h, call, 'a.request.json', after(said(hidden('sig-1')))); return [started, ok(call.args.includes('--session-id') ? call.args[call.args.indexOf('--session-id') + 1]! : session)]; } });
+    const { reads, put } = transcripts(h);
+    const parent = (await h.engine.run(turn().input)).session!.ref;
+    put(parent, { type: 'assistant', message: said({ type: 'thinking', thinking: 'I share it out.', signature: 'sig-1' }) });
+    const fork = await h.engine.fork({ runId: 'run_w1', agentId: 'ag_1', account: claudeAccount(), parentRef: parent, cwd, model: 'claude-opus-5-5' });
+    const { input, records } = turn({ runId: 'run_w1', cwd, session: { ref: fork.ref, generation: 1 } });
+    await h.engine.run(input);
+    assert.deepEqual(records.at(-1), viewed(said(told('sig-1', 'I share it out.'))), cwd);
+    assert.deepEqual(reads, [parent]);
+    await h.engine.dispose();
+  }
+});
+
+test('claude bodies: a transcript that is gone or cannot be read leaves the thoughts as the CLI wrote them; the turn and the record go on', async () => {
+  for (const broken of [true, false]) {
+    const h: Setup = claudeSetup({ turn: (call, session) => { writes(h, call, 'a.request.json', after(said(hidden('sig-1')))); return [started, ok(session)]; } });
+    const { put, at } = transcripts(h);
+    const ref = (await h.engine.run(turn().input)).session!.ref;
+    const { readFile } = h.files;
+    if (broken) {
+      put(ref, { type: 'assistant', message: said({ type: 'thinking', thinking: 'Hm.', signature: 'sig-1' }) });
+      h.files.readFile = async (file) => { if (file === at(ref)) throw new Error('EBUSY'); return readFile(file); };
+    }
+    const { input, records } = turn({ session: { ref, generation: 1 } });
+    assert.equal((await h.engine.run(input)).stop, 'done');
+    assert.deepEqual(records, [viewed(said(hidden('sig-1')))]);
+    await h.engine.dispose();
+  }
 });
 
 /** A data folder as a crash leaves it: `left` are bodies of two turns and a Codex process's recording (codex/recording.ts); `at` makes a file with its folders. */

@@ -15,12 +15,13 @@ import path from 'node:path';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
-import { callCompany } from '../../../src/runtime/root/companies.ts';
+import { callCompany, companyFolder } from '../../../src/runtime/root/companies.ts';
 import { NO_COMPANY, signedAs } from '../../../src/runtime/root/company-caller.ts';
 import { companiesOfUser, createLocalUser, severalUsers, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile } from '../../../src/runtime/root/person.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { RUN_STATE_FILE } from '../../../src/shared/model/launch.ts';
 import { toErrorData } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -46,6 +47,9 @@ const named = (dataDir: string, company: string) => writeFileSync(path.join(data
 
 type Sent = Record<string, unknown>;
 
+/** The companies that rest now, by folder: what starts each again. */
+const resting = new Map<string, () => void>();
+
 /** One company with its runtime: `heard` is every call that reached it, `ran` the agents its tool ran for. */
 async function company(t: TestContext, companies: { first: string; dir: string }, dataDir: string, name: string) {
   mkdirSync(dataDir, { recursive: true });
@@ -62,7 +66,7 @@ async function company(t: TestContext, companies: { first: string; dir: string }
   Object.assign(services as unknown as Sent, {
     tools: registry, modes: { get: () => GENERAL }, secrets: { redact: (text: string) => text, list: () => [] },
     apps: { list: () => [], validateAdd: () => undefined, mutate: () => undefined },
-    host: { app, openCompany: (wanted: unknown) => { opened.push(wanted); return { ok: true }; }, removeCompany: async (wanted: unknown) => { removed.push(wanted); return { ok: true }; } },
+    host: { app, openCompany: async (wanted: { id: string | null }) => { opened.push(wanted); resting.get(companyFolder(app, wanted.id) ?? '')?.(); return { ok: true }; }, removeCompany: async (wanted: unknown) => { removed.push(wanted); return { ok: true }; } },
   });
   for (const wanted of ['tools.call', 'companies.list', 'apps.copy_from']) registry.register(builtinTools().find((entry) => entry.name === wanted)!);
   registry.register(tool('notes.jot', 'write_local', { run: async (_args, ctx: ToolContext) => { ran.push(ctx.agent.name); return { content: [{ type: 'text', text: `jotted in ${name}` }] }; } }));
@@ -85,7 +89,8 @@ async function company(t: TestContext, companies: { first: string; dir: string }
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.close(); });
   const runtimeFile = path.join(dataDir, 'runtime.json');
-  writeFileSync(runtimeFile, JSON.stringify({ port: (server.address() as AddressInfo).port, token, pid: process.pid, at: new Date(0).toISOString() }));
+  const runs = () => writeFileSync(runtimeFile, JSON.stringify({ port: (server.address() as AddressInfo).port, token, pid: process.pid, at: new Date(0).toISOString() }));
+  runs();
 
   let calls = 0;
   const call = async (wanted: string, args: Sent = {}) => {
@@ -100,6 +105,13 @@ async function company(t: TestContext, companies: { first: string; dir: string }
     into: async (wanted: string) => textOf(await call('tools.call', { name: 'notes.jot', args: {}, company: wanted })),
     tools: () => heard.filter((frame) => frame.method === 'companies.tool').map((frame) => frame.params),
     belongsTo: (id: string) => bind(dataDir, { id, storeId: randomUUID() }),
+    /** It ended itself because it stood still; opened again, it runs as before. */
+    rests: () => {
+      const state = path.join(dataDir, RUN_STATE_FILE);
+      rmSync(runtimeFile);
+      writeFileSync(state, JSON.stringify({ state: 'quit', at: 1, by: 'rest' }));
+      resting.set(dataDir, () => { resting.delete(dataDir); writeFileSync(state, JSON.stringify({ state: 'running', at: 2 })); runs(); });
+    },
   };
 }
 
@@ -264,6 +276,28 @@ test('an added user whose card is gone is still a user: their company does not c
   rmSync(card(blue));
   assert.equal(severalUsers(studio.app), true, 'also with no card left at all');
   assert.deepEqual([await studio.listed(), await works.listed()], [BLUES, ['Green Works']]);
+});
+
+test('a call starts a resting company of the same user; one of another user stays at rest and sounds like none at all', BOUNDED, async (t) => {
+  const { studio, works, garden } = await twoUsers(t);
+  works.rests();
+  garden.rests();
+  for (const wanted of ['Green Works', 'company-2', 'Nowhere']) {
+    assert.equal(await studio.into(wanted), `No company on this PC is called "${wanted}". Companies here: Blue Studio (this one), Blue Garden.`);
+  }
+  for (const [method, params] of [['companies.export', { dir: tmp }], ['companies.leave', {}], ['companies.remove', {}], ['companies.open', {}]] as const) {
+    for (const scope of [AGENT, SCRIPT]) {
+      const [other, none] = [await failed(studio.rpc(method, { ...params, id: 'company-2' }, scope)), await failed(studio.rpc(method, { ...params, id: 'company-9' }, scope))];
+      assert.deepEqual(other, none, method);
+      assert.equal(other.code, 'not_found', method);
+    }
+  }
+  assert.deepEqual([studio.opened, studio.removed, works.heard], [[], [], []], 'nothing was started or asked for it');
+  assert.ok(resting.has(works.dataDir), 'it still rests');
+
+  assert.equal(await studio.into('Blue Garden'), 'In Blue Garden:\njotted in Blue Garden');
+  assert.deepEqual(studio.opened, [{ id: 'company-3', background: true }]);
+  assert.deepEqual(garden.ran, ['Tom (Blue Studio)'], 'the call it was started for is signed too');
 });
 
 test('with the switch off nothing changes: the same list, texts and calls, nothing signed and nothing asked for', BOUNDED, async (t) => {

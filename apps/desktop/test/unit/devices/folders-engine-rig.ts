@@ -84,7 +84,7 @@ export class Pc {
     const dir = this.file(`${OWN}/trash`);
     return existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(path.join(entry.parentPath, entry.name), 'utf8')).sort() : [];
   }
-  conflicts(): string[] { return this.store.open(F).filter((rel) => step(this.store.rows(F, rel), this.name).do === 'wait'); }
+  conflicts(): string[] { return [...this.store.open(F)].flat().filter((rel) => step(this.store.rows(F, rel), this.name).do === 'wait'); }
   settle(rel: string, keep: string, shown = token(this.store.rows(F, rel))): Promise<string | undefined> { return this.engine.settle(rel, shown, keep); }
 }
 
@@ -127,7 +127,7 @@ export class Net {
       await sleep(40);
       for (const pc of this.pcs.values()) await pc.engine['queue'];
       const looked = [...this.pcs.values()].every((pc, i) => pc.engine.hold || pc.engine['stopped'] || pc.engine['listing'] !== before[i]);
-      const state = JSON.stringify([...this.pcs.values()].map((pc) => [pc.tree(), pc.engine.hold, pc.store.open(F), pc.db.all('SELECT rel, sha, vv, seen FROM folder_files WHERE member = ?', [pc.name]), pc.db.all("SELECT key FROM kv WHERE ns = 'folders.note'")]));
+      const state = JSON.stringify([...this.pcs.values()].map((pc) => [pc.tree(), pc.engine.hold, [...pc.store.open(F)], pc.db.all('SELECT rel, sha, vv, seen FROM folder_files WHERE member = ?', [pc.name]), pc.db.all("SELECT key FROM kv WHERE ns = 'folders.note'")]));
       same = state !== last ? 0 : looked ? same + 1 : same;
       last = state;
     }

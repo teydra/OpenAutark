@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { batch } from '@preact/signals';
-import type { Message } from '../../../src/shared/model/chat.ts';
+import type { Attachment, Message } from '../../../src/shared/model/chat.ts';
 
 type Callback = (() => void) | undefined;
 interface Request { result?: unknown; onsuccess?: Callback; onerror?: Callback; onupgradeneeded?: Callback }
@@ -67,28 +67,41 @@ const kept = (id: string, conversationId: string, at: number, text: string) =>
 const entry = (id: string, conversationId: string, at: number, text: string) =>
   ({ id, conversationId, at, text, attachments: [], level: 'normal', body: text, mentions: [], as: 'normal' });
 data.set('chat:msg_0000000001reload01', kept('msg_0000000001reload01', 'ch_stale', 1, 'hello world'));
-data.set('chat:msg_0000000002reload02', entry('msg_0000000002reload02', 'ch_other', 2, 'second line'));
+// The previous page sent this file offline. Only its chip is in the line; no in-memory picker survives.
+const localId = 'picked/owner/up_0000000002reload02';
+const chip = { fileId: localId, name: 'note.txt', mime: 'text/plain', size: 5 };
+data.set(localId, { scope: 'owner', conversationId: 'ch_other', name: chip.name, blob: new Blob(['hello'], { type: chip.mime }) });
+data.set('chat:msg_0000000002reload02', { ...entry('msg_0000000002reload02', 'ch_other', 2, 'second line'), attachments: [chip] });
 // The saved draft of ch_stale that no PC answered yet: the field emptied by the Send of the first line.
 data.set('draft:ch_stale', { conversationId: 'ch_stale', at: 1, text: '', attachments: [] });
 data.set('offline', { not: 'a line' });
 
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const sent: Array<Record<string, unknown>> = [];
+const uploads: Array<Record<string, unknown>> = [];
+const acceptLine = Promise.withResolvers<void>();
 const saves: Array<Record<string, unknown>> = [];
 const openers: Array<() => void> = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
   if (method === 'ui.saveDraft') saves.push(params);
+  if (method === 'files.upload') {
+    uploads.push(params);
+    return { id: 'file_on_pc', name: params.name, mime: params.mime, size: 5 };
+  }
   if (method !== 'messages.send') return { ok: true };
   sent.push(params);
+  if (params.conversationId === 'ch_other') await acceptLine.promise;
   return {
     id: String(params.clientId), conversationId: String(params.conversationId), seq: sent.length, authorId: 'human', authorKind: 'human', kind: 'text', body: String(params.body),
-    attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1000,
+    attachments: (params.attachments as Attachment[] | undefined) ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1000,
   } satisfies Message;
 };
 (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { openers.push(fn); return () => undefined; };
 (rpc as unknown as { on: unknown }).on = () => () => undefined;
 const { draftFor, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
+const { localFileBlob } = await import('../../../src/ui/lib/local-file-store.ts');
+const { loadSession } = await import('../../../src/ui/lib/session.ts');
 const { cachedAt, loaded, messagesFor } = await import('../../../src/ui/lib/store.ts');
 
 const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(done(), 'in time'); };
@@ -97,10 +110,14 @@ const shown = (conversationId: string) => messagesFor(conversationId).peek().map
 test('a reload: the waiting lines show again as sending in their chats\' lists, the unanswered draft save is the field again (no comparing with the line), and the lines reach the PC once', async () => {
   // This device's copy of the saved drafts (pwa/device-copy.ts) still holds the line's earlier state, and another chat's own draft.
   batch(() => { seedDrafts({ drafts: { ch_stale: 'hello wor', ch_other: 'a new thought' } }); cachedAt.value = 5; loaded.value = true; });
+  await loadSession(async () => ({ kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }));
   startChatOutbox();
   await until(() => messagesFor('ch_stale').peek().length === 1 && messagesFor('ch_other').peek().length === 1);
   assert.deepEqual(shown('ch_stale'), [['msg_0000000001reload01', 'hello world', 'sending', undefined]], 'a line of the older shape too');
   assert.deepEqual(shown('ch_other'), [['msg_0000000002reload02', 'second line', 'sending', undefined]]);
+  assert.deepEqual(messagesFor('ch_other').peek()[0]?.attachments, [chip], 'the file shows before the PC is back');
+  assert.equal(await (await localFileBlob(localId))?.text(), 'hello', 'the file can be read offline after a restart');
+  assert.equal(uploads.length, 0, 'no upload offline');
   assert.equal(sent.length, 0, 'no PC yet');
   await until(() => draftFor('ch_stale').peek().text === '');
   assert.equal(draftFor('ch_other').peek().text, 'a new thought', 'a draft of its own stays');
@@ -110,12 +127,21 @@ test('a reload: the waiting lines show again as sending in their chats\' lists, 
   rpc.status.value = 'open';
   for (const fn of openers) fn();
   await until(() => sent.length === 2);
+  assert.deepEqual(uploads, [{ name: 'note.txt', mime: 'text/plain', dataBase64: 'aGVsbG8=' }]);
+  assert.deepEqual((sent[1]?.attachments as Attachment[] | undefined)?.map((file) => file.fileId), ['file_on_pc']);
+  assert.equal(await (await localFileBlob(localId))?.text(), 'hello', 'keep the bytes until the PC accepts the line');
+  assert.ok(data.has('chat:msg_0000000002reload02'));
+  acceptLine.resolve();
   assert.deepEqual(saves.filter((save) => save.conversationId === 'ch_stale').at(-1), { conversationId: 'ch_stale', text: '', attachments: [] }, 'emptied on the PC too');
   assert.equal(saves.some((save) => save.conversationId === 'ch_other'), false);
   assert.deepEqual(sent.map((params) => [params.clientId, params.body]), [['msg_0000000001reload01', 'hello world'], ['msg_0000000002reload02', 'second line']]);
   await until(() => messagesFor('ch_stale').peek().every((message) => message.state === 'final') && messagesFor('ch_other').peek().every((message) => message.state === 'final'));
   await until(() => ![...data.keys()].some((key) => key.startsWith('chat:') || key.startsWith('draft:')));
   assert.deepEqual(messagesFor('ch_stale').peek().map((message) => message.id), ['msg_0000000001reload01'], 'the PC\'s row took the line\'s place: one line');
+  await until(() => !data.has(localId));
+  assert.deepEqual(shown('ch_other'), [['msg_0000000002reload02', 'second line', 'final', undefined]]);
+  assert.equal(messagesFor('ch_other').peek()[0]?.attachments[0]?.fileId, 'file_on_pc');
+  assert.equal(sent.length, 2, 'one send per line');
   assert.equal(draftFor('ch_stale').peek().text, '');
   assert.equal(draftFor('ch_other').peek().text, 'a new thought');
   rpc.status.value = 'closed';

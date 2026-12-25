@@ -5,7 +5,7 @@
 // Owns: look and accessibility of the primitives. Never: data access or app logic.
 
 import type { ComponentChildren, JSX } from 'preact';
-import { useId } from 'preact/hooks';
+import { loaderMarkup } from '../../shared/brand/loader.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 
@@ -34,8 +34,9 @@ export function Button(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { va
   );
 }
 
-export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 'small' | 'normal'; pressed?: boolean; iconSize?: number }) {
-  const { icon, label, size = 'normal', pressed, iconSize, class: className, ...rest } = props;
+/** `busy` puts the loader in the icon's place, at its size; the button stays pressable (Reload while a page loads). */
+export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 'small' | 'normal'; pressed?: boolean; iconSize?: number; busy?: boolean }) {
+  const { icon, label, size = 'normal', pressed, iconSize = size === 'small' ? 16 : 20, busy, class: className, ...rest } = props;
   return (
     <button
       type="button"
@@ -44,8 +45,9 @@ export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & 
       aria-label={label}
       title={rest.title ?? label}
       aria-pressed={pressed === undefined ? undefined : pressed}
+      aria-busy={busy || undefined}
     >
-      <Icon name={icon} size={iconSize ?? (size === 'small' ? 16 : 20)} />
+      {busy ? <Spinner size={iconSize} label="" /> : <Icon name={icon} size={iconSize} />}
     </button>
   );
 }
@@ -62,41 +64,19 @@ export function Chip(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon
   );
 }
 
-// A page's loader is the logo's "Spur" (owner 03.12.2026; demo-video/src/logo/Trace.tsx is the film version): the dot
-// draws the A – up the left leg, over the top, down the right leg –, hops into its place, the A fades and the dot hops
-// back to the left foot, again (base.css .spur, 2.8 s). Each half of the Λ shows where a wide stroke along its leg's
-// middle has passed; the halves split from the apex's right corner through the inner notch. Owner: only where it makes
-// sense – a small spinner (a busy button, a running row, under 24 px) keeps the plain ring.
-const SPUR = {
-  mark: 'M12 50 28.5 12h7L52 50h-7.5L32 20.5 19.5 50Z',
-  left: 'M0 0H40.84L16.14 60H0Z', // reaches 0.4 over the split line: no seam
-  right: 'M40.44 0H64V60H15.74Z',
-  leftLeg: 'M13.614 54.521 35.417 8.366', // 5 before the left foot to 8 past the apex
-  rightLeg: 'M28.583 8.366 50.386 54.521',
-};
-
-/** No size given = a page's own loader: the Spur, in the text colour with the orange dot. A small one is the ring. */
-export function Spinner(props: { size?: number; label?: string }) {
-  const size = props.size ?? 28;
-  const id = `spur${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
-  const box = { width: `${size}px`, height: `${size}px` };
+/**
+ * The one sign for "this is loading", at every size: the Autark A drawn by its own dot (owner 24.12.2026). Without a size
+ * it is a page's own loader; `inline` stands in a line of text and leaves the line's height alone. Shapes and markup are
+ * shared/brand/loader.ts, the movement styles/loader.css. `label` is what a screen reader says; '' where the text beside it
+ * already says it.
+ */
+export function Spinner(props: { size?: number; label?: string; inline?: boolean }) {
+  const size = props.size ?? (props.inline ? 14 : 28);
   const label = props.label ?? 'Loading';
-  if (size < 24) return <span class="spinner spin-ring" style={box} role="status" aria-label={label} />;
   return (
-    <span class="spinner spur" style={box} role="status" aria-label={label}>
-      <svg viewBox="9 8 46 46" width="100%" height="100%" overflow="visible" aria-hidden="true">
-        <defs>
-          <clipPath id={`${id}-a`}><path d={SPUR.mark} /></clipPath>
-          <clipPath id={`${id}-l`}><path d={SPUR.left} /></clipPath>
-          <clipPath id={`${id}-r`}><path d={SPUR.right} /></clipPath>
-        </defs>
-        <g class="spur-a" clip-path={`url(#${id}-a)`}>
-          <path class="spur-l" d={SPUR.leftLeg} pathLength={100} clip-path={`url(#${id}-l)`} />
-          <path class="spur-r" d={SPUR.rightLeg} pathLength={100} clip-path={`url(#${id}-r)`} />
-        </g>
-        <g class="spur-x"><g class="spur-y"><circle class="spur-dot" r="4.3" /></g></g>
-      </svg>
-    </span>
+    <span class={`spinner${props.inline ? ' in-line' : ''}`} style={{ width: `${size}px`, height: `${size}px` }}
+      {...(label ? { role: 'status', 'aria-label': label } : { 'aria-hidden': true })}
+      dangerouslySetInnerHTML={{ __html: loaderMarkup(size) }} />
   );
 }
 

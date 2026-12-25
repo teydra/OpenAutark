@@ -5,7 +5,7 @@ package com.teydralab.autark.android.shell;
 // Owns: handing its Binder to the app (ShellDoor) each time the app's process comes up, and what the app may ask of it: one
 // adb stream (AdbServer), a short command, trusting a further access point, renewing (ShellPorts) or removing the pairing, ending what an
 // agent left running (AgentProcesses), ending itself; and wireless debugging off again when it was on only to start this helper and the
-// app, which does that itself, ended in those seconds.
+// app, which does that itself, ended in those seconds (LEND: the app says when it has it on later). It also ends a pairing it opened.
 // Never: a port or a socket others can reach, an answer to any other app (the caller's uid is checked on every call), or
 // starting Autark: a stopped app stays stopped. It ends itself, and before that what
 // agents left running, when Autark is removed or force-stopped, or full access is switched off.
@@ -49,16 +49,23 @@ import java.util.concurrent.CountDownLatch;
 
 @SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "NewApi"}) // runs only from Android 12 on, as shell
 public final class ShellHelper extends Binder {
-    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8, KEEP = 9;
-    static final String HELPER = "helper", APP = "app";
+    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8, KEEP = 9, LEND = 10;
+    /** OFF: how many ms ago this helper switched wireless debugging off, once. */
+    static final String HELPER = "helper", APP = "app", OFF = "off";
     private static final String TAG = "AutarkHelper";
     private static final long GONE_MS = 60_000, OPENS_MS = 10_000, TAKES_MS = 10_000;
     /** Over the 20 s the app waits for its helper before it switches off itself. */
     private static final long LENT_MS = 30_000;
+    /** Over the 20 s in which the port may show here or be found over Wi-Fi, and the pairing itself. */
+    private static final long PAIRS_MS = 40_000;
 
     private final int app;
     private final String name;
-    private boolean lent; // wireless debugging is on only for this start, and the app may not have switched it off again yet
+    private volatile boolean lent; // wireless debugging is on only for this start, and the app may not have switched it off again yet
+    private volatile boolean held; // the app has it on for some seconds while this helper runs
+    private volatile long off; // when this helper switched it off and the app has not heard of it, else 0
+    private volatile long pairs; // when it opened the pairing that is still open, else 0
+    private volatile boolean shown; // and the port of that one showed
 
     private ShellHelper(int app, String name, boolean lent) { this.app = app; this.name = name; this.lent = lent; }
 
@@ -103,8 +110,10 @@ public final class ShellHelper extends Binder {
                         CountDownLatch gone = new CountDownLatch(1);
                         there.linkToDeath(gone::countDown, 0);
                         gone.await();
+                        if (pairs != 0) unpaired();
                         began = SystemClock.elapsedRealtime();
-                        if (began - handed > TAKES_MS) lent = false; // the app had the time to do it
+                        if (held) { held = false; lent = true; } // it ended in between
+                        else if (began - handed > TAKES_MS) lent = false; // the app had the time to do it
                     } catch (Exception failed) { Log.w(TAG, "not delivered: " + cause(failed)); }
                 }
             }
@@ -116,7 +125,19 @@ public final class ShellHelper extends Binder {
     private void wirelessOff() {
         if (!lent) return;
         lent = false;
-        try { command("settings put global " + ShellReturn.WIRELESS + " 0"); } catch (IOException failed) { Log.w(TAG, "wireless debugging stays on", failed); }
+        try { command("settings put global " + ShellReturn.WIRELESS + " 0"); off = SystemClock.elapsedRealtime(); } catch (IOException failed) { Log.w(TAG, "wireless debugging stays on", failed); }
+    }
+
+    /** The helper ends a pairing it opened. */
+    private void unpaired() {
+        try { pairingEnds(); Log.w(TAG, "the app did not close the pairing: closed here"); } catch (Exception failed) { Log.w(TAG, "the pairing stays open: " + cause(failed)); }
+    }
+
+    private void pairingEnds() throws Exception {
+        long opened = pairs;
+        if (opened != 0) SystemClock.sleep(ShellRule.settles(shown, SystemClock.elapsedRealtime() - opened));
+        pairs = 0;
+        adb("disablePairing");
     }
 
     private ApplicationInfo installed(PackageManager packages) {
@@ -143,9 +164,12 @@ public final class ShellHelper extends Binder {
             Object provider = holder.getClass().getField("provider").get(holder);
             Bundle extras = new Bundle();
             extras.putBinder(HELPER, this);
+            if (off != 0) extras.putLong(OFF, SystemClock.elapsedRealtime() - off);
             AttributionSource who = new AttributionSource.Builder(Process.myUid()).setPackageName("com.android.shell").build();
             Bundle answer = (Bundle) method(Class.forName("android.content.IContentProvider"), "call", 5).invoke(provider, who, authority, HELPER, null, extras);
-            return answer == null ? null : answer.getBinder(APP);
+            IBinder there = answer == null ? null : answer.getBinder(APP);
+            if (there != null) off = 0;
+            return there;
         } finally {
             method(manager.getClass(), "removeContentProviderExternalAsUser", 3).invoke(manager, authority, token, 0);
         }
@@ -182,14 +206,15 @@ public final class ShellHelper extends Binder {
                 case TRUST: trust(in.readString(), in.readString()); out.writeNoException(); return true;
                 case UNPAIR: adb("unpairDevice", in.readString()); out.writeNoException(); return true;
                 case PAIR: {
-                    int port = pairing(in.readString(), in.readString());
+                    int port = pairing(in.readString(), in.readString(), in.readInt() != 0);
                     out.writeNoException();
                     out.writeInt(port);
                     return true;
                 }
-                case PAIRED: adb("disablePairing"); out.writeNoException(); return true;
+                case PAIRED: pairingEnds(); out.writeNoException(); return true;
                 case END: end(in.readString()); out.writeNoException(); return true;
                 case KEEP: keep(in.createStringArrayList()); out.writeNoException(); return true;
+                case LEND: held = in.readInt() != 0; if (!held) lent = false; out.writeNoException(); return true;
                 case EXIT: System.exit(0); return true; // alone: a helper that a newer one replaces ends no work
                 default: return false;
             }
@@ -234,14 +259,24 @@ public final class ShellHelper extends Binder {
         return new String(said.toByteArray(), StandardCharsets.UTF_8).trim();
     }
 
-    /** Opens Android's pairing without its window and returns the port, 0 when none came. It needs neither Wi-Fi nor wireless debugging. */
-    private static int pairing(String name, String code) throws Exception {
-        Set<Integer> before = listening();
+    /** Opens Android's pairing without its window and returns the port, 0 when none showed. It needs neither Wi-Fi nor wireless debugging.
+     *  On a phone that does not let `shell` read its ports it opens one only when the app will `search` for it as it is announced (ShellReturn). */
+    private int pairing(String name, String code, boolean search) throws Exception {
+        Set<Integer> before = null;
+        try { before = listening(); } catch (IOException blocked) {
+            Log.w(TAG, "the phone's open ports cannot be read", blocked);
+            if (!search) return 0;
+        }
+        shown = false;
         adb("enablePairingByQrCode", name, code);
+        long opened = pairs = SystemClock.elapsedRealtime();
+        new Thread(() -> { SystemClock.sleep(PAIRS_MS); if (pairs == opened) unpaired(); }, "pairs").start();
+        if (before == null) return 0;
         for (long end = SystemClock.elapsedRealtime() + OPENS_MS; SystemClock.elapsedRealtime() < end; SystemClock.sleep(50)) {
             int port = ShellPorts.opened(before, listening());
-            if (port != 0) return port;
+            if (port != 0) { shown = true; return port; }
         }
+        Log.w(TAG, "the pairing opened no port that shows, among " + before.size());
         return 0;
     }
 

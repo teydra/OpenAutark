@@ -30,9 +30,6 @@
   position: absolute; top: 50%; right: 2px; width: 56px; height: 24px; transform: translateY(-50%);
   color: var(--secondary); pointer-events: none;
 }
-.dictation-wave.starting { animation: wf-wave-pulse 1.2s ease-in-out infinite; }
-@keyframes wf-wave-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .dictation-wave.starting { animation: none; } }
 .composer-input:focus-visible { outline: none; } /* focus shows on the composer border */
 .composer-input::placeholder { color: var(--muted); }
 

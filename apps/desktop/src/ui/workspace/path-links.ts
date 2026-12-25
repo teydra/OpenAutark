@@ -4,8 +4,8 @@
 // folder icon and its name (a link keeps its own label), the whole path as its title and, hidden, in its text. It
 // carries the path in `data-path` (never as an href: the sanitizer keeps only http(s), mailto and '#'), and a click, tap
 // or Enter on it opens the path where it is: on the author agent's home PC first, then on this PC – a folder as a folder
-// tab, an image, video, audio file or PDF as a media tab, anything else as a file tab; on the phone a file that is no
-// text is saved to the phone, the way the phone opens such an attachment (file-tabs.ts saveHere). No space is named, so
+// tab, a supported document or media file as a media tab, editable text as a file tab. On a phone, Media also checks the bytes
+// of unnamed formats before offering a save. No space is named, so
 // the tab lands where the frame says: the global side pane on the desktop, the open chat's area on the phone. A path on
 // neither PC opens its tab on the PC asked first (the tab's not-found page names similar paths); when that PC is offline
 // or not linked, one toast says so, and so does a connection that may not read PC files (NO_PATH_READ). What a phone may
@@ -30,8 +30,7 @@ import { rpc, RpcError } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { knownAgentMap, systemInfo } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
-import { onPc, openFileTab, openFolderTab, saveHere } from './file-tabs.ts';
-import { viewKind } from './media-facts.ts';
+import { onPc, openFileTab, openFolderTab, showable } from './file-tabs.ts';
 import { openMedia } from './pages.ts';
 import { looksLikeFolder, pathAt, pathIn, pathName, pathStart } from './path-text.ts';
 
@@ -122,11 +121,10 @@ export function plainInControl(root: Element | null): void {
 /** Why a click on a PC file opens nothing on this connection (files.readPath: the owner's devices on a secure link). */
 export const NO_PATH_READ = "Files on the PC open from the owner's PC or phone over a secure connection; this one has no access to them.";
 
-/** What the path holds, shown: a folder tab, the Media tab, on the phone a saved file when it is no text, else a file tab. */
+/** What the path holds, shown: a folder tab, a Media tab (including the phone's binary and large files), else a file tab. */
 async function show(read: PathRead, pc: string | undefined, desktop: boolean): Promise<void> {
   if (read.state === 'folder') openFolderTab(read.path, undefined, undefined, pc);
-  else if (viewKind('', read.path) !== 'file') openMedia({ path: read.path, ...onPc(pc) });
-  else if (!desktop && (read.state === 'binary' || read.state === 'large')) await saveHere(read.path, pc, false);
+  else if (showable(read.path, read.state === 'text') || (!desktop && (read.state === 'binary' || read.state === 'large'))) openMedia({ path: read.path, ...onPc(pc) });
   else openFileTab(read.path, undefined, undefined, pc);
 }
 

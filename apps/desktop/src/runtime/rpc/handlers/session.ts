@@ -9,6 +9,7 @@
 import type { MethodName, SessionInfo } from '../../../shared/api/methods.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import type { Person } from '../../../shared/model/people.ts';
+import { PAGES_MAY } from '../../security/page-calls.ts';
 import { personOf } from '../actor.ts';
 import { scopeDenial, secureScope } from '../table.ts';
 import type { HandlerTable } from '../table.ts';
@@ -36,7 +37,8 @@ function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: stri
 
 /** The session as `scope` sees it on this table; `person`: the person of the organisation it belongs to (see the header). */
 export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Person): SessionInfo {
-  const methods = methodsFor(table, scope, (method) => !person || method !== 'chats.create' || person.scopes.startChats);
+  const page = scope.kind === 'owner' && scope.page === true; // a page's own list (security/page-calls.ts)
+  const methods = methodsFor(table, scope, (method) => (!page || PAGES_MAY.has(method)) && (!person || method !== 'chats.create' || person.scopes.startChats));
   const voice = methods.allowedMethods.includes('voice.transcribe') ? { voicedWindow: true as const } : {};
   const asking = 'deviceId' in scope && scope.deviceId ? { device: scope.deviceId } : {}; // so a phone finds itself in the devices list
   if (person) {

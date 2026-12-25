@@ -1,0 +1,33 @@
+/* A PDF's pages in the Media tab (workspace/file-view/pdf, 24.12.2026). Everything that is not the page itself grows with the zoom
+   too, so the point under two fingers stays there. Paper is white in the dark theme as well: it is what the file looks like.
+   Owns: the pages, pdf.js's text over them, links, the password's question. Never: the zoom itself (pdf/zoom.ts sets --zoom). */
+.pdf-pages { --pdf-edge: calc(10px * var(--zoom, 1)); flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--sidebar); touch-action: pan-x pan-y; }
+.pdf-sheets { display: flex; flex-direction: column; gap: var(--pdf-edge); width: max-content; min-width: 100%; padding: var(--pdf-edge); align-items: center; box-sizing: border-box; }
+.pdf-page { --total-scale-factor: calc(var(--pdf-scale) * var(--zoom, 1)); position: relative; flex: none; width: calc(var(--pdf-room) * var(--zoom, 1)); overflow: hidden; background: var(--paper); box-shadow: var(--paper-shadow); }
+.pdf-page > .pane-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--paper-quiet); }
+.pdf-paper, .pdf-paper > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pdf-link { position: absolute; z-index: 2; }
+/* only a page that takes long shows that it is coming */
+.pdf-waits { position: absolute; inset: 0; display: grid; place-items: center; color: var(--paper-quiet); animation: pdf-waits 1ms 400ms both; }
+@keyframes pdf-waits { from { visibility: hidden; } to { visibility: visible; } }
+
+/* pdf.js's text over the drawing (its pdf_viewer.css .textLayer, only what marking and copying needs) */
+.pdf-words { -webkit-user-select: text; user-select: text; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); position: absolute; top: 0; left: 0; overflow: clip; color-scheme: only light; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; text-size-adjust: none; -webkit-text-size-adjust: none; transform-origin: 0 0; }
+.pdf-words[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.pdf-words[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-words[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+.pdf-words :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; -webkit-user-select: text; user-select: text; }
+.pdf-words > :not(.markedContent), .pdf-words .markedContent span:not(.markedContent) { --font-height: 0; --scale-x: 1; --rotate: 0deg; z-index: 1; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdf-words .markedContent { display: contents; }
+.pdf-words br { pointer-events: none; }
+/* while the mouse marks, the line breaks take no part: past a line's end or between two lines the mark would jump to the end of the page. They are back when it lets go, so copied text keeps its lines */
+@media (hover: hover) and (pointer: fine) { .pdf-pages:active .pdf-words br { display: none; } }
+.pdf-words br::selection { background: transparent; }
+.pdf-words ::selection { background: var(--paper-mark); color: transparent; }
+
+.pdf-range { display: flex; flex: none; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--line); font-size: calc(13px * var(--ui-text, 1)); text-align: center; overflow-wrap: anywhere; }
+.pdf-partly { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); }
+.pdf-range .icon-button { width: 44px; height: 44px; }
+
+.pdf-locked > .input { width: min(100%, 280px); }
+@media (pointer: coarse) { .file-view .pdf-locked.file-view-none > :is(.input, .button) { min-height: 44px; } } /* a finger's target */

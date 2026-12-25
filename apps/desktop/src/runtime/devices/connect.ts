@@ -16,6 +16,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { keepWakeFile } from './wake-keeper.ts';
 import { connectNotice, nudgesMeeting } from './connect-signals.ts';
 import { localGone, watchNetwork } from './net-change.ts';
+import { phoneNets } from './phone-nets.ts';
 import { cutSockets } from '../http/keepalive.ts';
 import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
@@ -29,6 +30,7 @@ import { KvRepo } from '../store/kv.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import type { PairingHttp, RpcAttach } from '../http/types.ts';
+import { Door } from '../http/door.ts';
 import { LINKING_WINDOW_MS, PeerServer, hasLinkedPc, rememberedPeerPort, type PeerMode } from '../http/peer-server.ts';
 import { Pinhole } from '../http/pinhole.ts';
 import { peerPortMap } from '../http/portmap.ts';
@@ -99,7 +101,8 @@ export interface DevicesInput {
   rpc(): RpcAttach;
   /**
    * Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. 'self' (23.12.2026): only
-   * this device dials it – it listens on 127.0.0.1, and no address or port of it goes out; others come through the meeting server.
+   * this device dials it – it listens on 127.0.0.1; others come through the meeting server, and a phone of the company also through
+   * the port it asked for there, open for seconds (`door`).
    */
   peerMode?: PeerMode | 'self';
   /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
@@ -122,6 +125,8 @@ export interface Devices {
   meeting: Meeting;
   /** The listener other PCs dial (started by main.ts, closed on shutdown). */
   peer: PeerServer;
+  /** 24.12.2026: the port this runtime opens on a phone for another phone of the company (http/door.ts). */
+  door: Door;
   /** What /peer/pair and /.well-known/workforce serve (the HTTP server and the peer listener). */
   http: PairingHttp;
   /** What this PC offers linked PCs (computer use, browser), announced once at start. */
@@ -370,6 +375,8 @@ export function createDevices(input: DevicesInput): Devices {
       : loopbackOnly() ? { hosts: () => ['127.0.0.1'], advertise: (port: number) => [`http://127.0.0.1:${port}`] } : {}),
   });
   peer = listener;
+  // 24.12.2026: this runtime on a phone opens a port for the phone app that asks, beside the listener and in every peer mode
+  const door = new Door({ phones: bridge, pairing: http, nets: phoneNets, keepAwake: (reason) => s.host.keepAwake(reason), log: () => s.log });
   const meet = new Meeting({
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
@@ -433,8 +440,8 @@ export function createDevices(input: DevicesInput): Devices {
   void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, http,
+    pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, door, http,
     announceCaps,
-    stop: () => { offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { void door.stop(); offers.stop(); card.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

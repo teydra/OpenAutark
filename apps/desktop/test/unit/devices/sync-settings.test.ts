@@ -198,7 +198,7 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   assert.deepEqual(settingsPatch(notes, { profile: { name: 'Alex' } }), {}, 'an older profile cannot erase the separate device note');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
-  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'profile.deviceUse': null, 'ai.taskSpendUsd': null,
+  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.logoFileId': null, 'profile.notes': 'du', 'profile.deviceUse': null, 'profile.companyNote': null, 'ai.taskSpendUsd': null,
     'calls.floor': null, 'meetings.addresses': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 

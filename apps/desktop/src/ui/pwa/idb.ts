@@ -3,7 +3,8 @@
 // its window, units.ts: 'unit:<kind>/<key>' and 'units.seen', which the page reads – local-page.ts; device-copy.ts: the app
 // snapshot 'offline' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
-// profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts) – and
+// profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts), the ticks shown on the person's own lines theirs
+// ('ticks:<chat id>', lib/kept-ticks.ts) – and
 // (F07) the record widget's unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each, swept once older than
 // TAKE_MAX_AGE_MS).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
@@ -59,6 +60,16 @@ export function idbSet(key: string, value: unknown): Promise<void> {
 
 export function idbDelete(key: string): Promise<void> {
   return write((store) => { store.delete(key); });
+}
+
+/** All of them or none; a change without a value deletes its key. */
+export function idbBatch(changes: readonly { key: string; value?: unknown }[]): Promise<void> {
+  return write((store) => {
+    for (const { key, value } of changes) {
+      if (value === undefined) store.delete(key);
+      else store.put(value, key);
+    }
+  });
 }
 
 /**

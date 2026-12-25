@@ -15,6 +15,7 @@ import type { Clock, Logger } from '../contracts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { newId } from '../../shared/ids.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
+import { deviceName } from './pair-proof.ts';
 import { DevicesRepo, type DeviceRecord } from './repo.ts';
 import { b64url, exportPrivate, fingerprintOf, generateEd25519, importPrivate, rawPublic, signEd25519 } from './keys.ts';
 
@@ -35,13 +36,13 @@ export class DeviceKeyUnavailable extends Error {
 export function defaultPcName(deps: { platform?: string; hostname?: () => string; scutil?: () => string } = {}): string {
   const platform = deps.platform ?? process.platform;
   const hostname = (deps.hostname ?? os.hostname)();
-  if (platform !== 'darwin') return hostname;
+  if (platform !== 'darwin') return deviceName(hostname);
   try {
     const run = deps.scutil ?? (() => execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] }));
-    const name = String(run()).trim();
-    if (name) return name.slice(0, 80);
+    const name = deviceName(String(run()));
+    if (name) return name;
   } catch { /* fall back */ }
-  return hostname.replace(/\.local$/i, '') || hostname;
+  return deviceName(hostname.replace(/\.local$/i, '') || hostname);
 }
 
 interface StoredIdentity {
@@ -102,7 +103,7 @@ export class DeviceIdentity {
     const existing = repo.get(identity.deviceId);
     const record: DeviceRecord = {
       id: identity.deviceId,
-      name: existing?.name ?? input.name ?? defaultPcName(),
+      name: deviceName(existing?.name ?? input.name ?? defaultPcName()), // a longer one from before is cut here: no PC would pair with it
       kind: 'pc',
       role: 'home',
       fingerprint: identity.fingerprint,

@@ -135,22 +135,22 @@ test('events reach only subscribed connections whose scope may see them', async 
   assert.equal(owner.events('message.created').length, 1);
 });
 
-test('settings.updated: a Secure agent and a person do not share the device note or a redacted frame', async () => {
+test('settings.updated: a Secure agent and a person do not share the two notes or a redacted frame', async () => {
   const { server, bus } = setup();
   const person = new TestClient(server, OWNER);
   const agent = new TestClient(server, { kind: 'owner', agentId: 'ag_tom' });
   const phone = new TestClient(server, PHONE);
   for (const client of [person, agent, phone]) await client.call('events.subscribe', { topics: ['system'] });
-  const profile = { notes: 'New preference', deviceUse: 'The studio is shared' };
+  const profile = { notes: 'New preference', deviceUse: 'The studio is shared', companyNote: 'Customer files stay on the office PC' };
   for (const mode of ['secure', 'trust'] as const) {
     bus.emit('settings.updated', { profile, security: securityDefaults(mode) } as Settings);
   }
   await settle();
   const heard = (client: TestClient) => client.events('settings.updated').map((e) => (e.data as Settings).profile);
   assert.deepEqual(heard(person), [profile, profile]);
-  assert.deepEqual(heard(agent), [{ ...profile, deviceUse: '' }, profile]);
+  assert.deepEqual(heard(agent), [{ ...profile, deviceUse: '', companyNote: '' }, profile]);
   assert.deepEqual(heard(phone), [profile, profile]);
-  assert.equal(profile.deviceUse, 'The studio is shared');
+  assert.deepEqual([profile.deviceUse, profile.companyNote], ['The studio is shared', 'Customer files stay on the office PC']);
 });
 
 test('events.subscribe validates topics', async () => {

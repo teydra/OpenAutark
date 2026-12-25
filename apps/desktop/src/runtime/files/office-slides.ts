@@ -3,7 +3,7 @@
 // ("Notes: …"); fallback copies of alternate content are skipped. Owns: these rules. Never: runs media
 // or embedded objects.
 
-import { attr, localName, relationshipId, xmlTokens } from './xml-scan.ts';
+import { attr, localName, relationshipId, xmlTokens } from '../../shared/files/xml-scan.ts';
 import { OFFICE_LIMITS, type Out, type Package } from './office-package.ts';
 
 interface Shape { ph?: string; paras: string[] }
