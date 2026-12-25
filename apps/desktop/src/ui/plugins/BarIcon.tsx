@@ -94,7 +94,7 @@ function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
     observer?.observe(element);
     return () => { element.removeEventListener('scroll', measure); observer?.disconnect(); };
   }, [sideways, count]);
-  // Only this stretch scrolls (scrollIntoView would move the page too), and far enough that a neighbour peeks out at either edge.
+  // Only this stretch scrolls (scrollIntoView would move the page too), and far enough that a neighbour peeks out beside it.
   const show = (id: string | undefined): void => {
     const element = box.current;
     const entry = id === undefined ? null : element?.querySelector<HTMLElement>(`[data-dashboard="${CSS.escape(id)}"]`);
@@ -103,7 +103,9 @@ function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
     const [start, end, size, room] = sideways
       ? [inner.left - outer.left, inner.right - outer.right, inner.width, outer.width]
       : [inner.top - outer.top, inner.bottom - outer.bottom, inner.height, outer.height];
-    const peek = Math.min(size * (1 + PEEK), room - size) / 2; // the room is whole entries and PEEK: shared by the two edges
+    // The room is whole entries and PEEK, shared by the two edges. With one whole entry half a PEEK would show no icon, as those
+    // stand in the middle of their entries: there it stays at one edge, and a neighbour shows at the other.
+    const peek = room < size * 2 ? 0 : Math.min(size * (1 + PEEK), room - size) / 2;
     const shift = start < peek ? start - peek : end > -peek ? end + peek : 0;
     if (shift) element[sideways ? 'scrollLeft' : 'scrollTop'] += shift;
   };
