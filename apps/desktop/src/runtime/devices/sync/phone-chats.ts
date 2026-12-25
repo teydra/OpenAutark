@@ -4,9 +4,10 @@
 // removed; its lines are not sent, and the ones it holds show nowhere without their chat.
 // Whose a chat is can change while the chat itself does not (a device given away, a CEO who becomes an employee), and a phone
 // takes only what is newer. So each turn of a chat – left out, or there again – is kept with its time, and the chat goes under
-// its own time and a maker that ends in the turn's: the last turn wins, also when two PCs answer the same phone. Any real
-// change of the chat is newer again. `mark` stands in the list's id (serve.ts epochFor): after a turn the phone asks once
-// from the start, and no such id ever comes back.
+// its own time and a maker that ends in the turn's: the last turn wins. Each PC keeps its own turns, so of two PCs that answer
+// one phone the one that saw the change later wins, and until both have seen it they may answer differently. Any real change
+// of the chat is newer again. `mark` stands in the list's id (serve.ts epochFor): after a turn the phone asks once from the
+// start, and no such id ever comes back.
 // Owns: that choice for one answer, and the turns (kv 'sync.phone.chats', by CEO). Never: speaks for a PC or an employee's device, or says whose a chat is.
 
 import type { ConversationSettings } from '../../../shared/model/chat.ts';

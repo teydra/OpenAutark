@@ -28,6 +28,8 @@ export interface OwnChats {
   inChat(id: string): string | undefined;
   /** The stored chat `id` is another CEO's own. */
   theirs(id: string): boolean;
+  /** The ids of all of those, for a list that leaves them out before it counts. */
+  allTheirs(): string[];
   /** This record is a CEO of the company now. */
   isCeo(ref: string): boolean;
   /** It is known to be another CEO's own. */
@@ -112,8 +114,12 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
     const owner = inChat(id);
     return owner !== undefined && owner !== me;
   };
+  // Only a chat of one person and at most one more can be somebody's own; `theirs` decides.
+  const allTheirs: OwnChats['allTheirs'] = () => s.db.all<{ id: string }>(
+    `SELECT conversation_id AS id FROM members WHERE left_at IS NULL AND kind <> 'external'
+      GROUP BY conversation_id HAVING COUNT(*) <= 2 AND SUM(kind = 'human') = 1`).map((row) => row.id).filter(theirs);
   const isCeo: OwnChats['isCeo'] = (ref) => people.some((user) => user.ref === ref && user.role === 'ceo' && user.status === 'active');
-  return { me, several, of, inChat, theirs, isCeo, others, hiddenFrom };
+  return { me, several, of, inChat, theirs, allTheirs, isCeo, others, hiddenFrom };
 }
 
 /** `chats` without the own ones of another CEO: what a list for the person at this PC shows. */

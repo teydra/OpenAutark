@@ -85,6 +85,8 @@ export interface Actor {
   mayAct(conversationId: string): void;
   /** The chat is another CEO's own (false for a person of the organisation and for an agent's session). */
   others(conversationId: string | undefined): boolean;
+  /** The ids of all those chats, for a list that leaves them out before its limit. */
+  theirs(): string[];
   /** A stored chat line, list row or member as this caller sees it. */
   message(message: Message): Message;
   summary(summary: ConversationSummary): ConversationSummary;
@@ -119,6 +121,7 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   };
   return {
     kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole, others,
+    theirs: () => own()?.allTheirs() ?? [],
     reads: (conversationId) => whole(conversationId) ?? chatNotFound(conversationId),
     listed: (chats) => (own() ? chats.filter((chat) => !own()?.others(chat, chat.members)) : chats),
     mayAct: (conversationId) => {
@@ -144,7 +147,7 @@ function personActor(s: RuntimeServices, person: Person): Actor {
   return {
     kind: 'person', id: self, person,
     access, reads: (conversationId) => access(conversationId) ?? chatNotFound(conversationId),
-    listed: same, others: () => false, mayAct: () => {}, // a person's calls check their membership themselves
+    listed: same, others: () => false, theirs: () => [], mayAct: () => {}, // a person's calls check their membership themselves
     real: (id) => realId(self, id),
     view: (id) => viewId(self, id),
     member: (member) => viewMember(self, member),

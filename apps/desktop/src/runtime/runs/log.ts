@@ -15,21 +15,28 @@ const MAX_ITEMS = 400;
 /** How many turns are read at once behind the first page, where turns are left out. */
 const FURTHER = 200;
 
-/** The turns before `before` (absent: the latest), oldest first, with their items. */
-export function readAgentLog(db: Db, agentId: string, options: {
+interface LogOptions {
   before?: number; maxRuns?: number; maxItems?: number; splits?: boolean; hides?: (conversationId: string | undefined) => boolean;
-} = {}): AgentLogPage {
-  const maxRuns = options.maxRuns ?? MAX_RUNS;
-  const maxItems = options.maxItems ?? MAX_ITEMS;
+}
+
+/** The latest `count` turns (or some more), newest first; those `hides` leaves out do not count. */
+export function latestTurns(db: Db, agentId: string, count: number, options: Pick<LogOptions, 'before' | 'splits' | 'hides'> = {}): Run[] {
   const { hides } = options;
-  const runsRepo = new RunRepo(db);
+  const runs = new RunRepo(db);
   const listed: Run[] = [];
-  for (let before = options.before, size = maxRuns + 1; ; size = FURTHER) {
-    const page = runsRepo.listByAgent(agentId, size, { topLevel: options.splits !== true, ...(before === undefined ? {} : { before }) });
+  for (let before = options.before, size = count; ; size = FURTHER) {
+    const page = runs.listByAgent(agentId, size, { topLevel: options.splits !== true, ...(before === undefined ? {} : { before }) });
     listed.push(...(hides ? page.filter((run) => !hides(run.conversationId)) : page));
-    if (!hides || listed.length > maxRuns || page.length < size) break;
+    if (!hides || listed.length >= count || page.length < size) return listed;
     before = page[page.length - 1].startedAt;
   }
+}
+
+/** The turns before `before` (absent: the latest), oldest first, with their items. */
+export function readAgentLog(db: Db, agentId: string, options: LogOptions = {}): AgentLogPage {
+  const maxRuns = options.maxRuns ?? MAX_RUNS;
+  const maxItems = options.maxItems ?? MAX_ITEMS;
+  const listed = latestTurns(db, agentId, maxRuns + 1, options);
   const itemsRepo = new RunItemRepo(db);
   const runs = [];
   const parts: RunItem[][] = [];

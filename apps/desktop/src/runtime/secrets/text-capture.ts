@@ -23,6 +23,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { appRanges, findKeys, inHandle } from '../../shared/secrets/token-patterns.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { actorOf } from '../rpc/actor.ts';
 import { id, input, optText } from '../rpc/params.ts';
 import type { Handler, HandlerTable, MethodSpec } from '../rpc/table.ts';
 import type { JsonSchema } from '../tools/types.ts';
@@ -171,6 +172,7 @@ export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table:
     if (method === 'messages.edit' && !(edited && personalText(edited) && edited.authorId === HUMAN_ID)) return handler(params, ctx);
     const conversationId = edited?.conversationId ?? (typeof o.conversationId === 'string' ? o.conversationId : undefined);
     if (!conversationId || !ctx.services.chats.get(conversationId)) return handler(params, ctx);
+    actorOf(ctx).mayAct(conversationId); // before a key is stored: another CEO's own chat takes no line from here
     return saveKeysIn(ctx.services, o.body, conversationId).then(({ text }) => {
       const { marks: _marks, ...rest } = o;
       return handler({ ...rest, body: text } as unknown as Parameters<typeof handler>[0], ctx);
@@ -187,6 +189,9 @@ export function registerTextCapture(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
-    return { ids: await saveFromMessage(ctx.services, id(o, 'messageId'), optText(o, 'value', { max: 16_384, multiline: true })) };
+    const messageId = id(o, 'messageId');
+    const message = ctx.services.chats.message(messageId);
+    if (message) actorOf(ctx).mayAct(message.conversationId);
+    return { ids: await saveFromMessage(ctx.services, messageId, optText(o, 'value', { max: 16_384, multiline: true })) };
   });
 }

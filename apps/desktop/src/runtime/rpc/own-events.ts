@@ -1,6 +1,6 @@
 // Two CEOs in one company: what the open window or phone of one of them hears of the other's own chat with an agent
 // (chat/own-pair.ts). Its list row goes to nobody but its CEO, and neither does what the agent's page shows of the work in it:
-// its runs, their items, their parts, and in the running work the step, the note and the chat – there the agent only works.
+// its runs (a part's counts to the chat its split was made in too), their items, their parts, and in the running work the step, the note and the chat – there the agent only works.
 // Its lines go to the first CEO too, who may read a chat of the company by its id (rpc/actor.ts), never to a later one. A
 // removal passes: it names an id and nothing else. Whose a chat is is asked once and kept until that chat, a task (its room
 // has the task's id), a person or a device changes, because every line of a running turn comes by here; where nothing is told
@@ -11,7 +11,7 @@
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { AgentActivity } from '../../shared/model/runs.ts';
+import type { AgentActivity, Run } from '../../shared/model/runs.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { isPersonScope } from '../security/rpc-guard.ts';
@@ -40,11 +40,17 @@ export function withoutTheirs(active: AgentActivity[], theirs: (chat: string) =>
   return cut ? left : active;
 }
 
+/** The chats a run tells of: its own, and for a part's run the one its split was made in. */
+export function chatsOfRun(s: Partial<Pick<RuntimeServices, 'splits'>>, run: Pick<Run, 'conversationId' | 'splitId'>): string[] {
+  const parent = run.splitId ? s.splits?.get(run.splitId)?.group.conversationId : undefined;
+  return [...new Set([run.conversationId, parent])].filter((chat): chat is string => !!chat);
+}
+
 export class OwnEvents {
   private readonly services: () => RuntimeServices;
   private rule: OwnChats | null | undefined;
   private readonly theirs = new Map<string, boolean>();
-  private readonly runs = new Map<string, string | undefined>();
+  private readonly runs = new Map<string, string[]>();
 
   constructor(services: () => RuntimeServices) {
     this.services = services;
@@ -70,8 +76,8 @@ export class OwnEvents {
     if ((!inChat && !TELLS.has(event)) || !isPersonScope(scope)) return false;
     const own = this.own();
     if (!own || (inChat && own.me === HUMAN_ID)) return false;
-    const chat = inChat ? topic.slice(CHAT.length) : this.chatOf(event, data);
-    return !!chat && this.other(own, chat);
+    const chats = inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data);
+    return chats.some((chat) => !!chat && this.other(own, chat));
   }
 
   /** agent.activity for a connection of `scope`: the same object when nothing in it is another CEO's own. */
@@ -91,14 +97,16 @@ export class OwnEvents {
     return theirs;
   }
 
-  private chatOf(event: EventName, data: unknown): string | undefined {
-    if (event === 'conversation.upserted') return (data as { id: string }).id;
-    if (event !== 'run.item') return (data as { conversationId?: string }).conversationId;
+  private chatsOf(event: EventName, data: unknown): string[] {
+    if (event === 'conversation.upserted') return [(data as { id: string }).id];
+    if (event === 'run.upserted') return chatsOfRun(this.services(), data as Run);
+    if (event !== 'run.item') return [(data as { conversationId?: string }).conversationId ?? ''];
     const { runId } = data as { runId: string };
     if (!this.runs.has(runId)) {
       if (this.runs.size >= RUNS_MAX) this.runs.delete(this.runs.keys().next().value!);
-      this.runs.set(runId, this.services().runs.get(runId)?.conversationId);
+      const run = this.services().runs.get(runId);
+      this.runs.set(runId, run ? chatsOfRun(this.services(), run) : []);
     }
-    return this.runs.get(runId);
+    return this.runs.get(runId)!;
   }
 }

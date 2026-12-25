@@ -33,7 +33,7 @@ import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
-import { readAgentLog } from '../../runs/log.ts';
+import { latestTurns, readAgentLog } from '../../runs/log.ts';
 import { agentContext } from '../../context/context-ask.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
 import { liveSyncOf } from '../../devices/sync/live.ts';
@@ -42,7 +42,7 @@ import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
 import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
-import { withoutTheirs } from '../own-events.ts';
+import { chatsOfRun, withoutTheirs } from '../own-events.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.ts';
 import { personActivity } from '../../people/events.ts';
@@ -187,9 +187,10 @@ export function register(table: HandlerTable): void {
     ctx.services.org.require(agentId);
     const limit = optNum(o, 'limit', { min: 1, max: 200 }) ?? 50;
     // B-057: the agent's own turns – its splits' runs are listed under their groups (splits.list).
-    const runs = ctx.services.runs.listTopLevel?.(agentId, limit) ?? ctx.services.runs.list(agentId, limit);
     const who = actorOf(ctx);
-    return runs.filter((run) => !run.splitId && !who.others(run.conversationId)); // splitId: a journal without listTopLevel
+    if (who.theirs().length) return latestTurns(ctx.services.db, agentId, limit, { hides: who.others }).slice(0, limit); // left out before the limit counts
+    const runs = ctx.services.runs.listTopLevel?.(agentId, limit) ?? ctx.services.runs.list(agentId, limit);
+    return runs.filter((run) => !run.splitId); // a journal without listTopLevel
   });
   table.add('agents.log', { agent: 'open', params: {
     type: 'object',
@@ -207,7 +208,7 @@ export function register(table: HandlerTable): void {
     const runId = id(input(params), 'runId');
     const who = actorOf(ctx);
     const run = ctx.services.runs.get(runId);
-    if (!run || (who.others(run.conversationId) && !who.access(run.conversationId!))) notFound('Run', { runId });
+    if (!run || chatsOfRun(ctx.services, run).some((chat) => who.others(chat) && !who.access(chat))) notFound('Run', { runId });
     return ctx.services.runs.items(runId);
   });
   table.add('runs.cancel', { agent: 'open', params: {

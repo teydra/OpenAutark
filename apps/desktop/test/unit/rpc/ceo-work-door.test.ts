@@ -2,7 +2,7 @@
 // other's own chat. The agent's page shows that it works, and nothing of what: no run, no step, no part and no text of its
 // request. Named by its id the first CEO may read a run or its parts, as the chat itself; for a later CEO they do not exist.
 // Owns: the runs, log, parts, context and running work of an agent as answers (rpc/handlers/org.ts, splits.ts,
-// context/context-ask.ts) and as events (rpc/own-events.ts), through the real server.
+// context/context-ask.ts) and as events (rpc/own-events.ts), through the real server; the 1:1 a phone step names (phone/step.ts).
 // Never: the chat itself (ceo-chats-door.test.ts), buttons in it (ceo-buttons-door.test.ts), or a real agent.
 
 import { test } from 'node:test';
@@ -10,7 +10,9 @@ import assert from 'node:assert/strict';
 import { startContextAnswers } from '../../../src/runtime/context/context-ask.ts';
 import { recordModelRequest } from '../../../src/runtime/context/model-request.ts';
 import type { SplitService } from '../../../src/runtime/contracts/splits.ts';
+import { phoneStep } from '../../../src/runtime/phone/step.ts';
 import { withoutTheirs } from '../../../src/runtime/rpc/own-events.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { ContextPart } from '../../../src/shared/api/methods.ts';
 import type { AgentActivity, Run } from '../../../src/shared/model/runs.ts';
 import type { SplitGroupView } from '../../../src/shared/model/splits.ts';
@@ -68,6 +70,57 @@ for (const user of [1, 2] as const) {
     assert.deepEqual(await list(session(at), { agentId: OTTO }), ['mine', 'theirs', 'free']);
   });
 
+  test(`CEO ${user}: a part's own run counts to the chat its split was made in`, async (t) => {
+    const at = pc(t, user);
+    const made: Record<string, string> = { mine_part: at.mine.id, theirs_part: at.theirs.id };
+    at.services.splits = {
+      get: (id: string) => ({ split: { id }, group: { id: `grp_${id}`, conversationId: made[id] } }),
+    } as unknown as SplitService;
+    const agents = session(at);
+    for (const client of [at.window, at.phone, agents]) await client.call('events.subscribe', { topics: [`runs:${OTTO}`] });
+    for (const splitId of ['mine_part', 'theirs_part']) {
+      at.services.runs.start({ id: `run_${splitId}`, agentId: OTTO, trigger: 'event', splitId });
+      at.services.runs.item(`run_${splitId}`, { kind: 'note', data: { text: 'step', commentary: true } });
+    }
+    await settle();
+    const parts = (answer: unknown) => ['run_mine_part', 'run_theirs_part'].filter((id) => JSON.stringify(answer).includes(id));
+    for (const event of ['run.upserted', 'run.item'] as const) {
+      for (const client of [at.window, at.phone]) assert.deepEqual([event, parts(client.events(event))], [event, ['run_mine_part']]);
+      assert.deepEqual([event, parts(agents.events(event))], [event, ['run_mine_part', 'run_theirs_part']]);
+    }
+    for (const client of [at.window, at.phone]) {
+      assert.deepEqual([await code(client, 'runs.items', { runId: 'run_mine_part' }), await code(client, 'runs.items', { runId: 'run_theirs_part' })], [undefined, other]);
+    }
+  });
+
+  test(`CEO ${user}: newer turns in the other CEO's chat do not push one's own out of a short list`, async (t) => {
+    const at = pc(t, user);
+    works(at);
+    for (const id of ['run_a', 'run_b', 'run_c']) {
+      at.services.runs.start({ id, agentId: OTTO, trigger: 'message', conversationId: at.theirs.id });
+      at.clock.advance(1000);
+    }
+    const ids = async (client: TestClient, limit: number) => (await client.call<Run[]>('agents.runs', { id: OTTO, limit })).map((run) => run.id);
+    for (const client of [at.window, at.phone]) assert.deepEqual([await ids(client, 1), await ids(client, 2)], [['run_free'], ['run_free', 'run_mine']]);
+    assert.deepEqual(await ids(session(at), 2), ['run_c', 'run_b']);
+  });
+
+  test(`CEO ${user}: a phone step in the other CEO's chat makes no 1:1 for the CEO of this PC, and names one that is there`, (t) => {
+    const at = pc(t, user);
+    const step = (agentId: string, more: object) => phoneStep({
+      agent: { id: agentId, name: 'Agent' }, runId: 'run_1', signal: new AbortController().signal, services: at.services, ...more,
+    } as unknown as ToolContext);
+    const count = () => at.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM conversations')!.n;
+    const before = count();
+    for (const more of [{ conversationId: at.theirs.id }, { split: { splitId: 'spl_1', parentConversationId: at.theirs.id } }]) {
+      const { chat, room } = step(MARA, more);
+      assert.deepEqual([chat, room, count()], [undefined, at.theirs.id, before]);
+      assert.equal(step(OTTO, more).chat, at.mine.id);
+    }
+    const made = step(MARA, { conversationId: at.mine.id }).chat;
+    assert.ok(made, 'control: from one\'s own chat it is made');
+    assert.equal(count(), before + 1);
+  });
   test(`CEO ${user}: the text of an agent's last request is not shown when it was made in the other CEO's chat`, async (t) => {
     const at = pc(t, user);
     Object.assign(at.services, { secrets: { redact: (text: string) => text } });

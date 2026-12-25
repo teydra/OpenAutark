@@ -34,7 +34,7 @@ function answer(ctx: ToolContext, chatId: string): ReturnType<typeof json> {
 }
 
 /** With two CEOs, which one `other` is: by their record, or as `human` the one whose own chat this turn is in; undefined: this PC's, or no CEO. */
-function ceoMeant(ctx: ToolContext, other: string): string | undefined {
+export function ceoMeant(ctx: ToolContext, other: string): string | undefined {
   const own = other === HUMAN_ID || isPersonId(other) ? ownChats(ctx.services) : undefined;
   if (!own?.several) return undefined;
   if (other !== HUMAN_ID) return own.isCeo(other) ? other : undefined;
