@@ -1,4 +1,11 @@
-# How often each of the 13 nets misses each way of saying the words, and the same calls over a room's own steady noise (10 and 5 dB below them, and as loud).
-# Limits and wrong hits come from table-r2 (run 51701140181). The quiet noises run on their own as 51713007604.
-1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small as:heard-r2-ways
-1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small noise10,noise5,noise0 as:heard-r2-ways-soft
+1 limits choose both 100 8 wide=wide1,fshort=four-short others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:limits-r4-1
+1 limits choose both 100 8 tshort=three-short,flost=four-lost others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:limits-r4-2
+2 listen choose both 100 8 wide=wide1,tshort=three-short,fshort=four-short,flost=four-lost limits-r4-1+limits-r4-2 1/4 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-r4-1
+2 listen choose both 100 8 wide=wide1,tshort=three-short,fshort=four-short,flost=four-lost limits-r4-1+limits-r4-2 2/4 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-r4-2
+2 listen choose both 100 8 wide=wide1,tshort=three-short,fshort=four-short,flost=four-lost limits-r4-1+limits-r4-2 3/4 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-r4-3
+2 listen choose both 100 8 wide=wide1,tshort=three-short,fshort=four-short,flost=four-lost limits-r4-1+limits-r4-2 4/4 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-r4-4
+2 cpu wide=wide1,tshort=three-short,fshort=four-short,flost=four-lost ground-choose-proof1 as:cpu-r4
+3 count others-supertonic-de,others-supertonic-en,try:others-supertonic-xx,de-sentence.thorsten,choose-music,choose-fleurs-de-dev,choose-fleurs-en-dev,choose-yodas-de-00000100,choose-yodas-en-00000100 heard-r4-1+heard-r4-2+heard-r4-3+heard-r4-4+cpu-r4 as:table-r4
+3 quiet rows-still-long wide=wide1 tshort=three-short fshort=four-short flost=four-lost tops:limits-r4-1+limits-r4-2 as:still-r4
+4 heard ways1 table-r4 ground-choose-proof1 wide=wide1,tshort=three-short,fshort=four-short,flost=four-lost as:heard-r4-ways
+4 heard ways1 table-r4 ground-choose-proof1 wide=wide1,tshort=three-short,fshort=four-short,flost=four-lost noise10,noise5,noise0 as:heard-r4-ways-soft
