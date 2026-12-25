@@ -1996,4 +1996,7 @@ public final class UseService extends AccessibilityService {
         @Override public int childCount() { return info.getChildCount(); }
         @Override public ScreenTree.Node child(int index) { AccessibilityNodeInfo child = info.getChild(index); return child == null ? null : new Wrapped(child); }
     }
+
+    // THROWAWAY (Proof)
+    @Override protected void dump(java.io.FileDescriptor fd, java.io.PrintWriter out, String[] args) { Proof.dump(this, out, args); }
 }

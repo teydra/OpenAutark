@@ -291,6 +291,7 @@ final class Dictation {
     /** Starts recording (main thread); false when the microphone could not be opened. */
     boolean start() {
         began = SystemClock.elapsedRealtime();
+        Proof.event("start", called ? "wake" : "mic");
         if (mic.start(this::heard, this::end)) return true; // the microphone went: the owner finishes with what was heard
         take.drop();
         held.drop();

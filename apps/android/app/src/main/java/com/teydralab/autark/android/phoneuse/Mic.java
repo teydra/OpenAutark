@@ -105,7 +105,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
             return null;
         }
         AudioRecord mine = record;
-        return new LiveMic.Recorder() {
+        return new CableMic(new LiveMic.Recorder() {
             /** Never waits: a read that hangs would hide a dead microphone from LiveMic. */
             @Override public int read(short[] into, int from, int count) {
                 return mine.read(into, from, count, AudioRecord.READ_NON_BLOCKING);
@@ -114,6 +114,6 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
                 try { mine.stop(); } catch (RuntimeException ignored) { /* already stopped */ }
                 mine.release();
             }
-        };
+        });
     }
 }
