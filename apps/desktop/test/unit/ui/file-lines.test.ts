@@ -215,6 +215,29 @@ test('a full phone that cannot note how much was fetched today fetches nothing a
   assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: 1, bytes: SIZE }, 'what was never asked for is not counted');
 });
 
+test('a write of that count that never settles holds nothing up for good: ten seconds later the next ask fetches its picture', async (t) => {
+  const on = phone(t);
+  t.after(() => { idb.late = undefined; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const turns = async () => { for (let n = 0; n < 60; n++) await new Promise((done) => { setImmediate(done); }); };
+  /** So much time passes on this test's clock, and what it set off is done. */
+  const pass = async (ms: number) => { await turns(); t.mock.timers.tick(ms); await turns(); };
+  let stuck = 0;
+  idb.late = (key) => (key === 'put:file-ahead' && !stuck++ ? new Promise(() => undefined) : undefined);
+  on.lines(row('m1', 'c1', [picture('p1')]));
+  await pass(5);
+  assert.deepEqual([stuck, on.pc.asked], [1, []], 'the first write has begun, and nothing is asked for before it is there');
+  await pass(9_000);
+  on.connect();
+  await pass(5);
+  assert.deepEqual([stuck, on.pc.asked], [1, []], 'a slow storage gets its time');
+  await pass(1_000);
+  on.connect();
+  await pass(5);
+  assert.deepEqual([on.pc.asked, holdsFile('p1')], [['p1'], true]);
+  assert.deepEqual(idb.rows.get('file-ahead'), { since: NOW, files: 1, bytes: SIZE }, 'the write that never came is not counted');
+});
+
 test('a picture in an agent’s block takes no more of the day than it is big, also when its load breaks', async (t) => {
   const on = phone(t);
   const [b1, b2, big, no, cut] = ['b1', 'b2', 'b3', 'b4', 'b5'].map((id) => id.padEnd(64, '0')) as [string, string, string, string, string];

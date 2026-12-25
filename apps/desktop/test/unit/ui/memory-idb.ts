@@ -20,7 +20,7 @@ export interface MemoryIdb {
   /** True: no request is ever answered. */
   silent?: boolean;
   /** Named by a test: a read of this key, or of the range that starts with it, is answered only after that (or fails with its
-   *  error); so is a delete, as 'delete:<key>'. */
+   *  error); so is a delete, as 'delete:<key>', and a put, as 'put:<key>'. */
   late?(key: string): Promise<void> | undefined;
 }
 
@@ -48,7 +48,7 @@ export function memoryIdb(): MemoryIdb {
       tx.oncomplete?.();
     };
     const settle = () => { if (!waiting && !idb.silent) setImmediate(() => { if (!waiting) end(); }); };
-    const request = (work: () => unknown, key = ''): Request => {
+    const request = (work: () => unknown, key: string): Request => {
       const req: Request = {};
       waiting++;
       const answer = () => setImmediate(() => {
@@ -75,7 +75,7 @@ export function memoryIdb(): MemoryIdb {
         if (idb.fault?.when(key)) throw Object.assign(new Error('the disk is full'), { name: idb.fault.name });
         change((rows) => { rows.set(key, value); });
         put.push(key);
-      }),
+      }, `put:${key}`),
       delete: (range: Range | string) => request(() => { for (const key of keys(range)) change((rows) => { rows.delete(key); }); }, `delete:${typeof range === 'string' ? range : range.lower}`),
       getAllKeys: (range: Range) => request(() => keys(range), range.lower),
       getAll: (range: Range) => request(() => keys(range).map((key) => { idb.read.push(key); return mine.get(key); }), range.lower),

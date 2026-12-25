@@ -73,6 +73,10 @@ const scoped = (extra: Record<string, unknown> = {}) => snapshot({ draftScope: '
 /** Never sent, or read by its author's start (the snapshots): these stay, whoever is paired. */
 const STAYS: Array<[string, unknown]> = [
   ['offline', snapshot()], ['offline-scoped', scoped({ pairing: OLD })], ['chat:cl_1', { id: 'cl_1', body: 'waits for a PC' }], ['draft:ch_0', { text: 'half a line' }], ['take:compose:ch_0', { blob: new Blob(['voice']), at: 1 }],
+  ['take-older:compose:ch_0|1:tk_1', { blob: new Blob(['older']), id: 'tk_1', at: 1 }], ['take-attached:compose:ch_0|tk_2', { fileId: 'fil_3', take: { blob: new Blob(['a chip']), id: 'tk_2', at: 2 } }],
+  ['take-line:compose:ch_0|chat:cl_1', { recordings: [] }], ['take-lines-indexed', true],
+  ['owner-draft:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/1', text: 'not on a PC yet', attachments: [] }], ['person-draft:per_nils:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/2', text: 'a member’s only copy', attachments: [] }],
+  ['draft-answered:owner-draft:ch_5', { rev: 'req_1/0', at: 1 }],
   ['taskdraft:line', { text: 'a to-do' }], ['feedback:f1', { text: 'a report' }],
 ];
 const ENTRIES_STAY = { 'wf.token': 'x', 'feedback-draft': 'half a report', 'wf.draft.form': '{}', 'wf.revoked': '1', 'autark.size': '2' };

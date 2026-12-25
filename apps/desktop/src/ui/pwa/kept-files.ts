@@ -39,7 +39,7 @@ export const TIDY_FILES = 8;
 const WAITING_MAX = 64 * MB;
 /** Room made beyond what was asked for: the next few lines fit too. */
 const SPARE_ROOM = 8 * MB;
-/** The longest a refused recording or line waits for room: a slow storage gets its time, one that stands still holds nothing up. */
+/** The longest a refused recording or line waits for room, and saveAhead for its write: a slow storage gets its time, one that stands still holds nothing up. */
 const ROOM_WAIT_MS = 10_000;
 
 /** What the store stands on (the page's storage and clock; a test's own). */
@@ -407,10 +407,10 @@ export async function savedAhead(): Promise<Ahead | undefined> {
   return found && [found.since, found.files, found.bytes].every(Number.isFinite) ? (found as Ahead) : undefined;
 }
 
-/** Throws when the storage does not take it (a full disk). */
+/** Throws when the storage does not take it (a full disk) or gives no answer for ROOM_WAIT_MS: the queue then goes on. */
 export async function saveAhead(count: Ahead): Promise<void> {
   const from = era;
-  await serial(async () => { if (from === era) await idbSet(AHEAD, { ...count }); });
+  await serial(async () => { if (from === era && (await within(idbSet(AHEAD, { ...count }), ROOM_WAIT_MS)) === SILENT) throw new Error('the storage does not answer'); });
 }
 
 /** Everything goes (this device was removed from its company). */
