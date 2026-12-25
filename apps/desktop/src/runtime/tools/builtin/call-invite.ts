@@ -89,17 +89,19 @@ const invite = defineTool<{ call?: string; agents?: string[]; people?: string[];
     for (const wanted of (args.people ?? []).slice(0, 5)) {
       // a person by id or by name, as chat.open names them (chat-joins.ts namedOne): an agent knows the name, not the per_… id
       const key = wanted.trim().toLowerCase();
-      const id = key === 'the person' || key === 'person' ? HUMAN_ID : namedOne(ctx, wanted);
+      const said = key === 'the person' || key === 'person' ? HUMAN_ID : wanted;
+      const id = namedOne(ctx, said);
       if (typeof id !== 'string') { result.refused.push({ name: wanted, why: id.refused }); continue; }
       if (!isHumanActor(id)) { result.refused.push({ name: wanted, why: 'an agent, not a person – name it under agents' }); continue; }
       // With several CEOs `human` is the one whose own chat I am in, else the one whose own chat the call runs in, else this PC's.
-      const ceo = ceoMeant(ctx, id) ?? (id === HUMAN_ID ? own?.inChat(call.conversationId) : undefined);
+      const ceo = ceoMeant(ctx, id, said) ?? (id === HUMAN_ID ? own?.inChat(call.conversationId) : undefined);
       const away = ceo !== undefined && ceo !== own?.me ? ceo : undefined;
       if (away === undefined ? ceo !== undefined || !isPersonId(id) : own?.inChat(call.conversationId) === away) {
-        // In the call `human` is this PC's CEO, so the first CEO cannot be told apart there on the second one's PC.
-        if (away !== HUMAN_ID && call.people.some((person) => person.id === (away ?? HUMAN_ID) && person.state === 'in')) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
+        const other = away === undefined ? undefined : ctx.services.numbers?.userOf(away);
+        // On a leg `human` is this PC's CEO; the other one goes by their name there (call-people.ts), as in ringColleague.
+        if (call.people.some((person) => person.state === 'in' && (away === undefined ? person.id === HUMAN_ID : person.id !== HUMAN_ID && person.name === other?.name))) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
         if (!rings) { result.refused.push({ name: wanted, why: 'calls are not available in this runtime' }); continue; }
-        const user = away === undefined ? undefined : ctx.services.numbers?.userOf(away)?.n;
+        const user = other?.n;
         const rung = await ringPerson(ctx.services, rings, {
           ...(user !== undefined ? { person: HUMAN_ID, ceo: user } : {}),
           conversationId: call.conversationId, agentId: me, why, devices: Array.isArray(args.devices) && args.devices.length ? args.devices : 'auto', alert: args.alert === 'display' ? 'display' : 'sound',

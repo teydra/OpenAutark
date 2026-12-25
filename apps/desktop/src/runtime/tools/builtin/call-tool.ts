@@ -96,7 +96,7 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
     const devices = args.devices ?? 'all';
     if (devices !== 'all' && (!Array.isArray(devices) || !devices.length)) return failure('Choose all or one or more devices.');
     // The ring stands in that CEO's own 1:1 (both CEOs' rows say `human`), else in one that names them by their record, from before.
-    const ceo = numbered?.ref ?? ceoMeant(ctx, who);
+    const ceo = numbered?.ref ?? ceoMeant(ctx, who, user ? HUMAN_ID : raw);
     const person = ceo === undefined ? who : HUMAN_ID;
     const away = ceo === undefined || ceo === own?.me ? undefined : ctx.services.numbers?.userOf(ceo)?.n;
     let conversationId = findDirect(ctx.services, ctx.agent.id, person, true, ceo)

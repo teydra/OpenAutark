@@ -291,8 +291,9 @@ export function register(table: HandlerTable): void {
     properties: { callId: { type: ['string', 'null'], maxLength: 64 } },
     additionalProperties: false,
   } }, (params, ctx) => {
-    const o = input(params);
-    rings(ctx).decline(text(o, 'callId', { max: 64 }), callDevice(ctx));
+    const callId = text(input(params), 'callId', { max: 64 }), device = callDevice(ctx), chat = rings(ctx).chatOf(callId);
+    if (chat !== undefined) mayCall(ctx, chat); // another CEO's ring goes on, unless it rings here by name
+    rings(ctx).decline(callId, device);
     return { ok: true };
   });
   table.add('calls.live', { agent: 'open', params: {
