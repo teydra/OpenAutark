@@ -53,6 +53,7 @@ import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
 import { hostsPages, NO_PAGES_HERE, PAGE_SCOPE, pageConnection } from './page-client.ts';
+import { RunAgents } from './run-agents.ts';
 import { OPEN_MOVES, RunningWork, type WorkClient } from './running-work.ts';
 import { forPage, PAGES_HEAR } from '../security/page-calls.ts';
 import { mayReceive } from './scopes.ts';
@@ -70,8 +71,6 @@ export interface RpcServerDeps {
 
 /** Requests one connection may have running at once; more get `rate_limited`. */
 const MAX_INFLIGHT = 64;
-/** runId → agentId entries kept for routing `run.item` events. */
-const RUN_CACHE = 512;
 const NEVER = new AbortController().signal;
 
 /** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
@@ -105,7 +104,7 @@ export class RpcServer {
   private readonly deps: RpcServerDeps;
   private readonly table: HandlerTable;
   private readonly clients = new Set<Client>();
-  private readonly runAgents = new Map<string, string>();
+  private readonly runAgents = new RunAgents((runId) => this.deps.services().runs.get(runId));
   /** The last payload of each KEPT event. */
   private readonly kept = new Map<EventName, unknown>();
   private readonly offKept: Array<() => void> = [];
@@ -317,7 +316,7 @@ export class RpcServer {
 
   private forward(event: EventName, data: unknown): void {
     this.ownEvents.heard(event, data);
-    if (event === 'run.upserted') this.rememberRun(data as Run);
+    if (event === 'run.upserted') this.runAgents.remember(data as Run);
     if (event === 'device.upserted') this.dropRevoked(data as Device);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
@@ -327,7 +326,7 @@ export class RpcServer {
     if (event === 'run.item') {
       // Run items travel only on the insight stream of their agent (not to every 'org' subscriber).
       if (!this.anyRunsSubscriber()) return;
-      const agentId = this.agentOfRun((data as RunItem).runId);
+      const agentId = this.runAgents.of((data as RunItem).runId);
       if (!agentId) return;
       topic = `runs:${agentId}`;
     } else {
@@ -415,26 +414,6 @@ export class RpcServer {
   private anyRunsSubscriber(): boolean {
     for (const client of this.clients) if (hasRunsTopic(client.topics)) return true;
     return false;
-  }
-
-  private rememberRun(run: Run | undefined): void {
-    if (!run?.id || !run.agentId) return;
-    this.runAgents.delete(run.id);
-    this.runAgents.set(run.id, run.agentId);
-    if (this.runAgents.size > RUN_CACHE) this.runAgents.delete(this.runAgents.keys().next().value!);
-  }
-
-  private agentOfRun(runId: string | undefined): string | undefined {
-    if (!runId) return undefined;
-    const cached = this.runAgents.get(runId);
-    if (cached) return cached;
-    try {
-      const run = this.deps.services().runs.get(runId);
-      this.rememberRun(run);
-      return run?.agentId;
-    } catch {
-      return undefined;
-    }
   }
 
   /** A revoked or removed phone/browser loses its live connections immediately, not at the next reconnect. */
