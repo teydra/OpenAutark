@@ -1,8 +1,9 @@
 // Two CEOs of one company, at the door of one PC: the files, the notes and the keys of the other's own chat with an agent.
 // A file stands in a list only when a chat of the caller has it too; asked for by its id or its chat's the first CEO sees it
 // as the chat itself, and for a later CEO it does not exist. Nobody changes, deletes or stores anything in the other's chat.
-// Owns: media.* (rpc/handlers/media.ts, media/repo.ts, media/delete.ts), notes.* (rpc/handlers/notes.ts) and the keys taken
-// out of a chat (secrets/chat-capture.ts, secrets/text-capture.ts), as answers and as the media event, through the real server.
+// Owns: media.* (rpc/handlers/media.ts, media/repo.ts, media/delete.ts), notes.* (rpc/handlers/notes.ts), the keys taken
+// out of a chat (secrets/chat-capture.ts, secrets/text-capture.ts) and what secrets.list says of them, as answers and as the
+// media event, through the real server.
 // Never: the chat's lines (ceo-chats-door.test.ts), the library itself (media/), or a real keychain.
 
 import { test, type TestContext } from 'node:test';
@@ -14,6 +15,7 @@ import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import type { MediaUses } from '../../../src/shared/model/media-uses.ts';
 import type { MediaInfo } from '../../../src/shared/model/media.ts';
+import type { SecretInfo } from '../../../src/shared/model/security.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { type At, code, FIRST, OTTO, pc } from './ceo-pc.ts';
@@ -52,6 +54,14 @@ async function files(t: TestContext, user: 1 | 2, users?: UserEntry[]) {
   }
   await media.idle();
   return { at, media, own, free, both, theirs };
+}
+const KEY = ['sk', 'live_51HxYzAbCdEfGh1234567890abcdef'].join('_'); // put together at run time, as in secrets/text-capture.test.ts
+/** A vault without a real keychain. */
+function keys(at: At): SecretVault {
+  const host = { encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8')), decrypt: async (cipher: Uint8Array) => Buffer.from(cipher).toString('utf8') };
+  const vault = new SecretVault({ db: at.db, host, clock: at.clock });
+  Object.assign(at.services, { secrets: vault });
+  return vault;
 }
 const names = async (client: TestClient, params: object = {}) =>
   (await client.call<MediaInfo[]>('media.list', params)).map((file) => file.name.replace('.txt', '')).sort();
@@ -127,21 +137,28 @@ for (const user of [1, 2] as const) {
 
   test(`CEO ${user}: no key is taken out of the other CEO's chat or stored for it`, async (t) => {
     const at = pc(t, user);
-    const host = { encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8')), decrypt: async (cipher: Uint8Array) => Buffer.from(cipher).toString('utf8') };
-    const vault = new SecretVault({ db: at.db, host, clock: at.clock });
-    Object.assign(at.services, { secrets: vault });
-    const key = ['sk', 'live_51HxYzAbCdEfGh1234567890abcdef'].join('_'); // put together at run time, as in secrets/text-capture.test.ts
+    const vault = keys(at);
     const word = (chat: At['mine']) => chat.line.body.split(' ')[1];
     for (const [i, client] of [at.window, phone(at)].entries()) {
       assert.equal(await code(client, 'secrets.fromMessage', { messageId: at.theirs.line.id, value: word(at.theirs) }), changed);
       assert.equal(await code(client, 'secrets.capture', { conversationId: at.theirs.id, value: 'hidden', clientId: `theirs_${i}` }), changed);
-      assert.equal(await code(client, 'messages.send', { conversationId: at.theirs.id, body: `Pay with ${key}`, clientId: `send_${i}` }), changed);
+      assert.equal(await code(client, 'messages.send', { conversationId: at.theirs.id, body: `Pay with ${KEY}`, clientId: `send_${i}` }), changed);
     }
     assert.deepEqual([vault.list().length, at.chats.message(at.theirs.line.id)?.body], [0, at.theirs.line.body]);
     assert.equal(await code(phone(at), 'secrets.capture', { conversationId: at.mine.id, value: 'hidden', clientId: 'mine_1' }), undefined);
     assert.equal(await code(at.window, 'secrets.fromMessage', { messageId: at.mine.line.id, value: word(at.mine) }), undefined);
     assert.match(at.chats.message(at.mine.line.id)!.body, /^question secret:/);
     assert.equal(vault.list().length, 2);
+  });
+
+  test(`CEO ${user}: the key list, which both CEOs see, shows neither the line nor the chat a key came from`, async (t) => {
+    const at = pc(t, user);
+    keys(at);
+    assert.equal(await code(at.window, 'messages.send', { conversationId: at.mine.id, body: `Payroll key: ${KEY} for Anna`, clientId: 'send_1' }), undefined);
+    for (const client of [at.window, phone(at)]) {
+      const [entry, ...more] = await client.call<SecretInfo[]>('secrets.list');
+      assert.deepEqual([entry.label, entry.description, entry.conversationId, more.length], ['Payroll key', undefined, undefined, 0]);
+    }
   });
 }
 
@@ -153,4 +170,8 @@ test('with one CEO nothing is left out: every file is listed and described, its 
   const uses = await at.window.call<MediaUses>('media.uses', { fileId: both.id });
   assert.deepEqual(uses.messages.map((message) => message.preview).sort(), ['Order both', 'Payroll both']);
   assert.equal(await code(at.window, 'notes.save', { conversationId: at.theirs.id, text: 'changed' }), undefined);
+  keys(at);
+  await at.window.call('messages.send', { conversationId: at.mine.id, body: `Payroll key: ${KEY} for Anna`, clientId: 'send_1' });
+  const [entry] = await at.window.call<SecretInfo[]>('secrets.list');
+  assert.equal(entry.description, `Payroll key: secret://${entry.id} for Anna`, 'the line says what the key is for');
 });

@@ -8,7 +8,8 @@
 // "Save as secret"); an agent's own find through secrets.save with that message's seq (tools/builtin/secrets.ts,
 // showHandleIn): stored, then its handle stands there instead – the message's author edits it, so agents that read it
 // before get the edit notice. The label is the words before the key on its line ("OpenAI key: sk-…" → "OpenAI key"),
-// else the key's kind ("API key"); the description is that line with the handle. Captures run one at a time, so a send
+// else the key's kind ("API key"); the description is that line with the handle – none from a CEO's own chat while the
+// company has another CEO, who sees the same catalog. Captures run one at a time, so a send
 // retried while the first one still stores finds the key stored and stores nothing twice. An ```app fence keeps its
 // text as written (its page needs it), a marked piece of a secret:// handle is stored already, and an edit that
 // chat/message-edits.ts refuses (not the person's own text message) stores nothing.
@@ -22,6 +23,7 @@ import { personalText } from '../../shared/model/message-changes.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { appRanges, findKeys, inHandle } from '../../shared/secrets/token-patterns.ts';
+import { ownChats, type OwnDeps } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { actorOf } from '../rpc/actor.ts';
 import { id, input, optText } from '../rpc/params.ts';
@@ -91,8 +93,14 @@ function markedPiece(text: string, value: string): Piece {
   return { value, name: 'Secret from chat', kind: secretKind({ label: wordsBefore(text, at) }, value) };
 }
 
+/** The chat is one CEO's own, and another CEO sees the catalog too: its lines stay out of there. */
+function keepsLines(s: OwnDeps, conversationId: string | undefined): boolean {
+  const own = conversationId ? ownChats(s) : undefined;
+  return own?.several === true && own.inChat(conversationId!) !== undefined;
+}
+
 /** `text` with each piece stored (or found stored) and replaced by its handle; the ids in order. */
-async function capture(s: Services, text: string, pieces: Piece[], conversationId?: string): Promise<{ text: string; ids: string[] }> {
+async function capture(s: Services & OwnDeps, text: string, pieces: Piece[], conversationId?: string): Promise<{ text: string; ids: string[] }> {
   const ids: string[] = [];
   const fresh: Array<Piece & { id: string }> = [];
   const taken = s.secrets.list().map((info) => ({ id: info.id }));
@@ -104,20 +112,21 @@ async function capture(s: Services, text: string, pieces: Piece[], conversationI
     ids.push(pieceId);
     text = withHandle(text, piece.value, `secret://${pieceId}`);
   }
+  const lineStays = fresh.length > 0 && keepsLines(s, conversationId);
   for (const piece of fresh) {
     const handle = `secret://${piece.id}`;
     const at = text.indexOf(handle);
     const line = lineAt(text, at).line.trim();
     await s.secrets.save({
       id: piece.id, label: labelAt(text, at, piece.name), kind: piece.kind, value: piece.value,
-      ...(line !== handle ? { description: line.slice(0, 1000) } : {}), ...(conversationId ? { conversationId } : {}),
+      ...(line !== handle && !lineStays ? { description: line.slice(0, 1000) } : {}), ...(conversationId ? { conversationId } : {}),
     });
   }
   return { text, ids };
 }
 
 /** The keys `text` holds stored, and the text with their handles (see the header). */
-export function saveKeysIn(s: Services, text: string, conversationId?: string): Promise<{ text: string; ids: string[] }> {
+export function saveKeysIn(s: Services & OwnDeps, text: string, conversationId?: string): Promise<{ text: string; ids: string[] }> {
   return inTurn(() => capture(s, text, keyPieces(text), conversationId));
 }
 
@@ -134,7 +143,7 @@ function rewrite(s: Services, message: Message, body: string): void {
 }
 
 /** secrets.fromMessage: the marked piece `value`, else every key the message holds, stored and replaced there by its handle. */
-export function saveFromMessage(s: Services, messageId: string, value?: string): Promise<string[]> {
+export function saveFromMessage(s: Services & OwnDeps, messageId: string, value?: string): Promise<string[]> {
   return inTurn(async () => {
     const message = s.chats.message(messageId);
     if (!message) throw new WorkforceError('not_found', 'Message not found.');
