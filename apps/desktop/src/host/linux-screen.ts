@@ -35,23 +35,30 @@ const bytes = (...parts: Array<string | number[]>): string =>
 const COOKIE = 'MIT-MAGIC-COOKIE-1';
 const cookie: Array<string | number[]> = [[0, COOKIE.length], COOKIE, [0, 16]];
 
-/** `key`: makes the key file of screen :$n and names it in `$k`; it fails when the file is not whole. Its format (libXau): family, address,
- *  number, kind and key, each but the family with its length before it, two bytes, the high one first. The key stands in it twice: for any
- *  address and number (family ffff), which most programs take and which outlives a new name of the PC, and for this PC's name and this
- *  number (family 0100), because python-xlib, and with it pyautogui, takes no other. It never stands on a command line: others read those. */
+/** `key`: makes the key file of screen :$n and names it in `$k`, and in `$d` what is removed with the screen; it fails when the file is not
+ *  whole. The file lies in the user's own runtime folder under the name KDE gives its own there, xauth_: a snap program, as Ubuntu's Firefox
+ *  is one, may read no other name of ours in that folder, and nothing in a folder below it. Where there is no such folder, it lies in one of
+ *  its own in /tmp. In both nobody else can put a file in the key's place. Its format (libXau): family, address, number, kind and key, each
+ *  but the family with its length before it, two bytes, the high one first. The key stands in it twice (`half`: from the number on): for any
+ *  address (family ffff), which most programs take and which outlives a new name of the PC, and for this PC's name (family 0100), because
+ *  python-xlib, and with it pyautogui, takes no other. It never stands on a command line: others read those. (`c` is unset first: a variable
+ *  that came with the environment would hand it on.) */
 const SCREEN_KEY = [
   `size() { ${bytes(Array.from({ length: 65 }, (_, size) => size))} | tail -c +$(($1+1)) | head -c 1; };`, // a PC's name has at most 64
-  'key() { k=$(mktemp /tmp/autark-screen.XXXXXX) && c=$(head -c 16 /dev/urandom | base64) && h=$(uname -n) && {',
-  `${bytes([0xff, 0xff, 0, 0, 0, 0], ...cookie)}; echo $c | base64 -d;`,
-  `${bytes([1, 0, 0])}; size \${#h}; echo "$h" | head -c \${#h}; ${bytes([0])}; size \${#n}; echo $n | head -c \${#n}; ${bytes(...cookie)}; echo $c | base64 -d;`,
-  '} >"$k" && [ "$(wc -c <"$k")" -eq $((88+${#h}+${#n})) ]; };',
+  `half() { ${bytes([0])}; size \${#n}; echo $n | head -c \${#n}; ${bytes(...cookie)}; echo $c | base64 -d; };`,
+  'key() { unset c; [ "$XDG_RUNTIME_DIR" = "/run/user/$(id -u)" ] && d=$(mktemp "$XDG_RUNTIME_DIR/xauth_XXXXXX") && k=$d ||',
+  '{ d=$(mktemp -d /tmp/autark-screen.XXXXXX) && k=$(mktemp "$d/XXXXXX"); } &&',
+  'c=$(head -c 16 /dev/urandom | base64) && h=$(uname -n) && {',
+  `${bytes([0xff, 0xff, 0, 0])}; half; ${bytes([1, 0, 0])}; size \${#h}; echo "$h" | head -c \${#h}; half;`,
+  '} >"$k" && [ "$(wc -c <"$k")" -eq $((88+${#h}+2*${#n})) ]; };',
 ].join(' ');
 
 /** Xvfb on the first number from :99 that is really ours: two companies may start at the same moment, and then the lock file names the
- *  other one's. Its key is there before it starts, because Xvfb reads it then; no key, no screen. The loop beside it
- *  ends Xvfb after the app ($$ is the app's process: it takes this shell's place), because nothing else does outside the launcher's
- *  service, and touches the lock file and the key once an hour: /tmp is cleaned of old files. (The key only as read: Xvfb reads a changed
- *  one anew.) That service ends the loop with the app, so the key goes in a trap. */
+ *  other one's. Its key is there before it starts, because Xvfb reads it with the first program that connects; no key, no screen. The loop
+ *  beside it ends Xvfb after the app ($$ is the app's process: it takes this shell's place), because nothing else does outside the
+ *  launcher's service, and touches the lock file and the key once an hour: /tmp and the runtime folder are cleaned of old files. (The key
+ *  only as read: Xvfb reads a changed one anew.) When the loop is ended itself, as with that service, the screen and its key go together
+ *  (`end`); a terminal that closes does not end it (HUP), so it sees whether the app went with that terminal. */
 const OWN_SCREEN = [
   SCREEN_KEY,
   'own=; if [ -n "$DISPLAY" ] && [ "$DISPLAY" = "$AUTARK_SCREEN" ]; then own=1; unset DISPLAY XAUTHORITY; fi; unset AUTARK_SCREEN;',
@@ -59,16 +66,15 @@ const OWN_SCREEN = [
   'n=99; t=0; p=; x=none;',
   'while [ "$p" != $x ] && [ $t -lt 9 ]; do t=$((t+1));',
   'while [ -e /tmp/.X$n-lock ] || [ -e /tmp/.X11-unix/X$n ]; do n=$((n+1)); done;',
-  'key 2>/dev/null || { rm -f "$k"; break; };',
+  'key 2>/dev/null || { rm -rf "$d"; break; };',
   'Xvfb :$n -screen 0 1920x1080x24 -nolisten tcp -auth "$k" >/dev/null 2>&1 & x=$!;',
   'i=0; p=; while [ "$p" != $x ] && [ $i -lt 100 ] && kill -0 $x 2>/dev/null; do sleep 0.1; i=$((i+1)); p=; { read -r p </tmp/.X$n-lock; } 2>/dev/null; done;',
-  'if [ "$p" != $x ]; then kill $x 2>/dev/null; rm -f "$k"; n=$((n+1)); fi; done;',
+  'if [ "$p" != $x ]; then kill $x 2>/dev/null; rm -rf "$d"; n=$((n+1)); fi; done;',
   'if [ "$p" = $x ]; then',
   'i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done;',
   'export DISPLAY=:$n AUTARK_SCREEN=:$n XAUTHORITY="$k";',
-  '( trap "rm -f $k" EXIT; trap exit TERM;',
-  'i=0; while kill -0 $$; do sleep 5; i=$((i+1)); if [ $i -ge 720 ]; then i=0; touch -c /tmp/.X$n-lock; touch -a -c "$k"; fi; done;',
-  'c=; read -r c </proc/$x/comm; if [ "$c" = Xvfb ]; then kill $x; fi ) >/dev/null 2>&1 &',
+  '( end() { c=; read -r c </proc/$x/comm; if [ "$c" = Xvfb ]; then kill $x; fi; rm -rf "$d"; }; trap end EXIT; trap exit TERM; trap "" HUP;',
+  'i=0; while kill -0 $$; do sleep 5; i=$((i+1)); if [ $i -ge 720 ]; then i=0; touch -c /tmp/.X$n-lock; touch -a -c "$k"; fi; done ) >/dev/null 2>&1 &',
   'fi; fi;',
 ].join(' ');
 

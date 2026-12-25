@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { connect, createServer } from 'node:net';
+import { connect, createServer, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -92,17 +92,18 @@ const keysIn = (file: string) => {
   }
   return entries;
 };
-/** Asks an X server for a connection as any program does (X11 protocol, connection setup); true: it lets this one in. */
-const letsIn = (display: string, kind = '', key: Buffer = Buffer.alloc(0)) => new Promise<boolean>((resolve, reject) => {
+/** Asks an X server for a connection as any program does (X11 protocol, connection setup); undefined: it stays out. */
+const enter = (display: string, kind = '', key: Buffer = Buffer.alloc(0)) => new Promise<Socket | undefined>((resolve, reject) => {
   const padded = (part: Buffer) => Buffer.concat([part, Buffer.alloc((4 - (part.length % 4)) % 4)]);
   const hello = Buffer.alloc(12);
   hello.write('l');
   for (const [at, value] of [[2, 11], [6, kind.length], [8, key.length]] as const) hello.writeUInt16LE(value, at);
   const socket = connect(`/tmp/.X11-unix/X${display.slice(1)}`, () => socket.write(Buffer.concat([hello, padded(Buffer.from(kind)), padded(key)])));
-  socket.once('data', (answer) => { socket.destroy(); resolve(answer[0] === 1); });
-  socket.once('error', reject);
+  socket.once('data', (answer) => { if (answer[0] === 1) return resolve(socket); socket.destroy(); resolve(undefined); });
+  socket.on('error', reject); // also later, when the screen ends under a connection that stays: nothing hears it then
   socket.once('end', () => reject(new Error('the X server hung up without an answer')));
 });
+const letsIn = async (...hello: Parameters<typeof enter>): Promise<boolean> => { const socket = await enter(...hello); socket?.destroy(); return socket !== undefined; };
 
 const xvfb = linux && spawnSync('/bin/sh', ['-c', 'command -v Xvfb'], { stdio: 'ignore' }).status === 0;
 
@@ -121,13 +122,19 @@ test('on a real sh: each start by a company on our screen gets a live one of its
     const [display, ours, pid, last, key] = readFileSync(out, 'utf8').split('\n');
     assert.equal(pid, String(child.pid), 'the app keeps the process id its starter knows');
     assert.equal(last, 'two words');
-    return { display: display!, ours: ours!, key: key!, end: () => writeFileSync(`${out}.end`, '') };
+    return { display: display!, ours: ours!, key: key!, pid: pid!, end: () => writeFileSync(`${out}.end`, '') };
   };
   const lock = (display: string) => `/tmp/.X${display.slice(1)}-lock`;
 
   const gone = { DISPLAY: ':98765', AUTARK_SCREEN: ':98765', XAUTHORITY: '/tmp/autark-screen.ended' }; // what a company inherits whose screen ended
-  const two = await Promise.all([start('one', gone), start('two', gone)]);
+  const own = `/run/user/${process.getuid!()}`; // the runtime folder logind makes for this user
+  assert.ok(existsSync(own) || !process.env.GITHUB_ACTIONS, 'GitHub\'s Ubuntu has one; without it the key\'s place there would stay untested and nobody would see it');
+  const two = await Promise.all([start('one', { ...gone, XDG_RUNTIME_DIR: dir, c: 'named like the text\'s own' }), start('two', { ...gone, XDG_RUNTIME_DIR: own })]);
   assert.notEqual(two[0].display, two[1].display, 'started at the same moment, and still a screen for each');
+  assert.match(two[0].key, /^\/tmp\/autark-screen\.\w{6}\/\w{6}$/, 'a runtime folder that is not the user\'s own: a folder for the key alone');
+  if (existsSync(own)) assert.match(two[1].key, new RegExp(`^${own}/xauth_\\w{6}$`), 'in their own: the one name snap programs may read there');
+  const keyGone = (key: string) => !existsSync(key.startsWith(own) ? key : path.dirname(key));
+  assert.doesNotMatch(readFileSync(`/proc/${two[0].pid}/environ`, 'utf8'), /(?:^|\0)c=/, 'the key goes to the app in its file alone');
   for (const { display, ours, key } of two) {
     assert.match(display, /^:\d+$/);
     assert.notEqual(display, gone.DISPLAY);
@@ -135,27 +142,44 @@ test('on a real sh: each start by a company on our screen gets a live one of its
     assert.equal(readFileSync(`/proc/${readFileSync(lock(display), 'utf8').trim()}/comm`, 'utf8').trim(), 'Xvfb');
     assert.ok(existsSync(`/tmp/.X11-unix/X${display.slice(1)}`), 'ready before the app starts');
     assert.notEqual(key, gone.XAUTHORITY);
-    const file = statSync(key);
-    assert.deepEqual([file.mode & 0o777, file.uid], [0o600, process.getuid!()], 'only this user can read the key');
+    const [file, folder] = [key, path.dirname(key)].map((name) => statSync(name));
+    assert.deepEqual([file!.mode & 0o777, file!.uid], [0o600, process.getuid!()], 'only this user can read the key');
+    assert.deepEqual([folder!.mode & 0o777, folder!.uid], [0o700, process.getuid!()], 'or put another file in its place');
+    assert.equal(await letsIn(display), false, 'the first program that comes, without the key: it stays out');
     const [any, here, ...more] = keysIn(key);
     assert.equal(more.length, 0);
-    assert.deepEqual([any!.family, any!.address, any!.number], [0xffff, '', ''], 'for a program that takes a key for any address');
+    assert.deepEqual([any!.family, any!.address, any!.number], [0xffff, '', display.slice(1)], 'for a program that takes a key for any address');
     assert.deepEqual([here!.family, here!.address, here!.number], [256, os.hostname(), display.slice(1)], 'and for one that looks for this PC and this number');
     for (const { kind, key: secret } of [any!, here!]) {
       assert.deepEqual([kind, secret.length], ['MIT-MAGIC-COOKIE-1', 16]);
-      assert.ok(await letsIn(display, kind, secret), 'who has the key gets onto the screen');
+      // Stays connected, as the app does: Xvfb starts anew when its last program leaves, and hangs up on one that comes just then.
+      assert.ok(await enter(display, kind, secret), 'who has the key gets onto the screen');
     }
-    assert.equal(await letsIn(display), false, 'nobody else does');
+    assert.equal(await letsIn(display), false, 'nobody else does, also after that');
     assert.equal(await letsIn(display, any!.kind, Buffer.alloc(16)), false);
   }
   const keyOf = (one: { key: string }) => keysIn(one.key)[0]!.key;
   assert.ok(!keyOf(two[0]).equals(keyOf(two[1])), 'each screen has a key of its own');
   assert.equal(await letsIn(two[0].display, 'MIT-MAGIC-COOKIE-1', keyOf(two[1])), false);
   two[0].end();
-  await until('the first one\'s screen ended, and its key with it', () => !existsSync(lock(two[0].display)) && !existsSync(two[0].key));
+  await until('the first one\'s screen ended, and its key with it', () => !existsSync(lock(two[0].display)) && keyGone(two[0].key));
   assert.ok(existsSync(lock(two[1].display)) && existsSync(two[1].key), 'and only that one');
   two[1].end();
-  await until('the second one\'s screen ended, and its key with it', () => !existsSync(lock(two[1].display)) && !existsSync(two[1].key));
+  await until('the second one\'s screen ended, and its key with it', () => !existsSync(lock(two[1].display)) && keyGone(two[1].key));
+
+  const stopped = await start('stopped', gone);
+  const itsShell = new RegExp(`^\\d+ \\(sh\\) \\S ${stopped.pid} `); // a stat line: process id, name, state, parent
+  let loops: string[] = [];
+  await until('one process beside the app that ends the screen after it', () => { // for a blink the app's next `sleep` is an sh, too
+    loops = readdirSync('/proc').filter((name) => { try { return itsShell.test(readFileSync(`/proc/${name}/stat`, 'utf8')); } catch { return false; } });
+    return loops.length === 1;
+  });
+  process.kill(Number(loops[0]), 'SIGHUP'); // the terminal it was started in closes: it goes on, or nothing would hear the next one
+  await wait(300);
+  assert.ok(existsSync(`/proc/${loops[0]}`) && existsSync(stopped.key));
+  process.kill(Number(loops[0]), 'SIGTERM');
+  await until('it ended before the app: no screen stays without its key', () => !existsSync(lock(stopped.display)) && keyGone(stopped.key));
+  stopped.end();
 
   const greeter = createServer().listen('/tmp/.X11-unix/X98763'); // a live X server this user is not signed in to
   greeter.on('error', () => undefined); // the socket of a run that was killed: it is there, and that is all it takes
@@ -173,9 +197,12 @@ test('on a real sh: each start by a company on our screen gets a live one of its
   signedIn.end();
 
   mkdirSync(path.join(dir, 'full'));
-  writeFileSync(path.join(dir, 'full', 'mktemp'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  writeFileSync(path.join(dir, 'full', 'mktemp'), '#!/bin/sh\n[ "$1" = -d ] && /usr/bin/mktemp "$@" | tee "${0%/*}/made"\n', { mode: 0o755 }); // a folder, but no file
   const keyless = await start('keyless', { ...gone, PATH: `${path.join(dir, 'full')}:${process.env.PATH ?? '/usr/bin:/bin'}` });
   assert.deepEqual([keyless.display, keyless.ours, keyless.key], ['', '', ''], 'no room for a key file: no screen');
+  const made = readFileSync(path.join(dir, 'full', 'made'), 'utf8').trim();
+  assert.match(made, /^\/tmp\/autark-screen\.\w{6}$/);
+  assert.ok(!existsSync(made), 'and its folder is not left behind');
   keyless.end();
 
   const person = await start('person', { DISPLAY: ':98764', XAUTHORITY: '/home/a/key' });
