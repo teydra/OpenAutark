@@ -5,8 +5,8 @@
 //                      that one, else for the middle model of those both measured at the same two efforts
 //   per solved task  – that cost by the share of its tasks a model with this overall score solves in SWE-rebench: the
 //                      straight line through the models it measured
-// Rough: with the middle factor (25.12.2026), four of the five models both tests knew came out within a third of the measured
-// cost per solved task and one almost three times too high; the line alone misses the share by 12% on average.
+// Rough (25.12.2026): with the middle factor, four of the five models Arena measured at max and SWE-rebench at high came out
+// within a third of the measured cost per solved task and one 2.5 times too high; the line alone, each left out in turn: 12% off.
 // So an estimate has two digits and a field of its own (Row.estimated, ModelScores.estimated), marked "~" where agents read it.
 // Owns: the estimates and when too little is known for one. Never: a measured figure, or an estimate from another estimate.
 
