@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { FolderConflict, FolderView } from '../../../shared/model/folders.ts';
+import type { FolderView } from '../../../shared/model/folders.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import '../../contracts/phones.ts';
 import { realExisting, refusalOf, samePath, within } from '../../files/delete-zones.ts';
@@ -26,7 +26,7 @@ import { localAbsolute } from '../landing.ts';
 import { DevicesRepo } from '../repo.ts';
 import { selfId } from '../sync/home.ts';
 import type { Changed } from '../sync/kinds/kind.ts';
-import { heads, token } from './core.ts';
+import { Counts, SHOWN } from './counts.ts';
 import { diskSource } from './disk.ts';
 import { Engine } from './engine.ts';
 import { PhoneAway, phoneSource, phoneStep, type PhoneStep } from './phone-source.ts';
@@ -43,7 +43,6 @@ const PHONE_PATHS = 'darwin';
 const ASK_MS = 60_000;
 /** A decision may have to bring a big file first. */
 const DECIDE_MS = 10 * 60_000;
-const SHOWN = 100;
 const METHOD = 'sync.folder';
 /** The PCs that were asked for their records once (sync/kinds/folders.ts pulledFolders). */
 const ASKED = 'folders.again';
@@ -69,6 +68,7 @@ export class FolderSync {
   private readonly kv: KvRepo;
   private readonly options: FolderOptions;
   private readonly pieces: Pieces;
+  private readonly counts: Counts;
   /** "<folder>/<member>" → what keeps it in step. */
   private readonly engines = new Map<string, Engine>();
   private readonly asking = new Set<string>();
@@ -82,6 +82,7 @@ export class FolderSync {
     this.options = options;
     this.kv = new KvRepo(s.db);
     this.store = new FolderStore(s.db, () => s.clock.now());
+    this.counts = new Counts(this.store);
     this.pieces = new Pieces({ s, store: this.store, engine: (folder, member) => this.engines.get(`${folder}/${member}`), at: (...ask) => this.at(...ask) });
   }
 
@@ -161,6 +162,7 @@ export class FolderSync {
     if (!named.length) throw new WorkforceError('not_found', members.length ? 'That device has no part in this folder.' : 'There is no such synced folder.');
     const leaving = members.length - named.length < 2 ? members : named;
     this.s.db.tx(() => { for (const [id] of leaving) this.leave(folder, id); });
+    this.counts.forget(folder);
     await this.reconcile();
   }
 
@@ -178,11 +180,23 @@ export class FolderSync {
       .filter((id) => [...members.values()].some((member) => runnerOf(member) === id) && (id === me || this.s.devices.online(id)));
     if (!runners.length) throw new WorkforceError('unavailable', 'No device of this folder can be reached now.');
     await this.at(runners[0], { op: 'settle', ...input }, DECIDE_MS);
+    this.counts.forget(input.folder);
   }
 
   /** Every synced folder with its devices and what waits for a decision. */
-  list(): FolderView[] {
-    return [...this.store.folders()].map(([id, members]) => this.view(id, members));
+  async list(): Promise<FolderView[]> {
+    const views: FolderView[] = [];
+    for (const id of this.store.folders().keys()) {
+      const view = await this.one(id);
+      if (view) views.push(view);
+    }
+    return views;
+  }
+
+  /** One folder as list() shows it, while it has members. */
+  async one(id: string): Promise<FolderView | undefined> {
+    const members = this.store.members(id);
+    return members.size ? this.view(id, members) : undefined;
   }
 
   /** What another device (or this one) asks of a folder here: a place, a piece of a file, a decision. */
@@ -372,24 +386,10 @@ export class FolderSync {
     return want;
   }
 
-  private view(id: string, members: Map<string, Member>): FolderView {
+  private async view(id: string, members: Map<string, Member>): Promise<FolderView> {
+    const { files, waiting, conflicts, conflictCount } = await this.counts.of(id, [...members.keys()]);
     const me = selfId(this.s.db);
     const labels = this.labels(members);
-    const conflicts: FolderConflict[] = [];
-    const waiting = new Map<string, number>();
-    let conflictCount = 0;
-    for (const rel of this.store.open(id)) {
-      const rows = this.store.rows(id, rel);
-      const versions = heads(rows);
-      if (versions.length < 2) {
-        for (const member of members.keys()) if ((rows.get(member)?.sha ?? '') !== (versions[0]?.sha ?? '')) waiting.set(member, (waiting.get(member) ?? 0) + 1);
-      } else if (++conflictCount <= SHOWN) {
-        conflicts.push({
-          path: rel, shown: token(rows),
-          versions: versions.map((head) => ({ keep: head.members[0], devices: head.members.map((one) => labels.get(one)!), size: head.size, at: head.at, ...(head.sha ? {} : { deleted: true as const }) })),
-        });
-      }
-    }
     return {
       id, name: [...members.values()][0].name,
       members: [...members].sort(([a], [b]) => labels.get(a)!.localeCompare(labels.get(b)!)).map(([member, record]) => {
@@ -397,10 +397,14 @@ export class FolderSync {
         return {
           id: member, device: record.device, name: labels.get(member)!, path: record.path,
           online: !state?.away && (runnerOf(record) === me || this.s.devices.online(runnerOf(record))),
-          ...(state?.hold ? { hold: state.hold } : {}), ...(!state || state.reading ? { reading: state?.reading ?? 0 } : {}), files: this.store.count(id, member), waiting: waiting.get(member) ?? 0, ...(state?.stuck && waiting.has(member) ? { stuck: state.stuck } : {}), problems: state?.problems ?? 0,
+          ...(state?.hold ? { hold: state.hold } : {}), ...(!state || state.reading ? { reading: state?.reading ?? 0 } : {}), files: files.get(member) ?? 0, waiting: waiting.get(member) ?? 0, ...(state?.stuck && waiting.has(member) ? { stuck: state.stuck } : {}), problems: state?.problems ?? 0,
         };
       }),
-      conflicts, conflictCount,
+      conflicts: conflicts.map(({ path: at, shown, versions }) => ({
+        path: at, shown,
+        versions: versions.map((head) => ({ keep: head.members[0], devices: head.members.map((one) => labels.get(one)!), size: head.size, at: head.at, ...(head.sha ? {} : { deleted: true as const }) })),
+      })),
+      conflictCount,
       problems: this.here(id).flatMap(([, engine]) => [...engine.problems()].map(([at, why]) => ({ path: at, why }))).slice(0, SHOWN),
     };
   }
