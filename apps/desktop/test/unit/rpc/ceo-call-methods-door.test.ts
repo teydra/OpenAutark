@@ -46,8 +46,8 @@ const METHODS: Array<[string, Record<string, unknown>]> = [
   ['calls.realtimeOpen', {}],
   ['calls.realtimeOpen', { callId }],
   ['calls.peers', { callId }],
-  ['calls.signal', { callId, to: 'pc:dev_far', data: { type: 'hello' } }],
-  ['calls.voiceMiss', { callId, engine: 'on-device', why: 'no microphone' }],
+  ['calls.signal', { callId, to: 'pc:dev_far', data: { op: 'hello' } }],
+  ['calls.voiceMiss', { callId, engine: 'gpt-live', why: 'no microphone' }],
 ];
 
 for (const user of [1, 2] as const) {
@@ -72,7 +72,7 @@ for (const user of [1, 2] as const) {
     for (const conversationId of [at.mine.id, group]) {
       const started = await window.call<{ callId: string }>('calls.start', { conversationId });
       assert.ok(started.callId);
-      assert.deepEqual(await window.call('calls.peers', { conversationId, callId: started.callId }), { peers: [] });
+      assert.deepEqual((await window.call<{ peers: unknown[] }>('calls.peers', { conversationId, callId: started.callId })).peers, []);
     }
   });
 
@@ -100,9 +100,8 @@ for (const user of [1, 2] as const) {
       at.clock.advance(60_000);
     }
     const { callId: id } = await ring('pc');
-    for (const method of ['calls.start', 'calls.decline']) {
-      assert.equal(await code(phone, method, { conversationId: at.theirs.id, callId: id }), refused, 'it rings on the PC only');
-    }
+    assert.equal(await code(phone, 'calls.start', { conversationId: at.theirs.id, callId: id }), refused, 'it rings on the PC only');
+    assert.equal(await code(phone, 'calls.decline', { callId: id }), refused, 'it rings on the PC only');
     assert.equal((await window.call<{ callId: string }>('calls.start', { conversationId: at.theirs.id, callId: id })).callId, id);
     at.clock.advance(60_000);
     const again = await ring('pc');
