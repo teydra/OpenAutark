@@ -3467,7 +3467,12 @@ area). On the phone, files open with the system app.
   never as a message from the person. Neither text grants permission. The optional company marker
   `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
   `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
-  agents in Trust AI see it on the company page and can update it through settings.change. An older installation
+  agents in Trust AI see it on the company page and can update it through settings.change. Beside it stands
+  `profile.companyNote`, for everyone in the company: it syncs between the CEOs' PCs like any company setting, and
+  `devices/company-card.ts` brings it with the name and the logo to a member's PC that is only their seat. There it is
+  read-only (`Device.seat`, `security/pc-security.ts` `refuseOnMemberPc`). It travels with the version of its line in
+  the change list, so a CEO's PC that was off does not bring an older one back while the PC that gave the newer one is
+  still in the company. An older installation
   with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
