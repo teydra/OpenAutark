@@ -28,7 +28,9 @@ export function FirstPiece({ id, children }: { id: string; children: (ask: Ask, 
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
   const { away, late, again } = usePhoneWait(!first, failed ? undefined : id);
-  const ask = useMemo(() => first && piecesAfter(id, first), [first]);
+  const life = useMemo(() => ({ over: false }), []);
+  useEffect(() => () => { life.over = true; }, []);
+  const ask = useMemo(() => first && piecesAfter(id, first, () => !life.over), [first]);
   useEffect(() => {
     let alive = true;
     setFailed('');

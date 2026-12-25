@@ -173,6 +173,9 @@ function saveFacts(id: string, row: Facts): void {
   void serial(async () => { if (rows.get(id) === row) await idbSet(FACTS + id, row); }).catch(() => undefined);
 }
 
+/** False: this phone keeps no file of this size, so nobody loads one only for that. A disk that is full shows at the write. */
+export const wouldKeep = async (bytes: number, mime: string): Promise<boolean> => (await filesReady()) && bytes <= Math.min(KEPT_FILE_MAX, (await shares())[isPicture(mime) ? 'pictures' : 'others'] / 4);
+
 /** Keeps a file that was loaded, or sent from this phone. Never throws; the same file twice is written once. */
 export async function keepFile(id: string, blob: Blob, more: { ref?: FileRef } = {}): Promise<void> {
   const from = era;
@@ -180,15 +183,12 @@ export async function keepFile(id: string, blob: Blob, more: { ref?: FileRef } =
   if (more.ref) rememberRef(more.ref);
   const had = rows.get(id);
   if (had?.bytes === blob.size) { used(id, had); return; }
-  const picture = isPicture(blob.type);
-  const share = await shares();
-  if (from !== era || rows.get(id) !== had) return;
-  if (blob.size > Math.min(KEPT_FILE_MAX, (picture ? share.pictures : share.others) / 4)) return;
+  if (!(await wouldKeep(blob.size, blob.type)) || from !== era || rows.get(id) !== had) return;
   let waiting = blob.size;
   for (const other of writing.values()) waiting += other.size;
   if (waiting > WAITING_MAX) return;
   const of = [...copies].find(([, copy]) => copy === id)?.[0];
-  const row: Facts = { bytes: blob.size, picture, at: parts.now(), ...(had?.lines ? { lines: had.lines } : {}), ...(of ? { of } : {}) };
+  const row: Facts = { bytes: blob.size, picture: isPicture(blob.type), at: parts.now(), ...(had?.lines ? { lines: had.lines } : {}), ...(of ? { of } : {}) };
   rows.set(id, row);
   writing.set(id, blob);
   let kept = false;

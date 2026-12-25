@@ -1,6 +1,6 @@
 // 25.12.2026: a long text on the phone (lib/file-piece.ts) is read from what the phone keeps (pwa/kept-files.ts), at any
-// place in it and without a connection, also when the storage is slow; one opened from the PC is kept for the next time. A
-// PC's page asks its PC for every piece, as before.
+// place in it and without a connection, also when the storage is slow; one opened from the PC is kept for the next time,
+// comes only once, and only as long as its view is open. A PC's page asks its PC for every piece, as before.
 // Owns: these assertions over a storage in memory and a PC in the test's hand. Never: draws the text (phone-files-view.test.ts).
 
 import { test } from 'node:test';
@@ -13,8 +13,8 @@ const idb = memoryIdb();
 const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { pieceAt, piecesAfter } = await import('../../../src/ui/lib/file-piece.ts');
 const { PREVIEW_MAX } = await import('../../../src/ui/lib/files.ts');
-const { keepFile, restartFileStore } = await import('../../../src/ui/pwa/kept-files.ts');
-const { PIECE } = await import('../../../src/ui/workspace/long-text/bytes.ts');
+const { keepFile, keptFile, restartFileStore } = await import('../../../src/ui/pwa/kept-files.ts');
+const { FileBytes, PIECE } = await import('../../../src/ui/workspace/long-text/bytes.ts');
 
 const always = () => true;
 const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
@@ -33,19 +33,22 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   }
 }
 
-/** A phone with an empty store and a PC that has `whole`; `asked` are the places it was asked for. */
-function phone(whole: Uint8Array) {
-  const pc = { online: true, asked: [] as number[] };
+/** A phone with an empty store and a PC that has `whole`; `asked` are the places it was asked for (or what else it was asked), `sent` the bytes it gave, `most` of them in one answer. */
+function phone(whole: Uint8Array, grant = 1e12) {
+  const pc = { online: true, gone: false, asked: [] as Array<number | string>, sent: 0, most: PIECE };
   idb.late = undefined;
   idb.rows.clear();
-  const start = () => restartFileStore({ idle: () => undefined, grant: async () => 1e12, now: () => Date.now() });
+  const start = () => restartFileStore({ idle: () => undefined, grant: async () => grant, now: () => Date.now() });
   start();
   const call = async (method: string, params: { offset?: number }) => {
-    assert.equal(method, 'files.piece');
     const offset = params.offset ?? 0;
-    pc.asked.push(offset);
-    if (!pc.online) throw lost();
-    return { data: Buffer.from(whole.subarray(offset, offset + PIECE)).toString('base64'), size: whole.length, mime: 'text/plain' };
+    pc.asked.push(method === 'files.piece' ? offset : method);
+    await pause(5);
+    if (!pc.online || method !== 'files.piece') throw lost();
+    if (pc.gone) throw Object.assign(new Error('no such file'), { code: 'not_found' });
+    const part = whole.subarray(offset, offset + pc.most);
+    pc.sent += part.length;
+    return { data: Buffer.from(part).toString('base64'), size: whole.length, mime: 'text/plain' };
   };
   Object.assign(rpc, { call });
   /** Asks a lost PC again at once, not after a second. */
@@ -132,6 +135,76 @@ test('a text opened from the PC is kept behind its first piece, and read on with
   start();
   same(await pieceAt('log', 3 * PIECE, () => false, quick), whole, 3 * PIECE);
   assert.equal(pc.asked.length, asked);
+});
+
+for (const most of [PIECE, 700_000]) {
+  test(`a text that comes in answers of ${most} bytes ${most === PIECE ? 'costs its size once' : 'is right at every place'}, left at its start or read through at once, and is kept`, async () => {
+    const whole = text(6 * PIECE + 5);
+    for (const through of [false, true]) {
+      const { pc } = phone(whole);
+      pc.most = most;
+      const ask = piecesAfter('log', await pieceAt('log', 0));
+      const file = new FileBytes((offset) => ask(offset, always));
+      await file.read(0, 1_000);
+      for (let at = 0; through && at < whole.length; at += PIECE) { // as LongPage.tsx reads
+        if (at + PIECE < whole.length) file.warm(at + PIECE);
+        assert.ok(Buffer.from(await file.read(at, at + PIECE)).equals(Buffer.from(whole.subarray(at, at + PIECE))), `the bytes at ${at}`);
+      }
+      await until('the phone keeps it', () => idb.rows.has('file:log'));
+      if (most === PIECE) assert.equal(pc.sent, whole.length); // a PC fills every answer but the last
+      const kept = await keptFile('log');
+      assert.deepEqual([kept?.type, Buffer.from(await kept!.arrayBuffer()).equals(Buffer.from(whole))], ['text/plain', true]);
+      const asked = pc.asked.length;
+      await piecesAfter('log', await pieceAt('log', 0))(0, always);
+      await pause(60);
+      assert.equal(pc.asked.length, asked, 'opened again it costs nothing');
+    }
+  });
+}
+
+test('a view that is closed asks for nothing more', async () => {
+  const { pc } = phone(text(8 * PIECE));
+  let open = true;
+  await piecesAfter('log', await pieceAt('log', 0), () => open)(0, () => open);
+  await until('more of it comes', () => pc.asked.length > 2);
+  open = false;
+  const asked = pc.asked.length;
+  await pause(200);
+  assert.equal(pc.asked.length, asked);
+  assert.equal(idb.rows.has('file:log'), false);
+});
+
+test('a connection gone until the tries are given up: the same view goes on once it is back, and the text is kept', async (t) => {
+  const whole = text(5 * PIECE);
+  const { pc, quick } = phone(whole);
+  const ask = piecesAfter('log', await pieceAt('log', 0), always, quick);
+  await ask(0, always);
+  pc.online = false;
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  let clock = real();
+  Date.now = () => (clock += 50_000); // three tries are more than GIVE_UP_MS
+  await assert.rejects(ask(4 * PIECE, always), /no connection/);
+  await pause(100);
+  Date.now = real;
+  pc.online = true;
+  same(await ask(4 * PIECE, always), whole, 4 * PIECE);
+  await until('the phone keeps it', () => idb.rows.has('file:log'));
+  assert.equal(pc.sent, whole.length);
+});
+
+test('nothing is loaded behind a text the phone has no room for, nor on after the PC refused it', async () => {
+  const whole = text(5 * PIECE);
+  const small = phone(whole, 1);
+  await piecesAfter('log', await pieceAt('log', 0))(0, always);
+  await pause(60);
+  assert.deepEqual(small.pc.asked, [0]);
+  const { pc, quick } = phone(whole);
+  const first = await pieceAt('log', 0);
+  pc.gone = true;
+  await piecesAfter('log', first, always, quick)(0, always);
+  await pause(60);
+  assert.deepEqual(pc.asked, [0, PIECE]);
 });
 
 test('a text over what a page loads by itself is read in pieces only', async () => {
