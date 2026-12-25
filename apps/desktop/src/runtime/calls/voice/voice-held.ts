@@ -53,7 +53,7 @@ export interface SocketCall {
 }
 
 /** What a device's realtime session gets back: the raw session, whether the hub holds it, its release, and `lose` (end the voice, not the call; `reason` is said in the call's line, so only one the person can act on). */
-export interface OpenedSocket { session: LiveVoiceSession; hub: boolean; close(): void; lose(reason: string): void }
+export interface OpenedSocket { session: LiveVoiceSession; /** The one that opened. */ model: string; hub: boolean; close(): void; lose(reason: string): void }
 
 /** One voice of a call. */
 export interface Held {

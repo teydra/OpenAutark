@@ -6,6 +6,7 @@
 //     says so). The login's token is read when the call is created (login-token.ts) and lives only in this call's route.
 //   – gpt-live: the official GPT-Live on an OpenAI API key, paid at list price, so engine-choice.ts asks the cost lock first.
 // A key or token is read at the moment a session opens and lives in that engine's closure only.
+// On an API key the newest live model opens first and the tested one stands behind it (realtime/newest.ts).
 // Owns: that mapping. Never: the choice, the session registry, refreshing a login, logging or returning a token or key.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -14,9 +15,10 @@ import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSessio
 import type { Account } from '../../../shared/model/providers.ts';
 import { PERSON_CAN_ACT, noWay } from '../../../shared/model/voice-line.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
+import { ModelRefused, type SocketFactory, type VoiceEngine } from '../realtime/engine.ts';
+import { RefusedModels, newestThatOpens } from '../realtime/newest.ts';
 import type { EngineCandidate } from './engine-choice.ts';
-import { CODEX_LIVE_MODEL, codexHeaders, createLiveCall, GPT_LIVE_MODEL, LIVE_SESSIONS_URL, LiveCallError, liveInstructions, liveSession, LiveSideband, type LiveFetch, type LiveRoute } from './live-webrtc.ts';
+import { CODEX_LIVE_MODEL, codexHeaders, createLiveCall, LIVE_SESSIONS_URL, LiveCallError, liveInstructions, liveSession, LiveSideband, type LiveFetch, type LiveRoute } from './live-webrtc.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, type LoginToken } from './login-token.ts';
 import type { Redialed } from './sideband-link.ts';
 import { createSocketVoice } from './socket-voice.ts';
@@ -25,6 +27,8 @@ export interface EngineDeps {
   services: () => RuntimeServices;
   fetch: LiveFetch;
   connect: SocketFactory;
+  /** The models refused lately, kept from call to call. */
+  refused?: RefusedModels;
   /** Tests: the provider session of a socket engine instead of the adapter. */
   socketEngine?: (key: string, baseUrl: string | undefined) => VoiceEngine;
 }
@@ -101,19 +105,29 @@ export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: En
     if (!key) throw new WorkforceError('unavailable', `${id === 'gpt-live' ? 'GPT-Live' : 'Realtime voice'} needs the API key of ${account.label}.`);
     return key;
   };
+  const refused = deps.refused ?? new RefusedModels(() => deps.services().clock.now());
+  const newest = <T extends object>(open: (model: string) => Promise<T>) => newestThatOpens(candidate.models ?? [candidate.model], account.id, refused, open,
+    (model) => { try { deps.services().log.warn('call voice model refused', { callId: legs.callId, engine: id, model }); } catch { /* no log */ } });
   if (id === 'gpt-live') {
     return { id, open: async (config, events, media, signal) => {
       const key = await apiKey();
-      const route: LiveRoute = { engine: 'gpt-live', dialect: 'public', model: GPT_LIVE_MODEL, headers: { Authorization: `Bearer ${key}` }, secrets: [key] };
-      const hangup = (callId: string) => { void deps.fetch(`${LIVE_SESSIONS_URL}/${encodeURIComponent(callId)}/hangup`, { method: 'POST', headers: route.headers, redirect: 'manual' }).catch(() => undefined); };
-      return openLive(route, config, events, media.offer, live, signal, (status, message) =>
-        status === 401 || status === 403 ? new WorkforceError('unavailable', 'The OpenAI API key was refused for GPT-Live.', { details: PERSON_CAN_ACT })
-          : new WorkforceError('unavailable', `GPT-Live didn't connect: ${message}`), hangup);
+      return newest((model) => {
+        const route: LiveRoute = { engine: 'gpt-live', dialect: 'public', model, headers: { Authorization: `Bearer ${key}` }, secrets: [key] };
+        const hangup = (callId: string) => { void deps.fetch(`${LIVE_SESSIONS_URL}/${encodeURIComponent(callId)}/hangup`, { method: 'POST', headers: route.headers, redirect: 'manual' }).catch(() => undefined); };
+        return openLive(route, { ...config, model }, events, media.offer, live, signal, (status, message) => {
+          const cause = status > 0 && status !== 401 ? new ModelRefused(message) : undefined; // 403 is also how a key without this one model is told
+          return status === 401 || status === 403 ? new WorkforceError('unavailable', 'The OpenAI API key was refused for GPT-Live.', { details: PERSON_CAN_ACT, cause })
+            : new WorkforceError('unavailable', `GPT-Live didn't connect: ${message}`, { cause });
+        }, hangup);
+      });
     } };
   }
   return {
     id,
-    open: async (config, events, media, signal) => createSocketVoice({ engine: id, account, key: await apiKey(), connect: deps.connect, onAudio: legs.onAudio, provider: deps.socketEngine }).open(config, events, media, signal),
+    open: async (config, events, media, signal) => {
+      const voice = createSocketVoice({ engine: id, account, key: await apiKey(), connect: deps.connect, onAudio: legs.onAudio, provider: deps.socketEngine });
+      return newest((model) => voice.open({ ...config, model }, events, media, signal));
+    },
   };
 }
 

@@ -1,7 +1,8 @@
 // The Gemini Live adapter (src/runtime/calls/realtime/gemini-live.ts) and the choice that reaches it, against a local fake
 // Live server (ws on 127.0.0.1) with the real chat service: the key only in the header, the setup it sends, audio resampled
 // to 16 kHz, answer audio, both transcripts as quiet lines, the hand-over round trip, chat text held while an answer runs,
-// a refused setup as a safe sentence; a Google key alone is enough for the choice, a chosen model wins.
+// a refused setup as a safe sentence; a Google key alone is enough for the choice, a chosen model wins; a newer model that is
+// refused costs no call (the tested one opens), and gemini-live-1 gets its setup without historyConfig.
 // Owns: these assertions only. Never: the real provider (no key here: no real call ran).
 
 import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
@@ -24,7 +25,7 @@ import { agent, harness } from '../chat/harness.ts';
 const PC = { key: 'pc', name: 'Office PC' };
 const timers = { set: () => 0, clear: () => {} };
 
-async function fakeLive(options: { refuse?: number } = {}) {
+async function fakeLive(options: { refuse?: number; /** Only these models are refused. */ only?: string[]; why?: string } = {}) {
   const received: Array<Record<string, any>> = [];
   const listeners: Array<() => void> = [];
   let socket: WebSocket | undefined;
@@ -39,7 +40,7 @@ async function fakeLive(options: { refuse?: number } = {}) {
     client.on('message', (data) => {
       const message = JSON.parse(String(data));
       received.push(message);
-      if (message.setup) { if (options.refuse) client.close(options.refuse, 'secret provider text'); else client.send(Buffer.from(JSON.stringify({ setupComplete: {} }))); }
+      if (message.setup) { if (options.refuse && (options.only?.includes(String(message.setup.model).replace('models/', '')) ?? true)) client.close(options.refuse, options.why ?? 'secret provider text'); else client.send(Buffer.from(JSON.stringify({ setupComplete: {} }))); }
       for (const listener of listeners.splice(0)) listener();
     });
   });
@@ -176,6 +177,45 @@ test('a refused setup says so without the provider\'s words', async (t) => {
     assert.ok(!error.message.includes('secret provider text'));
     return true;
   });
+});
+
+const BOTH = ['gemini-4-live', 'gemini-live-1'].map((model) => ({ provider: 'google', model, accounts: [] }));
+const asked = (fake: { received: Array<Record<string, any>> }) => fake.received.filter((message) => message.setup).map((message) => message.setup.model);
+
+test('7.1.39: a key that lists gemini-live-1 speaks with it, set up without historyConfig, and hears the chat all the same', async (t) => {
+  const fake = await fakeLive();
+  t.after(() => fake.close());
+  const h = setup(fake.base, undefined, BOTH);
+  h.chats.send({ conversationId: h.solo.id, body: 'Earlier line', authorId: HUMAN_ID, authorKind: 'human', silent: true });
+  const opened = await h.calls.open(h.solo.id, PC);
+  t.after(() => h.calls.stop());
+  assert.equal(opened.model, 'gemini-live-1');
+  assert.deepEqual(asked(fake), ['models/gemini-live-1']);
+  assert.equal('historyConfig' in fake.received[0].setup, false, 'it refuses a setup with that field (tried 25.12.2026)');
+  await fake.until(() => fake.received.some((message) => message.clientContent));
+  assert.equal(fake.received.find((message) => message.clientContent)!.clientContent.turns[0].parts[0].text, 'Earlier line');
+});
+
+test('7.1.39: the provider refuses the newer model → the same call opens with the tested one, and the next call starts there', async (t) => {
+  const fake = await fakeLive({ refuse: 1007, only: ['gemini-live-1'] });
+  t.after(() => fake.close());
+  const h = setup(fake.base, undefined, BOTH);
+  const opened = await h.calls.open(h.solo.id, PC);
+  t.after(() => h.calls.stop());
+  assert.equal(opened.model, 'gemini-4-live', 'the call names the model that speaks');
+  assert.deepEqual(asked(fake), ['models/gemini-live-1', 'models/gemini-4-live']);
+  h.calls.close(opened.sessionId, PC.key);
+  const again = await h.calls.open(h.solo.id, PC);
+  assert.equal(again.model, 'gemini-4-live');
+  assert.deepEqual(asked(fake), ['models/gemini-live-1', 'models/gemini-4-live', 'models/gemini-4-live']);
+});
+
+test('7.1.39: a refused key is told at once, no second model is tried', async (t) => {
+  const fake = await fakeLive({ refuse: 1008, why: 'API key not valid. Please pass a valid API key.' });
+  t.after(() => fake.close());
+  const h = setup(fake.base, undefined, BOTH);
+  await assert.rejects(h.calls.open(h.solo.id, PC), /check the API key/);
+  assert.deepEqual(asked(fake), ['models/gemini-live-1']);
 });
 
 test('the resampler keeps what a chunk leaves over', () => {

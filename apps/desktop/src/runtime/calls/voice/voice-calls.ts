@@ -33,6 +33,7 @@ import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { VOICE_ELSEWHERE } from '../call-attach.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
+import { RefusedModels } from '../realtime/newest.ts';
 import { whileHere } from '../../devices/removed-here.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { CallLimits, type MeetingSeat } from './call-limits.ts';
@@ -40,7 +41,7 @@ import { HangUps } from './hang-up.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { Parting } from './parting.ts';
 import { answerBegins, answerEnds, neverArrived } from './arrival.ts';
-import { autoEngine, expectedLive, firstThatOpens, mouthOrder, tryOrder, type EngineCandidate } from './engine-choice.ts';
+import { autoEngine, expectedLive, firstThatOpens, mouthOrder, openedAs, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, nameSpeaker, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
@@ -65,6 +66,7 @@ export class VoiceCalls {
   /** How a voice goes once its call ended: its last words, its silent last turn, its close. */
   readonly parting: Parting;
   private readonly hangUps: HangUps;
+  readonly refused = new RefusedModels(() => this.s.clock.now());
 
   constructor(deps: VoiceCallsDeps) {
     this.deps = deps;
@@ -160,7 +162,7 @@ export class VoiceCalls {
     const held: Held = { callId, conversationId, key: SHARED_VOICE, leg: call.leg, source: call.leg === AUDIO_PORT_LEG ? 'person' : 'person-mic', agentId: call.agentId, engine: call.candidate.offer.id, model: call.candidate.model, accountId: call.candidate.account?.id, ...FRESH(), own: true, listener };
     await this.begin(held, call.candidate, call.config, {}, { callId, conversationId, onAudio: (pcm) => { this.hangUps.sound(held, pcm.byteLength); call.onAudio(pcm); } }, call);
     const raw = held.raw!;
-    return { session: raw, hub: held.viaHub === true, close: () => { if (this.voice(callId) === held) this.clear(callId); else { held.closed = true; try { raw.close(); } catch { /* closed */ } } }, lose: (reason) => this.drop(held, reason, true) };
+    return { session: raw, model: held.model, hub: held.viaHub === true, close: () => { if (this.voice(callId) === held) this.clear(callId); else { held.closed = true; try { raw.close(); } catch { /* closed */ } } }, lose: (reason) => this.drop(held, reason, true) };
   }
 
   /** Every agent left the call, `agentId` as the last (tool call.leave): its voice may still say the `note`, then it goes as if it had hung up itself (voice-leaves.ts). */
@@ -275,6 +277,7 @@ export class VoiceCalls {
       const opened = await this.engineOf(candidate, legs).open(config, this.events(held, candidate, gen), { ...media, source: held.source }, call.signal); // the leg says where its audio comes from
       if (held.closed || call.signal?.aborted) { opened.session.close(); throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
       held.raw = opened.session;
+      candidate = held.candidate = openedAs(candidate, opened.model); held.model = candidate.model; // what the call shows and a renewal opens
       // the hub's session forwards to the engine's of now, and its tells arm the mute watchdog (voice-renew.ts)
       const forward = renewable(held, (text) => watchMute(held, text, this.timers, (at) => this.mute(held, at)), (what, chars, error) => logSend(this.s, held.callId, what, chars, error));
       const session = (call.onInterrupt ? cutsLeg(forward, () => call.onInterrupt?.()) : forward) as Session;
@@ -293,7 +296,7 @@ export class VoiceCalls {
   }
 
   private engineOf(candidate: EngineCandidate, legs: EngineLegs): LiveVoiceEngine {
-    return this.deps.engine?.(candidate) ?? engineFor(candidate, { services: this.deps.services, fetch: this.deps.fetch, connect: this.deps.connect, socketEngine: this.deps.socketEngine }, legs);
+    return this.deps.engine?.(candidate) ?? engineFor(candidate, { services: this.deps.services, fetch: this.deps.fetch, connect: this.deps.connect, refused: this.refused, socketEngine: this.deps.socketEngine }, legs);
   }
 
   /** The watchdog fired: a mouth closes; for the shared voice its leg is asked to offer again (a runtime leg through onRenew, a device as calls.voiceControl). */

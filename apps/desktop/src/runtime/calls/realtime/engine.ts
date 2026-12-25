@@ -1,7 +1,7 @@
 // The realtime speech-to-speech engine contract: one session takes microphone audio and answers with audio,
 // detecting turns and interruptions itself, and reports both transcripts. Adapters: openai.ts, gemini-live.ts.
 // Every session offers the hand-over function (work that needs the agent's tools); config.tools adds more.
-// Owns: the shapes only. Never: keys, chats or devices (calls/realtime/session.ts binds those).
+// Owns: the shapes, and what a refused model is. Never: keys, chats or devices (calls/realtime/session.ts binds those).
 
 /** A function the model may call; each adapter maps it to its provider's declaration (OpenAI: function tool; Gemini: functionDeclarations). */
 export interface VoiceFunction {
@@ -76,6 +76,9 @@ export interface VoiceEngine {
   readonly id: string;
   open(config: VoiceEngineConfig, events: VoiceEngineEvents, signal?: AbortSignal): Promise<VoiceEngineSession>;
 }
+
+/** The provider answered and did not take this model (or what we asked of it): another model may open. A refused key, no connection or a hang-up is a plain Error. */
+export class ModelRefused extends Error {}
 
 /** The socket surface an adapter needs (ws in the runtime, a fake in tests). */
 export interface EngineSocket {

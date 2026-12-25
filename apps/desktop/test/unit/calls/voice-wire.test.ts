@@ -108,7 +108,7 @@ test('a socket realtime voice: told of the tool call, takes an injected line, an
   const s = setup({ socketEngine: () => engine });
   let cut = 0;
   const handle = await s.voices.openSocket({
-    callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG,
+    callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate({ account: ACCOUNT, model: CONFIG.model }), config: CONFIG,
     onAudio: () => undefined, onInterrupt: () => { cut += 1; },
   }, {});
   assert.equal(handle.hub, true, 'the session is the hub\'s');
@@ -148,7 +148,7 @@ test('a long post reaches each voice capped inside exactly one wrapper: "… mor
   const did: string[] = [];
   const engine: VoiceEngine = { id: 'fake', open: async () => ({ ...SILENT, addText: (_role, text) => { did.push(text); } }) };
   const socket = setup({ socketEngine: () => engine });
-  await socket.voices.openSocket({ callId: CALL, conversationId: socket.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, {});
+  await socket.voices.openSocket({ callId: CALL, conversationId: socket.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate({ account: ACCOUNT, model: CONFIG.model }), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, {});
   socket.chats.send({ conversationId: socket.call, authorId: 'ag_ava', authorKind: 'agent', body: post });
   const note = did.find((text) => text.includes('The build log'))!;
   assert.equal(count(note), 1);
@@ -177,7 +177,7 @@ test('a group call\'s socket voice: the speaking mark and the agents\' lines nam
   // under Ben (realtime/session.ts) – the chat shows Ben, so the call's lines for the agents must too
   const rows: Array<{ authorId: string; body: string }> = [];
   const said = (text: string) => { rows.push(s.chats.send({ conversationId: s.call, authorId: 'ag_ben', authorKind: 'agent', silent: true, body: text, meta: { via: 'voice', call: { id: CALL, participant: 'agent:ag_ben', name: 'Ben', spoken: true, voice: 'realtime' } } })); };
-  await s.voices.openSocket({ callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ben', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, { said });
+  await s.voices.openSocket({ callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ben', candidate: socketCandidate({ account: ACCOUNT, model: CONFIG.model }), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, { said });
   assert.match(opened, /Ben/, 'the voice opens as Ben');
   assert.doesNotMatch(opened, /voice of Ava|speak as Ava/, 'not told it is the lead');
   for (const text of ['Ben here: the release notes are done.', 'Ben again: the build is green.']) { // one voice, two answers

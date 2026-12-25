@@ -4,8 +4,8 @@
 // provider model id alone, so plans, API keys, gateways and local servers all sort the same way.
 // Owns: the current/older split (the family/version parse is shared/model/family.ts), ModelInfo.newer and the catalog list order.
 // Never: I/O, mutating its input, or reordering the specialists among themselves (media, decision and embedding models
-// stay at the end in provider/name order – the chat menu never shows them). Call models keep their place by version:
-// a call takes the first of a key's list (calls/realtime/setup.ts), which has to be the newest.
+// stay at the end in provider/name order – the chat menu never shows them). Call models keep their place by version;
+// which one a call takes is decided elsewhere (shared/model/live-newest.ts).
 
 import type { ModelInfo } from '../../shared/model/providers.ts';
 import { byProviderName } from './catalog-merge.ts';

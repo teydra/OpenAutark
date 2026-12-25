@@ -23,12 +23,14 @@
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { openSocketSession, SocketAdapter } from './open-socket.ts';
-import type { SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
+import { ModelRefused, type SocketFactory, type VoiceEngine, type VoiceEngineConfig, type VoiceEngineEvents, type VoiceEngineSession, type VoiceFunction } from './engine.ts';
 import { HAND_OVER_TOOL, QUIET_LINE } from './openai.ts';
 import { Pcm24To16 } from './pcm.ts';
 
 export const GEMINI_LIVE_MODEL = VOICE_DEFAULTS.google;
 export const GEMINI_VOICE = 'Kore';
+/** Since gemini-live-1 (tried 25.12.2026) a setup with historyConfig is refused and the history is taken without it; gemini-4-live and before need it. */
+const NO_HISTORY_CONFIG = /^(models\/)?gemini-live-(?!2\.5-)/i;
 const LIVE_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
 /** A Google account's base URL (its OpenAI-compatible endpoint) → the Live socket of the same origin. */
@@ -91,7 +93,7 @@ export class GeminiLive implements VoiceEngine {
         session.started(config);
         return true;
       },
-      closedEarly: closeText,
+      closedEarly: closeError,
     });
   }
 }
@@ -113,7 +115,7 @@ class GeminiSession extends SocketAdapter implements VoiceEngineSession {
         model: config.model.startsWith('models/') ? config.model : `models/${config.model}`,
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: config.voice || GEMINI_VOICE } } } },
         systemInstruction: { parts: [{ text: `${config.instructions}${words}` }] },
-        ...(config.history.length ? { historyConfig: { initialHistoryInClientContent: true } } : {}), // started() seeds it before the microphone
+        ...(config.history.length && !NO_HISTORY_CONFIG.test(config.model) ? { historyConfig: { initialHistoryInClientContent: true } } : {}), // started() seeds it before the microphone
         tools: [{ functionDeclarations: declarations }],
         inputAudioTranscription: {},
         outputAudioTranscription: {},
@@ -233,9 +235,8 @@ class GeminiSession extends SocketAdapter implements VoiceEngineSession {
   }
 }
 
-/** Why a session closed before setupComplete, as a safe sentence (never the provider's reason text). */
-function closeText(code: number): string {
-  if (code === 1008) return 'Gemini Live refused the session: check the API key and the model.';
-  if (code === 1007) return 'Gemini Live refused the session setup.';
-  return 'The realtime connection closed.';
+/** Why a session closed before setupComplete, as a safe sentence (never the provider's reason text): the key's fault, or else this model's. */
+function closeError(code: number, reason: string): Error {
+  const text = code === 1008 ? 'Gemini Live refused the session: check the API key and the model.' : code === 1007 ? 'Gemini Live refused the session setup.' : 'The realtime connection closed.';
+  return new (/api.?key/i.test(reason) ? Error : ModelRefused)(text);
 }

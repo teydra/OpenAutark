@@ -271,8 +271,8 @@ export interface LiveVoiceSession extends VoiceHush {
 
 export interface LiveVoiceEngine {
   readonly id: VoiceEngineId;
-  /** webrtc engines get the device's SDP offer and return the answer SDP. */
-  open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string; source?: AudioSource }, signal?: StopSignal): Promise<{ session: LiveVoiceSession; answer?: string }>;
+  /** webrtc engines get the device's SDP offer and return the answer SDP; `model`: the one that opened, when several could (calls/realtime/newest.ts). */
+  open(config: LiveVoiceConfig, events: LiveVoiceEvents, media: { offer?: string; source?: AudioSource }, signal?: StopSignal): Promise<{ session: LiveVoiceSession; answer?: string; model?: string }>;
 }
 
 /** The hub as the other runtime parts use it (P3's Gate and tools, P4's voice calls). */

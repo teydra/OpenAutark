@@ -1,6 +1,7 @@
 // The one open lifecycle of a realtime session (src/runtime/calls/realtime/open-socket.ts), through both providers' adapters:
 // an open settles once – ready, refused, closed, errored, timed out or cancelled – the cancel listener and timer go with it,
-// a socket that never became a session is closed, and a message after the end never reaches the session.
+// a socket that never became a session is closed, and a message after the end never reaches the session. Also which failures are
+// the model's (ModelRefused: a call goes on with the next one, realtime/newest.ts) and which would meet every model alike.
 // Owns: these assertions only. Never: real sockets.
 
 import { test } from 'node:test';
@@ -9,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { getEventListeners } from 'node:events';
 import { GeminiLive } from '../../../src/runtime/calls/realtime/gemini-live.ts';
 import { OpenAiRealtime } from '../../../src/runtime/calls/realtime/openai.ts';
-import type { VoiceEngine, VoiceEngineConfig, VoiceEngineEvents } from '../../../src/runtime/calls/realtime/engine.ts';
+import { ModelRefused, type VoiceEngine, type VoiceEngineConfig, type VoiceEngineEvents } from '../../../src/runtime/calls/realtime/engine.ts';
 import { fakeConnect, type FakeSocket } from './fake-socket.ts';
 
 const config: VoiceEngineConfig = { model: 'm', instructions: 'be brief', history: [] };
@@ -104,7 +105,46 @@ for (const provider of providers) {
     await assert.rejects(provider.make(fake.connect, 20).open(config, events([])), /did not answer/);
     assert.notEqual(fake.last().closedWith, undefined);
   });
+
+  const failsBy = async (play: (socket: FakeSocket) => void, timeoutMs?: number): Promise<Error> => {
+    const fake = fakeConnect();
+    const opening = provider.make(fake.connect, timeoutMs).open(config, events([])).then(() => assert.fail('it opened'), (error: Error) => error);
+    play(fake.last());
+    return opening;
+  };
+  const upgrade = (status: number) => (socket: FakeSocket) => socket.emit('error', new Error(`Unexpected server response: ${status}`));
+
+  test(`${provider.name}: an answer about the model is the model's: a status other than 401, a close, silence on an open socket`, async () => {
+    for (const status of [400, 403, 404, 429, 500, 503]) assert.ok(await failsBy(upgrade(status)) instanceof ModelRefused, String(status));
+    for (const code of [1007, 1008, 1011]) assert.ok(await failsBy((socket) => { socket.emit('open'); socket.emit('close', code, 'unknown model'); }) instanceof ModelRefused, String(code));
+    const silent = await failsBy((socket) => socket.emit('open'), 20);
+    assert.ok(silent instanceof ModelRefused);
+    assert.match(silent.message, /did not answer/);
+  });
+
+  test(`${provider.name}: a refused key, no way there or a broken line is no model's`, async () => {
+    const key = await failsBy(upgrade(401));
+    assert.ok(!(key instanceof ModelRefused));
+    assert.match(key.message, /refused the API key/);
+    for (const play of [
+      (socket: FakeSocket) => socket.emit('error', new Error('getaddrinfo ENOTFOUND')),
+      (socket: FakeSocket) => { socket.emit('open'); socket.emit('close', 1006, ''); },
+      (socket: FakeSocket) => { socket.emit('open'); socket.emit('close', 1008, 'API key not valid.'); },
+    ]) assert.ok(!(await failsBy(play) instanceof ModelRefused));
+    assert.ok(!(await failsBy(() => undefined, 20) instanceof ModelRefused), 'a socket that never opened');
+  });
 }
+
+test('openai: an error message before the session stands is the key\'s or the model\'s', async () => {
+  const fails = async (code: string) => {
+    const fake = fakeConnect();
+    const opening = new OpenAiRealtime({ key: 'k', connect: fake.connect }).open(config, events([])).then(() => assert.fail('it opened'), (error: Error) => error);
+    fake.last().message({ type: 'error', error: { code } });
+    return opening;
+  };
+  assert.ok(!(await fails('invalid_api_key') instanceof ModelRefused));
+  for (const code of ['model_not_found', 'rate_limit_exceeded', 'invalid_value']) assert.ok(await fails(code) instanceof ModelRefused, code);
+});
 
 test('one open path: neither adapter owns a timer or a cancel listener of its own', () => {
   for (const file of ['openai.ts', 'gemini-live.ts']) {

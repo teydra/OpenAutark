@@ -21,8 +21,8 @@
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { cleanSpeakerName, parseSpeakerAnswer, speakerRule } from '../../../shared/voice/speaker.ts';
-import { openSocketSession, SocketAdapter } from './open-socket.ts';
-import type { SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
+import { KEY_REFUSED, openSocketSession, SocketAdapter } from './open-socket.ts';
+import { ModelRefused, type SocketFactory, type VoiceEngine, type VoiceEngineConfig, type VoiceEngineEvents, type VoiceEngineSession, type VoiceFunction } from './engine.ts';
 
 export const DEFAULT_REALTIME_MODEL = VOICE_DEFAULTS.openai;
 export const DEFAULT_REALTIME_VOICE = 'marin';
@@ -79,9 +79,9 @@ export class OpenAiRealtime implements VoiceEngine {
       events, signal, timeoutMs: this.options.timeoutMs,
       early(event, session) {
         if (event.type === 'session.created') { session.configure(config); return true; }
-        return event.type === 'error' ? errorText(event) : undefined;
+        return event.type === 'error' ? refusal(event) : undefined;
       },
-      closedEarly: (code) => (code === 1008 || code === 4001 ? 'The realtime model refused the API key.' : 'The realtime connection closed.'),
+      closedEarly: (code, reason) => new (/api.?key|authentication/i.test(reason) ? Error : ModelRefused)(code === 1008 || code === 4001 ? KEY_REFUSED : 'The realtime connection closed.'),
     });
   }
 }
@@ -383,8 +383,14 @@ function outputText(output: unknown): string {
 function errorText(event: Record<string, unknown>): string {
   const error = (event.error ?? {}) as { code?: unknown; type?: unknown };
   const code = typeof error.code === 'string' ? error.code : typeof error.type === 'string' ? error.type : '';
-  if (/invalid_api_key|authentication/i.test(code)) return 'The realtime model refused the API key.';
+  if (/invalid_api_key|authentication/i.test(code)) return KEY_REFUSED;
   if (/model_not_found|not_found/i.test(code)) return 'This realtime model is not available for the account.';
   if (/rate_limit|quota/i.test(code)) return 'The realtime model is rate limited right now.';
   return code ? `The realtime model reported an error (${code.replace(/[^a-z0-9_.-]/gi, '').slice(0, 60)}).` : 'The realtime model reported an error.';
+}
+
+/** An error before the session stands: the key's, or else this model's. */
+function refusal(event: Record<string, unknown>): Error {
+  const text = errorText(event);
+  return new (text === KEY_REFUSED ? Error : ModelRefused)(text);
 }

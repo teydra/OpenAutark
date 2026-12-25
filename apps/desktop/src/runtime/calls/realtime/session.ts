@@ -130,7 +130,7 @@ export class RealtimeCalls {
     try {
       if (session.closed) throw new WorkforceError('unavailable', session.closed);
       // the cost lock right before the provider is connected, and for as long as it talks
-      const mayCost = () => assertChargeAllowed(this.s.settings, this.s.accounts.get(choice.account.id) ?? choice.account, 'realtime voice session', { now: this.s.clock.now(), model: choice.model });
+      const mayCost = () => assertChargeAllowed(this.s.settings, this.s.accounts.get(choice.account.id) ?? choice.account, 'realtime voice session', { now: this.s.clock.now(), model: session.model });
       mayCost();
       session.off.push(this.s.bus.on('settings.updated', () => {
         try { mayCost(); } catch (error) {
@@ -140,7 +140,7 @@ export class RealtimeCalls {
       }));
       // the provider session opens in the call's voice seam (voice-calls.ts openSocket) and joins the hub, so
       // status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines
-      const candidate = socketCandidate(choice.account, choice.model);
+      const candidate = socketCandidate(choice);
       const config = voiceConfig(this.s, candidate, conversationId, agentId, 'person-mic');
       const voices = this.deps.voices();
       if (!voices) throw new WorkforceError('unavailable', 'The app is closing.');
@@ -150,6 +150,7 @@ export class RealtimeCalls {
         onAudio: (pcm) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
         onInterrupt: () => this.push(session, { type: 'interrupted' }),
       }, this.events(session));
+      session.model = session.handle.model;
     } catch (error) {
       const reason = session.closed;
       this.end(session, reason ?? 'Realtime voice could not start.');
@@ -163,7 +164,7 @@ export class RealtimeCalls {
     session.off.push(this.s.bus.on('message.created', (message) => this.chatLine(session, message)));
     session.off.push(this.s.bus.on('message.updated', (message) => this.chatLine(session, message)));
     this.idle(session); // the device's first pull follows at once
-    return { sessionId: session.id, model: choice.model, agentId };
+    return { sessionId: session.id, model: session.model, agentId };
   }
 
   send(sessionId: string, deviceKey: string, audio: string): void {
