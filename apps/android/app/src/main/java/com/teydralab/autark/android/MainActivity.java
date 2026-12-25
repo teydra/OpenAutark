@@ -140,8 +140,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private static final String LINK_TASK = "linkTask";
     private Intent sent; // the last one that came in while the app was open: a person just opened it
     private boolean started; // start() has opened the company or the pairing (what an earlier Forget owed is done)
-    /** The person's place while the app is on an agents' screen. */
-    private String ownPlace;
+    /** The person's place while the app is on an agents' screen, and the company it is in: that one can be gone when they are back. */
+    private String ownPlace, ownCompany;
     private final Runnable moved = this::screenMoved;
     /** An intent can come before Android has taken the app from an agents' screen to the person's, or from theirs to an agents'. */
     private static final long MOVE_MS = 400;
@@ -264,6 +264,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (forgetting != null || deleting != null) { content.setVisibility(View.INVISIBLE); keys.postDelayed(moved, 300); return; }
         if (companies.screen() == null) {
             ownPlace = setup ? null : placeNow();
+            ownCompany = companies.currentId();
             String code = PairScreens.held(this);
             if (code != null) CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis()); // back on their screen it opens again (followWaiting)
         }
@@ -278,7 +279,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         FeedbackForm.close(this);
         leaveWeb();
         freshWeb();
-        pendingRoute = sign == null ? ownPlace : null;
+        pendingRoute = sign == null && java.util.Objects.equals(ownCompany, companies.currentId()) ? ownPlace : null;
         content.setVisibility(View.VISIBLE);
         PhoneConnection.Paired paired = companies.current();
         if (paired != null) open(paired); else showPair(null, false);
@@ -529,6 +530,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void switchTo(String id) {
         if (forgetting != null) return; // a running Forget ends first (its company stays current and linked until then)
         if (!companies.setCurrent(id)) return;
+        pendingRoute = null; // a place that still waits is the company's before
         if (id.equals(joined)) { joined = null; parked = false; }
         teardown();
         open(companies.current());
@@ -806,7 +808,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         boolean linked = link != null && company.equals(link.company);
         forgetNative(app, shown == null ? null : shown.companies, company, gone, revoked, wiped);
         if (shown == null) return;
-        if (linked) shown.reopen(); // its link was the forgotten company's (a pairing finished meanwhile): the current one opens
+        if (linked) { shown.pendingRoute = null; shown.reopen(); } // its link was the forgotten company's (a pairing finished meanwhile): the current one opens
         else shown.sendCompanies(); // the page's list loses it
         shown.forgetNote();
     }

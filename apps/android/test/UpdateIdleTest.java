@@ -74,8 +74,13 @@ public final class UpdateIdleTest {
         String main = read("app/src/main/java/com/teydralab/autark/android/MainActivity.java");
         check(between(main, "boolean updateIdleNow(long now) {", "\n    }\n").contains(": pageRests || pageUp && web != null && web.getProgress() == 100)"), "a resting page does not hold the update up");
         check(main.contains("boolean updateNeedsPage() { return !setup && !pageRests; }"), "a resting page is not asked: nobody would answer");
+        check(between(main, "private void loadPage() {", "\n    }\n").contains("pageRests = false;"), "a page that opens again is asked again: it may hold a draft");
         check(main.contains("private String placeNow() { return pageUp ? PhoneRoutes.place(web.getUrl()) : PhoneRoutes.opened(pendingRoute, false); }"), "while no page is up, its place is the one the next page opens at");
-        check(between(main, "private void screenMoved() {", "\n    }\n").contains("ownPlace = setup ? null : placeNow();"), "an agent takes the app to its screen: the person's place is kept");
+        String screens = between(main, "private void screenMoved() {", "\n    }\n");
+        check(screens.contains("ownPlace = setup ? null : placeNow();") && screens.indexOf("ownCompany = companies.currentId();") > 0 && screens.indexOf("ownCompany = companies.currentId();") < screens.indexOf("        companies.screen(sign);\n        if (pairing"), "an agent takes the app to its screen: the person's place is kept, with its company");
+        check(screens.contains("pendingRoute = sign == null && java.util.Objects.equals(ownCompany, companies.currentId()) ? ownPlace : null;"), "back on their screen it opens only in that company");
+        String change = between(main, "private void switchTo(String id) {", "\n    }\n");
+        check(change.indexOf("pendingRoute = null;") > change.indexOf("if (!companies.setCurrent(id)) return;") && change.indexOf("pendingRoute = null;") < change.indexOf("open(companies.current());"), "another company never opens at a place of the one before");
         check(between(main, "protected void onSaveInstanceState(Bundle out) {", "\n    }\n").contains("companies.screen() != null ? null : placeNow();"), "Android keeps the place for the app's next start");
     }
 
