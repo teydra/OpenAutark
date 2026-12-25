@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { voiceMessage } from '../../../src/runtime/tools/builtin/voice-message.ts';
 import { noteSeen } from '../../../src/runtime/agents/pre-send.ts';
-import { stayWorld } from './stay-world.ts';
+import { AVA, stayWorld } from './stay-world.ts';
 import { wordsRig } from './stay-words-rig.ts';
 
 const one = [{ title: 'Backups', brief: 'Look after the backups.' }];
@@ -135,6 +135,20 @@ test('while its origin\'s task is paused, a staying part hears that its note wak
   const paused = await r.tell({ to: 'origin', text: 'Who asks for 17 times 3?' }, { split: r.turnOf(id) });
   assert.match(paused.text, /this wakes nobody: what someone waits for I answer myself/);
   assert.equal(noted(), 0, 'a wake on a paused task would be dropped unread');
+
+  // A running main turn was to read it and ended without: it wakes the origin then, without the paused task.
+  const { activity, tell } = w.s.dispatcher;
+  let left: (() => void) | undefined;
+  Object.assign(w.s.dispatcher, {
+    activity: () => [{ agentId: AVA, runId: 'run_origin', note: '', startedAt: 0 }],
+    tell: async (_agentId: string, _runId: string, _note: string, onLost?: () => void) => { left = onLost; return 'refused'; },
+  });
+  const offered = await r.tell({ to: 'origin', text: 'Which roses count?' }, { split: r.turnOf(id) });
+  assert.match(offered.text, /my origin reads it at its next step/);
+  Object.assign(w.s.dispatcher, { activity, tell });
+  left?.();
+  assert.deepEqual(w.wakeNotes('child').filter((wake) => wake.note?.includes('Which roses count?')).map((wake) => wake.task_id), [null]);
+
   w.s.tasks.resume(w.task, 'human');
   const open = await r.tell({ to: 'origin', text: 'Who asks for 17 times 3?' }, { split: r.turnOf(id) });
   assert.match(open.text, /it wakes my origin/);

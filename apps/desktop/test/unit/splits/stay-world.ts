@@ -63,8 +63,8 @@ export function stayWorld(options: WorldOptions = {}) {
   };
   const starts = (splitId: string, lanes: FakeLanes = w.lanes) => lanes.started.filter((id) => id === splitId).length;
   /** The main part's wakes that wait now, by reason. */
-  const wakeNotes = (reason?: string) => w.db.all<{ reason: string; note: string | null; conversation_id: string | null }>(
-    'SELECT reason, note, conversation_id FROM wakes WHERE agent_id = ? ORDER BY due_at', [AVA]).filter((wake) => !reason || wake.reason === reason);
+  const wakeNotes = (reason?: string) => w.db.all<{ reason: string; note: string | null; conversation_id: string | null; task_id: string | null }>(
+    'SELECT reason, note, conversation_id, task_id FROM wakes WHERE agent_id = ? ORDER BY due_at', [AVA]).filter((wake) => !reason || wake.reason === reason);
   /** The main part's turn takes its wakes and reads what came back. */
   const mainReads = (splits = w.splits, where: { conversationId?: string; taskId?: string } = { conversationId: home }) => {
     w.clock.advance(60_000);

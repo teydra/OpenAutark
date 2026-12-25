@@ -76,23 +76,23 @@ const DESCRIPTION = 'Writes to my split parts while they work, steers them, call
 
 /**
  * A note for my origin: it rides in the result of the call that waits for me (decision 10) – else the origin's running
- * main turn folds it in, and else, or when that turn ends without it, the origin wakes there with it. On a paused task
- * nothing wakes (turn-prepare.ts), so a part that stays elsewhere hears that nobody reads its note.
+ * main turn folds it in, and else, or when that turn ends without it, the origin wakes there with it. A wake on a paused
+ * task is dropped (turn-prepare.ts): the part hears that nobody reads its note, and one the turn left behind wakes without the task.
  */
 async function toOrigin(ctx: ToolContext, group: SplitGroupView, note: string): Promise<string> {
   const { chats, db, dispatcher, wakes, splits, tasks } = ctx.services;
   if (ctx.split && splits?.tellWaiting?.(ctx.split.splitId, note)) return 'my origin reads it in the result of the call it waits in';
   // A part that stays can outlive the chat it was split in: its note then wakes no turn in a chat that is deleted.
   const outlived = ctx.split && group.conversationId && db && stayOf(db, ctx.split.splitId) && !chats.get(group.conversationId);
+  const paused = () => { const task = group.taskId ? tasks.get(group.taskId) : undefined; return task !== undefined && isPaused(task); };
   const wake = () => wakes.wake({
     agentId: ctx.agent.id, reason: 'child', note, coalesceKey: noteKey(group.id),
-    ...(group.conversationId && !outlived ? { conversationId: group.conversationId } : {}), ...(group.taskId ? { taskId: group.taskId } : {}),
+    ...(group.conversationId && !outlived ? { conversationId: group.conversationId } : {}), ...(group.taskId && !paused() ? { taskId: group.taskId } : {}),
     ...(group.origin ? { origin: group.origin } : {}),
   });
   const running = dispatcher.activity().find((item) => item.agentId === ctx.agent.id && !item.split); // my one main turn
   if (running && (await dispatcher.tell?.(ctx.agent.id, running.runId, note, wake) ?? 'held') !== 'held') return 'my origin reads it at its next step';
-  const task = group.taskId ? tasks.get(group.taskId) : undefined;
-  if (task && isPaused(task)) return 'the task of my origin is paused, so this wakes nobody: what someone waits for I answer myself';
+  if (paused()) return 'the task of my origin is paused, so this wakes nobody: what someone waits for I answer myself';
   wake();
   return 'it wakes my origin';
 }

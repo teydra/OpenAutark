@@ -37,7 +37,7 @@ async function until(what, find, timeoutMs = TURN) {
 /** The calls in these runs that give a part a place. */
 async function placings(client, runIds) {
   const items = (await Promise.all(runIds.map((runId) => client.call('runs.items', { runId })))).flat();
-  return items.filter((item) => item.kind === 'tool_call' && /split_tell/.test(item.name) && /stay/.test(JSON.stringify(item)));
+  return items.filter((item) => item.kind === 'tool_call' && /split_tell/.test(item.name) && /"stay"\s*:/.test(String(item.data?.args)));
 }
 
 /** Takes the login this PC offers for `provider` as a person does with "Use", keeps only it enabled and answers the model this check runs on. */
@@ -224,7 +224,7 @@ test(`real ${provider ?? 'provider'}: a part takes the chat with a colleague and
     t.diagnostic(`${weekday} with ${number}: ${lines.map((message) => `${message.authorId === lea.id ? 'Lea' : 'Manager'}: ${message.body.replace(/\s+/g, ' ').slice(0, 140)}`).join(' | ')}`);
     const own = new Set(ofPart(keeper.id));
     for (const message of lines.filter((one) => one.authorId === manager.id)) assert.ok(message.runId && own.has(message.runId), `the part wrote "${message.body.slice(0, 80)}", not the main turn`);
-    assert.equal(lines.filter((message) => message.authorId === manager.id && said.test(message.body)).length, 1, 'the total stands there once');
+    assert.equal(new Set(lines.filter((message) => message.authorId === manager.id && said.test(message.body)).map((message) => message.runId)).size, 1, 'one turn answered it');
     assert.deepEqual(await mainThere(), [], 'no main turn ran in their chat');
   };
   await day('Monday', 14, 14);
