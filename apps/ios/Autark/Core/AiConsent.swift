@@ -10,7 +10,8 @@ public final class AiConsent {
 
     /// The stored answer carries the version of the text it was given to: a text that says something new asks again.
     static let key = "ai.consent"
-    static let version = "1"
+    /// "2": the text names the voice recordings of "Talk to Autark".
+    static let version = "2"
 
     public static let refused = "Agree to AI data use first, in Settings › Devices on this phone"
 

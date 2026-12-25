@@ -1,5 +1,7 @@
 // The iOS Store build does not offer Autark dictation or audio uploads. The native bridge refuses the
 // corresponding calls before they leave the phone; the bundled UI's capability flag only hides controls.
+// The one exception is native and never passes here: the action "Talk to Autark" records what the person says after they started
+// it and sends it from its own folder (VoiceInbox.swift, QuickSend.postSpoken). The page, a call and every other draft stay refused.
 import Foundation
 
 public enum StoreVoicePolicy {
