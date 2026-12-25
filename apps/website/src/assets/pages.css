@@ -92,6 +92,8 @@
 .dark .prose h2, .dark .prose h3, .dark .prose strong { color: var(--moon); }
 
 .callout { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 14px; padding: 18px 20px; border-radius: var(--r); background: var(--white); border: 1px solid var(--line-2); font-size: 15px; color: var(--ink-2); }
+/* Without an icon the text has the whole card, not the icon's 24px column. */
+.callout > :only-child { grid-column: 1 / -1; }
 .callout .ic { width: 20px; height: 20px; color: var(--signal); margin-top: 2px; }
 .callout strong { color: var(--ink); font-weight: 500; }
 

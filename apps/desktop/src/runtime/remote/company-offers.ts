@@ -3,7 +3,8 @@
 // it: no key, no sign-in, no data. This PC offers what its other company folders of the same local profile hold, to a live
 // device of this company's own person only: their number in the list, and – where another person's device could have put it
 // there – a proof kept here (profile-pc.ts proven). It asks that person's other PCs for theirs (account.offers), whose last
-// answer is kept: a PC that is off stays named with its companies.
+// answer is kept: a PC that is off or gives no answer stays named with its companies. No answer is never a "no" (CEO 25.12.2026,
+// whose phone sent him to a PC that was off while the one that was on hung): only a company or a PC that refuses is left out.
 // The tap brings the device in as that person's, by the company's own rules (service.ts standing): one that left by itself
 // or was never there comes in at once; one that was taken out on another device needs one Accept there, and the offer
 // carries the Company ID for that request. A phone linked to one PC gets a company of another one through the first
@@ -33,6 +34,8 @@ export interface Standing { as: 'tap' | 'accept'; code?: string }
 
 const KEPT = 'account-offers';
 const OFFERS_MAX = 20;
+/** The phones cut the PCs an offer names at this length (relay/Offers.java, CompanyOffers.swift). */
+const ON_MAX = 80;
 /** A company's picture goes along up to this size; a bigger one shows the first letter. */
 const ICON_MAX = 48_000;
 const ASK_MS = 6_000;
@@ -45,6 +48,8 @@ const KEY = /^[A-Za-z0-9_-]{43}$/;
 /** The kinds the app makes itself and the phones show (ui/pwa/phone-companies.ts). */
 const ICON = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+/** Nobody answered – too slow, or the call broke off –, which is no "no": the company, or that PC, still has what it had. */
+const silent = (error: unknown): boolean => error instanceof WorkforceError && (error.code === 'timeout' || error.code === 'unavailable');
 const isKey = (value: unknown): value is string => typeof value === 'string' && KEY.test(value);
 
 /** An offer from another PC, every field checked; `on` is that PC's name in this one's own list. */
@@ -135,17 +140,23 @@ export class AccountOffers {
     const pub = (device as { pub?: unknown } | null)?.pub;
     if (!phone?.key || !isKey(company) || !isKey(pub) || pub === phone.key || !await addOk(phone.key, company, pub, sig)) return { error: 'This phone cannot add companies here.' };
     const own = this.siblingWith(company);
-    if (own) return this.bring(own, () => this.phone(deviceId, mark), phone.key, pub);
-    let off: Offer | undefined;
+    const now = () => this.phone(deviceId, mark);
+    const here = own && await this.bring(own, now, phone.key, pub);
+    if (here) return here;
+    let on = own !== undefined, off: string | undefined; // `on`: a PC that is on has it, so no other one has to be turned on
     for (const pc of this.pcs()) {
       const kept = this.kept(pc).find((offer) => offer.key === company);
-      if (!this.deps.mesh.online(pc.id)) { if (kept) off ??= kept; continue; }
+      if (!this.deps.mesh.online(pc.id)) { if (kept) off = orOn(off, kept.on); continue; }
       if (!kept && !(await this.fromPc(pc.id).catch(() => [])).some((offer) => offer.key === company)) continue;
+      if (now()?.key !== phone.key) return { error: NOT_ADDED }; // taken out while another one was asked
       try {
         return readAdded(await this.deps.mesh.call(pc.id, 'account.phone', { company, phone: phone.key, device: { pub }, ...(phone.mark ? { mark: phone.mark } : {}), sig }, undefined, GRANT_MS));
-      } catch (error) { this.deps.log.warn('another PC did not add its company to a phone', { error: errorText(error) }); }
+      } catch (error) {
+        if (silent(error)) on = true;
+        this.deps.log.warn('another PC did not add its company to a phone', { error: errorText(error) });
+      }
     }
-    return off ? { off: true, on: off.on } : { error: NOT_ADDED };
+    return off !== undefined && !on ? { off: true, on: off } : { error: NOT_ADDED };
   }
 
   /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes. A second tap waits with the first. */
@@ -154,7 +165,7 @@ export class AccountOffers {
     if (addingSince(app, key) !== undefined) return { ok: true, id: await followedBy({ ...this.deps, app }, key) };
     const offer = (await this.forThisPc()).find((one) => one.key === key);
     if (!offer) throw new WorkforceError('not_found', 'None of your devices offers this company now.');
-    if (offer.off) throw new WorkforceError('unavailable', `${offer.on} is offline. Turn it on to add ${offer.name}.`);
+    if (offer.off) throw new WorkforceError('unavailable', `Offline now. Turn on ${offer.on} to add ${offer.name}.`);
     if (offer.ask) {
       if (offer.code) return { ask: true, code: offer.code };
       throw new WorkforceError('unavailable', NOT_ADDED);
@@ -173,7 +184,7 @@ export class AccountOffers {
 
   // ---------------------------------------------------------------- what this PC has
 
-  /** The other companies of this local profile here, each as it stands with that device; one that does not run is offered when it is the same person's, and looks at the tap. */
+  /** The other companies of this local profile here, each as it stands with that device; one that does not run or gives no answer is offered when it is the same person's, and looks at the tap. */
   private async local(device: Asking): Promise<Offer[]> {
     const { app, numbers } = this.deps.here();
     const { read = heldKey, person: whose = storedPerson, runs = companyRuns } = this.deps;
@@ -186,18 +197,19 @@ export class AccountOffers {
       const key = read(dir);
       if (!isKey(key)) return undefined;
       const offer: Offer = { key, name: entry.label.slice(0, 80), on: this.deps.name(), ...(entry.logo && entry.logo.length <= ICON_MAX && ICON.test(entry.logo) ? { icon: entry.logo } : {}) };
-      if (!runs(dir)) return sameName(whose(dir) ?? '') === sameName(person) ? offer : undefined;
-      const stands = await this.standing(entry, mine.own.folder, person, device);
+      const stands = runs(dir) ? await this.standing(entry, mine.own.folder, person, device) : 'silent';
+      if (stands === 'silent') return sameName(whose(dir) ?? '') === sameName(person) ? offer : undefined;
       return stands && (stands.as === 'tap' ? offer : { ...offer, ask: true, ...(stands.code ? { code: stands.code } : {}) });
     }));
     return merged([offers.filter((offer): offer is Offer => offer !== undefined)]);
   }
 
-  private async standing(entry: CompanyEntry, folder: string, person: string, device: Asking, timeoutMs = STANDING_MS): Promise<Standing | undefined> {
+  /** undefined: that company says no, or names nobody here as the person. */
+  private async standing(entry: CompanyEntry, folder: string, person: string, device: Asking, timeoutMs = STANDING_MS): Promise<Standing | 'silent' | undefined> {
     try {
       const reply = await (this.deps.call ?? callCompany)(dirOf(this.deps.here().app, entry), 'profiles.standing', { folder, person, device }, { timeoutMs }) as Partial<Standing> | null;
       return reply?.as === 'tap' || reply?.as === 'accept' ? { as: reply.as, ...(reply.code ? { code: reply.code } : {}) } : undefined;
-    } catch { return undefined; } // busy now: it is offered the next time
+    } catch (error) { return silent(error) ? 'silent' : undefined; }
   }
 
   private siblingWith(company: string): CompanyEntry | undefined {
@@ -215,8 +227,9 @@ export class AccountOffers {
   /**
    * A company of this PC for the phone's new key, as it stands there. `now`: the phone with `key` as this list has it at that
    * moment – that company may take minutes to start, and a phone (or the PC it came through) taken out meanwhile gets nothing.
+   * undefined: that company gives no answer, and nobody comes in without one.
    */
-  private async bring(entry: CompanyEntry, now: () => Asking | undefined, key: string, pub: string): Promise<Added> {
+  private async bring(entry: CompanyEntry, now: () => Asking | undefined, key: string, pub: string): Promise<Added | undefined> {
     const wanted = () => now()?.key === key;
     try {
       await this.started(entry);
@@ -226,8 +239,9 @@ export class AccountOffers {
       const phone = now();
       if (!mine || !person || phone?.key !== key) return { error: NOT_ADDED };
       const stands = await this.standing(entry, mine.own.folder, person, phone, STARTED_MS);
+      if (stands === 'silent') return undefined;
       if (stands?.as === 'accept') return stands.code ? { ask: true, code: stands.code } : { error: NOT_ADDED };
-      const grant = stands && await grantPhone(app, entry, { name: phone.name, pub }, { person, key }, phone.mark, this.deps.call, wanted);
+      const grant = stands?.as === 'tap' && await grantPhone(app, entry, { name: phone.name, pub }, { person, key }, phone.mark, this.deps.call, wanted);
       return grant ? { grant } : { error: NOT_ADDED };
     } catch (error) {
       this.deps.log.warn('a company was not added to a phone', { error: errorText(error) });
@@ -262,15 +276,20 @@ export class AccountOffers {
     const phone = now();
     if (!phone?.key || !isKey(company) || !isKey(pub) || pub === phone.key || !await addOk(phone.key, company, pub, sig)) return { error: NOT_ADDED };
     const entry = this.siblingWith(company);
-    return entry ? this.bring(entry, now, phone.key, pub) : { error: NOT_ADDED };
+    return (entry && await this.bring(entry, now, phone.key, pub)) ?? { error: NOT_ADDED };
   }
 
-  /** The offers of the person's other PCs: one that is linked is asked now, one that is off as it was last heard. */
+  /**
+   * The offers of the person's other PCs: one that is linked is asked now, one that is off or gives no answer counts as it was
+   * last heard. What was kept is about this PC, so for a phone (`device`) it says only which companies are there: the tap asks.
+   */
   private async others(device?: Asking): Promise<Offer[]> {
     const lists = await Promise.all(this.pcs().map(async (pc) => {
-      const kept = () => this.kept(pc).map(({ key, name, icon, on }): Offer => ({ key, name, on, off: true, ...(icon ? { icon } : {}) }));
-      if (!this.deps.mesh.online(pc.id)) return kept();
-      return this.fromPc(pc.id, device).catch(() => []); // an older version does not know the question
+      if (this.deps.mesh.online(pc.id)) {
+        try { return await this.fromPc(pc.id, device); } catch (error) { if (!silent(error)) return []; } // an older version does not know the question, and a refusal is a no
+      }
+      const off = !this.deps.mesh.online(pc.id);
+      return this.kept(pc).map(({ ask, code, ...offer }): Offer => ({ ...offer, ...(off ? { off: true } : ask && !device ? { ask, ...(code ? { code } : {}) } : {}) }));
     }));
     return merged(lists);
   }
@@ -288,9 +307,10 @@ export class AccountOffers {
     return pc.publicKey ? readOffers({ offers: new KvRepo(this.deps.here().db).get(KEPT, pc.publicKey) }, pc.name) : [];
   }
 
+  /** The person's other PCs. The list holds this one too: asked again, it gave the same silence as an answer, and the tap ended there. */
   private pcs(): DeviceRecord[] {
     const here = this.deps.here();
-    return this.deps.records().filter((record) => ownPc(here, record) !== undefined);
+    return this.deps.records().filter((record) => !record.self && ownPc(here, record) !== undefined);
   }
   private record(id: string): DeviceRecord | undefined { return this.deps.records().find((record) => record.id === id); }
 
@@ -314,13 +334,21 @@ export class AccountOffers {
   private known(key: string, mark: unknown): { mark?: string } { return isMark(mark) && this.deps.isDevice(key, mark) ? { mark } : {}; }
 }
 
-/** One entry per company: a device that is on comes before one that is off, and one that adds at once before one that asks. */
+/** The PCs that have a company, as one line names them: each once and whole, so one that no longer fits is left out. */
+function orOn(on: string | undefined, other: string): string {
+  if (on === undefined) return other;
+  const both = `${on} or ${other}`;
+  return on.split(' or ').includes(other) || both.length > ON_MAX ? on : both;
+}
+
+/** One entry per company: a device that is on comes before one that is off, and one that adds at once before one that asks. When all are off, each is named. */
 export function merged(lists: Offer[][]): Offer[] {
   const best = new Map<string, Offer>();
   const rank = (offer: Offer) => (offer.off ? 2 : offer.ask ? 1 : 0);
   for (const offer of lists.flat()) {
     const held = best.get(offer.key);
     if (!held || rank(offer) < rank(held)) best.set(offer.key, offer);
+    else if (held.off && offer.off) best.set(offer.key, { ...held, on: orOn(held.on, offer.on) });
   }
   return [...best.values()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }

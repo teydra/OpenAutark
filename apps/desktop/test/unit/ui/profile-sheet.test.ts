@@ -1,7 +1,7 @@
 // FCMX3SKZ (30.11.2026, SM-S918B: "wenn ich auf das Profilicon klicke … unten nochmal dieses Ding … wenn ich das
 // versuche wegzuklicken … geht's alles wieder weg"): one tap on the profile button opens one sheet; a plan's details
 // open by a tap on its badge alone; closing them leaves the profile sheet, so Settings stays reachable.
-// The real ProfileMenu.tsx, QuotaRail.tsx and popover.tsx run here (bundled with esbuild, in node:vm over a small DOM
+// The real ProfileMenu.tsx, AccountView.tsx, QuotaRail.tsx and popover.tsx run here (bundled with esbuild, in node:vm over a small DOM
 // stand-in); what they only read from – store, rpc, the app's port – is stubbed.
 // Owns: these assertions. Never: lays anything out, or knows what a phone's WebView sends on a tap.
 
@@ -25,9 +25,11 @@ const STUBS: Record<string, string> = {
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
   'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
-  'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined; export const isMobile = { value: true };`,
-  'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }',
-  'lib/toasts.ts': 'export const toastError = () => {}; export const pushToast = () => {};',
+  'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
+  'lib/rpc.ts': `import { signal } from '@preact/signals';
+    export const rpc = { call: () => new Promise(() => {}), on: () => () => {}, onOpen: () => () => {}, status: signal('closed') };
+    export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }`,
+  'lib/toasts.ts': 'export const toastError = () => {}; export const notices = []; export const pushToast = (toast) => notices.push(toast);',
   'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);`,
   'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
@@ -35,9 +37,10 @@ const STUBS: Record<string, string> = {
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
   'settings/controls.tsx': `export const act = async () => undefined;
+    export const TextField = () => null; export const useInline = () => ({});
     export const Row = () => null; export const useSubmit = () => ({ busy: false, error: '', submit: async () => {}, clear() {} });`,
-  'shell/AccountView.tsx': `import { h } from 'preact'; export const OwnPicture = ({ face }) => h('span', null, face); export const OwnName = ({ name }) => h('span', null, name);
-    export const AccountView = ({ onBack }) => h('button', { class: 'menu-item account-back', onClick: onBack }, 'Back');`,
+  'settings/ProfilePage.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/DevicesGroup.tsx': 'export const useDevices = () => ({}); export const canRemove = () => false; export const deviceIcon = () => ""; export const removeQuestion = () => ({});',
   'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());
     export const offersHere = () => false; export const useOffers = () => {};`,
@@ -45,7 +48,7 @@ const STUBS: Record<string, string> = {
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';
     export const deleteQuestion = () => ({ title: '', message: '', options: [] }); export const phoneDeleteQuestion = () => ({ title: '', message: '', options: [] });
     export const removeHereQuestion = () => ({ title: '', body: '', yes: '' });`,
-  'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true; export const isPhoneApp = () => true;',
+  'pwa/native.ts': 'export const inNativeApp = () => !!host.native; export const isAndroidApp = inNativeApp; export const isPhoneApp = inNativeApp;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
     export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
     export const asked = []; export const addCompany = () => asked.push('add'); export const switchCompany = (id) => asked.push(id);`,
@@ -57,6 +60,7 @@ const bundle = await build({
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
       export { JoinProfileForm, otherProfiles, ProfileForm } from './shell/LocalProfile.tsx'; export { rpc, RpcError } from './lib/rpc.ts';
       export { ProfileButton } from './shell/ProfileMenu.tsx'; export { QuotaRail } from './shell/QuotaRail.tsx';
+      export { myIdOn } from './shell/my-id/door.ts'; export { myId } from './shell/my-id/state.ts'; export { notices } from './lib/toasts.ts';
       export { closeBackLayer, backLayerOpen } from './lib/back-layers.ts';
       export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts'; export { asked, phoneCompanies } from './pwa/phone-companies.ts';`,
   },
@@ -134,7 +138,7 @@ for (const type of ['submit', 'change', 'input', 'click', 'mouseenter', 'mousele
 const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A fresh page with the bundle in it. */
-function open(mobile: boolean) {
+function open(mobile: boolean, host: { native?: boolean; bridge?: { showLocalUsers?: () => Promise<void> } } = { native: true }) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), {
     body, activeElement: body, visibilityState: 'visible',
@@ -142,7 +146,7 @@ function open(mobile: boolean) {
   });
   body.parentNode = document;
   const context: Record<string, any> = {
-    document, innerWidth: 384, innerHeight: 742, console, setTimeout, clearTimeout, queueMicrotask,
+    document, host, innerWidth: 384, innerHeight: 742, console, setTimeout, clearTimeout, queueMicrotask,
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     addEventListener() {}, removeEventListener() {},
     TextEncoder, TextDecoder, crypto, // every browser has them; shared/bytes.ts, which My ID's views bring in, reads them as it loads
@@ -178,6 +182,47 @@ function open(mobile: boolean) {
   return { page, body, root, document, fire, tap, sheets, sheet, badge, mount };
 }
 
+const usersLabel = 'Users on this device';
+
+function accountOn(host: Parameters<typeof open>[1], myId: boolean) {
+  const { page, mount, tap, root, body, sheet, sheets } = open(!!host?.native, host);
+  page.myIdOn.value = myId;
+  if (myId) page.myId.value = { is: 'in', devices: [], news: [] };
+  mount(page.ProfileButton);
+  tap(root.byClass('profile-button')[0]!);
+  assert.doesNotMatch(sheet('Profile').textContent, /Users on this device/);
+  tap(body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Your account')!);
+  const rows = sheet('Your account').byClass('menu-item');
+  return { page, tap, sheets, rows: rows.map((row) => row.textContent), users: rows.find((row) => row.textContent === usersLabel) };
+}
+
+for (const myId of [false, true]) {
+  test(`PC gear, My ID ${myId ? 'on' : 'off'}: the user list opens separately, without waiting for company data`, async () => {
+    const calls: unknown[][] = [];
+    const { tap, sheets, rows, users } = accountOn({ bridge: { showLocalUsers: async (...args) => { calls.push(args); } } }, myId);
+    assert.deepEqual(rows.slice(0, 2), ['Back', usersLabel]);
+    assert.equal(rows.includes('Use another My ID'), myId, 'the independent My ID view still renders');
+    assert.equal(calls.length, 0);
+    tap(users!);
+    await settle();
+    assert.deepEqual(calls, [[]], 'opens once, without the host company or a user');
+    assert.deepEqual(sheets(), []);
+  });
+}
+
+test('no local users entry on the web, on the phone or without the PC capability (old bridge, test root, switch off)', () => {
+  assert.equal(accountOn({}, false).users, undefined);
+  assert.equal(accountOn({ native: true, bridge: { showLocalUsers: async () => {} } }, false).users, undefined);
+  assert.equal(accountOn({ bridge: {} }, true).users, undefined);
+});
+
+test('a refused users window shows only a neutral message in the company window', async () => {
+  const { page, tap, users } = accountOn({ bridge: { showLocalUsers: async () => { throw new Error('private detail'); } } }, false);
+  tap(users!);
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.notices)), [{ tone: 'error', title: 'Could not open the list of users' }]);
+});
+
 /** The phone with the profile sheet open. */
 function profileOpen() {
   const phone = open(true);
@@ -212,7 +257,7 @@ for (const [device, mobile] of [['phone', true], ['PC', false]] as const) {
     const list = () => assert.deepEqual([sheets(), rows()], [['Profile'], companies]);
 
     await account();
-    await press(body.byClass('account-back')[0]!);
+    await press(sheet('Your account').byClass('menu-item')[0]!);
     list();
     await account();
     fire(document, 'keydown', { key: 'Escape' });
@@ -444,7 +489,7 @@ test('Connect to an existing company: what it says is scrolled into view, below 
     await settle(50);
     assert.deepEqual(seen, [], 'typing moves nothing');
     it.fire(it.form, 'submit');
-    await shown(/^Looking for the company/);
+    await shown(/^\s*Looking for the company/); // the moving mark stands before the words
     refuse();
     await shown(/^No device with this code is online\.$/);
   } finally { delete scrolls.scrollIntoView; }

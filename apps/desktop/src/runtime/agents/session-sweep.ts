@@ -14,9 +14,11 @@
 // marks and may be bound to a session this company let go (accounts/company-copies.ts).
 // It runs when a turn ended, at most once in EVERY_MS – no timer, nothing at the start. Codex deletes through its app-server, so
 // an account's threads go after a Codex turn of it, when the server is up anyway; the sweep never starts one. Codex reads all
-// rollouts of the login for each delete (1.3–3.2 s among 1,000 on 23.12.2026), so a sweep ends after SWEEP_MS and takes the
+// rollouts of the login for each delete (1.3–3.2 s among 1,000 on 23.12.2026), so a Codex sweep ends after SWEEP_MS and takes the
 // due ones in random order: those Codex refuses (a fork still reads them) then block no others for good, however many they are
 // and however often the app starts, and one whose fork has gone gets its turn among any number of new ones.
+// Claude walks all the due marks with a few file operations in flight at once: on a busy PC 20 seconds may not get through
+// even an hour’s new marks. Neither engine waits on the other.
 // Owns: which sessions go and when. Never: deletes a file itself, reads a transcript, starts a process for it.
 
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
@@ -29,8 +31,10 @@ import type { Run } from '../../shared/model/runs.ts';
 export const KEEP_MS = 24 * 60 * 60 * 1000;
 /** At most one sweep of an engine's sessions in this time. */
 export const EVERY_MS = 60 * 60 * 1000;
-/** A sweep starts no further delete after this time. */
+/** A Codex sweep starts no further delete after this time. */
 export const SWEEP_MS = 20 * 1000;
+
+const CLAUDE_WORKERS = 8;
 
 export interface SessionSweepDeps {
   db: Db;
@@ -46,6 +50,8 @@ export interface SessionSweepDeps {
   copy: () => string | undefined;
   /** The folders this company's turns run in: its workspace and its agents' home projects. */
   folders: () => string[];
+  /** Exact recorded folders of parts (including closed worktrees). */
+  worktrees?: () => string[];
   /** The order of a sweep (Math.random; tests pass their own). */
   random?: () => number;
 }
@@ -58,7 +64,8 @@ export class SessionSweep {
   private off: (() => void) | undefined;
   private stopped = false;
   private told: string | undefined; // the copy the log named last
-  private work: Promise<unknown> = Promise.resolve();
+  private heldSince: number | undefined;
+  private readonly work = { claude: Promise.resolve<unknown>(undefined), codex: Promise.resolve<unknown>(undefined) };
 
   constructor(deps: SessionSweepDeps) {
     this.d = deps;
@@ -75,39 +82,50 @@ export class SessionSweep {
   }
 
   /** The sweeps under way (tests, the real run). */
-  settled(): Promise<unknown> { return this.work; }
+  settled(): Promise<unknown> { return Promise.all(Object.values(this.work)); }
 
   private ended(run: Pick<Run, 'endedAt' | 'status' | 'engine' | 'accountId'>): void {
     if (run.endedAt === undefined || run.status === 'running' || run.status === 'queued') return;
-    this.due('claude', () => this.sweep('claude'));
+    this.due('claude');
     const account = run.accountId;
-    if (run.engine === 'codex' && account) this.due(`codex:${account}`, () => this.sweep('codex', account));
+    if (run.engine === 'codex' && account) this.due('codex', account);
   }
 
-  private due(key: string, sweep: () => Promise<unknown>): void {
+  private due(engine: 'claude' | 'codex', account?: string): void {
+    const key = account ? `${engine}:${account}` : engine;
     const now = this.d.clock.now();
     const last = this.last.get(key);
     if (last !== undefined && now - last < EVERY_MS) return;
     this.last.set(key, now);
-    this.work = this.work.then(sweep).catch((error) => this.d.log?.warn('old engine sessions not cleaned', { error: String(error) }));
+    this.work[engine] = this.work[engine].then(() => this.sweep(engine, account)).catch((error) => this.d.log?.warn('old engine sessions not cleaned', { error: String(error) }));
   }
 
   /** The marked sessions of `engine` (of one account) that may go now, the oldest first. */
   stale(engine: EngineId, account?: string): { rows: Row[]; before: number } {
     const running = this.d.db.get<{ at: number | null }>("SELECT min(started_at) AS at FROM runs WHERE status = 'running'")?.at;
-    const before = Math.min(this.d.clock.now() - KEEP_MS, running ?? Infinity);
+    const now = this.d.clock.now();
+    const before = Math.min(now - KEEP_MS, running ?? Infinity);
+    const held = running != null && running < now - 2 * KEEP_MS ? running : undefined;
+    if (held !== undefined && held !== this.heldSince) this.d.log?.warn('running turn holds old engine sessions', { since: held });
+    this.heldSince = held;
     const rows = this.d.db.all<Row>(
       'SELECT account_id, session_ref, transcript_bytes FROM managed_paths WHERE engine = ? AND device_id = ? AND updated_at < ? ORDER BY updated_at', [engine, this.d.device(), before]);
+    if (!rows.length) return { before, rows };
+    // Read the two lists once for the pick. The engine asks again at the file: both can change during the sweep.
+    const bound = new Set(this.d.db.all<{ session_ref: string }>('SELECT session_ref FROM engine_sessions').map((r) => r.session_ref));
+    const parents = this.d.db.all<{ parent_session: string }>('SELECT parent_session FROM split_groups WHERE ended_at IS NULL AND parent_session IS NOT NULL');
     const own = new Set(this.d.accounts().filter((entry) => entry.provider === engine).map((entry) => entry.id));
-    return { before, rows: rows.filter((row) => own.has(row.account_id) && (!account || row.account_id === account) && this.free(engine, row, before)) };
+    return { before, rows: rows.filter((row) => own.has(row.account_id) && (!account || row.account_id === account)
+      && !bound.has(row.session_ref) && !parents.some((p) => p.parent_session.includes(row.session_ref))) };
   }
 
   /** Its mark is still as old, no thread is bound to it, and no open split group forks from it. */
   private free(engine: EngineId, { account_id, session_ref }: Row, before: number): boolean {
-    const has = (sql: string, args: (string | number)[]) => this.d.db.get(`SELECT 1 AS yes FROM ${sql} LIMIT 1`, args) !== undefined;
-    return has('managed_paths WHERE engine = ? AND account_id = ? AND session_ref = ? AND updated_at < ?', [engine, account_id, session_ref, before])
-      && !has('engine_sessions WHERE session_ref = ?', [session_ref])
-      && !has('split_groups WHERE ended_at IS NULL AND instr(parent_session, ?) > 0', [session_ref]);
+    return this.d.db.get(`SELECT 1 FROM managed_paths
+      WHERE engine = ? AND account_id = ? AND session_ref = ? AND device_id = ? AND updated_at < ?
+      AND NOT EXISTS (SELECT 1 FROM engine_sessions WHERE session_ref = ?)
+      AND NOT EXISTS (SELECT 1 FROM split_groups WHERE ended_at IS NULL AND instr(parent_session, ?) > 0)`,
+    [engine, account_id, session_ref, this.d.device(), before, session_ref, session_ref]) !== undefined;
   }
 
   async sweep(engineId: EngineId, only?: string): Promise<{ deleted: number; failed: number }> {
@@ -122,25 +140,34 @@ export class SessionSweep {
     if (copy) return done;
     const accounts = new Map(this.d.accounts().map((account) => [account.id, account]));
     const folders = this.d.folders();
+    const worktrees = Object.freeze(this.d.worktrees?.() ?? []);
+    const remove = engine.deleteSession.bind(engine);
     let bytes = 0;
     let why: unknown;
     const began = this.d.clock.now();
+    const isClaude = engineId === 'claude';
     const random = this.d.random ?? Math.random;
-    for (const { row } of rows.map((row) => ({ row, place: random() })).sort((a, b) => a.place - b.place)) {
-      if (this.stopped || this.d.clock.now() - began >= SWEEP_MS) break;
-      const account = accounts.get(row.account_id);
-      if (!account) continue;
-      const stale: StaleSession = { before, folders, free: () => !this.stopped && this.free(engineId, row, before) };
-      try {
-        if (await engine.deleteSession(account, row.session_ref, stale) !== 'deleted') continue;
-        done.deleted++;
-        bytes += row.transcript_bytes ?? 0;
-      } catch (error) {
-        done.failed++;
-        why ??= error;
-        if (engineId === 'codex' && !(error as { answered?: boolean }).answered) break; // its server does not answer: the next sweep tries again
+    const queue = isClaude ? rows : rows.map((row) => ({ row, place: random() })).sort((a, b) => a.place - b.place).map(({ row }) => row);
+    let next = 0;
+    const worker = async () => {
+      while (!this.stopped && (isClaude || this.d.clock.now() - began < SWEEP_MS)) {
+        const row = queue[next++];
+        if (!row) break;
+        const account = accounts.get(row.account_id);
+        if (!account) continue;
+        const stale: StaleSession = { before, folders, worktrees, free: () => !this.stopped && this.free(engineId, row, before) };
+        try {
+          if (await remove(account, row.session_ref, stale) !== 'deleted') continue;
+          done.deleted++;
+          bytes += row.transcript_bytes ?? 0;
+        } catch (error) {
+          done.failed++;
+          why ??= error;
+          if (engineId === 'codex' && !(error as { answered?: boolean }).answered) break; // its server does not answer: the next sweep tries again
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: isClaude ? Math.min(rows.length, CLAUDE_WORKERS) : 1 }, worker));
     if (done.deleted) this.d.log?.info('old engine sessions deleted', { engine: engineId, count: done.deleted, mb: Math.round(bytes / 1048576) });
     if (done.failed) this.d.log?.warn('old engine sessions not deleted', { engine: engineId, count: done.failed, error: String(why) });
     return done;

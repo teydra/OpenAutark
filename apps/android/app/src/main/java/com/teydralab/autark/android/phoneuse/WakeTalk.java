@@ -154,6 +154,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             boolean doubt = take.doubted();
             turn.doubt(doubt, SystemClock.elapsedRealtime());
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
+            params.put("tasksDestination", true); // older phones would deliver a Tasks order to the selected chat
             if (locked) params.put("locked", true);
             if (doubt) { params.put("doubt", true); TestLink.log("looks in doubt" + (last ? ", last" : "")); }
             else if (amid) params.put("amid", true);
