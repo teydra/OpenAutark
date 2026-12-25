@@ -60,6 +60,9 @@ export async function meetingServer(relayDir) {
   });
 }
 
+/** A PC's log as the run's files keep it: no code and no number one could join with, and of an id only its end, enough to follow it. */
+export const withoutCodes = (log) => log.replace(/\bcode \d{4}\b/g, 'code ····').replace(/(?<!\d)\d{9}(?!\d)/g, '·········').replace(/\b(dev|rr|ro)_\w+(\w{4})\b/g, '$1_…$2');
+
 /** The company's PC. Its data folder stays between two starts, so it can be switched off and on. A further runtime has a `name`
  *  of its own and says whom it `finds` in the network (WORKFORCE_DISCOVERY_TARGETS: the address it answers at, then those it looks at). */
 export class Pc {
@@ -82,7 +85,7 @@ export class Pc {
   /** Off: the process is gone, as when somebody pulls the plug (`hard`) or shuts the PC down. */
   async stop(hard = false) {
     const child = this.child; this.child = undefined;
-    writeFileSync(path.join(this.out, `${this.name}-${this.starts}.log`), this.stderr());
+    writeFileSync(path.join(this.out, `${this.name}-${this.starts}.log`), withoutCodes(this.stderr()));
     if (!child || child.exitCode !== null) return;
     const gone = new Promise((resolve) => child.once('exit', resolve));
     child.kill(hard ? 'SIGKILL' : 'SIGTERM');
