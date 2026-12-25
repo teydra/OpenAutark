@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { stayOf } from '../../../src/runtime/splits/stays.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
+import type { Effort } from '../../../src/shared/model/providers.ts';
 import type { Brain } from '../integration/world.ts';
 import { beats, held, mail, TITLE, TOM, type MailWorld } from './stay-mail-rig.ts';
 
@@ -22,15 +23,16 @@ const lanes = (w: MailWorld, words: string) => w.got(words).map(({ lane, how }) 
 const readMark = (w: MailWorld, chat: string) => w.chats.members(chat).find((one) => one.memberId === TOM)!.readSeq;
 
 /** The person asks here, the main part splits a part that stays with this chat, and the first turns of both are over. */
-async function begun(w: MailWorld, chat: string, taskId?: string): Promise<string> {
+async function begun(w: MailWorld, chat: string, taskId?: string, { model, ...asked }: { model?: string; effort?: Effort; temperature?: number } = {}): Promise<string> {
   let part = '';
   w.state.brain = async (turn) => {
     if (turn.reason === 'split' || part) return { text: 'Done.' };
     const { splits } = turn.services;
     const group = splits!.create(
       { agentId: TOM, runId: turn.runId, conversationId: chat, ...(taskId ? { taskId } : {}), thread: MAIN_THREAD, modeKey: 'general', cwd: 'workspace' },
-      { goal: 'Reports for ten days', parts: [{ title: TITLE, brief: 'Write the report each day and answer here.' }] });
+      { goal: 'Reports for ten days', parts: [{ title: TITLE, brief: 'Write the report each day and answer here.', ...asked }] });
     part = group.splits[0]!.id;
+    if (model) w.db.run('UPDATE splits SET model = ? WHERE id = ?', [model, part]); // finding a model by its name: validate-model.test.ts
     splits!.stayWith!(part, { conversationId: chat, ...(taskId ? { taskId } : {}), read: readMark(w, chat) });
     return { text: 'A part of me stays here.' };
   };
@@ -117,4 +119,36 @@ test('the real split service: in a paused task the part is silent; with the work
   await w.settle();
   assert.deepEqual(lanes(w, 'How is the report?'), ['part input']);
   assert.equal(w.answers('part'), 1);
+});
+
+test('the real split service: a part on a model of its own says so in its chat only when that model changes', async (t) => {
+  const w = world(t);
+  const own = w.services.router.route.bind(w.services.router);
+  let part = 'fake:small';
+  w.services.router.route = async (request) => {
+    const route = await own(request);
+    return request.model ? { ...route, modelId: part, effort: request.effort ?? 'low', effortBy: 'request', by: 'pin', reason: 'asked for · effort asked for' } : route;
+  };
+  const chat = w.chats.create({ agentIds: [TOM], createdBy: 'human', title: 'Daily' }).id;
+  const switches = () => w.chats.messages(chat, { limit: 200 }).filter((line) => line.meta.status?.type === 'model_switched').map((line) => line.body);
+
+  w.says(chat, 'Good morning.');
+  await w.settle();
+  await begun(w, chat, undefined, { model: 'fake:small', effort: 'low', temperature: 0.4 });
+  assert.deepEqual(switches(), [], 'it began on the model it was given: nothing switched');
+  for (const line of ['How is the report?', 'And the weekend?']) {
+    w.says(chat, line);
+    await w.settle();
+    assert.deepEqual(lanes(w, line), ['part input']);
+  }
+  assert.deepEqual(w.runs.listBySplit!([w.services.splits!.list(TOM)[0]!.splits[0]!.id]).map((run) => run.model), ['fake:small', 'fake:small', 'fake:small']);
+  assert.deepEqual(switches(), [], 'nor before its answers');
+
+  part = 'fake:other';
+  w.says(chat, 'And Monday?');
+  await w.settle();
+  w.says(chat, 'And Tuesday?');
+  await w.settle();
+  assert.equal(switches().length, 1, `another model than its last turn, said once: ${switches().join(' | ')}`);
+  assert.match(switches()[0]!, /other/);
 });

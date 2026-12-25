@@ -52,11 +52,16 @@ function accountOf(services: RuntimeServices, id: string): Account | undefined {
 /**
  * The switch line's base: what my last done turn ran on, in whichever chat (one context – the line stands once, in the chat
  * of the turn that switched); none: a first turn, no line. B-083: with the temperature that turn ran with; `at`: when it
- * began (a start model set since is new).
+ * began (a start model set since is new). A part has its own last turn (25.12.2026: beside the main part's model, each turn of a
+ * part that stays in a task was a switch, and its line stood there before every answer).
  */
-export function switchedFrom(services: Pick<RuntimeServices, 'runs' | 'log'>, plan: Pick<TurnPlan, 'agent'>): SwitchFrom | undefined {
+export function switchedFrom(services: Pick<RuntimeServices, 'runs' | 'log'>, plan: Pick<TurnPlan, 'agent' | 'split'>): SwitchFrom | undefined {
+  const { split } = plan;
   let last: Run | undefined;
-  try { last = services.runs.list(plan.agent.id, SWITCH_WINDOW).find((run) => !run.splitId && run.model && run.status === 'done'); } catch (error) { // B-057: never a split's run
+  try {
+    const runs = split ? [...services.runs.listBySplit?.([split.splitId]) ?? []].reverse() : services.runs.list(plan.agent.id, SWITCH_WINDOW).filter((run) => !run.splitId); // B-057
+    last = runs.find((run) => run.model && run.status === 'done');
+  } catch (error) {
     services.log.warn('reading the last turn failed', { agentId: plan.agent.id, error: String(error) });
   }
   if (!last?.model) return undefined;
@@ -401,8 +406,10 @@ export class TurnExecutor {
    * (identity stays the agent) that says why: "Mara → X · high – my model" (RT5, switch-line.ts; the agent reads it too).
    */
   private announceSwitch(services: RuntimeServices, plan: TurnPlan, runId: string, turn: RoutedTurn): void {
-    const of = { agent: plan.agent.name, sent: this.runsOn(turn).sent, ownTemperature: plan.temperature !== undefined };
-    const line = routeLine(turn.route, turn.modelName, switchedFrom(services, plan), of);
+    const from = switchedFrom(services, plan);
+    // The temperature a part began with is no switch either; the plan holds it on every turn of it.
+    const of = { agent: plan.agent.name, sent: this.runsOn(turn).sent, ownTemperature: plan.temperature !== undefined && (!plan.split || from !== undefined) };
+    const line = routeLine(turn.route, turn.modelName, from, of);
     if (line) this.statusLine(services, plan, runId, 'model_switched', line.text, line.details);
   }
 

@@ -69,7 +69,7 @@ test(`real ${provider ?? 'provider'}: one part gets a task, answers there over r
   const quiet = () => until('no turn runs', async () => ((await runs()).every((run) => run.endedAt !== undefined) ? true : undefined));
   const splits = async () => (await client.call('splits.list', { agentId: manager.id })).flatMap((group) => group.splits);
   const resting = (id) => until('the part rests in its task', async () => (await splits()).find((split) => split.waits?.stays === true && split.status === 'queued' && (!id || split.id === id)));
-  const written = async (place) => (await client.call('messages.list', { conversationId: place, limit: 200 })).filter((message) => message.authorId === manager.id && message.state === 'final' && message.body.trim());
+  const written = async (place) => (await client.call('messages.list', { conversationId: place, limit: 200 })).filter((message) => message.authorId === manager.id && message.kind !== 'status' && message.state === 'final' && message.body.trim());
   const part = async (id) => (await splits()).find((split) => split.id === id);
   /** What the Manager wrote in the task since `known`, and that turns of the part wrote all of it (its newest, or one this client saw). */
   const news = async (known, keeper) => {
@@ -151,4 +151,6 @@ test(`real ${provider ?? 'provider'}: one part gets a task, answers there over r
   await quiet();
   t.diagnostic(`the part ended as ${last.status} after ${last.runs} turns; the task is ${(await client.call('tasks.get', { id: task.id })).status}`);
   assert.deepEqual(await mainThere(), [], 'the main turn never worked in the task');
+  const switched = (await client.call('messages.list', { conversationId: task.id, limit: 200 })).filter((message) => message.meta?.status?.type === 'model_switched').map((message) => message.body);
+  assert.deepEqual(switched, [], 'the task holds no line about the model the part began on');
 });
