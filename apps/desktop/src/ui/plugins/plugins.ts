@@ -4,6 +4,7 @@
 // Owns: that list, the bar's state and those actions. Never: draws (DashboardView.tsx, settings/PluginsPage.tsx) or reads a file.
 
 import { computed, signal } from '@preact/signals';
+import '../../shared/api/methods-plugin-store.ts';
 import '../../shared/api/methods-plugins.ts';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { dashboardsOf, shownDashboard } from '../../shared/model/plugins.ts';
