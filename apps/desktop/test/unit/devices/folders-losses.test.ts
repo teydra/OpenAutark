@@ -50,6 +50,23 @@ test('one slow answer does not put off the next look for minutes; a folder that 
   assert.ok(await look() > 20_000, 'slow three times: 60 times as long as a look takes');
 });
 
+test('a folder whose list alone takes longer than a pass may hash: what is new or changed there is recorded all the same', async (t) => {
+  const net = new Net(t, 'a');
+  const a = net.pcs.get('a')!.write('x', 'one').write('y', 'y');
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, 'now', () => real() + ahead);
+  a.start({ ...a.source, watch: () => () => {}, list: async () => { const all = await a.source.list(); ahead += 31_000; return all; } });
+  /** Until this member's record of `rel` is `text`, or it is clear that it never will be. */
+  const recorded = async (rel: string, text: string) => {
+    for (let i = 0; i < 100 && a.store.row(F, 'a', rel)?.sha !== shaOf(text); i++) { a.engine['rested'] = 0; a.engine.look(); await sleep(50); }
+    return a.store.row(F, 'a', rel)?.sha === shaOf(text);
+  };
+  assert.deepEqual([await recorded('x', 'one'), await recorded('y', 'y')], [true, true]);
+  a.write('x', 'two');
+  assert.ok(await recorded('x', 'two'));
+});
+
 test('a write-protected file is renamed, replaced and deleted like any other', async (t) => {
   const [net, a, b] = await setup(t, ['a', 'b'], { 'contract.pdf': 'signed', k: 'k' });
   for (const pc of [a, b]) chmodSync(pc.file('contract.pdf'), 0o444);
