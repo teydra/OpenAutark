@@ -338,13 +338,16 @@ The `.catch` matters: an error nobody catches, also in a timer, ends the code. I
 | --- | --- |
 | `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. The name: small letters, digits and `_`, a letter first, up to 40 signs |
 | `autark.method(name, run)` | what its own dashboard asks with `await wf.call(name, input)`. An error arrives there as an Error with file and line |
-| `autark.on(event, fn)` | `fn(data)` at each event, from all chats and without subscribing: the events of "Staying true", `message.created` too, and `notify`. It returns a function that ends it. `autark.on('stop', fn)` runs before the code ends, for what has to be closed |
+| `autark.on(event, fn)` | `fn(data)` at each event, from all chats of its person and the company, without subscribing: the events of "Staying true", `message.created` too, and `notify`. It returns a function that ends it. `autark.on('stop', fn)` runs before the code ends, for what has to be closed |
 | `autark.hook('turn', fn)` | before each turn of an agent: `fn({agent: {id, name}, chat?: {id, title}, reason, text})`, where `text` is what is new for the agent. The text (or list of texts) it returns stands in that turn under the plugin's name, up to 2,000 characters, 6,000 for all plugins together; nothing or `false` adds nothing |
 | `await autark.rpc(method, params)` | the calls that `wf call rpc.methods` marks with `plugin`, with their params: it reads what is in Autark, and the lines and tasks it writes stand under the plugin's name (below). Any other is refused, with a sentence that says what works instead: files of this PC the code reads itself with `node:fs`, and what a tool answered an agent or what lies on the person's other PCs does not come through this call |
 | `autark.provider({id, name, protocol, url, models?, key?})` | models from somewhere else. `protocol` is `openai-chat`, `openai-responses`, `anthropic` or `decision`; an example and the rest stand in "A model provider" below. A service that wants headers of its own: the code runs a small server on 127.0.0.1 that adds them, and `url` names that |
 | `autark.state.get()`, `.set(value)` | one value of up to 256 KB. It stays through a pause, a restart and changed files; Remove in Settings deletes it with the plugin's log. It is the same one the dashboard has as `wf.state`, so only one of the two writes it |
 | `autark.log(…)`, `console.log(…)` | a line in `<data>/logs/plugins/<folder>.log` |
 | `autark.id`, `autark.dir` | the folder's name, and its path. Relative file paths count from it too |
+
+With several CEOs in a company, each has their own 1:1 chats with the agents, and a plugin stands for the person of this PC: another
+CEO's own chats are not in its lists and events, no turn there asks its hook, a tool gets no `asked.chatId` there, and it cannot write there.
 
 `input` names the fields: `{ city: 'string: the city', days: 'number?', tags: 'string[]', kind: ['work', 'free'] }`, with `?` for one that
 may be missing and a list for a choice; a JSON schema works as well. `run(input, asked)` gives back a text, a number or an object.
