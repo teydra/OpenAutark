@@ -103,6 +103,13 @@ test('no hang-up of the person: the phone lost its connection, or was the quiet 
   assert.ok(moved.legs().includes(`${WINDOW} quiet`), `the phone went on: ${moved.legs().join(', ')}`);
 });
 
+test('7.1.19: Ava takes the call to a phone whose connection is closed by then: nobody hung up, the call of two goes on at her window', (t) => {
+  const h = setup(t, 'two');
+  h.note(BEN_WINDOW);
+  h.log.attach(h.chat.id, h.callId, { key: 'aphone', name: 'phone', personId: 'user:1', stay: 'ava-phone' }, { handoff: true, signal: AbortSignal.abort() });
+  assert.deepEqual([h.record().endedAt, [...h.legs()].sort(), h.sound()], [undefined, [AVA_LEG, WINDOW], [AVA_LEG, WINDOW]]);
+});
+
 test('his devices on the PC that holds the call: the phone hangs up, the quiet tablet is let go here too; a lost connection and a room keep it', (t) => {
   for (const [kind, dropped, stays] of [['group', false, false], ['group', true, true], ['room', false, true]] as const) {
     const h = setup(t, kind), what = `${kind}${dropped ? ', dropped' : ''}`;
