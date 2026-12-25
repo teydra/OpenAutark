@@ -39,7 +39,7 @@ jobs:
       matrix:
         file: [autark-android-lite.apk, autark-android.apk]
     runs-on: ubuntu-24.04
-    timeout-minutes: 50 # the phone's start 9, the Play Store's 2, three tries of 9 and the pauses between them
+    timeout-minutes: 70 # up to three new phones: the start of each 9, the Play Store's 2, the install 9. Mostly one, in 6
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

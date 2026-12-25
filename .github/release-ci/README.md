@@ -90,9 +90,10 @@ phones install Lite and the whole version through Chrome, as a person does, and 
 release run never waits for it. By hand: `gh workflow run android-first-scan.yml --ref main -f tag=vX.Y.Z`.
 
 Look at that run after each release: `gh run list --workflow android-first-scan.yml`. Green: the next phone is spared the
-question. Red: the release is public all the same, but phones may still be asked, or Google blocks the file. Look at the
-pictures in `screens-<file>`, then rerun the failed job. Until the run is green, phones can still be asked: about a quarter
-of an hour, longer when GitHub has no free machine.
+question. Red: the release is public all the same, but phones may still be asked, or Google blocks the file. The job has then
+tried up to three new phones. Look at the pictures and at `*-google.txt` (what Google's check wrote) in `screens-<file>`, then
+rerun the failed job. Until the run is green, phones can still be asked: about a quarter of an hour, longer when GitHub has no
+free machine.
 
 ## Windows
 

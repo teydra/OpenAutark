@@ -47,7 +47,7 @@ export function nextTap(parts, file, seen) {
     ?? (() => { const row = parts.find((part) => part.text.replace(/ \(\d+\)(?=\.apk$)/, '') === file && /chrome|documentsui/.test(part.app)); return row ? { tap: row } : null; })();
 }
 
-/** Google's answers to the phone, from the Play Store's log: 9 asks for a scan, 15 lets the file through (seen 24.12.2026). */
+/** Google's answers to the phone, from the Play Store's log: 9 asks for a scan, 15 lets the file through. Some phones never write one, whatever Google says (seen 24.12.2026). */
 export const answersIn = (log, app) => [...log.matchAll(/Verification package=([\w.]+), id=\d+, response=(\d+)/g)].filter(([, name]) => name === app).map(([, , code]) => Number(code));
 
 /** Did this install leave a file behind that Google no longer asks about? { ok, says } */

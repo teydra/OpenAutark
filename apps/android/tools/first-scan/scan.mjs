@@ -1,7 +1,7 @@
-// One public release file on one new emulated phone, installed the way a person does it: Chrome, "Install", and "Scan app" when Google
+// One public release file on a new emulated phone, installed the way a person does it: Chrome, "Install", and "Scan app" when Google
 // Play Protect asks. Google asks about a file nobody has scanned yet; after one scan the next phones get that file without the question
 // (runs 51656157232 and 51667452369, 24.12.2026).
-// Owns: finding the file in the release, driving the phone, a picture of every screen, the exit code.
+// Owns: finding the file in the release, driving the phone, the next new phone when one gives no clear result, a picture of every screen, the exit code.
 // Never: signs in to Google, holds a key, changes a release.
 // Run: node scan.mjs --file autark-android-lite.apk --out <folder> [--tag vX.Y.Z]   (no tag: the newest release that has the file)
 
@@ -45,8 +45,7 @@ async function screen() {
 async function install({ url, print }, round) {
   const seen = { asked: false, safe: false, blocked: false, allowed: '' }, shown = new Set();
   const there = () => phone(`pm path ${APP}`).startsWith('package:');
-  if (there()) phone(`pm uninstall ${APP}`);
-  phone('am force-stop com.android.chrome; rm -f /sdcard/Download/*.apk'); adb('logcat', '-c');
+  adb('logcat', '-c');
   const download = () => phone(`am start -a android.intent.action.VIEW -d '${url}' -p com.android.chrome`);
   download();
   let still = 0, before = '', installed = false;
@@ -65,19 +64,21 @@ async function install({ url, print }, round) {
       still = 0;
     }
   }
-  const answers = answersIn(adb('logcat', '-d').toString(), APP);
+  const log = adb('logcat', '-d').toString(), answers = answersIn(log, APP);
+  writeFileSync(path.join(out, `${round}-google.txt`), log.split('\n').filter((line) => /Finsky|VerifyApps/.test(line)).join('\n')); // shows why an answer is missing
   const same = installed && phone(`sha256sum $(pm path ${APP} | head -n 1 | cut -d: -f2)`).startsWith(print);
   return { installed, same, ...seen, answers };
 }
 
 const release = await published();
 say(`${file} of ${release.from}, sha256 ${release.print}`);
-phone('settings put system screen_off_timeout 1800000; svc power stayon true; wm dismiss-keyguard; wm size 720x1600; wm density 280'); // every word of a dialog on one screen
-say(`Android ${phone('getprop ro.build.version.release')}, Play Store ${phone('dumpsys package com.android.vending | grep -m1 versionName')}`);
-await sleep(125_000); // after a phone's first start the Play Store updates itself; until then it stops responding, or lets a file through without asking Google
 let result, end;
-for (let round = 1; round <= 3; round += 1) { // again on the same phone: a slow runner loses a dialog, or the Play Store was still updating itself
-  if (round > 1) await sleep(60_000);
+for (let round = 1; round <= 3; round += 1) {
+  // A new phone each time, the first is up already. About one phone in four never writes Google's answer down, and asked again it stays silent (24.12.2026).
+  if (round > 1 && spawnSync('bash', [path.join(import.meta.dirname, 'start-phone.sh')], { stdio: 'inherit', env: { ...process.env, GITHUB_TOKEN: '' } }).status !== 0) { say('No further phone started.'); break; }
+  phone('settings put system screen_off_timeout 1800000; svc power stayon true; wm dismiss-keyguard; wm size 720x1600; wm density 280'); // every word of a dialog on one screen
+  await sleep(125_000); // after a phone's first start the Play Store updates itself; until then it stops responding, or lets a file through without asking Google
+  say(`Phone ${round}: Android ${phone('getprop ro.build.version.release')}, Play Store ${phone('dumpsys package com.android.vending | grep -m1 versionName')}`);
   result = await install(release, round); end = outcome(result);
   say(`${JSON.stringify(result)}\n${end.says}`);
   if (end.ok || result.blocked) break;

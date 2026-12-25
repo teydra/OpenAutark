@@ -71,6 +71,17 @@ test('Google’s answers are read for the app asked about alone', () => {
   assert.deepEqual(answersIn(log, 'com.teydralab.autark.android'), [9]);
 });
 
+test('a phone that never writes Google’s answer down counts only when it was asked and scanned; else the next new phone decides', () => {
+  const log = [ // run 51664171013; three of thirteen phones wrote it like this
+    'I/Finsky  ( 5177): [204] Installer app: com.google.android.packageinstaller',
+    'I/Finsky  ( 5177): [201] VerifyApps: Starting APK Analysis scan for com.teydralab.autark.android.',
+    'I/Finsky  ( 5177): [204] VerifyApps: Reported VerifyApps verification result: ALLOW',
+    'I/Finsky  ( 5177): [106] VerifyApps: Returning package verification result id=2, result=ALLOW',
+  ].join('\n');
+  const answers = answersIn(log, 'com.teydralab.autark.android'), silent = { installed: true, same: true, asked: false, safe: false, blocked: false, answers };
+  assert.deepEqual(answers, []);
+  assert.deepEqual([outcome(silent).ok, outcome({ ...silent, asked: true, safe: true }).ok], [false, true]);
+});
 test('green only when the next phone is known to be spared the question', () => {
   const installed = { installed: true, same: true, asked: false, safe: false, blocked: false, answers: [] as number[] };
   assert.deepEqual([
