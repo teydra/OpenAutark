@@ -1,4 +1,4 @@
-// "Also remove it from your other companies" (24.12.2026): the person removes a device of theirs in one company, and with
+// "Also remove it from these companies" (24.12.2026): the person removes a device of theirs in one company, and with
 // that box ticked it leaves their other companies on this PC too (rpc/handlers/devices.ts). A device its own person took out
 // comes back with one tap as long as another company of theirs still has it (standing.ts), so a lost phone has to leave them
 // all, and the question says which ones have it.

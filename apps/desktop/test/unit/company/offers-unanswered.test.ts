@@ -355,7 +355,7 @@ for (const [label, error] of [
 
 // ---------------------------------------------------------------- how long a tap may take
 
-test('a phone has its answer within 7 minutes, however many PCs hang: each gets only what is left, and with too little left none is asked', async () => {
+test('a phone has its answer within six and a half minutes, however many PCs hang: each gets only what is left, and with too little left none is asked', async () => {
   const { one, a1, a1Dir, g, phone } = await gardenElsewhere('whole-tap');
   const cases: Array<[hangs: number, asked: number[], whole: number]> = [[Infinity, [390], 390], [200, [390, 190], 390], [385, [390], 385]];
   for (const [hangs, asked, whole] of cases) {

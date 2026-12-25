@@ -234,10 +234,11 @@ test('the question before Remove says how the device comes back: with one tap fr
   assert.equal(comesBack(phone, null, false), 'To come back, it has to be let in again on a device of the company.', 'a device of another person');
   assert.equal(comesBack({ ...pc, self: true }, undefined, false), 'To come back, it may have to be let in again on a device of the company.', 'the PC this page is connected to');
   assert.equal(comesBack(phone, 'unknown', false), 'To come back, it may have to be let in again on a device of the company.', 'the other companies could not be asked');
-  assert.equal(comesBack(phone, at([]), false), 'It comes back with one tap from another company of yours that still has it.');
+  assert.equal(comesBack(phone, at([]), false), 'It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.');
   assert.equal(comesBack(phone, at(['North Star']), false), 'This phone is still in North Star. From there it can come back with one tap.');
   assert.equal(comesBack(pc, at(['North Star', 'Old Mill', 'Winery']), false), 'This PC is still in North Star, Old Mill and Winery. From there it can come back with one tap.');
-  assert.equal(comesBack(phone, at(['North Star']), true), '', 'with the box ticked it leaves that one too');
-  assert.equal(comesBack(phone, at(['North Star'], ['Winery']), true), 'Winery could not be asked. If it is there too, it can come back from there with one tap.');
+  const elsewhere = 'A company you have only on another PC keeps it until you remove it there.';
+  assert.equal(comesBack(phone, at(['North Star']), true), elsewhere, 'with the box ticked it leaves that one too, and the question says what the box does not reach');
+  assert.equal(comesBack(phone, at(['North Star'], ['Winery']), true), `Winery could not be asked. If it is there too, it can come back from there with one tap. ${elsewhere}`);
   assert.deepEqual(stillIn('Pixel', ['North Star', 'Winery']), { title: 'Pixel is still in North Star and Winery', body: 'It could not be removed there. Open that company and remove it there.' });
 });

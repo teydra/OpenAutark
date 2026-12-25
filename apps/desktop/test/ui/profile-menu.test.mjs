@@ -324,8 +324,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 3, 'this device too');
     await button('Remove Laptop').click();
     const question = account.getByRole('alert');
-    await account.getByText('It comes back with one tap from another company of yours that still has it.').waitFor({ timeout: 5000 });
-    assert.match(await question.innerText(), /^Remove Laptop\? It leaves the company on every device at once\. It comes back with one tap/);
+    await account.getByText('It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.').waitFor({ timeout: 5000 });
+    assert.match(await question.innerText(), /^Remove Laptop\? It leaves the company on every device at once\. It comes back with one tap only/);
     assert.equal(await account.getByRole('checkbox').count(), 0, 'no other company here has it');
     await account.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.deepEqual(await calls('devices.revoke'), [], 'Cancel removes nothing');
@@ -365,7 +365,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await page.evaluate(() => { window.fixture.elsewhere = { companies: [{ folder: 'company-2', name: 'Northlight Studio' }, { folder: 'company-3', name: 'Fieldnotes' }], unasked: [] }; });
     await open();
     await gear.click();
-    const box = account.getByRole('checkbox', { name: /^Also remove it from your other companies/ });
+    const box = account.getByRole('checkbox', { name: /^Also remove it from these companies/ });
     const yes = account.getByRole('button', { name: 'Remove', exact: true });
     const revoked = (count) => page.waitForFunction((want) => window.rpcCalls.filter(({ method }) => method === 'devices.revoke').length === want, count, { timeout: 5000 });
     await button('Remove Laptop').click();
@@ -381,6 +381,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await account.getByText('This phone is still in Northlight Studio and Fieldnotes.').waitFor({ timeout: 5000 });
     await box.check();
     await account.getByText('This phone is still in').waitFor({ state: 'detached', timeout: 5000 });
+    await account.getByText('A company you have only on another PC keeps it until you remove it there.').waitFor({ timeout: 5000 });
+    assert.deepEqual(await inside(page), [], 'nor with the box ticked');
     await yes.click();
     await revoked(2);
     assert.deepEqual((await calls('devices.revoke')).map(({ params }) => params), [{ id: 'pc-2' }, { id: 'ph-1', companies: ['company-2', 'company-3'] }]);

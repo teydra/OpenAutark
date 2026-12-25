@@ -300,8 +300,8 @@ export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>
   return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}`.trim();
 }
 
-/** The box in Remove's question for a device of the person's own; the names of the companies stand under it (24.12.2026). */
-export const ALSO_REMOVE = 'Also remove it from your other companies';
+/** The box in Remove's question for a device of the person's own; the names of the companies stand under it, and only those are meant (24.12.2026). */
+export const ALSO_REMOVE = 'Also remove it from these companies';
 /**
  * What Remove says of the way back (runtime/remote/standing.ts). `where`: the person's other companies that have the device –
  * undefined while they are asked, 'unknown' when that failed, null for a device that is not the person's own. `also`: the box is ticked.
@@ -313,7 +313,8 @@ export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceEl
   const { companies, unasked } = where;
   const still = companies.length && !also ? `This ${device.kind === 'phone' ? 'phone' : 'PC'} is still in ${listed(companies.map(({ name }) => name))}. From there it can come back with one tap.` : '';
   const maybe = unasked.length ? `${listed(unasked)} could not be asked. If it is there too, it can come back from there with one tap.` : '';
-  return [still, maybe].filter(Boolean).join(' ') || (also ? '' : 'It comes back with one tap from another company of yours that still has it.');
+  if (also) return [maybe, 'A company you have only on another PC keeps it until you remove it there.'].filter(Boolean).join(' '); // the box reaches the companies of one PC
+  return [still, maybe].filter(Boolean).join(' ') || 'It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.';
 }
 /** Companies that were to remove it too and did not. */
 export const stillIn = (device: string, companies: string[]) => ({ title: `${device} is still in ${listed(companies)}`, body: 'It could not be removed there. Open that company and remove it there.' });

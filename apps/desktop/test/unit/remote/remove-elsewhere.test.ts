@@ -1,4 +1,4 @@
-// "Also remove it from your other companies" (24.12.2026; runtime/remote/remove-elsewhere.ts): Remove asks which other companies
+// "Also remove it from these companies" (24.12.2026; runtime/remote/remove-elsewhere.ts): Remove asks which other companies
 // of the person on this PC have the device, and with the box ticked it leaves those too, each by its own rules. One test per
 // case: with the box, without it, refused by one, a company that is closed; a phone and a PC; who is asked nothing; what a ticket is good for.
 import { test } from 'node:test';
