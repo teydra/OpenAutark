@@ -103,6 +103,12 @@ test('an app on our virtual screen goes to the desktop a later start came from; 
     assert.deepEqual(taken(ours, screenOfStart({ DISPLAY: display }, 'linux')), [false, ours], why);
   }
   assert.equal(taken(ours, { DISPLAY: 'localhost:10.0', WAYLAND_DISPLAY: 'wayland-0' })[0], true, 'a Wayland desktop is one, whatever its DISPLAY');
+  for (const XAUTHORITY of ['/tmp/xvfb-run.Ab12Cd/Xauthority', '/tmp/xvfb-run.Ab12Cd/Xauthority.x9Yz01']) { // Debian's and Red Hat's script
+    assert.equal(taken(ours, { DISPLAY: ':1', XAUTHORITY })[0], false, 'xvfb-run -d: no lock file, but it ends with that start');
+    assert.equal(taken(ours, { DISPLAY: ':1', XAUTHORITY, WAYLAND_DISPLAY: 'wayland-0' })[0], false, 'also from a terminal on a Wayland desktop');
+  }
+  const unlocked = { DISPLAY: ':98', AUTARK_SCREEN: ':98' };
+  assert.deepEqual(taken(unlocked, { DISPLAY: ':98.0' }), [false, unlocked], 'the screen it is on, also when its lock file is gone');
   const index = readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8');
   assert.match(index, /requestSingleInstanceLock\(\{ screen: screenOfStart\(\) \}\)/);
   assert.match(index, /app\.on\('second-instance', \(_event, argv, _folder, start\) => \{[\s\S]{0,700}?secondStart\(argv, desktop, show, \(\) => takeScreen\(/);

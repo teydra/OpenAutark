@@ -54,10 +54,13 @@ export function screenOfStart(env: NodeJS.ProcessEnv = process.env, platform: st
   return Object.fromEntries(DESKTOP_ENV.flatMap((name) => (env[name] ? [[name, env[name]]] : [])));
 }
 
+/** N of an X screen of this PC (`:N`, `:N.0`). */
+const screenNumber = (display: string): string | undefined => /^:(\d+)/.exec(display)?.[1];
+
 /** The program behind an X screen of this PC (`:N`), '' when no lock file names it (a server that chose its number itself, -displayfd,
  *  writes none); null: a screen outside this PC, such as that of an `ssh -X` session. */
 function screenServer(display: string, read: (file: string) => string): string | null {
-  const screen = /^:(\d+)/.exec(display)?.[1];
+  const screen = screenNumber(display);
   if (!screen) return null;
   try { return read(`/proc/${read(`/tmp/.X${screen}-lock`).trim()}/comm`).trim(); } catch { return ''; }
 }
@@ -65,12 +68,14 @@ function screenServer(display: string, read: (file: string) => string): string |
 /** A company came up on a virtual screen of ours before its person signed in (e.g. after an ssh login): there they would never see its
  *  window. True: the start that found it came from a desktop (`screen`: its screenOfStart), and what this app starts from now on, its
  *  own successor first of all, goes there. A screen that ends with that start's terminal or its xvfb-run is no desktop: the company
- *  would end with it and stay closed. */
+ *  would end with it and stay closed. xvfb-run is known by the key file it makes (Debian /tmp/xvfb-run.x/Xauthority, Red Hat
+ *  …/Xauthority.x): Red Hat's `-d` leaves no lock file, and in a Wayland desktop's terminal WAYLAND_DISPLAY is set as well. */
 export function takeScreen(screen: unknown, env: NodeJS.ProcessEnv = process.env, read: (file: string) => string = readText): boolean {
   if (!env.AUTARK_SCREEN || env.DISPLAY !== env.AUTARK_SCREEN || !screen || typeof screen !== 'object') return false;
   const named = screen as Record<string, unknown>;
-  const [display, wayland] = [named.DISPLAY, named.WAYLAND_DISPLAY].map((value) => (typeof value === 'string' ? value : ''));
-  if (!wayland && (!display || display === env.AUTARK_SCREEN || [null, 'Xvfb'].includes(screenServer(display, read)))) return false;
+  const [display, wayland, key] = [named.DISPLAY, named.WAYLAND_DISPLAY, named.XAUTHORITY].map((value) => (typeof value === 'string' ? value : ''));
+  if (/\/xvfb-run\.[^/]+\/Xauthority/.test(key)) return false;
+  if (!wayland && (!display || screenNumber(display) === screenNumber(env.DISPLAY) || [null, 'Xvfb'].includes(screenServer(display, read)))) return false;
   for (const name of DESKTOP_ENV) {
     const value = named[name];
     if (value && typeof value === 'string') env[name] = value; else if (name !== 'DBUS_SESSION_BUS_ADDRESS') delete env[name];
