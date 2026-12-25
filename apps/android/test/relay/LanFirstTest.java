@@ -20,26 +20,57 @@ public final class LanFirstTest {
     /** What must come within this, on a loaded machine too. A server that hangs is given up after 15 s (WebSocketClient): SOON is well before that. */
     private static final long MUST_MS = 20_000, SOON_MS = 9_000;
     private static final List<int[]> HOME = Collections.singletonList(new int[] { DirectPipe.ipv4("http://127.0.0.1:1"), 24 });
-    private static int assertions;
+    static int assertions;
 
-    /** `each`: every case says how it went and the next one runs all the same. */
     public static void main(String[] args) throws Exception {
-        Supplier<List<int[]>> nets = Door.nets;
-        long[] steps = DirectAgain.steps;
-        boolean each = args.length > 0;
-        try {
-            for (Map.Entry<String, Case> one : cases().entrySet()) {
-                DirectAgain.steps = steps;
-                Route.forget();
-                try { one.getValue().run(); }
-                catch (AssertionError failed) { if (!each) throw failed; System.out.println("RED " + one.getKey() + ": " + failed.getMessage()); continue; }
-                if (each) System.out.println("green " + one.getKey());
-            }
-        } finally { Door.nets = nets; DirectAgain.steps = steps; }
+        run(LanFirstTest.class, args, cases());
         System.out.println(assertions + " same-Wi-Fi-first assertions passed.");
     }
 
-    private interface Case { void run() throws Exception; }
+    /** Without an argument every case in a JVM of its own (apart). With names those cases here, with `each` all of them: one says how it went, and the next one runs all the same. */
+    static void run(Class<?> test, String[] args, Map<String, Case> cases) throws Exception {
+        if (args.length == 0) { apart(test, cases.keySet()); return; }
+        Supplier<List<int[]>> nets = Door.nets;
+        long[] steps = DirectAgain.steps;
+        List<String> named = java.util.Arrays.asList(args), red = new ArrayList<>();
+        try {
+            for (Map.Entry<String, Case> one : cases.entrySet()) {
+                if (!named.contains("each") && !named.contains(one.getKey())) continue;
+                DirectAgain.steps = steps;
+                Route.forget();
+                try { one.getValue().run(); }
+                catch (AssertionError failed) { red.add(one.getKey()); System.out.println("RED " + one.getKey() + ": " + failed.getMessage()); continue; }
+                System.out.println("green " + one.getKey());
+            }
+        } finally { Door.nets = nets; DirectAgain.steps = steps; }
+        if (!red.isEmpty()) throw new AssertionError("red: " + red);
+    }
+
+    /** The cases wait for real seconds, one after another for four minutes, and set the app's statics: so each has a JVM of its own, four at a time. */
+    private static void apart(Class<?> test, java.util.Set<String> names) throws Exception {
+        java.util.concurrent.ExecutorService four = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            Map<String, java.util.concurrent.Future<String>> runs = new java.util.LinkedHashMap<>();
+            for (String name : names) runs.put(name, four.submit(() -> alone(test, name)));
+            List<String> red = new ArrayList<>();
+            for (Map.Entry<String, java.util.concurrent.Future<String>> one : runs.entrySet()) {
+                String said = one.getValue().get();
+                java.util.regex.Matcher passed = java.util.regex.Pattern.compile("(?m)^(\\d+) .*assertions passed").matcher(said);
+                if (passed.find()) assertions += Integer.parseInt(passed.group(1));
+                else { red.add(one.getKey()); System.out.println(said); }
+            }
+            if (!red.isEmpty()) throw new AssertionError("red: " + red);
+        } finally { four.shutdownNow(); }
+    }
+
+    /** What the JVM of one case printed. */
+    private static String alone(Class<?> test, String name) throws Exception {
+        Process run = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-Xmx96m", "-cp", System.getProperty("java.class.path"), test.getName(), name).redirectErrorStream(true).start();
+        RelayLink.LATER.schedule(run::destroyForcibly, 120, java.util.concurrent.TimeUnit.SECONDS);
+        try (java.io.InputStream out = run.getInputStream()) { return name + ":\n" + new String(out.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+    }
+
+    interface Case { void run() throws Exception; }
 
     private static Map<String, Case> cases() {
         Map<String, Case> out = new java.util.LinkedHashMap<>();
@@ -198,11 +229,14 @@ public final class LanFirstTest {
         Thread.sleep(2_000);
         check(stranger.stood.get() == 0 && stranger.frames.isEmpty(), "it gets no proof and no frame");
         check(t.connection.usedPc() == null && !t.said.contains("true Phone A"), "and the phone has no channel: " + t.said);
-        for (Map<String, Object> hello : stranger.hellos) {
-            check(hello.keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("t", "v", "p", "id", "pub", "eph", "n"))), "the hello names nothing else: " + hello.keySet());
-            String text = Json.write(hello);
-            for (String secret : new String[] { t.seed, t.company, "Teydra Lab", "Ana", "Pixel" }) check(!text.contains(secret), "no key, company or person in it");
-        }
+        for (Map<String, Object> hello : stranger.hellos) plain(t, hello);
+    }
+
+    /** A hello as anyone may read it. */
+    static void plain(Try t, Map<String, Object> hello) {
+        check(hello.keySet().equals(new java.util.HashSet<>(java.util.Arrays.asList("t", "v", "p", "id", "pub", "eph", "n"))), "the hello names nothing else: " + hello.keySet());
+        String text = Json.write(hello);
+        for (String secret : new String[] { t.seed, t.company, "Teydra Lab", "Ana", "Pixel" }) check(!text.contains(secret), "no key, company or person in it");
     }
 
     /** The app closes (or changes the company) while the try for the server runs. */
@@ -218,7 +252,7 @@ public final class LanFirstTest {
     // --- the rig ---
 
     /** A phone with one PC, whose kept address is a port of 127.0.0.1 where nothing listens before peer(); `home`: the phone is on that network. */
-    private static final class Try implements AutoCloseable {
+    static final class Try implements AutoCloseable {
         final FakeMeeting.Pc pc = new FakeMeeting.Pc(Crypto.newSeed());
         final List<String> said = Collections.synchronizedList(new ArrayList<>()), states = Collections.synchronizedList(new ArrayList<>());
         final String seed = Crypto.b64url(Crypto.newSeed());
@@ -277,7 +311,7 @@ public final class LanFirstTest {
         try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { return probe.getLocalPort(); }
     }
 
-    private static boolean until(long ms, BooleanSupplier done) throws InterruptedException {
+    static boolean until(long ms, BooleanSupplier done) throws InterruptedException {
         long end = System.nanoTime() + ms * 1_000_000;
         while (!done.getAsBoolean()) {
             if (System.nanoTime() > end) return false;
@@ -286,7 +320,7 @@ public final class LanFirstTest {
         return true;
     }
 
-    private static void check(boolean condition, String what) {
+    static void check(boolean condition, String what) {
         assertions++;
         if (!condition) throw new AssertionError(what);
     }

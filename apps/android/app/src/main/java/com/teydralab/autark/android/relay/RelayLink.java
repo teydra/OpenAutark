@@ -5,7 +5,8 @@
 // finding the devices of a company by a code (a Company ID or My ID, each entry's certificate checked – Proofs) or a wake
 // helper by its key, sealed pairing requests and tunnels it opens –
 // mirroring the PC side (rendezvous/relay-client.ts). B-084: every frame counts as traffic (the server's pings too); a
-// connection silent for 65 s ends, probe() ends one that does not answer a ping within 2 s, and a dead one is killed.
+// connection silent for 65 s ends, probe() asks one whether it still lives (Probe: late after 2 s, ended after 5 s), and a dead
+// one is killed. 25.12.2026: a connect beside a late link can be taken back until its registration went out (takeBack).
 // identity-sync P1 (30.11.2026): the server's text beat (with every 30 s ping) is echoed – inbound data that keeps its host awake.
 // Never: trusts a box key its PC's device key did not sign, accepts tunnels, or makes this phone findable.
 package com.teydralab.autark.android.relay;
@@ -51,7 +52,6 @@ public final class RelayLink implements WebSocketClient.Listener {
     public static final String PAIR_INFO = "wf-relay-pair-v1";
     public static final String TUNNEL_INFO = "wf-relay-tunnel-v1";
     private static final long WATCHDOG_MS = 65_000;
-    static final long PROBE_MS = 2_000;
     /** One daemon thread for every one-shot check of the relay package (a probe's answer, a stream's first bytes). */
     static final ScheduledExecutorService LATER = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "autark-relay-later");
@@ -83,6 +83,10 @@ public final class RelayLink implements WebSocketClient.Listener {
     private final CompletableFuture<Boolean> ready = new CompletableFuture<>();
     private volatile WebSocketClient socket;
     private volatile boolean down;
+    private volatile Probe probe;
+    /** The link this one is to replace (beside), and whether the registration went out or never will (takeBack): whichever came first. */
+    private volatile RelayLink old;
+    private boolean registering, takenBack;
 
     /** `pins`: fingerprint → key of the PCs this phone belongs to (empty while pairing: nothing pinned). */
     public RelayLink(byte[] seed, Map<String, byte[]> pins, Events events) { this(seed, pins, null, events); }
@@ -105,9 +109,45 @@ public final class RelayLink implements WebSocketClient.Listener {
     }
 
     /** 24.12.2026: known before the first frame is read. The server's challenge comes at once; on a busy phone it was read before connect() had the socket, the hello was lost, and the registration ran out after 15 s. */
-    @Override public void opened(WebSocketClient ws) { socket = ws; }
+    @Override public void opened(WebSocketClient ws) {
+        probe = new Probe(ws);
+        socket = ws;
+        if (down) ws.kill(); // closed while the socket was being made
+    }
 
     public boolean isUp() { return !down && ready.isDone(); }
+
+    /** Up, but the answer to a ping is owed (Probe): another link may be opened beside it. */
+    boolean late() {
+        Probe asked = probe;
+        return !down && asked != null && asked.late();
+    }
+
+    /** Up, and no answer is late. */
+    boolean serves() { return isUp() && !late(); }
+
+    /** This link is made while `late` is: it registers only if that one still owes its answer then, for the server ends the older of a phone's two links. */
+    void beside(RelayLink late) { old = late; }
+
+    /** Closes a link that did not register yet (true); once it did, this one counts. */
+    boolean takeBack() {
+        synchronized (this) {
+            if (registering) return false;
+            takenBack = true;
+        }
+        close();
+        return true;
+    }
+
+    private boolean registers() {
+        RelayLink before = old;
+        old = null;
+        boolean needed = before == null || Probe.stillLate(before::late) || !before.isUp();
+        synchronized (this) {
+            registering = needed && !takenBack;
+            return registering;
+        }
+    }
 
     /** True when the server reported the pinned PC (or device of the company) `fp` online. */
     public boolean online(String fp) { return presence.online(fp); }
@@ -121,13 +161,10 @@ public final class RelayLink implements WebSocketClient.Listener {
         if (!down && ws != null && System.currentTimeMillis() - ws.lastFrameAt() > WATCHDOG_MS) ws.kill();
     }
 
-    /** Pings the server now and kills the connection when no frame at all arrives within 2 s – one check, armed here. */
+    /** Pings the server now; the link ends when nothing at all arrives for as long as Probe allows. */
     public void probe() {
-        WebSocketClient ws = socket;
-        if (down || ws == null) return;
-        long before = ws.frames();
-        LATER.schedule(() -> { if (ws.frames() == before) ws.kill(); }, PROBE_MS, TimeUnit.MILLISECONDS);
-        try { ws.ping(); } catch (IOException error) { ws.kill(); } // a send stuck here ends with the kill above
+        Probe asked = probe;
+        if (!down && asked != null) asked.ask();
     }
 
     /** Ends the connection at once, also while a write is stuck in it. */
@@ -283,7 +320,8 @@ public final class RelayLink implements WebSocketClient.Listener {
             case "challenge": {
                 String n = Json.str(frame, "n");
                 if (n == null || n.length() > 64) { close(); return; }
-                sendJson(hello(n, Proofs.n(frame.get("max")) >= 2));
+                if (registers()) sendJson(hello(n, Proofs.n(frame.get("max")) >= 2));
+                else close();
                 return;
             }
             case "ready": {

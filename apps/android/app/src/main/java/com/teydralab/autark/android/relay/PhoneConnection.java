@@ -41,9 +41,11 @@ package com.teydralab.autark.android.relay;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class PhoneConnection {
     /** One PC of the company as the phone keeps it. */
@@ -188,6 +190,8 @@ public final class PhoneConnection {
     private final DirectAgain directAgain = new DirectAgain();
     /** 25.12.2026: the PCs dialed directly without the meeting server's word. */
     private final Known knownPcs = new Known();
+    /** Direct channels that owed an answer and whose place was dialed once since the last question (standIns). The loop's thread only. */
+    private final Set<PeerChannel> doubted = new HashSet<>();
     /** The PC that runs on this phone came, went or has another port (OnThisPhone): it is dialed now, also while the page rides a tunnel to it. */
     private final Runnable here = () -> { links.cameOnline(); directAgain.now(); nudge(); };
     /** 24.12.2026: a device without an address (another phone that holds Autark) is asked over the tunnel for a port, and that is dialed. */
@@ -303,8 +307,8 @@ public final class PhoneConnection {
         synchronized (lock) { wake = true; lock.notifyAll(); }
     }
 
-    /** The app came to the front or the network changed: the backoff starts over, the link proves itself within 2 s, and a
-     *  page on the tunnel tries its PC directly once (F29). */
+    /** The app came to the front or the network changed: the backoff starts over, the link and every direct channel prove that they
+     *  live (Probe: from 2 s without an answer on their place is dialed, after 5 s they end), and a page on the tunnel tries its PC directly once (F29). */
     public void check() {
         attempt = 0;
         links.retryNow();
@@ -428,7 +432,6 @@ public final class PhoneConnection {
         while (!stopped) {
             try {
                 watch();
-                knownPcs.round();
                 openHere();
                 ensureLink();
                 RelayLink current = link;
@@ -483,6 +486,9 @@ public final class PhoneConnection {
         RelayLink current = link;
         if (current != null) { if (probing) current.probe(); current.checkAlive(); }
         for (PeerChannel open : links.all()) { if (probing) open.probe(); open.checkAlive(); }
+        if (!probing) return;
+        doubted.clear();
+        RelayLink.LATER.schedule(this::nudge, Probe.LATE_MS + 50, java.util.concurrent.TimeUnit.MILLISECONDS); // one without an answer is late by then
     }
 
     /** The page's PC after this round. A move to another PC, or its own PC back after its channel ended, tells the page's
@@ -503,13 +509,13 @@ public final class PhoneConnection {
             PhoneFloor said = floor;
             if (said != null && !pc.equals(said.fingerprint)) floor = null; // another PC carries the page now
             boolean otherPc = !pc.equals(shownPc);
-            boolean back = next != shown && (shown == null || shown.isClosed());
+            boolean back = next != shown && (shown == null || shown.isClosed() || shown.late()); // late: what the PC said on it may be lost, as on one that ended
             boolean moved = next != shown;
             shown = next;
             shownPc = pc;
             int others = links.live() - 1;
             say("Connected to " + nameOf(pc) + (next.direct() ? " directly" : "") + (others > 0 ? " (+" + others + ")" : "") + ".", true);
-            if (moved || otherPc) pageLink.linked(next, nameOf(pc), otherPc); // P8: the page's frames take it
+            if (moved || otherPc) pageLink.linked(next, nameOf(pc), otherPc || back); // P8: the page's frames take it
             Runnable listener = linked;
             return (otherPc || back) && listener != null ? () -> { if (!stopped) listener.run(); } : null;
         }
@@ -557,8 +563,9 @@ public final class PhoneConnection {
     private boolean openDirect(boolean late) {
         if (stopped) return true;
         RelayLink current = link;
-        boolean up = current != null && current.isUp();
+        boolean up = serves(current);
         List<String> order = order();
+        standIns(order, current, up);
         for (String fp : links.toOpen(order, fp -> knownPcs.due(fp, addressesOf(fp), up, up && current.online(fp), late), System.currentTimeMillis())) {
             if (stopped) return true;
             if (!up && links.used() == null && Known.near(addressesOf(fp))) say("Connecting to " + nameOf(fp) + "…", false);
@@ -574,6 +581,49 @@ public final class PhoneConnection {
         if (links.live() == 0) return false;
         settle(order, link, null);
         return true;
+    }
+
+    private static boolean serves(RelayLink link) { return link != null && link.serves(); }
+
+    /**
+     * 25.12.2026: a direct channel that owes the answer to a ping (Probe) has not ended yet, and what takes its place is dialed now,
+     * once per question. On one of the phone's own networks only directly: a busy PC answers late, and that must not put it on
+     * the tunnel. Elsewhere the phone may have left the PC's Wi-Fi: there the tunnel follows as soon as it did before. The late
+     * channel stays for what still runs on it (Leaving), or ends by itself (Probe.DEAD_MS); one that answers first keeps its place.
+     */
+    private void standIns(List<String> order, RelayLink current, boolean up) {
+        for (String fp : order) {
+            PeerChannel old = links.open(fp);
+            List<String> addresses = addressesOf(fp);
+            if (stopped || old == null || !old.direct() || !old.late() || !Known.dialable(fp, addresses)) continue;
+            boolean near = Known.near(addresses);
+            if (!near && !(up && current.online(fp)) || !doubted.add(old)) continue;
+            try { standIn(fp, old, addresses, !near); }
+            catch (IOException | RuntimeException error) {
+                if (old.late() || old.isClosed()) knownPcs.failed(fp);
+                continue;
+            }
+            settle(order, link, null);
+            leaving.hold(fp, old);
+        }
+    }
+
+    private void standIn(String fp, PeerChannel old, List<String> addresses, boolean tunnel) throws IOException {
+        long window = tunnel ? Route.DIRECT_MS : Probe.DEAD_MS - Probe.LATE_MS, end = Door.nowMs() + window;
+        List<Route.Opener> ways = new ArrayList<>();
+        for (Route.Opener way : DirectPipe.openers(addresses, fp, (int) window, DirectPipe.ownNets(addresses))) ways.add(Route.keyed(way.key(), () -> needed(old, way.open())));
+        try { openChannel(fp, true, ways, window, () -> Math.max(1_000, end - Door.nowMs()), null); }
+        catch (IOException | RuntimeException error) {
+            if (!tunnel || !old.late()) throw error;
+            openChannel(fp, false, Collections.emptyList(), window, () -> PeerChannel.HANDSHAKE_MS, rowOf(paired.company));
+        }
+    }
+
+    /** `pipe`, unless `old` has answered by now. */
+    private static Pipe needed(PeerChannel old, Pipe pipe) throws IOException {
+        if (Probe.stillLate(old::late) || old.isClosed()) return pipe;
+        pipe.close();
+        throw new IOException("The channel answered after all.");
     }
 
     /**
@@ -686,7 +736,8 @@ public final class PhoneConnection {
     private void ensureLink() throws IOException {
         PhoneConnection other = lender.get();
         if (other != null) { borrow(other.link); return; }
-        if (link != null && link.isUp()) return;
+        RelayLink old = link;
+        if (serves(old)) return;
         Map<String, byte[]> pins = new LinkedHashMap<>();
         for (Pc pc : guests) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
         for (Pc pc : paired.pcs) pins.put(pc.fingerprint, Crypto.fromB64url(pc.publicKey));
@@ -703,9 +754,11 @@ public final class PhoneConnection {
             @Override public void limit(long at) { sawLimit(at); }
         });
         if (links.used() == null) say("Reaching the meeting server…", false); // a page that a direct channel carries stays connected
-        reach(next);
+        if (!reach(next, old)) return;
         upAt[0] = System.currentTimeMillis();
+        boolean borrowed = lent;
         synchronized (lock) { link = next; lent = false; }
+        if (old != null && !borrowed) old.kill(); // 25.12.2026: late until now; the server let go of it when the new one registered, and a dead one never hears that
         knownPcs.linked();
     }
 
@@ -713,8 +766,10 @@ public final class PhoneConnection {
      * 25.12.2026, same Wi-Fi first: a try to reach the meeting server takes up to 40 s (a name that does not resolve, a server
      * that is off), and the PC beside the phone waited it out. The try now runs on a thread of its own; this loop, the only
      * one that opens a channel, goes on watching its channels and dials the known PCs meanwhile (openDirect).
+     * `old`: the link so far (null: none). When it was only late and answers before `next` registered, it stays: then false.
      */
-    private void reach(RelayLink next) throws IOException {
+    private boolean reach(RelayLink next, RelayLink old) throws IOException {
+        next.beside(old);
         Exception[] failure = { null };
         java.util.concurrent.CountDownLatch ended = new java.util.concurrent.CountDownLatch(1);
         Thread reaching = new Thread(() -> {
@@ -725,13 +780,16 @@ public final class PhoneConnection {
         reaching.setDaemon(true);
         reaching.start();
         for (long since = Door.nowMs(); ended.getCount() > 0; watch()) {
+            if (serves(old) && next.takeBack()) return false;
             long left = attempt > 0 ? 0 : since + Known.SERVER_MS - Door.nowMs();
             openDirect(left <= 0);
             if (stopped) { next.close(); throw new IOException("Stopped."); }
-            if (ended.getCount() > 0) pause(Math.min(left > 0 ? left : CHECK_MS, links.nextRetry(System.currentTimeMillis())));
+            if (ended.getCount() > 0) pause(Math.min(old != null && old.isUp() ? 250 : left > 0 ? left : CHECK_MS, links.nextRetry(System.currentTimeMillis())));
         }
+        if (failure[0] != null && serves(old)) return false;
         if (failure[0] instanceof IOException) throw (IOException) failure[0];
         if (failure[0] != null) throw (RuntimeException) failure[0];
+        return true;
     }
 
     private void borrow(RelayLink theirs) throws IOException {
@@ -751,7 +809,7 @@ public final class PhoneConnection {
 
     /** A channel to `fp`: straight to one of its addresses when one answers, else (unless `directOnly`) through the tunnel. */
     private void openChannel(String fp, boolean directOnly) throws IOException {
-        List<String> addresses = !directOnly && knownPcs.missed(fp) ? Collections.emptyList() : addressesOf(fp); // dialed in this round already
+        List<String> addresses = !directOnly && knownPcs.missed(fp) ? Collections.emptyList() : addressesOf(fp); // dialed a moment ago
         openChannel(fp, directOnly, DirectPipe.openers(addresses, fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets(addresses)),
                 directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, () -> PeerChannel.HANDSHAKE_MS, rowOf(paired.company));
     }

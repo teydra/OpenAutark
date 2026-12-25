@@ -8,22 +8,19 @@
 // Never: dials (PhoneConnection.openDirect does), or decides who answered (the pinned handshake, PeerChannel).
 package com.teydralab.autark.android.relay;
 
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class Known {
     /** A try to reach the meeting server that runs for this long is late: a known PC on another network is dialed meanwhile too. */
     static final long SERVER_MS = 3_000;
+    /** A dial that gave no channel speaks for this long: the tunnel then opens without the same dial once more. */
+    static final long MISSED_MS = 5_000;
 
     private final Map<String, DirectAgain> paces = new ConcurrentHashMap<>();
-    /** Dialed in this round without a channel: the tunnel then opens without the same dial once more. The loop's thread only. */
-    private final Set<String> missed = new HashSet<>();
-
-    /** A new round of the loop. */
-    void round() { missed.clear(); }
+    /** When a PC was last dialed without a channel. */
+    private final Map<String, Long> missed = new ConcurrentHashMap<>();
 
     /** True when one of `addresses` is on a network this phone is on itself. */
     static boolean near(List<String> addresses) {
@@ -45,20 +42,26 @@ final class Known {
     void begin(String fp) { pace(fp).begin(Door.nowMs()); }
 
     /** It gave no channel. */
-    void failed(String fp) { missed.add(fp); pace(fp).failed(Door.nowMs()); }
+    void failed(String fp) { missed.put(fp, Door.nowMs()); pace(fp).failed(Door.nowMs()); }
 
-    boolean missed(String fp) { return missed.contains(fp); }
+    /** Dialed a moment ago without a channel. */
+    boolean missed(String fp) {
+        Long at = missed.get(fp);
+        return at != null && Door.nowMs() - at < MISSED_MS;
+    }
 
-    /** The phone came back or its network changed: every PC is due. */
-    void now() { for (DirectAgain pace : paces.values()) pace.now(); }
+    /** The phone came back or its network changed: every PC is due, and what a dial said before no longer counts. */
+    void now() { missed.clear(); due(); }
+
+    private void due() { for (DirectAgain pace : paces.values()) pace.now(); }
 
     /** The channel to `fp` ended: it is due. */
     void now(String fp) { pace(fp).now(); }
 
-    /** A new server link stands: a PC it does not list is due, unless this round just dialed it. */
+    /** A new server link stands: a PC it does not list is due, unless it was dialed a moment ago. */
     void linked() {
-        now();
-        for (String fp : missed) { begin(fp); pace(fp).failed(Door.nowMs()); }
+        due();
+        for (String fp : missed.keySet()) if (missed(fp)) { begin(fp); pace(fp).failed(Door.nowMs()); }
     }
 
     /** How long until one of `fps` is due. */

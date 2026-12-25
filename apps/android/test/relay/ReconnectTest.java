@@ -1,6 +1,6 @@
 // Owns: the phone's reconnect pieces on a host JVM against a loopback stand-in (B-084) – the backoff steps, every frame
-// (pings included) counting as traffic, kill() freeing a writer stuck in a send, probe() ending a silent meeting-server
-// connection within 2 s and leaving an answering one up, check() cutting a long backoff short, and a listener that has its
+// (pings included) counting as traffic, kill() freeing a writer stuck in a send, probe() calling a silent meeting-server
+// connection late and then ending it while an answering one stays up (Probe), check() cutting a long backoff short, and a listener that has its
 // socket before the first frame.
 // Never: a network test against the real meeting server or a claim about Android's own sockets (a phone does that).
 package com.teydralab.autark.android.relay;
@@ -160,7 +160,7 @@ public final class ReconnectTest {
         }
     }
 
-    /** probe(): a silent server connection ends within ~2 s, an answering one stays up. */
+    /** probe(): a silent server connection is late after LATE_MS and ends after DEAD_MS, an answering one stays up and is never late. */
     private static void probe(FakeWs.Mode mode, boolean stays) throws Exception {
         try (FakeWs server = new FakeWs(mode)) {
             CountDownLatch down = new CountDownLatch(1);
@@ -172,9 +172,11 @@ public final class ReconnectTest {
             check(link.isUp(), "the link registered with the stand-in");
             long asked = System.currentTimeMillis();
             link.probe();
-            boolean ended = down.await(RelayLink.PROBE_MS + 1_500, TimeUnit.MILLISECONDS);
-            if (stays) check(!ended && link.isUp(), "an answering link stays up after probe()");
-            else check(ended && System.currentTimeMillis() - asked >= RelayLink.PROBE_MS - 50, "a silent link ends about 2 s after probe() (ended " + ended + " after " + (System.currentTimeMillis() - asked) + " ms)");
+            boolean ended = down.await(Probe.LATE_MS + 500, TimeUnit.MILLISECONDS);
+            check(!ended && link.isUp() && link.late() != stays && link.serves() == stays, "after " + Probe.LATE_MS + " ms nothing ended, and only a silent link is late (answers: " + stays + ")");
+            ended = down.await(Probe.DEAD_MS - Probe.LATE_MS + 1_000, TimeUnit.MILLISECONDS);
+            if (stays) check(!ended && link.isUp() && !link.late(), "an answering link stays up after probe()");
+            else check(ended && !link.late() && System.currentTimeMillis() - asked >= Probe.DEAD_MS - 50, "a silent link ends about " + Probe.DEAD_MS + " ms after probe() (ended " + ended + " after " + (System.currentTimeMillis() - asked) + " ms)");
             link.close();
         }
     }
