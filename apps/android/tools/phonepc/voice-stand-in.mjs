@@ -13,7 +13,7 @@ import { lowPort } from './stand-in.mjs';
 export const RATE = 24_000; // PCM16 mono, both ways of a call
 export const LIVE_MODEL = 'stand-in-realtime', HEARING_MODEL = 'stand-in-transcribe', JUDGING_MODEL = 'stand-in-judge';
 const FRAME = RATE / 50; // 20 ms
-const LOUD = 300; // of 32768: far above a quiet room, far below speech
+export const LOUD = 300; // of 32768: far above a quiet room, far below speech
 const QUIET_FRAMES = 40; // 800 ms without speech end a sentence
 const SAME = 0.7; // how alike two sounds are when they are the same sentence; other sentences stay well below
 
@@ -77,6 +77,12 @@ function spoken(samples) {
 
 /** How alike `part` is to the best place in `whole`: 1 the same, about 0 nothing in common. */
 export const alike = (part, whole) => found(part, whole).like;
+
+/** The same, and how long and how loud (of 32768) that place is: `alike` alone goes by the shape, whatever the volume. */
+export function heardIn(part, whole) {
+  const { like, at } = found(part, whole), from = Math.max(0, at - 10) * FRAME, there = whole.subarray(from, from + spoken(part).length);
+  return { like, s: there.length / RATE, loud: Math.round(rms(there)) };
+}
 
 /** The same with that place, in frames. */
 function found(part, whole) {

@@ -66,10 +66,27 @@ export class SpokenTo extends OnAndroid {
     await this.page.go(`#/chat/${encodeURIComponent(this.chat)}`);
     await until(() => this.page.eval(`Boolean(document.querySelector('textarea.composer-input'))`), (there) => there === true, 'the chat on the phone', 60_000);
   }
+  /** From here on the page's taps carry a finger's own times, 60 ms apart. Without them DevTools stamps each half when the app's main
+   *  thread gets to it: on a stalled emulator more than 350 ms apart, and the microphone took the tap for press and hold, which sends at
+   *  once (run 51764823569). A real finger's times come from the screen. Gives how long the last touch rested, as the page saw it. */
+  async finger() {
+    const { page } = this;
+    page.tap = async (x, y) => {
+      const now = await page.eval('Date.now() / 1000');
+      await Promise.all([
+        page.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], timestamp: now }),
+        page.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: now + 0.06 }),
+      ]);
+    };
+    await page.eval(`void (() => { const seen = window.fingerSeen = {}; for (const kind of ['pointerdown', 'pointerup']) addEventListener(kind, (event) => { seen[kind] = event.timeStamp; }, true); })()`);
+    return () => page.eval('Math.round(window.fingerSeen.pointerup - window.fingerSeen.pointerdown)');
+  }
   /** The microphone in the composer tapped, `samples` said, tapped again; the text it wrote is sent. */
   async dictate(samples) {
     await this.inTheChat();
+    const rested = await this.finger();
     await this.phone.tap('button', 'Dictate');
+    console.log(`   the finger rested on the microphone for ${await rested()} ms`);
     await until(() => this.page.eval(`Boolean(document.querySelector('button[aria-label="Stop dictation"]'))`), (on) => on === true, 'the dictation to run', 30_000);
     await this.speak(samples);
     await this.phone.picture('dictation');

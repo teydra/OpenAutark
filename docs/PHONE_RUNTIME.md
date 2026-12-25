@@ -808,7 +808,8 @@ anywhere else in the Linux.
   is switched off. Then an agent on the phone is called, asked aloud and heard to answer; a line is dictated and stands in the chat; and
   "Hey Autark" with a request, said to the locked phone, becomes a to-do there, while the same request without the name does not. A quiet
   room and a sentence the service does not know bring nothing. Without `--joined` it is the phone alone, with no PC anywhere. `--break
-  sound` and `--break phone` show it fail when nobody speaks or the phone's runtime is gone; the workflow runs it without them. The voice
+  sound` shows every step fail when the microphone is dead. `--break phone` stops the app and its runtime, so its steps end before anything is
+  said. The workflow runs it without them. The voice
   service is a stand-in that knows a few sentences by their sound. The emulator's sound card fails while its screen is lit, so sound goes
   in and out where Android mixes it (`voice/PhoneSound.java`): the microphone and loudspeaker themselves are not tried, nor is a call over
   the ChatGPT login (`codex-live`, WebRTC), which needs a real one;

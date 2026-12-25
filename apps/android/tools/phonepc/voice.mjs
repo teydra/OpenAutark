@@ -27,7 +27,7 @@ import path from 'node:path';
 import { arg, proof, until } from './company.mjs';
 import { sleep, standIn } from './stand-in.mjs';
 import { Office, OnProcess, OnProcessJoined } from './voice-runtime.mjs';
-import { alike, bare, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
+import { alike, bare, heardIn, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, LOUD, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
 
 const [out, appRoot, apk, relay] = ['out', 'runtime', 'apk', 'relay'].map((name) => arg(name) && path.resolve(arg(name)));
 const kit = path.resolve(arg('kit') ?? process.env.VOICE_KIT ?? ''), inKit = (...names) => path.join(kit, ...names);
@@ -117,16 +117,16 @@ async function main() {
     fact(`the PC is off; the phone’s own PC lists: ${await office.off(phone)}`);
     await phone.alone?.();
   }, true);
-  if (broken === 'phone') { await phone.end(); fact('--break phone: the phone’s runtime was ended'); }
+  if (broken === 'phone') { await phone.end(); fact(`--break phone: ${onProcess ? 'the runtime was ended' : 'the app was stopped, and the phone’s runtime with it'}`); }
 
   const [called, dictated, silent, named] = ['an agent on the phone is called and answers aloud', 'a line is dictated and stands in the chat', 'nobody speaks, or somebody says what the service does not know: nothing comes back', '"Hey Autark" and a request, said to the locked phone, become a to-do there'];
   await part(called, async () => {
     const { sound: back, kinds } = await phone.talk(speak(sound.asked), 9000);
     writeFileSync(path.join(out, 'sound', 'came-back.wav'), wavOf(back));
-    const like = alike(sound.answer, back);
-    need(like >= least, `${(back.length / RATE).toFixed(1)} s of sound came back, ${like.toFixed(2)} like the answer; events: ${kinds.join(', ') || 'none'}; the service heard ${JSON.stringify(service.seen.calls.at(-1)?.sentences ?? [])}`);
+    const { like, s, loud } = heardIn(sound.answer, back);
+    need(like >= least && loud > LOUD, `in ${(back.length / RATE).toFixed(1)} s of listening nothing was the answer: at best ${like.toFixed(2)} like it, ${loud} loud; events: ${kinds.join(', ') || 'none'}; the service heard ${JSON.stringify(service.seen.calls.at(-1)?.sentences ?? [])}`);
     await until(lines, (all) => Array.isArray(all) && all.includes(TEXTS.asked) && all.includes(TEXTS.answer), 'both lines of the call in the chat', 20_000);
-    fact(`called: the spoken question reached the voice service, ${(back.length / RATE).toFixed(1)} s of its spoken answer came back (${like.toFixed(2)} like it), and both lines stand in the chat`);
+    fact(`called: the spoken question reached the voice service, its answer came out of the phone (${s.toFixed(1)} s, ${loud} loud of 32768, ${like.toFixed(2)} like it), and both lines stand in the chat`);
   });
 
   await part(dictated, async () => {
@@ -141,7 +141,7 @@ async function main() {
     for (const [what, samples, loud] of [['a quiet room', room(4000)], ['another sentence', speak(sound.other), true]]) {
       const { sound: back } = await phone.talk(samples, 4000), inCall = service.seen.calls.at(-1)?.sentences ?? [];
       const like = alike(sound.answer, back);
-      need(onProcess ? !back.length : like < least, `after ${what} ${(back.length / RATE).toFixed(1)} s of sound came back, ${like.toFixed(2)} like the answer`);
+      need(onProcess ? !back.length : like < least, `after ${what} something came back that is ${like.toFixed(2)} like the answer`);
       const sent = service.seen.dictated.length, text = await phone.dictate(samples), dictated = service.seen.dictated.slice(sent);
       need(!text, `${what} was dictated as ${JSON.stringify(text)}`);
       // Silence proves something only where sound would have come through.
