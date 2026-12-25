@@ -266,10 +266,15 @@ export async function big(d) {
       results.fill = { segments: grown, seconds: Math.round((performance.now() - from) / 1000), rows: facts.rows, averageChars: Math.round(facts.chars), shareOfToolResults: Math.round(facts.results * 100) / 100, usedMB: mb(usedBy(statements(db))), bytesPerRow: Math.round(usedBy(statements(db)) / facts.rows), keptCalls: keptCalls.length, turns: made.size };
     } finally { db.close(); }
     say('the company', results.fill); results.disk.filled = mb(disk());
+    // The update takes a 0 under "Default: 90" for an old default and makes it 30 once (settings/read.ts, resources/updates.md). Here the 0
+    // must hold from the first moment, so the file names the new default, as it does for somebody who set the 0 again after the update.
+    const settings = path.join(DATA, 'settings.json'); const said = fs.readFileSync(settings, 'utf8'); const chosen = said.replace(/Default: 90([^\n]*\n\s*"traceDays": 0)/, 'Default: 30$1'); if (chosen === said) throw new Error('settings.json has no 0 under "Default: 90"'); fs.writeFileSync(settings, chosen);
+    results.notes.push('Before the update the driver wrote "Default: 30" above the 0 in settings.json: under "Default: 90" the update makes a 0 to 30 once, on purpose.');
     await start(NEW, 'the update, with its copy of the database'); const backups = path.join(DATA, 'backups', 'pre-upgrade'); const copies = fs.existsSync(backups) ? fs.readdirSync(backups).filter((name) => name.endsWith('.db')) : [];
     results.updateCopyMB = copies.map((name) => mb(size(path.join(backups, name)))); if ((await traceSetting()) !== 0) throw new Error('the update changed traceDays 0');
     for (const name of copies) fs.rmSync(path.join(backups, name)); results.notes.push('The safety copy of the update was removed by the driver after the start, for room on the disk.');
     results.disk.afterUpdate = mb(disk()); await sleep(3000); last = look(); lastFacts = undefined; save();
+    const now_ = read((db) => count(db, 'SELECT COUNT(*) FROM run_items')); if (now_ < results.fill.rows) throw new Error(`steps went at the update: ${results.fill.rows} -> ${now_}`);
   }
 
   /** The app is closed while rows are put in, and the clock moves before it starts again; what a start removes by itself is judged as a round of its own. */
