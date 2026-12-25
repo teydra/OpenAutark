@@ -25,6 +25,8 @@ export interface AdbOpenDeps {
   input(device: string, args: string[], step?: PhoneStepOptions): Promise<ExecResult>;
   state(device: string, step?: PhoneStepOptions): Promise<PhoneState>;
   wait(ms: number): Promise<void>;
+  /** After a failed command: throws when the link to the phone went; else the caller says what failed. */
+  cut(device: string): Promise<void>;
 }
 
 export class AdbOpen {
@@ -55,7 +57,10 @@ export class AdbOpen {
     deps.admit(step, device);
     const result = await deps.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
     if (/No activities found|monkey aborted/i.test(`${decode(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
-    if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
+    if (result.code !== 0) {
+      await deps.cut(device);
+      throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
+    }
     return this.after(device, pkg, before, step);
   }
 
