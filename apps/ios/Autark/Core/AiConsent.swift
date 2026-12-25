@@ -27,7 +27,7 @@ public final class AiConsent {
         "agents.runs", "agents.voices", "apps.list", "blocks.appHtml", "blocks.file", "blocks.sandboxDoc", "blocks.sandboxUrl",
         "blocks.state", "browser.list", "calendar.list", "calendar.sources", "calls.recent", "calls.state", "chats.get", "chats.list",
         "chats.members", "chats.search", "chats.thread", "chats.threadNews", "companies.list", "computer.activity", "files.get",
-        "files.listPath", "files.piece", "files.read", "files.readPath", "github.status", "knowledge.list", "media.list", "media.thumb",
+        "files.listPath", "files.piece", "files.piecePath", "files.read", "files.readPath", "github.status", "knowledge.list", "media.list", "media.thumb",
         "media.uses", "messages.list", "models.list", "models.runnable", "models.uses", "modes.list", "notes.get", "notes.meta",
         "pages.list", "pages.read", "people.list", "plugins.list", "plugins.open", "plugins.state", "pointers.list", "runs.items", "security.apps", "security.requests",
         "security.topics", "settings.get", "settings.securityLog", "skills.list", "spaces.list", "splits.get", "splits.list",

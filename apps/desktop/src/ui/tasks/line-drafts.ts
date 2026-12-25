@@ -4,28 +4,32 @@
 
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { newId } from '../../shared/ids.ts';
-import type { Attachment } from '../../shared/model/chat.ts';
-import type { DraftBody, DraftState } from '../../shared/model/task-draft.ts';
 import { pageStorage, type KeyValue, type Outbox } from '../lib/outbox.ts';
 import { pushToast } from '../lib/toasts.ts';
+import type { Agreed, Body } from './line-base.ts';
 import { source } from './line-delivery.ts';
 
-type Body = DraftBody<Attachment>;
-type Agreed = DraftState & { body: Body };
-interface Sent { id: string; body: Body }
+/** A save without an answer yet; `said` as in the agreed state it becomes. */
+export interface Sent { id: string; body: Body; said?: string }
 
-/** The line as this device keeps it: with what it last agreed on, so a restart merges like the page that closed. */
-export interface KeptLine { key: 'line'; slot?: string; at: number; body: Body; base: Agreed; sent: Sent[]; picked?: string | null; dropped?: string[] }
+/** The line as this device keeps it: with what it last agreed on, so a restart merges like the page that closed.
+ *  `others`: the same for the PCs before this one, newest first (missing in a line an older version kept). */
+export interface KeptLine { key: 'line'; slot?: string; at: number; body: Body; base: Agreed; others?: Agreed[]; sent: Sent[]; picked?: string | null; dropped?: string[] }
 
 const isBody = (value: unknown): value is Body => {
   const body = value as Partial<Body> | null | undefined;
   return !!body && typeof body.text === 'string' && Array.isArray(body.attachments) && body.attachments.every((file) => typeof file?.fileId === 'string');
 };
+const isAgreed = (value: unknown): value is Agreed => {
+  const agreed = value as Partial<Agreed> | null | undefined;
+  return !!agreed && typeof agreed.store === 'string' && typeof agreed.rev === 'number' && isBody(agreed.body);
+};
 export const isKeptLine = (value: unknown): value is KeptLine => {
   const kept = value as Partial<KeptLine> | null;
-  return !!kept && kept.key === 'line' && (kept.slot === undefined || typeof kept.slot === 'string') && isBody(kept.body) && isBody(kept.base?.body) && typeof kept.base?.store === 'string'
+  return !!kept && kept.key === 'line' && (kept.slot === undefined || typeof kept.slot === 'string') && isBody(kept.body) && isAgreed(kept.base)
+    && (kept.others === undefined || (Array.isArray(kept.others) && kept.others.every(isAgreed)))
     && (kept.dropped === undefined || Array.isArray(kept.dropped))
-    && typeof kept.base.rev === 'number' && Array.isArray(kept.sent) && kept.sent.every((save) => typeof save?.id === 'string' && isBody(save.body));
+    && Array.isArray(kept.sent) && kept.sent.every((save) => typeof save?.id === 'string' && isBody(save.body));
 };
 
 const snapshot = (line?: KeptLine) => line && JSON.stringify({ ...line, at: 0, slot: undefined });

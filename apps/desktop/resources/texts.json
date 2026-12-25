@@ -308,8 +308,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 9,
-   "sha256": "77466382a773cda28db726aa7fe596377a6193dddea7bef5eb3d30786ad2148f",
+   "v": 11,
+   "sha256": "0e24b7d7c2df8e1e21c08466114ebfdd7a5984164d7f6ca6b1c6b6346fa4ec94",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",

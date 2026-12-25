@@ -161,6 +161,8 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .set-note.error { color: var(--danger); }
 .set-note.ok { color: var(--success); }
 .set-asking { color: var(--danger); }
+.remove-also { margin-top: 6px; }
+.remove-also small { display: block; color: var(--muted); }
 /* a form in its group's own place (controls.tsx InlineForm): the fields, then its foot – no panel around it */
 .set-form { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .set-form-title { margin: 0 0 10px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }

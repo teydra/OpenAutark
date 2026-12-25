@@ -212,8 +212,8 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    const leave = [text(o, 'callId', { max: 64 }), callDevice(ctx).key, stayIn(o['stay']).stay] as const;
-    if (optBool(o, 'dropped')) callLog(ctx).dropStart(...leave); else callLog(ctx).hangUp(...leave);
+    const device = callDevice(ctx), leave = [text(o, 'callId', { max: 64 }), device.key, stayIn(o['stay']).stay] as const;
+    if (optBool(o, 'dropped')) callLog(ctx).dropStart(...leave); else callLog(ctx).hangUp(...leave, undefined, device);
     return { ok: true };
   });
   table.add('calls.showsRecording', { agent: 'person', params: {

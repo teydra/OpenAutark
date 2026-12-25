@@ -12,6 +12,9 @@ final class PageAwake {
     /** True once per wake: it was awake until now. */
     boolean asleep() { boolean was = awake; awake = false; return was; }
 
+    /** Its call is on its way (the page's voice is on) and does not stand yet: it stays seen. */
+    boolean waits(boolean voice) { return awake && voice; }
+
     /** The page says its voice is on or off: whether it pauses now. An "off" from a page woken for a call is its answer to
      *  being seen again; any other "off" with the app in the background ends the reason it still ran. */
     boolean pauses(boolean voice, boolean paused) { return !voice && paused && !awake; }

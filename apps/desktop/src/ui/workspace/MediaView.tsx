@@ -19,20 +19,23 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { openPath } from '../blocks/host.ts';
 import { Markdown } from '../blocks/markdown.tsx';
 import { MediaImage, MediaPlayer } from '../blocks/ui/Media.tsx';
+import { MediaNote } from '../blocks/ui/media-link.tsx';
 import { base64Bytes } from '../lib/base64.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
+import { pieceAt } from '../lib/file-piece.ts';
 import { platform } from '../lib/platform.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Spinner, type MenuSection } from '../lib/ui.tsx';
-import { overLimit } from '../lib/files.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { FileStage } from './file-view/FileStage.tsx';
 import { viewFor } from './file-view/view-file.ts';
 import { onPc } from './file-tabs.ts';
 import { HtmlPage } from './HtmlPage.tsx';
+import { LongPage } from './long-text/LongPage.tsx';
+import { LongText } from './long-text/LongText.tsx';
 import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './media-facts.ts';
 import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
@@ -48,7 +51,7 @@ function wayToIt(file: FileRef): string {
   return cantSave(file.size) || `${isPhoneApp() ? 'Save it to your phone' : 'Download it'} to open it.`;
 }
 
-/** 17.11.2026: a stored text file's words – Markdown rendered, other text as it is (files.read, at most TEXT_VIEW_MAX). */
+/** 17.11.2026: a stored text file's words – Markdown rendered, other text as it is (files.read, at most TEXT_VIEW_MAX); a longer file of any size as plain text, read while the person scrolls, or as its page (25.12.2026, LongText, LongPage). */
 function TextStage(props: { file: FileRef; kind: TextKind }) {
   const { file, kind } = props;
   const [text, setText] = useState<string | null>(null);
@@ -62,7 +65,10 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
     }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
     return () => { alive = false; };
   }, [file.id, large]);
-  if (large) return file.textPreview && kind !== 'html' ? <pre class="pane-media-text">{file.textPreview}</pre> : <p class="pane-note">This file is too large to show here: {overLimit(file.size, TEXT_VIEW_MAX)}. {wayToIt(file)}</p>;
+  if (large) {
+    const same = { name: file.name, ask: (offset: number, wanted: () => boolean) => pieceAt(file.id, offset, wanted), notText: <MediaNote text={`This file is not text. ${wayToIt(file)}`} /> };
+    return kind === 'html' ? <LongPage key={file.id} way={wayToIt(file)} {...same} /> : <LongText key={file.id} {...same} />;
+  }
   if (failed) return <p class="pane-note">{failed}</p>;
   if (text === null) return <Spinner label="Loading file" />;
   if (kind === 'html') return <HtmlPage html={text} title={file.name} />;
@@ -112,6 +118,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   const text = file && kind === 'file' ? textKind(file.mime, file.name) : null;
   // Issue #1: on the desktop a PDF shows whole in Chromium's viewer (pages, zoom, search, print) from wf-file://; a phone draws its pages itself (file-view/pdf)
   const pdfFrame = file && kind === 'pdf' && desktop ? streamUrl(file.id) : null;
+  const long = file !== null && text !== null && file.size > TEXT_VIEW_MAX; // it scrolls itself, edge to edge
   // 24.12.2026: what this tab does not draw by itself has its view in file-view; a kind neither name nor type says is found by the first bytes there
   const view = file ? viewFor(file.mime, file.name) : null;
   const viewed = file !== null && !pdfFrame && (view === 'text' ? !desktop : !['image', 'video', 'audio', 'html', 'markdown'].includes(view ?? ''));
@@ -124,7 +131,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   else if (text) stage = <TextStage file={file} kind={text} />;
 
   return (
-    <div class={`pane-view pane-media kind-${viewed ? 'view' : text === 'html' ? 'html' : text ? 'text' : pdfFrame ? 'pdf-frame' : kind}`} {...menu}>
+    <div class={`pane-view pane-media kind-${viewed || long ? 'view' : text === 'html' ? 'html' : text ? 'text' : pdfFrame ? 'pdf-frame' : kind}`} {...menu}>
       <div class="pane-stage" ref={stageRef}>{stage}</div>
       <div class="pane-foot">
         <span class="pane-foot-text" title={file?.name}>{file ? [file.name, mediaFacts(file)].filter(Boolean).join(' · ') : ''}</span>

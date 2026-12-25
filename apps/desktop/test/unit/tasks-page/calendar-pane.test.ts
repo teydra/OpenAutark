@@ -16,7 +16,9 @@ const stubs: Record<string, string> = {
     export const Icon = () => null, IconButton = p => h('button', { 'aria-label': p.label, onClick: p.onClick }), Spinner = () => h('span', {}, 'LOADER');`,
   'shell/connection-line.ts': 'export const notLoaded = { value: globalThis.waiting };',
   'tasks/TaskInput.tsx': 'export const TaskInput = () => null;',
-  'tasks/TodoRow.tsx': 'export const TodoRow = () => null;',
+  'tasks/line-sync.ts': 'export const activeLineSync = () => undefined;',
+  'lib/field/auto-height.ts': 'export const fitHeight = () => {};',
+  'tasks/TodoRow.tsx':'export const TodoRow = () => null;',
   'tasks/jump.ts': 'export const openTask = () => {};',
 };
 const bundle = await build({
@@ -89,14 +91,17 @@ test('an empty list says "Nothing to do." only once data was shown; before that 
 test('a task given without a connection stands on the page until the PC has it, never "Nothing to do."', () => {
   const { page, mount, act } = fixture(false, 'Waiting for Office-PC…');
   const { root } = mount();
-  const waits = () => root.all('li').filter((li) => li.attributes.class === 'todo-row waiting').map((li) => li.textContent);
+  const rows = () => root.all('li').filter((li) => li.attributes.class === 'todo-row waiting');
+  const waits = () => rows().map((li) => [(li.all('textarea')[0] as Node & { value: string }).value, li.textContent]);
   const empty = () => root.all('p').some((p) => p.attributes.class === 'tasks-empty');
   assert.deepEqual([waits(), empty()], [[], true]);
   const file = { fileId: 'picked/a/up_1', name: 'list.pdf' };
   const entry = { at: 1, id: 'up_2', text: 'Sort the seed boxes', attachments: [file], picked: null, dropped: [], sound: { files: [] } };
   act(() => { page.waitingLines.value = [entry, { ...entry, id: 'up_3', text: '' }]; });
   const says = 'Waiting for a connection, then it goes out by itself';
-  assert.deepEqual([waits(), empty()], [[`Sort the seed boxeslist.pdf${says}`, `list.pdf${says}`], false]);
+  assert.deepEqual([waits(), empty()], [[['Sort the seed boxes', `list.pdf${says}SendDelete`], ['', `list.pdf${says}SendDelete`]], false]);
+  act(() => { page.waitingLines.value = [{ ...entry, refused: true, attachments: [] }]; });
+  assert.deepEqual(waits(), [['Sort the seed boxes', 'Waiting for you to send itSendDelete']], 'one that only he can send');
   act(() => { page.waitingLines.value = []; });
   assert.deepEqual([waits(), empty()], [[], true]);
 });

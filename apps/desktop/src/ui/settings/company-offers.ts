@@ -1,5 +1,5 @@
-// The companies the person has on their other devices and not here (Stanislaus 23.12.2026): what "Companies" at the bottom of
-// Settings › Devices (CompaniesField.tsx) and the tiles in the profile menu (shell/CompanyTiles.tsx) show, and what a tap does.
+// The companies the person has on their other devices and not here (Stanislaus 23.12.2026): what the tiles in the profile menu
+// (shell/CompanyTiles.tsx) show, and what a tap does.
 // They come as an offer; one tap adds one, without a code.
 // - In the desktop window this PC's runtime finds and adds them (companies.offers, companies.addHere).
 // - In the phone app the app itself does (native-port.ts OFFERS), because a new company gets a key of its own there.
@@ -33,7 +33,7 @@ export const offerSteps = signal<Steps>(new Map());
 const phone = (): boolean => platform !== 'desktop';
 /** Whether the phone app offers companies (its 'status' says offers:true; an older app shows none). */
 export const phoneOffers = (): boolean => phoneStatus.value !== null && nativeCan('offers');
-/** Whether this window may see and add them: the one condition for the field and the tiles. A colleague's browser session has neither. */
+/** Whether this window may see and add them: the one condition for the tiles. A colleague's browser session has none. */
 export const offersHere = (): boolean => (platform === 'desktop' ? can('companies.offers') : phoneOffers());
 
 /** The rows hold still: what is shown keeps its place, and one just added stays with its "Open". */
@@ -48,13 +48,22 @@ export function keepRows(shown: OfferRow[], offers: OfferRow[], steps: Steps): O
 /** A new list: a company offered again is not in any more, and one that waited for an Accept and is gone has it. */
 export function takeOffers(offers: OfferRow[]): void {
   const offered = new Set(offers.map((offer) => offer.key));
+  for (const key of missed) if (!offered.has(key)) missed.delete(key); // nothing is left to say of it
   const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
   offerRows.value = keepRows(offerRows.peek() ?? [], offers, steps);
   offerSteps.value = steps;
   offersFailed.value = null;
 }
 
+/** Whether the tiles are in sight, and the companies whose add met something the person has to know while they were not: the next opening says it. */
+let inSight = false;
+const missed = new Set<string>();
+/** The first of them – it failed, waits for an Accept, or its device is offline: its strip stands open at the next opening. */
+export const missedOffer = (): string | undefined => [...missed][0];
+const tell = (key: string, needed: boolean): void => { if (needed && !inSight) missed.add(key); else missed.delete(key); };
+
 function step(key: string, to: OfferStep | undefined): void {
+  tell(key, to?.at === 'failed' || to?.at === 'asking');
   const steps = new Map(offerSteps.peek());
   if (to) steps.set(key, to); else steps.delete(key);
   offerSteps.value = steps;
@@ -69,7 +78,7 @@ function begin(key: string): void {
   timer.unref?.(); // node only: a test does not wait for it
 }
 /** It is on its way: by a tap on this page, or by one before the page was opened anew. */
-export const isAdding = (row: OfferRow, now: OfferStep | undefined): boolean => now?.at === 'busy' || (row.adding !== undefined && now?.at !== 'in' && now?.at !== 'failed');
+const isAdding = (row: OfferRow, now: OfferStep | undefined): boolean => now?.at === 'busy' || (row.adding !== undefined && now?.at !== 'in' && now?.at !== 'failed');
 
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 /** As runtime/remote/company-offers.ts bounds them. */
@@ -106,6 +115,7 @@ export function takeAdded(msg: Record<string, unknown>): void {
   }
   else if (msg.off === true && on) {
     step(key, undefined);
+    tell(key, true);
     offerRows.value = offerRows.peek()?.map((row) => (row.key === key ? { ...row, on, off: true } : row));
   } else step(key, { at: 'failed', text: text(msg.error, 300) || NOT_ADDED });
 }
@@ -126,29 +136,40 @@ const LOOK_MS = 20_000;
 /** … and this often while a company is on its way that was tapped before this page opened. */
 const ADDING_LOOK_MS = 5_000;
 
-/** Keeps the rows fresh for one place that shows them: `shown` looks (again when a device comes or goes), `open` also runs the timer. */
-export function useOffers(shown: boolean, open = shown): void {
+/** Keeps the rows fresh while they are `shown`: it looks at once, when a device comes or goes, and by the timer. */
+export function useOffers(shown: boolean): void {
   const online = shown ? deviceList.items.value.filter((device) => device.status === 'online').map((device) => device.id).join() : '';
-  useEffect(() => { if (shown) startOffers(); }, [shown]);
-  useEffect(() => { if (shown) void lookForOffers(); }, [shown, online, open]);
+  useEffect(() => {
+    if (!shown) return undefined;
+    startOffers();
+    return leaveOffers;
+  }, [shown]);
+  useEffect(() => { if (shown) void lookForOffers(); }, [shown, online]);
   const adding = shown && (offerRows.value?.some((row) => row.adding !== undefined) ?? false);
   useEffect(() => {
-    if (!shown || !open) return undefined;
+    if (!shown) return undefined;
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void lookForOffers(); }, adding ? ADDING_LOOK_MS : LOOK_MS);
     return () => clearInterval(timer);
-  }, [shown, open, adding]);
+  }, [shown, adding]);
 }
 
 let wired = false;
-/** The page opens: the app's messages are heard from now on, and what an earlier visit left behind goes. */
+/** The page opens: the app's messages are heard from now on, and what an earlier visit left behind goes – but not a failure nobody saw. */
 export function startOffers(): void {
+  inSight = true;
   const steps = offerSteps.peek();
   offerRows.value = offerRows.peek()?.filter((row) => steps.get(row.key)?.at !== 'in');
-  offerSteps.value = new Map([...steps].filter(([, { at }]) => at === 'busy' || (at === 'asking' && phone())));
+  offerSteps.value = new Map([...steps].filter(([key, { at }]) => at === 'busy' || (at === 'asking' && phone()) || missed.has(key)));
   if (!phone() || wired) return;
   wired = true;
   onNative('offers', (msg) => takeOffers(parseOffers(msg)));
   onNative('offerAdded', takeAdded);
+}
+
+/** The page closes: what it showed counts as seen. */
+export function leaveOffers(): void {
+  inSight = false;
+  missed.clear();
 }
 
 /** The phone app adds one company at a time: while it does, the other buttons wait. */
@@ -187,7 +208,7 @@ export async function openAdded(id: string): Promise<void> {
   else await rpc.call('companies.open', { id });
 }
 
-/** The line under a company's name, and in the strip of its tile. */
+/** The line in the strip of a company's tile. */
 export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
   if (isAdding(row, now)) {
     if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return 'Adding it to this device…';
