@@ -411,7 +411,7 @@ export class Lane {
     this.ways.set(id, way);
     if (!way) return;
     this.pauses.delete(id);
-    for (const item of this.items.values()) if (item.want.peers.includes(id)) Object.assign(item, { next: 0, tries: 0 });
+    for (const item of this.items.values()) if (item.tries < 3 && item.want.peers.includes(id)) item.next = 0; // one that keeps failing waits its time, however often the link comes back
     this.wake();
   }
 

@@ -4,6 +4,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { unref } from '../basics.ts';
 import { allowanceOf } from '../folders/allowance.ts';
 import { mayRest, type Starter } from '../rest-wake.ts';
 import { ownPc } from './home.ts';
@@ -11,6 +12,8 @@ import { fileActivity } from './lane-activity.ts';
 
 const NS = 'sync.lane.visits';
 const DAY = 24 * 60 * 60_000;
+const UNASKED = 2 * 60 * 60_000; // it rests before the meeting server is there: soon again, but no start every half hour without internet
+const LEFT = 60_000; // a PC that goes offline may only restart
 const LARGE = 5 * 1024 * 1024;
 
 /** The same wait for a direct link in the running lane and at rest. */
@@ -51,7 +54,7 @@ export function visitFiles(s: RuntimeServices, files: Iterable<Visit>, ask = fal
     let visit = Math.max(at, kv.get<number>(NS, peer) ?? 0);
     if (visit <= now) {
       if (s.devices.online(peer)) visit = reset; // still waiting, e.g. the other PC used up its day
-      else if (restWakeReady && !restWakeReady.call(s.devices)) visit = now + DAY; // connecting: no ask spent; watchVisits tries when ready
+      else if (restWakeReady && !restWakeReady.call(s.devices)) visit = now + UNASKED; // connecting: no ask spent; watchVisits tries when ready
       else if (ask && mayRest(s, peer)) {
         visit = now + DAY;
         kv.set(NS, peer, visit, now); // before the ask: also after a crash, refusal or lost answer
@@ -67,7 +70,7 @@ export function visitFiles(s: RuntimeServices, files: Iterable<Visit>, ask = fal
   return Number.isFinite(next) ? next : undefined;
 }
 
-/** The meeting server may not yet be connected on a cold start. A resumed PC may have slept past its timer. */
+/** The meeting server may not yet be connected on a cold start. A resumed PC may have slept past its timer. The files of a PC that went offline are due for a visit now, not at the next round. */
 export function watchVisits(s: RuntimeServices, wake: () => void): () => void {
   let ready = false;
   const relay = s.bus.on('relay.updated', ({ status }) => {
@@ -78,5 +81,10 @@ export function watchVisits(s: RuntimeServices, wake: () => void): () => void {
   const power = s.host?.onPower?.((event) => {
     if (event === 'resume' || event === 'unlock' || event === 'online') wake();
   });
-  return () => { relay(); power?.(); };
+  const left = new Map<string, ReturnType<typeof setTimeout>>(); // one per device that is away, beside the lane's own timer, which may end sooner
+  const devices = s.bus.on('device.upserted', ({ id, status }) => {
+    if (status === 'online') { clearTimeout(left.get(id)); left.delete(id); }
+    else if (!left.has(id)) left.set(id, unref(setTimeout(wake, LEFT)));
+  });
+  return () => { relay(); power?.(); devices(); left.forEach((timer) => clearTimeout(timer)); };
 }
