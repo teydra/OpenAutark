@@ -91,6 +91,17 @@ test('a recording too large to play inline keeps its chat on the fallback chip, 
   assert.match(source, /if \(attachment\.mime\.startsWith\('video\/'\) && !isRecording\(attachment\)\) showVideo/, 'a WebM recording is not a video render');
 });
 
+test('on the phone a message\'s picture is drawn from what the phone keeps, and so is a text file; a longer one is read in parts', () => {
+  const source = read('src/ui/chat/Attachments.tsx');
+  assert.match(source, /images\.map\(\(attachment\) => <Picture key=\{attachment\.fileId\} [^>]*alone=\{images\.length === 1\} \/>\)/);
+  assert.match(source, /if \(!onPhoneLink\(\)\) return <ImageThumb [^\n]*\n  return <PhonePicture /, 'a PC and a browser keep their own picture');
+  const view = read('src/ui/workspace/MediaView.tsx');
+  assert.match(view, /const words = onPhoneLink\(\)[^\n]*\n\s*\? readStored\(file\.id, TEXT_VIEW_MAX\)/);
+  assert.match(view, /\}, \[file\.id, large, again\]\);/, 'asked again once the phone is connected');
+  assert.match(view, /if \(text === null\) return away \|\| failed \? <p class="pane-note">\{away \? ON_PC : failed\}<\/p>/, 'without a connection it says where the file is');
+  assert.match(view, /if \(large\) \{\n[^\n]*pieceAt\(file\.id, offset, wanted\)[^\n]*\n\s*return kind === 'html' \? <LongPage [^\n]* : <LongText /);
+});
+
 test('17.11.2026: an agent Markdown or text attachment reads in the phone Media tab; the desktop keeps its own app', () => {
   assert.equal(viewFor('text/markdown', 'PROMPT-GROSSE-SITZUNG.md'), 'markdown');
   assert.equal(viewFor('text/plain', 'notes.txt'), 'text');
