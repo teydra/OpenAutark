@@ -167,6 +167,7 @@ export class AccountOffers {
       if (offer.key !== company) continue;
       if (offer.off) { off = orOn(off, offer.on); continue; }
       if (left() < LEAST_MS || now()?.key !== phone.key) return { error: NOT_ADDED }; // too late for one more, or taken out while another one was asked
+      if (!this.deps.mesh.online(pc.id)) { on = true; continue; } // its link broke meanwhile: dialing has no part in this time, and the next tap knows whether it is off
       try {
         const added = readAdded(await this.deps.mesh.call(pc.id, 'account.phone', { company, phone: phone.key, device: { pub }, ...(phone.mark ? { mark: phone.mark } : {}), sig, ms: left() - BACK_MS }, undefined, left()));
         if (!('error' in added)) return added;

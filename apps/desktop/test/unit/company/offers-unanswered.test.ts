@@ -376,6 +376,14 @@ test('a phone has its answer within 7 minutes, however many PCs hang: each gets 
   }
 });
 
+test('a PC whose link breaks while another one is asked is not dialed for the tap: the phone reads to try again, not to turn it on', async () => {
+  const { one, a1, a3, a1Dir, g, phone } = await gardenElsewhere('link-breaks');
+  const calls = asks(a1, (call) => { if (call === 'Laptop account.phone') { off(a1, a3); throw new WorkforceError('internal', 'Something broke there.'); } });
+  assert.deepEqual(await phone.tap(one, a1Dir, g), NOT_NOW);
+  assert.deepEqual(taps(calls), ['Laptop account.phone']);
+  assert.deepEqual(await phone.tap(one, a1Dir, g), { off: true, on: 'Tower' }, 'the next tap knows that it is off');
+});
+
 test('the company here used up the time of the tap: no other PC is asked', async () => {
   const { one, a1, a1Dir, b, phone } = await shopOnBoth('used-up');
   const calls = asks(a1);
