@@ -21,6 +21,7 @@ beforeEach(() => {
   offerRows.value = undefined;
   offerSteps.value = new Map();
   offersFailed.value = null;
+  leaveOffers();
 });
 
 test('the app\'s list: a row needs a key and a name, comes once, and its icon only as a small image', () => {
@@ -132,6 +133,26 @@ test('a failure that came while the menu was closed stays for its next opening a
   takeAdded({ key: 'b', error: 'Side Shop is full.' });
   takeAdded({ key: 'b', ok: true, id: 'c-shop' });
   assert.equal(missedOffer(), undefined, 'in after all: nothing to tell');
+});
+
+test('the phone: "press Accept" and "offline" that came while the menu was closed stand open at its next opening, not at the one after', () => {
+  takeOffers([LAB, SHOP]);
+  takeAdded({ key: 'a', asking: true, digits: '4821' });
+  assert.equal(missedOffer(), 'a');
+  startOffers();
+  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab. It shows the same code: 4821');
+  leaveOffers();
+  assert.equal(missedOffer(), undefined);
+  takeAdded({ key: 'b', off: true, on: 'Laptop' });
+  assert.equal(missedOffer(), 'b');
+  startOffers();
+  assert.equal(offerLine(offerRows.value![1]!, offerSteps.value.get('b')), 'Offline now. Turn on Laptop to add Side Shop.');
+  leaveOffers();
+  assert.equal(missedOffer(), undefined);
+  startOffers();
+  takeAdded({ key: 'a', asking: true });
+  takeAdded({ key: 'b', off: true, on: 'Laptop' });
+  assert.equal(missedOffer(), undefined, 'both stood there');
 });
 
 test('a tap that takes long says so after 20 seconds and still waits; one tapped before the page opened anew shows the same', async (t) => {

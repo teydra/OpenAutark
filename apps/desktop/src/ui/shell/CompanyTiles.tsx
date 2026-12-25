@@ -1,8 +1,8 @@
 // The companies that lie only on the person's other devices, as small tiles under the companies of this device in the profile
 // menu (ProfileMenu.tsx; Stanislaus 23.12.2026), the same on the PC and the phone: two in a row, each with its picture and name
 // only, grey because it is not here. A press marks one and opens a strip under its row of two: the device that has it and "Add to
-// this device" – or, where that cannot be pressed now, only the line that says why. One that is in offers "Open". One that failed
-// while the menu was closed stands open with its reason.
+// this device" – or, where that cannot be pressed now, only the line that says why. One that is in offers "Open". One that failed,
+// or needs an Accept or its device turned on, stands open with that line if the answer came while the menu was closed.
 // The one place for them (Stanislaus 24.12.2026: Settings › Devices belongs to the open company), so without a tile one quiet
 // line says how it stands: looking, none found, or why the look failed – it looks again by itself.
 // Owns: the tiles' look and which one is open. Never: who may add, what adding does or the words (settings/company-offers.ts).

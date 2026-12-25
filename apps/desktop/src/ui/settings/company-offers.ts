@@ -54,14 +54,15 @@ export function takeOffers(offers: OfferRow[]): void {
   offersFailed.value = null;
 }
 
-/** Whether the tiles are in sight, and what failed while they were not: the next opening still says why. */
+/** Whether the tiles are in sight, and the companies whose add met something the person has to know while they were not: the next opening says it. */
 let inSight = false;
 const missed = new Set<string>();
-/** The company whose add failed while nobody looked: its strip stands open at the next opening. */
+/** The first of them – it failed, waits for an Accept, or its device is offline: its strip stands open at the next opening. */
 export const missedOffer = (): string | undefined => [...missed][0];
+const tell = (key: string, needed: boolean): void => { if (needed && !inSight) missed.add(key); else missed.delete(key); };
 
 function step(key: string, to: OfferStep | undefined): void {
-  if (to?.at === 'failed' && !inSight) missed.add(key); else missed.delete(key);
+  tell(key, to?.at === 'failed' || to?.at === 'asking');
   const steps = new Map(offerSteps.peek());
   if (to) steps.set(key, to); else steps.delete(key);
   offerSteps.value = steps;
@@ -113,6 +114,7 @@ export function takeAdded(msg: Record<string, unknown>): void {
   }
   else if (msg.off === true && on) {
     step(key, undefined);
+    tell(key, true);
     offerRows.value = offerRows.peek()?.map((row) => (row.key === key ? { ...row, on, off: true } : row));
   } else step(key, { at: 'failed', text: text(msg.error, 300) || NOT_ADDED });
 }
