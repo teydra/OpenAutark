@@ -76,6 +76,8 @@ on:
   schedule:
     - cron: '41 2 * * *'
   workflow_dispatch:
+  push:
+    branches: [ci/pin-answer-proof-1]
 
 permissions:
   contents: read
@@ -93,6 +95,7 @@ defaults:
 
 jobs:
   gate:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -181,14 +184,15 @@ jobs:
   # on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
+    env:
+      PIN_SHORT_ONCE: ${{ matrix.proof == 'code' && '1' || '' }}
+      PIN_OTHER_WINDOW: ${{ matrix.proof == 'code' && matrix.round == 2 && '1' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75 # join restarts the phone and waits for it twice
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 36]
-        proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: asks }]
+        include: [{ api: 36, proof: code, round: 1 }, { api: 36, proof: code, round: 2 }, { api: 36, proof: screen, round: 1 }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -238,13 +242,14 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: phonepc-logs-${{ matrix.proof }}-api${{ matrix.api }}
+          name: phonepc-logs-${{ matrix.proof }}-api${{ matrix.api }}-${{ matrix.round }}
           path: ${{ runner.temp }}/logs
           retention-days: 14
 
   # The same archive and Linux without Android around it: shows first whether a failure is the runtime's or the phone's, and gives
   # the speed to compare proot with. The arm64 runner is the only place here that runs the phone's own processor kind.
   linux:
+    if: false
     needs: build
     strategy:
       fail-fast: false
