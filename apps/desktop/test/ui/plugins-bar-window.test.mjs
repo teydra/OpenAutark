@@ -134,6 +134,7 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
   const hash = () => page.evaluate(() => location.hash);
   const go = (to) => page.evaluate((next) => { location.hash = next; }, to);
   const tick = (title) => page.getByRole('menuitemcheckbox', { name: title, exact: true });
+  const promise = page.getByText('What you untick keeps working.', { exact: true });
   /** A phone's top row has no window buttons: without this, their room (some 120 px) is missing there. */
   const platform = (kind) => page.evaluate((next) => { document.documentElement.dataset.platform = next; }, kind);
   const wide = async (height = 800) => { await platform('desktop'); await size(1280, height); await page.waitForSelector('.shell .rail-dashboards'); };
@@ -218,6 +219,7 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     await tick('News').waitFor();
     assert.equal(await page.getByRole('menuitemcheckbox').count(), ALL.length);
     assert.equal(await tick('News').getAttribute('aria-checked'), 'true');
+    assert.ok(await promise.isVisible(), 'the list says what no tick means');
     await shot('pc-ticks');
     await tick('News').click();
     await onRail('news').waitFor({ state: 'detached' });
@@ -339,6 +341,7 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       await page.keyboard.press('Escape');
       await tick('Goals').waitFor({ state: 'detached' });
     }
+    assert.ok(await promise.isVisible(), 'the list says what no tick means');
     await both('phone-ticks');
     await tick('Goals').click();
     await until(names, (now) => now.length === count - 1 && !now.includes('Goals'), 'Goals left the bar');
