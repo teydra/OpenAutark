@@ -39,11 +39,12 @@ export async function big(d) {
   const agentNames = () => [...BUSY, 'Quiet', 'Still'];
 
   function statements(db) {
+    let mark;
     return {
       run: db.prepare("INSERT INTO runs (rowid, id, agent_id, conversation_id, trigger, engine, model, effort, status, started_at, ended_at, input_tokens, output_tokens, cost_usd, summary, split_id) VALUES (?, ?, ?, ?, 'message', 'fake', 'made-up', 'high', 'done', ?, ?, ?, ?, ?, ?, ?)"),
       item: db.prepare('INSERT INTO run_items (rowid, id, run_id, seq, kind, name, data, effect_status, idem_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
       file: db.prepare("INSERT OR IGNORE INTO files (id, name, mime, size, created_at, refs) VALUES (?, 'shell.exec-output.txt', 'text/plain', ?, ?, 0)"),
-      mark: db.prepare("INSERT OR IGNORE INTO tool_outputs (file_id, item_id, at) VALUES (?, '', ?)"),
+      mark: { run: (...row) => (mark ??= db.prepare("INSERT OR IGNORE INTO tool_outputs (file_id, item_id, at) VALUES (?, '', ?)")).run(...row) }, // the build before the update has no such table
       pages: db.prepare('PRAGMA page_count'), free: db.prepare('PRAGMA freelist_count'),
     };
   }
