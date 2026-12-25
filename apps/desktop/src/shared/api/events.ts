@@ -130,7 +130,8 @@ export interface EventMap {
     to?: 'pc' | 'phone';
     /** The settings, the chat's level and quiet hours let it interrupt (notify/service.ts): on false the phone apps show no notice; absent (a ring, a clear, an older PC): they decide without it. */
     push?: boolean;
-    /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts). */
+    /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts).
+     *  With `tag` the windows drop the toast under it too: a request to join that ended, its id as `taskId` (runtime/devices/join-notices.ts). */
     clear?: boolean;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */

@@ -42,7 +42,7 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     keys: () => [], // the change list's triggers note every row (feed.ts)
     write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, marks: ctx.marks, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
     skips: (_id, _ctx, state) => Boolean(state && table.chat) && chatDeleted(s.db, String(state![table.chat!])),
-    stands: (id, state, gone) => table.stands?.(id, state as Row | null, gone, s.db),
+    stands: (id, state, gone, me) => table.stands?.(id, state as Row | null, gone, s.db, me),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
     emit: (id, ctx, existed) => table.emit(id, { s: ctx.s, first: ctx.first, from: ctx.from.id }, existed),
     again: (_id, state, from) => table.again?.(state as Row, { s, first: false, from: from.id }),

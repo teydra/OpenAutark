@@ -70,10 +70,10 @@ export interface Kind {
   /** Whether a change from that device holds nothing for this one (another person's own settings, a deleted chat's message): the line here stays as it is. */
   skips?(key: string, ctx: Ctx, state: State | null): boolean;
   /**
-   * What stands whatever the versions say (a deleted chat stays deleted): 'here' – what this device has, and it goes out
-   * again; 'came' – what arrives; undefined: the newer one. `gone`: it was removed here.
+   * What stands whatever the versions say (a deleted chat stays deleted, a plan removed here stays removed): 'here' – what this device has, and it goes out
+   * again; 'came' – what arrives; undefined: the newer one. `gone`: it was removed here; `me`: this PC's person, by their users ref.
    */
-  stands?(key: string, state: State | null, gone: boolean): 'here' | 'came' | undefined;
+  stands?(key: string, state: State | null, gone: boolean, me?: string): 'here' | 'came' | undefined;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
   /** Removes it; 'kept': what is here stays against the removal and goes back as this device's change. */
