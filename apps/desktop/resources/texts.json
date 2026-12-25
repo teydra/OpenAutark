@@ -371,8 +371,8 @@
    ]
   },
   "skills/autark/plugins-store.md": {
-   "v": 1,
-   "sha256": "510096f3a3183900463fe46997c5698aee8c8ddde4d3ccc3036538dcf46ed8ea",
+   "v": 2,
+   "sha256": "9993fd33e3af7fd860321458b05c0b275bab936bdb44d7adef6df4a9768b860b",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "plugins.find",
@@ -380,8 +380,8 @@
    ]
   },
   "skills/autark/plugins.md": {
-   "v": 12,
-   "sha256": "6a511bf20584dba0badbb32089e13667ea6e26604cfcdb90b780b6f27fe0eb15",
+   "v": 13,
+   "sha256": "86264170acbbe6a612ad393ff81a5d7c0300424baf6f5e451ff3939202755880",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.list",
