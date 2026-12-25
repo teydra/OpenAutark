@@ -135,6 +135,7 @@ export async function voiceStandIn({ sentences, WebSocketServer, key, log, host 
         seen.dictated.push(what); log(`   the voice service got a recording: ${JSON.stringify(what)}`);
         return answer(200, { text: what.text });
       }
+      log(`   the voice service was asked for ${request.method} ${request.url}, which it does not have`);
       return answer(404, { error: { message: 'nothing here' } });
     } catch (error) { log(`   the voice service failed: ${error.stack ?? error}`); return answer(500, { error: { message: 'failed' } }); }
   });

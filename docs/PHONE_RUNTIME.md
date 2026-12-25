@@ -784,6 +784,14 @@ anywhere else in the Linux.
   finger. Then code reads a made-up position and pictures, Android asks for each permission itself, an endless loop and a stopped turn end
   it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
   screens, services, providers or notifications is refused (`code-attacks.mjs`);
+- on Android 16, the voice with the office PC off (`voice.mjs --joined`): the voice service is set up on the PC, the phone joins, and the PC
+  is switched off. Then an agent on the phone is called, asked aloud and heard to answer; a line is dictated and stands in the chat; and
+  "Hey Autark" with a request, said to the locked phone, becomes a to-do there, while the same request without the name does not. A quiet
+  room and a sentence the service does not know bring nothing. Without `--joined` it is the phone alone, with no PC anywhere. `--break
+  sound` and `--break phone` show it fail when nobody speaks or the phone's runtime is gone; the workflow runs it without them. The voice
+  service is a stand-in that knows a few sentences by their sound. The emulator's sound card fails while its screen is lit, so sound goes
+  in and out where Android mixes it (`voice/PhoneSound.java`): the microphone and loudspeaker themselves are not tried, nor is a call over
+  the ChatGPT login (`codex-live`, WebRTC), which needs a real one;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
@@ -797,7 +805,8 @@ other hosts, `http`, a redirect and a refused question must get none, and the to
 in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators. On the same two, Alpine's adb is installed as a phone
 fetches it, and its server has to start on a file and open no port.
 `join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place;
-`own.mjs --process` starts the runtime alone, the way the app starts it.
+`own.mjs --process` starts the runtime alone, the way the app starts it. `voice.mjs --process`, with or without `--joined`, does the same for
+the call and the dictation.
 
 The iPhone prototype has its own, `.github/workflows/iphone-inside.yml`. It runs by hand, or for a push to `ci/iphone-*` whose message says
 `[inside]`: a prototype costs no place in anybody's pull request. A Linux job packs the runtime and tests the shell in a Node without JIT and

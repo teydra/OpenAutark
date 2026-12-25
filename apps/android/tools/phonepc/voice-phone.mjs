@@ -1,26 +1,33 @@
 // The emulator with ears and a mouth, for voice.mjs: OnAndroid (own-phone.mjs) holds the company alone, and this one speaks to it and
-// listens at its loudspeaker, with a person's taps between: the microphone in the composer, Call, Hang up.
-// The sound goes through the emulator's control port (emulator-sound.mjs).
+// listens at its loudspeaker, with a person's taps between: the microphone in the composer, Call, Hang up. SpokenToJoined is the same
+// phone as the second PC of a company, joined as in join.mjs.
+// The sound goes in and out through Android's own mixer (phone-sound.mjs), not through the emulator's sound card.
 // For "Hey Autark" it is locked with a PIN and dark, as it lies on a table.
 // Owns: those taps, the lock, the playing and the recording. Never: what must hold after them (voice.mjs says that).
 
 import { until } from './company.mjs';
 import { adb, APP, look, quoted, shell } from './emulator-page.mjs';
-import { ear, say } from './emulator-sound.mjs';
+import { EmulatorPhone } from './emulator-phone.mjs';
 import { need, OnAndroid } from './own-phone.mjs';
+import { PhoneSound } from './phone-sound.mjs';
 import { clip, sleep } from './stand-in.mjs';
-import { RATE } from './voice-stand-in.mjs';
 
 const PIN = '1234';
 const HANG_UP = 'button.call-control.hang-up'; // the call page's own: the chat's header under it has an "End voice" as well
 
 export class SpokenTo extends OnAndroid {
+  /** `soundJar`: voice/PhoneSound.java, built (voice/kit.sh). */
+  constructor({ soundJar, ...rest }) { super(rest); this.soundJar = soundJar; this.sound = new PhoneSound(); }
   /** `service`, `judge`: the stand-ins beside the model, which the phone reaches at the same port numbers. */
   async begin(part, model, service, judge) {
-    this.service = service;
     await super.begin(part, model);
+    await this.hears(part, service, judge);
+  }
+  async hears(part, service, judge) {
+    this.service = service;
     await shell(`pm grant ${APP} android.permission.RECORD_AUDIO`);
     for (const { port } of [service, judge]) await adb('reverse', `tcp:${port}`, `tcp:${port}`);
+    await part('the phone’s microphone and loudspeaker lead here', () => this.sound.open(this.soundJar), true);
   }
 
   /** A call as the person on this phone: over the link the app holds for its page, sent beside the page's own next one (own-app.mjs). */
@@ -37,7 +44,7 @@ export class SpokenTo extends OnAndroid {
             const f = JSON.parse(said).f;
             if (f?.id !== id) return;
             clearTimeout(late); this.removeEventListener('message', hears);
-            resolve(f.error ? { error: f.error } : { done: true });
+            resolve(f.error ? { error: f.error } : { done: true, gives: f.result });
           };
           this.addEventListener('message', hears);
           send.call(this, JSON.stringify({ t: 'link', f: { id, method: ${JSON.stringify(method)}, params: ${JSON.stringify(params)} } }));
@@ -47,10 +54,12 @@ export class SpokenTo extends OnAndroid {
       ['#/tasks', ${JSON.stringify(here)}, '#/settings/security', '#/chats'].forEach((hash, at) => setTimeout(() => { if (MessagePort.prototype.postMessage !== send) location.hash = hash; }, at * 2500));
     })`);
     need(answer?.done, `${method} was refused to the person on the phone: ${JSON.stringify(answer)}`);
+    return answer.gives;
   }
 
   /** Said to the phone; back when it has heard the last of it. */
-  speak(samples) { return say(samples, RATE); }
+  speak(samples) { return this.sound.say(samples); }
+  close() { this.sound.close(); return super.close(); }
 
   async inTheChat() {
     need(this.page, 'the app is not running: nobody can be spoken to on this phone');
@@ -85,7 +94,7 @@ export class SpokenTo extends OnAndroid {
     try {
       await until(() => this.service.seen.calls.length, (now) => now > calls, 'the call to reach the voice service', 60_000);
       await sleep(3000); // the call's own sounds are over
-      const heard = ear(RATE);
+      const heard = this.sound.ear();
       await this.speak(samples);
       await this.phone.picture('call');
       await sleep(ms);
@@ -130,5 +139,34 @@ export class SpokenTo extends OnAndroid {
     if (this.page) return super.failed(title);
     this.phone.log(clip((await this.wakeLines()).slice(-60).join('\n'), 6000));
     return super.failed(title);
+  }
+}
+
+/** The same phone as the second PC of the company on the office PC. */
+export class SpokenToJoined extends SpokenTo {
+  constructor({ office, ...rest }) {
+    super(rest);
+    const { apk, out, log, fact } = rest;
+    this.office = office; this.phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: office.relayPort });
+  }
+  async begin(part, model, service, judge) {
+    const { phone, office } = this;
+    await part('the phone joins the company of that PC, and an agent works on it', async () => {
+      await phone.prepare(office.pc, model.port);
+      need(phone.withPage, 'this proof needs an Android whose browser can draw the page');
+      await phone.switchOn(office.pc);
+      await office.hasPhone();
+      this.chat = office.chat;
+    }, true);
+    await this.hears(part, service, judge);
+  }
+  /** Joined, the app holds no company of its own (OnAndroid.running waits for that): the switch says that the phone's runtime is on. */
+  running(ms) { return this.phone.isOn(ms); }
+  /** With the PC off, the one link of the app and its page has to lead to the runtime inside the phone. */
+  async alone() {
+    const began = Date.now();
+    await this.phone.withPcOff();
+    await until(() => this.asPerson('devices.list', {}), (devices) => devices?.some?.((device) => device.self && device.caps?.onPhone), 'the app’s link to lead to the phone’s own PC', 180_000, 2000);
+    this.fact(`the app’s link leads to the phone’s own PC (seen ${Math.round((Date.now() - began) / 1000)} s after the PC was gone)`);
   }
 }
