@@ -22,7 +22,7 @@ const WHOSE: ReadonlySet<EventName> = new Set<EventName>(['numbers.changed', 'pe
 const ITS_OWN: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'conversation.removed', 'task.upserted', 'task.removed']);
 /** Outside a chat's own topic: the events that tell of one chat. */
 const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted']);
-/** Runs whose chat is kept: their items stream, and each names only its run. */
+/** Runs whose chat is kept: their items stream, and each names only its run, which never changes its chat. */
 const RUNS_MAX = 512;
 
 /** The running work without what another CEO's own chats say; the same list when none of it is theirs. */
@@ -60,7 +60,6 @@ export class OwnEvents {
   heard(event: EventName, data: unknown): void {
     if (WHOSE.has(event)) this.forget();
     else if (ITS_OWN.has(event)) this.theirs.delete((data as { id: string }).id);
-    else if (event === 'run.upserted') this.runs.delete((data as { id: string }).id);
   }
 
   /** Nobody listens any more, so nothing tells what changes: the next one asks again. */

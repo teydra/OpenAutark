@@ -16,8 +16,9 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { ContextPart } from '../../../src/shared/api/methods.ts';
 import type { AgentActivity, Run } from '../../../src/shared/model/runs.ts';
 import type { SplitGroupView } from '../../../src/shared/model/splits.ts';
-import { type At, code, MARA, OTTO, pc } from './ceo-pc.ts';
-import { settle, TestClient } from './s1-helpers.ts';
+import type { FakeNumbers } from '../devices/sync-net.ts';
+import { type At, code, LENA, MARA, OTTO, pc, SECOND } from './ceo-pc.ts';
+import { OWNER, settle, TestClient } from './s1-helpers.ts';
 
 /** Otto's turns: one in each CEO's chat and one outside any chat, each with one step. */
 function works(at: At): void {
@@ -28,6 +29,18 @@ function works(at: At): void {
   }
 }
 const session = (at: At) => new TestClient(at.server, { kind: 'owner', agentId: OTTO });
+const follow = (client: TestClient, ...more: string[]) => client.call('events.subscribe', { topics: [`runs:${OTTO}`, ...more] });
+/** A turn of Otto's that runs on in `conversationId`: whether `client` hears its next step. */
+function runsOn(at: At, conversationId: string) {
+  at.services.runs.start({ id: 'run_on', agentId: OTTO, trigger: 'message', conversationId });
+  let steps = 0;
+  return async (client: TestClient) => {
+    const text = `step ${++steps} of run_on`;
+    at.services.runs.item('run_on', { kind: 'note', data: { text, commentary: true } });
+    await settle();
+    return JSON.stringify(client.events('run.item')).includes(text);
+  };
+}
 /** The three turns' names that stand in `answer`. */
 const names = (answer: unknown) => ['run_mine', 'run_theirs', 'run_free'].filter((id) => JSON.stringify(answer).includes(id));
 
@@ -206,21 +219,52 @@ for (const user of [1, 2] as const) {
 
 test('a chat that becomes a task\'s room is everybody\'s from then on, and no longer once the task is gone', async (t) => {
   const at = pc(t, 1);
-  await at.window.call('events.subscribe', { topics: ['chats'] });
+  await follow(at.window, 'chats');
+  const step = runsOn(at, at.theirs.id); // asked first each time: a line in the chat makes the PC look again by itself
   const heard = async () => {
     const before = at.window.events('conversation.upserted').length;
     at.chats.send({ conversationId: at.theirs.id, authorId: OTTO, authorKind: 'agent', body: 'done' });
     await settle();
     return at.window.events('conversation.upserted').slice(before).some((event) => (event.data as { id: string }).id === at.theirs.id);
   };
-  assert.equal(await heard(), false);
+  assert.deepEqual([await step(at.window), await heard()], [false, false]);
   const task = at.tasks.create({ title: 'Count the chairs', assigneeKind: 'agent', assigneeId: OTTO, createdBy: 'human' });
   at.db.run('UPDATE tasks SET id = ? WHERE id = ?', [at.theirs.id, task.id]); // as it comes from another PC
   at.bus.emit('task.upserted', { ...task, id: at.theirs.id });
-  assert.equal(await heard(), true);
+  assert.deepEqual([await step(at.window), await heard()], [true, true]);
   at.db.run('DELETE FROM tasks WHERE id = ?', [at.theirs.id]);
   at.bus.emit('task.removed', { id: at.theirs.id });
-  assert.equal(await heard(), false);
+  assert.deepEqual([await step(at.window), await heard()], [false, false]);
+});
+
+test('a second agent in the other CEO\'s chat makes it a group, whose work everybody sees, until that agent has left', async (t) => {
+  const at = pc(t, 1);
+  const { id } = at.chats.create({ id: '2.2.7', agentIds: [OTTO], createdBy: 'human', settings: { ownOf: LENA } });
+  await follow(at.window);
+  const step = runsOn(at, id);
+  const seen = async () => [await step(at.window), (await at.window.call<Run[]>('agents.runs', { id: OTTO })).some((run) => run.id === 'run_on')];
+  assert.deepEqual(await seen(), [false, false]);
+  at.chats.setMembers(id, { add: [MARA] }, 'human');
+  assert.deepEqual(await seen(), [true, true]);
+  at.chats.setMembers(id, { remove: [MARA] }, 'human');
+  assert.deepEqual(await seen(), [false, false], 'an agent that left does not count');
+});
+
+test('the other CEO becomes an employee: the work in a chat only its number gave her is heard at once, also by a window opened later', async (t) => {
+  const at = pc(t, 1);
+  const step = runsOn(at, at.chats.create({ id: '2.2.7', agentIds: [OTTO], createdBy: 'human' }).id);
+  const lena = (role: 'ceo' | 'member') => (at.services.numbers as FakeNumbers).put({ list: 'users', entry: { ...SECOND, role } });
+  await follow(at.window);
+  assert.equal(await step(at.window), false);
+  lena('member');
+  assert.equal(await step(at.window), true);
+  lena('ceo');
+  assert.equal(await step(at.window), false);
+  for (const client of [at.window, at.phone]) client.detach();
+  lena('member'); // no window and no phone is there to hear it
+  const later = new TestClient(at.server, OWNER);
+  await follow(later);
+  assert.equal(await step(later), true);
 });
 
 test('running work: a turn in both CEOs\' chats names only one\'s own, a far one keeps its PC, and an untouched list stays the same', () => {

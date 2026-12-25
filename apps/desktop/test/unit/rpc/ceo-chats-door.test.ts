@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { NowList } from '../../../src/shared/model/now-list.ts';
+import type { DecisionRequest } from '../../../src/runtime/contracts.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { type At, code, FIRST, LENA, listed, MARA, OTTO, pc, SECOND } from './ceo-pc.ts';
 import { settle, TestClient } from './s1-helpers.ts';
@@ -85,6 +86,27 @@ for (const user of [1, 2] as const) {
     assert.equal((await at.window.call<{ conversationId: string } | null>('calls.auto', { words: 'Call Otto' }))?.conversationId, at.mine.id);
   });
 
+  test(`CEO ${user}: the order of what waits goes by what they wrote last, never by the other CEO's words`, async (t) => {
+    const at = pc(t, user);
+    for (const word of ['chairs', 'tables']) { // two answers wait, so there is an order to ask for
+      const { id } = at.chats.create({ agentIds: [MARA], createdBy: 'human' });
+      at.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body: `Look for ${word}` });
+      at.clock.advance(1000);
+      at.chats.send({ conversationId: id, authorId: MARA, authorKind: 'agent', body: `Found ${word}` });
+    }
+    for (const [chat, body] of [[at.mine, 'Book the train'], [at.theirs, 'Payroll for Anna']] as const) {
+      at.clock.advance(1000);
+      at.chats.send({ conversationId: chat.id, authorId: 'human', authorKind: 'human', body });
+    }
+    const told: string[] = [];
+    at.services.decisions = {
+      available: () => true,
+      decide: async (request: DecisionRequest) => { told.push(String(request.context)); return { confidence: 0.9, by: 'fake', outcome: 'none_fit', none: true }; },
+    } as unknown as typeof at.services.decisions;
+    await at.window.call('tasks.now', { rank: true });
+    assert.deepEqual([told.length > 0, told.every((text) => text.includes('Book the train')), told.some((text) => text.includes('Payroll'))], [true, true, false], told[0]);
+  });
+
   test(`CEO ${user}: a chat started in the window with one agent is their own, one with two agents is everybody's`, async (t) => {
     const at = pc(t, user);
     const ownOf = async (agentIds: string[]) => at.chats.get((await at.window.call<{ id: string }>('chats.create', { agentIds })).id)?.settings.ownOf;
@@ -148,12 +170,18 @@ for (const user of [1, 2] as const) {
   });
 }
 
-test('the agent itself writes in the other CEO\'s chat from this PC', async (t) => {
-  const at = pc(t, 1);
-  const session = new TestClient(at.server, { kind: 'owner', agentId: OTTO });
-  assert.equal(await code(session, 'messages.send', { conversationId: at.theirs.id, body: 'The invoice is paid' }), undefined);
-  const last = at.chats.messages(at.theirs.id).at(-1);
-  assert.deepEqual([last?.authorId, last?.body], [OTTO, 'The invoice is paid']);
+test('the agent itself finds, reads and answers both CEOs\' chats, on either one\'s PC', async (t) => {
+  for (const user of [1, 2] as const) {
+    const at = pc(t, user);
+    const session = new TestClient(at.server, { kind: 'owner', agentId: OTTO });
+    const { id } = at.theirs;
+    const ids = await listed(session);
+    assert.deepEqual([user, ids.includes(at.mine.id), ids.includes(id), await code(session, 'chats.get', { id })], [user, true, true, undefined]);
+    assert.equal((await session.call<Message[]>('messages.list', { conversationId: id })).length, 2);
+    assert.equal(await code(session, 'messages.send', { conversationId: id, body: 'The invoice is paid' }), undefined);
+    const last = at.chats.messages(id).at(-1);
+    assert.deepEqual([last?.authorId, last?.body], [OTTO, 'The invoice is paid']);
+  }
 });
 
 test('with one CEO no chat is held back, whichever device it was made on, an employee\'s neither', async (t) => {

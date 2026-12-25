@@ -18,7 +18,7 @@ import type { MediaInfo } from '../../../src/shared/model/media.ts';
 import type { SecretInfo } from '../../../src/shared/model/security.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import { MemoryLogger } from '../fakes.ts';
-import { type At, code, FIRST, OTTO, pc } from './ceo-pc.ts';
+import { type At, code, FIRST, OTTO, pc, SECOND } from './ceo-pc.ts';
 import { settle, TestClient } from './s1-helpers.ts';
 
 const phone = (at: At) => new TestClient(at.server, { kind: 'device', deviceId: 'dev_phone', secure: true });
@@ -170,8 +170,15 @@ test('with one CEO nothing is left out: every file is listed and described, its 
   const uses = await at.window.call<MediaUses>('media.uses', { fileId: both.id });
   assert.deepEqual(uses.messages.map((message) => message.preview).sort(), ['Order both', 'Payroll both']);
   assert.equal(await code(at.window, 'notes.save', { conversationId: at.theirs.id, text: 'changed' }), undefined);
-  keys(at);
-  await at.window.call('messages.send', { conversationId: at.mine.id, body: `Payroll key: ${KEY} for Anna`, clientId: 'send_1' });
-  const [entry] = await at.window.call<SecretInfo[]>('secrets.list');
-  assert.equal(entry.description, `Payroll key: secret://${entry.id} for Anna`, 'the line says what the key is for');
+});
+
+test('the key list says what a key is for when nobody else could be kept from it: with one CEO, also after the second became an employee', async (t) => {
+  for (const users of [[FIRST], [FIRST, { ...SECOND, role: 'member' as const }]]) {
+    const at = pc(t, 1, users);
+    keys(at);
+    await at.window.call('messages.send', { conversationId: at.mine.id, body: `Payroll key: ${KEY} for Anna`, clientId: 'send_1' });
+    const [entry] = await at.window.call<SecretInfo[]>('secrets.list');
+    assert.match(entry.description ?? 'nothing', /^Payroll key: \S+ for Anna$/, `${users.length} in the company`);
+    assert.ok(!entry.description!.includes(KEY), 'the words around the key, never the key');
+  }
 });

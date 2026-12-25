@@ -96,8 +96,13 @@ function store(phone: string, from: { pc: Pc }) {
     get: async (key) => data.get(key), set: async (key, value) => { data.set(key, value); }, delete: async (key) => { data.delete(key); },
     entries: async (prefix) => [...data].filter(([key]) => key.startsWith(prefix)),
   };
-  const units = new PhoneUnits(backend, async (ask) => JSON.parse(JSON.stringify(await from.pc.sync.core.serve(ask, phone))) as FeedPage);
+  let asked = 0;
+  const units = new PhoneUnits(backend, async (ask) => {
+    if (++asked > 200) throw new Error('the phone never comes to the end of what the PC has');
+    return JSON.parse(JSON.stringify(await from.pc.sync.core.serve(ask, phone))) as FeedPage;
+  });
   const shows = async (id: string) => {
+    asked = 0;
     await units.pull();
     if (!(await units.read('conversations')).some((row) => row.id === id)) return undefined;
     return (await units.read('messages')).filter((row) => row.s!.conversation_id === id).map((row) => row.s!.body).sort();
