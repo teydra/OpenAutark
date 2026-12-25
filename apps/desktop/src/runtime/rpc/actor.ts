@@ -105,7 +105,7 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   const scope = ctx.scope;
   if (scope?.kind === 'person') return personActor(s, personOf(ctx)!);
   // A plugin's code and a page read what the owner sees. Neither writes as him: security/plugin-calls.ts, security/page-calls.ts.
-  // Only where the person themselves reads (a page in their window too): an agent's own session works in the chats of whichever CEO it serves.
+  // Only where the person themselves reads (page-client.ts showsPerson: a page and a plugin's code too): an agent's own session works in the chats of whichever CEO it serves.
   let rule: OwnChats | null | undefined;
   const own = (): OwnChats | null => (rule === undefined ? (rule = (scope && showsPerson(scope) ? ownChats(s) : null) ?? null) : rule);
   const whole = (conversationId: string): ReadChat | undefined => {

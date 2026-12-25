@@ -11,6 +11,7 @@ import { Plugins } from '../../../src/runtime/plugins/service.ts';
 import { PluginTools } from '../../../src/runtime/plugins/tools.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { register as pluginCalls } from '../../../src/runtime/rpc/handlers/plugins.ts';
+import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -83,7 +84,7 @@ export function world(t: TestContext, options: { trust?: boolean; files?: Record
     plugins.start();
     const runner = new PluginRunner({
       dataDir: data, logDir: path.join(logs, 'plugins'), bus: fixture.bus, kv, now: () => Date.now(), supervisor,
-      attach: fixture.server.attach.bind(fixture.server), trusts: () => state.trust, paused: () => state.paused,
+      attach: fixture.server.attach.bind(fixture.server), own: () => new OwnEvents(() => fixture.services), trusts: () => state.trust, paused: () => state.paused,
       title: (id) => plugins.title(id), changed: () => plugins.changed(), ...options.deps,
     });
     const tools = new Map<string, ToolDef>();

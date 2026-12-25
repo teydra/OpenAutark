@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { PluginProcess, type PluginRunState, type PluginTimes } from '../../../src/runtime/plugins/host/process.ts';
 import { register as pluginCalls } from '../../../src/runtime/rpc/handlers/plugins.ts';
+import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import { rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
@@ -41,6 +42,7 @@ export function plugin(t: TestContext, files: Record<string, string>, times: Par
     supervisor: new Supervisor(),
     attach: (connection, scope) => { scopes.push(scope); return fixture.server.attach(connection, scope); },
     bus: fixture.bus,
+    own: () => new OwnEvents(() => fixture.services),
     logDir: path.join(fixture.paths.logs, 'plugins'),
     onChange: (state) => states.push(state),
     times,

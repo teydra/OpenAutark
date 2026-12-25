@@ -9,7 +9,8 @@
 // only what the owner wrote; nobody changes what a person wrote but that person) and messages.stop (in a chat the caller
 // reads). A person's messages.send follows its own rules at nearly every step and stays a variant
 // (people/rpc-chats.ts).
-// A plugin's send, edit and delete stand under its own name and touch only its own lines (rpc/plugin-writes.ts).
+// A plugin's send, edit and delete stand under its own name and touch only its own lines (rpc/plugin-writes.ts), in chats the
+// person of this PC may write in.
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
 // service, dispatcher and wake queue.
@@ -148,6 +149,7 @@ function sendAsPlugin(ctx: HandlerContext, plugin: PluginWriter, conversationId:
   const replyTo = optId(o, 'replyTo');
   const clientId = optText(o, 'clientId', { max: 100 });
   const place = placeOf(ctx.services, plugin, conversationId);
+  actorOf(ctx).mayAct(place.conversationId);
   chatOrThrow(ctx.services, place.conversationId);
   return ctx.services.chats.send({
     ...place, body, authorId: plugin.author, authorKind: 'external', ...levelOf(o), ...(attachments.length ? { attachments } : {}),

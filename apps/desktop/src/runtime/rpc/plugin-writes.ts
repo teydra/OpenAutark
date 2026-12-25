@@ -20,6 +20,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { newTaskFields, taskFields } from '../tasks/fields.ts';
 import { TaskRepo, type DeletedTask } from '../tasks/repo.ts';
 import { threadOf } from '../tasks/thread.ts';
+import { actorOf } from './actor.ts';
 import { bad, notFound, optText, type Obj } from './params.ts';
 import { costOf, endCost, isAgentWork, onAccount } from './plugin-wakes.ts';
 import type { HandlerContext } from './table.ts';
@@ -56,9 +57,10 @@ export function without(o: Obj, keys: readonly string[], has: string): void {
 
 // ---------------------------------------------------------------- lines
 
-/** Its own line, to change or to take back; every other line is refused. */
+/** Its own line, to change or to take back; every other line is refused, and so is one in a chat the person here may not write in. */
 export function ownLine(ctx: Ctx, plugin: string, messageId: string): Message {
   const message = ctx.services.chats.message(messageId) ?? notFound('Message', { messageId });
+  actorOf(ctx).mayAct(message.conversationId);
   if (pluginOf(message.authorId) !== plugin) throw no('A plugin changes only the lines it wrote itself.', { messageId });
   return message;
 }

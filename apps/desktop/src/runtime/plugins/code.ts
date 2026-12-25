@@ -58,6 +58,7 @@ export interface PluginRunnerDeps {
   now(): number;
   supervisor: PluginProcessDeps['supervisor'];
   attach: PluginProcessDeps['attach'];
+  own: PluginProcessDeps['own'];
   /** Trust AI: code runs without a yes. False also when the mode cannot be read. */
   trusts(): boolean;
   paused(): readonly string[];
@@ -346,7 +347,7 @@ export class PluginRunner implements PluginCode {
     let before: PluginRunState['status'] = 'off';
     const process = new PluginProcess({ id: row.id, dir: row.dir, file: files.file }, {
       supervisor: this.deps.supervisor, bus: this.deps.bus, logDir: this.deps.logDir, program: this.program, times: this.deps.times,
-      attach: (connection, scope) => this.deps.attach(this.noted(connection, calls), scope),
+      attach: (connection, scope) => this.deps.attach(this.noted(connection, calls), scope), own: () => this.deps.own(),
       refuse: () => this.changedSince(row).catch(() => this.another(row, 'Its files cannot be read just now.')),
       onChange: (state) => {
         const started = state.status === 'running' && before !== 'running';

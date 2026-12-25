@@ -6,6 +6,7 @@ import path from 'node:path';
 import { withoutPlugin } from '../../shared/model/plugins.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
+import { OwnEvents } from '../rpc/own-events.ts';
 import type { RpcServer } from '../rpc/server.ts';
 import { modeOf } from '../security/policy.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -36,7 +37,7 @@ export function startPluginCode(s: RuntimeServices, by: { supervisor: Supervisor
   if (!plugins) return undefined;
   const code = new PluginRunner({
     dataDir: s.paths.data, logDir: path.join(s.paths.logs, 'plugins'), bus: s.bus, kv: new KvRepo(s.db), now: () => s.clock.now(), log: s.log,
-    supervisor: by.supervisor, attach: by.rpc.attach.bind(by.rpc),
+    supervisor: by.supervisor, attach: by.rpc.attach.bind(by.rpc), own: () => new OwnEvents(() => s),
     trusts: () => modeOf(s.security) === 'trust', paused: () => s.settings.get().plugins?.paused ?? [],
     title: (id) => plugins.title(id), changed: () => plugins.changed(),
   });

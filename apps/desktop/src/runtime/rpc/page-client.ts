@@ -26,9 +26,10 @@ export const NO_PAGES_HERE: WorkforceErrorData = {
 /** Whether this session may pass on its pages' calls. */
 export const hostsPages = (scope: ClientScope): boolean => isPersonScope(scope) && secureScope(scope);
 
-/** Whether what this session is told is read by the person of this device: their own session, and a page, which stands in their
- *  window. It decides only what is left out (another CEO's own chats) and gives a page no right of the person. */
-export const showsPerson = (scope: ClientScope): boolean => isPersonScope(scope) || (scope.kind === 'owner' && scope.page === true);
+/** Whether what this session is told counts as shown to the person of this device: their own session, a page, which stands in
+ *  their window, on their phone or in their browser, and a plugin's own code, which works for the person of the PC it runs on.
+ *  It decides only what is left out (another CEO's own chats) and gives neither of the two a right of the person. */
+export const showsPerson = (scope: ClientScope): boolean => isPersonScope(scope) || (scope.kind === 'owner' && (scope.page === true || scope.plugin !== undefined));
 
 /** The way out for the pages of one window: its connection, with every event marked. It ends with the window's (`close`), whose transport also hears the frames. */
 export function pageConnection(window: RpcConnection, close: () => void): RpcConnection {
