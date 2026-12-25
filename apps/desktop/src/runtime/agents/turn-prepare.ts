@@ -44,7 +44,7 @@ import { offeredTools, promptKey } from './session-key.ts';
 import { carries, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
 import { standingHash, standingNews, standingOf, startOf } from './stable-delta.ts';
 import { foldPending, readFold, withoutContextLine } from './compact.ts';
-import { freshStart, freshText, readOrders } from '../context/fresh-start.ts';
+import { freshStart, freshText, handoverAgain, readOrders } from '../context/fresh-start.ts';
 import { ordersText, revisionsOf } from '../context/orders.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import { beginsAnew, chooseSession } from './session-choice.ts';
@@ -331,7 +331,9 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   input.push(...await voiceInputs(services, delta.voice, info)); // a model that hears gets the recording beside its stored words, never heard twice
-  const volatile = [shown ? shown.text : prompt.volatile, block, delta.setupBrief].filter(Boolean).join('\n\n');
+  // A held session without a mark (its engine compacted it) gets every live section again, and my handover before them.
+  const handover = session && !seeded && !sent ? handoverAgain(services, plan.agent.id, plan.thread) : '';
+  const volatile = [handover, shown ? shown.text : prompt.volatile, block, delta.setupBrief].filter(Boolean).join('\n\n');
   // News told once: the session holds it whether the delta sends it now or it came unchanged before.
   const gives = (prompt.sections ?? []).flatMap((section) => (section.given && !section.failed ? [section.given] : []));
   // The standing news goes apart from the live block: the engine sends it as the system's own message (owner 20.12.2026: never as a person's words).
