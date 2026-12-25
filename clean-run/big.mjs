@@ -242,8 +242,11 @@ export async function big(d) {
     row.goneMB = mb(Math.max(0, usedBefore - after.numbers.used)); row.rows = after.numbers.rows; row.files = after.numbers.files;
     const log = logFrom(logAt); row.log = log.filter((line) => /clean|remov|output|trace/i.test(line.msg ?? '')).map((line) => `${line.msg} ${JSON.stringify(line.data ?? {})}`).slice(0, 8);
     row.loud = log.filter((line) => ['warn', 'error'].includes(line.level)).map((line) => `${line.level} ${line.msg} ${JSON.stringify(line.data ?? {}).slice(0, 160)}`).slice(0, 5);
+    const group = read((db) => ({ status: db.prepare('SELECT status FROM split_groups WHERE id = ?').get(results.openGroup).status, parts: db.prepare("SELECT s.title, s.status, s.error, (SELECT COUNT(*) FROM runs r WHERE r.split_id = s.id AND r.status != 'done') AS cut FROM splits s WHERE s.group_id = ? ORDER BY s.idx").all(results.openGroup) }));
+    row.openGroup = `${group.status}: ${group.parts.filter((one) => one.status !== 'pending').map((one) => `${one.title} ${one.status}, cut off ${one.cut} times${one.error ? ` (${one.error})` : ''}`).join('; ')}`;
     row.sinceLastMB = mb(after.numbers.used - usedAtRest); last = after; results.rounds.push(row); save(); table();
-    say(`round ${n} "${label}"`, { usedMB: `${row.usedBeforeMB} -> ${row.usedAfterMB}`, rowsGone: row.rowsGone, kinds: Object.fromEntries(Object.entries(row.kinds).map(([key, value]) => [key, value.runs])), newest: [row.how.knownRows, row.how.direct ? 'direct' : 'whole table', row.how.ms], spent: row.spent, waitingMB: row.how.waitingMB, change: [row.firstChangeMs, row.lastChangeMs], cut: row.cut, left: row.left, files: row.filesGone, answers: row.answers && [row.answers.median, row.answers.max], turn: row.turnMeanwhileMs, wrong: row.wrong });
+    say(`round ${n} "${label}"`, { usedMB: `${row.usedBeforeMB} -> ${row.usedAfterMB}`, rowsGone: row.rowsGone, kinds: Object.fromEntries(Object.entries(row.kinds).map(([key, value]) => [key, value.runs])), newest: [row.how.knownRows, row.how.direct ? 'direct' : 'whole table', row.how.ms], spent: row.spent, waitingMB: row.how.waitingMB, change: [row.firstChangeMs, row.lastChangeMs], cut: row.cut, left: row.left, files: row.filesGone, answers: row.answers && [row.answers.median, row.answers.max], turn: row.turnMeanwhileMs, group: row.openGroup, wrong: row.wrong });
+    if (!['pending', 'running', 'settled'].includes(group.status)) throw new Error(`the open group closed, so the run cannot prove that its parts stay: ${row.openGroup}`);
     if (wrongRounds >= 4) throw new Error('four rounds went wrong');
     if (kill) { await start(NEW, 'after a hard end in the middle of a size round'); await round('what the start after the hard end does', { advance: 0, starter: false, quick: true }); }
     if (!kill) lastFacts = facts; return row;
@@ -339,10 +342,12 @@ export async function big(d) {
     if (process.platform === 'linux') execFileSync('sync'); // what the fill and the update wrote is on the disk: a slow round is not waiting for that
     await traceDaysTo(30); const small = read(statistics); results.smallStatistics = small;
     await round(ARMS[0]); if (!REPAIRED) await round(ARMS[0], { profile: true });
-    await whileClosed('a clean stop, nothing put in', () => 0); await round(ARMS[1]);
+    // A waiting part of the open group is put back after every clean stop, at most five times (splits/reconcile.ts, PUT_BACKS): with a sixth start
+    // before the hard end it fails for good and the group closes. So the repaired build has its clean stop last, and the rounds after it go on from there.
+    if (!REPAIRED) { await whileClosed('a clean stop, nothing put in', () => 0); await round(ARMS[1]); }
     await whileClosed('the small statistics again', (db) => { results.renewedStatistics = statistics(db); if (!results.renewedStatistics.length) return; db.exec('DELETE FROM sqlite_stat1'); for (const row of small) db.prepare('INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)').run(row.tbl, row.idx, row.stat); }); await round(ARMS[2], { profile: !REPAIRED });
     if (REPAIRED) { await whileClosed('the same, one index newer than the statistics', (db) => { db.exec('DELETE FROM sqlite_stat1'); for (const row of small) if (row.idx !== 'run_items_pending') db.prepare('INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)').run(row.tbl, row.idx, row.stat); }); await round(ARMS[3]); }
-    await whileClosed('a clean stop again, nothing put in', () => 0);
+    await whileClosed(REPAIRED ? 'a clean stop, nothing put in' : 'a clean stop again, nothing put in', () => 0); if (REPAIRED) await round(ARMS[1]);
     await untilRest('30 days: down to 2 GB', { killWhen: () => older() < 150_000_000 }); // the hard end comes once only what is younger than 7 days is left to go
     if (results.stages['30 days: down to 2 GB'].rest) {
       const at = { traceDays: 30, clock: lastFacts.clock, used: last.numbers.used, runs: lastFacts.runs };
