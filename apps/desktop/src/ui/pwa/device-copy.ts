@@ -20,6 +20,8 @@
 // (the session, settings, the PC's system info, accounts, usage, drafts, the calendar window, and the people where it holds none: a member's phone): no chat list, no agents, no tasks and no
 // chat lines are written there, the restore at start reads the units into the page (and the rest from the snapshot), and the
 // 4403 handler forgets the units with everything else. A browser outside a phone app keeps its copy as before.
+// The ticks shown on the person's lines (lib/kept-ticks.ts) are read before the lines come back, so a confirmed line has its two
+// ticks in the first picture; the 4403 handler forgets them too.
 // Owns: the copy's shapes and their check on reading, applying them to the signals and keeping them current. Never: holds tokens
 // or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files (profile pictures: kept-pictures.ts), who works
 // (agent.activity is live only: an offline phone never shows "working" from an old copy), or writes while the shown data is
@@ -35,6 +37,7 @@ import type { Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { calendarWindow } from '../lib/day-store.ts';
 import type { CalendarWindow } from '../lib/day-store.ts';
+import { forgetTicks, readTicks } from '../lib/kept-ticks.ts';
 import { people, peopleToKeep, restorePeople } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { session } from '../lib/session.ts';
@@ -189,7 +192,7 @@ export const idbCopyStore: CopyStore = {
   writeApp: (copy) => idbSet(APP_KEY, copy),
   writeChat: (id, copy) => idbSet(CHAT_PREFIX + id, copy),
   removeChat: (id) => idbDelete(CHAT_PREFIX + id),
-  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); },
+  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); await forgetTicks(); },
 };
 
 /**
@@ -199,13 +202,14 @@ export const idbCopyStore: CopyStore = {
 export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: LocalPage | undefined = localPage()): Promise<{ app: boolean; chats: number }> {
   if (phone) { // a phone app: the page reads its units – the snapshot brings only the rest
     readLocal();
-    const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), phone.start().catch(() => 0)]);
+    const [app, chats] = await Promise.all([store.readApp().then(readAppCopy, () => null), readTicks().then(() => phone.start()).catch(() => 0)]);
     void store.readChats().then((old) => { for (const [key] of old) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined); }, () => undefined); // a browser's chat copies: the units hold the lines
     return { app: app ? applyCopy(app) : false, chats };
   }
   const [app, entries] = await Promise.all([
     store.readApp().then(readAppCopy, () => null),
     store.readChats().catch(() => [] as Array<[string, unknown]>),
+    readTicks(),
   ]);
   const copies: Array<[string, ChatCopy]> = [];
   for (const [key, value] of entries) {
