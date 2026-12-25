@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { setImmediate as othersTurn } from 'node:timers/promises';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { heads, token, type Row } from '../../../src/runtime/devices/folders/core.ts';
@@ -164,4 +165,31 @@ test('a count that starts right after a decision is kept for nobody: the files i
   time = 60_000;
   const later = await counts.of(F, ['a', 'b']);
   assert.equal(await counts.of(F, ['a', 'b']), later, 'after that a long count stays the answer again');
+});
+
+test('decisions in quick succession: one walk at a time counts the folder, and each answer knows what was decided before it was asked for', async (t) => {
+  const { store, write } = setup(t, ['a', 'b']);
+  write(waiting(10_000));
+  let time = 0, walks = 0, going = 0, most = 0;
+  t.mock.method(performance, 'now', () => time);
+  const { standing } = store;
+  store.standing = function* (...ask) {
+    walks++;
+    most = Math.max(most, ++going);
+    try { for (const one of standing.apply(store, ask)) { time += 10; yield one; } } finally { going--; }
+  };
+  const counts = new Counts(store);
+  const decide = (i: number) => { store.setRow(F, 'b', `${String(i).padStart(6, '0')}.txt`, row('s', { a: 1 })); counts.forget(F); return counts.of(F, ['a', 'b']); };
+  const first = counts.of(F, ['a', 'b']);
+  await othersTurn();
+  const atOnce = await Promise.all([first, ...Array.from({ length: 15 }, (_, i) => decide(i))]);
+  assert.deepEqual([walks, most], [2, 1], 'the one under way, and one for all that asked since');
+  assert.ok(atOnce.slice(1).every((one) => one === atOnce[1]));
+  assert.equal(atOnce[1].waiting.get('b'), 9985);
+
+  const later: Array<Promise<Count>> = [];
+  for (let i = 15; i < 30; i++) { later.push(decide(i)); await othersTurn(); }
+  for (const [i, one] of (await Promise.all(later)).entries()) assert.ok(one.waiting.get('b')! <= 9984 - i, `answer ${i}: ${one.waiting.get('b')} wait`);
+  assert.equal(most, 1);
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 9970);
 });
