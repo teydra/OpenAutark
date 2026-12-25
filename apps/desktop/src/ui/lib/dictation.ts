@@ -249,7 +249,7 @@ export class Dictation {
     const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob.slice(WAV_HEADER_BYTES));
     if (!spoken.length) return undefined;
     const fits = spoken.reduce((bytes, blob) => bytes + blob.size, 0) <= MAX_FILE_BYTES;
-    // Over about four minutes as Ogg Opus (ogg-opus.ts): about eighty minutes fit then, the eleven hold where this page cannot encode it.
+    // Over about four minutes as Ogg Opus (ogg-opus.ts): about 75 minutes of speech fit then, the eleven hold where this page cannot encode it.
     // A phone that hears by itself hears a stopped take a second time (best-words.ts), and reads only WAVs.
     const compact = quiet && fits && this.deps.direct?.ready() ? undefined : await this.compact.get(take)?.file(!fits);
     if (compact && compact.size <= MAX_FILE_BYTES) return { blob: compact, name: takeName(compact.type, new Date(take.startedAt)) };

@@ -23,8 +23,8 @@ export const OPUS_BITRATE = 40_000;
 /** libopus' effort, 0 to 10. Chrome's own 9 takes longer, and this is the one the recognizers were asked about (below). */
 export const OPUS_COMPLEXITY = 5;
 /** The last two say that it is speech; without them libopus coded a voice in its mode for music. Rate and mode were chosen
- *  together, by how well two recognizers hear the file (300 sentences, PR #1112): like this at most 0.06 words in a hundred
- *  more came out wrong than from the WAV. At 32 kbit/s it was up to 1.5 in noisy speech, and 2.1 when told that it is speech.
+ *  together, by how well two recognizers hear the file (PR #1112): in 300 sentences like this at most 0.06 words in a hundred
+ *  more came out wrong than from the WAV. In 207 others with noise 32 kbit/s cost up to 1.5, and 2.1 when told it is speech.
  *  TypeScript's own types do not know the two; a browser from before they existed passes over them. */
 export const OPUS_SPEECH = { complexity: OPUS_COMPLEXITY, application: 'voip', signal: 'voice' };
 /** How long a finished take waits for its compact file in a page that is in view. */
