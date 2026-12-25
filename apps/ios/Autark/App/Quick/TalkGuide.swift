@@ -68,8 +68,8 @@ struct TalkGuideWords {
     var delete: String { say("Delete", "Löschen") }
     var helpTitle: String { say("Good to know", "Gut zu wissen") }
     var help: String {
-        say("It works best while Autark is closed. If Autark was open before, your iPhone may hold the microphone back. Then a notice comes with a sound: tap it and speak.\n\nThe tones: rising means speak, falling means heard. Three short tones: tap first. Two low tones: it is kept until you open Autark. One low tone: nothing was recorded.\n\nThe microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
-            "Am besten klappt es, wenn Autark geschlossen ist. War Autark vorher offen, hält dein iPhone das Mikrofon manchmal zurück. Dann kommt eine Mitteilung mit einem Ton: Tippe darauf und sprich.\n\nDie Töne: Steigend heißt sprich, fallend heißt gehört. Drei kurze Töne: Tippe zuerst. Zwei tiefe Töne: Es bleibt hier, bis du Autark öffnest. Ein tiefer Ton: Es wurde nichts aufgenommen.\n\nDas Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
+        say("It works best while Autark is closed. If Autark was open before, your iPhone often holds the microphone back. Then a notice comes with a sound: tap it and speak.\n\nThe tones: rising means speak, falling means heard. Three short tones: tap first. Two low tones: it is kept until you open Autark. One low tone: nothing was recorded.\n\nThe microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
+            "Am besten klappt es, wenn Autark geschlossen ist. War Autark vorher offen, hält dein iPhone das Mikrofon oft zurück. Dann kommt eine Mitteilung mit einem Ton: Tippe darauf und sprich.\n\nDie Töne: Steigend heißt sprich, fallend heißt gehört. Drei kurze Töne: Tippe zuerst. Zwei tiefe Töne: Es bleibt hier, bis du Autark öffnest. Ein tiefer Ton: Es wurde nichts aufgenommen.\n\nDas Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
     }
     var back: String { say("Back", "Zurück") }
     func take(_ take: VoiceInbox.Take) -> String {
@@ -164,7 +164,9 @@ struct TalkGuideContent: View {
             }
             tryIt
             card {
-                Toggle(isOn: $talk.sendsLocked) { Text(words.lockedSwitch).font(.body.weight(.medium)).foregroundStyle(Look.ink) }
+                Toggle(isOn: $talk.sendsLocked) {
+                    Text(words.lockedSwitch).font(.body.weight(.medium)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
+                }
                     .tint(Look.accent).accessibilityIdentifier("hey-locked")
                 text(words.lockedRisk)
             }
@@ -179,7 +181,8 @@ struct TalkGuideContent: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(LocalizedStringKey(words.notListed)).font(.subheadline).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true)
             Button { open(TalkGuideWords.newShortcutLink) } label: {
-                Label(words.newShortcut, systemImage: "arrow.up.forward.app").font(.callout.weight(.semibold)).frame(minHeight: 44).contentShape(Rectangle())
+                Label(words.newShortcut, systemImage: "arrow.up.forward.app").font(.callout.weight(.semibold)).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44).contentShape(Rectangle())
             }
             .foregroundStyle(Look.link).accessibilityIdentifier("hey-shortcut")
         }
@@ -229,7 +232,8 @@ struct TalkGuideContent: View {
     private func button(_ words: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(words).font(.headline).foregroundStyle(.white)
-                .multilineTextAlignment(.center).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .padding(12).frame(maxWidth: .infinity, minHeight: 56)
                 .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }

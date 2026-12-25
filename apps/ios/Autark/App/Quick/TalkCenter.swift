@@ -1,8 +1,8 @@
 // Owns: one spoken request from "Hey Autark" to the PC – what must be there first (a company, consent, the microphone permission), the
 // recording (TalkMic), its end by silence, Done or Discard (SpeechEnd), its signs, and the way out through VoiceInbox: at once, or when
-// Autark is opened next. If iOS refuses the microphone – on a real iPhone the rule once Autark was left some minutes ago – it says so at
-// once and offers "Tap to talk", which opens Autark and records there. While the setup guide is open (TalkGuide) a recording only proves
-// that it works and is deleted.
+// Autark is opened next. If iOS refuses the microphone – on real iPhones often while the app is still in the background, once already
+// 21 seconds after it was left – it says so at once and offers "Tap to talk", which opens Autark and records there. While the setup
+// guide is open (TalkGuide) a recording only proves that it works and is deleted.
 // The signs: a tone at the start and at every end, and in sight the Live Activity, or the app's own bar, or – iOS refuses a Live
 // Activity while Autark is closed – a notice (Notifier.talk). The offer to tap is a notice first, because a new Live Activity is silent.
 // A refused sign never stops a recording that runs. "Listening" shows only after real sound arrived. If nothing was recorded and nothing
@@ -27,7 +27,12 @@ final class TalkCenter: ObservableObject {
     struct Phone {
         var place: @MainActor () -> UIApplication.State = { UIApplication.shared.applicationState }
         var allowed: @MainActor () -> Bool = { TalkMic.allowed }
-        var start: @MainActor (TalkMic, URL) async -> Bool = { mic, file in await mic.start(file) }
+        var mic: @MainActor () -> TalkMic = { TalkMic() }
+        /// nil or an error: iOS shows no Live Activity.
+        var activity: @MainActor (ActivityContent<TalkActivityAttributes.ContentState>) throws -> Activity<TalkActivityAttributes>? = { content in
+            guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
+            return try Activity.request(attributes: TalkActivityAttributes(), content: content, pushType: nil)
+        }
         var model: @MainActor () -> AppModel = { AppModel.shared }
         init() {}
     }
@@ -102,8 +107,8 @@ final class TalkCenter: ObservableObject {
             await finish(run, .nothing)
             throw error
         }
-        let mic = TalkMic()
-        guard await phone.start(mic, made.sound) else {
+        let mic = phone.mic()
+        guard await mic.start(made.sound) else {
             box.drop(made.take)
             if onScreen { // away from the app the notice brings the tone
                 mic.play(.tap)
@@ -118,7 +123,8 @@ final class TalkCenter: ObservableObject {
         if TalkCenter.actionWaitsForTheEnd { await listener.value }
     }
 
-    /// What has to be there before the microphone may go on.
+    /// What has to be there before the microphone may go on. The permission is asked here because iOS does not refuse without it: it
+    /// "records" pure silence.
     func missing(_ model: AppModel) async -> TalkPhase? {
         guard model.companies.currentPaired != nil else { return .company }
         guard model.aiConsent.agreed else { model.askAiConsent(); return .consent }
@@ -302,9 +308,7 @@ final class TalkCenter: ObservableObject {
         }
         let content = ActivityContent(state: next, staleDate: TalkCenter.holds(phase).map { Date().addingTimeInterval($0) })
         let isNew = run.activity == nil
-        if isNew, ActivityAuthorizationInfo().areActivitiesEnabled {
-            run.activity = try? Activity.request(attributes: TalkActivityAttributes(), content: content, pushType: nil)
-        }
+        if isNew { run.activity = try? phone.activity(content) }
         if let activity = run.activity, alert || !isNew { // iOS lets only an update make itself heard, not the first showing
             let words = AlertConfiguration(title: "\(TalkWords.title(phase))", body: "\(TalkWords.detail(phase))", sound: .default)
             await activity.update(content, alertConfiguration: alert ? words : nil)

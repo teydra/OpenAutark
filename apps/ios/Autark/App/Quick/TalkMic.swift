@@ -50,9 +50,12 @@ final class TalkMic {
         return false
     }
 
+    /// Without `mixWithOthers` a real iPhone refused every start from the background ('!int').
+    static let sessionOptions: AVAudioSession.CategoryOptions = [.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetooth]
+
     private static func record(_ file: URL) throws -> AVAudioRecorder? {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetooth])
+        try session.setCategory(.playAndRecord, mode: .default, options: sessionOptions)
         try session.setActive(true)
         let next = try AVAudioRecorder(url: file, settings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,

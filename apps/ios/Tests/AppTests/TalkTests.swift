@@ -8,6 +8,78 @@ import UIKit
 @testable import Autark
 @testable import AutarkCore
 
+/// An iPhone with a company, consent and the microphone permission, Autark in the background, and nothing real behind it.
+@MainActor
+private final class Rig {
+    static let offered = "autark.talk.offered"
+    let center: FakeCenter, model: AppModel, root: URL
+    var phone = TalkCenter.Phone()
+    private(set) var phases = [TalkPhase]()
+    private var watch: AnyCancellable?
+
+    init() throws {
+        let relay = FakeRelay(), company = FakeCompany(), store = MemoryStore(), center = FakeCenter()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("autark-talk-\(UUID().uuidString)", isDirectory: true)
+        self.center = center
+        self.root = root
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try "<!doctype html><title>Autark</title>".write(to: root.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: company), own = Bytes(repeating: 0x31, count: 32)
+        relay.addPc(pc)
+        relay.attachPcs = [pc.attachRow]
+        _ = Companies(store: store).add(Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(own), deviceId: "dev_phone",
+                                               pcs: Paired.pcsOf([pc.attachRow] as [Any]), company: company.membership(phoneSeed: own)))
+        model = AppModel(store: store, connector: relay, notices: center, ui: PhoneUi(shipped: BundleUi(root: root), dir: root.appendingPathComponent("fetched"), keys: []))
+        model.aiConsent.set(.agreed)
+        model.start(arguments: [])
+        UserDefaults.standard.removeObject(forKey: Rig.offered)
+        phone.place = { .background }
+        phone.allowed = { true }
+        phone.model = { [model] in model }
+    }
+
+    /// Made once `phone` is as the test wants it.
+    func talk() -> TalkCenter {
+        let talk = TalkCenter(folder: root.appendingPathComponent("box", isDirectory: true), phone: phone)
+        watch = talk.$state.compactMap { $0?.phase }.sink { [weak self] in self?.phases.append($0) }
+        return talk
+    }
+
+    func wait(_ done: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(30)
+        while Date() < end, !done() { try? await Task.sleep(nanoseconds: 50_000_000) }
+        return done()
+    }
+
+    func close() {
+        watch?.cancel()
+        UserDefaults.standard.removeObject(forKey: Rig.offered)
+        model.closeConnection(); model.teller.front(false); model.bridge.unload()
+        try? FileManager.default.removeItem(at: root)
+    }
+}
+
+/// A microphone that iOS gave: it hears `level` until it is stopped, or until iOS ends it after `ends` seconds.
+private final class FakeRecorder: AVAudioRecorder {
+    private var level: Float = -20
+    private var ends = TimeInterval.infinity
+    private var runs = true
+    private let begun = Date()
+
+    static func at(_ file: URL, level: Float = -20, ends: TimeInterval = .infinity) throws -> FakeRecorder {
+        let made = try FakeRecorder(url: file, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1])
+        made.level = level
+        made.ends = ends
+        return made
+    }
+
+    override var isRecording: Bool { runs && currentTime < ends }
+    override var currentTime: TimeInterval { Date().timeIntervalSince(begun) }
+    override func updateMeters() {}
+    override func averagePower(forChannel channelNumber: Int) -> Float { level }
+    override func stop() { runs = false }
+}
+
 @MainActor
 final class TalkTests: XCTestCase {
     func testEveryStateHasItsWordsInBothLanguages() {
@@ -56,7 +128,55 @@ final class TalkTests: XCTestCase {
         XCTAssertNotEqual(TalkMic.wav(.tap), TalkMic.wav(.speak))
     }
 
-    // MARK: iOS refuses the microphone (on a real iPhone the rule once Autark was left some minutes ago)
+    // MARK: the microphone
+
+    /// A real iPhone refused every start from the background without it.
+    func testTheMicrophoneMixesWithOthers() {
+        XCTAssertTrue(TalkMic.sessionOptions.contains(.mixWithOthers))
+    }
+
+    /// Without the permission iOS does not refuse, it "records" pure silence: so nothing is even tried, and the person hears what to do.
+    func testWithoutThePermissionNothingIsRecorded() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        var tries = 0
+        rig.phone.allowed = { false }
+        rig.phone.mic = { TalkMic(attempt: { _ in tries += 1; return nil }) }
+        let talk = rig.talk()
+
+        try await talk.talk()
+        XCTAssertEqual(rig.phases, [.mic])
+        XCTAssertEqual(tries, 0, "iOS was not asked for the microphone")
+        XCTAssertEqual(rig.center.shown.map(\.title), [TalkWords.title(.mic)])
+        XCTAssertEqual(rig.center.shown.first?.body, TalkWords.detail(.mic))
+        XCTAssertTrue(talk.box.waiting().isEmpty)
+        XCTAssertFalse(TalkCenter.offerHolds(UserDefaults.standard.double(forKey: Rig.offered), now: Date().timeIntervalSince1970), "a tap would not help here")
+    }
+
+    /// While Autark is closed iOS shows no Live Activity ("Target is not foreground"): it records all the same, and a notice says so.
+    func testARefusedLiveActivityNeverStopsTheRecording() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        var asked = 0, recorder: FakeRecorder?
+        rig.phone.activity = { _ in asked += 1; throw AutarkError("Target is not foreground") }
+        rig.phone.mic = { TalkMic(attempt: { file in recorder = try FakeRecorder.at(file); return recorder }) }
+        let talk = rig.talk()
+
+        try await talk.talk()
+        XCTAssertGreaterThan(asked, 0)
+        XCTAssertEqual(rig.center.shown.map(\.title), [TalkWords.title(.listening)])
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(rig.phases, [.listening])
+        XCTAssertEqual(recorder?.isRecording, true)
+
+        talk.stop(keep: false)
+        let ended = await rig.wait { talk.state == nil }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(recorder?.isRecording, false, "Discard switches the microphone off")
+        XCTAssertTrue(talk.box.waiting().isEmpty)
+    }
+
+    // MARK: iOS refuses the microphone (on real iPhones often while the app is still in the background)
 
     func testARefusalIsKnownAtOnce() async {
         var tries = 0
@@ -70,51 +190,31 @@ final class TalkTests: XCTestCase {
 
     /// Refused while Autark is not on screen: a notice with its own tone, never "Listening"; one tap on it records in the app.
     func testARefusalOffersATapAndThatTapRecords() async throws {
-        let offered = "autark.talk.offered", relay = FakeRelay(), company = FakeCompany(), store = MemoryStore(), center = FakeCenter()
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("autark-talk-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try "<!doctype html><title>Autark</title>".write(to: root.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
-        let pc = FakeRelay.Pc(seed: Bytes(repeating: 0x22, count: 32), company: company), own = Bytes(repeating: 0x31, count: 32)
-        relay.addPc(pc)
-        relay.attachPcs = [pc.attachRow]
-        _ = Companies(store: store).add(Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(own), deviceId: "dev_phone",
-                                               pcs: Paired.pcsOf([pc.attachRow] as [Any]), company: company.membership(phoneSeed: own)))
-        let model = AppModel(store: store, connector: relay, notices: center, ui: PhoneUi(shipped: BundleUi(root: root), dir: root.appendingPathComponent("fetched"), keys: []))
-        model.aiConsent.set(.agreed)
-        model.start(arguments: [])
-
+        let rig = try Rig()
+        defer { rig.close() }
         var place = UIApplication.State.background, starts = 0
-        var phone = TalkCenter.Phone()
-        phone.place = { place }
-        phone.allowed = { true }
-        phone.start = { _, _ in starts += 1; return starts > 1 } // refused first; the tap's gets the microphone
-        phone.model = { model }
-        let talk = TalkCenter(folder: root.appendingPathComponent("box", isDirectory: true), phone: phone)
-        var phases = [TalkPhase]()
-        let watch = talk.$state.compactMap { $0?.phase }.sink { phases.append($0) }
-        UserDefaults.standard.removeObject(forKey: offered)
-        defer {
-            watch.cancel()
-            UserDefaults.standard.removeObject(forKey: offered)
-            model.closeConnection(); model.teller.front(false); model.bridge.unload()
-            try? FileManager.default.removeItem(at: root)
+        rig.phone.place = { place }
+        rig.phone.mic = {
+            starts += 1
+            let refused = starts == 1 // the tap's gets the microphone; iOS ends that recording after a second in which nobody spoke
+            return TalkMic(attempt: { file in refused ? nil : try FakeRecorder.at(file, level: -60, ends: 1) })
         }
+        let talk = rig.talk()
 
         try await talk.talk()
-        XCTAssertEqual(phases, [.tap], "it never said that it listens")
-        XCTAssertEqual(center.shown.count, 1)
-        XCTAssertEqual(center.shown.first?.title, TalkWords.title(.tap))
-        XCTAssertEqual(center.shown.first?.url, "autark://talk")
-        XCTAssertEqual(center.shown.first?.sound, TalkLook.tapSound)
-        XCTAssertEqual(center.shown.first?.silent, false)
+        XCTAssertEqual(rig.phases, [.tap], "it never said that it listens")
+        XCTAssertEqual(rig.center.shown.count, 1)
+        XCTAssertEqual(rig.center.shown.first?.title, TalkWords.title(.tap))
+        XCTAssertEqual(rig.center.shown.first?.url, "autark://talk")
+        XCTAssertEqual(rig.center.shown.first?.sound, TalkLook.tapSound)
+        XCTAssertEqual(rig.center.shown.first?.silent, false)
         XCTAssertTrue(talk.box.waiting().isEmpty, "an empty recording is not kept")
 
         place = .active
         talk.tapped()
         talk.tapped() // iOS can hand the same tap over twice
-        let end = Date().addingTimeInterval(20)
-        while Date() < end, phases.last != .nothing { try? await Task.sleep(nanoseconds: 50_000_000) }
-        XCTAssertEqual(phases, [.tap, .listening, .nothing], "one tap is enough") // no real recorder here, so nothing was said
+        _ = await rig.wait { rig.phases.last == .nothing }
+        XCTAssertEqual(rig.phases, [.tap, .listening, .nothing], "one tap is enough")
         XCTAssertEqual(starts, 2)
         talk.tapped()
         try? await Task.sleep(nanoseconds: 300_000_000)
