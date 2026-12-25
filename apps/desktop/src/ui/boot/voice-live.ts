@@ -8,8 +8,8 @@
 // break the app brings the page back to that PC, relay/PcLinks.java; sent on change, when a port arrives and when the page shows again).
 // 7.1.13: the app hears of a call from its tap on, before any voice: its start may wait for a broken link, and a hang-up on the
 // phone's bubble or its call notice must reach it. `starting` says that no voice is there yet: the app takes the phone's sound
-// (other sound pauses, call mode, loudspeaker) only when the word goes. The desktop window and the floating bubble still follow the voice
-// itself, the window also a stopped take until its words are there (boot/desktop.ts).
+// (other sound pauses, call mode, loudspeaker) only when the word goes, and it does not come back within that start. The desktop
+// window and the floating bubble still follow the voice itself, the window also a stopped take until its words are there (boot/desktop.ts).
 // Beside it the call the page holds, as the floating bubble shows it (bubbleCall).
 // Owns: the rule what counts as live, which chat is the call, and reporting both on change. Never: starts or stops
 // voice, or reads the page's stores itself (the sources come in).
@@ -63,11 +63,20 @@ export function callChat(facts: VoiceFacts): string | null {
  *  call (as JSON, 'null' without one – a string, so an equal call is no change). */
 export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<boolean>; kind: ReadonlySignal<'call' | 'dictation' | null>; connected: ReadonlySignal<boolean>; starting: ReadonlySignal<boolean>; held: ReadonlySignal<string | null>; call: ReadonlySignal<string> } {
   const facts = (): VoiceFacts => ({ dictation: sources.dictation.value, chats: sources.chats.value, realtime: sources.realtime.value });
+  // 7.1.19: the chat that starts and already had a voice in this start. Its live voice failed and the voice conversation comes next: still
+  // one call, so the phone keeps its sound and the earpiece the person chose. Another chat's start is another call.
+  let spoke: string | null = null;
   return {
     live: computed(() => isVoiceLive(facts())),
     kind: computed(() => (sources.starting?.value ? 'call' : voiceKind(facts()))),
     connected: computed(() => callConnected(facts(), sources.phase?.value)),
-    starting: computed(() => !!sources.starting?.value && voiceKind(facts()) !== 'call'),
+    starting: computed(() => {
+      const chat = sources.starting?.value ?? null;
+      const now = facts();
+      if (chat !== spoke) spoke = null;
+      if (chat && (now.realtime === chat || now.chats.some((talk) => talk.conversationId === chat))) spoke = chat;
+      return !!chat && !spoke && voiceKind(now) !== 'call';
+    }),
     held: sources.realtime,
     call: computed(() => {
       const id = callChat(facts());

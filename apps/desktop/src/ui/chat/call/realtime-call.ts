@@ -311,15 +311,21 @@ export function leaveUnheld(call: typeof rpc.call, conversationId: string, callI
   if (!talks && !startsNow(conversationId)) void leaveCall(call, callId, dropped).catch(() => undefined);
 }
 
+/** How long the chat's running call may take to be known on another PC of the company, the page having moved there with the link. */
+export const LATE_ROW_MS = 3000;
+
 /**
  * 7.1.13: the link went away under a start that is given up now, so the PC may have opened or taken a call for it. This device
  * leaves it once the link is back, when it still runs: `callId`, else the chat's calls (one it is not in stays as it is: the PC
- * refuses the leave). As one whose connection closed: another person in it talks on.
+ * refuses the leave). As one whose connection closed: another person in it talks on – unless the person `hungUp`, then a call of
+ * two is over for both. 7.1.19: the link may come back to another PC, which hears of the call a moment later: it is asked twice.
  */
-export async function leaveLost(call: typeof rpc.call, conversationId: string, callId?: string): Promise<void> {
+export async function leaveLost(call: typeof rpc.call, conversationId: string, callId?: string, hungUp = false): Promise<void> {
   const mine = (one: { callId: string; conversationId: string; state: string }) => one.state === 'running' && (callId ? one.callId === callId : one.conversationId === conversationId);
-  const left = await throughBreak(() => call('calls.live'), () => false).then(({ calls }) => calls.filter(mine).map((one) => one.callId)).catch(() => (callId ? [callId] : []));
-  for (const id of left) leaveUnheld(call, conversationId, id, true);
+  const running = () => throughBreak(() => call('calls.live'), () => false).then(({ calls }) => calls.filter(mine).map((one) => one.callId));
+  const later = () => new Promise((resolve) => setTimeout(resolve, LATE_ROW_MS)).then(running);
+  const left = await running().then((calls) => (calls.length ? calls : later())).catch(() => (callId ? [callId] : []));
+  for (const id of left) leaveUnheld(call, conversationId, id, !hungUp);
 }
 
 /** Live starts whose call the PC still opens. */
@@ -369,7 +375,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   try {
     opening++;
     try { started = await open(); } finally { opening--; }
-    if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId); return; }
+    if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId, !still.hungUp()); return; }
     if (started.joined) throw new LiveFailed(started.own ? ON_OTHER_DEVICE : 'This device is in the call beside another one.', started.callId, true, started.own);
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   } catch (error) {
@@ -378,8 +384,9 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   }
   let ended = false;
   let relay: VoiceOut | null = null;
-  const session = { stop: () => { if (ended) return; ended = true; offLost(); stopMedia(); relay?.close(); discardRealtimeOutput(output); void leaveCall(deps.call, started.callId).catch(() => undefined); } };
-  const offLost = watchLostPc(() => { session.stop(); leave(session); onEnd(CALL_LOST); });
+  const over = (dropped: boolean) => { if (ended) return; ended = true; offLost(); stopMedia(); relay?.close(); discardRealtimeOutput(output); void leaveCall(deps.call, started.callId, dropped).catch(() => undefined); };
+  const session = { stop: () => over(false) };
+  const offLost = watchLostPc(() => { over(true); leave(session); onEnd(CALL_LOST); }); // nobody hung up: another person in the call talks on (7.1.19)
   enter(session, conversationId);
   const release = () => { offLost(); relay?.close(); leave(session); };
   relay = openVoiceOut(conversationId, output ?? null, soundLog(deps.call, conversationId, started.callId));
