@@ -374,7 +374,7 @@ test('work that no plugin made reads letter for letter as before', () => {
     assert.match(text, /^Done when: `npm test` exits 0.*\bI run\b/m, createdBy);
     assert.doesNotMatch(text, /words of/);
     assert.match(taskSubject(task), /^\S+ "Ship "it""$/);
-    assert.match(endNote({ ...task, status: 'done', result: { summary: 'ok' } } as Task, true).join('\n'), /I had asked: `npm test` exits 0/);
+    assert.match(endNote({ ...task, status: 'done', result: { summary: 'ok', evidence: [], verification: 'claimed_by_agent' } }, true).join('\n'), /I had asked: `npm test` exits 0/);
     assert.equal(formatTasks([cliTask({ id: 'task_a', title: 'Ship "it"', createdBy })], (id) => id, AT)[0], 'open  Ship "it" · Team · Launch · task_a');
   }
 });

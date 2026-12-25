@@ -83,7 +83,7 @@ export function doneCommandHint(task: Pick<Task, 'doneWhen' | 'status'> & Partia
 /** How sure a result is, as the row records it. A plugin that ends its own to-do is no agent: nobody has looked at it. */
 export function resultWord(task: Pick<Task, 'result'>): string {
   const by = task.result?.plugin;
-  if (task.result?.verification === 'claimed_by_agent' && isPluginAuthor(by)) return `claimed by the plugin "${externalName(by)}", not checked`;
+  if (task.result?.verification === 'claimed_by_agent' && by && isPluginAuthor(by)) return `claimed by the plugin "${externalName(by)}", not checked`;
   return (task.result?.verification ?? '').replace(/_/g, ' ');
 }
 
