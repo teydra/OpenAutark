@@ -203,7 +203,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PairScreens.own(adding -> PhonePc.offer(this, adding), () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
-        pendingRoute = state == null || !java.util.Objects.equals(state.getString("company"), companies.currentId()) ? null : PhoneRoutes.place(state.getString("route"));
         // task_7h78g0xj: a Forget the ended process left half done ends now; page storage it could not prove empty is wiped
         // before any company opens (never an origin a paired company uses).
         ForgetJournal owed = journal(this);
@@ -212,6 +211,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // 2.1.118: a confirmed delete whose process ended before its Forget began goes now, before its company opens
         for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())
             if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told || wish.alone, !wish.told && !wish.alone);
+        // after both: either may have removed the company the kept place is in, and another one is current now
+        pendingRoute = state == null || !java.util.Objects.equals(state.getString("company"), companies.currentId()) ? null : PhoneRoutes.place(state.getString("route"));
         List<String> live = new ArrayList<>();
         for (int used : companies.ports()) live.add(Entrance.originOf(used));
         List<String> wipes = owed.due(live, forgettingOrigin);
@@ -530,7 +531,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void switchTo(String id) {
         if (forgetting != null) return; // a running Forget ends first (its company stays current and linked until then)
         if (!companies.setCurrent(id)) return;
-        pendingRoute = null; // a place that still waits is the company's before
+        if (link == null || !id.equals(link.company)) pendingRoute = null; // a place that still waits is the company's before; the same one paired again keeps it
         if (id.equals(joined)) { joined = null; parked = false; }
         teardown();
         open(companies.current());

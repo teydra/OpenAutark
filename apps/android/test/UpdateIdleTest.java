@@ -81,6 +81,9 @@ public final class UpdateIdleTest {
         check(screens.contains("pendingRoute = sign == null && java.util.Objects.equals(ownCompany, companies.currentId()) ? ownPlace : null;"), "back on their screen it opens only in that company");
         String change = between(main, "private void switchTo(String id) {", "\n    }\n");
         check(change.indexOf("pendingRoute = null;") > change.indexOf("if (!companies.setCurrent(id)) return;") && change.indexOf("pendingRoute = null;") < change.indexOf("open(companies.current());"), "another company never opens at a place of the one before");
+        check(change.contains("if (link == null || !id.equals(link.company)) pendingRoute = null;") && change.indexOf("link.company") < change.indexOf("teardown();"), "the same company paired again keeps it (the link is still the one before)");
+        String start = between(main, "private void start(Bundle state) {", "\n    }\n");
+        check(start.indexOf("pendingRoute = state == null") > start.indexOf("forgetNative(this") && start.indexOf("forgetNative(this") > 0 && start.indexOf("pendingRoute = state == null") > start.indexOf("leaveUnseen(getApplicationContext()") && start.indexOf("leaveUnseen(getApplicationContext()") > 0 && start.indexOf("pendingRoute = state == null") < start.indexOf("Runnable proceed"), "a delete that ends at the start comes first: its company's place never opens in the next one");
         check(between(main, "protected void onSaveInstanceState(Bundle out) {", "\n    }\n").contains("companies.screen() != null ? null : placeNow();"), "Android keeps the place for the app's next start");
     }
 
