@@ -4,7 +4,7 @@
 // made under "+" › Connect says so (madeToJoin) and, until it asked, carries the code the person typed there
 // (handedCode) – the other side still accepts by hand.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync, watchFile, unwatchFile } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import { companyOwnership } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -16,7 +16,7 @@ import { companyFolder, loginsFolder } from './companies.ts';
 import { hasOwners, joinUsers, seenIn, type Seen } from './home-owners.ts';
 import { checkProfile as check, profileCard as profile, withLocalUser } from './local-users.ts';
 import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, type App, type Bound } from './person.ts';
-import { writeAtomic } from './text-doc.ts';
+import { renameRetrying, writeAtomic } from './text-doc.ts';
 
 /** The plan store of the company in app.dataDir, and the start of its person here (startPerson). */
 export function profileLogins(app: App): string | undefined {
@@ -215,7 +215,7 @@ function publish(dir: string, person: Owner, { company, start, code }: Start): P
     bind(stage, { ...person, company, start });
     mkdirSync(folder, { mode: 0o700 });
     try {
-      renameSync(bindingFile(stage), bindingFile(folder));
+      renameRetrying(bindingFile(stage), bindingFile(folder));
     } catch (error) {
       try { rmdirSync(folder); } catch { /* only an empty reservation is ours to release */ }
       throw error;

@@ -122,6 +122,29 @@ test('interrupted before the new company is there, none is: no folder without a 
   assert.deepEqual(persons(), ['Dana', 'Kim', 'Dana']);
 });
 
+test('a file Windows holds for a moment is no reason to fail: the new company is there at the first try', (t) => {
+  const { at, add, dana, persons, leftOver } = pc();
+  const file = bindingFile(at('company-3').dataDir);
+  const rename = fs.renameSync;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const restore = () => { fs.renameSync = rename; Object.defineProperty(process, 'platform', platform); syncBuiltinESMExports(); };
+  t.after(restore);
+  let refused = 0;
+  fs.renameSync = (from, to) => {
+    Object.defineProperty(process, 'platform', platform);
+    if (String(to) !== file || refused === 2) { rename(from, to); return; }
+    refused++;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' }); // only Windows waits and tries again
+    throw Object.assign(new Error('held by a scanner'), { code: 'EPERM' });
+  };
+  syncBuiltinESMExports();
+  add({ company: 'Office', profileId: dana });
+  restore();
+  assert.equal(refused, 2);
+  assert.deepEqual(persons(), ['Dana', 'Kim', 'Dana']);
+  assert.deepEqual(leftOver(), []);
+});
+
 test('interrupted once the new company is there, it stays its user\'s: the typed code is lost, not the company', (t) => {
   const { at, add, dana, persons, leftOver } = pc();
   const made = at('company-3');
