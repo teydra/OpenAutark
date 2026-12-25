@@ -29,6 +29,8 @@ const stands = (dev: Dev, phone: Phone): string | undefined =>
 /** The PC as the member of the company `key` that runs on it. */
 const inShop = (pc: Pc, key: string): Dev => [...pc.devs.values()].find((dev) => dev.company.keys.pub() === key)!;
 const removalOf = (dev: Dev, key: string) => dev.company.state.removals().find((one) => one.key === key);
+/** The removals noted there as the person's own. */
+const notes = (dev: Dev) => new KvRepo(dev.db).get<Array<{ key: string; at: number }>>('company', 'own-removals') ?? [];
 
 /** The person's phone in both of their companies; `at` holds its row in the first one, and every PC of that company lists it. */
 async function withPhone(rig: Rig, at: Dev = rig.a1): Promise<Phone> {
@@ -236,7 +238,9 @@ test('a word about a removal from another person\'s PC is not believed', async (
   });
   heard.start();
   assert.deepEqual(kinds, ['ceo'], 'the kind of link between two PCs of one person');
-  for (const [who, from] of [['Bea\'s PC', bea.identity.deviceId], ['a phone of the person', phone.idIn(a1)], ['this PC', a1.identity.deviceId], ['a device nobody knows', 'dev_nobody']] as const) {
+  const tablet = new Phone('Tablet');
+  await tablet.accepted(a1);
+  for (const [who, from] of [['Bea\'s PC', bea.identity.deviceId], ['the removed phone itself', phone.idIn(a1)], ['a phone of the person that is in', tablet.idIn(a1)], ['this PC', a1.identity.deviceId], ['a device nobody knows', 'dev_nobody']] as const) {
     assert.deepEqual(await hear!({ removals: [note] }, from), { ok: true, kept: false }, who);
     assert.equal(stands(a1, phone), 'accept', who);
   }
@@ -263,6 +267,65 @@ test('the word covers that one removal: a later one of the same phone by another
   await settle(20);
   assert.deepEqual(listed(rig.a1, 'phone'), []);
   await asks(rig, phone, 'the later one');
+});
+
+test('of two removals of one phone each one counts: another person\'s earlier one, heard after the person\'s own, asks for an Accept', async () => {
+  const rig = await twoPcs('two-removals');
+  const { a1, a2 } = rig;
+  const phone = await withPhone(rig);
+  const bea = await beaJoins(rig, a2);
+  for (const dev of [a1, a2, bea]) dev.clock.advance(MINUTE);
+  const link = between(bea, () => cut());
+  bea.company.remove(keyOf(phone, a1));
+  await settle(20);
+  assert.deepEqual(listed(a1, 'phone'), ['Pixel'], 'nobody heard her yet');
+  for (const dev of [a1, a2]) dev.clock.advance(MINUTE);
+  await pressRemove(rig.one, rig.a1Dir, phone.idIn(a1));
+  assert.equal(stands(a1, phone), 'tap');
+  link.undo();
+  await linkUp(bea, a1);
+  assert.equal(removalOf(a1, keyOf(phone, a1))!.by, a1.company.selfKey, 'the person\'s own is the one kept');
+  assert.equal(stands(a1, phone), 'accept');
+});
+
+test('a later removal by another person stays hers where the person presses Remove after it: an Accept on both their PCs', async () => {
+  const rig = await twoPcs('later-kept');
+  const { a1, a2 } = rig;
+  const phone = await withPhone(rig);
+  const bea = await beaJoins(rig, a2);
+  const key = keyOf(phone, a1);
+  const revoke = a1.mesh.revoke.bind(a1.mesh);
+  a1.mesh.revoke = () => { throw new Error('the database is busy'); }; // her removal is kept here, and the phone's entry does not end
+  bea.clock.advance(MINUTE); // her clock runs ahead
+  bea.company.remove(key);
+  await settle(20);
+  a1.mesh.revoke = revoke;
+  assert.deepEqual([listed(a1, 'phone'), listed(a2, 'phone')], [['Pixel'], []]);
+  await pressRemove(rig.one, rig.a1Dir, phone.idIn(a1));
+  assert.deepEqual(listed(a1, 'phone'), []);
+  assert.equal(removalOf(a1, key)!.by, bea.company.selfKey, 'the later one is kept');
+  assert.deepEqual([stands(a1, phone), stands(a2, phone)], ['accept', 'accept']);
+});
+
+test('a phone whose entry had ended before its person pressed Remove asks for an Accept while other people are in the company', async () => {
+  const rig = await twoPcs('ended-earlier');
+  const { a1 } = rig;
+  const phone = await withPhone(rig);
+  withBea(a1);
+  a1.clock.advance(MINUTE);
+  await pressRemove(rig.one, rig.a1Dir, phone.idIn(a1));
+  assert.equal(stands(a1, phone), 'tap');
+  const row = a1.numbers.deviceByKey(keyOf(phone, a1))!;
+  a1.numbers.put({ list: 'devices', entry: { ...row, removedAt: row.removedAt! - 1 } }); // a line of the sync: it was out already, and nobody signed that
+  assert.equal(stands(a1, phone), 'accept');
+});
+
+test('a device of another person that is removed here is not noted as the person\'s own', async () => {
+  const rig = await twoPcs('not-theirs');
+  const bea = await beaJoins(rig, rig.a2);
+  assert.deepEqual(listed(rig.a1, 'pc'), ['Desk', 'Laptop', 'Office']);
+  await pressRemove(rig.one, rig.a1Dir, bea.identity.deviceId);
+  assert.deepEqual([listed(rig.a1, 'pc'), notes(rig.a1), notes(rig.a2)], [['Desk', 'Laptop'], [], []]);
 });
 
 test('of two entries that may be the device each one counts: one that another person took out is enough for an Accept', async () => {
@@ -419,7 +482,6 @@ test('the words kept are bounded, and one of a phone that is in again is dropped
   const rig = await twoPcs('bounded');
   const phone = await withPhone(rig);
   const { a1, a2 } = rig;
-  const notes = (dev: Dev) => new KvRepo(dev.db).get<Array<{ key: string; at: number }>>('company', 'own-removals') ?? [];
   await pressRemove(rig.one, rig.a1Dir, phone.idIn(a1));
   assert.deepEqual(notes(a1).map((one) => one.key), [keyOf(phone, a1)]);
   a1.clock.advance(MINUTE);

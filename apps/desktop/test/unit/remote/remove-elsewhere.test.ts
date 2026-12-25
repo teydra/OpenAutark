@@ -144,6 +144,14 @@ test('a device of another person, this PC itself and a company of another person
   assert.deepEqual((await askElsewhere(other.one, other.a1Dir, phone.idIn(other.a1)))!.companies, []);
 });
 
+test('this PC itself is no device that another company here has, neither by its key there nor by what it says about itself', async () => {
+  const { one, a1, b1, b1Dir, phone } = await inBoth('else-self');
+  const shop = one.elsewhere(b1Dir);
+  assert.equal(shop.holds(OWNER, { kind: 'pc', name: 'Desk', key: b1.company.selfKey }), false, 'by its key');
+  assert.equal(shop.holds(OWNER, { kind: 'pc', name: 'Desk', key: a1.company.selfKey, mark: one.mark }), false, 'by its mark');
+  assert.equal(shop.holds(OWNER, { kind: 'phone', name: phone.name, key: Phone.pub(phone.keys.get(a1.company.keys.pub()!)!), mark: phone.mark }), true, 'the phone is one');
+});
+
 test('a company removes a device for another one only on a ticket that one handed out for it, once', async () => {
   const { one, a1, b1, a1Dir, b1Dir, id } = await inBoth('else-ticket');
   const [first, shop] = [one.elsewhere(a1Dir), one.elsewhere(b1Dir)];
