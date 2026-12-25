@@ -43,7 +43,7 @@ function rig(verdict: 'open' | 'ask' | 'closed' = 'ask') {
   } as unknown as RuntimeServices;
   const table = new HandlerTable();
   const methods = ['secrets.export', 'system.restore', 'remote.connect', 'security.answer', 'settings.update',
-    'chats.list', 'messages.send', 'agents.update', 'agents.create', 'files.writePath', 'files.readPath', 'secrets.save', 'secrets.list', 'companies.tool', 'privacy.purgeProviderHistory'];
+    'chats.list', 'messages.send', 'agents.update', 'agents.create', 'files.writePath', 'files.readPath', 'files.uploadPath', 'secrets.save', 'secrets.list', 'companies.tool', 'privacy.purgeProviderHistory'];
   for (const method of methods) table.add(method as never, { agent: declaredNeed(method), secure: true, params: { type: 'object' } }, (() => { ran.push(method); return { ok: true }; }) as never);
   const call = (method: string, params: unknown, scope: ClientScope) => Promise.resolve(table.get(method)!.handler(params as never, {
     scope, services, extras: {} as HandlerContext['extras'], topics: new Set(), signal: new AbortController().signal,
@@ -138,7 +138,7 @@ test('a plugin\'s own code is never the person and never a trusted caller, whate
   }
   const trust = rigWithMode('trust');
   for (const scope of [PLUGIN, { ...PLUGIN, agentId: 'ag_tom' }] as ClientScope[]) {
-    await assert.rejects(trust.call('secrets.export', { dir: 'C:\\x' }, scope), /A plugin cannot call secrets\.export: only Mia/);
+    await assert.rejects(trust.call('secrets.export', { dir: 'C:\\x' }, scope), /A plugin cannot call secrets\.export: the person does this in Autark/);
     await assert.rejects(trust.call('security.answer', { id: 'a', answer: 'once' }, scope), /A plugin cannot call security\.answer/);
     await assert.rejects(trust.call('settings.update', { security: { mode: 'secure' } }, scope), /A plugin cannot call settings\.update/);
   }
@@ -148,12 +148,15 @@ test('a plugin\'s own code is never the person and never a trusted caller, whate
 test('a plugin\'s code gets what is open and what a switch leaves open; nobody is asked for it', async () => {
   const closed = rig('ask');
   await closed.call('chats.list', {}, PLUGIN);
-  await assert.rejects(closed.call('files.writePath', { path: 'C:\\x.txt', text: 'x' }, PLUGIN), /A plugin cannot call files\.writePath here: .+ is not open on this PC\. Mia changes that/);
+  await assert.rejects(closed.call('files.uploadPath', { path: 'C:\\x.txt' }, PLUGIN), /A plugin cannot call files\.uploadPath here: .+ is not open on this PC, and Mia changes that/);
   await assert.rejects(closed.call('companies.tool', { name: 'files.read', agentId: 'ag_x' }, PLUGIN), /A plugin cannot call companies\.tool/);
   assert.deepEqual([closed.ran, closed.gated.length], [['chats.list'], 0]);
   const open = rig('open');
-  await open.call('files.writePath', { path: 'C:\\x.txt', text: 'x' }, PLUGIN);
-  assert.deepEqual(open.ran, ['files.writePath']);
+  await open.call('files.uploadPath', { path: 'C:\\x.txt' }, PLUGIN);
+  for (const { call } of [closed, open]) { // not on its list, whatever the switches say: its code reads and writes files itself
+    await assert.rejects(call('files.writePath', { path: 'C:\\x.txt', text: 'x' }, PLUGIN), /A plugin cannot call files\.writePath: .+node:fs/);
+  }
+  assert.deepEqual(open.ran, ['files.uploadPath']);
 });
 
 test('Secure mode: an agent\'s changing wf calls pass the switch of their kind; reads and its own work stay open', async () => {

@@ -52,7 +52,8 @@ curl -s http://127.0.0.1:$PORT/rpc -H "Authorization: Bearer $TOKEN" \
 ```
 
 Each entry has the method `name` and its `params` as JSON Schema – the same schema the app
-checks every call against. `page: true` marks the calls a dashboard (see Plugins) and a view in `<data>/pages` have too. Leave out `match` for all of them.
+checks every call against. `page: true` marks the calls a dashboard (see Plugins) and a view in `<data>/pages` have too,
+`plugin: true` those a plugin's own code has (`autark.rpc`). Leave out `match` for all of them.
 
 ## Subscribe to events
 

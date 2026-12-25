@@ -89,6 +89,7 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   const scope = ctx.scope;
   if (scope?.kind === 'person') return personActor(s, personOf(ctx)!);
   const whole = (conversationId: string): ReadChat | undefined => { const chat = s.chats.get(conversationId); return chat && { chat, from: 0 }; };
+  // A plugin's code and a page read what the owner sees. Neither writes as him: security/plugin-calls.ts, security/page-calls.ts.
   return {
     kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole,
     reads: (conversationId) => whole(conversationId) ?? chatNotFound(conversationId),

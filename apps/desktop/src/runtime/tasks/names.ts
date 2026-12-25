@@ -3,6 +3,7 @@
 // Owns: those small reads. Never: wakes anyone or writes a task.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -23,7 +24,7 @@ export function nameOf(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'pe
   if (id === HUMAN_ID) { try { return s.settings?.get().profile.name?.trim() || 'the person'; } catch { return 'the person'; } }
   if (id === SYSTEM_ID) return 'Autark';
   if (isPersonId(id)) return s.people?.nameOf(id) ?? 'a colleague';
-  return s.org?.get(id)?.name ?? id;
+  return s.org?.get(id)?.name ?? externalMemberLabel(id) ?? id;
 }
 
 /** The names and the time zone a note is written with. */

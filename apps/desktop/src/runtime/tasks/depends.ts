@@ -12,6 +12,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
+import type { Db } from '../db/database.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
 
@@ -89,16 +90,20 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
   delete draft.waitingOn;
 }
 
+/** The tasks that wait for this one to end, or name it as something they come after. */
+export function waitingOnTask(db: Pick<Db, 'all'>, id: string): string[] {
+  return db.all<{ id: string }>(
+    `SELECT id FROM tasks WHERE depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?)`,
+    [`%"${id}"%`, `%"${id}"%`]).map((row) => row.id);
+}
+
 /**
  * `ended` finished or went: every task that waits on it waits for one less, or is open again – and the agent owner of
  * those that opened hears it once, all of its opened tasks in one word (R1.10), unless that owner already heard the answer.
  */
 export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropped' | 'removed', alreadyTold?: string): void {
-  const rows = t.s.db.all<{ id: string }>(
-    `SELECT id FROM tasks WHERE depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?)`,
-    [`%"${ended.id}"%`, `%"${ended.id}"%`]);
   const owners = new Map<string, Task[]>();
-  for (const { id } of rows) {
+  for (const id of waitingOnTask(t.s.db, ended.id)) {
     try {
       if (how === 'removed') unlist(t, id, ended.id);
       const opened = stepOn(t, id, ended);

@@ -21,8 +21,9 @@
 // 25.12.2026: a page of <data>/pages (scope `page`, rpc/page-client.ts) names nobody and is asked for nobody: it has the calls
 // listed in page-calls.ts, in both modes and whatever the switches say, and no other.
 // 25.12.2026: a plugin's own code (scope `plugin`, plugins/host/process.ts) is never the person and never a trusted caller,
-// whatever else its scope carries: it has what is open to every owner session and what the security switches leave open, and
-// nobody is asked for it. The person's own steps are refused to it in Trust AI mode too.
+// whatever else its scope carries: it has the calls listed in plugin-calls.ts, in both modes, where the switch a call needs is
+// open, and no other. The list is asked before what a method declares, so nothing a method opens for others opens it for a
+// plugin. Nobody is asked for it, and the person's own steps are refused to it in Trust AI mode too.
 // rpc/table.ts wraps every method's handler with checkCall. answerAs() is the one rule for an answer to a security request
 // (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only from the owner's window or phone, else 'once'.
 // Owns: the person test, the refusals' words and answerAs. Never: a method's need (its registration declares it) or a
@@ -36,6 +37,7 @@ import type { HandlerContext } from '../rpc/table.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { PAGES_MAY, pageRefusal } from './page-calls.ts';
 import { asideScope, clickDue, clickRefusal, PAID_STEP } from './person-click.ts';
+import { pluginRefusal } from './plugin-calls.ts';
 import { fingerprintOf, modeOf, personName } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
@@ -112,15 +114,18 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // Refuse in Secure before the generic gate can create an approval request.
   if (method === 'security.saveTrustAgreement') requireTrustAgreementActor(ctx);
   if (!ctx.scope || ctx.scope.kind !== 'owner' || !notPerson(ctx.scope)) return; // no scope: the runtime itself (an internal call)
-  const { agentId, page, plugin } = ctx.scope;
+  const { page, plugin } = ctx.scope;
+  const agentId = plugin === undefined ? ctx.scope.agentId : undefined; // a plugin stands for no agent: nobody is asked for it
   if (page) {
     if (declared !== 'open' || !PAGES_MAY.has(method)) throw new WorkforceError('forbidden', pageRefusal(method));
     return;
   }
   const p = params && typeof params === 'object' && !Array.isArray(params) ? params as Record<string, unknown> : {};
+  const unlisted = plugin === undefined ? undefined : pluginRefusal(method, p, plugin);
+  if (unlisted) throw new WorkforceError('forbidden', unlisted);
   if (method === 'companies.tool') return companyTool(ctx);
-  if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This to-do is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);
   const need = resolveNeed(declared, p, agentId);
+  if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This to-do is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);
   if (need.kind === 'open') return;
   const taken = agentId ? takenTurnLine(ctx.services, agentId) : undefined; // task_52zcqqxn: no outside step after its task was taken
   if (taken) throw new WorkforceError('forbidden', `Refused: wf ${method} is an outside step. ${taken}`);
@@ -130,7 +135,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // the links that mint a person's session are the person's there; exports, restore and linked PCs are theirs in Secure mode.
   // A guest (an agent of a linked PC or of another company, settings.change) never takes them: Trust AI opens this company's own agents.
   if (need.kind === 'person' && (need.always || ctx.scope.guest || plugin !== undefined || modeOf(security) !== 'trust')) {
-    throw new WorkforceError('forbidden', plugin === undefined ? personOnlyText(method, name) : `A plugin cannot call ${method}: only ${name} does this, in Autark's window or on their phone.`);
+    throw new WorkforceError('forbidden', personOnlyText(method, name));
   }
   if (need.kind === 'person') return;
   const click = clickDue(need.click, ctx.services?.settings);
@@ -141,7 +146,7 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   const fingerprint = fingerprintOf(method, params);
   if (!agentId) {
     const verdict = security.check({ agentId: '', capability: need.capability, ...(need.path ? { path: need.path } : {}), fingerprint });
-    if (verdict !== 'open' && plugin !== undefined) throw new WorkforceError('forbidden', `A plugin cannot call ${method} here: ${SECURITY_LABELS[need.capability]} is not open on this PC. ${name} changes that in Settings › Security.`);
+    if (verdict !== 'open' && plugin !== undefined) throw new WorkforceError('forbidden', `A plugin cannot call ${method} here: ${SECURITY_LABELS[need.capability]} is not open on this PC, and ${name} changes that in Settings › Security.`);
     if (verdict !== 'open') throw new WorkforceError('forbidden', `${SECURITY_LABELS[need.capability]} is closed on this PC for a call that names no agent (a wf without its agent, a script with the token from runtime.json): there is nobody the app could ask ${name} for. An agent's own wf asks ${name}; ${name} does it in Autark.`);
     return;
   }
@@ -157,7 +162,6 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
  * from another's export has the same agent ids, and its calls are real ones.
  */
 function companyTool(ctx: Pick<HandlerContext, 'scope'>): void {
-  if (ctx.scope.kind === 'owner' && ctx.scope.plugin !== undefined) throw new WorkforceError('forbidden', 'A plugin cannot call companies.tool: it only carries tool calls from one company to another.');
   if (ctx.scope.kind === 'owner' && ctx.scope.agentId) throw new WorkforceError('forbidden', "companies.tool carries another company's tool calls into this one; my own tools I call directly, where the app checks them for me.");
 }
 

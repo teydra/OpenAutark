@@ -2,7 +2,7 @@
 // One delivery path for live messages, held recordings and startup replay. The pending id belongs to the message;
 // its deletion and all wakes (including no wake) are one transaction. Notifications run outside it, never on replay.
 // DeliveryRouter owns addresses, guards, tasks and steering. This service owns importance, the brake and notifications.
-// People share a brake across chats, agents have one per chat, the owner has none. A braked message is demoted in storage too, so its badge matches its push.
+// People share a brake across chats, so do a plugin's lines; agents have one per chat, the owner has none. A braked message is demoted in storage too, so its badge matches its push.
 // All human members except the author hear non-silent lines; quiet lines only reach explicit mentions. The owner's
 // level applies in notify/service.ts, a colleague's here; agent-only and team rooms never notify.
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -17,7 +17,7 @@ import { DeliveryRouter, type DeliveryDeps } from './delivery-route.ts';
 import { ImportantBrake, type ImportantBrakeOptions, type LoopGuardOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
-import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
+import { externalMemberLabel, isPluginAuthor, pluginOf } from '../../shared/model/external-contacts.ts';
 import { isTaskRoom } from '../tasks/thread.ts';
 import { levelAllows } from '../notify/levels.ts';
 import { callLine } from '../../shared/model/call.ts';
@@ -29,7 +29,7 @@ import { wroteIn } from '../agents/held-turns.ts';
 
 export { chatWakeKey, type DeliveryDeps } from './delivery-route.ts';
 
-/** The important brake's scope for a person of the organisation: all their chats together (agents: per chat). */
+/** The important brake's scope for a person of the organisation and for a plugin: all their chats together (agents: per chat). */
 const PERSON_BRAKE_SCOPE = 'people';
 
 export class DeliveryServiceImpl implements DeliveryService {
@@ -93,12 +93,14 @@ export class DeliveryServiceImpl implements DeliveryService {
     if (written) wroteIn(this.s, message.conversationId); // 3.1.37: a turn held in this chat goes on
   }
 
-  /** Whether the message counts as important: never a quiet one (K4); an agent's or a person's past the brake not. */
+  /** Whether the message counts as important: never a quiet one (K4); an agent's, a person's or a plugin's past the brake not. */
   private important(message: Message): boolean {
     if (messageLevel(message) !== 'important') return false;
     const person = message.authorKind === 'human' && isPersonId(message.authorId); // F-52: not the owner
-    if ((message.authorKind !== 'agent' && !person) || message.kind !== 'text') return true;
-    const verdict = this.brake.important(person ? PERSON_BRAKE_SCOPE : message.conversationId, message.authorId, message.createdAt);
+    const plugin = isPluginAuthor(message.authorId);
+    if ((message.authorKind !== 'agent' && !person && !plugin) || message.kind !== 'text') return true;
+    const author = plugin ? `plugin:${pluginOf(message.authorId) ?? message.authorId}` : message.authorId; // by its id: a new title is no new plugin
+    const verdict = this.brake.important(person || plugin ? PERSON_BRAKE_SCOPE : message.conversationId, author, message.createdAt);
     if (verdict === 'braking') this.braked(message);
     if (verdict !== 'ok') this.demote(message); // stored as normal: the red badge agrees with the push it does not get
     return verdict === 'ok';
@@ -122,7 +124,7 @@ export class DeliveryServiceImpl implements DeliveryService {
 
   /** The first important message over the brake: one quiet line says that they count as normal now. */
   private braked(message: Message): void {
-    const name = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'a colleague' : this.s.org?.get(message.authorId)?.name ?? message.authorId;
+    const name = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'a colleague' : this.s.org?.get(message.authorId)?.name ?? externalMemberLabel(message.authorId) ?? message.authorId;
     this.s.log?.warn('important brake', { conversationId: message.conversationId, authorId: message.authorId });
     try {
       this.s.chats.status(message.conversationId, {
@@ -141,20 +143,22 @@ export class DeliveryServiceImpl implements DeliveryService {
       const chat = this.s.chats.get(message.conversationId);
       if (chat && chatSection({ settings: chat.settings, members }) === 'team') return; // muted under Team activity
       const author = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'Colleague' : this.s.org?.get(message.authorId)?.name ?? externalMemberLabel(message.authorId) ?? message.authorId; // F-52
+      const plugin = isPluginAuthor(message.authorId);
       for (const member of members) {
         const id = member.memberId;
         if (member.leftAt || id === message.authorId || (id !== HUMAN_ID && !isPersonId(id))) continue;
         const named = message.mentions.includes(id);
         if (message.silent && !named) continue;
-        // an agent rings with push only – its @mention rings only where the chat is set to "Mentions and tasks"
-        const important = isImportant || (named && (message.authorKind !== 'agent' || chat?.settings.notifications === 'mentions'));
+        // an agent or a plugin rings with push only – its @mention rings only where the chat is set to "Mentions and tasks"
+        const important = isImportant || (named && ((message.authorKind !== 'agent' && !plugin) || chat?.settings.notifications === 'mentions'));
         const kind = important ? 'important' : 'reply';
         if (id !== HUMAN_ID && !levelAllows(chat?.settings.notifications, kind)) continue; // the owner's level is applied by the notification service
         // K2: the chat as this member sees it – in a room of two it starts with the author's name ("Tom · Video schneiden"), so it is the title.
+        // A plugin is no member: a room of two is named after the agent, so the plugin's own name stands before it.
         const room = chatTitleFor(this.s, message.conversationId, id);
         const notice = {
           kind,
-          title: members.length > 2 || isTaskRoom(this.s, message.conversationId) ? (room ? `${author} · ${room}` : author) : (room || author),
+          title: members.length > 2 || plugin || isTaskRoom(this.s, message.conversationId) ? (room ? `${author} · ${room}` : author) : (room || author),
           body: previewText(message.body, message.attachments, 160),
           conversationId: message.conversationId,
           taskId: message.taskId,

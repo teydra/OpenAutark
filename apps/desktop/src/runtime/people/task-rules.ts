@@ -10,6 +10,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -35,6 +36,7 @@ export function checkMayGive(s: Deps, by: string, to: To, task?: Pick<Task, 'wid
   const person = personOf(s, to.id);
   if (!person || person.status === 'revoked') throw new WorkforceError('not_found', 'This person is no longer in the organisation.', { details: { personId: to.id } });
   const name = person.name || 'This person';
+  if (isPluginAuthor(by)) throw new WorkforceError('forbidden', `A plugin gives tasks to agents and to the person who owns the organisation, not to ${name}.`, { details: { personId: to.id } });
   if (!isPersonId(by) && by !== HUMAN_ID && by !== SYSTEM_ID && !mayUseAgent(person, s.org?.get(by))) {
     throw new WorkforceError('forbidden', `${name} does not work with me (not in the spaces the person gave them).`, { details: { personId: to.id } });
   }

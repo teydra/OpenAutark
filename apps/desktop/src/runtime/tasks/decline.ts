@@ -6,7 +6,7 @@
 // line "I can't do this: <reason>" follows as a reply to the ask (only in a chat – a chat-free to-do keeps it on its row
 // and its author's wake carries it) and the author is woken as for any line of theirs (tasks/answer-receipt.ts). A
 // declined piece of agent work adds a fact to that task ("find a way without them"). A repeated decline returns the
-// same to-do. Remove: only a to-do the person added (createdBy human) is deleted (TaskService.remove).
+// same to-do. Remove: only a to-do the person added or a plugin made is deleted (TaskService.remove).
 // Owns: these two flows. Never: declines a host approval, wakes an archived or unknown agent, or deletes a to-do an
 // agent or the host created.
 
@@ -14,6 +14,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, type DeclineAnswer, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import type { TaskService } from '../contracts.ts';
@@ -92,11 +93,11 @@ function markParent(t: TaskServiceImpl, todo: Task, decline: DeclineAnswer, by: 
   t.update(parent.id, { fact }, by);
 }
 
-/** Remove: only a to-do the person added; agents' and the host's to-dos are declined instead. */
+/** Remove: a to-do the person added or a plugin made (nobody waits for it); agents' and the host's to-dos are declined instead. */
 export function removeTodo(tasks: Pick<TaskService, 'get' | 'remove'>, id: string): void {
   const task = tasks.get(id);
   if (!task) throw new WorkforceError('not_found', 'To-do not found.', { details: { taskId: id } });
-  if (task.assigneeKind !== 'human' || task.createdBy !== HUMAN_ID) {
+  if (task.assigneeKind !== 'human' || (task.createdBy !== HUMAN_ID && !isPluginAuthor(task.createdBy))) {
     throw new WorkforceError('forbidden', "Only to-dos you added can be removed. Use \"Can't do this…\" for the others.", { details: { taskId: id } });
   }
   tasks.remove(id, HUMAN_ID);

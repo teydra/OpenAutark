@@ -33,7 +33,7 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends, checkLoop, comesAfter, endPause } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
 import { giveTask, receiverOf, setGivenRoute, type GiveInput } from './give.ts';
-import { addFacts, recordChange } from './changes.ts';
+import { addFacts, recordChange, takeInHand } from './changes.ts';
 import { checkKind, checkMove, checkReopen, makeQuest } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
 import type { Effort } from '../../shared/model/providers.ts';
@@ -298,6 +298,7 @@ export class TaskServiceImpl implements TaskService {
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
       }
       draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now, ...(input.answer !== undefined ? { answeredAt: now } : {}) };
+      takeInHand(draft, by, now);
     }));
   }
 
