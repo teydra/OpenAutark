@@ -247,7 +247,7 @@ jobs:
     needs: [preflight, verify]
     if: needs.verify.result == 'success' && inputs.signed_test && !inputs.extraction_test && inputs.negative_wrong_run_artifact_id == '' && github.repository == 'teydra/OpenAutark' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     environment: mac-release
-    runs-on: macos-15
+    runs-on: macos-15-intel
     # App and DMG each have a separate, bounded 30-minute notary wait.
     timeout-minutes: 75
     permissions:
