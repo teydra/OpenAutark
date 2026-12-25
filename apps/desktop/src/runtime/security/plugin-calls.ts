@@ -80,7 +80,7 @@ export const PLUGINS_HEAR: Readonly<Partial<Record<EventName, MethodName>>> = {
   'notes.updated': 'notes.get', 'sync.seen': 'sync.receipts', 'calls.state': 'calls.state', 'media.upserted': 'media.list',
   'task.upserted': 'tasks.list', 'task.removed': 'tasks.list',
   'calendar.upserted': 'calendar.list', 'calendar.removed': 'calendar.list', 'calendar.sources': 'calendar.sources',
-  'agent.upserted': 'agents.list', 'agent.removed': 'agents.list', 'agent.activity': 'agents.activity', 'activity.changed': 'agents.follow',
+  'agent.upserted': 'agents.list', 'agent.removed': 'agents.list', 'agent.activity': 'agents.activity',
   'agentCore.changed': 'agents.instructions', 'run.upserted': 'agents.runs', 'split.upserted': 'splits.get',
   'space.upserted': 'spaces.list', 'person.upserted': 'people.list', 'person.removed': 'people.list',
   'knowledge.upserted': 'knowledge.list', 'knowledge.removed': 'knowledge.list', 'skills.changed': 'skills.list', 'modes.changed': 'modes.list',
@@ -99,8 +99,11 @@ export function pluginCanHear(event: string): boolean {
 /** Does a plugin hear this one? Of the calendar only the rows calendar.list answers it. */
 export const pluginHears = (event: EventName, data?: unknown): boolean => pluginCanHear(event) && ownCalendar(event, data);
 
-/** What the plugin's log says of a name in autark.on that brings nothing, for whoever writes the plugin. */
-export const pluginDeaf = (event: string): string => `autark.on(${JSON.stringify(event.slice(0, 80))}) brings nothing: a plugin hears ${[...Object.keys(PLUGINS_HEAR), 'notify'].join(', ')}.`;
+/** What the plugin's log says of a name in autark.on that brings nothing, for whoever writes the plugin. `activity.changed` goes
+ *  only to a connection that called agents.follow, never over the bus autark.on listens to. */
+export const pluginDeaf = (event: string): string => `autark.on(${JSON.stringify(event.slice(0, 80))}) brings nothing: ${event === 'activity.changed'
+  ? 'agent.activity brings the agents at work, each time that changes.'
+  : `a plugin hears ${[...Object.keys(PLUGINS_HEAR), 'notify'].join(', ')}.`}`;
 
 /** The topics a plugin's events.subscribe keeps; any other, an agent's live browser for one, is dropped. */
 const TOPICS = /^(chats|tasks|org|providers|system|chat:.+|runs:.+)$/;

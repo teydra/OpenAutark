@@ -38,9 +38,13 @@ const GOES = `Its folder goes to ${BIN}, and what it saved is deleted. What it w
 
 const showsLine = (plugin: PluginInfo): string => plugin.id === shown.value?.id ? 'Its dashboard shows now' : 'Its dashboard is not shown';
 
-/** What a dashboard may load. "Perhaps": Autark does not keep it out of the home network, but a browser may. */
+/**
+ * What a dashboard may load. "Perhaps": Autark does not keep it out of the home network, but a browser may. Secure mode holds
+ * whole in the PC's own window; elsewhere it is up to the browser how much of it counts (shared/files/frame-headers.ts).
+ */
 function webLine(plugin: PluginInfo): string {
   const program = plugin.code !== undefined;
+  if (plugin.internetHeld && !bridge) return `In Secure mode Autark blocks the internet for ${program ? 'its dashboard' : 'it'}, but a phone or browser may let some through${program ? ', and its program can use the internet' : ''}`;
   if (plugin.internetHeld) return program ? 'In Secure mode its dashboard loads nothing from the internet, but its program can use it' : 'In Secure mode it loads nothing from the internet';
   return plugin.internet ? `${program ? 'Its dashboard can' : 'Can'} use the internet, perhaps also devices in your home network` : '';
 }

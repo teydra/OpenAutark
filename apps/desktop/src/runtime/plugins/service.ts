@@ -112,8 +112,21 @@ export class Plugins {
     this.changed();
   }
 
-  /** Its title as it was read last. */
-  title(id: string): string { return this.titles.get(id) ?? readableName(id); }
+  /** Its title as it was read last. Its code may be up, and speak under it, before the first list: then it is read here, as look() does. */
+  title(id: string): string {
+    const last = this.titles.get(id);
+    if (last !== undefined) return last;
+    const folder = path.join(this.deps.dataDir, ROOT_PLUGINS, id);
+    try {
+      const files = this.files(folder);
+      if (!files) return readableName(id);
+      const manifest = manifestFile(folder, id, true).read().value;
+      const found = dashboardOf(manifest, files);
+      const title = titleOf(manifest, 'problem' in found ? undefined : buildDocument(files, found.page, { internet: manifest.internet })?.title, id);
+      this.titles.set(id, title);
+      return title;
+    } catch { return readableName(id); } // the list says what is wrong with the folder
+  }
 
   stop(): void {
     this.stopped = true;
@@ -308,7 +321,7 @@ export class Plugins {
   }
 
   private forgetGone(here: ReadonlySet<string>): void {
-    for (const id of new Set([...this.known.keys(), ...this.manifests.keys(), ...this.good.keys(), ...this.errors.keys()])) if (!here.has(id)) this.forget(id);
+    for (const id of new Set([...this.known.keys(), ...this.manifests.keys(), ...this.good.keys(), ...this.errors.keys(), ...this.titles.keys()])) if (!here.has(id)) this.forget(id);
   }
 
   private forget(id: string): void {

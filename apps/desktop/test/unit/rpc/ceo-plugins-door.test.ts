@@ -3,67 +3,26 @@
 // and the tools it offers name no such chat to it.
 // Owns: that rule over a plugin's calls (rpc/page-client.ts showsPerson, rpc/actor.ts), its writes (rpc/plugin-writes.ts,
 // handlers/messages.ts), what autark.on brings (plugins/host/events.ts), its turn hook (plugins/turn-lines.ts) and its tools
-// (plugins/tools.ts). Never: which calls a plugin has at all (security/plugin-calls.test.ts) or a page's (ceo-pages-door.test.ts).
+// (plugins/tools.ts). Never: what it reads of calls, parts and receipts (ceo-plugins-reads-door.test.ts), which calls a plugin has
+// at all (security/plugin-calls.test.ts) or a page's (ceo-pages-door.test.ts).
 
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginCode, PluginOffers } from '../../../src/runtime/contracts/plugins.ts';
 import { MediaService } from '../../../src/runtime/media/service.ts';
-import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
-import { PluginEars } from '../../../src/runtime/plugins/host/events.ts';
 import type { AskOptions } from '../../../src/runtime/plugins/host/process.ts';
 import { readOffers } from '../../../src/runtime/plugins/host/protocol.ts';
 import { PluginTools } from '../../../src/runtime/plugins/tools.ts';
 import { askPlugins } from '../../../src/runtime/plugins/turn-lines.ts';
-import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import { showsPerson } from '../../../src/runtime/rpc/page-client.ts';
-import { createSecurity } from '../../../src/runtime/security/service.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { MediaInfo } from '../../../src/shared/model/media.ts';
 import type { AgentActivity, Run } from '../../../src/shared/model/runs.ts';
-import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
-import type { FileRef, SettingsPatch } from '../../../src/shared/model/system.ts';
-import { type At, code, FIRST, listed, MARA, OTTO, pc } from './ceo-pc.ts';
-import { settle, TestClient } from './s1-helpers.ts';
-
-const SCOPE: ClientScope = { kind: 'owner', guest: true, plugin: 'weather' };
-
-/** The PC of that CEO with the plugin "weather" on it, and the plugin's session. */
-function withPlugin(t: TestContext, user: 1 | 2, users?: UserEntry[]) {
-  const at = pc(t, user, users);
-  at.services.settings.update({ security: securityDefaults('trust') } as SettingsPatch);
-  const weather = { id: 'weather', title: 'Weather' };
-  Object.assign(at.services, {
-    security: createSecurity(() => at.services), host: { app: { dataDir: at.paths.data } },
-    plugins: { list: async () => [weather], get: async () => weather },
-  });
-  return { ...at, weather: new TestClient(at.server, SCOPE) };
-}
-
-/** What autark.on brings the plugin, by the event's name. */
-function ears(t: TestContext, at: At, names: string[]) {
-  const got: Array<{ event: string; data: unknown }> = [];
-  const own = new PluginEars(at.bus, SCOPE, (event, data) => { got.push({ event, data }); }, undefined, new OwnEvents(() => at.services));
-  own.hear(names);
-  t.after(() => own.close());
-  return <T>(name: string): T[] => got.filter((one) => one.event === name).map((one) => one.data as T);
-}
-
-/** Otto works in both chats, and Mara in none. */
-function work(at: At): AgentActivity[] {
-  const run = (runId: string, agentId: string, conversationId?: string): AgentActivity =>
-    ({ agentId, runId, note: `step of ${runId}`, startedAt: 5, ...(conversationId ? { conversationId, chats: [conversationId] } : {}) }) as AgentActivity;
-  return [run('run_mine', OTTO, at.mine.id), run('run_theirs', OTTO, at.theirs.id), run('run_free', MARA)];
-}
-/** The chat and the step of the turn in the other CEO's chat, where `told` holds them. */
-const tells = (at: At, told: unknown) => [at.theirs.id, 'step of run_theirs'].filter((word) => JSON.stringify(told).includes(word));
-const startRuns = (at: At) => {
-  for (const [id, conversationId] of [['run_mine', at.mine.id], ['run_theirs', at.theirs.id]] as const) {
-    at.services.runs.start({ id, agentId: OTTO, trigger: 'message', conversationId });
-  }
-};
+import type { FileRef } from '../../../src/shared/model/system.ts';
+import { type At, code, FIRST, listed, OTTO } from './ceo-pc.ts';
+import { ears, SCOPE, startRuns, tells, withPlugin, work } from './ceo-plugin-pc.ts';
+import { settle } from './s1-helpers.ts';
 
 /** The plugin's code with a turn hook and a tool, and what each ask told it. */
 function offering(at: At) {

@@ -3,12 +3,14 @@
 // runtime too; here are the questions of this window around it.
 // Owns: these questions. Never: a right itself.
 
-import { programCan } from '../../shared/model/plugin-access.ts';
+import { dashboardReads, programCan } from '../../shared/model/plugin-access.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { settings } from '../lib/store.ts';
 import { thePc } from '../settings/place.ts';
 
-export { DASHBOARD_READS, DASHBOARD_WEB } from '../../shared/model/plugin-access.ts';
+export { DASHBOARD_WEB } from '../../shared/model/plugin-access.ts';
+
+export const DASHBOARD_READS = dashboardReads(thePc);
 
 /** True of every plugin with a program, in every mode. */
 export const PROGRAM_CAN = programCan(thePc);

@@ -133,7 +133,7 @@ test('a refusal names what works, and every call it names is one a plugin has', 
 });
 
 const HELD: EventName[] = ['browser.view', 'browser.frame', 'browser.sessions', 'remote.updated', 'relay.updated', 'myId.updated', 'pwa.updated', 'secrets.changed',
-  'apps.changed', 'account.sign_in_failed', 'calls.live', 'calls.voiceControl', 'calls.look', 'screen.ask', 'task.draft', 'tabs.changed', 'person.notice', 'broker.setup', 'agent.request', 'run.item'];
+  'apps.changed', 'account.sign_in_failed', 'calls.live', 'calls.voiceControl', 'calls.look', 'screen.ask', 'task.draft', 'tabs.changed', 'person.notice', 'broker.setup', 'agent.request', 'run.item', 'activity.changed'];
 
 test('events: what a plugin hears is what it can read', () => {
   for (const [event, method] of Object.entries(PLUGINS_HEAR)) assert.ok(PLUGINS_READ.has(method), `${event}: ${method} is on the list`);
@@ -319,6 +319,9 @@ test('events: a name in autark.on that brings nothing is said once in the plugin
   assert.match(log[0]!, /^autark\.on\("secrets\.changed"\) brings nothing: a plugin hears /);
   for (const name of [...Object.keys(PLUGINS_HEAR), 'notify']) assert.ok(log[0]!.includes(name), name);
   assert.ok(log[1]!.startsWith('autark.on("constructor")') && log[2]!.startsWith('autark.on("task.changed")'));
+  ears.hear(['activity.changed']);
+  ears.hear(['activity.changed', 'agent.activity']);
+  assert.deepEqual(log.slice(3), ['autark.on("activity.changed") brings nothing: agent.activity brings the agents at work, each time that changes.']);
 });
 
 test('an upload in pieces belongs to the plugin that began it', async (t) => {

@@ -86,10 +86,11 @@ export async function folderTimes(folder: string): Promise<FolderTimes | undefin
   return { createdAt, updatedAt: newest, mark: `${createdAt}:${newest}:${size}:${seen}` };
 }
 
-/** plugin.json of a plugin as an open file. */
-export function manifestFile(folder: string, id: string): OpenFile<Manifest> {
+/** plugin.json of a plugin as an open file; `once`: for a single look, without a line in STATUS.md. */
+export function manifestFile(folder: string, id: string, once?: true): OpenFile<Manifest> {
   return new OpenFile({
     file: path.join(folder, 'plugin.json'), label: `${ROOT_PLUGINS}/${id}/plugin.json`, limits: { maxBytes: 64 * 1024 }, empty: NO_MANIFEST, parse: parseManifest,
+    ...(once ? { oneOff: once } : {}),
   });
 }
 

@@ -74,9 +74,9 @@ ${pageHero({
         ${h2('access')}
         <p>That depends on what is in its folder. ${site.name} tells you before you install:</p>
         <dl class="kv" style="margin-top:20px">
-          <dt>A dashboard</dt><dd>It can read what is in ${site.name}: every chat with its messages and files, tasks, appointments, team, notes and skills, and what your agents are doing. The page can’t change any of it or write as you.</dd>
+          <dt>A dashboard</dt><dd>It can read what is in ${site.name}: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what your PC and ${site.name}’s folder on it are called. The page can’t change any of it or write as you.</dd>
           <dt>A dashboard that uses the internet</dt><dd>It also loads from websites and can send out what it reads. One that asks for no internet could still do so: a click in it can open a website.</dd>
-          <dt>A program</dt><dd>It can do everything on your PC that you can: open, change and delete your files, also the ones with your sign-ins, and reach the internet and the other devices in your home network. It can read all of ${site.name} and send it out, write in chats and give your agents work, which uses up your AI plan.</dd>
+          <dt>A program</dt><dd>It can do everything on your PC that you can: open, change and delete your files, also the ones with ${site.name}’s sign-ins, and reach the internet and the other devices in your home network. It can read all of ${site.name}, in every company on your PC, and send it out. It can write in chats and make tasks for you and your agents, whose work on them uses up your AI plan.</dd>
         </dl>
 
         ${h2('trust')}

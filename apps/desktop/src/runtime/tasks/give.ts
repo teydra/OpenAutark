@@ -33,7 +33,7 @@ import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLab
 import { readCompanyPicture } from '../router/picture.ts';
 import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
-import { nameOf } from './names.ts';
+import { nameOf, noticeTitle } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
 import { lineHeard } from './line-heard.ts';
 import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
@@ -444,5 +444,5 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const ask = permission && by === SYSTEM_ID;
   // a one-tap ask is answered from the notice itself; a permission ask, handed on or not, only in the app: a notice's button works on a locked phone too
   const buttons = permission ? undefined : noticeButtons(task.widget);
-  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${by === task.createdBy ? excerpt(task.title, 80) : noticeTitle(task)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
 }

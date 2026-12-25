@@ -86,8 +86,8 @@ as one text (`'img/sun.png'`), not when it is put together from pieces.
 
 ## Reading from Autark
 `await wf.rpc(method, params)` gives the answer itself and rejects with a sentence that says why not. A dashboard
-can read what is in Autark: every chat with its messages and files, tasks, calendar, team and notes. All times are
-milliseconds since 1970, as `Date.now()` gives them. A field with `?` can be missing.
+can read every chat the person can see, with its messages and files, tasks, calendar, team, notes, skills and what is
+left of the AI plans. All times are milliseconds since 1970, as `Date.now()` gives them. A field with `?` can be missing.
 
 | Call | Answer |
 | --- | --- |
@@ -336,7 +336,7 @@ The `.catch` matters: an error nobody catches, also in a timer, ends the code. I
 ## What `autark` has
 | Call | What it does |
 | --- | --- |
-| `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. The name: small letters, digits and `_`, a letter first, up to 40 signs |
+| `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. Everybody in the chat it is used in can read what it answers, another CEO too: no lines of a private chat in it. The name: small letters, digits and `_`, a letter first, up to 40 signs |
 | `autark.method(name, run)` | what its own dashboard asks with `await wf.call(name, input)`. An error arrives there as an Error with file and line |
 | `autark.on(event, fn)` | `fn(data)` at each event, from all chats of its person and the company, without subscribing: the events of "Staying true", `message.created` too, and `notify`. It returns a function that ends it. `autark.on('stop', fn)` runs before the code ends, for what has to be closed |
 | `autark.hook('turn', fn)` | before each turn of an agent: `fn({agent: {id, name}, chat?: {id, title}, reason, text})`, where `text` is what is new for the agent. The text (or list of texts) it returns stands in that turn under the plugin's name, up to 2,000 characters, 6,000 for all plugins together; nothing or `false` adds nothing |

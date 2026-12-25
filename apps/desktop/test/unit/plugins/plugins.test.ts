@@ -78,6 +78,23 @@ test('one plugin never takes the list from the others: a page with faults withou
   assert.equal(state.bin.length, 1, 'and it can still be removed');
 });
 
+test('a plugin has its right name before anybody asked for the list: its code may speak by then', async (t) => {
+  const { list, write, dir, plugins } = setup(t);
+  write('kiosk/plugin.json', '{ "title": "Kiosk hours" }');
+  write('kiosk/plugin.js', 'export default () => {};');
+  write('my-day/index.html', '<title>Day</title>hello');
+  write('coffee-club/plugin.js', 'export default () => {};');
+  write('half-done/plugin.json', '{ "title": ');
+  const ids = ['kiosk', 'my-day', 'coffee-club', 'half-done'];
+  const before = ids.map((id) => plugins.title(id));
+  assert.deepEqual(before.slice(0, 2), ['Kiosk hours', 'Day']);
+  const listed = new Map((await list()).map((item) => [item.id, item.title]));
+  assert.deepEqual(before, ids.map((id) => listed.get(id)), 'the list says the same');
+  rmSync(path.join(dir, 'kiosk'), { recursive: true });
+  await list();
+  assert.notEqual(plugins.title('kiosk'), 'Kiosk hours', 'a folder that is gone leaves no name behind');
+});
+
 test('what cannot be read just now is not gone: no empty list, and the plugin keeps its row and its name', async (t) => {
   const { list, write, dir, recorder, plugins } = setup(t);
   write('my-day/index.html', '<title>Day</title>hello');

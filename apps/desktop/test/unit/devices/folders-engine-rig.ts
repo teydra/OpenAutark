@@ -20,6 +20,10 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 export const F = 'f1';
 export const shaOf = (text: string | Buffer): string => createHash('sha256').update(text).digest('hex');
 let tick = Date.UTC(2026, 0, 2);
+/** A file's bytes; undefined while it is not there, also in the moment the sync puts a new version in its place. */
+export function bytesOf(file: string): Buffer | undefined {
+  try { return readFileSync(file); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
+}
 
 /** One member: its database, its folder and its engine. */
 export class Pc {
@@ -69,14 +73,15 @@ export class Pc {
     return this;
   }
   remove(rel: string): this { rmSync(this.file(rel), { recursive: true }); return this; }
-  read(rel: string): string | undefined { return existsSync(this.file(rel)) ? readFileSync(this.file(rel), 'utf8') : undefined; }
+  read(rel: string): string | undefined { return bytesOf(this.file(rel))?.toString('utf8'); }
   /** Every file with its content's hash, without what the sync keeps for itself; none while the folder is away. */
   tree(): Record<string, string> {
     const out: Record<string, string> = {};
     if (!existsSync(this.root)) return out;
     for (const entry of readdirSync(this.root, { recursive: true, withFileTypes: true })) {
       const rel = path.relative(this.root, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
-      if (entry.isFile() && !rel.startsWith(OWN)) out[rel] = shaOf(readFileSync(this.file(rel)));
+      const bytes = entry.isFile() && !rel.startsWith(OWN) ? bytesOf(this.file(rel)) : undefined;
+      if (bytes) out[rel] = shaOf(bytes);
     }
     return out;
   }

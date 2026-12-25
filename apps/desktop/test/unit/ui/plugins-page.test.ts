@@ -45,6 +45,18 @@ test('each row says what is true of its plugin now, and a change reaches the ope
   assert.doesNotMatch(at.text(), /Weather/);
 });
 
+test('Secure mode and the web: the whole limit is said only in the window that holds it, a phone or a browser says what holds there', async () => {
+  const list = [plugin('weather', { internet: true, internetHeld: true }), coded('both', {}, { dashboard: 'index.html', internet: true, internetHeld: true, createdAt: 2 })];
+  const window = (await page({ list })).text();
+  assert.match(window, /In Secure mode it loads nothing from the internet/);
+  assert.match(window, /In Secure mode its dashboard loads nothing from the internet, but its program can use it/);
+  assert.doesNotMatch(window, /let some through/);
+  const phone = (await page({ list, picks: false })).text();
+  assert.match(phone, /In Secure mode Autark blocks the internet for it, but a phone or browser may let some through/);
+  assert.match(phone, /In Secure mode Autark blocks the internet for its dashboard, but a phone or browser may let some through, and its program can use the internet/);
+  assert.doesNotMatch(phone, /loads nothing/);
+});
+
 test('the switch: off says so and keeps the list; on without a dashboard leads to the ways, on with one shows it', async () => {
   const off = await page({ list: [], saved: { showDashboard: false } });
   assert.match(off.text(), /No dashboard shows/);
@@ -153,7 +165,7 @@ test('a device without the rights sees the list and what is true, and no control
 
 test('what the page says a dashboard can read and cannot do is what its connection gives it (page-calls.ts)', async () => {
   const text = (await page({ list: [] })).text();
-  assert.match(text, /can read what is in Autark: every chat with its messages and files, tasks, appointments, team, notes and skills, and what your agents are doing\. The page can't change any of it or write as you\./);
+  assert.match(text, /can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what this PC and Autark's folder on it are called\. The page can't change any of it or write as you\./);
   assert.match(text, /could also send out what it reads, even one without internet: a click in it can open a website\. So add only plugins you trust\. A plugin with a program of its own can do far more/);
   const may = [...PAGES_MAY] as string[];
   for (const method of ['messages.list', 'tasks.list', 'calendar.list', 'agents.list', 'knowledge.list', 'skills.list', 'files.read']) assert.ok(may.includes(method), method);

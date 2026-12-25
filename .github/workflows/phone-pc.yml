@@ -1,7 +1,8 @@
 # Owns: the proof that a phone alone can run an agent (docs/PHONE_RUNTIME.md): builds proot and the runtime from this tree, packs
 # them into the phonepc build type, and lets that app – on an emulator, in its own SELinux domain – run whole agent turns with files,
 # shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
-# On the same emulator the phone's own switch for agents: off refuses their step on the phone itself (switch.mjs). And the phone alone:
+# On the same emulator the phone's own switch for agents: off refuses their step on the phone itself, and in the PC's own Wi-Fi the app
+# reaches the PC without the meeting server (switch.mjs). And the phone alone:
 # "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs), and an agent of it works
 # in an app on a screen of its own, while the person writes in theirs and while the phone is locked, and in Autark's own app (screen.mjs).
 # And what starts a call on the phone: the app's own ways, not an address (calls.mjs); and an agent's own code in the app, allowed by the
@@ -213,6 +214,11 @@ jobs:
         if: matrix.proof != 'turns'
         with:
           node-version: '24.22.2'
+      # The emulator hands on what its phone sends to 10.0.2.2, an address in the phone's own Wi-Fi, to this machine. With that address
+      # here too the PC names it as one of its own, as a PC at home does. /32: no way of this machine changes.
+      - name: This machine in the emulator's Wi-Fi
+        if: matrix.proof == 'switch'
+        run: sudo ip link add lan type dummy && sudo ip addr add 10.0.2.2/32 dev lan && sudo ip link set lan up && ip -4 addr show lan
       - name: The phone becomes a PC, its switch refuses an agent, it holds a company alone, an agent works on a second screen or runs its own code, or calls start
         if: matrix.proof != 'turns'
         run: |

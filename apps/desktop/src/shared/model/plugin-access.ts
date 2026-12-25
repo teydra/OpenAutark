@@ -1,16 +1,18 @@
 // What a dashboard and a plugin's own program can read and do, in the words a person decides by, said the same wherever it is
 // said: the explanation behind the plus, Settings › Plugins, and the answer an agent gets before it installs one from the
-// store. For a dashboard it is what runtime/security/page-calls.ts gives a page: change both together. A program has no limit
-// of its own on the PC, so nothing here words one.
+// store. For a dashboard it is what runtime/security/page-calls.ts gives a page: change both together
+// (test/unit/ui/plugin-words.test.ts holds every call to a word here). A program has no limit of its own on the PC, so
+// nothing here words one.
 // Owns: these sentences, and which of them a plugin gets. Never: a right itself.
 
-export const DASHBOARD_READS = 'A dashboard can read what is in Autark: every chat with its messages and files, tasks, appointments, team, notes and skills, and what your agents are doing. The page can\'t change any of it or write as you.';
+/** What every dashboard reads. `pc`: how the reader calls the PC the plugin is on. */
+export const dashboardReads = (pc: string): string => `A dashboard can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what ${pc} and Autark's folder on it are called. The page can't change any of it or write as you.`;
 export const DASHBOARD_WEB = 'It could also send out what it reads, even one without internet: a click in it can open a website. So add only plugins you trust.';
 const DASHBOARD_ONLINE = 'Its dashboard uses the internet: it loads from websites and can send out what it reads.';
 const DASHBOARD_OFFLINE = 'Its dashboard asks for no internet. It could still send out what it reads: a click in it can open a website.';
 
-/** True of every plugin with a program, in every mode. `pc`: how the reader calls the PC it runs on. */
-export const programCan = (pc: string): string => `It has a program of its own, and that can do everything on ${pc} that you can: open, change and delete your files, also the ones with Autark's sign-ins, and reach the internet and the other devices in your home network. It can read all of Autark, in every company on ${pc}, and send it out. It can write in chats and give your agents work, which uses up your AI plan.`;
+/** True of every plugin with a program, in every mode. */
+export const programCan = (pc: string): string => `It has a program of its own, and that can do everything on ${pc} that you can: open, change and delete your files, also the ones with Autark's sign-ins, and reach the internet and the other devices in your home network. It can read all of Autark, in every company on ${pc}, and send it out. It can write in chats and make tasks for you and your agents, whose work on them uses up your AI plan.`;
 
 /** What a plugin is made of, as far as its access goes. */
 export interface PluginParts {
@@ -23,7 +25,7 @@ export interface PluginParts {
 export function accessOf(plugin: PluginParts, pc = 'this PC'): string[] {
   return [
     ...(plugin.program ? [programCan(pc)] : []),
-    ...(plugin.dashboard ? [DASHBOARD_READS, plugin.internet ? DASHBOARD_ONLINE : DASHBOARD_OFFLINE] : []),
+    ...(plugin.dashboard ? [dashboardReads(pc), plugin.internet ? DASHBOARD_ONLINE : DASHBOARD_OFFLINE] : []),
   ];
 }
 

@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { accessOf, DASHBOARD_READS, needsTick, programCan } from '../../../src/shared/model/plugin-access.ts';
+import { accessOf, dashboardReads, needsTick, programCan } from '../../../src/shared/model/plugin-access.ts';
 
 const parts = (dashboard: boolean, program: boolean, internet: boolean): { dashboard: boolean; program: boolean; internet: boolean } => ({ dashboard, program, internet });
 
 test('a dashboard alone: what it reads, and that a click can still send it out', () => {
   const said = accessOf(parts(true, false, false));
   assert.equal(said.length, 2);
-  assert.equal(said[0], DASHBOARD_READS);
+  assert.equal(said[0], dashboardReads('this PC'));
   assert.match(said[1] ?? '', /asks for no internet.*could still send out/);
 });
 
@@ -26,6 +26,8 @@ test('a program comes first and names the PC as the reader calls it', () => {
   assert.equal(said.length, 3);
   assert.equal(said[0], programCan('your PC'));
   assert.match(said[0] ?? '', /everything on your PC that you can/);
+  assert.equal(said[1], dashboardReads('your PC'));
+  assert.match(said[1] ?? '', /what your PC and Autark's folder on it are called/);
   assert.deepEqual(accessOf(parts(false, true, false)), [programCan('this PC')]);
 });
 
