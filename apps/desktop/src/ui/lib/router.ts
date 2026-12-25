@@ -220,11 +220,12 @@ export function moveRoutes(to: (id: string) => string): void {
   lastWorkRoute = moved(lastWorkRoute);
   lastWorkspace = moved(lastWorkspace);
   const next = moved(route.value), hash = formatRoute(next);
-  if (hash === formatRoute(route.value)) return;
-  // the marks of this entry (GROUP_PROFILE, ORIGIN, WORK_BEHIND) are addresses too
-  const marks = Object.entries((history.state ?? {}) as Record<string, unknown>).map(([key, value]) => [key, typeof value === 'string' ? formatRoute(moved(parseRoute(value))) : value]);
+  const same = hash === formatRoute(route.value);
+  if (same && !history.state) return;
+  // the marks of this entry (GROUP_PROFILE, ORIGIN, WORK_BEHIND) are addresses too, also on a page without an id (Settings)
+  const marks = Object.entries((history.state ?? {}) as Record<string, unknown>).map(([key, value]) => [key, typeof value === 'string' && value.startsWith('#/') ? formatRoute(moved(parseRoute(value))) : value]);
   history.replaceState(Object.fromEntries(marks), '', hash);
-  route.value = next;
+  if (!same) route.value = next;
 }
 
 /** Removal can finish on the profile or after Back has already opened Settings. */

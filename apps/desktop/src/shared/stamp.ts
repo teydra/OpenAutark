@@ -32,5 +32,15 @@ export function parseStamp(value: unknown): StampParts | undefined {
   return { user: Number(match[1]), device: Number(match[2]), counter: Number(match[3]) };
 }
 
+/** The way from an id to the one it has after its user and PC took other numbers (`sources`: "1.1" → "1.6"); its counter stays, and any other text comes back as it is. */
+export function stampMover(sources: Iterable<readonly [from: string, to: string]>): (id: string) => string {
+  const by = new Map(sources);
+  return (id) => {
+    const at = parseStamp(id);
+    const source = at && by.get(`${at.user}.${at.device}`);
+    return source ? `${source}.${at.counter}` : id;
+  };
+}
+
 /** Whether `value` is a stamp. */
 export const isStamp = (value: unknown): value is Stamp => parseStamp(value) !== undefined;

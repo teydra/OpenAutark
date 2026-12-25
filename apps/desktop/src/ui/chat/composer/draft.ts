@@ -24,7 +24,7 @@ import { toastError } from '../../lib/toasts.ts';
 import { Outbox, pageStorage, type Delivered } from '../../lib/outbox.ts';
 import { RpcError, rpc } from '../../lib/rpc.ts';
 import { shiftMarks } from './draft-marks.ts';
-import { forgetRecording } from './draft-speech.ts';
+import { forgetRecording, moveDraftSpeech } from './draft-speech.ts';
 
 /** Saved drafts per chat, as ui.state and this device's copy give them. */
 export interface SavedDrafts {
@@ -409,8 +409,8 @@ function moveDrafts(to: IdMover): void {
   for (const id of [...map.keys()].filter((key) => to(key) !== key)) { // all of them first: a new id can be another chat's old one
     clearTimeout(timers.get(id));
     for (const kept of [timers, latest, untouched, unkept, map]) kept.delete(id);
-    forgetRecording(id);
   }
+  moveDraftSpeech(to);
   for (const { chat, entry, same, typing, save } of moved) {
     for (const file of entry.peek().attachments) void movePicked(file.fileId, chat).catch(() => undefined);
     map.set(chat, entry); // the same signal: an open field keeps its words

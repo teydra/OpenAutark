@@ -1,6 +1,7 @@
 // A PC that joins a company gives what it made before other ids, and an old id such as 1.1.1 then names a chat of the other PC
 // (owner 25.12.2026, src/ui/lib/moved-ids.ts, runtime/numbers 'ids.moved'). An open window follows at once: the page, the
-// rows, the tasks, the words in a field, a picked file and a line on its way stay with their own chat.
+// rows, the tasks, the words in a field, a picked file, a line on its way, the tabs beside a chat and a half-filled answer
+// stay with their own chat or task.
 // Owns: these assertions. Never: a real page or socket (rpc, history and storage are fakes); how the ids move (test/unit/numbers).
 
 import { beforeEach, test } from 'node:test';
@@ -19,15 +20,16 @@ Object.assign(globalThis, {
   indexedDB: {},
   location: { get hash() { return page.hash; } },
   history: { get state() { return page.state; }, replaceState(state: unknown, _title: string, hash: string) { page.state = state; page.hash = hash; }, pushState(state: unknown, _title: string, hash: string) { page.state = state; page.hash = hash; } },
-  localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } },
+  localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); }, key: (at: number) => [...kept.keys()][at] ?? null, get length() { return kept.size; } },
 });
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 const disk = new Map<string, unknown>();
+let reading: ((key: string) => Promise<void> | void) | undefined; // a read takes its time: the ids can move before it ends
 Object.assign(pageStorage!, {
-  async get(key: string) { return structuredClone(disk.get(key)); },
+  async get(key: string) { const found = structuredClone(disk.get(key)); await reading?.(key); return found; },
   async set(key: string, value: unknown) { disk.set(key, structuredClone(value)); },
   async remove(key: string) { disk.delete(key); },
-  async values(prefix: string) { return [...disk].filter(([key]) => key.startsWith(prefix)).map(([, value]) => structuredClone(value)); },
+  async values(prefix: string) { const found = [...disk].filter(([key]) => key.startsWith(prefix)).map(([, value]) => structuredClone(value)); await reading?.(prefix); return found; },
 });
 
 const { RpcError, rpc } = await import('../../../src/ui/lib/rpc.ts');
@@ -53,6 +55,10 @@ const { putTask, taskViews, dropTask } = await import('../../../src/ui/lib/task-
 const { chatPanel, setChatPanel } = await import('../../../src/ui/lib/shell-state.ts');
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { queueLine, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
+const { markDictated, takeDraftSpeech } = await import('../../../src/ui/chat/composer/draft-speech.ts');
+const { readDraft, writeDraft } = await import('../../../src/ui/blocks/host.ts');
+const { openNotes, tabsOf } = await import('../../../src/ui/workspace/pages.ts');
+const { chatSpace } = await import('../../../src/shared/api/workspace-browser.ts');
 const { stageFile } = await import('../../../src/ui/lib/local-files.ts');
 const { readPicked } = await import('../../../src/ui/lib/local-file-store.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
@@ -82,6 +88,8 @@ const SOURCES = [['1.1', '1.2'], ['1.2', '1.3'], ['2.1', '7.2']];
 
 beforeEach(() => {
   calls = [];
+  reading = undefined;
+  kept.delete('wf.idsMoved'); // each test is a move of its own
   answer = async () => { throw lost(); };
   store.conversations.value = [row('1.1.1', 'My own notes'), row('1.2.1', 'From the phone'), row('ch_room', 'Company')];
   store.messages.clear();
@@ -110,6 +118,31 @@ test('the open page, the rows, the agents, the tasks and what a window keeps per
   assert.deepEqual([lines('1.1.1'), lines('1.2.1'), lines('ch_room')], [[], [], ['Hello']], 'read again under the new id');
   assert.deepEqual(calls.map((call) => call.method), ['session.info'], 'and everything is loaded anew');
   dropTask('1.2.7');
+});
+
+test('on a page without an id (Settings) the way back follows too', () => {
+  page.hash = '#/settings';
+  route.value = { view: 'settings' };
+  page.state = { 'autark-pushed': true, 'autark-settings-work': '#/chat/1.1.1', guest: 'a word that is no address' };
+  emit('ids.moved', { sources: SOURCES });
+  assert.deepEqual([page.hash, page.state], ['#/settings', { 'autark-pushed': true, 'autark-settings-work': '#/chat/1.2.1', guest: 'a word that is no address' }]);
+});
+
+test('the tabs beside a chat, a half-filled answer to a task and the mark of spoken words follow, once for all windows', async () => {
+  for (const id of ['1.1.1', '1.2.1']) openNotes(id, chatSpace(id));
+  writeDraft('task_1.1.5.values', { reason: 'half a page' });
+  writeDraft('task_1.2.5.values', { reason: 'of the phone' });
+  updateDraft('1.1.9', { text: 'words he spoke' });
+  markDictated('1.1.9');
+  emit('ids.moved', { sources: SOURCES });
+  await pause();
+  const notes = (id: string) => tabsOf(chatSpace(id)).map((tab) => (tab as { conversationId?: string }).conversationId);
+  assert.deepEqual(['1.1.1', '1.2.1', '1.3.1'].map(notes), [[], ['1.2.1'], ['1.3.1']]);
+  const answers = () => ['1.1.5', '1.2.5', '1.3.5'].map((id) => readDraft(`task_${id}.values`));
+  assert.deepEqual(answers(), [undefined, { reason: 'half a page' }, { reason: 'of the phone' }]);
+  assert.ok(takeDraftSpeech('1.2.9'), 'it still goes out as spoken');
+  emit('ids.moved', { sources: SOURCES }); // the next window of this device hears it too
+  assert.deepEqual(answers(), [undefined, { reason: 'half a page' }, { reason: 'of the phone' }]);
 });
 
 test('a list the PC read before the ids moved is not shown any more', async (t) => {
@@ -171,6 +204,41 @@ test('a line the PC refused under the old id, because the ids moved while it was
   assert.deepEqual(calls.filter((call) => call.method === 'messages.send').map((call) => call.params.conversationId), ['1.1.1', '1.2.1']);
   assert.deepEqual(lines('1.2.1'), ['just now']);
   assert.equal(draftFor('1.1.1').peek().text, '', 'nothing came back to a field');
+});
+
+/** Holds the first read of `key` open, moves the ids meanwhile, and lets it end with what storage held before. */
+async function movedDuring(key: string, begin: () => void): Promise<void> {
+  let go: (() => void) | undefined;
+  reading = (one) => one === key && !go ? new Promise<void>((resolve) => { go = resolve; }) : undefined;
+  begin();
+  for (let i = 0; i < 100 && !go; i++) await pause();
+  assert.ok(go, 'the read is under way');
+  emit('ids.moved', { sources: SOURCES });
+  go();
+}
+
+test('a line whose kept copy is being read as the ids move goes out once, and only in its own chat', async () => {
+  answer = async (params) => line(String(params.conversationId), String(params.clientId), String(params.body));
+  let sent: Promise<boolean> | undefined;
+  await movedDuring('chat:msg_read', () => { sent = queueLine({ id: 'msg_read', conversationId: '1.2.1', at: 3, text: 'for the phone', body: 'for the phone', attachments: [], level: 'normal', mentions: [], as: 'normal' }); });
+  await sent;
+  await pause();
+  assert.deepEqual(calls.filter((call) => call.method === 'messages.send').map((call) => call.params.conversationId), ['1.3.1']);
+  assert.deepEqual([lines('1.2.1'), lines('1.3.1')], [[], ['for the phone']], '1.2.1 is my own notes now');
+  assert.equal(disk.has('chat:msg_read'), false);
+});
+
+test('a refused line that comes back to its field as the ids move lands in the field of its own chat', async () => {
+  answer = async () => { throw new RpcError({ code: 'forbidden', message: 'No' }); };
+  let refused = false;
+  const stopped = movedDuring('chat:', () => {
+    reading = ((hold) => (key: string) => disk.has('chat:msg_back') && (disk.get('chat:msg_back') as { refused?: string }).refused ? (refused = true, hold(key)) : undefined)(reading!);
+    void queueLine({ id: 'msg_back', conversationId: '1.2.1', at: 4, text: 'not for my notes', body: 'not for my notes', attachments: [], level: 'normal', mentions: [], as: 'normal' });
+  });
+  await stopped;
+  for (let i = 0; i < 100 && !draftFor('1.3.1').peek().notSent; i++) await pause();
+  assert.ok(refused);
+  assert.deepEqual(['1.2.1', '1.3.1'].map((id) => draftFor(id).peek().text.includes('not for my notes')), [false, true]);
 });
 
 test('while another PC\'s chats come in after the join, a row always names the chat the PC has under its id', async () => {
