@@ -15,7 +15,7 @@ import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-voices.ts';
 import { MUTE_OUT_MS } from '../../../src/runtime/calls/realtime/newest.ts';
-import { MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { LATE_MS, MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { GPT_LIVE_MODEL } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { AUDIO_PORT_LEG } from '../../../src/shared/model/call.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
@@ -283,7 +283,7 @@ test('watchdog, 7.1.39: a newer GPT-Live model that opens and never answers – 
   const callId = await v.start();
   assert.deepEqual(api.asked, [NEWER]);
   v.attached[0].session.tell('Say: the build is done.');
-  v.timers.advance(MUTE_MS);
+  v.timers.advance(LATE_MS);
   assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), [{ type: VOICE_RENEW }]);
   await v.voice.connect(callId, DEVICE.key, 'v=0 renewed', { renew: true });
   assert.deepEqual(api.asked, [NEWER, GPT_LIVE_MODEL], 'not the silent one again');
@@ -291,7 +291,7 @@ test('watchdog, 7.1.39: a newer GPT-Live model that opens and never answers – 
   assert.equal(v.attached.length, 1, 'and keeps its session');
   v.log.end(callId);
   v.log.end(await v.start());
-  assert.deepEqual(api.asked.slice(2), [GPT_LIVE_MODEL], 'the next call does not begin with three silent seconds');
+  assert.deepEqual(api.asked.slice(2), [GPT_LIVE_MODEL], 'the next call does not begin with the same silence');
   v.h.clock.advance(MUTE_OUT_MS);
   await v.start();
   assert.deepEqual(api.asked.slice(3), [NEWER], 'after a day it gets its chance again');

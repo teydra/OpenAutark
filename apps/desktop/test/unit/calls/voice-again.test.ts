@@ -88,6 +88,73 @@ test('handing the words on answers them, but proves no voice: the next words lef
   }
 });
 
+test('words written down only after they were handed on wait for nothing', async () => {
+  for (const life of ['delegated', 'toolCall'] as const) {
+    const v = onKey();
+    await v.start();
+    const { events } = v.opened[0];
+    events.speechStarted();
+    if (life === 'delegated') events.delegated('Build the page.', 'now'); else await events.toolCall('agent_status', {});
+    v.timers.advance(400);
+    events.heard('Build the page.', 'person-mic');
+    v.timers.advance(LATE_MS * 3);
+    assert.equal(renewals(v), 0, life);
+    v.voice.stop();
+  }
+});
+
+/** What a renewed voice was told, in order. */
+const toldTo = (v: Voices, index: number) => v.opened[index].session.said.filter((line) => line.startsWith('tell: '));
+
+test('one more tell is no new wait for a newer model, and the tested one gets them all', async () => {
+  const v = onKey();
+  const callId = await v.start();
+  v.attached[0].session.tell('Say: the build is done.');
+  v.timers.advance(2_500);
+  v.attached[0].session.tell('Say: the page is online.');
+  v.timers.advance(LATE_MS - 2_500 - 1);
+  assert.equal(renewals(v), 0);
+  v.timers.advance(1);
+  assert.equal(renewals(v), 1);
+  await v.voice.connect(callId, DEVICE.key, 'v=0 renewed', { renew: true });
+  assert.deepEqual(toldTo(v, 1).map((line) => /build is done|page is online/.exec(line)?.[0]), ['build is done', 'page is online']);
+  v.voice.stop();
+});
+
+test('what a person says while a silent voice is found out and renewed reaches the next one, on a tested model too', async () => {
+  for (const listed of [[GPT_LIVE_MODEL], [NEWER, GPT_LIVE_MODEL]]) {
+    const v = onKey(listed);
+    const callId = await v.start();
+    v.attached[0].session.tell('Say: the build is done.');
+    v.timers.advance(1_000);
+    v.opened[0].events.heard('Are you there?', 'person-mic');
+    v.timers.advance(LATE_MS);
+    assert.equal(renewals(v), 1, listed[0]);
+    v.opened[0].events.heard('Hello?', 'person-mic');
+    await v.voice.connect(callId, DEVICE.key, 'v=0 renewed', { renew: true });
+    const told = toldTo(v, 1);
+    assert.equal(told.length, 2, listed[0]);
+    assert.match(told[0], /the build is done/);
+    assert.match(told[1], /"Are you there\? Hello\?"/);
+    v.voice.stop();
+  }
+});
+
+test('an answer that begins while the device already offers again is cut: the tested model gives it, and is watched itself', async () => {
+  const v = onKey();
+  const callId = await v.start();
+  v.opened[0].events.heard('What is new?', 'person-mic');
+  v.timers.advance(LATE_MS);
+  assert.equal(renewals(v), 1);
+  v.opened[0].events.answerStarted();
+  await v.voice.connect(callId, DEVICE.key, 'v=0 renewed', { renew: true });
+  assert.equal(v.opened[1].model, GPT_LIVE_MODEL);
+  assert.match(toldTo(v, 1).join(), /"What is new\?"/);
+  v.timers.advance(MUTE_MS);
+  assert.equal(renewals(v), 2, 'the late answer of the first proves nothing about the second');
+  v.voice.stop();
+});
+
 test('a person who talks long or thinks aloud is waited for', async () => {
   const v = onKey();
   await v.start();

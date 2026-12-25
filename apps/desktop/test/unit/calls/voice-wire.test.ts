@@ -268,13 +268,69 @@ test('a socket\'s newer model that takes a tell and stays silent: the tested one
   tested.s.voices.stop();
 });
 
+test('a socket\'s newer model that announces an answer, even with its words, but sends no sound is as silent as before', async () => {
+  const { s, opened, wait } = await newerSocket();
+  opened[0].sink.heard('What is new?');
+  await wait(1_000);
+  opened[0].sink.answerStarted();
+  opened[0].sink.said('All green.');
+  opened[0].sink.answerDone();
+  await wait(LATE_MS - 1_000);
+  assert.deepEqual(opened.map((one) => one.model), [NEWER, CONFIG.model]);
+  assert.deepEqual(opened[1].did, ['user: What is new?']);
+  s.voices.stop();
+
+  const left = await newerSocket();
+  left.opened[0].sink.heard('What is new?');
+  left.opened[0].sink.answerStarted();
+  await left.wait(MUTE_MS);
+  left.s.voices.end(CALL);
+  assert.ok(left.s.voices.refused.has(ACCOUNT.id, NEWER), 'who hangs up on it gets the tested one next time');
+  left.s.voices.stop();
+});
+
+test('a cough after the question does not hold the tested model back; a long sentence whose words come late is waited for', async () => {
+  const cough = await newerSocket();
+  cough.opened[0].sink.heard('What is new?');
+  await cough.wait(2_500);
+  cough.opened[0].sink.speechStarted();
+  await cough.wait(300);
+  cough.opened[0].sink.speechEnded?.();
+  await cough.wait(LATE_MS - 2_500 - 1);
+  assert.equal(cough.opened.length, 1);
+  await cough.wait(1);
+  assert.equal(cough.opened.length, 2, 'six seconds and the cough, not thirty');
+  cough.s.voices.stop();
+
+  const { s, opened, wait } = await newerSocket();
+  const { sink } = opened[0];
+  sink.speechStarted();
+  await wait(400);
+  sink.speechEnded?.();
+  sink.heard('Hi.');
+  await wait(300);
+  sink.speechStarted();
+  await wait(1_000);
+  sink.heardPartial?.('So this is'); // the first words come mid-sentence, and then none for long
+  await wait(LATE_MS * 2);
+  assert.equal(opened.length, 1, 'they still speak');
+  sink.speechEnded?.();
+  sink.heard('So this is what I want, and more.');
+  await wait(LATE_MS - 1);
+  assert.equal(opened.length, 1, 'the whole wait begins when they are done');
+  await wait(1);
+  assert.equal(opened.length, 2);
+  assert.deepEqual(opened[1].did, ['user: Hi. So this is what I want, and more.']);
+  s.voices.stop();
+});
+
 test('a socket\'s newer model that answers while the tested one opens keeps the call', async () => {
   let open!: () => void;
   const { s, opened, handle, ended, wait } = await newerSocket(() => new Promise((resolve) => { open = resolve; }));
   opened[0].sink.heard('What is new?');
   await wait(LATE_MS);
   assert.equal(opened.length, 2);
-  opened[0].sink.answerStarted();
+  opened[0].sink.audio(new Uint8Array(2));
   open();
   await settled();
   assert.deepEqual([opened[0].did, opened[1].did], [[], ['close']]);

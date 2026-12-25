@@ -231,6 +231,8 @@ export interface LiveVoiceEvents {
   /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – it stands in the transcript, the agents get no line of it (voice/live-answers.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
+  /** They stopped, where the engine says so: words may follow, or it was only a sound. */
+  speechEnded?(): void;
   /** How loud one more piece of the person's own sound was (its highest sample, 0–32768), where the engine sends that sound back: it comes well before their first word. */
   micLevel?(peak: number): void;
   answerStarted(): void;

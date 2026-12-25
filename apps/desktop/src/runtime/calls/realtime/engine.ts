@@ -38,6 +38,8 @@ export interface VoiceEngineEvents {
   audio(pcm: Uint8Array): void;
   /** The person started talking (the engine's turn detection) – an answer playing must stop now. */
   speechStarted(): void;
+  /** They stopped, where the engine says so: words may follow, or it was only a sound. */
+  speechEnded?(): void;
   answerStarted(): void;
   answerDone(): void;
   /** What the person said (the engine's input transcription). */

@@ -190,6 +190,9 @@ class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
         if (this.answering) this.vadCut = true; // interrupt_response: the server cancels it itself
         this.events.speechStarted();
         break;
+      case 'input_audio_buffer.speech_stopped':
+        this.events.speechEnded?.();
+        break;
       case 'conversation.item.input_audio_transcription.delta':
         this.partial(event);
         break;

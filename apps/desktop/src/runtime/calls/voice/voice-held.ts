@@ -16,7 +16,7 @@ import type { Level } from './mic-level.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { EngineLegs } from './voice-engines.ts';
-import type { Unanswered } from './voice-renew.ts';
+import type { Talk, Unanswered } from './voice-renew.ts';
 
 export interface VoiceCallsDeps {
   services: () => RuntimeServices;
@@ -97,13 +97,15 @@ export interface Held {
   legs?: EngineLegs;
   /** The engine session's generation: a renewal makes a new one, and the old one's late events go nowhere. */
   gen: number;
-  /** The session started an answer once: it is not mute (voice-renew.ts). */
+  /** The session gave an answer once: it is not mute (voice-renew.ts). */
   proven?: boolean;
   /** Tells it took before its first answer (sent again to a renewed session). */
   pending: string[];
   muteTimer?: unknown;
-  /** What a newer model was asked and has not answered yet (voice-renew.ts). */
+  /** What it was asked and has not answered yet, whether the person talks right now, and when it last handed something on (voice-renew.ts). */
   unanswered?: Unanswered;
+  talk?: Talk;
+  handedAt?: number;
   /** Whether its answers reach the device, once that offers to say (arrival.ts). */
   arrival?: Arrival;
   renews: number;

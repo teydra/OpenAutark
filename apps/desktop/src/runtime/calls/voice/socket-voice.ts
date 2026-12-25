@@ -144,6 +144,7 @@ function mapEvents(events: LiveVoiceEvents, onAudio: ((pcm: Uint8Array) => void)
   return {
     audio: (pcm) => { onAudio?.(pcm); events.answerDelta?.(); },
     speechStarted: () => events.speechStarted(),
+    speechEnded: () => events.speechEnded?.(),
     answerStarted: () => events.answerStarted(),
     answerDone: () => events.answerDone(),
     heard: (text) => events.heard(text, source),
