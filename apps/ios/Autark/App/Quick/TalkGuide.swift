@@ -182,7 +182,7 @@ struct TalkGuideContent: View {
             Text(LocalizedStringKey(words.notListed)).font(.subheadline).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true)
             Button { open(TalkGuideWords.newShortcutLink) } label: {
                 Label(words.newShortcut, systemImage: "arrow.up.forward.app").font(.callout.weight(.semibold)).multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44).contentShape(Rectangle())
+                    .frame(minHeight: 44).fixedSize(horizontal: false, vertical: true).contentShape(Rectangle()) // in this order: two lines need more than 44
             }
             .foregroundStyle(Look.link).accessibilityIdentifier("hey-shortcut")
         }
@@ -225,15 +225,15 @@ struct TalkGuideContent: View {
                     Button(words.delete, role: .destructive) { talk.delete(take) }.font(.callout.weight(.medium)).frame(minHeight: 44)
                 }
             }
-            Button(words.send) { talk.sendNow(model) }.font(.callout.weight(.semibold)).foregroundStyle(Look.link).frame(minHeight: 44)
+            Button(words.send) { talk.sendNow(model) }.font(.callout.weight(.semibold)).foregroundStyle(Look.link).frame(minHeight: 44).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func button(_ words: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(words).font(.headline).foregroundStyle(.white)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                .padding(12).frame(maxWidth: .infinity, minHeight: 56)
+                .multilineTextAlignment(.center)
+                .padding(12).frame(maxWidth: .infinity, minHeight: 56).fixedSize(horizontal: false, vertical: true)
                 .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
