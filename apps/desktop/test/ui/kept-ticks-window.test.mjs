@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, chromium } from 'playwright-core';
+import { channel } from '../e2e/lib/guest-rig.mjs';
 import { connect, ownPageUrl, startRuntime } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
@@ -31,6 +32,17 @@ const record = () => {
     if (now.length && now.join() !== window.__ticks.at(-1)?.join()) window.__ticks.push(now);
   };
   new MutationObserver(look).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+};
+/** In the app window, before its own code: its questions about ticks get no answer while HOLD is set; all else passes. The window
+ *  speaks with its runtime over a MessagePort (ui/lib/rpc.ts), so they are held there. `window.__held` counts them. */
+const HOLD = 'test.hold-ticks';
+const holdTicks = (key) => {
+  window.__held = 0;
+  const post = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function postMessage(frame, ...rest) {
+    if (frame?.method === 'sync.receipts' && sessionStorage.getItem(key)) { window.__held += 1; return; }
+    post.call(this, frame, ...rest);
+  };
 };
 const drawn = (page) => page.evaluate(() => window.__ticks);
 const states = (page) => page.evaluate(() => [...document.querySelectorAll('article.message.human')].map((line) => line.querySelector('.receipt')?.classList[1] ?? 'none'));
@@ -73,9 +85,7 @@ test('the app window: loaded again, and closed and started again, it shows two t
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
   const errors = [];
-  const asked = { held: 0 };
-  let holding = false;
-  /** The app started on the profile. Its page's questions about ticks get no answer while `holding`; all else passes. */
+  /** The app started on the profile. */
   const start = async () => {
     const since = Date.now();
     app = await electron.launch({
@@ -86,35 +96,26 @@ test('the app window: loaded again, and closed and started again, it shows two t
     page.on('pageerror', (error) => errors.push(error.message));
     await page.waitForSelector('.shell, .mobile-shell', { timeout: 60_000 });
     await app.context().addInitScript(record);
-    await app.context().routeWebSocket(/\/ws$/, (ws) => {
-      const server = ws.connectToServer();
-      ws.onMessage((raw) => {
-        let frame;
-        try { frame = JSON.parse(String(raw)); } catch { /* passed on */ }
-        if (holding && frame?.method === 'sync.receipts') asked.held += 1;
-        else server.send(raw);
-      });
-    });
+    await app.context().addInitScript(holdTicks, HOLD);
     const info = await runtimeInfo(profile, 60_000, since);
     rpc = await connect(info.port, info.token, 'cli');
     return page;
   };
   /** The page loaded again with the receipts held back: what it draws until well after it asked. */
   const againWithoutAnswer = async (page, chat, name) => {
-    holding = true;
-    asked.held = 0;
+    await page.evaluate((key) => sessionStorage.setItem(key, '1'), HOLD);
     await page.reload();
     await page.waitForSelector('.shell, .mobile-shell', { timeout: 60_000 });
     await openChat(page, chat);
     await bothLines(page);
     await page.waitForTimeout(1500);
     await shot(page, name);
-    assert.ok(asked.held > 0, `${name}: the page asked for its ticks and got no answer`);
+    assert.ok(await page.evaluate(() => window.__held) > 0, `${name}: the page asked for its ticks and got no answer`);
     const all = await drawn(page);
     t.diagnostic(`${name}: ${JSON.stringify(all)}`);
     assert.deepEqual(await states(page), CONFIRMED, `${name}: both lines show what was confirmed before`);
     assert.ok(!all.flat().includes('sent'), `${name}: never one tick, not even for a moment: ${JSON.stringify(all)}`);
-    holding = false;
+    await page.evaluate((key) => sessionStorage.removeItem(key), HOLD);
   };
 
   let page = await start();
@@ -146,7 +147,9 @@ test('the app window: loaded again, and closed and started again, it shows two t
 test('a phone-width page: loaded again, and closed and opened again, it shows two ticks while its PC is away', { timeout: 180_000 }, async (t) => {
   const runtime = await startRuntime();
   t.after(() => runtime.stop());
-  const browser = await chromium.launch({ executablePath: process.env.AUTARK_TEST_CHROMIUM, args: ['--mute-audio'] });
+  // The installed browser, as in the other tests that open the whole page: in Playwright's bare headless shell its tab crashed (25.12.2026).
+  const executablePath = process.env.AUTARK_TEST_CHROMIUM;
+  const browser = await chromium.launch({ ...(executablePath ? { executablePath } : channel ? { channel } : {}), headless: true, args: ['--disable-gpu', '--mute-audio'] });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await context.addInitScript(record);
@@ -158,9 +161,13 @@ test('a phone-width page: loaded again, and closed and opened again, it shows tw
     sockets.add(ws);
   });
   const errors = [];
+  const said = []; // what the page's console and its failed requests say, for a page that does not open
   const open = async () => {
     const page = await context.newPage();
+    page.on('console', (line) => { if (line.type() === 'error') said.push(line.text().slice(0, 300)); });
+    page.on('requestfailed', (request) => said.push(`${request.url().split('#')[0]} ${request.failure()?.errorText}`));
     page.on('pageerror', (error) => errors.push(error.message));
+    page.on('crash', () => errors.push('the tab crashed'));
     return page;
   };
   const noPc = (page) => page.locator('.status-note[data-notice="connection"]').waitFor({ timeout: 15_000 });
@@ -177,7 +184,11 @@ test('a phone-width page: loaded again, and closed and opened again, it shows tw
 
   let page = await open();
   await page.goto(ownPageUrl(runtime));
-  await page.locator('.mobile-shell').waitFor();
+  await page.locator('.mobile-shell').waitFor().catch(async (error) => {
+    await shot(page, 'phone-did-not-open').catch(() => undefined); // a crashed tab gives neither picture nor content
+    const body = await page.locator('body').innerHTML({ timeout: 2_000 }).catch(() => 'no content');
+    throw new Error([error.message, page.url().replace(/#token=.*/, '#token'), ...errors, ...said, body.slice(0, 1500)].join('\n'));
+  });
   await page.waitForFunction(() => Boolean(localStorage.getItem('wf.token')), null, { timeout: 30_000 });
   const chat = await chatWithTicks(runtime.client);
   await openChat(page, chat);
