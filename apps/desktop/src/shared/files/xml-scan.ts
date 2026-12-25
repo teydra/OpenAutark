@@ -73,7 +73,11 @@ export function* xmlTokens(xml: string): Generator<XmlToken> {
       let stop = start;
       if (nameStart(xml.charCodeAt(stop))) while (stop < xml.length && nameChar(xml.charCodeAt(stop))) stop++;
       const end = stop > start ? tagEnd(xml, stop) : -1;
-      if (end < 0) { at = lt + 1; continue; } // no tag: the '<' is skipped, what follows reads as text
+      if (end < 0) { // no tag: the '<' is skipped, what follows reads as text; of a run of them only the last can start one
+        at = lt + 1;
+        while (xml.charCodeAt(at) === 60 && xml.charCodeAt(at + 1) === 60) at++;
+        continue;
+      }
       const name = xml.slice(start, stop);
       if (close) yield { kind: 'close', name };
       else {

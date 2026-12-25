@@ -47,6 +47,7 @@
 // relay it moves no cursor, and on a split lane too (dispatcher.ts tell).
 // 08.12.2026: steeredSeq and others only say what was offered (never twice); on an engine that confirms later (Claude Code,
 // the HTTP loop) the lines stay in control.unconfirmed until a model request has them, and the finish reads no further.
+// 25.12.2026 (6.1.39): only the session that was told has a note or a line: control.told takes both back when the run goes on without it.
 // Owns: that rendering, the steer call, control.steeredSeq after a successful steer, control.others and control.unconfirmed.
 // Never: includes the agent's own lines among the new ones or other status lines, skips past a line that is held back (it must reach
 // the agent later in full; a row still streaming holds no final text and is passed – its answer takes a new seq at
@@ -207,6 +208,9 @@ export type SteerResult = 'all' | 'held' | 'refused';
 
 type SteeredRun = { agentId: string; runId: string; control: TurnControl };
 
+/** Runs once the turn has a note; what it returns makes the note unread again. */
+export type Taken = () => void | (() => void);
+
 /** Why a running turn cannot take steered text now: 'refused' before it is bound to its engine (tried again), 'held' on an engine that never steers (ACP: the next turn). */
 function cannotSteer(run: SteeredRun): SteerResult | undefined {
   if (!run.control.engine) return 'refused';
@@ -217,20 +221,31 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
  * Hands `text` to the running turn's engine and journals `note` with the masked text (`said`; a relay's `text`) as a run note (best effort); 'refused' when the engine did not
  * take it or the turn ended meanwhile. `lines`: the chat lines in `text` – on an engine that confirms later they stay
  * unconfirmed, and so unread (turn-types.ts hadTo), until it does. `taken` runs once the turn has the text (confirmed,
- * where its engine confirms); such a text is no new message: calls the model already chose still run.
+ * where its engine confirms); such a text is no new message: calls the model already chose still run. 6.1.39: only the session
+ * that was told has it, so both can be taken back (control.told): when the run goes on without that session (turn.ts bindTurn –
+ * another account, a renewed session), the lines are unread again and the undo `taken` gave runs.
  */
-async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean, lines?: OfferedLines, taken?: () => void): Promise<'all' | 'refused'> {
-  const engine = run.control.engine!;
+async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean, lines?: OfferedLines, taken?: Taken): Promise<'all' | 'refused'> {
+  const { control } = run;
+  const engine = control.engine!;
   const pending = engine.steerConfirms ? lines : undefined;
-  const confirmed = engine.steerConfirms && (pending || taken) ? () => { if (pending) run.control.unconfirmed?.delete(pending); taken?.(); } : undefined;
-  if (pending) (run.control.unconfirmed ??= new Set()).add(pending);
+  const told = (control.told ??= []);
+  const unread = () => { if (lines) (control.unconfirmed ??= new Set()).add(lines); };
+  const has = () => {
+    if (control.told !== told) { unread(); return; } // the run went on without that session meanwhile
+    if (lines) { control.unconfirmed?.delete(lines); told.push(unread); }
+    const untell = taken?.();
+    if (untell) told.push(untell);
+  };
+  const confirmed = engine.steerConfirms && (pending || taken) ? has : undefined;
+  if (pending) unread();
   let ok = false;
   try { ok = await (taken ? engine.steer!(run.runId, text, confirmed, true) : engine.steer!(run.runId, text, confirmed)); } catch (error) {
     services.log.info('steer failed', { agentId: run.agentId, error: String(error) });
   }
-  if (!ok && pending) run.control.unconfirmed?.delete(pending); // not offered: the cursor below does not move either
+  if (!ok && pending) control.unconfirmed?.delete(pending); // not offered: the cursor below does not move either
   if (!ok || !stillRunning()) return 'refused';
-  if (!engine.steerConfirms) taken?.();
+  if (!engine.steerConfirms) has();
   let said: string | undefined;
   try { said = services.secrets.redact(text); } catch { /* never stored unmasked: the note stands without the words */ }
   try { services.runs.item(run.runId, { kind: 'note', data: said === undefined ? note : { ...note, ['relayed' in note ? 'text' : 'said']: said }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
@@ -311,7 +326,7 @@ export function hasPerson(services: Pick<RuntimeServices, 'chats'>, conversation
  * read at its next step; journaled as a run note. 'refused': its engine did not take it now (its turn had not started, or
  * just ended – the dispatcher tries again while it runs); 'held': an engine that never steers.
  */
-export async function steerNote(services: RuntimeServices, run: SteeredRun, text: string, stillRunning: () => boolean, taken?: () => void): Promise<SteerResult> {
+export async function steerNote(services: RuntimeServices, run: SteeredRun, text: string, stillRunning: () => boolean, taken?: Taken): Promise<SteerResult> {
   return cannotSteer(run) ?? push(services, run, text, { told: { chars: text.length } }, stillRunning, undefined, taken);
 }
 
@@ -327,6 +342,6 @@ export async function steerRelay(services: RuntimeServices, run: SteeredRun, tex
   const engine = run.control.engine;
   if (!engine?.steer || !text.trim()) return false;
   if (mode === 'next' && !LANDS_AT_NEXT_REQUEST.has(engine.id)) return false;
-  // journaled with its text: the ledger keeps it in my record, so a failover, rebuild or fold still has it (context/ledger/capture.ts)
+  // journaled with its text, for whoever reads the run; a rebuilt input does not hold it
   return await push(services, run, text, { relayed: { mode, chars: text.length } }, stillRunning) === 'all';
 }

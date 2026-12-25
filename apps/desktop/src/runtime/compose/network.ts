@@ -194,6 +194,7 @@ export function createNetwork(options: NetworkOptions): Network {
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
     },
     relay: { state: () => devices.meeting.state(), media: () => devices.meeting.mediaRelay() }, // the meeting server
+    door: devices.door,
     ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)
   };
 

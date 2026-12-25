@@ -5,10 +5,12 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
+import { removedBy } from '../../accounts/only-me.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
@@ -45,7 +47,7 @@ export interface Has { after: number; at: number; replay?: number; unread?: numb
 export async function servePage(sync: DeviceSync, params: unknown, id: string): Promise<Page> {
   const peer = sync.peer(id);
   if (!peer) throw new WorkforceError('forbidden', 'This device takes no sync from that device.');
-  await sync.ready;
+  if (peer.device.kind === 'pc') await sync.ready; // a phone or browser takes PAGE_KINDS only, noted before the first look returns (pull.ts)
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const ask = (params ?? {}) as Ask;
@@ -147,7 +149,10 @@ export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | unde
   if (!kind) return undefined;
   const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
   if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;
-  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state };
+  // A withdrawal heard as a member can never speak for the company, not even before the gift settles.
+  if (line.kind === 'accounts' && line.gone && sync.self()?.user.role === 'ceo' && withdrawnAt(sync.s.db, line) !== undefined) return undefined;
+  const who = line.gone && line.kind === 'accounts' ? removedBy(line.h) : undefined;
+  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state, ...(who ? { who } : {}) };
 }
 
 /** A person's line, for their device's: one who came with the lists alone has none until the next look, and gets it here – at 0, as there (pull.ts). */

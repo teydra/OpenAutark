@@ -97,9 +97,12 @@ export class RunningWork<C extends WorkClient> {
     beginLook(this.host.services().bus, this.seen);
   }
 
-  /** A client that follows sees the work until its lease ends; an older one cannot say that its page is hidden, so it always does. */
+  /** A client that follows sees the work until its lease ends; an older one cannot say that its page is hidden, so it always does.
+   *  A page of <data>/pages that only listens is no look: the window it stands in says whether somebody sees it. */
   private readonly seen = (): boolean => {
-    for (const client of this.host.clients) if (client.topics.has('org') && (client.follow?.on ?? true)) return true;
+    for (const { scope, topics, follow } of this.host.clients) {
+      if (topics.has('org') && (follow?.on ?? !(scope.kind === 'owner' && scope.page))) return true;
+    }
     return false;
   };
 

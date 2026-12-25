@@ -77,6 +77,22 @@ test('every channel of the contract is registered', () => {
   }
 });
 
+test('only the company window may ask for the user picker; no arguments or data in return', async () => {
+  let times = 0;
+  const { ipc, e } = setup({ showLocalUsers: async () => { ++times; } });
+  for (const event of [e.subFrame, e.otherWindow, e.navigatedAway]) {
+    assert.equal((await ipc.invoke(event, IPC.showLocalUsers)).ok, false);
+  }
+  assert.equal((await ipc.invoke(e.app, IPC.showLocalUsers, { op: 'list' })).ok, false);
+  assert.equal(times, 0);
+  assert.deepEqual(await ipc.invoke(e.app, IPC.showLocalUsers), { ok: true, value: null });
+  assert.equal(times, 1);
+  const unavailable = await setup().ipc.invoke(e.app, IPC.showLocalUsers);
+  assert.equal(unavailable.ok, false);
+  const failure = setup({ showLocalUsers: async () => { throw new Error('private details'); } });
+  assert.deepEqual(await failure.ipc.invoke(e.app, IPC.showLocalUsers), unavailable);
+});
+
 test('bubble handle accepts a gesture only from the main app, and reports the current state', async () => {
   const steps: string[] = [];
   const state = { available: true, out: false };

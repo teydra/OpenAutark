@@ -112,6 +112,20 @@ test('a rejected login is refreshed by the account\'s own Codex server and read 
   } finally { t.done(); }
 });
 
+test('5.1.32: a stopped hearing does not refresh or try the recording again after rejection', async () => {
+  const t = setup({ answers: [{ status: 401 }] });
+  const stop = new AbortController();
+  try {
+    await assert.rejects(planTranscribe(t.services, t.ref, 'de', async (...args) => {
+      const response = await t.fetch(...args);
+      stop.abort();
+      return response;
+    }, stop.signal), (error: unknown) => error === stop.signal.reason);
+    assert.equal(t.calls.length, 1);
+    assert.deepEqual(t.requests, []);
+  } finally { t.done(); }
+});
+
 test('a second rejection ends it, a failed refresh too: a user-safe error, never a loop, never a token in the message', async () => {
   const again = setup({ answers: [{ status: 401 }, { status: 401 }, { status: 200, body: { text: 'nie' } }], refreshWrites: { tokens: { access_token: 'tok-second' } } });
   try {

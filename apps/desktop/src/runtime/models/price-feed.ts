@@ -17,9 +17,14 @@ import { KvRepo } from '../store/kv.ts';
 export const PRICE_FEED_URL = 'https://openrouter.ai/api/v1/models';
 /** One fetch in six hours at most: a new model is described the day it appears. */
 export const PRICE_FEED_MS = 6 * 60 * 60_000;
-/** After a failure, the next try waits this long (no retry storm on a flaky network). */
-const RETRY_MS = 6 * 60 * 60_000;
-const TIMEOUT_MS = 20_000;
+/** After a failure, the next try waits at least this long (no retry storm on a flaky network). */
+const RETRY_MS = 60 * 60_000;
+/**
+ * Nobody waits for this answer, so it may take its time. Every step of a download waits for the runtime's one thread, and with
+ * many turns at work that is late: on 24.12.2026 a 0.1 MB file took 15 s in the app and under 1 s beside it, and the 1 MB
+ * list ran into the 20 s this limit used to be (13.1.5).
+ */
+const TIMEOUT_MS = 120_000;
 const MAX_ENTRIES = 3000;
 const MAX_PRICE_PER_M = 10_000;
 /** Longest description kept: it stands in one cell of the table every agent reads. */
@@ -104,7 +109,7 @@ export function storedFeed(db: Db): FeedPrices {
   return out;
 }
 
-/** Is a fetch due now (the last good list is older than PRICE_FEED_MS and the last failure lies 6 h back)? A list stored without days and descriptions counts as old. */
+/** Is a fetch due now (the last good list is older than PRICE_FEED_MS and the last failure lies an hour back)? A list stored without days and descriptions counts as old. */
 export function feedDue(db: Db, now: number): boolean {
   const value = stored(db);
   if (!value) return true;

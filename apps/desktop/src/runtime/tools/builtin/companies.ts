@@ -53,7 +53,7 @@ export function withOwnFacts(services: RuntimeServices, entries: CompanyEntry[])
   });
 }
 
-const NOTE = 'A tool runs in another of these companies through tools.call with company (its name as given here): {"name": …, "args": {…}, "company": "…"}; the result names the company that acted. tools.find run that way finds the tools it has, its connected apps and mailboxes among them. Where the role is "employee" the person works for another firm: calls from other companies are not taken there, and none go out from there; a company that does not run takes calls once it is opened.';
+const NOTE = 'A tool runs in another of these companies through tools.call with company (its name as given here): {"name": …, "args": {…}, "company": "…"}; the result names the company that acted. tools.find run that way finds the tools it has, its connected apps and mailboxes among them. Where the role is "employee" the person works for another firm: calls from other companies are not taken there, and none go out from there; a company that rests, because nothing in it was needed, starts by itself for a call, and one its person closed takes calls once it is opened.';
 
 const list = defineTool<Record<string, never>>({
   name: 'companies.list',
