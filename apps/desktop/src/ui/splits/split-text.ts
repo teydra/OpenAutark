@@ -11,6 +11,7 @@ import type { AgentActivity } from '../../shared/model/runs.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import type { SplitGroupView, SplitStatus, SplitView } from '../../shared/model/splits.ts';
 import { effortLabel } from '../chat/live-text.ts';
+import { dayMonth } from '../lib/format.ts';
 import { durationText } from '../../shared/text/run-notes.ts';
 
 /** The parent's tool call that splits its work (runtime/tools/builtin/agents-split.ts). */
@@ -22,6 +23,9 @@ export const SPLIT_STATUS_LABEL: Record<SplitStatus, string> = {
 
 /** The state a person reads: a part that ran and left a command running is "Waiting", not "Queued" as if it had not begun (2.1.189). */
 export const shownStatus = (split: Pick<SplitView, 'status' | 'waits'>): SplitStatus => (split.waits ? 'pending' : split.status);
+
+/** That state in words; a part between two turns in the task or chat it stays with is "Resting" (25.12.2026). */
+export const statusLabel = (split: Pick<SplitView, 'status' | 'waits'>): string => (split.waits?.stays ? 'Resting' : SPLIT_STATUS_LABEL[shownStatus(split)]);
 
 /** The 16 px icon slot of a split row: a spinner while it runs, one icon per other state. */
 export type SplitIconKind = 'waiting' | 'running' | 'done' | 'failed' | 'stopped' | 'skipped';
@@ -55,9 +59,9 @@ export function groupDone(group: Pick<SplitGroupView, 'parts' | 'splits'>): stri
   return `${counts.done} of ${counts.total} done`;
 }
 
-/** A group still at work: started and not every part settled (pending = the parent's turn has not ended yet). */
+/** A group still at work: started and not every part settled (pending = the parent's turn has not ended yet) or at rest where it stays, for days. */
 export function isLiveGroup(group: Pick<SplitGroupView, 'status' | 'splits'>): boolean {
-  return group.status === 'running' && group.splits.some((split) => !isSettled(split.status));
+  return group.status === 'running' && group.splits.some((split) => !isSettled(split.status) && !split.waits?.stays);
 }
 
 /** "#3 Check the invoices" */
@@ -168,8 +172,9 @@ export function partStartedText(started: number, stepSince: number | undefined, 
   return `This part started ${clock(started)}${step}`;
 }
 
-/** Why a part is where it is: what it waits for and since when (2.1.189: a command it left in the background), else its error. */
+/** Why a part is where it is: what it waits for and since when (2.1.189: a command it left in the background), where it stays and since which day, else its error. */
 export function partReason(split: Pick<SplitView, 'error' | 'waits'>, clock: (at: number) => string): string {
+  if (split.waits?.stays !== undefined) return `${split.waits.line} since ${dayMonth(split.waits.since)}`;
   return split.waits ? `${split.waits.line}, since ${clock(split.waits.since)}` : split.error ?? '';
 }
 

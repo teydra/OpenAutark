@@ -4,13 +4,14 @@
 // "agents only "…"", "task thread "…""; archived ones marked), in a fixed order (newest chat first), so the section
 // changes only on a join, a leave, a lead or a rename. A chat with lines I have not seen yet (after my cursor in it,
 // never a line of mine, no status line) gets ` · N new · newest <author> <time>: "<preview>"`; the chat whose new lines
-// come in this very input gets no mark. At most MAX_CHATS lines – chats with news always among them.
+// come in this very input gets no mark, and one where a part of me stays says so instead (it reads them there). At most MAX_CHATS lines – chats with news always among them.
 // Every line the agent receives carries the same chat id (context/render.ts lineLabel); a <chat to="…"> block names it.
 // Owns: that section's lines and caps. Never: message text beyond the one preview line, or chats the agent is not in.
 import type { RuntimeServices } from '../contracts.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { stayingParts, staysHere } from './stay-words.ts';
 import { dueText, profileZone } from './time.ts';
 
 const MAX_CHATS = 40;
@@ -18,7 +19,7 @@ const PREVIEW_CHARS = 100;
 /** Unseen lines counted per chat (beyond: "N+ new"). */
 const MAX_COUNTED = 50;
 
-type Services = Pick<RuntimeServices, 'chats' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'people' | 'clock'>>;
+type Services = Pick<RuntimeServices, 'chats' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'people' | 'clock' | 'splits' | 'db'>>;
 
 /** " · 3 new · newest Jonas Thu 12 Nov 19:31: "…"" for lines after my cursor in `chat` ('' when none). */
 function newsMark(services: Services, chat: ConversationSummary, agentId: string): string {
@@ -82,7 +83,8 @@ export function chatOverview(services: Services, agentId: string, current?: stri
     .filter((chat) => chat.members.some((member) => member.memberId === agentId && !member.leftAt))
     .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   if (!chats.length) return '';
-  const marks = new Map(chats.map((chat) => [chat.id, chat.id === current ? '' : newsMark(services, chat, agentId)]));
+  const held = new Map(stayingParts(services, agentId).map((part) => [part.stay.conversationId, ` · ${staysHere(part.split.title)}`]));
+  const marks = new Map(chats.map((chat) => [chat.id, chat.id === current ? '' : held.get(chat.id) ?? newsMark(services, chat, agentId)]));
   const withNews = chats.filter((chat) => marks.get(chat.id));
   const room = Math.max(0, MAX_CHATS - withNews.length);
   const shown = new Set([...withNews.slice(0, MAX_CHATS), ...chats.filter((chat) => !marks.get(chat.id)).slice(0, room)].map((chat) => chat.id));
