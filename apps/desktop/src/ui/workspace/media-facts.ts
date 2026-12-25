@@ -35,7 +35,7 @@ export function textKind(mime: string, name: string): TextKind | null {
   if (['application/json', 'application/xml', 'application/x-yaml', 'application/yaml', 'application/x-ndjson'].includes(type)) return 'plain';
   return null;
 }
-/** The most of a text file the Media tab reads (files.read); a longer one says so and offers Save. */
+/** The most of a text file the Media tab reads whole (files.read); a longer one is read piece by piece (long-text: LongText.tsx, LongPage.tsx). */
 export const TEXT_VIEW_MAX = 2 * 1024 * 1024;
 
 /** Measured facts joined by " · "; empty when nothing is known. */
