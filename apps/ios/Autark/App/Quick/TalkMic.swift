@@ -30,7 +30,8 @@ final class TalkMic {
 
     init(attempt: Attempt? = nil) { self.attempt = attempt ?? { file in try TalkMic.record(file) } }
 
-    /// Records into `file` from the first real sound on; false when iOS did not give the microphone (nothing runs then). A refusal is
+    /// Records into `file` from the first real sound on; false when iOS did not give the microphone (nothing runs then, and no file is
+    /// left: if iOS ends the app while Siri asks, the next start would send that silence as a recording). A refusal is
     /// known at once. One second try covers a moment in which something else let go of it; on a real iPhone trying for 15 seconds never
     /// helped, so the person hears early.
     func start(_ file: URL) async -> Bool {
@@ -45,8 +46,9 @@ final class TalkMic {
                 if isRecording, level > TalkMic.digitalSilence { return true }
             }
             close()
-            return false
+            break
         }
+        try? FileManager.default.removeItem(at: file)
         return false
     }
 

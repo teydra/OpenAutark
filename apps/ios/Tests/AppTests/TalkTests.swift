@@ -236,6 +236,44 @@ final class TalkTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(begun), 2)
     }
 
+    /// iOS "gives" the microphone and lets only pure silence through: that is a refusal too, and the silence does not stay as a recording.
+    func testSilenceFromIosLeavesNoSound() async {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("silent-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: file) }
+        for silent in [true, false] {
+            let mic = TalkMic(attempt: { file in
+                let made = silent ? try FakeRecorder.at(file, level: -160) : nil
+                try Data(count: 36_000).write(to: file) // a second of it, or what a refused recorder left
+                return made
+            })
+            let started = await mic.start(file)
+            XCTAssertFalse(started)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    /// iOS ends the app while Siri still asks: what lies there then holds no sound, so the next start tidies it away and sends nothing.
+    func testWhileSiriAsksNoSoundLiesThere() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.locked = { true }
+        rig.phone.mic = {
+            TalkMic(attempt: { file in
+                let made = try FakeRecorder.at(file, level: -160)
+                try Data(count: 36_000).write(to: file)
+                return made
+            })
+        }
+        let talk = rig.talk()
+        var there = [String]()
+        try await talk.talk(.init(ask: {
+            there = (FileManager.default.enumerator(atPath: talk.box.folder.path)?.allObjects as? [String] ?? []).map { ($0 as NSString).lastPathComponent }
+            return nil
+        }))
+        XCTAssertTrue(there.contains("take.json"), "the request itself is there: \(there)")
+        XCTAssertFalse(there.contains("sound.wav"))
+    }
+
     /// Refused while Autark is not on screen: a notice with its own tone, never "Listening"; one tap on it records in the app.
     func testARefusalOffersATapAndThatTapRecords() async throws {
         let rig = try Rig()
