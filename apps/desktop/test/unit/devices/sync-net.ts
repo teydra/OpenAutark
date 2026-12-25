@@ -58,7 +58,7 @@ export class FakeNumbers implements Numbers {
   /** The rig's lists are one company's already: nothing moves (the real merge: runtime/numbers/lists.ts). */
   take(theirs: { users: UserEntry[]; devices: DeviceEntry[] }): Renumbered { for (const user of theirs.users) if (!this.userList.has(user.n)) this.userList.set(user.n, user); for (const device of theirs.devices) if (!this.deviceList.has(device.n)) this.deviceList.set(device.n, device); return { users: [], devices: [], added: { users: 0, devices: 0 }, restamped: 0, ids: [] }; }
   /** P5's join: this device becomes `me` of the lists it takes (the rig's lists are one company's already). */
-  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered { this.me = me; return this.take(theirs); }
+  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, along?: () => void): Renumbered { this.me = me; along?.(); return this.take(theirs); }
   setCommOnly(n: number, on: boolean): void {
     const device = this.deviceList.get(n);
     if (!device || device.commOnly === on) return;

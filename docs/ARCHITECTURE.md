@@ -1647,6 +1647,17 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   the newer account row wins, but not for mark and yes: `accounts.key_no` (migration 156) counts the swaps of a key and the words
   about it, the PC with more of them is right, and at a draw only what both say stands (`keyWord`). A PC on an app older than
   0.3.76-beta.7 counts nothing, so its newer row still brings them whole.
+* **Whose a plan login is** (`accounts/only-me.ts`, 24.12.2026): Everyone – `accounts.this_pc_only` off; CEOs – on, nobody
+  named: every CEO's PC has it, no member's device does; Only me – on, and `accounts.only_for` (migration 158, `Account.onlyFor`)
+  names the person by their users `ref`: their own PCs alone. A new plan starts as its person's alone (`accounts/switches.ts
+  firstWord`). In a company with several CEOs only whoever signed in to a plan keeps it to themselves, on the PC where they did or,
+  once it was theirs alone, on each of their PCs (`mayKeep`); plans from before stay the CEOs' there until somebody chooses.
+  Between two PCs the later choice counts (`onlyFor.at`, `onlyWord`), not the newer row. Another CEO's PC gets the row's removal
+  under the row's own version, only from the owner's PCs (`devices/sync/access.ts outgoing`), and drops the row, the login it copied and
+  the readings; on the owner's PCs neither that removal nor a change the other CEO made before they heard counts
+  (`devices/sync/plan-owner.ts`). A person's PC asks their other PCs once for the plans whose choice an older app passed over
+  (`position.ts plans`). Known limits: a PC on an app from before 158 can still pass the plan on or drop it until it is updated;
+  a login the other CEO's PC renewed just before it hears the choice can sign the owner out once.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",

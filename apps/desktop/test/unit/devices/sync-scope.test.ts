@@ -168,7 +168,7 @@ test('device advice goes only to an updated PC of this person; upgrading recover
   assert.ok(old.rows.length && !old.rows.some((row) => row.id === key), 'a client unaware of the user scope gets no copy to relay');
   const kv = new KvRepo(b.h.db);
   kv.set(POSITION_NS, a.id, { after: old.next, epoch: old.epoch, retry: [], first: false, ownRow: true, cleared: true, terms: true, back: true }, 0);
-  const position = positionOf(kv, b.sync.core.peer(a.id)!, [], 500, true);
+  const position = positionOf(kv, b.sync.core.peer(a.id)!, [], b.sync.core.self()!.user, b.h.db);
   assert.deepEqual(position.retry, [['settings', key]]);
   const updated = await core.serve({ ...position, who, deviceUse: true }, b.id);
   assert.equal(updated.rows.find((row) => row.id === key)?.s?.value, 'Shared PC');
