@@ -10,7 +10,7 @@ import { memoryIdb } from './memory-idb.ts';
 // inside the Android app (before the modules under test read it)
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l' } });
 const idb = memoryIdb();
-const { saveTake } = await import('../../../src/ui/pwa/takes.ts');
+const { newTake, saveTake } = await import('../../../src/ui/pwa/takes.ts');
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 const store = await import('../../../src/ui/pwa/kept-files.ts');
 const { keepFile, keptFile, holdsFile, filesReady, dropFiles, fileNamed, linesGone, forgetFiles, restartFileStore, rememberRef, rememberCopy, keptFor, keptRef, pictureRoom, TIDY_FILES, UNUSED_MS } = store;
@@ -161,7 +161,7 @@ test('a full disk: an unsent recording and a line on its way get the room of fil
   for (const id of ['v1', 'v2', 'v3', 'v4']) { own.now += HOUR; await keepFile(id, voice(6 * MB)); }
   const take = voice(MB);
   fullWith('v1');
-  await saveTake('k2', { blob: take, mime: take.type, seconds: 3, at: Date.now() });
+  await saveTake('k2', newTake(take, take.type, 3));
   assert.equal((idb.rows.get('take:k2') as { blob: Blob } | undefined)?.blob, take, 'the recording is stored');
   assert.deepEqual(bytesOf().sort(), ['v3', 'v4'], 'the longest not opened went, the others stay');
   fullWith('v3');
@@ -173,7 +173,7 @@ test('a full disk: an unsent recording and a line on its way get the room of fil
   await idle();
   idb.fault = { name: 'QuotaExceededError', when: () => true };
   await assert.rejects(pageStorage!.set('outbox:3', 'a third line'), { name: 'QuotaExceededError' });
-  await saveTake('k3', { blob: take, mime: take.type, seconds: 3, at: Date.now() });
+  await saveTake('k3', newTake(take, take.type, 3));
   assert.equal(idb.rows.has('take:k3'), false);
   idb.fault = undefined;
   await keepFile('y', voice(40));
@@ -188,7 +188,7 @@ test('a full disk: the room counts as made although a picture arrived meanwhile,
   fullWith('v1');
   let answer = slowFor('delete:file:v1');
   const take = voice(MB);
-  const saved = saveTake('k2', { blob: take, mime: take.type, seconds: 3, at: Date.now() });
+  const saved = saveTake('k2', newTake(take, take.type, 3));
   await rest();
   const came = keepFile('p1', picture(10));
   await rest();
@@ -224,7 +224,7 @@ test('a full disk refuses two writes at once: room is made for both, not only fo
   fullWith('v4'); // 18 MB make room for one of them
   const line = { body: '', held: { a: voice(10 * MB) } };
   const take = voice(9 * MB);
-  const both = Promise.all([pageStorage!.set('outbox:2', line), saveTake('k2', { blob: take, mime: take.type, seconds: 3, at: Date.now() })]);
+  const both = Promise.all([pageStorage!.set('outbox:2', line), saveTake('k2', newTake(take, take.type, 3))]);
   await rest();
   assert.deepEqual(bytesOf(), ids, 'nothing went yet');
   grant();
@@ -346,7 +346,7 @@ test('slow storage: what is known of a kept file comes after all, too', async (t
     assert.deepEqual([now, came], [undefined, []], slow);
     answer();
     await rest();
-    assert.deepEqual(came, ['a.mp4'], slow);
+    assert.deepEqual([...came], ['a.mp4'], slow);
     await keptRef('b', (known) => { came.push(known?.name); });
     await rest();
     assert.deepEqual(came, ['a.mp4', undefined], 'that nothing is kept is an answer, too');
