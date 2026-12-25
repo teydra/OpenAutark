@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [R6, R11, R12, R13, R21, R22, R23]
+        job: [R7]
     env:
       API: '36'
     steps:

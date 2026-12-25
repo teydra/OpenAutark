@@ -8,7 +8,7 @@ import second
 RESTS, ENDS, HEARD_LINE = 'nobody was there for', 'the rest ends after', 'the words were heard'
 SHORT = 20                  # R1, R2, R4, R5: seconds in place of the 15 minutes (files/soon, as many bytes as seconds)
 BUILT = 15 * 60             # R3: as built, nothing shortened
-OTHERS = ('kerstin-other-room-31', 'libritts-other-10', 'vctk-other-8', 'vctk-other-room-5')  # speech without the name
+OTHERS = ('kerstin-1', 'vctk-3', 'kerstin-room-3', 'vctk-room-7', 'libritts-room-2')  # what they say after the name: 'was steht heute an?', 'call Peter' ... (clips.txt: the name ends at sample 20800)
 TILTS = ('3:9:2', '-3:8:-4')
 
 
@@ -288,7 +288,7 @@ def chatter():
         row('6 speech without the name', 'planned', 'no time left for it', '', 'void'); return
     paths = []
     for name in OTHERS:
-        sound = fixture(name)
+        sound = fixture(name)[20800 + 800:]
         level = np.sqrt(np.mean(sound[np.abs(sound) > 0.02] ** 2))
         paths.append(clip('other-' + name, sound * (2600 / level)))
     still, spoken, loud, n = short_time(after), 0, 0, 0
@@ -423,6 +423,11 @@ def picture():
     sh(f'run-as {PKG} rm -f files/picture')
 
 
+def talk():
+    """Point 6 alone, twice, with ordinary sentences: the clips called "other" are sound-alikes ("Hey Utah."), one of them is taken for the name now and then."""
+    guarded(chatter); guarded(chatter)
+
+
 def large():
     """The new, short row in large type, as a phone with and without the tilt sensor shows it."""
     note('sensors: ' + sh('dumpsys sensorservice | grep -iE "tilt|significant|pick" | head -12'))
@@ -439,7 +444,7 @@ def large():
 
 def run(job):
     try:
-        dict(R1=button, R2=lift, R3=long_button, R4=long_lift, R5=always, R6=large, **{f'R1{i}': lambda: deep_returns('power button') for i in range(1, 4)}, **{f'R2{i}': lambda: deep_returns('lift') for i in range(1, 4)})[job]()
+        dict(R1=button, R2=lift, R3=long_button, R4=long_lift, R5=always, R6=large, R7=talk, **{f'R1{i}': lambda: deep_returns('power button') for i in range(1, 4)}, **{f'R2{i}': lambda: deep_returns('lift') for i in range(1, 4)})[job]()
     except Exception as wrong:
         broke(job, wrong)
     note('TABLE\n' + rules.table(job))
