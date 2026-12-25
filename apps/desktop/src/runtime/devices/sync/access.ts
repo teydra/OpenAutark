@@ -15,10 +15,12 @@
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
+// A plugin runs on one person's PCs: what comes from another person's device names whose plugin an author is (employee.ts
+// theirPlugins), so the same name here is no claim to it; between a person's own devices the id goes as it is.
 // On a member's PC the first meeting of the person's own company stays apart from the company's, both ways (own-room.ts).
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
-import { isPluginAuthor } from '../../../shared/model/external-contacts.ts';
+import { pluginOwner } from '../../../shared/model/external-contacts.ts';
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import { madeByOut } from '../../company/heard.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -27,7 +29,7 @@ import { pairedLater, samePairing } from '../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
 import { addTheirOwn, heldAs, liveDevice, mayMove, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
-import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
+import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, theirPlugins, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
@@ -128,13 +130,13 @@ function wentThere(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, self: Self,
 
 /**
  * On a CEO's device: the member who may take this task off it – it was made on a PC of theirs, they are its maker here, or a
- * plugin of that PC is, and it is theirs to do. All three are what this device holds, never what the sender says: the company's
+ * plugin of theirs is, and it is theirs to do. All three are what this device holds, never what the sender says: the company's
  * own tasks stay, also those an agent of the company made for them on that PC.
  */
 function ownerOf(s: RuntimeServices, id: string, user: UserEntry | undefined): boolean {
   if (!user || ceo(user)) return false;
   const here = s.db.get<{ by: string; kind: string; to: string | null }>('SELECT created_by AS by, assignee_kind AS kind, assignee_id AS "to" FROM tasks WHERE id = ?', [id]);
-  return here !== undefined && (here.by === user.ref || isPluginAuthor(here.by)) && here.kind === 'human' && here.to === user.ref && madeOnPcOf(s, id, user);
+  return here !== undefined && (here.by === user.ref || pluginOwner(here.by) === user.ref) && here.kind === 'human' && here.to === user.ref && madeOnPcOf(s, id, user);
 }
 
 /** Whether `to`'s user may have this unit as this device holds it. */
@@ -218,7 +220,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
     if (!ceo(self.user) && otherRoom(s.db, wire, self.id)) return undefined; // my other device holds the other first meeting
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
     if (!ceo(self.user)) return { wire, moves, scoped: false };
-  }
+  } else if (ceo(from.user) && wire.s) wire = { ...wire, s: theirPlugins(unit(wire), from.user.ref, self.user.ref).row! };
   const maker = wire.k === 'tasks' ? userOf(s, wire.by) : undefined;
   if (ceo(self.user) && ceo(from.user)) { // two PCs of the company, of one CEO or of two
     if (wire.k !== 'tasks') return { wire, moves, scoped: false };
@@ -236,7 +238,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   if (!ceo(self.user)) return undefined; // two members' devices share nothing directly
   const person = from.user.ref;
   if (wire.k === 'tasks' && !wire.s) return maker?.n === from.user.n && ownerOf(s, wire.id, maker) ? { wire, moves, scoped: false, person, back: 'gone' } : undefined;
-  const back = asPerson(unit(wire), person, false);
+  const back = theirPlugins(asPerson(unit(wire), person, false), person, self.user.ref, s.db);
   if (!takenFrom(back, person, s.db, from.id)) return undefined;
   const held = heldStatus(s.db, theirMaker(s.db, back, person), moves, from.id);
   return { wire: { ...wire, s: held.row ?? null }, moves, scoped: false, person, ...(wire.k === 'tasks' && madeOnPcOf(s, wire.id, from.user) && userOf(s, heldBy())?.n === from.user.n ? { back: 'theirs' as const } : {}) };

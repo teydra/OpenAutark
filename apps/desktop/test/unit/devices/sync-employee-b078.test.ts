@@ -284,7 +284,7 @@ test('a to-do a plugin on her PC made for her reaches the company with the plugi
   await settle();
   const there = a.h.tasks.get(todo.id);
   assert.ok(there, 'it went to the company');
-  assert.deepEqual([there!.assigneeKind, there!.assigneeId, there!.createdBy], ['human', LENA, by]);
+  assert.deepEqual([there!.assigneeKind, there!.assigneeId, there!.createdBy], ['human', LENA, `ext:plugin:invoices@${LENA}:Invoices`], 'and it says that it is a plugin of hers');
 });
 
 test('the employer\'s rows go on to her other PC with their origin, and that PC sends her line straight back', async () => {

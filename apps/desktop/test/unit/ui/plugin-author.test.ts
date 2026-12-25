@@ -165,6 +165,22 @@ test('a removed plugin keeps the title it wrote under and a neutral icon; an ope
   assert.doesNotMatch(words(root), /ext:/);
 });
 
+test('a plugin of another person\'s PC never shows the title and icon of the one here with the same name, and says where it runs', async () => {
+  const at = await page([{ id: 'garden', title: 'Garden plan', icon: PICTURE }]);
+  const theirs = 'ext:plugin:garden@per_robin00001:Garden';
+  const root = await at.draw('MessageItem', { message: line(theirs) });
+  assert.equal(withClass(root, 'author-name')[0]!.textContent, 'Garden');
+  assert.equal(withClass(root, 'author-tag')[0]!.textContent, 'Plugin on another PC');
+  assert.equal(withClass(root, 'avatar')[0]!.all('img').length, 0);
+  assert.deepEqual([at.ui.agentName(theirs), at.ui.memberName(theirs)], ['Garden (plugin on another PC)', 'Garden (plugin on another PC)']);
+  at.ui.putTask(task({ createdBy: theirs }));
+  const start = await at.draw('TaskStart', { taskId: 'task1', roomId: 'task1', lines: [] });
+  assert.equal(withClass(start, 'message-author')[0]!.textContent, 'GardenPlugin on another PC');
+  const facts = await at.draw('TaskFacts', { roomId: 'task1' });
+  assert.match(facts.textContent, /^Started by Garden \(plugin on another PC\) · /);
+  assert.doesNotMatch(words(root) + words(start) + words(facts), /ext:|per_/);
+});
+
 test('an id from another device without a title, or one nobody can read, is still a plugin with a readable name', async () => {
   const at = await page([]);
   for (const id of ['ext:plugin:garden:', 'ext:plugin:garden', 'ext:plugin:garden%20plan:', 'ext:plugin:%E0%A4%A:Robin', 'ext:plugin::']) {

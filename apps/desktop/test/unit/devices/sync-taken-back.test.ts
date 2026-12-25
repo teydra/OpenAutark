@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
+import { authorFrom, pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import type { Wire } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
@@ -93,12 +93,14 @@ for (const [how, takeBack, left] of WAYS) {
     const { a, lena } = await start();
     const by = pluginAuthor('invoices', 'Invoices');
     const hers = todo(lena, 'Pay invoice 12', { createdBy: by });
+    const kept = todo(lena, 'Keep the receipt', { createdBy: by });
     todo(a, 'Sign the contract', { createdBy: by });
     await settled();
-    assert.deepEqual(titles(a), ['Pay invoice 12', 'Sign the contract']);
-    later(lena, () => takeBack(lena, hers.id));
+    assert.deepEqual(titles(a), ['Keep the receipt', 'Pay invoice 12', 'Sign the contract']);
+    a.h.db.run('UPDATE tasks SET created_by = ? WHERE id = ?', [authorFrom(by, TOM), kept.id]); // as the company holds it, a plugin of Tom's made it
+    later(lena, () => { takeBack(lena, hers.id); takeBack(lena, kept.id); });
     await settled();
-    assert.deepEqual(titles(a), ['Sign the contract']);
+    assert.deepEqual(titles(a), ['Keep the receipt', 'Sign the contract']);
   });
 
   test(`a to-do ${how} while her PC was offline goes at the next link-up, over a change made at the company meanwhile, and a second time does nothing`, async () => {
