@@ -36,6 +36,7 @@ import { awaitMacKeyringCopy, deniedBox, guideOrigin, keychainDenied, prepareMac
 import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
+import { adoptScreen } from './linux-service.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, REST_ONLY_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from './launcher-companies.ts';
@@ -44,6 +45,7 @@ import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { CRASH_WINDOW_MS } from '../shared/model/company-need.ts';
 import { WAKE_FILE, closedGetHelpers, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
+adoptScreen(); // Linux: every start below hands the screen on
 const brokerRun = elevatedBrokerRequest(process.argv);
 if (brokerRun) app.exit(runElevatedBrokerSetup(brokerRun, { platform: process.platform, packaged: app.isPackaged, root: app.getAppPath(), exe: process.execPath, env: process.env }));
 

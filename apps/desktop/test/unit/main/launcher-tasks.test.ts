@@ -14,8 +14,8 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { linuxScreen } from '../../../src/host/linux-screen.ts';
@@ -367,4 +367,27 @@ test('b5 G2 a PC with no screen at all: the systemd service starts the app on Xv
   assert.doesNotMatch(script, /'/, 'no single quote inside the quoted script');
   const wait = 'i=0; while [ -e "$a" ] && [ $i -lt 90 ] && ! real; do sleep 1; i=$((i+1)); done;'; // a sign-in start waits for the graphical session before choosing Xvfb
   assert.equal(script.replace(/\$\$/g, '$'), `a="\${XDG_CONFIG_HOME:-$HOME/.config}/autostart/autark.desktop"; ${linuxScreen(wait)} exec "$@"`, 'then the same text as every other start (host/linux-screen.ts)');
+});
+
+test('12.1.16 the service\'s own line in a real sh: after a sign-in it waits for the desktop, 90 rounds at most, and then the app starts', { skip: process.platform === 'linux' ? false : 'needs Linux', timeout: 60_000 }, (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'autark unit '));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'bin'), waited = path.join(dir, 'waited'), desktop = path.join(dir, 'desktop'), config = path.join(dir, 'config');
+  mkdirSync(bin);
+  for (const tool of ['id', 'ls']) symlinkSync(spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim(), path.join(bin, tool)); // and no Xvfb
+  writeFileSync(path.join(bin, 'loginctl'), '#!/bin/sh\nif [ "$1" = show-user ]; then echo Sessions=2; elif [ -e "$STUB/desktop" ]; then echo Type=wayland; fi\n', { mode: 0o755 });
+  writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nn=0; [ -e "$STUB/waited" ] && read -r n < "$STUB/waited"; n=$((n+1)); echo $n > "$STUB/waited"\nif [ "$n" = "$DESKTOP_AFTER" ]; then : > "$STUB/desktop"; fi\n', { mode: 0o755 });
+  const line = linuxUnits({ name: 'Autark', executable: '/opt/a' }).service.split('\n').find((l) => l.startsWith('ExecStart='))!;
+  const script = /^ExecStart=\/bin\/sh -c '(.*)' sh "/.exec(line)![1]!.replace(/\$\$/g, '$').replace(/%%/g, '%'); // as systemd hands it on
+  const run = (after = '') => {
+    for (const file of [waited, desktop]) rmSync(file, { force: true });
+    const result = spawnSync('/bin/sh', ['-c', script, 'sh', '/bin/sh', '-c', 'echo "started on [$DISPLAY]"'], { encoding: 'utf8', env: { PATH: bin, HOME: dir, XDG_CONFIG_HOME: config, STUB: dir, DESKTOP_AFTER: after } });
+    assert.deepEqual([result.status, result.stderr, result.stdout], [0, '', 'started on []\n']);
+    return existsSync(waited) ? Number(readFileSync(waited, 'utf8')) : 0;
+  };
+  assert.equal(run(), 0, 'no sign-in start: no desktop is expected, so no wait');
+  mkdirSync(path.join(config, 'autostart'), { recursive: true });
+  writeFileSync(autostartFile(config, 'Autark'), '');
+  assert.equal(run('3'), 3, 'the desktop came in the third round');
+  assert.equal(run(), 90, 'only a login screen: the wait ends');
 });

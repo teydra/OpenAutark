@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { isServiceCgroup, onPassingScreen, serviceArgs } from '../../../src/main/linux-service.ts';
+import { adoptScreen, isServiceCgroup, onPassingScreen, serviceArgs } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -61,6 +61,23 @@ test('a screen that may be gone after the app: a virtual one, told by its server
   assert.equal(on(':99', { ...lock, ...xvfb }, 'linux', ':98'), true, 'a virtual one beside a mark of another screen');
   assert.equal(on(':99', { ...lock, ...xvfb }, 'win32'), false);
   assert.equal(on('localhost:10.0', {}, 'darwin'), false);
+});
+
+test('the screen of a service an older version wrote gets its mark: an Xvfb that is this app\'s own child', () => {
+  const mark = (env: NodeJS.ProcessEnv, stat = '812 (Xvfb) S 500 498 498 0 -1', platform = 'linux') => {
+    const files: Record<string, string> = { '/tmp/.X99-lock': '       812\n', '/proc/812/stat': stat };
+    adoptScreen(env, 500, (file) => { if (!(file in files)) throw new Error(`ENOENT ${file}`); return files[file]!; }, platform);
+    return env.AUTARK_SCREEN;
+  };
+  assert.equal(mark({ DISPLAY: ':99' }), ':99');
+  assert.equal(mark({ DISPLAY: ':99' }, '812 (Xvfb) S 5001 498 498 0 -1'), undefined, 'a person\'s xvfb-run: it started both');
+  assert.equal(mark({ DISPLAY: ':99' }, '812 (Xorg) S 500 498 498 0 -1'), undefined, 'no virtual one');
+  assert.equal(mark({ DISPLAY: ':98' }), undefined, 'no lock file');
+  assert.equal(mark({ DISPLAY: ':99', AUTARK_SCREEN: ':98' }), ':98', 'a mark that is there stays');
+  assert.equal(mark({ DISPLAY: 'localhost:99' }), undefined, 'another PC\'s');
+  assert.equal(mark({}), undefined);
+  assert.equal(mark({ DISPLAY: ':99' }, undefined, 'darwin'), undefined);
+  assert.match(readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8'), /\nadoptScreen\(\);[^\n]*\r?\nconst brokerRun = /, 'before the first start of anything');
 });
 
 test('the app asks for its own screen before it lets a still company rest', () => {

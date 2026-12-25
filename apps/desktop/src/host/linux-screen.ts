@@ -7,20 +7,21 @@
 //    belongs to a company that runs or ran on Xvfb: it gets a new one, also when a person has signed in to a real screen since.
 //  * Any other DISPLAY is a person's (desktop, ssh -X, xvfb-run) and stays as it is, also a dead one: on Xvfb the company would
 //    hold its single-instance lock and show its window where nobody looks.
-//  * Neither: a virtual screen only when there is no real one (`real`), as before. Without Xvfb the app starts as before.
+//  * Neither: a virtual screen, unless this user is signed in to a desktop (`real`): then the start waits for its DISPLAY. A login
+//    screen, and another user's desktop, are not this user's to show a window on. Without Xvfb the app starts as before.
 // Companies never share a virtual screen: the agents of one would see the other's windows and type into them.
 // The text is one line without a single quote, a backslash or a percent sign: it also stands in a systemd unit (launcher-tasks.ts).
 // Owns: that text and the app's start command. Never: decides whether or with which arguments the app starts.
 
-/** `real`: whether there is a screen that is not one of ours. An X server counts by its live socket, unless its lock file names an Xvfb;
- *  what cannot be read counts as a real screen. (`p` is the path of a line of /proc/net/unix, then the server's process.) */
+/** `real`: whether this user has a screen that is not one of ours: named in the environment, a Wayland socket of their own, or a graphical
+ *  session at logind that is not ending (a lingering program keeps one open as `closing`). An X server's socket says nothing: it may be the
+ *  login screen's or another user's. No logind, no answer: no screen. (show-user prints `Sessions=2 5`, one word per round.) */
 const REAL_SCREEN = [
   'real() { [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && return 0;',
   'ls "${XDG_RUNTIME_DIR:-/nonexistent}"/wayland-* >/dev/null 2>&1 && return 0;',
-  'for s in /tmp/.X11-unix/X*; do [ -e "$s" ] || continue;',
-  'if [ -r /proc/net/unix ]; then l=; while read -r r r r r r r r p; do if [ "$p" = "$s" ]; then l=1; break; fi; done </proc/net/unix; [ -n "$l" ] || continue; fi;',
-  'p=; c=; { read -r p <"/tmp/.X${s##*/X}-lock"; read -r c <"/proc/$p/comm"; } 2>/dev/null;',
-  '[ "$c" = Xvfb ] || return 0; done; return 1; };',
+  'for s in $(loginctl show-user "$(id -u)" -p Sessions 2>/dev/null); do',
+  'case "$(loginctl show-session "${s#Sessions=}" -p Type -p State 2>/dev/null)" in',
+  '*State=closing*) ;; *Type=x11*|*Type=wayland*) return 0;; esac; done; return 1; };',
 ].join(' ');
 
 /** Xvfb on the first number from :99 that is really ours: two companies may start at the same moment, and then the lock file names the

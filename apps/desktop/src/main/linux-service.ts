@@ -3,7 +3,8 @@
 // (sleeper.ts) and the start after a quit (app-relaunch.ts), runs as a service of its own. 24.12.2026: a virtual screen (Xvfb, e.g. of a
 // person's own xvfb-run) may end with the app. The service it is in is no sure sign: Electron moves its own process into a scope at its
 // start, newer ones the processes below it as well. 25.12.2026: one of ours (host/linux-screen.ts) ends too, but each start gets a new one.
-// Owns: whether this process is in a service, the start outside it, and whether its screen may go. Never: decides what is started.
+// The unit file on the PC is an older version's until the new one has run once: its Xvfb has no mark yet (adoptScreen).
+// Owns: whether this process is in a service, the start outside it, and whether its screen is ours or may go. Never: decides what is started.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from '../host/child-process.ts';
@@ -30,6 +31,18 @@ export const inServiceOfItsOwn: ServiceRun = (exe, args, set) => {
   try { if (!isServiceCgroup(readText('/proc/self/cgroup'))) return false; } catch { return false; }
   return spawnSync('systemd-run', serviceArgs(exe, args, process.env, set), { stdio: 'ignore', timeout: 5000 }).status === 0;
 };
+
+/** Marks the screen an older version's launcher service made (until 0.3.76-beta.9 it set only DISPLAY) as ours, so that whatever this app
+ *  starts gets a new one. That service's Xvfb is a child of the shell whose place this app took; a person's xvfb-run starts both, the
+ *  Xvfb and the app, and stays unmarked. Before anything else starts (index.ts). */
+export function adoptScreen(env: NodeJS.ProcessEnv = process.env, pid: number = process.pid, read: (file: string) => string = readText, platform: string = process.platform): void {
+  const screen = platform === 'linux' && !env.AUTARK_SCREEN && /^:(\d+)$/.exec(env.DISPLAY ?? '')?.[1];
+  if (!screen) return;
+  try {
+    const [, name, parent] = /^\d+ \((.*)\) \S (\d+) /s.exec(read(`/proc/${read(`/tmp/.X${screen}-lock`).trim()}/stat`)) ?? [];
+    if (name === 'Xvfb' && Number(parent) === pid) env.AUTARK_SCREEN = env.DISPLAY;
+  } catch { /* no lock file, or its server has ended: nothing to mark */ }
+}
 
 /** Whether the X screen this app shows itself on may be gone after the app, with none in its place: a virtual one (Xvfb) that is not
  *  `ours` (AUTARK_SCREEN), or one outside this PC, such as that of an `ssh -X` session. In doubt yes: a wrong yes only costs the rest, a wrong no a company that cannot come back. */
