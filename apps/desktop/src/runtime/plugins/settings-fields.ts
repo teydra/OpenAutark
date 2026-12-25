@@ -9,6 +9,7 @@
 // (settings.ts), or repeats one in a note or an error.
 
 import type { PluginFieldType, PluginValue } from '../../shared/api/methods-plugin-settings.ts';
+import { saysKey } from '../../shared/model/plugin-access.ts';
 import { cleanText } from '../../shared/text/clean.ts';
 
 export interface SettingsField {
@@ -146,6 +147,6 @@ export function takes(field: SettingsField): string {
 
 /** The words for a field in "Needs: …": a key's label often says only where it comes from. */
 export function needOf(field: SettingsField): string {
-  if (field.type !== 'key' || /key|token|password|secret|passphrase|credential|schlüssel|passwort|kennwort/i.test(field.label)) return field.label;
+  if (field.type !== 'key' || saysKey(field.label)) return field.label;
   return /^(from|for|of|to|at|in|on|with)\b/i.test(field.label) ? `a key ${field.label}` : `${field.label} (a key)`;
 }

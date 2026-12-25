@@ -56,9 +56,9 @@ export async function pluginFolders(dataDir: string): Promise<string[]> {
 
 const isPlugin = (entry: Dirent): boolean => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.') && !passedOver(entry.name);
 
-/** The same names at this moment, for whoever cannot wait; undefined when they cannot be read. */
+/** The same names at this moment, for whoever cannot wait; undefined when they cannot be read, also when the whole plugins folder is away: moved or renamed, it says nothing about one plugin. */
 export function pluginFoldersNow(dataDir: string): ReadonlySet<string> | undefined {
-  try { return new Set(readdirSync(path.join(dataDir, ROOT_PLUGINS), { withFileTypes: true }).filter(isPlugin).map((entry) => entry.name)); } catch (error) { return isMissing(error) ? new Set() : undefined; }
+  try { return new Set(readdirSync(path.join(dataDir, ROOT_PLUGINS), { withFileTypes: true }).filter(isPlugin).map((entry) => entry.name)); } catch { return undefined; }
 }
 
 export interface FolderTimes {

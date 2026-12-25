@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { installText, plainLook } from '../../../src/runtime/plugins/store/words.ts';
-import { asksOf, KEY_KEPT } from '../../../src/shared/model/plugin-access.ts';
+import { asksOf, keyKept } from '../../../src/shared/model/plugin-access.ts';
 import { version } from './code-helpers.ts';
 import { agentOf, install, look, market, type Files } from './store-helpers.ts';
 
@@ -19,7 +19,7 @@ test('the question names what has to be filled in and every key, and leaves out 
   s.put('ada.weather', weather({ ...TOWN, unit: { type: 'string', description: 'the unit', default: 'C' }, note: 'string?: a note', token: 'key: from your account at example.com', spare: 'key?: a second one' }));
   const seen = await look(w, 'ada.weather');
   assert.deepEqual(seen.asks, [{ words: 'your town' }, { words: 'from your account at example.com', key: true }, { words: 'a second one', key: true, optional: true }]);
-  assert.deepEqual(asksOf(seen), ['It asks you for: "your town", a key "from your account at example.com", a key "a second one" (optional).', KEY_KEPT]);
+  assert.deepEqual(asksOf(seen), ['It asks you for: "your town", a key "from your account at example.com", a key "a second one" (optional).', keyKept(true)]);
 
   s.put('ada.plain', weather({ unit: { type: 'string', default: 'C' } }));
   w.state.ahead += 6 * 60_000;
@@ -41,7 +41,7 @@ test('an update names only what the installed version does not ask', async (t) =
   };
   const more = await next({ town: 'string: the town you live in', unit: 'string: the unit', note: 'string?: a note', token: 'key: the token' });
   assert.deepEqual(more.asks, [{ words: 'the unit' }, { words: 'the token', key: true }], 'new words are no new question; one it now cannot do without, and a text that became a key, are');
-  assert.deepEqual(asksOf(more), ['It now also asks you for: "the unit", a key "the token".', KEY_KEPT]);
+  assert.deepEqual(asksOf(more), ['It now also asks you for: "the unit", a key "the token".', keyKept(true)]);
   assert.equal((await next({ ...TOWN, unit: { type: 'string', default: 'F' } })).asks, undefined);
 });
 

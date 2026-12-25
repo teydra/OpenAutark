@@ -31,16 +31,20 @@ export interface LookDeps {
   settings(id: string): PluginValues;
 }
 
-export interface LookRequest { id: string; width?: number; dark?: boolean }
+export interface LookRequest {
+  id: string; width?: number; dark?: boolean;
+  /** A sample for each function of the plugin's own code the dashboard asks (wf.call), by its name. */
+  answers?: Record<string, unknown>;
+}
 
-export async function lookAt(deps: LookDeps, { id, width, dark }: LookRequest): Promise<PluginLook> {
+export async function lookAt(deps: LookDeps, { id, width, dark, answers = {} }: LookRequest): Promise<PluginLook> {
   if (!deps.host.lookPlugin) throw new WorkforceError('unavailable', 'Pictures of a dashboard need the Autark app on a PC. Here, plugins.link gives an address that any browser shows it at.');
   const info = await deps.plugins.get(id);
   if (info.paused) throw new WorkforceError('conflict', `${info.title} is paused, so its dashboard is not run. The person can resume it in Settings › Plugins.`);
   await forgetLooks(deps.dir, id); // first of all: after a look that fails, no older picture passes for this one's
   const { html, policy } = await deps.plugins.open(id);
   const { pictures } = await deps.host.lookPlugin({
-    id, title: info.title, html: await deps.document(html), policy, internet: info.internet && !info.internetHeld, css: deps.css, state: deps.state(id), settings: deps.settings(id),
+    id, title: info.title, html: await deps.document(html), policy, internet: info.internet && !info.internetHeld, css: deps.css, state: deps.state(id), settings: deps.settings(id), answers,
     shots: shotsOf(width, dark),
   });
   const dir = path.join(deps.dir, id);
@@ -109,7 +113,7 @@ const answered = ({ open: _open, method, error, ...call }: LookCall): PluginLook
 
 function* problemsIn({ error, silent, loading, calls, code }: LookPicture): Generator<string> {
   if (error) yield `${SCRIPT}${said(error)}`;
-  if (code) yield `A look does not run the plugin's own code, so what comes from wf.call is missing in the picture: ${code.map(said).join(', ')}.`;
+  if (code) yield `A look does not run the plugin's own code, so what comes from wf.call is missing in the picture: ${code.map(said).join(', ')}. With answers: { ${said(code[0])}: … } the look shows a sample in its place.`;
   if (silent) yield 'The page does not answer: a script in it runs without an end, or it left its own document.';
   for (const call of calls) {
     if (call.error) yield `${said(call.method)} failed: ${said(call.error)}`;

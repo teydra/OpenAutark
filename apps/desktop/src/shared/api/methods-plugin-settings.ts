@@ -18,7 +18,7 @@ export interface PluginField {
   set: boolean;
   /** Never there for a key. */
   value?: PluginValue;
-  /** Of a key without a value here: entries of the secrets catalog that this plugin's form saved on another PC of the person. */
+  /** Of a key without a value here: entries of the secrets catalog that this plugin's form once saved, here or on another PC of the person. */
   from?: { id: string; label: string }[];
 }
 
@@ -31,8 +31,8 @@ export interface PluginSettings {
 declare module '../api/methods.ts' {
   interface Methods {
     'plugins.settings': { params: { id: string }; result: PluginSettings };
-    /** By field name; null takes a value out. A key: its value, or `secret://<id>` of one entry of the catalog. */
-    'plugins.set': { params: { id: string; values: Record<string, PluginValue | null> }; result: PluginSettings };
+    /** By field name; null takes a value out. A key: its value, or `secret://<id>` of one entry of the catalog. `kept`: the names of keys taken out that stay in the catalog, because something else may still use them. */
+    'plugins.set': { params: { id: string; values: Record<string, PluginValue | null> }; result: PluginSettings & { kept?: string[] } };
     /** autark.secret: a key the plugin's own program got by itself. Nobody else can call it. Without `value` it reads; null takes it out. */
     'plugins.secret': { params: { id: string; name: string; value?: string | null }; result: { value?: string } };
   }

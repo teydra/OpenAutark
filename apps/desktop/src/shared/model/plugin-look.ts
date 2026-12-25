@@ -25,6 +25,8 @@ export interface LookAsk {
   state: unknown;
   /** What wf.settings gives it. */
   settings: PluginValues;
+  /** Samples for wf.call, by the function's name. */
+  answers: Record<string, unknown>;
   shots: LookShot[];
 }
 
@@ -51,7 +53,7 @@ export interface LookSeen {
   silent?: true;
   /** It is longer than its picture. */
   cut?: true;
-  /** The methods of the plugin's own code it asked for (wf.call), which a look does not run. */
+  /** The functions of the plugin's own code it asked for (wf.call) without a sample in `answers`: a look does not run them. */
   code?: string[];
 }
 
@@ -65,7 +67,7 @@ export interface LookPicture extends LookShot, LookSeen {
 export interface LookTell { pictures: LookPicture[] }
 
 /** What the page asks main for first. */
-export interface LookSpec { src: string; title: string; state: unknown; settings: PluginValues; css: string; internet: boolean }
+export interface LookSpec { src: string; title: string; state: unknown; settings: PluginValues; answers: Record<string, unknown>; css: string; internet: boolean }
 
 export const LOOK_LIMITS = {
   minWidth: 240, maxWidth: 2560,

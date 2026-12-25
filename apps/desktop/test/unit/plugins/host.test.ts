@@ -74,13 +74,20 @@ test('its process gets the variables a program needs to start and to find folder
   assert.ok(Object.keys(env).some((name) => name.toUpperCase() === 'PATH'));
 });
 
-test('a tool that fails answers with its message and place, and the plugin goes on', { timeout: 120_000 }, async (t) => {
-  const { plugin: one, printed } = plugin(t, { 'plugin.js': "export default (autark) => {\n  autark.tool('go', 'Goes.', (input) => {\n    if (input.far) throw new Error('Too far.');\n    return 'gone';\n  });\n  autark.tool('huge', 'Answers far too much.', () => 'x'.repeat(9 * 1024 * 1024));\n}" });
+test('a sentence a tool throws is told as it stands, a mistake in its code with its place; the log has both places, and the plugin goes on', { timeout: 120_000 }, async (t) => {
+  const { plugin: one, printed } = plugin(t, { 'plugin.js': "export default (autark) => {\n  autark.tool('go', 'Goes.', (input) => {\n    if (input.far) throw new Error('Too far.');\n    if (input.slip) return input.town.name;\n    if (input.file) throw Object.assign(new Error('No such file.'), { code: 'ENOENT' });\n    return 'gone';\n  });\n  autark.tool('huge', 'Answers far too much.', () => 'x'.repeat(9 * 1024 * 1024));\n}" });
   await assert.rejects(one.ask('tool', 'go', { far: true }), (error: { message: string; details: unknown }) => {
     assert.equal(error.message, 'Too far.');
-    assert.deepEqual(error.details, { plugin: 'my dice', file: 'plugin.js', line: 3 });
+    assert.deepEqual(error.details, { plugin: 'my dice' }, 'what the author says to whoever asked needs no place');
     return true;
   });
+  for (const [input, message, line] of [[{ slip: true }, /undefined/, 4], [{ file: true }, /^No such file\.$/, 5]] as const) {
+    await assert.rejects(one.ask('tool', 'go', input), (error: { message: string; details: unknown }) => {
+      assert.match(error.message, message);
+      assert.deepEqual(error.details, { plugin: 'my dice', file: 'plugin.js', line });
+      return true;
+    });
+  }
   await assert.rejects(one.ask('tool', 'huge', {}), /Its answer is too big \(8 MB at most\)/);
   await assert.rejects(one.ask('tool', 'go', { text: 'x'.repeat(9 * 1024 * 1024) }), /was to get is too big/);
   assert.equal(await one.ask('tool', 'go', {}), 'gone');

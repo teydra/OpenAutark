@@ -71,7 +71,7 @@ export function startPluginCode(s: RuntimeServices, by: { supervisor: Supervisor
     supervisor: by.supervisor, attach: by.rpc.attach.bind(by.rpc), own: () => new OwnEvents(() => s),
     trusts: () => modeOf(s.security) === 'trust', paused: () => s.settings.get().plugins?.paused ?? [],
     title: (id) => plugins.title(id), changed: () => plugins.changed(), taken: (id) => s.pluginStore?.taken(id) === true,
-    settings: pluginSettings, mask: (text) => s.secrets.redact(text),
+    settings: pluginSettings,
   });
   if (s.pluginStore) runners.set(s.pluginStore, code);
   if (pluginProgram() !== undefined) s.pluginCode = code;

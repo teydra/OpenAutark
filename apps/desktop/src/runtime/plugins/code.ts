@@ -66,8 +66,7 @@ export interface PluginRunnerDeps {
   taken?(id: string): boolean;
   title(id: string): string;
   /** What it asks the person for (settings.ts): the labels of what is missing, and what its program gets. */
-  settings?: Pick<PluginSettingsStore, 'needs' | 'code'>;
-  mask?: PluginProcessDeps['mask'];
+  settings?: Pick<PluginSettingsStore, 'needs' | 'code'> & Partial<Pick<PluginSettingsStore, 'mask'>>;
   /** PluginInfo.code or the problem of one may be another now. */
   changed(): void;
   log?: Pick<Logger, 'warn'>;
@@ -353,7 +352,7 @@ export class PluginRunner implements PluginCode {
     const process = new PluginProcess({ id: row.id, dir: row.dir, data: dataFolder(this.deps.dataDir, row.id), file: files.file }, {
       supervisor: this.deps.supervisor, bus: this.deps.bus, logDir: this.deps.logDir, program: this.program, times: this.deps.times,
       attach: (connection, scope) => this.deps.attach(noted(connection, calls, () => this.deps.changed()), scope), own: () => this.deps.own(),
-      mask: this.deps.mask, settings: () => this.given(row),
+      mask: (text) => this.deps.settings?.mask?.(row.id, text) ?? text, settings: () => this.given(row),
       refuse: () => this.changedSince(row).catch(() => this.another(row, 'Its files cannot be read just now.')),
       onChange: (state) => {
         const started = state.status === 'running' && before !== 'running';

@@ -8,13 +8,14 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { PluginField, PluginSettings as Settings, PluginValue } from '../../shared/api/methods-plugin-settings.ts';
-import { KEY_KEPT } from '../../shared/model/plugin-access.ts';
+import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import { keyKept } from '../../shared/model/plugin-access.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { blockedNote } from '../lib/session.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { useLoad } from '../lib/use-load.ts';
 import { ActionButton, Group, Note, Select, Toggle, useSubmit } from './controls.tsx';
-import { changeOf, changesOf, choiceKey, draftKey, isMissing, labelOf, missingLine, shown, type Draft, type Drafts } from './plugin-settings-draft.ts';
+import { changeOf, changesOf, choiceKey, draftKey, isMissing, labelOf, missingLine, shown, stays, type Draft, type Drafts } from './plugin-settings-draft.ts';
 
 const textOf = (event: Event): string => (event.currentTarget as HTMLInputElement).value;
 
@@ -55,37 +56,38 @@ function useFields(id: string) {
   return { fields, error, read, take };
 }
 
-export function PluginSettings(props: { plugin: { id: string; title: string }; instead?: boolean }) {
+export function PluginSettings(props: { plugin: Pick<PluginInfo, 'id' | 'title' | 'code'>; instead?: boolean }) {
   const { id, title } = props.plugin;
   const { fields, error, read, take } = useFields(id);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [tried, setTried] = useState(false); // Save was pressed: from now on a wrong field says so
-  const [saved, setSaved] = useState(false);
+  const [did, setDid] = useState(''); // what the last save did, in words
   const form = useSubmit();
   const blocked = blockedNote('plugins.set');
   const { values, wrong } = changesOf(fields ?? [], drafts);
   const nothing = !wrong && !Object.keys(values).length;
 
   const edit = (field: PluginField, draft: Draft | undefined) => {
-    setSaved(false);
+    setDid('');
     setDrafts((now) => {
       const { [draftKey(field)]: _, ...rest } = now;
       return draft === undefined ? rest : { ...rest, [draftKey(field)]: draft };
     });
   };
-  const send = (next: Record<string, PluginValue | null>, done: () => void) => form.submit(async () => {
-    setSaved(false);
-    take(await rpc.call('plugins.set', { id, values: next }));
+  const send = (next: Record<string, PluginValue | null>, words: string, done: () => void) => form.submit(async () => {
+    setDid('');
+    const answer = await rpc.call('plugins.set', { id, values: next });
+    take(answer);
     done();
-    setSaved(true);
+    setDid(stays(answer.kept) || words);
   });
   const save = () => {
     if (blocked || nothing) return;
     if (wrong) { setTried(true); return; }
-    void send(values, () => { setDrafts({}); setTried(false); }); // the fields are locked meanwhile: no draft is newer than what was sent
+    void send(values, 'Saved', () => { setDrafts({}); setTried(false); }); // the fields are locked meanwhile: no draft is newer than what was sent
   };
-  /** A key's own buttons save that key alone, at once. */
-  const setKey = (field: PluginField, value: string | null) => void send({ [field.name]: value }, () => edit(field, undefined));
+  /** A key's own buttons save that key alone, at once. Its field then says "Saved" by itself. */
+  const setKey = (field: PluginField, value: string | null) => void send({ [field.name]: value }, value === null ? 'Removed' : '', () => edit(field, undefined));
 
   if (!fields) {
     const waiting = error
@@ -99,14 +101,14 @@ export function PluginSettings(props: { plugin: { id: string; title: string }; i
     <Place title={title} instead={props.instead} why={missing}>
       <form class="w-form" noValidate aria-label={`Settings of ${title}`} onSubmit={(event) => { event.preventDefault(); save(); }}>
         {fields.map((field) => (
-          <Field key={draftKey(field)} field={field} draft={drafts[draftKey(field)]} tried={tried} busy={form.busy} blocked={blocked !== undefined}
+          <Field key={draftKey(field)} field={field} draft={drafts[draftKey(field)]} tried={tried} busy={form.busy} blocked={blocked !== undefined} program={props.plugin.code !== undefined}
             onEdit={(draft) => edit(field, draft)} onKey={(value) => setKey(field, value)} />
         ))}
         {form.error && <span class="w-form-problem" role="alert">{form.error}</span>}
         {blocked ? <Note>{blocked}</Note> : (
           <div class="w-actions">
             <Button type="submit" variant="primary" class="small" busy={form.busy} disabled={nothing}>Save</Button>
-            {saved && <span role="status"><Note tone="ok">Saved</Note></span>}
+            {did && <span role="status"><Note tone="ok">{did}</Note></span>}
           </div>
         )}
       </form>
@@ -133,6 +135,8 @@ interface FieldProps {
   busy: boolean;
   /** This device may look and not change. */
   blocked: boolean;
+  /** The plugin has a program, which is handed its keys. */
+  program: boolean;
   onEdit: (draft: Draft | undefined) => void;
 }
 
@@ -172,8 +176,8 @@ function Field(props: FieldProps & { onKey: (value: string | null) => void }) {
     <div class={`w-form-field${problem ? ' has-problem' : ''}`}>
       <label class="field-label" for={id}>{label}<Mark field={field} draft={draft} /></label>
       <input id={id} class="input" type="text" inputMode={inputMode} autocomplete="off" value={String(shown(field, draft))} disabled={blocked} readOnly={busy}
-        aria-invalid={problem ? true : undefined} onInput={(event) => props.onEdit(textOf(event))} />
-      {problem && <span class="w-form-problem" role="alert">{problem}</span>}
+        aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : undefined} onInput={(event) => props.onEdit(textOf(event))} />
+      {problem && <span id={`${id}-problem`} class="w-form-problem" role="alert">{problem}</span>}
     </div>
   );
 }
@@ -183,6 +187,8 @@ function KeyField(props: FieldProps & { onKey: (value: string | null) => void })
   const { field, draft, busy, blocked } = props;
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const place = useRef<HTMLDivElement>(null);
+  const byKeyboard = useRef(false); // what was last done here was done with the keyboard
   const [step, setStep] = useState<'replace' | 'remove' | undefined>(undefined);
   useEffect(() => setStep(undefined), [field.set]); // removed, or saved from here or another device
   useEffect(() => { if (step === 'replace') input.current?.focus(); }, [step]);
@@ -194,12 +200,18 @@ function KeyField(props: FieldProps & { onKey: (value: string | null) => void })
   }, [typed]);
   const label = labelOf(field);
   const typing = !field.set || step === 'replace';
+  useEffect(() => { // the pressed button is gone, and the keyboard's place with it: on to what stands there now
+    if (!byKeyboard.current || document.activeElement !== document.body) return;
+    byKeyboard.current = false;
+    (typing ? input.current : place.current?.querySelector('button'))?.focus();
+  }, [step, field.set]);
+  const pressed = (event: MouseEvent, run: () => void) => { byKeyboard.current = event.detail === 0; run(); }; // a mouse or finger counts its clicks
   const button = (text: string, onClick: () => void, danger = false) => (
-    <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${text}: ${label}`} disabled={busy} onClick={onClick}>{text}</button>
+    <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${text}: ${label}`} disabled={busy} onClick={(event) => pressed(event, onClick)}>{text}</button>
   );
   const cancel = () => { props.onEdit(undefined); setStep(undefined); };
   return (
-    <div class="w-form-field">
+    <div ref={place} class="w-form-field">
       <div class="secret-field-head">
         <label class="field-label" for={typing ? id : undefined}>{label}<Mark field={field} draft={draft} /></label>
         {field.set && !blocked && step !== 'remove' && (
@@ -218,15 +230,16 @@ function KeyField(props: FieldProps & { onKey: (value: string | null) => void })
       )}
       {typing && !blocked && field.from?.map((entry) => (
         <div key={entry.id} class="w-actions">
-          <Note>Saved on another PC of yours: {entry.label}</Note>
-          <ActionButton label="Use it" name={`Use it: ${entry.label}`} disabled={busy} onClick={() => props.onKey(`secret://${entry.id}`)} />
+          <Note>Saved in Settings › Secrets for this plugin: {entry.label}</Note>
+          <Button variant="secondary" class="small" aria-label={`Use it: ${entry.label}`} disabled={busy} onClick={(event) => pressed(event, () => props.onKey(`secret://${entry.id}`))}>Use it</Button>
         </div>
       ))}
       {typing && (
         <input ref={input} id={id} class="input" type="password" autocomplete="off" autocapitalize="none" spellcheck={false} aria-describedby={`${id}-kept`}
-          value={String(shown(field, draft))} disabled={blocked} readOnly={busy} onInput={(event) => props.onEdit(textOf(event))} />
+          value={String(shown(field, draft))} disabled={blocked} readOnly={busy} onInput={(event) => props.onEdit(textOf(event))}
+          onKeyDown={(event) => { if (event.key === 'Enter') byKeyboard.current = true; }} />
       )}
-      <span id={`${id}-kept`} class="w-form-note">{KEY_KEPT}</span>
+      <span id={`${id}-kept`} class="w-form-note">{keyKept(props.program)}</span>
     </div>
   );
 }

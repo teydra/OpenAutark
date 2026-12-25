@@ -47,6 +47,7 @@ export default (autark) => {
   autark.tool('weather_here', 'The weather in your town.', () => 'Rain in ' + autark.settings.town);
   autark.method('proof', () => ({ town: autark.settings.town, note: autark.settings.note ?? null, token: hash(autark.settings.token) }));
   autark.method('throws', () => { throw new Error('No answer for ' + autark.settings.token); });
+  autark.method('say', (old) => { console.log('before it was ' + old); console.log('said last'); throw new Error('It was ' + old + ', now ' + autark.settings.token); });
   autark.method('around', () => ({ env: hash(process.env.TOKEN), all: JSON.stringify([process.env, process.argv, process.execArgv]) }));
   autark.method('keep', (value) => autark.secret.set('refresh', value));
   autark.method('kept', async () => hash(await autark.secret.get('refresh')));
@@ -166,6 +167,28 @@ test('the program gets the key, and it turns up nowhere else: no list, answer, e
   assert.deepEqual(filesWith([a.paths.data, a.paths.logs, a.paths.temp], words), []);
   assert.deepEqual(tablesWith(a.services.db, words), []);
   assert.ok(filesWith([a.paths.data, a.paths.logs], ['Vienna']).length && tablesWith(a.services.db, ['Vienna']).length, 'the two searches do find what is there');
+});
+
+test('the key it had before a change and a short one stay out of its log and its errors too', SLOW, async (t) => {
+  const a = app(t);
+  a.write('weather', ASKS);
+  await a.appears();
+  await a.fill({ town: 'Vienna', token: KEY });
+  await a.offered();
+  await a.ask('keep', 'first-refresh');
+  await a.ask('keep', 'second-refresh');
+  const early = await a.call('plugins.call', { id: 'weather', name: 'say', input: 'first-refresh' }).then(() => assert.fail('it throws'), (error: unknown) => error as Error);
+  assert.match(early.message, /^(?!.*first-refresh).*was/, 'it still knows the one it gave away');
+  await a.fill({ token: '4711' });
+  await until('it runs with the short one', () => a.starts().length === 2);
+  const thrown = await a.call('plugins.call', { id: 'weather', name: 'say', input: KEY }).then(() => assert.fail('it throws'), (error: unknown) => error as Error);
+  assert.match(thrown.message, /was/);
+  const logs = path.join(a.paths.logs, 'plugins');
+  await until('its lines are in the log', () => filesWith([logs], ['said last']).length > 0);
+  for (const word of [KEY, '4711', 'first-refresh', 'second-refresh']) {
+    assert.ok(!thrown.message.includes(word), 'an error holds a key');
+    assert.deepEqual(filesWith([logs], [word]), [], 'the log holds a key');
+  }
 });
 
 test('what is missing holds the code and names the field; saved, it starts, and one change starts it again once', SLOW, async (t) => {

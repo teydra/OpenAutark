@@ -69,8 +69,8 @@ declare module '../api/methods.ts' {
     'plugins.open': { params: { id: string }; result: { html: string; policy: string } };
     /** The same document at a short-lived address of this runtime, for a browser. */
     'plugins.link': { params: { id: string }; result: { url: string; expiresAt: number } };
-    /** Pictures of a dashboard with its real data, for whoever builds it: 360 and 1200 px wide, light and dark, unless `width` or `dark` picks. */
-    'plugins.look': { params: { id: string; width?: number; dark?: boolean }; result: PluginLook };
+    /** Pictures of a dashboard with its real data, for whoever builds it: 360 and 1200 px wide, light and dark, unless `width` or `dark` picks. `answers` holds a sample for each function it asks with wf.call, whose code a look does not run. */
+    'plugins.look': { params: { id: string; width?: number; dark?: boolean; answers?: Record<string, unknown> }; result: PluginLook };
     /**
      * Copies a plugin's folder from anywhere on the PC into <data>/plugins; a taken name gets a number. One with a program
      * (plugin.ts or plugin.js) is copied only with `program`: the person has read what that means. Without it nothing is

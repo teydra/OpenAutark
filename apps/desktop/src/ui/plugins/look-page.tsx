@@ -1,7 +1,8 @@
 // A look at a plugin's dashboard (25.12.2026, plugins.look): the page in main's hidden window (main/plugin-look.ts). The
 // dashboard stands in the app's own frame with the app's own bridge (workspace/PageFrame.tsx), so what works here works there.
 // Four things differ, because a look changes nothing: its calls go to main, which sends them as a page's, what it keeps
-// stays in this window, a link opens nothing, and the plugin's own code (wf.call) does not run. Events stay silent.
+// stays in this window, a link opens nothing, and the plugin's own code does not run: wf.call gives the sample that came
+// with the look (`answers`), if there is one. Events stay silent.
 // When it has come to rest the window grows to the whole page, and main takes the picture.
 // Owns: when a dashboard is at rest, and what is said of it. Never: the bridge, the picture, or words for a person.
 
@@ -33,7 +34,7 @@ async function post<T>(part: string, value: unknown): Promise<T> {
 const seen: LookSeen = {};
 /** When each call that is still open went out. */
 const open = new Set<{ since: number }>();
-/** The methods of the plugin's own code it asked for: in the app they run for the person, and nobody is here. */
+/** The functions of the plugin's own code it asked for and no sample is there: in the app they run for the person, and nobody is here. */
 const code = new Set<string>();
 let ready = false;
 let loaded = false;
@@ -113,7 +114,11 @@ async function look(): Promise<void> {
         title={spec.title}
         line={line}
         state={{ get: () => state, set: (next) => { state = next ?? undefined; } }}
-        call={(name) => { code.add(name); return Promise.reject(new Error('A look does not run the plugin\'s own code.')); }}
+        call={(name) => {
+          if (Object.hasOwn(spec.answers, name)) return Promise.resolve(spec.answers[name]);
+          code.add(name);
+          return Promise.reject(new Error('A look does not run the plugin\'s own code.'));
+        }}
         settings={async () => spec.settings}
         openLink={() => Promise.reject(new Error('A look opens no links.'))}
         onError={(error) => { seen.error ??= error; }}

@@ -3,6 +3,7 @@
 // Owns: those rules and words. Never: calls the runtime, or promises more about a key than Autark does.
 
 import type { PluginField, PluginValue } from '../../shared/api/methods-plugin-settings.ts';
+import { saysKey } from '../../shared/model/plugin-access.ts';
 
 /** What a person changed and did not save yet: the text of a field, a switch, or a choice as its `choiceKey`. */
 export type Draft = string | boolean;
@@ -15,7 +16,6 @@ export const choiceKey = (value: PluginValue): string => JSON.stringify(value);
 
 /** The label is the author's words; the first letter is ours. */
 const words = (field: PluginField): string => field.label.trim() || field.name;
-const saysKey = (text: string): boolean => /\b(key|token|password|secret)\b/i.test(text);
 export function labelOf(field: PluginField): string {
   const text = words(field);
   const label = text[0]!.toUpperCase() + text.slice(1);
@@ -29,6 +29,13 @@ export function missingLine(title: string, fields: PluginField[], instead: boole
   const missing = fields.filter(isMissing).map((field) => (field.type === 'key' && !saysKey(words(field)) ? `a key (${words(field)})` : words(field)));
   if (!missing.length) return '';
   return `${instead ? 'It needs this before its dashboard can open' : `${title} needs this before it can work`}: ${missing.join(', ')}`;
+}
+
+/** The keys that are taken out here and stay in the catalog, by name; empty when none does. */
+export function stays(keys: readonly string[] = []): string {
+  if (!keys.length) return '';
+  const [stay, them] = keys.length === 1 ? ['stays', 'it'] : ['stay', 'them'];
+  return `${keys.join(', ')} ${stay} in Settings › Secrets: something else may still use ${them}.`;
 }
 
 /** A number as people type it, with a point or a comma; undefined when it is none. */

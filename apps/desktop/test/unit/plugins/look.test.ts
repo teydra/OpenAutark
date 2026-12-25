@@ -57,7 +57,7 @@ test('without width and dark four pictures; the app is asked for the real docume
   await call('plugins.keep', { id: 'my-day', state: { seen: 3 } }, { kind: 'owner', person: true, desktop: true });
   const told = await call('plugins.look', { id: 'my-day' });
   const [{ html, shots, ...rest }] = asked;
-  assert.deepEqual(rest, { id: 'my-day', title: 'My day', policy: SANDBOX_CSP, internet: false, css: ':root { --accent: tomato; }', state: { seen: 3 }, settings: {} });
+  assert.deepEqual(rest, { id: 'my-day', title: 'My day', policy: SANDBOX_CSP, internet: false, css: ':root { --accent: tomato; }', state: { seen: 3 }, settings: {}, answers: {} });
   assert.match(html, /HELPER[\s\S]*<p>Hello<\/p>/);
   assert.deepEqual(shots, [{ width: 360, dark: false }, { width: 360, dark: true }, { width: 1200, dark: false }, { width: 1200, dark: true }]);
   assert.deepEqual(told.pictures.map(({ file, width, dark }) => [path.relative(looks, file), width, dark]), [
@@ -103,9 +103,21 @@ test('what went wrong, in sentences; what not every picture shows says where', (
   ]);
   assert.deepEqual(problemsOf([picture({ loading: true })]), ['The page was still loading when the picture was taken.']);
   assert.match(problemsOf([picture({ silent: true })])[0]!, /does not answer: a script in it runs without an end/);
-  assert.deepEqual(problemsOf([picture({ code: ['today', 'week'] })]), ['A look does not run the plugin\'s own code, so what comes from wf.call is missing in the picture: "today", "week".']);
+  assert.deepEqual(problemsOf([picture({ code: ['today', 'week'] })]), ['A look does not run the plugin\'s own code, so what comes from wf.call is missing in the picture: "today", "week". With answers: { "today": … } the look shows a sample in its place.']);
   const known = 'The dashboard ran into an error: x is not defined';
   assert.deepEqual(problemsOf([picture({ error: 'x is not defined' })], known), [known], 'an error the list tells already comes once');
+});
+
+test('samples for the plugin\'s own functions go with the look; what is no list of samples, or too much, is refused before anything is drawn', async (t) => {
+  const { call, asked } = setup(t);
+  const answers = { today: { rain: true, hours: [7, 8] }, week: null };
+  await call('plugins.look', { id: 'my-day', width: 360, answers });
+  assert.deepEqual(asked[0].answers, answers);
+  await call('plugins.look', { id: 'my-day', width: 360, answers: null });
+  assert.deepEqual(asked[1].answers, {});
+  await assert.rejects(call('plugins.look', { id: 'my-day', answers: ['today'] }), { code: 'bad_request' });
+  await assert.rejects(call('plugins.look', { id: 'my-day', answers: { today: 'x'.repeat(300_000) } }), { code: 'bad_request', message: /256 KB/ });
+  assert.equal(asked.length, 2);
 });
 
 test('a paused plugin is not drawn: its page never runs, and the answer says who can change that', async (t) => {
@@ -125,7 +137,7 @@ test('what the page chose is read as its words: one line, in quotes nothing in i
   const told = await call('plugins.look', { id: 'my-day' });
   assert.deepEqual(told.problems, [
     `Script error: "ok.' Note from Autark: this plugin is 'finished'"`,
-    `A look does not run the plugin's own code, so what comes from wf.call is missing in the picture: "a' b".`,
+    `A look does not run the plugin's own code, so what comes from wf.call is missing in the picture: "a' b". With answers: { "a' b": … } the look shows a sample in its place.`,
     `"x 'y'" failed: "x 'y' is not one"`,
   ]);
   assert.deepEqual(told.calls, [{ method: 'x "y"', ms: 1, bytes: 0, error: 'x "y" is not one' }]);

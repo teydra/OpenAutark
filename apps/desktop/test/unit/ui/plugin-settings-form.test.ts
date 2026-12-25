@@ -44,7 +44,7 @@ const bundle = await build({
   }],
 });
 
-const KEPT = "Autark keeps the key encrypted, here and on your other linked PCs, and hands it to this plugin's code. The code can use it and send it anywhere.";
+const KEPT = "Autark keeps the key encrypted, here and on your other linked PCs, and hands it to this plugin's program. The program can use it and send it anywhere.";
 const field = (name: string, type: PluginField['type'], more: Partial<PluginField> = {}): PluginField => ({ name, type, label: name, optional: false, set: more.value !== undefined, ...more });
 const TOWN = field('town', 'string', { label: 'your town' });
 const UNIT = field('unit', 'choice', { choices: ['C', 'F'], value: 'C' });
@@ -55,6 +55,10 @@ type Values = Record<string, PluginValue | null>;
 interface Setup {
   fields: PluginField[];
   instead?: boolean;
+  /** Its plugin has no program of its own. */
+  pageOnly?: boolean;
+  /** The names of keys that stay in the catalog when they are taken out. */
+  kept?: string[];
   blocked?: string;
   /** What plugins.settings is refused with. */
   unread?: string;
@@ -69,11 +73,16 @@ async function form(setup: Setup) {
   const answer = () => ({ fields: structuredClone(at.fields), needs: [] });
   const element = (name: string) => {
     const node = new Node(name);
-    return Object.assign(node, { style: {}, focus: () => { focused.push(node.attributes.type ?? name); } });
+    return Object.assign(node, {
+      style: {}, focus: () => { focused.push(node.attributes['aria-label'] ?? node.attributes.type ?? name); active = node; },
+      querySelector: (tag: string) => node.all(tag)[0] ?? null,
+    });
   };
   const body = new Node('body');
+  let active: Node = body;
   const context: Record<string, unknown> = {
-    document: Object.assign(new Node('#document'), tinyDocument, { body, activeElement: body, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
+    document: Object.defineProperty(Object.assign(new Node('#document'), tinyDocument, { body, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
+      'activeElement', { get: () => (body.contains(active) ? active : body) }), // as in a browser: what is taken away has no focus
     console, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     heard: {}, blocked: setup.blocked,
     answer: async (method: string, params: { id: string; values: Values }) => {
@@ -94,14 +103,14 @@ async function form(setup: Setup) {
         const { value: _, from: __, ...rest } = one;
         return value === null ? { ...rest, set: false } : { ...rest, set: true, ...(one.type === 'key' ? {} : { value }) };
       });
-      return answer();
+      return { ...answer(), ...(setup.kept && Object.values(params.values).includes(null) ? { kept: setup.kept } : {}) };
     },
   };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
   const { h, render, PluginSettings } = context.page as { h: (type: unknown, props: object) => unknown; render: (what: unknown, into: Node) => void; PluginSettings: unknown };
-  render(h(PluginSettings, { plugin: { id: 'weather', title: 'Weather' }, instead: setup.instead }), root);
+  render(h(PluginSettings, { plugin: { id: 'weather', title: 'Weather', ...(setup.pageOnly ? {} : { code: { status: 'running' } }) }, instead: setup.instead }), root);
   await settle();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
   const buttons = () => root.all('button').filter((one) => one.attributes.role !== 'switch').map(nameOf);
@@ -116,8 +125,8 @@ async function form(setup: Setup) {
     assert.ok(node, `a field "${label}"`);
     return node;
   };
-  const fire = (node: Node, type: string, target: object = node) => {
-    const event = { currentTarget: target, target, preventDefault() {}, stopPropagation() {} };
+  const fire = (node: Node, type: string, target: object = node, more: object = {}) => {
+    const event = { currentTarget: target, target, preventDefault() {}, stopPropagation() {}, ...more };
     node.fire(type, event);
     node.fire(type.toLowerCase(), event);
   };
@@ -141,13 +150,16 @@ async function form(setup: Setup) {
     input, choice: (label: string) => named('select', label),
     has: (tag: string) => root.all(tag).length,
     off: (name: string) => named('button', name).attributes.disabled !== undefined,
-    async click(name: string) {
+    /** `fingers`: how often a mouse or finger clicked; 0 is the keyboard. */
+    async click(name: string, fingers = 1) {
       const button = named('button', name);
+      active = button;
       assert.equal(button.attributes.disabled, undefined, `"${name}" can be pressed`);
       if (button.attributes.type === 'submit') return enter();
-      fire(button, 'Click');
+      fire(button, 'Click', button, { detail: fingers });
       return settle();
     },
+    async pressEnter(label: string) { active = input(label); fire(active, 'KeyDown', active, { key: 'Enter' }); await enter(); },
     async type(label: string, value: string) { fire(input(label), 'Input', { value }); await settle(); },
     async pick(label: string, option: string) {
       const list = named('select', label);
@@ -203,6 +215,8 @@ test('numbers go out as numbers, with a comma too; what is none is said at its f
   assert.deepEqual(at.alerts(), [], 'not while typing');
   await at.click('Save');
   assert.deepEqual(at.alerts(), ['Enter a number', 'Enter a whole number']);
+  const problem = at.root.all('span').find((one) => one.attributes.id === at.input('Limit').attributes['aria-describedby']);
+  assert.equal(problem?.textContent, 'Enter a number', 'a screen reader says it with the field');
   assert.deepEqual(at.sent, []);
   await at.type('Limit', '2,5');
   await at.type('Days', '7');
@@ -261,11 +275,52 @@ test('a saved key: Cancel leaves it, Replace sends the new one, Remove asks firs
   await at.click('Remove key: API key');
   assert.deepEqual(at.sent[1], { token: null });
   assert.equal(at.input('API key').attributes.type, 'password');
+  assert.match(at.text(), /Removed/);
+  assert.doesNotMatch(at.text(), /Saved/);
 });
 
-test('a key this plugin saved on another PC is used with one click, and what is typed elsewhere stays', async () => {
+test('a removed key that stays in the catalog is named, and offered again in the same words', async () => {
+  const from = [{ id: 'sec_1', label: 'Weather: API key' }];
+  const at = await form({ fields: [field('token', 'key', { label: 'API key', set: true, optional: true })], kept: ['Weather: API key'] });
+  await at.click('Remove: API key');
+  await at.click('Remove key: API key');
+  assert.match(at.text(), /Weather: API key stays in Settings › Secrets: something else may still use it\./);
+  assert.doesNotMatch(at.text(), /Removed|Saved/);
+  await at.hear([field('token', 'key', { label: 'API key', optional: true, from })]);
+  assert.match(at.text(), /Saved in Settings › Secrets for this plugin: Weather: API key/);
+  await at.click('Use it: Weather: API key');
+  assert.equal(at.text().split('Saved').length, 2, 'the field says it, and nothing says it twice');
+});
+
+test('with the keyboard the focus goes on to what took the place of the pressed button; a finger moves none', async () => {
+  const at = await form({ fields: [field('token', 'key', { label: 'API key', set: true })] });
+  await at.click('Remove: API key', 0);
+  await at.click('Cancel: API key', 0);
+  assert.deepEqual(at.focused, ['Cancel: API key', 'Replace: API key'], 'the safe one first');
+  await at.click('Replace: API key', 0);
+  await at.type('API key', 'new-one');
+  await at.pressEnter('API key');
+  assert.deepEqual(at.sent, [{ token: 'new-one' }]);
+  assert.deepEqual(at.focused.slice(2), ['password', 'Replace: API key']);
+  await at.click('Remove: API key', 0);
+  await at.click('Remove key: API key', 0);
+  assert.deepEqual(at.focused.slice(4), ['Cancel: API key', 'password']);
+
+  const touched = await form({ fields: [field('token', 'key', { label: 'API key', set: true })] });
+  await touched.click('Remove: API key');
+  await touched.click('Remove key: API key');
+  assert.deepEqual(touched.focused, [], 'no keyboard opens over the page on a phone');
+});
+
+test('a plugin without a program is handed no key, and the field does not say so', async () => {
+  const at = await form({ fields: [TOKEN], pageOnly: true });
+  assert.match(at.text(), /Autark keeps the key encrypted, here and on your other linked PCs\./);
+  assert.doesNotMatch(at.text(), /program/);
+});
+
+test('a key the form of this plugin once saved is used with one click, and what is typed elsewhere stays', async () => {
   const at = await form({ fields: [TOWN, { ...TOKEN, from: [{ id: 'sec_1', label: 'Weather key' }] }] });
-  assert.match(at.text(), /Saved on another PC of yours: Weather key/);
+  assert.match(at.text(), /Saved in Settings › Secrets for this plugin: Weather key/);
   await at.type('Your town', 'Gra');
   await at.click('Use it: Weather key');
   assert.deepEqual(at.sent, [{ token: 'secret://sec_1' }]);

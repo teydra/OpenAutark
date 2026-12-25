@@ -225,8 +225,8 @@ test('Remove takes what was made here, unless another PC may have the plugin or 
   await w.store.set('weather', { token: KEY });
   await w.store.own('weather', 'refresh', KEY2);
   const { kept } = await w.store.remove('weather');
-  assert.deepEqual(kept.sort(), ['Weather: a key from your account at example.com', 'Weather: refresh']);
-  assert.equal(w.vault.list().length, 2);
+  assert.deepEqual(kept, ['Weather: a key from your account at example.com'], 'what the program got by itself is known to this PC alone, so it goes');
+  assert.deepEqual(w.vault.list().map((one) => one.label), kept);
   assert.equal(w.row(), undefined);
 
   w.state.elsewhere = false;
@@ -236,6 +236,66 @@ test('Remove takes what was made here, unless another PC may have the plugin or 
   assert.equal((await w.store.remove('weather')).kept.length, 1);
   assert.equal((await w.store.code('other')).values.token, 'tok-third-0123456789abcdef');
   clean(w, kept.join());
+});
+
+test('a key taken out of the form while another PC may have the plugin stays, and the answer names it', async (t) => {
+  const w = start(t);
+  w.state.elsewhere = true;
+  await w.store.set('weather', { town: 'Vienna', token: KEY });
+  const after = await w.store.set('weather', { token: null });
+  assert.deepEqual(after.kept, ['Weather: a key from your account at example.com']);
+  assert.deepEqual(after.fields[2].from?.map((one) => one.label), after.kept, 'and it can be taken again');
+  w.state.elsewhere = false;
+  await w.store.set('weather', { token: KEY2 });
+  assert.equal((await w.store.set('weather', { token: null })).kept, undefined, 'gone: nothing to say');
+  assert.equal(w.vault.list().length, 1);
+});
+
+test('an entry an agent put into the catalog is not offered, whatever it is tagged with', async (t) => {
+  const w = start(t);
+  await w.store.set('weather', { token: KEY });
+  const { tags } = w.vault.list()[0];
+  assert.equal(tags?.length, 1);
+  await w.store.set('weather', { token: null });
+  await w.vault.save({ label: 'Weather: a key from your account at example.com', kind: 'api_key', value: KEY2, tags, createdBy: 'ag_1' } as never);
+  assert.ok(w.vault.list()[0].createdBy, 'the catalog knows whose it is');
+  assert.equal(w.store.view('weather').fields[2].from, undefined);
+});
+
+test('what a plugin prints never shows a key it had: an old one, a short one, or one encoded for a header', async (t) => {
+  const w = start(t, { weather: WEATHER, other: WEATHER });
+  const pin = '4711';
+  await w.store.set('weather', { town: 'Vienna', unit: 'C', token: KEY });
+  await w.store.code('weather');
+  await w.store.set('weather', { token: pin });
+  await w.store.code('weather');
+  await w.store.own('weather', 'refresh', 'old-refresh');
+  await w.store.own('weather', 'refresh', 'new-refresh');
+  const said = `${KEY} ${pin} old-refresh new-refresh ${Buffer.from(KEY).toString('base64')} in Vienna`;
+  const masked = w.store.mask('weather', said);
+  for (const word of [KEY, pin, 'old-refresh', 'new-refresh', Buffer.from(KEY).toString('base64')]) assert.ok(!masked.includes(word), word);
+  assert.match(masked, / in Vienna$/);
+  assert.equal(w.store.mask('other', pin), pin, 'the number of one plugin blots out nothing in another');
+  await w.store.remove('weather');
+  assert.equal(w.store.mask('weather', pin), pin);
+});
+
+test('a folder deleted by hand: a key that stays in the catalog is named in the log, and the windows read again', async (t) => {
+  const w = start(t);
+  w.state.elsewhere = true;
+  await w.store.set('weather', { town: 'Vienna', token: KEY });
+  await w.store.own('weather', 'refresh', KEY2);
+  delete w.state.folders.weather;
+  w.store.look();
+  w.clock.advance(60_000);
+  const before = w.state.updates;
+  for (const run of w.state.timers.splice(0)) run();
+  await settled();
+  assert.equal(w.row(), undefined);
+  assert.deepEqual(w.vault.list().map((one) => one.label), ['Weather: a key from your account at example.com']);
+  assert.match(w.state.heard.join('\n'), /stay in the secrets catalog.*Weather: a key from your account at example\.com/);
+  assert.equal(w.state.updates, before + 1);
+  for (const key of [KEY, KEY2]) assert.ok(!w.state.heard.join().includes(key));
 });
 
 test('a folder that is gone for a minute loses its row, a short absence or an unreadable list does not', async (t) => {

@@ -28,7 +28,7 @@ import { readTheme } from '../../root/theme.ts';
 import { atThisPc, isPersonClick } from '../../security/rpc-guard.ts';
 import { pluginData } from '../../security/rpc-needs.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { bad, capJson, input, optBool, optNum, text } from '../params.ts';
+import { bad, capJson, input, optBool, optNum, optObj, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 const STATE_NS = 'plugin-state';
@@ -60,18 +60,20 @@ export function register(table: HandlerTable): void {
 
   table.add('plugins.look', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'Pictures of a dashboard with its real data, for whoever builds it, and what went wrong in it. Without width and dark four: 360 and 1200 px, light and dark. What it keeps (wf.state) during a look is not saved.',
-    properties: { id: ID, width: { type: ['integer', 'null'], minimum: LOOK_LIMITS.minWidth, maximum: LOOK_LIMITS.maxWidth }, dark: { type: ['boolean', 'null'] } },
+    description: 'Pictures of a dashboard with its real data, for whoever builds it, and what went wrong in it. Without width and dark four: 360 and 1200 px, light and dark. What it keeps (wf.state) during a look is not saved, and the plugin\'s own code does not run: `answers` holds a sample for each function the dashboard asks with wf.call, by its name.',
+    properties: { id: ID, width: { type: ['integer', 'null'], minimum: LOOK_LIMITS.minWidth, maximum: LOOK_LIMITS.maxWidth }, dark: { type: ['boolean', 'null'] }, answers: { type: ['object', 'null'] } },
     required: ['id'], additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const { services } = ctx;
+    const answers = optObj(o, 'answers');
+    capJson('answers', answers, MAX_STATE_JSON);
     return lookAt({
       plugins: plugins(services), host: services.host, dir: looksDir(services.paths.temp), css: readTheme(services.paths.data),
       document: async (html) => sandboxDocument(html, await ctx.extras.ui?.sandboxHelper?.()),
       state: (id) => new KvRepo(services.db).get<unknown>(STATE_NS, id) ?? null,
       settings: (id) => valuesForPage(services.pluginSettings?.view(id).fields ?? []),
-    }, { id: idOf(params), width: optNum(o, 'width', { min: LOOK_LIMITS.minWidth, max: LOOK_LIMITS.maxWidth }), dark: optBool(o, 'dark') });
+    }, { id: idOf(params), width: optNum(o, 'width', { min: LOOK_LIMITS.minWidth, max: LOOK_LIMITS.maxWidth }), dark: optBool(o, 'dark'), ...(answers ? { answers } : {}) });
   });
 
   table.add('plugins.add', { agent: 'person', secure: true, params: {
@@ -99,7 +101,7 @@ export function register(table: HandlerTable): void {
     try {
       return { value: (await code.ask(idOf(params), 'method', text(o, 'name', { max: 200 }), o.input ?? null, { signal: ctx.signal })) ?? null };
     } catch (error) {
-      // Its own error: the author reads the place with it, as in Settings.
+      // A mistake in its code: the author reads the place with it, as in Settings. A sentence it threw itself comes without one (host/problem.ts isSaid).
       const at = error instanceof WorkforceError && error.code === 'internal' && isRecord(error.details) ? error.details : undefined;
       if (!at || typeof at.file !== 'string') throw error;
       throw new WorkforceError('internal', problemLine({ message: (error as Error).message, file: at.file, ...(typeof at.line === 'number' ? { line: at.line } : {}) }), { details: at });
@@ -122,7 +124,7 @@ export function register(table: HandlerTable): void {
     new KvRepo(db).delete(STATE_NS, id);
     if (paths.logs) await forgetLog(path.join(paths.logs, 'plugins'), id);
     await forgetLooks(looksDir(paths.temp), id);
-    await forgetData(paths.data, id); // last: it may say that a file is still held
+    await forgetData(paths.data, id, kept); // last: it may say that a file is still held
     return { ok: true, ...(kept.length ? { kept } : {}) };
   });
 

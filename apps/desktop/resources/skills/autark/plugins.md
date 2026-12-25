@@ -169,8 +169,8 @@ wf.ready.then(draw);
 
 ## What a click can do
 - `wf.openChat(id)` and `wf.openTask(id)` show that chat (also one between agents) or task; `wf.open('#/tasks?date=2026-11-16')` the calendar on that day
-  (where an appointment leads), `wf.open('#/tasks')` the to-dos, `wf.open('#/chats')` all chats, `wf.open('#/team')` or
-  `wf.open('#/settings/models')` another place in Autark;
+  (where an appointment leads), `wf.open('#/tasks')` the to-dos, `wf.open('#/chats')` all chats, `wf.open('#/settings/plugins/<folder>')` what
+  the person fills in for this plugin, `wf.open('#/team')` or `wf.open('#/settings/models')` another place in Autark;
   `wf.open('https://…')` a website, right after a click of the person in the dashboard: without internet (below) it opens none by itself.
 - With `wf.rpc` a dashboard reads; it does not write, answer or tick off as the person. So a button that would "do" something
   leads to the chat or task where it is one more click, or asks the plugin's own code: `await wf.call('name', input)` (`autark/plugins-code`).
@@ -195,15 +195,18 @@ Plugins, and in place of the dashboard while something the plugin cannot do with
 
 The dashboard gets them with `const { town, unit } = await wf.settings();`, its code with `const { town, token } = autark.settings;`.
 - The short line is the type, `string`, `number`, `integer`, `boolean` or `key`, and after the colon the words the person reads, in their
-  language. A bare list, `["C", "F"]`, is a choice. The long form has `type` or `choices`, `default`, `description` and `optional`. Up to
-  20 fields, their names from letters, digits and `_`.
-- What the plugin can do without has `?` behind the type (`"key?: …"`) or `"optional": true`, and is missing until it has a value. Everything
-  else without a `default` has to be filled in before the plugin works, so I ask for little and give a `default` where one fits most people.
+  language. A bare list, `["C", "F"]`, is a choice, of words or numbers. The long form has `type` or `choices`, `default`, `description` and
+  `optional`. Up to 20 fields; a name has letters, digits and `_`, a letter first, up to 40 signs.
+- What the plugin can do without has `?` behind the type (`"key?: …"`) or `"optional": true`, and is `undefined` until it has a value.
+  Everything else without a `default` has to be filled in before the plugin works, a `boolean` too: without one it waits until the person has
+  saved the form once. So I ask for little and give a `default` where one fits most people; an empty text is none.
 - A `key` goes to the plugin's code only, never to a page. It lies encrypted in Settings › Secrets, where every agent can use it; the other
   values every agent can read. All of them lie outside the folder: whoever gets the folder gets the questions, not the answers.
 - The person fills it in, a key by itself or by choosing one from Secrets; I tell them where, and ask for no key in a chat. In Trust AI I can do
   it too: `'{"id":"weather","values":{"town":"Linz"}}' | wf call plugins.set -`, for a key with the `secret://<id>` of its entry, `null` empties.
-- After a change the code starts again by itself, and a dashboard has it the next time it opens.
+- After a change the code starts again by itself, and an open dashboard has the new values the next time it asks `wf.settings()`.
+- What is asked once and then stays goes here. What the person changes while they look at the page, such as a filter, is a button in the page
+  and stays in `wf.state`. What only the service can say, such as which of three towns with that name, the page asks the plugin's code.
 
 ## Looks: light, dark, PC, phone
 A page that says nothing about looks has Autark's font and text colour by itself, light and dark; every rule I write wins over it.
@@ -245,9 +248,10 @@ thing it needs is a single script: code that is loaded later (`import('./chart.j
 2. I see it before the person does: `'{"id":"my-day"}' | wf call plugins.look -` draws it as the app does, with its real data, at 360 and
    1200 px, light and dark. I open the `pictures` it names and read `problems`; an empty list means the look found nothing wrong,
    not that the page is good. `width` and `dark` give one picture. `wf.settings()` and `wf.state.get()` give what is stored, and what the page keeps
-   during a look is gone afterwards. `wf.call` rejects, because a look does not run the plugin's code: the picture shows what the page
-   says then. `cut` marks a page longer than 2,400 px. Of a part that scrolls by itself only the first screen shows. A paused
-   plugin has no look, and it takes the Autark app on a PC.
+   during a look is gone afterwards. A look does not run the plugin's code, so I give it a sample of what each function answers:
+   `'{"id":"weather","answers":{"now":{"degrees":7}}}' | wf call plugins.look -`. Without one `wf.call` rejects, and the picture shows what the
+   page says then, which is worth a look too. `cut` marks a page longer than 2,400 px. Of a part that scrolls by itself only the first screen
+   shows. A paused plugin has no look, and it takes the Autark app on a PC.
 3. In the app it stands in the bar behind its own icon, and `#/dashboard/<folder>` opens it.
 4. I change something it shows, such as a to-do of mine, and see it move without a reload.
 
@@ -271,5 +275,6 @@ Publishing a plugin, and finding or installing one from the store: `autark/plugi
 - **Rows appear twice.** Two drawings ran at once and both added. I ask for everything first and empty the box right before I fill
   it, with no `await` in between.
 - **Two languages on one page.** `toLocaleDateString([])` speaks the browser's language, not the page's: "Freitag" under an
-  English heading. The page speaks the language the person writes in, and I name it: `toLocaleDateString('en-GB', …)`.
+  English heading. The page speaks the language the person writes in, and I name it: `toLocaleDateString('en-GB', …)`. One made for
+  others cannot know theirs, so it has a choice for it in `settings` or keeps to one language.
 - **A title shows as code or breaks the page.** Titles and lines are other people's text, so they go in with `textContent`.

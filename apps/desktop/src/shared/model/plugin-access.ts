@@ -32,8 +32,14 @@ export function accessOf(plugin: PluginParts, pc = 'this PC'): string[] {
   ];
 }
 
-/** What happens to a key, said the same before an install and under its field (ui/settings/PluginSettings.tsx). It says what the plugin's code can do with it, and nothing beyond that. */
-export const KEY_KEPT = "Autark keeps the key encrypted, here and on your other linked PCs, and hands it to this plugin's code. The code can use it and send it anywhere.";
+/**
+ * What happens to a key, said the same before an install and under its field (ui/settings/PluginSettings.tsx). It says what the
+ * plugin's program can do with it, and nothing beyond that; without a program nobody is handed it.
+ */
+export const keyKept = (program: boolean): string => `Autark keeps the key encrypted, here and on your other linked PCs${program ? ", and hands it to this plugin's program. The program can use it and send it anywhere" : ''}.`;
+
+/** An author's words that already say it is a key: then ours do not say so again. */
+export const saysKey = (words: string): boolean => /key|token|password|secret|passphrase|credential|schlüssel|passwort|kennwort/i.test(words);
 
 /** One thing a plugin asks the person to fill in. `words`: its author's, on one short line. */
 export interface PluginAsk {
@@ -47,7 +53,7 @@ export function asksOf(plugin: { asks?: readonly PluginAsk[]; program: boolean; 
   const asks = plugin.asks ?? [];
   if (!asks.length) return [];
   const list = asks.map(({ words, key, optional }) => `${key ? 'a key ' : ''}${quote(words)}${optional ? ' (optional)' : ''}`).join(', ');
-  return [`It ${plugin.update ? 'now also ' : ''}asks ${who} for: ${list}.`, ...(plugin.program && asks.some(({ key }) => key) ? [KEY_KEPT] : [])];
+  return [`It ${plugin.update ? 'now also ' : ''}asks ${who} for: ${list}.`, ...(plugin.program && asks.some(({ key }) => key) ? [keyKept(true)] : [])];
 }
 
 /** The person ticks once more for these, at install and at every update: a program, or a page with the internet. */

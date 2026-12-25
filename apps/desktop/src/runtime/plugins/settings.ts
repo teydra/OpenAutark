@@ -4,8 +4,9 @@
 //   A stored id says nothing by itself: it is read only for a field that plugin.json calls a key now, and only when the
 // entry is a single key, token or password. A value that no longer fits its field counts as not given.
 //   When the plugin goes, the row goes, so a new folder with an old name starts with nothing. An entry the person picked
-// stays. One that was made here goes too – unless another PC of the person may have the plugin (a removal reaches every
-// linked PC), or another plugin here uses it: then it stays, and the answer names it.
+// stays. One that its form made goes too – unless another PC of the person may have the plugin (a removal reaches every
+// linked PC), or another plugin here uses it: then it stays, and the answer names it. So does one the person takes out of its
+// field. What the program kept with autark.secret always goes: no row on another PC can name it.
 //   The catalog is open to every agent, so nothing here says that only the plugin can reach a key.
 // Owns: the rows, the entries made for them, what the program and the window get. Never: a key's value or its id in an
 // answer, an error or the log (secret() and code() give the value to the program itself), or when code starts (code.ts).
@@ -17,6 +18,7 @@ import { newId, SYSTEM_ID } from '../../shared/ids.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import type { SecretService } from '../contracts/safety.ts';
 import type { KvRepo } from '../store/kv.ts';
+import { HandedKeys } from './handed-keys.ts';
 import { fits, HANDLE_IN, MAX_KEY_BYTES, needOf, takes, type SettingsField } from './settings-fields.ts';
 
 const NS = 'plugin-settings';
@@ -35,7 +37,7 @@ interface Row { fields: Map<string, Kept>; own: Map<string, string> }
 
 export interface PluginSettingsDeps {
   kv: Pick<KvRepo, 'get' | 'set' | 'delete' | 'list'>;
-  secrets: Pick<SecretService, 'list' | 'save' | 'use' | 'remove' | 'observe'>;
+  secrets: Pick<SecretService, 'list' | 'save' | 'use' | 'remove' | 'observe' | 'redact'>;
   clock: { now(): number };
   /** The plugin as its folder says now; undefined when there is none. */
   plugin(id: string): { title: string; fields: readonly SettingsField[] } | undefined;
@@ -76,6 +78,7 @@ export class PluginSettingsStore {
   /** Entries found without a value; an entry that changes is looked at again. */
   private readonly empty = new Set<string>();
   private readonly absent = new Map<string, number>();
+  private readonly handed = new HandedKeys();
   private waiting = false;
   private closed = false;
 
@@ -106,7 +109,8 @@ export class PluginSettingsStore {
       }
       if (this.usable(entries, kept?.secret)) return { ...base, set: true };
       const tag = tagOf(id, field.name).toLowerCase();
-      const from = [...entries.values()].filter((entry) => !entry.group && this.usable(entries, entry.id) && entry.tags?.some((one) => one.toLowerCase() === tag))
+      // Only what a person's form made: an agent can write any tag, and what it made is offered nowhere.
+      const from = [...entries.values()].filter((entry) => !entry.group && !entry.createdBy && this.usable(entries, entry.id) && entry.tags?.some((one) => one.toLowerCase() === tag))
         .map((entry) => ({ id: entry.id, label: plainLabel(entry.label) }));
       return { ...base, set: false, ...(from.length ? { from } : {}) };
     });
@@ -124,9 +128,13 @@ export class PluginSettingsStore {
     return this.locked(id, async () => {
       const got = await this.collect(id);
       this.last.set(id, this.print(got));
+      for (const { name, type } of this.plugin(id).fields) if (type === 'key') this.handed.add(id, got.values[name]);
       return got;
     });
   }
+
+  /** What the program says, without a key it was given or saved: also one that has changed since. */
+  mask(id: string, text: string): string { return this.handed.mask(id, this.deps.secrets.redact(text)); }
 
   /** plugin.json changed: a program that got something else than it would get now starts again; one that never started does not. */
   async check(id: string): Promise<void> {
@@ -135,9 +143,9 @@ export class PluginSettingsStore {
 
   // ---------------------------------------------------------------- what the person gives
 
-  /** plugins.set: everything is checked before anything is written. */
-  async set(id: string, values: Record<string, unknown>): Promise<PluginSettings> {
-    const differs = await this.locked(id, async () => {
+  /** plugins.set: everything is checked before anything is written. `kept`: the names of keys taken out that stay in the catalog. */
+  async set(id: string, values: Record<string, unknown>): Promise<PluginSettings & { kept?: string[] }> {
+    const { differs, kept } = await this.locked(id, async () => {
       const { title, fields } = this.plugin(id);
       const changes = Object.entries(values).map(([name, value]) => changeOf(fields, name, value));
       for (const change of changes) if (change.to === 'entry') await this.checkEntry(id, change.field, change.id);
@@ -166,12 +174,12 @@ export class PluginSettingsStore {
         else row.fields.delete(name);
       }
       this.write(id, row);
-      for (const secret of left) this.letGo(id, secret);
-      return this.differs(id);
+      const stay = left.map((secret) => this.letGo(id, secret)).filter((label) => label !== undefined);
+      return { differs: await this.differs(id), kept: stay };
     });
     if (differs) this.deps.restart(id);
     this.deps.updated();
-    return this.view(id);
+    return { ...this.view(id), ...(kept.length ? { kept } : {}) };
   }
 
   // ---------------------------------------------------------------- autark.secret
@@ -188,19 +196,21 @@ export class PluginSettingsStore {
         if (!old || !isKey(entry)) return {};
         const found = await this.open(id, old);
         if (found === undefined) throw new WorkforceError('unavailable', 'This key cannot be read on this PC. Get a new one and save it with autark.secret.set(name, value).');
+        this.handed.add(id, found);
         return { value: found };
       }
       if (value === null) {
         if (!old) return {};
         row.own.delete(name);
         this.write(id, row);
-        this.letGo(id, old);
+        this.letGo(id, old, true);
         return {};
       }
       if (typeof value !== 'string' || !value) throw bad('autark.secret.set(name, value) keeps a text. To take a key out, give null.');
       if (HANDLE_IN.test(value)) throw bad('autark.secret keeps the key itself, not a secret:// handle. An entry of the secrets catalog is given by the person: ask for it in "settings" of plugin.json, as a "key".');
       if (Buffer.byteLength(value) > MAX_KEY_BYTES) throw bad(`A key has at most ${MAX_KEY_BYTES / 1024} KB. Keep larger data in autark.data.`);
       if (!old && row.own.size >= MAX_OWN_KEYS) throw bad(`A plugin keeps at most ${MAX_OWN_KEYS} keys. Take one out with null first.`);
+      this.handed.add(id, value);
       if (old && isKey(entry) && await this.open(id, old) === value) return {};
       const fresh: string[] = [];
       const secret = await this.keep(old, value, { label: `${title}: ${name}`, description: `The plugin ${title} got this key by itself and keeps it here.`, tags: [] }, fresh);
@@ -210,7 +220,7 @@ export class PluginSettingsStore {
       }
       row.own.set(name, secret);
       this.write(id, row);
-      if (old && old !== secret) this.letGo(id, old);
+      if (old && old !== secret) this.letGo(id, old, true);
       return {};
     });
   }
@@ -233,7 +243,12 @@ export class PluginSettingsStore {
       const since = this.absent.get(id) ?? now;
       this.absent.set(id, since);
       if (now - since < FOLDER_GONE) { more = true; continue; }
-      void this.locked(id, async () => { if (this.deps.here()?.has(id) === false) this.forget(id); })
+      void this.locked(id, async () => {
+        if (this.deps.here()?.has(id) !== false) return;
+        const { kept } = this.forget(id);
+        if (kept.length) this.deps.log?.warn('a plugin is gone and keys given to it stay in the secrets catalog', { id, kept });
+        this.deps.updated();
+      })
         .catch((error: unknown) => this.deps.log?.warn('plugin settings not removed', { id, error: codeOf(error) }));
     }
     if (!more || this.waiting) return;
@@ -246,16 +261,18 @@ export class PluginSettingsStore {
     this.deps.kv.delete(NS, id);
     this.last.delete(id);
     this.absent.delete(id);
-    const made = new Set([...[...row.fields.values()].flatMap((kept) => (kept.made && kept.secret ? [kept.secret] : [])), ...row.own.values()]);
-    return { kept: [...made].map((secret) => this.letGo(id, secret)).filter((label) => label !== undefined) };
+    this.handed.forget(id);
+    const made = new Set([...row.fields.values()].flatMap((kept) => (kept.made && kept.secret ? [kept.secret] : [])));
+    const labels = [...[...made].map((secret) => this.letGo(id, secret)), ...[...row.own.values()].map((secret) => this.letGo(id, secret, true))];
+    return { kept: labels.filter((label) => label !== undefined) };
   }
 
-  /** An entry made for this plugin that its row no longer names: gone (undefined), or its name when it stays. */
-  private letGo(id: string, secret: string): string | undefined {
+  /** An entry made for this plugin that its row no longer names: gone (undefined), or its name when it stays. `own`: of autark.secret. */
+  private letGo(id: string, secret: string, own = false): string | undefined {
     const entry = this.entries().get(secret);
     if (!entry) return undefined;
     try {
-      if (isKey(entry) && !entry.group && !this.uses(secret) && !this.deps.elsewhere(id)) {
+      if (isKey(entry) && !entry.group && !this.uses(secret) && (own || !this.deps.elsewhere(id))) {
         this.deps.secrets.remove(secret);
         return undefined;
       }

@@ -24,6 +24,7 @@ import { PluginBar } from './PluginBar.tsx';
 import { codeState, PluginCode } from './PluginCode.tsx';
 import { againQuestion, ByLine, StoreLines, TakenOut } from './PluginFromStore.tsx';
 import { PluginSettings, useSettingsOpen } from './PluginSettings.tsx';
+import { stays } from './plugin-settings-draft.ts';
 import { PluginStore } from './PluginStore.tsx';
 import { thePc } from './place.ts';
 import { askToInstall } from './store-question.tsx';
@@ -50,9 +51,7 @@ const KEYS_MS = 15_000; // names to read
 
 /** The keys that stayed, by name, once it is gone: nobody would look for them otherwise. */
 function tellKeys(title: string, keys: readonly string[] = []): void {
-  if (!keys.length) return;
-  const [stay, them] = keys.length === 1 ? ['stays', 'it'] : ['stay', 'them'];
-  pushToast({ title: `${title} is removed`, body: `${keys.join(', ')} ${stay} in Settings › Secrets: something else may still use ${them}.`, route: '#/settings/secrets' }, KEYS_MS);
+  if (keys.length) pushToast({ title: `${title} is removed`, body: stays(keys), route: '#/settings/secrets' }, KEYS_MS);
 }
 
 const showsLine = (plugin: PluginInfo): string => `Its dashboard is ${bar.value.some(({ id }) => id === plugin.id) ? '' : 'not '}in the bar`;
@@ -114,8 +113,8 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
     if (canOpen) items.push({ label: 'Open folder', onSelect: open });
     return [...(items.length ? [{ items }] : []), ...(canRemove ? [{ items: [{ label: 'Remove', danger: true, onSelect: remove }] }] : [])];
   };
-  const action = (label: string, onClick: () => void, danger = false) => (
-    <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${label} ${plugin.title}`} disabled={inline.busy} onClick={onClick}>{label}</button>
+  const action = (label: string, onClick: () => void, danger = false, expanded?: boolean) => (
+    <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${label} ${plugin.title}`} aria-expanded={expanded} disabled={inline.busy} onClick={onClick}>{label}</button>
   );
   return (
     <>
@@ -130,7 +129,7 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
           {!out && plugin.code && <PluginCode plugin={plugin} code={plugin.code} />}
           {store && <StoreLines plugin={plugin} store={store} inline={inline} />}
         </>}>
-        {asks && action('Settings', toggleSettings)}
+        {asks && action('Settings', toggleSettings, false, settingsOpen)}
         {canUpdate && <ActionButton label="New version" name={`New version of ${plugin.title}`} busy={inline.busy} onClick={update} />}
         {canAgain && action('Switch on again', again)}
         {canPause && action(pauseLabel, pause)}
