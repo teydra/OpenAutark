@@ -2,8 +2,10 @@
 // piece, with the share that is here, then it stands as a page in the same locked frame as a short one (HtmlPage.tsx). Of
 // a page larger than one frame can draw the start stands, and one line under it says how much that is (page-text.ts) and
 // opens the rest as text, which has no limit (LongText.tsx). Where that start holds nothing to see yet, only data, or where
-// a page draws itself with a script (a chart saved as a page), it says so and offers the text, instead of an empty page. A
-// phone asks before it loads a large one over its link, as for every file (blocks/ui/media-link.tsx).
+// a page draws itself with a script (a chart saved as a page), it says so and offers the text, instead of an empty page.
+// That is told from its code, not from what the frame paints: so the page itself is one press away too, and a page that may
+// show less than it holds has its text one press away. A phone asks before it loads a large one over its link, as for every
+// file (blocks/ui/media-link.tsx).
 // Owns: loading a page, that button and that line. Never: runs a page's scripts.
 
 import type { ComponentChildren } from 'preact';
@@ -33,6 +35,7 @@ export function LongPage(props: { here?: boolean; way?: string; open?: Component
   const [failed, setFailed] = useState('');
   const [page, setPage] = useState<PageText | null | undefined>(undefined); // null: its bytes are no text
   const [asText, setAsText] = useState(false);
+  const [anyway, setAnyway] = useState(false); // drawn although nothing to see was found in it
   const life = useMemo(() => ({ over: false }), []);
   const file = useMemo(() => new FileBytes((offset) => props.ask(offset, () => !life.over)), [attempt]);
   useEffect(() => () => { life.over = true; }, []);
@@ -50,34 +53,37 @@ export function LongPage(props: { here?: boolean; way?: string; open?: Component
     return () => { alive = false; };
   }, [file, asked]);
   const cut = !!page && page.shown < page.size;
-  const empty = !!page && !page.seen && (cut || page.script);
-  const drawn = useMemo(() => page && !empty && <HtmlPage html={page.text} title={props.name} />, [page]); // checking a large page takes a moment: once, not at every render
+  const bare = !!page && !page.seen && (cut || page.script);
+  const empty = bare && !anyway;
+  const less = !!page && (cut || page.script || !page.seen); // the frame may show less than the file holds
+  const drawn = useMemo(() => page && !empty && <HtmlPage html={page.text} title={props.name} />, [page, empty]); // checking a large page takes a moment: once, not at every render
 
   if (page === null) return <>{props.notText}</>;
-  if ((cut || empty) && asText) {
+  const showPage = <button type="button" class="button secondary" onClick={() => { setAnyway(true); setAsText(false); }}>Show as page</button>;
+  if (less && asText) {
     return (
-      <LongText name={props.name} ask={props.ask} notText={props.notText} from={empty ? undefined : { at: page!.shown, into: 0 }} reload={props.reload} note={props.note} menu={props.menu}>
-        {!empty && <button type="button" class="button secondary" onClick={() => setAsText(false)}>Show as page</button>}
+      <LongText name={props.name} ask={props.ask} notText={props.notText} from={cut && !bare ? { at: page.shown, into: 0 } : undefined} reload={props.reload} note={props.note} menu={props.menu}>
+        {!(cut && bare) && showPage}
         {props.children}
       </LongText>
     );
   }
   const showText = <button type="button" class="button secondary" onClick={() => setAsText(true)}>Show as text</button>;
-  const words = props.reload ? 'Changed on disk' : [cut && !empty ? `The first ${fileSize(page.shown)} of ${fileSize(page.size)}` : page && fileSize(page.size), props.note].filter(Boolean).join(' · ');
+  const words = props.reload ? 'Changed on disk' : [cut && !empty ? `The first ${fileSize(page.shown)} of ${fileSize(page.size)}` : page && fileSize(page.size), page?.script && !empty && "Scripts don't run here", props.note].filter(Boolean).join(' · ');
   let first;
   if (failed) first = <MediaNote text={`Couldn't load this page. ${failed}`}><button type="button" class="button secondary" onClick={() => { setFailed(''); setShare(0); setAttempt((n) => n + 1); }}>Try again</button></MediaNote>;
   else if (!asked && size > PREVIEW_MAX) first = <button type="button" class="b-media-load" onClick={() => setAsked(true)}><Icon name="file" size={18} /><span>Load page · {fileSize(Math.min(size, limit.bytes))}</span></button>;
-  else if (empty) first = <MediaNote text={`This page ${cut ? "starts with so much data that it can't be shown as a page here" : "needs its scripts to show anything, and scripts don't run here"}.${props.way ? ` ${props.way}` : ''}`}>{props.open}{showText}</MediaNote>;
+  else if (empty) first = <MediaNote text={`This page ${cut ? "starts with so much data that it can't be shown as a page here" : "seems to need its scripts to show anything, and scripts don't run here"}.${props.way ? ` ${props.way}` : ''}`}>{props.open}{!cut && showPage}{showText}</MediaNote>;
   else first = <LoadingShare noun="page" share={share} />;
   return (
     <div class="long-text">
       {drawn || <div class="long-text-first">{first}</div>}
-      {(cut || props.note || props.reload) && (
+      {(cut || (less && !empty) || props.note || props.reload) && (
         <div class="pane-foot" {...props.menu}>
           <span class="pane-foot-text">{words}</span>
           <div class="long-text-buttons">
             {props.reload && <button type="button" class="button secondary" onClick={props.reload}>Reload</button>}
-            {cut && !empty && showText}
+            {less && !empty && showText}
             {props.children}
           </div>
         </div>
