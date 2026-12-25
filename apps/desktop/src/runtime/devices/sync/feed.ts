@@ -132,6 +132,20 @@ export class Feed {
     );
   }
 
+  /**
+   * Another PC's version `l` of something that stays as it is here: nothing is sent, but the next change made here goes above it.
+   * Kept as a line of its own at place 0, before every position, so no other device is ever told of it.
+   */
+  past(l: number): void {
+    if (l < this.clock()) return;
+    this.db.run("INSERT INTO feed (kind, id, seq, l, at) VALUES ('clock', '', 0, ?, 0) ON CONFLICT (kind, id) DO UPDATE SET l = MAX(l, excluded.l)", [l]);
+  }
+
+  /** The largest version `past` was told of, 0 without one. */
+  passed(): number {
+    return this.get('clock', '')?.l ?? 0;
+  }
+
   /** The id of this list: a device that holds a position in another one starts from zero. */
   epoch(): string {
     const kv = new KvRepo(this.db);

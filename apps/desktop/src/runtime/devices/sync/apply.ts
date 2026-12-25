@@ -78,6 +78,10 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
       }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
+      if (took.back === 'rests') { // a plan each of two CEOs keeps their own word on (plan-owner.ts)
+        sync.feed.past(wire.l);
+        continue;
+      }
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
       const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref);
@@ -125,6 +129,8 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
+      // A plan this person changed on another PC of theirs, which may not have heard of a version this one let rest: it goes on above that one, or it is lost where that was made.
+      if (wire.k === 'accounts' && took.wire.s && self.user.n === from.user.n && took.wire.l <= sync.feed.passed()) took.wire = { ...took.wire, l: sync.feed.clock(), at: s.clock.now(), by: self.id };
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
         const now = sync.feed.get(took.wire.k, took.wire.id);
         return now !== undefined && !newer(took.wire, now, from, self);

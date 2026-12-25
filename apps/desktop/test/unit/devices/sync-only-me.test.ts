@@ -104,7 +104,7 @@ test('an older app on the other CEO\'s PC names no choice: its newer row neither
     const before = version(c.host).l;
     await c.host.sync.receive([{ ...line, l: before + 5, s }], c.lena.id);
     assert.deepEqual([at(c.host)?.label, at(c.host)?.onlyFor], ['Codex', { ref: HOST, at: 10 }]);
-    assert.ok(version(c.host).l > before + 5, 'and the host\'s word goes out above it');
+    assert.ok((s ? version(c.host).l : c.host.sync.core.feed.clock()) > before + 5, 'and the host\'s word goes out above it; a removal gets no answer, but the next change goes above it');
   }
   await settled();
   assert.equal(at(c.lena), undefined);

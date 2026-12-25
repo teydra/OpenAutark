@@ -199,10 +199,11 @@ export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): 
  * CEO's device, for a to-do a member brought (apply.ts): 'gone' – they took it back, and that counts over a later change
  * made here; 'theirs' – their own change, which may be the one that shares it again; 'stays' – a change from another PC of
  * the company that did not know yet, so the removal goes back to it. For a plan (plan-owner.ts): 'mine' – it stays as it is here,
- * and that goes back; 'choice' – its owner's later choice counts over any change made here. On a member's device 'company': a
- * plan of the company's, where only the company's own earlier word is weighed against it (employee.ts companyCounts).
+ * and that goes back; 'rests' – it stays as it is here, and nothing goes back; 'choice' – its owner's later choice counts over
+ * any change made here. On a member's device 'company': a plan of the company's, where only the company's own earlier word is
+ * weighed against it (employee.ts companyCounts).
  */
-export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'choice' | 'company' }
+export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; person?: string; back?: 'gone' | 'theirs' | 'stays' | 'mine' | 'rests' | 'choice' | 'company' }
 
 /** The device that made the version this device holds of the unit under its key (apply.ts asks the sync's list), if any. */
 export type HeldBy = () => string | undefined;
