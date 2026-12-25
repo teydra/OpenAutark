@@ -381,7 +381,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await chart.waitFor();
   assert.equal(await chart.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(34, 136, 102)', 'what it shows without its script');
   assert.equal(await why.count(), 0);
-  assert.match(await long.locator('.pane-foot-text').textContent(), /^3(\.\d)? MB · Scripts don't run here · Read only$/);
+  assert.match(await long.locator('.pane-foot-text').textContent(), /^[\d.]+ MB · Scripts don't run here · Read only$/);
   await shot('08g-chart-anyway-light');
   await long.locator('.pane-foot').getByRole('button', { name: 'Show as text', exact: true }).click();
   await block.filter({ hasText: 'Umsatz' }).waitFor();

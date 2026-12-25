@@ -28,6 +28,8 @@ const PREVIEW_MAX = 8 * MB; // src/ui/lib/files.ts: above it the page does not l
 const VOICE_SECONDS = 700;
 const SOUND_SECONDS = 400;
 const WORDS = 'The whole walk through the new shop, room by room.';
+/** A stored file's own address (src/ui/lib/media-stream.ts) as an element gives it back: the browser ends the host with a slash. */
+const own = (fileId) => `wf-file://${fileId}/`;
 
 /** 16 kHz mono 16-bit PCM, 32,000 bytes a second: a hum that rises and falls. */
 function hum(seconds) {
@@ -121,7 +123,7 @@ test('a long voice message, a long recording and a large picture show in the cha
     throw new assert.AssertionError({ message: `${what}: ${JSON.stringify(seen)}` });
   };
   const ready = await until((seen) => Math.abs(seen.length - VOICE_SECONDS) < 1, 'the voice message knows its length');
-  assert.equal(ready.src, `wf-file://${voice.fileId}`, 'from its own address');
+  assert.equal(ready.src, own(voice.fileId), 'from its own address');
   assert.equal(await bars.getAttribute('aria-valuemax'), String(VOICE_SECONDS));
   assert.equal(await player.locator('rect').count(), 48);
 
@@ -147,7 +149,7 @@ test('a long voice message, a long recording and a large picture show in the cha
     await seeked;
     return { at: el.currentTime, length: el.duration, src: el.src, bytes: el.readyState };
   }, SOUND_SECONDS - 10);
-  assert.equal(far.src, `wf-file://${sound.fileId}`);
+  assert.equal(far.src, own(sound.fileId));
   assert.ok(Math.abs(far.length - SOUND_SECONDS) < 1 && Math.abs(far.at - (SOUND_SECONDS - 10)) < 1, JSON.stringify(far));
   assert.ok(far.bytes >= 2, `the sound there is loaded: ${far.bytes}`);
 
@@ -163,7 +165,7 @@ test('a long voice message, a long recording and a large picture show in the cha
     throw new assert.AssertionError({ message: `${what}: ${JSON.stringify(seen)}` });
   };
   const seenPicture = await drawn(inChat('.attachment-image img').first(), 'the picture in its message');
-  assert.deepEqual([seenPicture.width, seenPicture.high, seenPicture.src], [WIDE, HIGH, `wf-file://${photo.fileId}`]);
+  assert.deepEqual([seenPicture.width, seenPicture.high, seenPicture.src], [WIDE, HIGH, own(photo.fileId)]);
   await shot('2-picture-light');
 
   // The same picture pasted into the field: its small picture, not a chip
@@ -180,7 +182,7 @@ test('a long voice message, a long recording and a large picture show in the cha
   await thumb.waitFor();
   const pasted = await drawn(thumb, 'the picture in the composer');
   assert.equal(pasted.width, WIDE);
-  assert.match(pasted.src, /^wf-file:\/\/[0-9a-f]{64}$/, 'stored, and shown from its address');
+  assert.match(pasted.src, /^wf-file:\/\/[0-9a-f]{64}\/$/, 'stored, and shown from its address');
   await shot('3-composer-light');
 
   // No chip stands in for any of them, and none says "too large"
