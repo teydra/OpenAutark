@@ -89,12 +89,20 @@ test('an app on our virtual screen goes to the desktop a later start came from; 
   assert.equal(screenOfStart({ XDG_SESSION_TYPE: 'tty' }, 'linux'), null, 'an ssh login');
   assert.equal(screenOfStart(x11, 'win32'), null);
 
-  const taken = (env: NodeJS.ProcessEnv, screen: unknown) => { const now = { ...env }; return [takeScreen(screen, now), now] as const; };
+  // This PC: :0 is a desktop's X server, :99 ours, :5 a person's xvfb-run; :1 chose its number itself and wrote no lock file.
+  const pc: Record<string, string> = { '/tmp/.X0-lock': '  20\n', '/proc/20/comm': 'Xorg\n', '/tmp/.X99-lock': '  30\n', '/proc/30/comm': 'Xvfb\n', '/tmp/.X5-lock': '  40\n', '/proc/40/comm': 'Xvfb\n' };
+  const read = (file: string) => { const text = pc[file]; if (text === undefined) throw new Error(`no ${file}`); return text; };
+  const taken = (env: NodeJS.ProcessEnv, screen: unknown) => { const now = { ...env }; return [takeScreen(screen, now, read), now] as const; };
   assert.deepEqual(taken(ours, screenOfStart(x11, 'linux')), [true, { DISPLAY: ':0', XAUTHORITY: '/run/user/1000/xauth', XDG_SESSION_TYPE: 'x11', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' }], 'without the mark: the next start stays on it');
   assert.deepEqual(taken(ours, { WAYLAND_DISPLAY: 'wayland-0' }), [true, { WAYLAND_DISPLAY: 'wayland-0', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', HOME: '/home/a' }], 'and the old number is gone');
   for (const [env, screen] of [[ours, null], [ours, undefined], [ours, {}], [ours, { DISPLAY: 7 }], [ours, 'x'], [{ DISPLAY: ':0' }, x11], [{ DISPLAY: ':1', AUTARK_SCREEN: ':99' }, x11], [{}, x11]] as Array<[NodeJS.ProcessEnv, unknown]>) {
     assert.deepEqual(taken(env, screen), [false, env], JSON.stringify([env, screen]));
   }
+  assert.equal(taken(ours, { DISPLAY: ':1' })[0], true, 'no lock file names its server: a desktop, although our own Xvfb runs beside it');
+  for (const [display, why] of [['localhost:10.0', 'ssh -X: it ends with the login'], [':5', 'a person\'s xvfb-run: it ends with that start'], [':99', 'the screen it is on, without our mark'], [':99.0', 'the same, written out']] as const) {
+    assert.deepEqual(taken(ours, screenOfStart({ DISPLAY: display }, 'linux')), [false, ours], why);
+  }
+  assert.equal(taken(ours, { DISPLAY: 'localhost:10.0', WAYLAND_DISPLAY: 'wayland-0' })[0], true, 'a Wayland desktop is one, whatever its DISPLAY');
   const index = readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8');
   assert.match(index, /requestSingleInstanceLock\(\{ screen: screenOfStart\(\) \}\)/);
   assert.match(index, /app\.on\('second-instance', \(_event, argv, _folder, start\) => \{[\s\S]{0,700}?secondStart\(argv, desktop, show, \(\) => takeScreen\(/);

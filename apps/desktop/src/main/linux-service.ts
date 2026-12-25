@@ -54,13 +54,23 @@ export function screenOfStart(env: NodeJS.ProcessEnv = process.env, platform: st
   return Object.fromEntries(DESKTOP_ENV.flatMap((name) => (env[name] ? [[name, env[name]]] : [])));
 }
 
+/** The program behind an X screen of this PC (`:N`), '' when no lock file names it (a server that chose its number itself, -displayfd,
+ *  writes none); null: a screen outside this PC, such as that of an `ssh -X` session. */
+function screenServer(display: string, read: (file: string) => string): string | null {
+  const screen = /^:(\d+)/.exec(display)?.[1];
+  if (!screen) return null;
+  try { return read(`/proc/${read(`/tmp/.X${screen}-lock`).trim()}/comm`).trim(); } catch { return ''; }
+}
+
 /** A company came up on a virtual screen of ours before its person signed in (e.g. after an ssh login): there they would never see its
  *  window. True: the start that found it came from a desktop (`screen`: its screenOfStart), and what this app starts from now on, its
- *  own successor first of all, goes there. */
-export function takeScreen(screen: unknown, env: NodeJS.ProcessEnv = process.env): boolean {
+ *  own successor first of all, goes there. A screen that ends with that start's terminal or its xvfb-run is no desktop: the company
+ *  would end with it and stay closed. */
+export function takeScreen(screen: unknown, env: NodeJS.ProcessEnv = process.env, read: (file: string) => string = readText): boolean {
   if (!env.AUTARK_SCREEN || env.DISPLAY !== env.AUTARK_SCREEN || !screen || typeof screen !== 'object') return false;
   const named = screen as Record<string, unknown>;
-  if (![named.DISPLAY, named.WAYLAND_DISPLAY].some((value) => value && typeof value === 'string')) return false;
+  const [display, wayland] = [named.DISPLAY, named.WAYLAND_DISPLAY].map((value) => (typeof value === 'string' ? value : ''));
+  if (!wayland && (!display || display === env.AUTARK_SCREEN || [null, 'Xvfb'].includes(screenServer(display, read)))) return false;
   for (const name of DESKTOP_ENV) {
     const value = named[name];
     if (value && typeof value === 'string') env[name] = value; else if (name !== 'DBUS_SESSION_BUS_ADDRESS') delete env[name];
@@ -73,11 +83,8 @@ export function takeScreen(screen: unknown, env: NodeJS.ProcessEnv = process.env
  *  `ours` (AUTARK_SCREEN), or one outside this PC, such as that of an `ssh -X` session. In doubt yes: a wrong yes only costs the rest, a wrong no a company that cannot come back. */
 export function onPassingScreen(platform: string = process.platform, display: string | undefined = process.env.DISPLAY, read: (file: string) => string = readText, list: (dir: string) => string[] = readdirSync, ours: string | undefined = process.env.AUTARK_SCREEN): boolean {
   if (platform !== 'linux' || !display || display === ours) return false;
-  const screen = /^:(\d+)/.exec(display)?.[1];
-  if (!screen) return true;
+  const own = screenServer(display, read);
+  if (own !== '') return own === null || own === 'Xvfb';
   const server = (pid: string) => { try { return read(`/proc/${pid}/comm`).trim(); } catch { return ''; } };
-  let own = '';
-  try { own = server(read(`/tmp/.X${screen}-lock`).trim()); } catch { /* a server that chose its number itself (-displayfd) writes no lock file */ }
-  if (own) return own === 'Xvfb';
   try { return list('/proc').some((name) => /^\d+$/.test(name) && server(name) === 'Xvfb'); } catch { return false; }
 }
