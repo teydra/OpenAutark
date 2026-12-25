@@ -270,8 +270,8 @@ async function fixturesOn(day) {
     file = await output(Ada, 'For a note that moves.'); await turn(Ada, `[[tool:memory.write ${JSON.stringify({ title: 'Alpha figures', description: 'The figures of project alpha', text: `Alpha: ${file.id}.`, folder: 'alpha-before' })}]]`); keep('named in a note whose folder is renamed', file.id, 'note', file.run);
     file = await output(Ada, 'For a note by hand.'); fixtures.byHand = file.id; keep('named in a note somebody writes by hand', file.id, 'note', file.run);
     file = await output(Ada, 'For the settings.'); fixtures.settings = file.id; await call('settings.update', { profile: { notes: `The report lies in ${file.id}.` } }); keep('named in the settings', file.id, 'settings', file.run);
-    file = await output(Ada, 'For the library.'); const message = await plain('In the library.', { attachments: [{ fileId: file.id, name: 'library.txt', mime: 'text/plain', size: size(blobPath(file.id)) }] });
-    await call('messages.delete', { id: message.id }); keep('only in the media library', file.id, 'media library', file.run); fixtures.library = file.id;
+    // Its library row comes in prepare(): a message that is deleted takes its attachment along (files/cleanup.ts, as before this change).
+    file = await output(Ada, 'For the library.'); keep('only in the media library', file.id, 'media library', file.run); fixtures.library = file.id;
     for (const name of ['saved by hand with the same bytes', 'saved by hand, not in the library any more']) {
       file = await output(Ada, 'To be saved.'); const saved = await call('files.upload', { name: 'saved.txt', mime: 'text/plain', dataBase64: fs.readFileSync(blobPath(file.id)).toString('base64') });
       if (saved.id !== file.id) throw new Error('the same bytes got another id'); keep(name, file.id, 'saved by a person', file.run); fixtures.saved = file.id;
@@ -464,8 +464,10 @@ async function fill() {
 
 async function prepare() {
   await setOffset(0); await sleep(2000); await stop();
-  const db = new DatabaseSync(DB); // the app is closed: one library row goes by hand, so that only the saving itself protects that file
+  const db = new DatabaseSync(DB); // the app is closed: one library row goes by hand, so that only the saving itself protects that file, and one comes by hand, so that only the library protects that one
   try {
+    db.prepare("INSERT INTO media (file_id, conversation_id, kind, mime, name, created_at, updated_at) VALUES (?, NULL, 'document', 'text/plain', 'library.txt', ?, ?)").run(fixtures.library, clockNow(), clockNow());
+    results.notes.push('One media row was added by SQL while the app was closed (no chat, no description): it proves the rule that a file in the library stays, not a way a person gets there.');
     db.prepare('DELETE FROM media_fts WHERE rowid IN (SELECT rowid FROM media WHERE file_id = ?)').run(fixtures.saved); db.prepare('DELETE FROM media WHERE file_id = ?').run(fixtures.saved);
     results.notes.push(`One media row was removed by SQL while the app was closed (still in the search index: ${count(db, 'SELECT COUNT(*) FROM media_fts WHERE file_id = ?', fixtures.saved)}).`);
   } finally { db.close(); }
@@ -477,6 +479,7 @@ async function prepare() {
   results.library = read((d) => ({ library: Boolean(d.prepare('SELECT 1 AS ok FROM media WHERE file_id = ?').get(fixtures.library)), savedMark: d.prepare('SELECT at FROM tool_outputs WHERE file_id = ?').all(fixtures.saved).map((row) => row.at), savedInLibrary: Boolean(d.prepare('SELECT 1 AS ok FROM media WHERE file_id = ?').get(fixtures.saved)) }));
   if (!results.library.library || results.library.savedInLibrary) throw new Error(`the library cases are not as planned: ${JSON.stringify(results.library)}`);
   last = look();
+  const early = fixtures.mustGo.filter((one) => !last.disk.files.has(one.id)); if (early.length) throw new Error(`gone before the first round, so the rounds cannot prove it: ${early.map((one) => one.key).join(', ')}`);
   const quietRuns = read((d) => d.prepare('SELECT id FROM runs WHERE agent_id = ? AND split_id IS NULL ORDER BY started_at DESC, rowid DESC').all(agents.Quiet.id)).map((run) => run.id);
   const byRun = new Map(); for (const [id, owners] of last.owners) for (const owner of owners) byRun.set(owner.run, [...(byRun.get(owner.run) ?? []), id]);
   quietRuns.slice(0, 60).forEach((run, i) => { for (const id of byRun.get(run) ?? []) keep(`turn ${i + 1} of the newest 60 of a quiet agent`, id, 'newest 60 turns', run); });
@@ -543,7 +546,7 @@ async function end() {
 /** What the run did not prove although it reached its end: exit 0 has to mean all of it. */
 function unproven({ settings, rounds: done, finish }) {
   const open = []; const expect = (ok, what) => { if (!ok) open.push(what); };
-  expect(settings.before?.value === 90 && settings.afterUpdate?.answer === 30, 'the update turns the old default 90 into 30');
+  expect(settings.before?.value === 90 && (settings.afterUpdate?.answer ?? 30) === 30 && settings.afterUpdate?.file?.value === 30, 'the update turns the old default 90 into 30');
   expect(settings.oldFileBack?.answer === 90 && settings.rowsGoneAt90?.every((n) => n === 0), 'an old settings file that comes back keeps its 90 days');
   expect(done.some((row) => row.halfWay?.notes > 0), 'the hard end came in the middle of a removal');
   expect(done.reduce((all, row) => all + row.goneFiles, 0) > 0 && done.reduce((all, row) => all + row.goneRows, 0) > 0, 'files and steps really went');
