@@ -3,7 +3,10 @@
 // counted in one go for every question, that kept a whole company from answering (6.1.42). So:
 // - a folder is counted a stretch at a time, and everything else has its turn in between.
 // - who asks while a folder is counted gets that count. A count of many stretches stays the answer for REST times as long as it
-//   took, two minutes at most, so an open page costs a small share of the time; a small folder is counted anew for everyone who asks.
+//   took, two minutes at most, so an open page costs a small share of the time (a third where one count takes a minute); a small
+//   folder is counted anew for everyone who asks.
+// - after a decision, a refused one too, the files it was about are read again first (engine.ts, two looks): a count that starts
+//   before that is given to who waits for it, and kept for nobody.
 // Owns: these counts. Never: writes anything, or decides a conflict.
 
 import { givingWay } from '../basics.ts';
@@ -15,6 +18,8 @@ export const SHOWN = 100;
 const REST = 20;
 /** The longest a count is the answer: one that took very long (a busy PC, or one that slept meanwhile) must not stand for hours. */
 const REST_MS = 2 * 60_000;
+/** So long after a decision the records may still be the old ones: two looks of the engine and the way from another device. */
+const SETTLING_MS = 10_000;
 
 export interface Count {
   /** By member: the files it holds, and those that still have to come. */
@@ -32,6 +37,8 @@ const add = (to: Map<string, number>, member: string, n: number) => { to.set(mem
 export class Counts {
   private readonly store: FolderStore;
   private readonly kept = new Map<string, Kept>();
+  /** When something was last decided in a folder. */
+  private readonly decided = new Map<string, number>();
 
   constructor(store: FolderStore) { this.store = store; }
 
@@ -41,10 +48,11 @@ export class Counts {
     const kept = this.kept.get(folder);
     if (kept?.who === who && now() < kept.until) return kept.count;
     const began = now();
+    const early = began < (this.decided.get(folder) ?? -Infinity) + SETTLING_MS;
     const next: Kept = {
       who, until: Infinity,
       count: this.count(folder, members).then(({ count, stretches }) => {
-        next.until = stretches > 1 ? now() + Math.min(REST * (now() - began), REST_MS) : 0;
+        next.until = stretches > 1 && !early ? now() + Math.min(REST * (now() - began), REST_MS) : 0;
         return count;
       }, (error: unknown) => { next.until = 0; throw error; }),
     };
@@ -53,7 +61,7 @@ export class Counts {
   }
 
   /** Something was decided or ended here: who asks from now on sees it. */
-  forget(folder: string): void { this.kept.delete(folder); }
+  forget(folder: string): void { this.kept.delete(folder); this.decided.set(folder, now()); }
 
   private async count(folder: string, members: readonly string[]): Promise<{ count: Count; stretches: number }> {
     const count: Count = { files: new Map(), waiting: new Map(), conflicts: [], conflictCount: 0 };

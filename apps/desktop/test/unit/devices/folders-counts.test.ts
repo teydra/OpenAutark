@@ -144,3 +144,20 @@ test('however long a count took, it is the answer for two minutes at most', asyn
   time += 1;
   assert.notEqual(await counts.of(F, ['a', 'b']), first);
 });
+
+test('a count that starts right after a decision is kept for nobody: the files it was about are read again first', async (t) => {
+  const { store, write } = setup(t, ['a', 'b']);
+  write(waiting(2000));
+  let time = 0;
+  t.mock.method(performance, 'now', () => time);
+  const { standing } = store;
+  store.standing = function* (...ask) { for (const one of standing.apply(store, ask)) { time += 10; yield one; } };
+  const counts = new Counts(store);
+  counts.forget(F); // a click that was refused: the file had changed, its new record comes a moment later
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 2000);
+  store.setRow(F, 'b', '000000.txt', row('s', { a: 1 }));
+  assert.equal((await counts.of(F, ['a', 'b'])).waiting.get('b'), 1999, 'the next look sees the new record');
+  time = 10_000;
+  const later = await counts.of(F, ['a', 'b']);
+  assert.equal(await counts.of(F, ['a', 'b']), later, 'after that a long count stays the answer again');
+});

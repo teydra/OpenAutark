@@ -179,7 +179,7 @@ export class FolderSync {
     const runners = [...new Set([...(kept ? [runnerOf(kept)] : []), me, ...[...members.values()].map(runnerOf)])]
       .filter((id) => [...members.values()].some((member) => runnerOf(member) === id) && (id === me || this.s.devices.online(id)));
     if (!runners.length) throw new WorkforceError('unavailable', 'No device of this folder can be reached now.');
-    try { await this.at(runners[0], { op: 'settle', ...input }, DECIDE_MS); } finally { this.counts.forget(input.folder); } // refused too: what changed since is shown anew
+    try { await this.at(runners[0], { op: 'settle', ...input }, DECIDE_MS); } finally { this.counts.forget(input.folder); } // refused too: what changed since is counted anew
   }
 
   /** Every synced folder with its devices and what waits for a decision. */
