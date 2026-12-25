@@ -12,14 +12,13 @@ import { TABLE } from './tables.ts';
 
 export class ChatsRun {
   private readonly s: RuntimeServices;
-  /** Told to pull while this run goes on: a request asks for the chats again, once the round that runs is through. */
-  news = false;
-  private first = true;
-  /** A round through the chats has just ended: the other lines have the next answer, so they move on however much is written meanwhile. */
-  private others = false;
+  /** A round through the chats is due: at the start, and when told to pull while this run goes on. It waits for the one that runs, and for the other lines' answer (position.ts `others`). */
+  news = true;
+  /** Such a round goes on. */
+  private round = false;
+  /** One went through in this run, or the other PC said that no chat is missing. */
+  private through = false;
   private missing = false;
-  /** The other PC said that none is missing. */
-  private none = false;
   /** All there was came in one answer, so the read marks of its chats too. */
   private whole = false;
   private free?: () => void;
@@ -28,16 +27,15 @@ export class ChatsRun {
 
   /** What the next request says of the chats: how far they are here, and whether they go first. */
   ask(position: Position): Pick<Ask, 'chats' | 'chatsFirst'> {
-    if (this.news && !this.first && !this.others) { this.news = false; this.first = true; }
-    return { ...(position.chats ? { chats: position.chats } : {}), ...(this.first ? { chatsFirst: true } : {}) };
+    if (this.news && !this.round && !position.others) { this.news = false; this.round = true; }
+    return { ...(position.chats ? { chats: position.chats } : {}), ...(this.round ? { chatsFirst: true } : {}) };
   }
 
   /** An answer is here and its lines are written next: how, once this PC knows its own (`ready`; tables and read marks are noted as they change). */
   async took(page: Page, position: Position, ready: Promise<void>): Promise<Answered> {
-    this.first = Boolean(page.chats?.next);
-    this.others = Boolean(page.chats) && !this.first;
-    this.none ||= page.chats === null;
-    this.missing = page.chats ? this.first : page.more && !position.chats && !this.none; // an older app sends them among the rest
+    this.round = Boolean(page.chats?.next);
+    this.through ||= page.chats !== undefined && !this.round;
+    this.missing = this.round || (page.more && !this.through); // an older app sends them among the rest
     if (this.missing) this.free ??= holdChats(this.s, true);
     this.whole ||= position.first && !position.after && !page.more;
     if (!page.chats || page.rows.some((row) => !TABLE.has(row?.k) && row?.k !== 'reads')) await ready;

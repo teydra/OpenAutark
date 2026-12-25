@@ -212,6 +212,49 @@ test('agents that write all the time do not hold back the other lines', async ()
   assert.equal(files(b), files(a));
 });
 
+test('they go on too when the link breaks after every answer: that they are next is kept with the position', async () => {
+  const { net, a, b, chats } = company();
+  let breaks = true;
+  const got = answers(a, b, { meanwhile: () => { if (breaks) net.part(a, b); } });
+  const back = async () => { net.together(a, b); a.sync.core.online(b.id); b.sync.core.online(a.id); await settle(); };
+  link(a, b);
+  await settle();
+  for (let n = 0; n < 30; n++) {
+    a.h.clock.advance(1_000);
+    a.h.chats.send({ conversationId: chats[n % chats.length], authorId: 'ag_mara', authorKind: 'agent', body: `Meanwhile ${n}` });
+    await back();
+  }
+  assert.equal(got.length, 31, 'one answer each time');
+  const filesThen = files(b), ends = got.flatMap(({ page }, n) => (page.chats && !page.chats.next ? [n] : []));
+  assert.ok(ends.length >= 8, `the chats go on coming (${ends.length} rounds)`);
+  for (const n of ends.filter((end) => end < 30)) assert.ok(!got[n + 1].page.chats, 'behind each round the other lines have an answer');
+  assert.ok(filesThen >= 30, `so the files come meanwhile (${filesThen} of ${files(a)})`);
+
+  breaks = false;
+  await back();
+  for (const chat of chats) assert.deepEqual(bodies(b, chat), bodies(a, chat));
+  assert.equal(files(b), files(a));
+});
+
+test('later rounds pass only the chats where something changed', async () => {
+  const { net, a, b, chats, says, read } = company();
+  for (let i = 0; i < 20; i++) a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human', title: `Quiet ${i}` });
+  link(a, b);
+  await settle();
+  net.part(a, b);
+  says(chats[0], 'New');
+  read(chats[1]);
+  const got = answers(a, b);
+  net.together(a, b);
+  a.sync.core.online(b.id);
+  b.sync.core.online(a.id);
+  await settle();
+  assert.equal(got.filter(({ page }) => page.chats).length, 1, 'one answer, not one for every five chats');
+  assert.deepEqual(got[0].page.rows.map((row) => row.k).sort(), ['conversations', 'messages', 'reads']);
+  assert.deepEqual(bodies(b, chats[0]), bodies(a, chats[0]));
+  assert.deepEqual(unread(b, chats), unread(a, chats));
+});
+
 test('a line that one side cannot read or write now comes later, though its chat is through', async () => {
   const { a, b, chats } = company();
   const [garden, house] = chats;

@@ -27,9 +27,11 @@ export const POSITION_NS = 'sync.pos';
  * (3.1.55). One before it refused those removals, also from a member's PC that had the new app already.
  * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
- * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts).
+ * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts). `others`: a round through them
+ * has ended and the other lines have the next answer (chats-run.ts), so they move on however much is written meanwhile –
+ * kept here, as a link may break after every answer.
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; chats?: ChatsPlace }
+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; chats?: ChatsPlace; others?: true }
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed
@@ -68,6 +70,6 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
 export function moved(position: Position, page: Page, failed: Position['retry'], pageSize: number): Position {
   const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
   const retry = (asked: Position['retry']) => [...asked, ...failed, ...skipped].slice(0, 20 * pageSize);
-  if (page.chats) return { ...position, chats: page.chats, retry: retry(position.retry) }; // what was asked for by key comes with the ordinary lines
-  return { ...position, after: page.next, epoch: page.epoch, retry: retry(position.retry.slice(pageSize)), first: position.first && page.more };
+  if (page.chats) return { ...position, chats: page.chats, others: page.chats.next ? undefined : true, retry: retry(position.retry) }; // what was asked for by key comes with the ordinary lines
+  return { ...position, others: undefined, after: page.next, epoch: page.epoch, retry: retry(position.retry.slice(pageSize)), first: position.first && page.more };
 }

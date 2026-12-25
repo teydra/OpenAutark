@@ -49,6 +49,10 @@ export function chatsNext(sync: DeviceSync, place: ChatsPlace | undefined, after
   return { epoch, since: Math.max(after, place?.since ?? 0), upTo: sync.feed.latest(), next: START };
 }
 
+/** Chats where a line or the read marks changed after a place; with none yet, all of them are looked at. */
+const CHANGED = `AND id IN (SELECT m.conversation_id FROM feed f JOIN messages m ON m.id = f.id WHERE f.kind = 'messages' AND f.gone = 0 AND f.seq > ?
+  UNION ALL SELECT id FROM feed WHERE kind = 'reads' AND gone = 0 AND seq > ?)`;
+
 /** The lines from `next` on that changed after `since`, each with the place behind it; a chat's end is a step of its own, with its read marks if they changed. */
 export function* chatLines(db: Db, feed: Feed, since: number, next: ChatsNext, many: number): Generator<[line: Entry | undefined, next: ChatsNext]> {
   let [part, at, chat, line] = next;
@@ -60,7 +64,7 @@ export function* chatLines(db: Db, feed: Feed, since: number, next: ChatsNext, m
     if (named.length === many) at = named[many - 1].seq;
     else [part, at, chat, line] = NEWEST;
   }
-  for (;;) {
+  for (let older: Array<{ id: string; created_at: number }> = []; ;) {
     while (chat && line < ENDED) {
       const lines = db.all<FeedRow & { place: number }>(
         `SELECT f.*, m.seq AS place FROM messages m CROSS JOIN feed f ON f.kind = 'messages' AND f.id = m.id
@@ -71,9 +75,11 @@ export function* chatLines(db: Db, feed: Feed, since: number, next: ChatsNext, m
       const read = feed.get('reads', chat);
       yield [read && read.seq > since && !read.gone ? read : undefined, [1, at, chat, ENDED]];
     }
-    const older = db.get<{ id: string; created_at: number }>(
-      'SELECT id, created_at FROM conversations WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT 1', [at, chat]);
-    if (!older) return;
-    [at, chat, line] = [Number(older.created_at), older.id, 0];
+    if (!older.length) older = db.all( // many at once: there is no index in this order
+      `SELECT id, created_at FROM conversations WHERE (created_at, id) < (?, ?) ${since > 0 ? CHANGED : ''} ORDER BY created_at DESC, id DESC LIMIT ?`,
+      [at, chat, ...(since > 0 ? [since, since] : []), many]);
+    const one = older.shift();
+    if (!one) return;
+    [at, chat, line] = [Number(one.created_at), one.id, 0];
   }
 }

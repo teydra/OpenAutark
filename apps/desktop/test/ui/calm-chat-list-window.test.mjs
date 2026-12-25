@@ -85,13 +85,18 @@ test('a PC that is new or was away: its chat list changes once, with the right d
   const sign = (page) => page.locator('[title="Loading chats"]');
 
   // The other PC: many chats, quiet lines written across all of them, answers in some, a few of these read there. A chat that gets
-  // an answer has an agent of its own: one that is in many chats answers in all of them, as it is told of their quiet lines after its turn.
+  // an answer has an agent of its own, and every agent is paused but while it answers: an idle one picks quiet lines up after two minutes
+  // and answers in all its chats (runtime/chat/quiet-pickup.ts).
   const a = other.client;
   const manager = (await a.call('agents.list')).find((agent) => agent.template === 'manager');
   const chats = [];
   const asked = [4, 50, 90, 120, 170], askedLater = [10, 60];
+  const helpers = new Map();
+  const pause = (id, paused) => a.call('agents.update', { id, patch: { status: paused ? 'paused' : 'idle' } });
+  await pause(manager.id, true);
   for (let i = 0; i < CHATS; i++) {
     const by = [...asked, ...askedLater].includes(i) ? await a.call('agents.create', { name: `Helper ${i + 1}` }) : manager;
+    if (by !== manager) { helpers.set(i, by.id); await pause(by.id, true); }
     chats.push((await a.call('chats.create', { title: `Chat ${String(i + 1).padStart(3, '0')}`, agentIds: [by.id] })).id);
   }
   const write = async (rounds, word, to = chats) => {
@@ -102,9 +107,11 @@ test('a PC that is new or was away: its chat list changes once, with the right d
   };
   const answered = async (indexes) => {
     for (const i of indexes) {
+      await pause(helpers.get(i), false);
       const before = (await a.call('messages.list', { conversationId: chats[i] })).filter((message) => message.authorKind === 'agent' && message.state === 'final').length;
       await a.call('messages.send', { conversationId: chats[i], body: 'How far are you?' });
       await until(() => a.call('messages.list', { conversationId: chats[i] }), (list) => list.filter((message) => message.authorKind === 'agent' && message.state === 'final').length > before, `the answer in chat ${i + 1}`);
+      await pause(helpers.get(i), true);
     }
   };
   const readThere = async (i) => a.call('chats.markRead', { id: chats[i], seq: Math.max(...(await a.call('messages.list', { conversationId: chats[i] })).map((message) => message.seq)) });
