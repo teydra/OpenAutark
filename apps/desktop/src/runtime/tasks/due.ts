@@ -33,6 +33,7 @@ import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external
 import { saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { addFacts } from './changes.ts';
 import { tell } from './give.ts';
+import { noticeTitle } from './names.ts';
 import type { TaskServiceImpl } from './service.ts';
 
 /** How long a ring that came due while this PC was away waits for the sync. */
@@ -191,7 +192,7 @@ export class TaskTimes implements ClockSource {
       addFacts(draft, late);
       if (auto) draft.at = deadline; // "Later" reminded before the deadline: that is its time again
     }));
-    const item = { who: ownerOf(task)!, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id };
+    const item = { who: ownerOf(task)!, title: noticeTitle(task), body: excerpt(task.notes, 160), taskId: task.id };
     if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });
     else rings.push(item);
   }

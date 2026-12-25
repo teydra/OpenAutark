@@ -3,9 +3,10 @@
 // Owns: those small reads. Never: wakes anyone or writes a task.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
-import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
 export interface NoteNames { nameOf(id: string): string; zone: string }
@@ -25,6 +26,12 @@ export function nameOf(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'pe
   if (id === SYSTEM_ID) return 'Autark';
   if (isPersonId(id)) return s.people?.nameOf(id) ?? 'a colleague';
   return s.org?.get(id)?.name ?? externalMemberLabel(id) ?? id;
+}
+
+/** A task's title in a person's notice. One a plugin made stands behind the plugin's name: a notice is only words, and these are the plugin's. */
+export function noticeTitle(task: Pick<Task, 'title' | 'createdBy'>): string {
+  const title = excerpt(task.title, 80);
+  return isPluginAuthor(task.createdBy) ? `${externalMemberLabel(task.createdBy)}: ${title}` : title;
 }
 
 /** The names and the time zone a note is written with. */
