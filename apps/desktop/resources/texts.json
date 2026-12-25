@@ -29,17 +29,20 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 4,
-   "sha256": "badfe6350f77360a12ba9dc263e25c162f65977cc8fa36493206d14b816f5751",
+   "v": 5,
+   "sha256": "21f28a0e8940fbeb4c75e9389a022582b5cfcbdb3551176a7ead5724b4ce2d08",
    "minApp": "0.3.76-beta.7"
   },
   "prompts/onboarding.md": {
-   "v": 15,
-   "sha256": "90254fdbdfecd7c7cffad57a36f393a88ceff2a048f7b5ef88bff5d311b28006",
-   "minApp": "0.3.42",
+   "v": 17,
+   "sha256": "d298e0c64fa2367e9f48cf2414a00f7782c8ff927f47608106c75f7642559f5c",
+   "minApp": "0.3.76-beta.9",
    "uses": [
+    "settings.change",
+    "{{brief}}",
     "{{cards}}",
     "{{company}}",
+    "{{devices}}",
     "{{name}}",
     "{{secure}}",
     "{{start}}"
@@ -159,6 +162,11 @@
    "sha256": "a3dbf09c77ebe27682aaa07c6b2fe8e2c2af72cf7e940a07466768d2ee42ae2c",
    "minApp": "0.3.74"
   },
+  "security/trust/computer.devices.md": {
+   "v": 1,
+   "sha256": "234f66e196e7dd364c8fdd4760441f8170e438ba02121c6c716cac034f72743c",
+   "minApp": "0.3.76-beta.8"
+  },
   "security/trust/computer.md": {
    "v": 1,
    "sha256": "ae3d4bc0b5d5362f63a92f85df9f0c122ab73172ce6c2bda78da0186ab3bac7a",
@@ -196,6 +204,11 @@
     "{{name}}"
    ]
   },
+  "security/trust/phone.devices.md": {
+   "v": 1,
+   "sha256": "ac660bdf3bd2f01e2849e4b9e2ff867bd83cf05f08134d7003f17e0d562a84c2",
+   "minApp": "0.3.76-beta.8"
+  },
   "security/trust/phone.md": {
    "v": 1,
    "sha256": "5db18f8312469a544cb9e3974f2040ef964884b9a5ecea2eca4a4a8c1c84b16c",
@@ -220,6 +233,11 @@
     "feedback.report",
     "{{name}}"
    ]
+  },
+  "security/trust/write.devices.md": {
+   "v": 1,
+   "sha256": "782751694f5c6197a8172eed823e48c2e06e48e3458d512e05afb19a5b71e89e",
+   "minApp": "0.3.76-beta.8"
   },
   "security/trust/write.md": {
    "v": 1,
@@ -353,9 +371,9 @@
    ]
   },
   "skills/autark/settings.md": {
-   "v": 2,
-   "sha256": "36f01bccc28e69de320e0b23dbf207a0f480355d5c67caec285a7c0128fd4e91",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "328e06ab092d34854fe9a8a28d843d0adc7566e2dabe4178d571b5864e193f14",
+   "minApp": "0.3.76-beta.9",
    "uses": [
     "app.status",
     "calendar.connect",
@@ -546,8 +564,8 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 8,
-   "sha256": "2002d74f9d264635c73c454197c86518453c1881a764075e030a6e8ef8c6ed2d",
+   "v": 9,
+   "sha256": "fa692d8a777bf5b7ebe403dc7496c025e3aabd7197789a29a28de6ea13c813c5",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
@@ -570,8 +588,8 @@
    ]
   },
   "skills/devices/phone-script.md": {
-   "v": 3,
-   "sha256": "bde12816f301c8e780ac3fbe6cd0da719ad2ca947aae28c3a000d3b5df649a5f",
+   "v": 4,
+   "sha256": "68177f640ebc28f112e29fbad1b74edf889b60abc8f5eff1a15588b0d9867fdd",
    "minApp": "0.3.77",
    "uses": [
     "phone.files",
@@ -582,8 +600,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 16,
-   "sha256": "cf8ce6688fc25f1d3ba60b7b8558dcf3f3426451cd278a465324bffd0c52ca36",
+   "v": 17,
+   "sha256": "8ce1328affeb385eb8b94f079f58d3bc60af8bed625fe4e6f0372bd98729c988",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",

@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { DecodedAudio } from '../../../src/shared/api/host-bridge.ts';
 import { AUDIO_TAGGER } from '../../../src/shared/model/local-speech-models.ts';
 import type { SoundEvent, TaggerAddon } from '../../../src/runtime/media/sounds.ts';
-import { MANIFEST, modelDir } from '../../../src/runtime/voice/local/store.ts';
+import { MANIFEST, modelDir, modelHash } from '../../../src/runtime/voice/local/store.ts';
 import { pcm16Bytes } from '../../../src/shared/voice/wav.ts';
 
 export const RATE = 16_000;
@@ -17,7 +17,7 @@ export function installFakeTagger(dataDir: string): void {
   const dir = modelDir(dataDir, AUDIO_TAGGER);
   mkdirSync(dir, { recursive: true });
   for (const file of AUDIO_TAGGER.files) writeFileSync(path.join(dir, file), 'x');
-  writeFileSync(path.join(dir, MANIFEST), JSON.stringify({ id: AUDIO_TAGGER.id, sha256: AUDIO_TAGGER.download.sha256 }));
+  writeFileSync(path.join(dir, MANIFEST), JSON.stringify({ id: AUDIO_TAGGER.id, sha256: modelHash(AUDIO_TAGGER) }));
 }
 
 /** A fake AudioTagging: answers `events(windowIndex, samples)`, records the configs and window lengths. */

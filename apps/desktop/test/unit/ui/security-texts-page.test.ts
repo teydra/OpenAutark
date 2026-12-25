@@ -37,7 +37,10 @@ const STUBS: Record<string, string> = {
     };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause?.message ?? cause);`,
   'lib/toasts.ts': 'export const toastError = (error, title) => { lab.toasts.push(title + ": " + error.message); }; export const pushToast = () => undefined;',
-  'lib/store.ts': 'export const settings = { get value() { return lab.settings; } }; export const updateSettings = async () => undefined;',
+  'lib/store.ts': `import { signal } from '@preact/signals';
+    export const settings = signal(lab.settings);
+    export const receiveSettings = (value) => { settings.value = value; };
+    export const updateSettings = async () => undefined;`,
   'lib/session.ts': `export const can = (method) => lab.can(method); export const canEditOwnerSettings = () => lab.can('security.saveTopic');
     export const settingsLockNote = () => "";`,
   'lib/devices.ts': 'export const useDevices = () => []; export const useThisPc = () => "Desk";',
@@ -100,11 +103,11 @@ const ORDER: Record<SecurityMode, readonly SecurityTopic[]> = { trust: TRUST_TOP
  * Settings › Security of a company in `mode` whose person is Ada, on the real topic files of a fresh data folder.
  * `refuse`: security.topics fails with this; `member`: the session is a member's, whose allowed methods hold neither read nor save.
  */
-function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } = {}) {
+function app(mode: SecurityMode, options: { refuse?: string; member?: boolean; deviceSetup?: boolean } = {}) {
   const temp = tempDir('wf-sec-page-');
   const store = new Map<string, unknown>();
   const kv: LogKv = { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns, key, value) => { store.set(`${ns}/${key}`, value); } };
-  const settings = { profile: { name: 'Ada', company: 'Teydra' }, security: securityDefaults(mode) } as unknown as Settings;
+  let settings = { profile: { name: 'Ada', company: 'Teydra' }, onboarding: { deviceSetup: options.deviceSetup }, security: securityDefaults(mode) } as unknown as Settings;
   const silent = { debug() {}, info() {}, warn() {}, error() {} } as never;
   const listeners = new Map<string, Set<(data: unknown) => void>>();
   // cut: an event does not arrive (a phone asleep, a save in the same moment); down: a save fails as when the connection goes
@@ -129,6 +132,11 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
     can: (method: string) => !(options.member && ['security.topics', 'security.saveTopic'].includes(method)),
     call: async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
+      if (method === 'settings.get') return settings;
+      if (method === 'settings.update') {
+        settings = { ...settings, profile: { ...settings.profile, ...(params.profile as Partial<Settings['profile']>) } };
+        return settings;
+      }
       if (method === 'security.topics') {
         if (options.refuse) throw new Error(options.refuse);
         if (wire.unread) throw new Error('The disk is busy.');
@@ -151,7 +159,9 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
   const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const root = new Node('main');
   page.render(page.h(page.SecurityPage, {}), root);
-  const fields = () => root.all('textarea');
+  const isDevice = (node: Node) => node.attributes['aria-label'] === 'Who uses which devices';
+  const device = () => root.all('textarea').find(isDevice);
+  const fields = () => root.all('textarea').filter((node) => !isDevice(node)); // topic files only
   const value = (field: Node) => String((field as unknown as { value?: string }).value ?? field.attributes.value ?? '');
   const field = (topic: SecurityTopic) => fields()[ORDER[mode].indexOf(topic)]!;
   const seen = () => `${fields().length} fields [${fields().map((area) => value(area).slice(0, 24)).join(' | ')}] ${root.textContent.slice(0, 400)}`;
@@ -162,7 +172,8 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
     return at;
   };
   return {
-    root, topics, calls, toasts, wire, fields, value, field, box, seen,
+    root, topics, calls, toasts, wire, fields, value, field, box, seen, device,
+    changeDevice: (deviceUse: string) => { settings = { ...settings, profile: { ...settings.profile, deviceUse } }; },
     file: (topic: string) => path.join(temp.dir, 'security', mode, `${topic}.md`),
     /** The person clicks into a field, types (it then holds `text`), leaves it. */
     enter: (topic: SecurityTopic) => { doc.activeElement = field(topic); },
@@ -224,10 +235,49 @@ for (const mode of ['trust', 'secure'] as const) {
       await until('the owner line shows', () => shown.root.textContent.includes(line), shown.seen);
       assert.equal(shown.root.textContent.split(line).length, 2, 'once');
       assert.ok(!shown.root.textContent.includes('Could not read') && !shown.root.textContent.includes('not allowed'), 'no technical error');
+      assert.equal(shown.device(), undefined);
       assert.equal(shown.fields().length, 0, `no field – ${shown.seen()}`);
     } finally { shown.done(); }
   });
 }
+
+test('Trust AI: one device agreement, not the PC choice, and no default written on open', async () => {
+  const shown = app('trust', { deviceSetup: true });
+  try {
+    await until('the pending text', () => !!shown.device() && shown.root.textContent.includes('Not settled yet.'));
+    assert.equal(shown.value(shown.device()!), '', 'only the answer is editable');
+    assert.doesNotMatch(shown.root.textContent, /Current setting for this PC only/);
+    assert.ok(!shown.root.all('switch').some((row) => row.attributes.name === 'pcUse'));
+    assert.equal(shown.calls.some(({ method }) => method === 'settings.update'), false);
+    const draft = 'Desk: we share it.\nPhone: ask me first.';
+    const button = (label: string) => shown.root.all('button').find((node) => node.textContent === label);
+    shown.device()!.fire('Input', { currentTarget: { value: draft } });
+    await until('ready to save', () => !!button('Save'));
+    shown.changeDevice('Desk: personal.'); // update event lost
+    button('Save')!.fire('Click');
+    await until('the choice', () => !!button('Save mine'), shown.seen);
+    assert.equal(shown.value(shown.device()!), draft);
+    assert.equal(shown.calls.some(({ method }) => method === 'settings.update'), false);
+    button('Save mine')!.fire('Click');
+    await until('saved', () => !button('Save mine') && shown.value(shown.device()!) === draft);
+    const patches = shown.calls.filter(({ method }) => method === 'settings.update').map(({ params }) => params.profile);
+    assert.deepEqual(JSON.parse(JSON.stringify(patches)), [{ deviceUse: draft }]);
+    const written = shown.calls.findIndex(({ method }) => method === 'settings.update');
+    await until('defaults reloaded after the profile save even without an event', () =>
+      shown.calls.slice(written + 1).some(({ method }) => method === 'security.topics'));
+  } finally { shown.done(); }
+});
+
+test('the legacy PC choice stays local and is editable only in Secure', () => {
+  const trust = app('trust');
+  const secure = app('secure');
+  try {
+    assert.equal(trust.value(trust.device()!), '');
+    assert.match(trust.root.textContent, /Current setting for this PC only/);
+    assert.equal(secure.device(), undefined);
+    assert.ok(secure.root.all('switch').some((row) => row.attributes.name === 'pcUse'));
+  } finally { trust.done(); secure.done(); }
+});
 
 test('an edit saves on leaving the field and is what agents read; "Reset to default" brings the default back without a file', async () => {
   const shown = app('trust');

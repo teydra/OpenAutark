@@ -16,6 +16,9 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { quoteHeaders } from './projection.ts';
+import { setupBrief } from '../onboarding/brief.ts';
 import { displayZone } from './time.ts';
 import { humanLabel, liveVoiceLine, renderMessages, type RenderContext } from './render.ts';
 import type { AttachmentTexts } from './attachments.ts';
@@ -36,6 +39,8 @@ const TOTAL_CHARS = 48_000;
 
 export interface DeltaResult {
   text: string;
+  /** Private live context for the Manager, never part of the chat input the demo engine echoes. */
+  setupBrief?: string;
   images: Array<{ path: string; mime: string }>;
   lastSeq: number;
   /**
@@ -135,7 +140,20 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const settled = fresh.filter((message) => !(message.state === 'streaming' && (own(message) || message.silent)));
   // D15: the own lines the agent's live voice said in a call (the newest few) – what the person was told.
   const voiced = new Set(settled.filter((message) => own(message) && liveVoiceLine(message)).slice(-MAX_VOICE_LINES));
-  const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))].sort((a, b) => a.seq - b.seq);
+  // The app, not the model, wrote this one reply. The Manager needs the actual question to understand a short
+  // answer such as "yes". Only the unseen greeting brings the private setup brief; it is never a person's message.
+  const isGreeting = (m: Message) => own(m) && m.meta?.setupGreeting === true;
+  let greeting = unseen.findLast(isGreeting); // the person may not reply for days
+  if (!greeting && owed.length) {
+    const start = owed.findLast((m) => m.authorId === HUMAN_ID && m.meta?.via === 'start');
+    if (start) greeting = services.chats.messages(conversationId, { afterSeq: start.seq, limit: 1 }).find(isGreeting);
+  }
+  const visible = [...owed, ...settled.filter((message) => !own(message) || voiced.has(message))];
+  const question = greeting?.seq;
+  const answered = question !== undefined && visible.some((m) => m.seq > question && m.authorId === HUMAN_ID && m.meta?.via !== 'start');
+  const brief = answered ? quoteHeaders(setupBrief(services)) : '';
+  if (brief && greeting) visible.push(greeting);
+  visible.sort((a, b) => a.seq - b.seq);
   // the recordings that would go along as audio, numbered: a model that hears reads them by their number, not their long plain text
   const found = voiceRecordings(visible);
   const recordings = input.hears ? found.map((recording, index) => ({ ...recording, n: index + 1 })) : found;
@@ -159,6 +177,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
     return words ? { ...recording, words } : recording;
   });
   return {
+    ...(brief ? { setupBrief: brief } : {}),
     text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq, shown,
     ...(voice.length ? { voice } : {}),
   };

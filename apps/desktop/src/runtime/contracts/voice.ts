@@ -10,7 +10,7 @@ import type { HearOptions, Hearing } from '../voice/hear-file.ts';
 export type SpeechToTextState = 'ready' | 'off' | 'missing';
 
 export interface SpeechToText {
-  /** Whether a transcription could run now (Settings and connected accounts only, no network). */
+  /** Whether a transcription could run now: Settings and connected accounts here, or another PC of the person that is online (no request). */
   state(): SpeechToTextState;
   /**
    * Dictation: one transcription of a stored recording, nothing cached; text '' when no words were
@@ -25,6 +25,11 @@ export interface SpeechToText {
    * said). Rejects with a user-safe WorkforceError that says what is missing (not set up, too large, provider failure).
    */
   hearFile(fileId: string, options: HearOptions): Promise<Hearing>;
+  /**
+   * 7.1.15: hears a recording for another PC of the same person, with this PC's own ways only; the text keeps its unsure
+   * places inline. Rejects with not_found when nothing here hears.
+   */
+  hearAlone?(fileId: string, options: HearOptions): Promise<Hearing>;
   /** B-047 D14 (voice/local/service.ts): this PC's local speech models and whether the engine runs here. */
   localModels(): LocalSpeechModels;
   /** 09.12.2026: a call starts here – the local speech-to-text model loads now when it hears first, so the first line does not wait for it. Never throws. */
