@@ -44,6 +44,7 @@ export function PluginIcon(props: { plugin: Pick<PluginInfo, 'icon'> & Partial<P
   const size = props.size ?? 18;
   const kind = iconKind(icon);
   if (!kind) return <Letter title={title} size={size} />;
-  if ('picture' in kind) return <img class="plugin-icon" src={kind.picture} width={size} height={size} alt="" />;
+  // Not to be dragged by itself: a finger resting on a picture would start that and end the long press (the bar's menu).
+  if ('picture' in kind) return <img class="plugin-icon" src={kind.picture} width={size} height={size} alt="" draggable={false} />;
   return <NamedIcon name={kind.name} title={title} size={size} />;
 }

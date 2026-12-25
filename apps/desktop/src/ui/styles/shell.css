@@ -219,7 +219,11 @@
   background: var(--badge-bg); color: var(--badge-fg); box-shadow: 0 0 0 2px var(--chrome);
   font-size: calc(10px * var(--ui-text, 1)); font-weight: 600; line-height: max(16px, calc(16px * var(--ui-text, 1))); text-align: center; pointer-events: none;
 }
-.rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 0; margin-top: auto; padding-top: 12px; }
+/* its parts stand in the rail itself (contents), so in a low window only the plans and the dashboards give way, each down to
+   its own least height, and the update button and the profile stay whole; the empty box takes the free height above them */
+.rail-bottom { display: contents; }
+.rail-bottom::before { content: ''; margin-top: auto; }
+.rail-bottom > * { margin-top: 12px; }
 
 /* update control: blue circle, value-bound ring with the real %, black pill tooltip */
 .update-control { position: relative; display: grid; flex: none; }

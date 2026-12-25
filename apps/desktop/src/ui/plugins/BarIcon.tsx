@@ -28,9 +28,12 @@ const plusShows = (): boolean => plus.value && !firstRunActive();
 
 const isOpen = (id: string): boolean => route.value.view === 'dashboard' && opened.value?.id === id;
 
+/** The one that was just moved, until its stretch has brought it into view. */
+let moved: string | undefined;
+
 const by = arrange<string>({
   order: () => bar.value.map(({ id }) => id),
-  move: (id, to) => { moveDashboard(id, to).catch((error: unknown) => toastError(error, 'Could not save the order')); },
+  move: (id, to) => { moved = id; moveDashboard(id, to).catch((error: unknown) => toastError(error, 'Could not save the order')); },
   allowed: mayChange,
   button: (id) => `.rail [data-dashboard="${CSS.escape(id)}"] button`,
 });
@@ -58,8 +61,10 @@ export function barMenu(id: string, sideways: boolean): MenuSection[] {
   ];
 }
 
-/** A stretch that scrolls by itself: which of its edges hide entries, and the open entry kept in view. */
-function useStretch(sideways: boolean, count: number, open: string | undefined) {
+/** A stretch that scrolls by itself: which of its edges hide entries, and the open entry and one that is moved kept in view. */
+function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
+  const count = list.length;
+  const open = list.find(({ id }) => isOpen(id))?.id;
   const box = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ above: false, below: false });
   useLayoutEffect(() => {
@@ -76,9 +81,9 @@ function useStretch(sideways: boolean, count: number, open: string | undefined) 
     return () => { element.removeEventListener('scroll', measure); observer?.disconnect(); };
   }, [sideways, count]);
   // Only this stretch scrolls (scrollIntoView would move the page too), and far enough that the next entry peeks out.
-  useLayoutEffect(() => {
+  const show = (id: string | undefined): void => {
     const element = box.current;
-    const entry = open === undefined ? null : element?.querySelector<HTMLElement>('[aria-current]');
+    const entry = id === undefined ? null : element?.querySelector<HTMLElement>(`[data-dashboard="${CSS.escape(id)}"]`);
     if (!element || !entry) return;
     const [outer, inner] = [element.getBoundingClientRect(), entry.getBoundingClientRect()];
     const [start, end, size] = sideways
@@ -86,7 +91,9 @@ function useStretch(sideways: boolean, count: number, open: string | undefined) 
       : [inner.top - outer.top, inner.bottom - outer.bottom, inner.height];
     const shift = start < size / 2 ? start - size / 2 : end > -size / 2 ? end + size / 2 : 0;
     if (shift) element[sideways ? 'scrollLeft' : 'scrollTop'] += shift;
-  }, [sideways, count, open]);
+  };
+  useLayoutEffect(() => show(open), [sideways, count, open]);
+  useLayoutEffect(() => { show(moved); moved = undefined; }, [list.map(({ id }) => id).join()]);
   return { box, fade: `${edges.above ? ' more-above' : ''}${edges.below ? ' more-below' : ''}` };
 }
 
@@ -113,7 +120,7 @@ function RailEntry(props: { plugin: PluginInfo }) {
 
 function RailStretch(props: { list: readonly PluginInfo[] }) {
   const { list } = props;
-  const { box, fade } = useStretch(false, list.length, list.find(({ id }) => isOpen(id))?.id);
+  const { box, fade } = useStretch(false, list);
   return (
     <div class={`rail-dashboards${fade}`} role="group" aria-label="Dashboards" style={{ '--dashboards': String(list.length) }} ref={box}>
       {list.map((plugin) => <RailEntry key={plugin.id} plugin={plugin} />)}
@@ -139,7 +146,7 @@ function TabEntry(props: { plugin: PluginInfo }) {
   const current = isOpen(id);
   const menu = useContextMenu(() => barMenu(id, true));
   return (
-    <button type="button" class={`tab tab-dashboard${current ? ' active' : ''}`} aria-current={current ? 'page' : undefined} {...menu} onClick={() => navigate({ view: 'dashboard', id })}>
+    <button type="button" class={`tab tab-dashboard${current ? ' active' : ''}`} data-dashboard={id} aria-current={current ? 'page' : undefined} {...menu} onClick={() => navigate({ view: 'dashboard', id })}>
       <span class="tab-icon"><PluginIcon plugin={props.plugin} size={22} /></span>
       <span class="tab-label">{title}</span>
     </button>
@@ -148,7 +155,7 @@ function TabEntry(props: { plugin: PluginInfo }) {
 
 function TabStretch(props: { list: readonly PluginInfo[] }) {
   const { list } = props;
-  const { box, fade } = useStretch(true, list.length, list.find(({ id }) => isOpen(id))?.id);
+  const { box, fade } = useStretch(true, list);
   /** A mouse wheel turns downwards, and this bar has only sideways to go (a narrow window on the PC). */
   const onWheel = (event: WheelEvent) => { if (box.current && Math.abs(event.deltaY) > Math.abs(event.deltaX)) box.current.scrollLeft += event.deltaY; };
   return (

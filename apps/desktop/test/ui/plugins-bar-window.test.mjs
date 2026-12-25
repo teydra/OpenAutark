@@ -1,8 +1,9 @@
 // Real Electron check of a bar with more dashboards than fit, on the PC and at phone width: every one stands in it with its own
 // sign (a picture, an app icon, or the first letter of its title) and never the plus; the app's own entries stay where they are,
-// whole and on the screen, while the dashboards scroll (wheel) or swipe (a finger) beside them; a right click, a long press or
-// the name above an open one opens the ticks, which take one out and put it back at once; Move up moves one; an open one that is taken out gives way to the
-// first; a paused and a removed one leave at once. Pictures in light and dark. A temp profile, the demo engine.
+// whole and on the screen, and so does the profile below two plans, while the dashboards scroll (wheel) or swipe (a finger)
+// beside them; a right click, a long press or the name above an open one opens the ticks, which take one out and put it back at
+// once; Move up moves one, and one that is moved stays in view; an open one that is taken out gives way to the first; a paused
+// and a removed one leave at once. Pictures in light and dark. A temp profile, the demo engine and two made-up plans.
 // Owns: these user paths. Never: touches the person's profile, or checks the page inside a dashboard (plugins-window.test.mjs).
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -23,10 +24,21 @@ const LEAF = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circl
 /** Folder, title, icon. Two have none, one names an icon the app does not have. */
 const FEW = [['my-day', 'My day', 'sun'], ['garden', 'Garden', LEAF], ['budget', 'Budget', 'chart-bar']];
 const ALL = [
-  ...FEW, ['calls-today', 'Calls today', 'clock'], ['goals', 'Goals', 'list-checks'], ['ideas', 'Ideas', 'lightbulb'], ['news', 'News', 'globe'],
+  ...FEW, ['calls-today', 'Calls today', 'clock'], ['goals', 'Goals', 'check-circle'], ['ideas', 'Ideas', 'lightbulb'], ['news', 'News', 'globe'],
   ['orders', 'Orders', undefined], ['people', 'People', 'users'], ['recipes', 'Recipes', undefined], ['server-room', 'Server room', 'lightning'],
   ['travel', 'Travel', 'no-such-icon'], ['week', 'Week', 'calendar-blank'], ['workshop', 'Workshop', 'house'],
 ];
+/** Page init script: two plans, whose badges share the rail with the dashboards as they do for most people. */
+const PLANS = `(() => {
+  const post = MessagePort.prototype.postMessage;
+  const now = Date.now(), H = 3600000;
+  const plan = (provider, five, week, at) => ({ accountId: provider, provider, label: provider, name: provider, active: at === 0, weeklyRemainingPercent: 100 - week, weeklyResetsAt: now + 72 * H,
+    limits: { readAt: now, stale: false, windows: [{ name: '5h', windowMinutes: 300, usedPercent: five, resetsAt: now + 2 * H }, { name: 'weekly', windowMinutes: 10080, usedPercent: week, resetsAt: now + 72 * H }] } });
+  MessagePort.prototype.postMessage = function (frame, ...rest) {
+    if (frame?.method !== 'usage.list') return post.call(this, frame, ...rest);
+    setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: frame.id, result: [plan('claude', 38, 24, 0), plan('codex', 12, 41, 1)] } })), 0);
+  };
+})();`;
 const PAGE = (title) => `<style>body{font:15px system-ui;margin:24px}section{border:1px solid #8886;border-radius:12px;padding:12px 16px;margin:12px 0}</style>
 <h1>${title}</h1><section><b>Today</b><p>Three things are open.</p></section><section><b>This week</b><p>All on time.</p></section>`;
 
@@ -98,12 +110,18 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
   const hash = () => page.evaluate(() => location.hash);
   const go = (to) => page.evaluate((next) => { location.hash = next; }, to);
   const tick = (title) => page.getByRole('menuitemcheckbox', { name: title, exact: true });
-  const wide = async (height = 800) => { await size(1280, height); await page.waitForSelector('.shell .rail-dashboards'); };
-  const phone = async (width) => { await size(width, 780); await page.waitForSelector('.mobile-shell .tab-dashboards'); };
+  /** A phone's top row has no window buttons: without this, their room (some 120 px) is missing there. */
+  const platform = (kind) => page.evaluate((next) => { document.documentElement.dataset.platform = next; }, kind);
+  const wide = async (height = 800) => { await platform('desktop'); await size(1280, height); await page.waitForSelector('.shell .rail-dashboards'); };
+  const phone = async (width) => { await platform('pwa'); await size(width, 780); await page.waitForSelector('.mobile-shell .tab-dashboards'); };
   const kept = async () => (await rpc.call('settings.get')).plugins?.bars?.self ?? {};
 
   await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(PLANS);
+  await page.reload();
+  await page.waitForSelector('.shell, .mobile-shell', { timeout: 60_000 });
   await size(1280, 800);
+  await until(() => page.locator('.rail .usage-badge').count(), (now) => now === 2, 'two plans in the rail');
 
   await part('three dashboards, as most people have them', async () => {
     for (const one of FEW) { await add(one); await onRail(one[0]).waitFor(); }
@@ -146,6 +164,14 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     await until(rail, ({ y, hiddenY, classes }) => y > hiddenY - 2 && /more-above/.test(classes) && !/more-below/.test(classes), 'scrolled to the end');
     assert.deepEqual((await rail()).own, low.own, 'the app\'s own entries stood still');
     await shot('pc-low-scrolled');
+    for (const height of [560, 480]) { // 480 is the lowest window there is
+      await wide(height);
+      const now = await rail();
+      assert.ok(whole(now) && now.box.bottom - now.box.top > 60, `${height} high, the app's own entries and some dashboards: ${JSON.stringify(now)}`);
+      const [plans, profile] = await page.evaluate(() => ['.usage-stack', '.profile-button'].map((part) => document.querySelector(`.rail ${part}`).getBoundingClientRect().toJSON()));
+      assert.ok(plans.height >= 50 && plans.bottom <= profile.top && profile.height === 44 && profile.bottom <= height, `${height} high, a plan and the profile are whole: ${JSON.stringify([plans, profile])}`);
+    }
+    await both('pc-lowest');
   });
   await wide();
 
@@ -188,6 +214,20 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     await page.getByRole('menuitem', { name: /^Move up/ }).click();
     await until(ids, (now) => now.join() === [before[1], before[0], ...before.slice(2)].join(), 'moved up');
     await until(async () => (await kept()).order?.slice(0, 2), (order) => order?.join() === `${before[1]},${before[0]}`, 'and kept');
+  });
+
+  await part('one that the keyboard moves past the edge stays in view and keeps the focus', async () => {
+    await wide(560);
+    const [id] = await ids();
+    await onRail(id).getByRole('button').focus();
+    for (let step = 1; step <= 9; step++) {
+      await page.keyboard.press('Alt+ArrowDown');
+      await until(async () => [(await ids()).indexOf(id), await onRail(id).evaluate((entry) => entry.contains(document.activeElement))].join(), (now) => now === `${step},true`, `step ${step}`);
+    }
+    const [{ box }, at] = [await rail(), await onRail(id).boundingBox()];
+    assert.ok(at.y >= box.top && at.y + at.height <= box.bottom, `in view: ${JSON.stringify([box, at])}`);
+    await shot('pc-moved');
+    await wide();
   });
 
   await part('the open one is taken out: the first that is left opens', async () => {
@@ -242,12 +282,18 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
   await part('a long press opens the same ticks on the phone, and both widths share one bar', async () => {
     await page.locator('.tab-dashboards').evaluate((element) => { element.scrollLeft = 0; });
     await page.waitForTimeout(200);
-    const first = await page.locator('.tab-dashboards .tab').first().boundingBox();
-    await touch('touchStart', first.x + first.width / 2, first.y + first.height / 2);
-    await page.waitForTimeout(900);
-    await touch('touchEnd');
-    await tick('Goals').waitFor();
-    assert.equal(await hash(), '#/tasks', 'the long press opened no dashboard');
+    // A finger resting on a picture must not start to drag it: that ends the press (CI 25.12.2026: no menu on Garden).
+    for (const id of ['budget', 'garden']) { // an app icon, a picture of its own
+      const at = await page.locator(`.tab-dashboards [data-dashboard="${id}"] .tab-icon`).boundingBox();
+      await touch('touchStart', at.x + at.width / 2, at.y + at.height / 2);
+      await page.waitForTimeout(900);
+      await touch('touchEnd');
+      await tick('Goals').waitFor({ timeout: 5_000 }).catch(() => assert.fail(`no ticks after a long press on ${id}`));
+      assert.equal(await hash(), '#/tasks', 'the long press opened no dashboard');
+      if (id === 'garden') break;
+      await page.keyboard.press('Escape');
+      await tick('Goals').waitFor({ state: 'detached' });
+    }
     await both('phone-ticks');
     await tick('Goals').click();
     await until(names, (now) => now.length === count - 1 && !now.includes('Goals'), 'Goals left the bar');
