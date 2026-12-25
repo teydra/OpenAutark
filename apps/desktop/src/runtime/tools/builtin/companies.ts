@@ -42,7 +42,7 @@ function personTitle(facts: CompanyFacts | undefined): string {
   return `${person.ceo ? 'CEO' : person.title || 'Employee'} · ${person.name}`;
 }
 
-/** The list with the current entry's own facts – role and linked PCs – where they can be read. */
+/** The list with the current entry's own facts – role, linked PCs and how it was asked for – where they can be read. */
 export function withOwnFacts(services: RuntimeServices, entries: CompanyEntry[]): CompanyEntry[] {
   return entries.map((entry) => {
     if (!entry.current) return entry;
@@ -50,8 +50,10 @@ export function withOwnFacts(services: RuntimeServices, entries: CompanyEntry[])
     try { out.role = companyRole(services); } catch { /* not readable: no role named */ }
     if (out.role === 'employee') { const title = personTitle(employerFacts(services)); if (title) out.title = title; } // owner 21.11.2026
     try { out.linkedPcs = linkedPcs(services); } catch { /* no devices here */ }
-    const start = askedStart(services); // B-078: the "+" menu's --start=; FirstRun opens the Connect card that way
-    if (start) out.start = start;
+    try {
+      const start = askedStart(services); // B-078: the "+" menu's --start=; FirstRun opens the Connect card that way
+      if (start) out.start = start;
+    } catch { /* its record is not readable: no start named */ }
     return out;
   });
 }
