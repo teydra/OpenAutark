@@ -56,6 +56,7 @@ public final class LeavingTest {
         check(source("phones/link.ts").contains("return Math.min(Math.max(CALL_MS, deadlineMs), RECORD_WAIT_MS);"), "and no call to a phone waits longer");
         check(source("mesh-direct.ts").contains("const GRACE_MS = 15_000;") && Leaving.GRACE_MS == 15_000, "the grace is the runtime's GRACE_MS");
         check(Leaving.graceMs == Leaving.GRACE_MS && Leaving.limitMs == Leaving.LIMIT_MS, "and both are in use");
+        check(source("../../ui/lib/rpc-way.ts").contains("OLD_WAY_MS = 215_000;") && Leaving.LIMIT_MS == 215_000, "the page waits as long as the app keeps the old way");
     }
 
     private static String source(String file) throws Exception {
