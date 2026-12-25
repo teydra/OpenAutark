@@ -108,7 +108,7 @@ function recordingNoted(record: CallRecord, device: CallJoin, told: RecordingNot
 
 /**
  * A join that asks for its person's sound (explicit handoff). `from`: the leg that had the sound when it asked (none: nobody) –
- * the holding PC applies it only while that is still so; a repeated or stale note does nothing.
+ * the holding PC applies it only while that is still so; a repeated or stale note does nothing. Of two that crossed, the later press counts (heard-notes.ts pressed).
  */
 export interface AudioHandoff { from?: string }
 
