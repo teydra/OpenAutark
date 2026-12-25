@@ -1,7 +1,8 @@
 // The proof that the voice works on a phone with no PC anywhere: the company lives on the phone alone ("Start without a PC"), a line is
-// dictated there and stands in a chat, and an agent there is called, hears a spoken sentence and answers it aloud.
+// dictated there and stands in a chat, an agent there is called, hears a spoken sentence and answers it aloud, and "Hey Autark" with a
+// request behind it, said to the locked phone, becomes a to-do in that company.
 //   --process     the runtime alone, started the way the app starts it, as in own.mjs; the call goes through the same methods the app's
-//                 page uses (calls.realtimeOpen, …Send, …Pull: apps/desktop/src/ui/chat/call/realtime-call.ts)
+//                 page uses (calls.realtimeOpen, …Send, …Pull: apps/desktop/src/ui/chat/call/realtime-call.ts). Without the locked phone.
 //   --apk <apk>   on the emulator with a microphone and a loudspeaker: tapped, spoken to and listened to (voice-phone.mjs)
 // The voice service is a stand-in that knows a few sentences by their sound (voice-stand-in.mjs): it gives no text and no answer to
 // anything else, and what comes back is compared with the answer it sent. So a green step means that this very sound went the whole way.
@@ -21,7 +22,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { arg, proof, until } from './company.mjs';
 import { rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
-import { alike, HEARING_MODEL, joined, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
+import { alike, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
 
 const [out, appRoot, apk, relay, voice] = ['out', 'runtime', 'apk', 'relay', 'voice'].map((name) => arg(name) && path.resolve(arg(name)));
 const broken = arg('break');
@@ -37,8 +38,12 @@ const TEXTS = {
   dictated: 'Please buy two bottles of milk and some fresh bread.',
   asked: 'What is on my list for tomorrow morning?',
   answer: 'Tomorrow morning you have one appointment, at the dentist, at half past nine.',
+  request: 'Please water the plants in the office tomorrow.',
+  end: 'Mission complete.', // SpokenTurn.END_WORD: without it a locked phone sends nothing
   other: 'The train to the airport leaves from platform seven.', // nobody knows this one
 };
+// The name comes from the app's own test voices, which its ear surely takes (test/phoneuse/hotword/clips.txt: the words end at 1.3 s).
+const NAME = { text: 'Hey Autark.', file: new URL('../../test/phoneuse/hotword/vctk-3.wav', import.meta.url), s: 1.3 };
 
 /** Each text spoken by the test voice, as samples. */
 function spokenTexts() {
@@ -150,15 +155,17 @@ class OnProcess {
 }
 
 async function main() {
-  const sound = spokenTexts(), key = `stand-in-${randomBytes(8).toString('hex')}`;
+  const sound = { ...spokenTexts(), name: wavSamples(readFileSync(NAME.file)).slice(0, NAME.s * RATE) }, key = `stand-in-${randomBytes(8).toString('hex')}`;
   const { WebSocket, WebSocketServer } = createRequire(path.join(relay, 'package.json'))('ws');
   const others = Object.keys(sound).flatMap((a, i, all) => all.slice(i + 1).map((b) => alike(sound[a], sound[b])));
   fact(`the test sentences are alike by at most ${Math.max(...others).toFixed(2)}; the same one counts from 0.70`);
   const service = await voiceStandIn({ WebSocketServer, key, log, sentences: [
     { text: TEXTS.dictated, samples: sound.dictated },
     { text: TEXTS.asked, samples: sound.asked, answer: { text: TEXTS.answer, samples: sound.answer } },
+    { text: NAME.text, samples: sound.name }, { text: TEXTS.request, samples: sound.request }, { text: TEXTS.end, samples: sound.end },
   ] });
-  cleanup.push(() => service.close());
+  const judge = await judgeStandIn({ request: TEXTS.request, log });
+  cleanup.push(() => { service.close(); judge.close(); });
   const model = await standIn({ plan: () => [], log });
   cleanup.push(() => model.close());
   const phone = onProcess ? new OnProcess(WebSocket) : new (await import('./voice-phone.mjs')).SpokenTo({ apk, out, log, fact });
@@ -170,7 +177,7 @@ async function main() {
   const lines = async () => (await phone.call('messages.list', { conversationId: phone.chat, limit: 50 })).map((message) => message.body ?? '');
   const speak = (samples) => (broken === 'sound' ? room(samples.length / RATE * 1000) : joined(room(400), samples, room(400)));
 
-  await phone.begin(part, model, service);
+  await phone.begin(part, model, service, judge);
   await part('a voice service for that company', async () => {
     const pcs = (await phone.call('devices.list')).filter((device) => device.status !== 'revoked' && device.kind === 'pc');
     need(pcs.length === 1, `the company has ${pcs.length} PCs, not this phone alone`);
@@ -181,12 +188,14 @@ async function main() {
     await phone.asPerson('settings.update', { routing: { allowPaidFallback: true } });
     // A model counts once the catalog has it from the service's own list, a moment after the account is there.
     const hearing = await until(async () => (await phone.call('models.list')).find((one) => one.model === HEARING_MODEL && one.available), (one) => one?.id, 'the voice service’s dictation in the list of models', 60_000);
-    await phone.call('settings.update', { routing: { voice: `${id}:${LIVE_MODEL}`, stt: hearing.id }, voice: { realtime: 'auto', engine: 'gpt-realtime' } });
-    fact('a company with the phone as its only PC; no meeting server; calls and dictation go to a voice service that knows two sentences');
+    await phone.call('accounts.add', { provider: 'vllm', label: 'Judge stand-in', baseUrl: `http://127.0.0.1:${judge.port}/v1` });
+    const judging = await until(async () => (await phone.call('models.list')).find((one) => one.model === JUDGING_MODEL && one.available), (one) => one?.id, 'the judge in the list of models', 60_000);
+    await phone.call('settings.update', { routing: { voice: `${id}:${LIVE_MODEL}`, stt: hearing.id, decision: judging.id }, voice: { realtime: 'auto', engine: 'gpt-realtime' } });
+    fact('a company with the phone as its only PC; no meeting server; calls and dictation go to a voice service that knows a few sentences');
   }, true);
   if (broken === 'phone') { await phone.end(); fact('--break phone: the phone’s runtime was ended'); }
 
-  const [called, dictated, silent] = ['an agent on the phone is called and answers aloud', 'a line is dictated and stands in the chat', 'nobody speaks, or somebody says what the service does not know: nothing comes back'];
+  const [called, dictated, silent, named] = ['an agent on the phone is called and answers aloud', 'a line is dictated and stands in the chat', 'nobody speaks, or somebody says what the service does not know: nothing comes back', '"Hey Autark" and a request, said to the locked phone, become a to-do there'];
   await part(called, async () => {
     const { sound: back, kinds } = await phone.talk(speak(sound.asked), 9000);
     writeFileSync(path.join(out, 'sound', 'came-back.wav'), wavOf(back));
@@ -217,10 +226,25 @@ async function main() {
     fact('a quiet room and an unknown sentence: no answer in the call, no text from the dictation, no line in the chat');
   });
 
+  if (!onProcess) await part(named, async () => {
+    const todos = async () => (await phone.call('tasks.list', { limit: 200 })).filter((task) => JSON.stringify(task).includes(TEXTS.request));
+    await phone.locked();
+    if (broken === 'phone') await phone.end();
+    // The same request without the name first: the phone listens, and leaves it alone.
+    const pause = room(400), request = joined(sound.request, pause, sound.end), heard = service.seen.dictated.length;
+    await phone.speak(speak(request)); await sleep(25_000);
+    need(service.seen.dictated.length === heard && !(await todos()).length, 'words without the name left the locked phone');
+    await phone.speak(speak(joined(sound.name, pause, request)));
+    const [task] = await until(todos, (all) => all?.length > 0, 'the to-do from the locked phone', 60_000, 1000);
+    need(JSON.stringify(task).includes('Sent from the locked phone'), `the to-do does not say where it comes from: ${JSON.stringify(task).slice(0, 600)}`);
+    fact(`"Hey Autark" to the locked phone: the request stands as to-do ${task.id} in the phone's own company, marked as sent from the locked phone; the same request without the name left it alone`);
+  });
+
   // Broken on purpose: without sound the call still reaches the service, which knows nothing, while a dictation without speech is sent to
   // nobody (apps/desktop/src/shared/voice/voiced.ts); without the runtime nothing reaches it.
   const reached = [service.seen.calls.length > 0, service.seen.dictated.length > 0];
-  const as = { sound: failed.has(called) && failed.has(dictated) && !failed.has(silent) && reached[0], phone: [called, dictated, silent].every((title) => failed.has(title)) && !reached.some(Boolean) };
+  const works = [called, dictated, ...(onProcess ? [] : [named])].every((title) => failed.has(title));
+  const as = { sound: works && !failed.has(silent) && reached[0], phone: works && failed.has(silent) && !reached.some(Boolean) };
   if (broken) fact(as[broken] ? `--break ${broken}: red where it should be` : `--break ${broken}: NOT as it should be; failed: ${[...failed].join('; ') || 'nothing'}; the service was reached by a call: ${reached[0]}, by a dictation: ${reached[1]}`);
 }
 

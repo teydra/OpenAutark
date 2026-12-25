@@ -2,14 +2,16 @@
 // (apps/desktop/src/runtime/calls/realtime/openai.ts, runtime/voice/transcribe.ts), for voice.mjs.
 // It knows a few sentences by their sound and nothing else. What reaches it is compared with them, so it writes down or answers a
 // sentence only when that sentence really arrived; silence, noise and other words get no text and no answer.
-// Owns: that comparison, both doors, and what was heard at them (`seen`). Never: a real account, key or voice of a person.
+// Beside it a model server that knows one request: it judges what was said to a locked phone (runtime/calls/spoken-stand-in.ts).
+// Owns: that comparison, the doors, and what was heard at them (`seen`). Never: a real account, key or voice of a person.
 
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import { dialectOf } from './dialects.mjs';
 import { lowPort } from './stand-in.mjs';
 
 export const RATE = 24_000; // PCM16 mono, both ways of a call
-export const LIVE_MODEL = 'stand-in-realtime', HEARING_MODEL = 'stand-in-transcribe';
+export const LIVE_MODEL = 'stand-in-realtime', HEARING_MODEL = 'stand-in-transcribe', JUDGING_MODEL = 'stand-in-judge';
 const FRAME = RATE / 50; // 20 ms
 const LOUD = 300; // of 32768: far above a quiet room, far below speech
 const QUIET_FRAMES = 40; // 800 ms without speech end a sentence
@@ -74,11 +76,14 @@ function spoken(samples) {
 }
 
 /** How alike `part` is to the best place in `whole`: 1 the same, about 0 nothing in common. */
-export function alike(part, whole) {
+export const alike = (part, whole) => found(part, whole).like;
+
+/** The same with that place, in frames. */
+function found(part, whole) {
   const own = shape(spoken(part)), other = shape(whole), length = own[0].length;
-  if (length < 15 || other[0].length < length * 0.9) return 0;
+  if (length < 15 || other[0].length < length * 0.9) return { like: 0, at: 0 };
   const padded = other.map((row) => { const out = new Float64Array(row.length + 20).fill(Math.log(20)); out.set(row, 10); return out; });
-  let best = 0;
+  let best = { like: 0, at: 0 };
   for (let shift = 0; shift + length <= padded[0].length; shift += 1) {
     let sum = 0;
     own.forEach((row, band) => {
@@ -88,7 +93,7 @@ export function alike(part, whole) {
       for (let i = 0; i < length; i += 1) { const a = row[i] - ma, b = padded[band][shift + i] - mb; ab += a * b; aa += a * a; bb += b * b; }
       sum += aa && bb ? ab / Math.sqrt(aa * bb) : 0;
     });
-    best = Math.max(best, sum / own.length);
+    if (sum / own.length > best.like) best = { like: sum / own.length, at: shift };
   }
   return best;
 }
@@ -111,10 +116,11 @@ async function decoded(bytes) {
  *  `seen`: per recording and per sentence of a call what arrived (seconds, how loud, how alike) and what it was taken for. */
 export async function voiceStandIn({ sentences, WebSocketServer, key, log, host = '127.0.0.1' }) {
   const seen = { dictated: [], calls: [] };
+  /** Every known sentence in it, in the order they were said. */
   const recognised = (samples) => {
-    const [best] = sentences.map((one) => ({ one, like: alike(one.samples, samples) })).sort((a, b) => b.like - a.like);
-    const what = { s: Number((samples.length / RATE).toFixed(1)), loud: Math.round(rms(samples)), like: Number(best.like.toFixed(2)), text: best.like >= SAME ? best.one.text : '' };
-    return { what, one: what.text ? best.one : undefined };
+    const all = sentences.map((one) => ({ one, ...found(one.samples, samples) })), known = all.filter(({ like }) => like >= SAME).sort((a, b) => a.at - b.at).map(({ one }) => one);
+    const what = { s: Number((samples.length / RATE).toFixed(1)), loud: Math.round(rms(samples)), like: Number(Math.max(...all.map(({ like }) => like)).toFixed(2)), text: known.map(({ text }) => text).join(' ') };
+    return { what, one: known.find(({ answer }) => answer) ?? known[0] };
   };
   const allowed = (request) => request.headers.authorization === `Bearer ${key}`;
 
@@ -152,7 +158,7 @@ export async function voiceStandIn({ sentences, WebSocketServer, key, log, host 
       mine.sentences.push(what); log(`   the voice service heard in the call: ${JSON.stringify(what)}`);
       say('input_audio_buffer.speech_stopped', { item_id: id });
       if (!one) return;
-      say('conversation.item.input_audio_transcription.completed', { item_id: id, content_index: 0, transcript: one.text });
+      say('conversation.item.input_audio_transcription.completed', { item_id: id, content_index: 0, transcript: what.text });
       if (one.answer) respond(one.answer);
     };
     const respond = ({ text, samples }) => {
@@ -201,4 +207,29 @@ export async function voiceStandIn({ sentences, WebSocketServer, key, log, host 
   const port = await lowPort();
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
   return { port, seen, close: () => { for (const ws of sockets.clients) ws.terminate(); server.closeAllConnections(); server.close(); } };
+}
+
+/** The model that says what a person at a locked phone wants. It knows `request`: a task without any risk. Any other words are odd to it,
+ *  which the app holds back until the phone is unlocked. `seen`: what it was asked, and what it said to that. */
+export async function judgeStandIn({ request: known, log, host = '127.0.0.1' }) {
+  const seen = [];
+  const server = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      const dialect = request.method === 'POST' && dialectOf(request.url);
+      if (!dialect) { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ object: 'list', data: [{ id: JUDGING_MODEL, object: 'model' }] })); return; }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')), asks = body.response_format?.json_schema?.schema?.properties;
+      let text = 'ok';
+      if (asks?.want) {
+        const knows = JSON.stringify(body.messages).includes(known);
+        text = JSON.stringify({ ...Object.fromEntries(Object.keys(asks).map((name) => [name, ''])), want: knows ? 'task' : 'talk', sure: 0.95, risk: knows ? 'none' : 'odd' });
+        seen.push({ knows }); log(`   the judge was asked about ${knows ? 'the request it knows' : 'words it does not know'}`);
+      }
+      dialect.write(response, body, { text }, `judge_${Date.now()}`);
+    });
+  });
+  const port = await lowPort();
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
+  return { port, seen, close: () => { server.closeAllConnections(); server.close(); } };
 }

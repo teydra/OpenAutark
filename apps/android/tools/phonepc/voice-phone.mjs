@@ -1,32 +1,26 @@
 // The emulator with ears and a mouth, for voice.mjs: OnAndroid (own-phone.mjs) holds the company alone, and this one speaks to it and
 // listens at its loudspeaker, with a person's taps between: the microphone in the composer, Call, Hang up.
-// The emulator's microphone is what plays into the PulseAudio sink "room", its loudspeaker the sink "speaker": two, so that what the
-// phone says never comes back as something said to it. The workflow makes both and starts the emulator on them.
-// Owns: those taps, the playing and the recording. Never: what must hold after them (voice.mjs says that).
+// The sound goes through the emulator's control port (emulator-sound.mjs).
+// For "Hey Autark" it is locked with a PIN and dark, as it lies on a table.
+// Owns: those taps, the lock, the playing and the recording. Never: what must hold after them (voice.mjs says that).
 
-import { spawn } from 'node:child_process';
-import { Readable } from 'node:stream';
 import { until } from './company.mjs';
-import { adb, APP, shell } from './emulator-page.mjs';
+import { adb, APP, look, quoted, shell } from './emulator-page.mjs';
+import { ear, say } from './emulator-sound.mjs';
 import { need, OnAndroid } from './own-phone.mjs';
-import { sleep } from './stand-in.mjs';
-import { RATE, room } from './voice-stand-in.mjs';
+import { clip, sleep } from './stand-in.mjs';
+import { RATE } from './voice-stand-in.mjs';
 
-const FORMAT = ['--raw', `--rate=${RATE}`, '--channels=1', '--format=s16le'];
-const bytesOf = (samples) => Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+const PIN = '1234';
 const HANG_UP = 'button.call-control.hang-up'; // the call page's own: the chat's header under it has an "End voice" as well
 
 export class SpokenTo extends OnAndroid {
-  /** `port`: the voice service's, which the phone reaches at the same number; `service`: what that one heard. */
-  async begin(part, model, service) {
+  /** `service`, `judge`: the stand-ins beside the model, which the phone reaches at the same port numbers. */
+  async begin(part, model, service, judge) {
     this.service = service;
     await super.begin(part, model);
     await shell(`pm grant ${APP} android.permission.RECORD_AUDIO`);
-    await adb('reverse', `tcp:${service.port}`, `tcp:${service.port}`);
-    // A room is never digitally silent; the noise runs as long as the proof does.
-    this.noise = spawn('pacat', ['--device=room', ...FORMAT], { stdio: ['pipe', 'ignore', 'inherit'] });
-    this.noise.stdin.on('error', () => undefined);
-    Readable.from((function* () { for (;;) yield bytesOf(room(1000)); })()).pipe(this.noise.stdin);
+    for (const { port } of [service, judge]) await adb('reverse', `tcp:${port}`, `tcp:${port}`);
   }
 
   /** A call as the person on this phone: over the link the app holds for its page, sent beside the page's own next one (own-app.mjs). */
@@ -55,26 +49,8 @@ export class SpokenTo extends OnAndroid {
     need(answer?.done, `${method} was refused to the person on the phone: ${JSON.stringify(answer)}`);
   }
 
-  /** Played into the room; back when the last of it was heard. */
-  speak(samples) {
-    return new Promise((resolve, reject) => {
-      const player = spawn('pacat', ['--device=room', ...FORMAT], { stdio: ['pipe', 'ignore', 'inherit'], timeout: 120_000 });
-      player.once('error', reject);
-      player.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`the player ended with ${code}`))));
-      player.stdin.on('error', () => undefined);
-      player.stdin.end(bytesOf(samples));
-    });
-  }
-  /** What leaves the phone's loudspeaker from now until the returned function is called. */
-  listen() {
-    const parts = [], ear = spawn('parec', ['--device=speaker.monitor', ...FORMAT], { stdio: ['ignore', 'pipe', 'inherit'] });
-    ear.stdout.on('data', (part) => parts.push(part));
-    return () => {
-      ear.kill();
-      const all = Buffer.concat(parts);
-      return new Int16Array(Uint8Array.from(all.subarray(0, all.length & ~1)).buffer);
-    };
-  }
+  /** Said to the phone; back when it has heard the last of it. */
+  speak(samples) { return say(samples, RATE); }
 
   async inTheChat() {
     need(this.page, 'the app is not running: nobody can be spoken to on this phone');
@@ -109,7 +85,7 @@ export class SpokenTo extends OnAndroid {
     try {
       await until(() => this.service.seen.calls.length, (now) => now > calls, 'the call to reach the voice service', 60_000);
       await sleep(3000); // the call's own sounds are over
-      const heard = this.listen();
+      const heard = ear(RATE);
       await this.speak(samples);
       await this.phone.picture('call');
       await sleep(ms);
@@ -125,5 +101,34 @@ export class SpokenTo extends OnAndroid {
     if (await this.page.eval(`Boolean(document.querySelector(${JSON.stringify(HANG_UP)}))`)) await this.phone.touch(() => this.page.spot(HANG_UP), 'Hang up');
     await until(() => this.service.seen.calls.at(-1)?.open, (open) => !open, 'the call at the voice service to end', 30_000);
   }
-  async close() { this.noise?.kill(); await super.close(); }
+
+  /** "Hey Autark" is on and the phone lies locked and dark; back when the app says that it listens there. */
+  async locked() {
+    const { phone } = this, kept = `/data/data/${APP}/shared_prefs/todo_button.xml`;
+    await this.end();
+    // A person switches it on in the bubble's own gear (TodoButton.renderSettings), outside the page: here it stands where that switch writes it.
+    const others = /<map>([\s\S]*)<\/map>/.exec(await look(`cat ${kept} 2>/dev/null`))?.[1].replace(/\s*<boolean name="hotword"[^>]*>/, '') ?? '';
+    const now = `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>${others}\n<boolean name="hotword" value="true" />\n</map>\n`;
+    await shell(`printf %s ${quoted(now)} > ${kept} && chown $(stat -c %u:%g /data/data/${APP}) ${kept} && chmod 660 ${kept} && restorecon ${kept}`);
+    await this.open();
+    await phone.screenUse(true);
+    await shell(`dumpsys deviceidle whitelist +${APP}; svc power stayon false; settings put system screen_off_timeout 1800000; settings put secure lock_screen_lock_after_timeout 0; locksettings set-pin ${PIN}`);
+    await sleep(4000);
+    await shell('input keyevent HOME'); await sleep(3000);
+    await phone.picture('before-the-lock');
+    this.page?.close(); phone.page = undefined;
+    await shell('input keyevent SLEEP');
+    await until(() => look("dumpsys window policy | grep -m 1 -oE 'showing=[a-z]+'; dumpsys power | grep -m 1 -oE 'mWakefulness=[A-Za-z]+'"), (now) => now.includes('showing=true') && !now.includes('Awake'), 'the phone to be locked and dark', 30_000, 1000);
+    const says = await until(() => this.wakeLines(), (lines) => /Hey Autark: listening/.test(lines.findLast((line) => /listening|not listening|the microphone/.test(line)) ?? ''), 'the locked phone to listen for its name', 60_000, 1000);
+    const last = says.findLast((line) => line.includes('Hey Autark: listening'));
+    need(!last.includes('until a PC is reached'), `the locked phone takes its own runtime for no PC: ${last}`);
+    this.fact(`locked and dark, the phone says: ${clip(last, 200)}`);
+  }
+  /** What the app wrote about its name, in Android's log. */
+  async wakeLines() { return (await look('logcat -d -v time -s autark')).split('\n').filter((line) => line.includes('Hey Autark')); }
+  async failed(title) {
+    if (this.page) return super.failed(title);
+    this.phone.log(clip((await this.wakeLines()).slice(-60).join('\n'), 6000));
+    return super.failed(title);
+  }
 }
