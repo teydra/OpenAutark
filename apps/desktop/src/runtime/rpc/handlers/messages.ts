@@ -9,7 +9,8 @@
 // only what the owner wrote; nobody changes what a person wrote but that person) and messages.stop (in a chat the caller
 // reads). A person's messages.send follows its own rules at nearly every step and stays a variant
 // (people/rpc-chats.ts).
-// A plugin's send, edit and delete stand under its own name and touch only its own lines (rpc/plugin-writes.ts).
+// A plugin's send, edit and delete stand under its own name and touch only its own lines (rpc/plugin-writes.ts), in chats the
+// person of this PC may write in.
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
 // service, dispatcher and wake queue.
@@ -70,6 +71,7 @@ function mayChange(ctx: HandlerContext, who: Actor, messageId: string): void {
     return;
   }
   if (!message) notFound('Message', { messageId });
+  who.mayAct(message.conversationId);
   if (message.authorKind === 'human' && isPersonId(message.authorId)) {
     throw new WorkforceError('forbidden', 'Only the person who wrote this message can change it.', { details: { messageId } });
   }
@@ -147,6 +149,7 @@ function sendAsPlugin(ctx: HandlerContext, plugin: PluginWriter, conversationId:
   const replyTo = optId(o, 'replyTo');
   const clientId = optText(o, 'clientId', { max: 100 });
   const place = placeOf(ctx.services, plugin, conversationId);
+  actorOf(ctx).mayAct(place.conversationId);
   chatOrThrow(ctx.services, place.conversationId);
   return ctx.services.chats.send({
     ...place, body, authorId: plugin.author, authorKind: 'external', ...levelOf(o), ...(attachments.length ? { attachments } : {}),
@@ -181,6 +184,7 @@ export function registerMessages(table: HandlerTable): void {
     if (own) return own;
     const chat = chatOrThrow(ctx.services, conversationId);
     if (ctx.scope.kind === 'owner' && ctx.scope.agentId) return sendAsAgent(ctx, ctx.scope.agentId, conversationId, o); // B-085: an agent's own wf
+    actorOf(ctx).mayAct(conversationId);
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
     const secrets = attachedSecrets(ctx.services, conversationId, o.secrets);
@@ -246,6 +250,7 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const conversationId = who.reads(id(o, 'conversationId')).chat.id;
+    who.mayAct(conversationId);
     await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id);
     return { ok: true };
   });
@@ -253,6 +258,7 @@ export function registerMessages(table: HandlerTable): void {
     const messageId = id(input(params), 'messageId');
     const { chats, org, wakes } = ctx.services;
     const message = chats.message(messageId) ?? notFound('Message', { messageId });
+    actorOf(ctx).mayAct(message.conversationId);
     const by = ctx.services.settings.get().profile.name.trim() || 'The person';
     if (takeUpHeld(ctx.services, message, by)) return { ok: true }; // 3.1.37: the line about a turn that no longer starts by itself
     if (message.authorKind !== 'agent') bad('messageId', 'an answer written by an agent');

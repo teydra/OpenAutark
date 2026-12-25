@@ -78,9 +78,9 @@ export function localSubs(db: Db, key: string, now: number): HeldSub[] {
 /**
  * The owner's targets among held subscriptions: no person, and a device of this PC's own user that the numbers list has
  * not removed – the same list on every PC, so a removed phone is nobody's. One without a device (a CEO's own browser)
- * does not say whose it is: it counts while the company has one CEO.
+ * does not say whose it is: it counts while the company has one CEO. `user`: another CEO's phones instead (person-push.ts).
  */
-export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: HeldSub[]): HeldSub[] {
+export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: HeldSub[], user = s.numbers?.self()?.user): HeldSub[] {
   const { numbers } = s;
   const several = numbers !== undefined && severalCeos(numbers);
   return subs.filter((sub) => {
@@ -88,7 +88,7 @@ export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: He
     if (sub.device === undefined) return !several;
     const device = numbers?.device(sub.device);
     if (!numbers || !device || device.removedAt !== undefined || numbers.user(device.user)?.role !== 'ceo') return false;
-    return !several || device.user === numbers.self()?.user;
+    return !several || device.user === user;
   });
 }
 

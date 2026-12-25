@@ -13,6 +13,7 @@ import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Bus } from '../../bus.ts';
 import type { RpcConnection } from '../../rpc/connection.ts';
+import type { OwnEvents } from '../../rpc/own-events.ts';
 import type { Lease, Supervisor } from '../../system/supervisor.ts';
 import { pluginEnv } from './env.ts';
 import { PluginEars } from './events.ts';
@@ -53,6 +54,8 @@ export interface PluginProcessDeps {
   /** RpcServer.attach. */
   attach(connection: RpcConnection, scope: ClientScope): () => void;
   bus: Pick<Bus, 'onAny'>;
+  /** Whose own a chat is, for what this process hears (rpc/own-events.ts); a new one for each start. */
+  own(): OwnEvents;
   /** <data>/logs/plugins. */
   logDir: string;
   onChange?(state: PluginRunState): void;
@@ -198,7 +201,7 @@ export class PluginProcess {
     const scope: ClientScope = { kind: 'owner', guest: true, plugin: this.id };
     const run: Run = {
       lease, mark: randomBytes(9).toString('base64url'), asks: new Map(), timers: new Set(), ready: false, over: false, tail: '', missed: false,
-      ears: new PluginEars(this.deps.bus, scope, (event, data) => this.event(run, event, data), (text) => this.log.line(text)),
+      ears: new PluginEars(this.deps.bus, scope, (event, data) => this.event(run, event, data), (text) => this.log.line(text), this.deps.own()),
     };
     this.run = run;
     this.listen(run);

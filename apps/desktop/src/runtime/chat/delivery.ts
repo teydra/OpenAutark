@@ -4,7 +4,8 @@
 // DeliveryRouter owns addresses, guards, tasks and steering. This service owns importance, the brake and notifications.
 // People share a brake across chats, so do a plugin's lines; agents have one per chat, the owner has none. A braked message is demoted in storage too, so its badge matches its push.
 // All human members except the author hear non-silent lines; quiet lines only reach explicit mentions. The owner's
-// level applies in notify/service.ts, a colleague's here; agent-only and team rooms never notify.
+// level applies in notify/service.ts, a colleague's here; agent-only and team rooms never notify. With two CEOs a line in the
+// other one's own chat with an agent (own-pair.ts) is told to that one, as to a colleague, and never rings here.
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import '../contracts/people.ts';
@@ -17,6 +18,7 @@ import { DeliveryRouter, type DeliveryDeps } from './delivery-route.ts';
 import { ImportantBrake, type ImportantBrakeOptions, type LoopGuardOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
+import { ownChats } from './own-pair.ts';
 import { externalMemberLabel, isPluginAuthor, pluginOf } from '../../shared/model/external-contacts.ts';
 import { isTaskRoom } from '../tasks/thread.ts';
 import { levelAllows } from '../notify/levels.ts';
@@ -144,6 +146,8 @@ export class DeliveryServiceImpl implements DeliveryService {
       if (chat && chatSection({ settings: chat.settings, members }) === 'team') return; // muted under Team activity
       const author = isPersonId(message.authorId) ? this.s.people?.nameOf(message.authorId) ?? 'Colleague' : this.s.org?.get(message.authorId)?.name ?? externalMemberLabel(message.authorId) ?? message.authorId; // F-52
       const plugin = isPluginAuthor(message.authorId);
+      const own = chat && ownChats(this.s);
+      const theirs = chat && own?.others(chat, members) ? own.of(chat, members) : undefined; // the other CEO, whom `human` means in this chat
       for (const member of members) {
         const id = member.memberId;
         if (member.leftAt || id === message.authorId || (id !== HUMAN_ID && !isPersonId(id))) continue;
@@ -152,7 +156,7 @@ export class DeliveryServiceImpl implements DeliveryService {
         // an agent or a plugin rings with push only – its @mention rings only where the chat is set to "Mentions and tasks"
         const important = isImportant || (named && ((message.authorKind !== 'agent' && !plugin) || chat?.settings.notifications === 'mentions'));
         const kind = important ? 'important' : 'reply';
-        if (id !== HUMAN_ID && !levelAllows(chat?.settings.notifications, kind)) continue; // the owner's level is applied by the notification service
+        if ((id !== HUMAN_ID || theirs) && !levelAllows(chat?.settings.notifications, kind)) continue; // the owner's level is applied by the notification service
         // K2: the chat as this member sees it – in a room of two it starts with the author's name ("Tom · Video schneiden"), so it is the title.
         // A plugin is no member: a room of two is named after the agent, so the plugin's own name stands before it.
         const room = chatTitleFor(this.s, message.conversationId, id);
@@ -163,8 +167,8 @@ export class DeliveryServiceImpl implements DeliveryService {
           conversationId: message.conversationId,
           taskId: message.taskId,
         } as const;
-        if (id === HUMAN_ID) this.s.notifications?.notify(notice);
-        else this.s.bus?.emit('person.notice', { personId: id, ...notice });
+        if (id === HUMAN_ID && !theirs) this.s.notifications?.notify(notice);
+        else this.s.bus?.emit('person.notice', { personId: theirs ?? id, ...notice });
       }
     } catch (error) {
       this.s.log?.warn('message notification failed', { messageId: message.id, error: String(error) });

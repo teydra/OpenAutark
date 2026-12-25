@@ -8,6 +8,8 @@
 //   takes. So only its first ANSWER_CHARS go on, and the line above it says so.
 // * Secrets: a plugin gets no stored password or key. A call with a secret:// handle anywhere in its arguments is refused before
 //   the code hears of it; a key it needs lies in a file outside its folder.
+// * Who asks: the code gets the agent's id, the task's and the chat's; of a turn in another CEO's own chat (chat/own-pair.ts) not
+//   the chat's.
 // * Name: a folder may have any name, a tool may not. Accents go, camelCase is split, everything outside a-z and 0-9 is '_';
 //   a name without a single such letter becomes p_<hash>. Both parts are cut so that the whole stays within 44 characters
 //   (tools-schema.ts says why), and a cut part ends in a hash of the full one.
@@ -21,6 +23,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { APP_TOOL_NAME_MAX, appLabel, appToolSchema, cleanServerText, toolPart } from '../apps/tools-schema.ts';
 import { withFirstLine } from '../apps/tools-result.ts';
 import { pluginWords } from '../../shared/text/plugin-label.ts';
+import { ownChats } from '../chat/own-pair.ts';
 import type { ToolRegistry } from '../contracts.ts';
 import type { PluginCode, PluginOffers } from '../contracts/plugins.ts';
 import { handlesIn } from '../secrets/handles.ts';
@@ -171,8 +174,9 @@ function toolDef(code: PluginCode, plugin: PluginOffers, tool: ToolOffer, name: 
       const input = args ?? {};
       if (handlesIn([JSON.stringify(input)]).length) return { ...failure(NO_SECRETS), effect: { status: 'failed' } };
       try {
+        const chatId = ctx.conversationId && !ownChats(ctx.services)?.theirs(ctx.conversationId) ? ctx.conversationId : undefined;
         const value = await code.ask(plugin.id, 'tool', tool.name, input, {
-          signal: ctx.signal, context: { agentId: ctx.agent.id, ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}) },
+          signal: ctx.signal, context: { agentId: ctx.agent.id, ...(chatId ? { chatId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}) },
         });
         return answered(value, label, ctx);
       } catch (error) {

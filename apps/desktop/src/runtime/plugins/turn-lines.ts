@@ -4,6 +4,8 @@
 // again is not asked for a while.
 // An agent acts on what it reads, so each text stands under a line that names the plugin, and every line of it begins with
 // "> ": nothing in it can pass for a person's line, a note or a header of Autark.
+// A turn in another CEO's own chat (chat/own-pair.ts) is planned without them: a plugin works for the person of this PC, so no
+// hook hears of that turn and none adds to it.
 // Owns: what a hook is told about the turn, the time and the size all of them have, who is left out, and how their words are marked.
 // Never: runs a plugin's code (services.pluginCode does), writes its words into the log, or touches the standing prompt.
 
@@ -13,6 +15,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { externalName, pluginAuthor } from '../../shared/model/external-contacts.ts';
+import { ownChats } from '../chat/own-pair.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 import { pluginLineLabel, pluginQuote, pluginWords } from '../../shared/text/plugin-label.ts';
 import { redactText } from '../context/render.ts';
@@ -45,12 +48,13 @@ export interface PlannedTurn {
   notes: ReadonlyArray<{ text: string }>;
 }
 
-/** Asks them all now; what they add arrives within TURN_MS and never fails. Undefined when no plugin has such a hook. */
+/** Asks them all now; what they add arrives within TURN_MS and never fails. Undefined when nobody is asked: no plugin has such a hook, or the chat is another CEO's own. */
 export function askPlugins(services: RuntimeServices, planned: PlannedTurn): Promise<string[]> | undefined {
   try {
     const code = services.pluginCode;
     const asked = code?.offers().filter((plugin) => plugin.turn);
     if (!code || !asked?.length) return undefined;
+    if (planned.conversationId && ownChats(services)?.theirs(planned.conversationId)) return undefined;
     return gather(services, code, asked, turnOf(services, planned)).catch((error: unknown) => {
       services.log.warn('the plugins\' lines before a turn failed', { agentId: planned.agent.id, error: String(error) });
       return [];
