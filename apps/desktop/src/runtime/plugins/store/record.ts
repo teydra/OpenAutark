@@ -19,9 +19,11 @@ export interface Mark { ino: string; born: number }
 
 export interface StoreRecord extends Mark, Pick<StoreEntry, 'id' | 'repo' | 'path' | 'commit' | 'hash' | 'since' | 'dashboard' | 'program' | 'internet'> {
   files: StoreFile[];
-  /** When this version was installed, and by whom: 'person' or an agent's id. */
+  /** When this version was installed, and by whom: 'person', an agent's id, or 'order' from another PC. */
   at: number;
   by: string;
+  /** The order that first brought the plugin here (plugins/orders/rules.ts); none when it was installed on this PC. */
+  came?: { orderer: string; on: 'device' | 'user' | 'company' };
   out?: TakenOut;
   /** The person switched it on again, knowing this about it. */
   again?: TakenOut & { at: number };

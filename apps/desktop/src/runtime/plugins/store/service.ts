@@ -57,6 +57,26 @@ export interface PluginStoreDeps {
 /** Who installs. A person's window says itself what it showed; anyone else is known by `key`. */
 export type StoreCaller = { person: true; /** Their own click (security/rpc-guard.ts, isPersonClick). */ click: boolean } | { person: false; key: string; by: string };
 
+/** An install another PC ordered (plugins/orders): exactly this version with no more access than was said there, or nothing. */
+export interface OrderedInstall {
+  commit: string;
+  hash: string;
+  access: PluginParts;
+  /** What stands from then on about how it came here, seen from what lies here already. */
+  came(here: StoreRecord | undefined): StoreRecord['came'];
+  /** Asked right before the folder gets its place, after every wait: throws when the order does not count any more. */
+  still(): void;
+}
+
+/** This PC could install the plugin, but not as it was ordered. */
+export class NotAsOrdered extends WorkforceError {
+  readonly why: 'newer' | 'more' | 'changed';
+  constructor(why: NotAsOrdered['why'], message: string) {
+    super('conflict', message);
+    this.why = why;
+  }
+}
+
 interface Shown { hash: string; lost: number; at: number }
 
 const treeUrl = (at: Pick<StoreEntry, 'repo' | 'commit' | 'path'>): string =>
@@ -201,8 +221,15 @@ export class PluginStore {
 
   /** One step, whichever comes next for this caller. */
   install(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean } = {}): Promise<StoreLook | StoreDone> {
+    return this.inTurn(id, () => this.one(id, caller, said));
+  }
+
+  /** What another PC ordered, in one go; the folder it lies in. Nobody clicked here, so in Secure mode its program still waits for a yes. */
+  ordered(id: string, order: OrderedInstall): Promise<string> { return this.inTurn(id, () => this.byOrder(id, order)); }
+
+  private inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
     const before = this.busy.get(id) ?? Promise.resolve();
-    const run = before.catch(() => undefined).then(() => this.one(id, caller, said));
+    const run = before.catch(() => undefined).then(work);
     this.busy.set(id, run);
     void run.catch(() => undefined).finally(() => { if (this.busy.get(id) === run) this.busy.delete(id); });
     return run;
@@ -216,18 +243,7 @@ export class PluginStore {
     if (hash !== undefined) await this.lists.lookOut();
     this.takeOut();
     const here = await this.records.folderOf(id);
-    let entry = this.entryOf(id, here?.record);
-    let side: Side;
-    try { side = await this.sides.ready(entry); } catch (error) {
-      if (!(error instanceof FilesGone)) throw error;
-      await this.lists.renew(); // the list at hand may name a version nobody needs any more
-      const now = this.entryOf(id, here?.record);
-      if (now.hash === entry.hash && now.commit === entry.commit && now.repo === entry.repo && now.path === entry.path) throw error;
-      entry = now;
-      side = await this.sides.ready(entry);
-    }
-    let access: PluginParts;
-    try { checkAccess(access = accessIn(side.folder, side.files), entry); } catch (error) { await this.sides.drop(id); throw error; }
+    const { entry, side, access } = await this.fetched(id, here?.record);
     const lost = here ? (await keptOf(path.join(this.root, here.name), here.record.files, side.files)).lost : 0;
     const ask = needsTick(access);
     const wasSaid = hash === entry.hash && lost <= (seen?.hash === hash ? seen.lost : 0) && (!caller.person || !ask || said.agreed === true);
@@ -240,12 +256,68 @@ export class PluginStore {
       };
     }
     this.shown.delete(key);
-    const record = { ...recordOf(entry, side.files, access), at: this.deps.now(), by: caller.person ? 'person' : caller.by, ...(here?.record.stars === undefined ? {} : { stars: here.record.stars }) };
+    const record = { ...recordOf(entry, side.files, access), at: this.deps.now(), by: caller.person ? 'person' : caller.by, ...(here?.record.came ? { came: here.record.came } : {}), ...(here?.record.stars === undefined ? {} : { stars: here.record.stars }) };
     const { name, own } = here ? await this.update(here, side, record, lost) : { name: await this.first(id, side, record), own: false };
     this.sides.taken(id);
     this.deps.plugins().changed();
     if (caller.person && caller.click && said.agreed === true && access.program && !own) await this.yes(name, side.files);
     return { step: 'done', plugin: name };
+  }
+
+  /** The version the store lists now, in its side folder and compared, with what these files can access. */
+  private async fetched(id: string, here: StoreRecord | undefined): Promise<{ entry: StoreEntry; side: Side; access: PluginParts }> {
+    let entry = this.entryOf(id, here);
+    let side: Side;
+    try { side = await this.sides.ready(entry); } catch (error) {
+      if (!(error instanceof FilesGone)) throw error;
+      await this.lists.renew(); // the list at hand may name a version nobody needs any more
+      const now = this.entryOf(id, here);
+      if (now.hash === entry.hash && now.commit === entry.commit && now.repo === entry.repo && now.path === entry.path) throw error;
+      entry = now;
+      side = await this.sides.ready(entry);
+    }
+    try {
+      const access = accessIn(side.folder, side.files);
+      checkAccess(access, entry);
+      return { entry, side, access };
+    } catch (error) { await this.sides.drop(id); throw error; }
+  }
+
+  private async byOrder(id: string, order: OrderedInstall): Promise<string> {
+    await this.lists.look();
+    await this.lists.lookOut();
+    this.takeOut();
+    const pinned = (entry: StoreEntry | undefined): boolean => entry?.hash === order.hash && entry.commit === order.commit;
+    if (!this.lists.takenOut(id) && !pinned(this.lists.entry(id))) await this.lists.renew(); // the orderer may have seen a newer list
+    const here = await this.records.folderOf(id);
+    if (here?.record.hash === order.hash && !this.lists.takenOut(id)) {
+      order.still();
+      this.records.put(here.name, { ...here.record, came: order.came(here.record) });
+      return here.name;
+    }
+    const other = (): NotAsOrdered => new NotAsOrdered('newer', 'The store lists another version than the one that was ordered, so nothing was installed.');
+    if (!pinned(this.entryOf(id, here?.record))) throw other();
+    const { entry, side, access } = await this.fetched(id, here?.record);
+    if (!pinned(entry)) throw other();
+    if (grown(access, order.access).length) throw new NotAsOrdered('more', 'This plugin can access more than was said when it was ordered, so nothing was installed.');
+    if (here && (await keptOf(path.join(this.root, here.name), here.record.files, side.files)).lost) {
+      throw new NotAsOrdered('changed', "Files in the plugin's folder were changed on this PC, so nothing was updated.");
+    }
+    const { stars } = here?.record ?? {};
+    const record = { ...recordOf(entry, side.files, access), at: this.deps.now(), by: 'order', came: order.came(here?.record), ...(stars === undefined ? {} : { stars }) };
+    const name = here ? (await this.update(here, side, record, 0, order.still)).name : await this.first(id, side, record, order.still);
+    this.sides.taken(id);
+    this.deps.plugins().changed();
+    return name;
+  }
+
+  /** How the plugin in this folder came here, when an order brought it. */
+  cameBy(name: string): StoreRecord['came'] { return this.records.get(name)?.came; }
+
+  /** The folder with this plugin of the store, and its version. */
+  async folderOf(id: string): Promise<{ name: string; hash: string } | undefined> {
+    const here = isStoreId(id) ? await this.records.folderOf(id) : undefined;
+    return here && { name: here.name, hash: here.record.hash };
   }
 
   /** What this caller was shown of it, as long as that holds. */
@@ -263,9 +335,10 @@ export class PluginStore {
     return entry;
   }
 
-  private async first(id: string, side: Side, record: Omit<StoreRecord, 'ino' | 'born'>): Promise<string> {
+  private async first(id: string, side: Side, record: Omit<StoreRecord, 'ino' | 'born'>, still?: () => void): Promise<string> {
     await this.mustBe(side, []);
     for (const { name, record: old } of this.records.all()) if (old.id === id && !existsSync(path.join(this.root, name))) this.records.drop(name); // its folder was deleted by hand
+    still?.();
     const name = await this.placer.install(side.folder, nameOf(id), record);
     this.deps.forgetChoice?.(name);
     void this.deps.signal?.({ t: 'use', entry: id }).catch(() => undefined);
@@ -273,7 +346,7 @@ export class PluginStore {
   }
 
   /** Its program ends before its files are looked at for the last time: it may write into its own folder. */
-  private async update(here: { name: string }, side: Side, record: Omit<StoreRecord, 'ino' | 'born'>, lost: number): Promise<{ name: string; own: boolean }> {
+  private async update(here: { name: string }, side: Side, record: Omit<StoreRecord, 'ino' | 'born'>, lost: number, still?: () => void): Promise<{ name: string; own: boolean }> {
     const { name } = here;
     let own = false;
     await this.deps.plugins().replace(name, async () => {
@@ -284,6 +357,7 @@ export class PluginStore {
       if (kept.lost > lost) throw new WorkforceError('conflict', "Files in the plugin's folder were changed just now, so nothing was updated. Look at the update again.");
       await bringAlong(place, side.folder, kept);
       await this.mustBe(side, kept.files);
+      still?.();
       await this.placer.replace(side.folder, name, record);
       own = kept.files.length > 0;
     });
