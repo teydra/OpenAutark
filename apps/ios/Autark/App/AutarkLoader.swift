@@ -83,24 +83,26 @@ struct AutarkLoader: View {
     let label: String?
     /// False: the whole logo at rest (a pull that has not let go yet).
     let moves: Bool
+    /// The moment the round counts from, handed over by whoever sets a resting loader moving; nil: since the view came.
+    let since: Date?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
 
-    init(size: CGFloat = 28, color: Color = .primary, label: String? = "Loading", moves: Bool = true) {
+    init(size: CGFloat = 28, color: Color = .primary, label: String? = "Loading", moves: Bool = true, since: Date? = nil) {
         self.size = size
         self.color = color
         self.label = label
         self.moves = moves
+        self.since = since
     }
 
     var body: some View {
         TimelineView(.animation(paused: !moves || reduceMotion)) { timeline in
-            let pose = moves && !reduceMotion ? LoaderMotion.Pose.at(seconds: timeline.date.timeIntervalSince(start)) : .rest
+            let pose = moves && !reduceMotion ? LoaderMotion.Pose.at(seconds: timeline.date.timeIntervalSince(since ?? start)) : .rest
             Canvas { context, box in AutarkLoader.draw(pose, color: color, in: context, box: box) }
         }
         .frame(width: size, height: size)
-        .onChange(of: moves) { start = Date() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label ?? "")
         .accessibilityHidden(label == nil || !moves)
