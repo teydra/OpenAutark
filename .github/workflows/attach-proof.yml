@@ -13,10 +13,15 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - { of: change, only: '^(0|8|A[0-9]+|9|6) ', a: 6, b: 0, measure: 'cut-recent,up-recent,cut-recent,up-recent', late: 'cut-emptied,up-emptied,cut-emptied,up-emptied,cut-restarted,up-restarted,cut-restarted,up-restarted' }
           - { of: change-b, only: '^(0|8|A[0-9]+|B[0-9]+|1b|2|3|3b|7|5|4|6) ', a: 2, b: 5, measure: 'up-recent,cut-recent', late: '' }
+          - { of: first-1, only: '^(0|8) ', a: 0, b: 0, measure: 'cut-recent,cut-recent', late: '' }
+          - { of: first-2, only: '^(0|8) ', a: 0, b: 0, measure: 'cut-recent,cut-recent', late: '' }
+          - { of: first-3, only: '^(0|8) ', a: 0, b: 0, measure: 'cut-recent,cut-recent', late: '' }
+          - { of: first-4, only: '^(0|8) ', a: 0, b: 0, measure: 'cut-recent,cut-recent', late: '' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
