@@ -22,7 +22,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { arg, proof, until } from './company.mjs';
 import { rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
-import { alike, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
+import { alike, bare, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
 
 const [out, appRoot, apk, relay, voice] = ['out', 'runtime', 'apk', 'relay', 'voice'].map((name) => arg(name) && path.resolve(arg(name)));
 const broken = arg('break');
@@ -157,8 +157,9 @@ class OnProcess {
 async function main() {
   const sound = { ...spokenTexts(), name: wavSamples(readFileSync(NAME.file)).slice(0, NAME.s * RATE) }, key = `stand-in-${randomBytes(8).toString('hex')}`;
   const { WebSocket, WebSocketServer } = createRequire(path.join(relay, 'package.json'))('ws');
-  const others = Object.keys(sound).flatMap((a, i, all) => all.slice(i + 1).map((b) => alike(sound[a], sound[b])));
-  fact(`the test sentences are alike by at most ${Math.max(...others).toFixed(2)}; the same one counts from 0.70`);
+  const most = Math.max(...Object.keys(sound).flatMap((a, _, all) => all.filter((b) => b !== a).map((b) => alike(sound[a], sound[b]))));
+  fact(`the test sentences are alike by at most ${most.toFixed(2)}; the same one counts from 0.70`);
+  need(most < 0.67, 'two test sentences are too alike to be told apart');
   const service = await voiceStandIn({ WebSocketServer, key, log, sentences: [
     { text: TEXTS.dictated, samples: sound.dictated },
     { text: TEXTS.asked, samples: sound.asked, answer: { text: TEXTS.answer, samples: sound.answer } },
@@ -169,7 +170,7 @@ async function main() {
   const model = await standIn({ plan: () => [], log });
   cleanup.push(() => model.close());
   const phone = onProcess ? new OnProcess(WebSocket) : new (await import('./voice-phone.mjs')).SpokenTo({ apk, out, log, fact });
-  // The loudspeaker also gives the call's own sounds and passes two sound cards on its way; the runtime alone gives the answer or nothing.
+  // The loudspeaker also gives the call's own sounds, and the phone changes what passes it; the runtime alone gives the answer or nothing.
   const least = onProcess ? 0.95 : 0.7;
   const failed = new Set();
   const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { failed.add(title); await phone.failed?.(title).catch((gone) => log(`nothing kept: ${gone.message}`)); throw error; } }, must);
@@ -227,7 +228,7 @@ async function main() {
   });
 
   if (!onProcess) await part(named, async () => {
-    const todos = async () => (await phone.call('tasks.list', { limit: 200 })).filter((task) => JSON.stringify(task).includes(TEXTS.request));
+    const todos = async () => (await phone.call('tasks.list', { limit: 200 })).filter((task) => JSON.stringify(task).includes(bare(TEXTS.request)));
     await phone.locked();
     if (broken === 'phone') await phone.end();
     // The same request without the name first: the phone listens, and leaves it alone.

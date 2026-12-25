@@ -52,11 +52,11 @@ export const joined = (...parts) => { const out = new Int16Array(parts.reduce((s
 
 const rms = (samples, from = 0, to = samples.length) => { let sum = 0; for (let i = from; i < to; i += 1) sum += samples[i] ** 2; return Math.sqrt(sum / Math.max(1, to - from)); };
 
-/** How loud four parts of the voice's range are, every 20 ms, on a logarithmic scale: the shape of a sentence, whatever its volume. */
+/** How loud nine parts of the voice's range are, every 20 ms, on a logarithmic scale: the shape of a sentence, whatever its volume. */
 function shape(samples) {
   const frames = Math.floor(samples.length / FRAME);
-  return [300, 800, 1800, 3400].map((hz) => {
-    const w = 2 * Math.PI * hz / RATE, alpha = Math.sin(w) / 2, a0 = 1 + alpha, b = alpha / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - alpha) / a0;
+  return [220, 330, 500, 750, 1100, 1600, 2200, 2900, 3700].map((hz) => {
+    const w = 2 * Math.PI * hz / RATE, alpha = Math.sin(w) / 6, a0 = 1 + alpha, b = alpha / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - alpha) / a0;
     const row = new Float64Array(frames);
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     for (let frame = 0; frame < frames; frame += 1) {
@@ -209,6 +209,9 @@ export async function voiceStandIn({ sentences, WebSocketServer, key, log, host 
   return { port, seen, close: () => { for (const ws of sockets.clients) ws.terminate(); server.closeAllConnections(); server.close(); } };
 }
 
+/** What the app keeps of a request when the end word after it is cut off: its last full stop goes too (runtime/calls/spoken-words.ts). */
+export const bare = (sentence) => sentence.replace(/[.!?]+$/, '');
+
 /** The model that says what a person at a locked phone wants. It knows `request`: a task without any risk. Any other words are odd to it,
  *  which the app holds back until the phone is unlocked. `seen`: what it was asked, and what it said to that. */
 export async function judgeStandIn({ request: known, log, host = '127.0.0.1' }) {
@@ -222,9 +225,9 @@ export async function judgeStandIn({ request: known, log, host = '127.0.0.1' }) 
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')), asks = body.response_format?.json_schema?.schema?.properties;
       let text = 'ok';
       if (asks?.want) {
-        const knows = JSON.stringify(body.messages).includes(known);
-        text = JSON.stringify({ ...Object.fromEntries(Object.keys(asks).map((name) => [name, ''])), want: knows ? 'task' : 'talk', sure: 0.95, risk: knows ? 'none' : 'odd' });
-        seen.push({ knows }); log(`   the judge was asked about ${knows ? 'the request it knows' : 'words it does not know'}`);
+        const asked = JSON.stringify(body.messages), knows = asked.includes(bare(known));
+        text = JSON.stringify({ ...Object.fromEntries(Object.keys(asks).map((name) => [name, ''])), want: knows ? 'task' : 'talk', sure: 0.95, risk: knows ? 'none' : 'odd', ...(asks.meant ? { meant: knows ? 'yes' : 'no' } : {}) });
+        seen.push({ knows }); log(`   the judge was asked about ${knows ? 'the request it knows' : `words it does not know: ${asked.slice(-300)}`}`);
       }
       dialect.write(response, body, { text }, `judge_${Date.now()}`);
     });
