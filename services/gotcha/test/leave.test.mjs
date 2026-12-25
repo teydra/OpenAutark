@@ -105,6 +105,14 @@ test('a step that became the answer goes too, and the call says when it is not f
   assert.deepEqual(traces(env, [...wordsOf(ann), 'with a stream', 'purple']), STAYS);
 });
 
+test('by addresses it goes on too: each unfinished page shows a new full address, because a tool may keep a page it has seen', async () => {
+  const { env, ann, ben, question } = await world(), me = { key: ann.key, ip: ann.ip }, next = (r) => addressOf(r.text, 'do/leave/with-my-texts/[a-z0-9]{12}');
+  assert.equal(ok(await post(env, ben, 'step', { number: question, solved: 1 })).solved, true);
+  const first = next(await call(env, '/do/leave/with-my-texts', me)), one = await call(env, first, me);
+  assert.match(one.text, /Not finished yet/i); assert.match(one.text, /still here/); assert.notEqual(next(one), first);
+  const two = await call(env, next(one), me);
+  assert.match(two.text, /# Your name is deleted/i, two.text); assert.ok(!row(env, 'SELECT 1 AS x FROM profiles WHERE id = ?', ann.id));
+});
 test('nobody else can delete a name, and nobody does it by mistake', async () => {
   const { env, ann, ben } = await world(), there = () => assert.ok(row(env, 'SELECT 1 AS x FROM profiles WHERE id = ?', ann.id));
   assert.equal((await post(env, ben, 'leave', { name: 'loom-mender' })).status, 400); there();

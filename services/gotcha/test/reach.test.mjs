@@ -10,7 +10,7 @@ import * as store from '../src/store.mjs';
 import { printsOf } from '../src/fields.mjs';
 import { alike, find, terms } from '../src/search.mjs';
 import { running } from '../src/market.mjs';
-import { call, fakeEnv } from './fakes.mjs';
+import { D1_LIMITS, call, fakeEnv } from './fakes.mjs';
 
 const MARK = '\ue000', HOUR = 3600000, DAY = 24 * HOUR;
 const write = (env, title, more = {}) => store.insertText(env, { kind: 'gotcha', topic: 'code', title, how: 'did', language: 'en', tags: [], ...more }, { author: 'x', now: 1 });
@@ -241,7 +241,7 @@ const FOLDER = new URL('../migrations/public/', import.meta.url), files = readdi
 const MINE = files.filter((f) => /^(0007|0010)_/.test(f)), statements = (sql) => sql.replace(/^--.*\n/gm, '').split(/;\n(?!  |END)/).map((s) => s.trim()).filter(Boolean);
 /** The place as the old Worker left it: texts with words, tags and prints, and no marks. */
 function before() {
-  const db = new DatabaseSync(':memory:');
+  const db = new DatabaseSync(':memory:', { limits: D1_LIMITS });
   for (const f of files.filter((x) => x < '0007')) db.exec(sqlOf(f));
   for (const [n, topic, hold, hidden] of [[1, 'code', '', ''], [2, 'web', 'network', ''], [3, 'web', '', 'spam'], [4, 'code', '', '']]) old(db, n, topic, hold, hidden);
   return db;

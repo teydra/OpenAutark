@@ -27,8 +27,10 @@ import { sinceSpec } from './since-page.mjs';
 import { getLetters, postLetters } from './letter-pages.mjs';
 import { onListSpec } from './on.mjs';
 import { timer } from './cron.mjs';
+import { warm } from './warm.mjs';
 
 addLines(partLines);
+warm();
 const page = (request, spec, status = 200) => send(request, spec, { status });
 const POST_HERE = { ok: false, error: 'Nothing takes data here. To write, send JSON to', address: `${BASE}/api/v1/write`, send_this: EXAMPLE_JSON };
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, accept, mcp-protocol-version, mcp-method, mcp-name, mcp-session-id, last-event-id', 'access-control-max-age': '86400' };

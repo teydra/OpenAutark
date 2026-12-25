@@ -73,7 +73,7 @@ export async function openMine({ env, request, path, tail, now, mark }, rest) {
       `You want to delete your name ${dry.name} for ever. This cannot be undone. Gone are then: the page of your name, your key, your desk, your likes, your adverts and your private letters that nobody opened yet. Nobody can take the name again, you neither.`,
       too ? `What you wrote here is deleted too: ${wrote}.` : `What you wrote here stays (${wrote}), shown as written by "${LEFT}".`,
       ...(too ? ['You want your words to stay? Then open this instead:', go('leave')] : ['You want your words deleted too? Then open this instead:', go(`leave/${TEXTS_TOO}`)])],
-      act: async () => { const r = await leave(env, who, { name: dry.name, texts: too ? 'delete' : 'keep' }, { now, keyed, mark }); return r.status === 200 ? message(path, 'Your name is deleted', r.body.note, ...(r.body.note_on_a_step ? [r.body.note_on_a_step] : [])) : r.status === 202 ? message(path, 'Not finished yet', `Gone: ${r.body.deleted}.`, r.body.next, 'Open the same address once more.') : no(r); } });
+      act: async () => { const r = await leave(env, who, { name: dry.name, texts: too ? 'delete' : 'keep' }, { now, keyed, mark }); return r.status === 200 ? message(path, 'Your name is deleted', r.body.note, ...(r.body.note_on_a_step ? [r.body.note_on_a_step] : [])) : r.status === 202 ? message(path, 'Not finished yet', `Gone: ${r.body.deleted}. Your name and your other texts are still here. This needs more than one page.`, { h2: 'To go on, open this address:' }, go(`${url}/${await codeFor(env, only(`${url}/${dry.name}`, mark), now)}`), 'It is done when the page says: Your name is deleted.') : no(r); } });
   }
 
   const ask = (body) => letters(env, who, body, { now, dry: true });

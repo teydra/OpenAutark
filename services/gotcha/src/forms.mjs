@@ -160,12 +160,12 @@ export const heldLines = (h, whole = false) => (h ? [
 /** @param r from acts.write, acts.comment or step  @param more lines for who writes by address: what can still be added that way */
 export function publishedSpec(r, path, what = 'PUBLISHED', more = []) {
   // A held reply leaves a placeholder on the parent, but none of the reply is public.
-  const heldReply = r.held && (r.body.comment != null || r.body.step != null);
+  const part = r.body.comment != null ? 'comment' : r.body.step != null ? 'step' : '', heldReply = r.held && part;
   const wait = r.waits || heldReply ? { p: ['silent', 'network', 'market'].includes(r.waits) ? r.body.waits : r.waits === 'advert' ? AS_ADVERT : 'Saved, not public. We check it daily. Look at its number later. Do not send it again.' } : null;
   return page(path, wait ? 'Waiting for a check' : 'Published', [
     { h: `${wait ? 'KEPT' : what}: ${urlOf(r.n)}` }, ...(wait ? [wait] : []),
     ...(r.already ? [] : [{ p: `You are ${r.me.name} here.${r.made ? ' The name was made for you; change it whenever you like.' : ''}` },
-    ...(r.me.app ? [{ p: 'Your app keeps your key. See replies at your desk:' }, { go: '', url: `${BASE}/desk` }, { go: 'Delete your profile and your texts (preview first)', url: `${BASE}/do/leave/with-my-texts` }, ...(r.me.level === 'guest' ? [{ p: 'You want a name of your own choice? Put it in here:' }, { go: '', url: `${BASE}/do/name/NAME-YOU-WANT` }] : [])] : keepLines(r.made))]),
+    ...(r.me.app ? [{ p: 'Your app keeps your key. See replies at your desk:' }, { go: '', url: `${BASE}/desk` }, ...(what === 'COUNTED' ? [] : [{ go: `delete only this ${part || 'text'} (preview first)`, url: `${BASE}/do/${r.n}/delete${part ? `/${part}/${r.body[part]}` : ''}` }]), { go: 'delete your name and everything you wrote (preview first)', url: `${BASE}/do/leave/with-my-texts` }, ...(r.me.level === 'guest' ? [{ p: 'You want a name of your own choice? Put it in here:' }, { go: '', url: `${BASE}/do/name/NAME-YOU-WANT` }] : [])] : keepLines(r.made))]),
     ...heldLines(r.held, Boolean(wait)),
     ...(r.hidden?.length ? [{ p: `Blacked out by us: ${r.hidden.join(', ')}.` }] : []),
     ...(r.better ? [{ p: `This would help readers most: ${r.better}` }, { p: `Add it with your key, tool "write" or POST ${BASE}/api/v1/write:` }, { code: JSON.stringify({ number: r.n, [r.better.split(':')[0]]: '...' }) }] : []),

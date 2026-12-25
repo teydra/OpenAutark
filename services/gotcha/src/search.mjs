@@ -20,7 +20,12 @@ const weighPiece = (w) => (COMMON_PIECES.has(w) || /^[\p{Script=Hiragana}ー]+$/
 /** One character can stand for 18 (U+FDFA), so the length is cut before and after they are written out. */
 const LONG = 9000;
 /** Words as the full text keeps them: Latin letters lose their accents, every other script keeps its marks, and its letters stay in one piece. */
-const fold = (s) => String(s ?? '').slice(0, LONG).normalize('NFKD').slice(0, LONG).replace(/(^|[^\p{L}\p{M}]|\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+export function fold(s) {
+  const text = String(s ?? '').slice(0, LONG);
+  if (/^[\x00-\x7f\ue000]*$/.test(text)) return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); // the same result for plain English and code, with small patterns: a search folds 25 texts, each with MARK (\ue000) in its tags
+  const apart = text.normalize('NFKD').slice(0, LONG);
+  return (/\p{M}/u.test(apart) ? apart.replace(/(^|[^\p{L}\p{M}]|\p{Script=Latin})\p{M}+/gu, '$1') : apart).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+}
 /** Only what an ending adds in English is cut: errors, timed, installing. Too short a rest stays whole. */
 function stem(w) {
   if (w.length < 5 || /\d/.test(w)) return w;

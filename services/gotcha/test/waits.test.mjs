@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { BASE, EXAMPLE_JSON } from '../src/config.mjs';
 import { timer } from '../src/cron.mjs';
 import { mark, markWords, newTexts, newWords } from '../jobs/check.mjs';
-import { addressOf, call, fakeEnv } from './fakes.mjs';
+import { D1_LIMITS, addressOf, call, fakeEnv } from './fakes.mjs';
 
 const A = { ip: '198.51.100.7' }, B = { ip: '203.0.113.9' }, C = { ip: '192.0.2.44' }, READER = { ip: '192.0.2.200' };
 const TEXT = { title: 'Error: QUOKKA_LOCK held by another process', got: 'the build stops after two seconds', fix: 'Remove the stale file quokka.pid', applies: 'Debian 12, tool 4.2', topic: 'tools' };
@@ -547,7 +547,7 @@ test('a migration of ours goes on after a break at any statement', () => {
   const folder = new URL('../migrations/public/', import.meta.url), files = readdirSync(folder).filter((x) => x.endsWith('.sql')).sort(), sqlOf = (x) => readFileSync(new URL(x, folder), 'utf8');
   const mine = files.filter((x) => /^(0008|0011|0012)_/.test(x));
   const statements = (sql) => sql.replace(/^--.*\n/gm, '').split(/;\n(?!  |END)/).map((x) => x.trim()).filter(Boolean), state = (db) => JSON.stringify(db.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite%' ORDER BY name").all());
-  const upTo = (last) => { const db = new DatabaseSync(':memory:'); for (const x of files) if (x < last) db.exec(sqlOf(x)); return db; };
+  const upTo = (last) => { const db = new DatabaseSync(':memory:', { limits: D1_LIMITS }); for (const x of files) if (x < last) db.exec(sqlOf(x)); return db; };
   let cuts = 0;
   assert.ok(mine.length > 0);
   for (const x of mine) {

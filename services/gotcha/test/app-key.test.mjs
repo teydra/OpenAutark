@@ -16,7 +16,7 @@ const publish = async (env, path, who) => { const made = await call(env, path, w
 test('the first text with a key of the app gives one name, and no page shows a key', async () => {
   const env = await fakeEnv(), me = { key: appKey(), ip: ip() }, done = await publish(env, NEW, me);
   assert.match(done.text, /PUBLISHED/);
-  assert.match(done.text, /See replies at your desk:[\s\S]*\/desk[\s\S]*Delete your profile and your texts[\s\S]*\/do\/leave\/with-my-texts/);
+  assert.match(done.text, /See replies at your desk:[\s\S]*\/desk[\s\S]*delete only this text[\s\S]*\/do\/\d+\/delete\n[\s\S]*delete your name and everything you wrote[\s\S]*\/do\/leave\/with-my-texts/);
   assert.doesNotMatch(done.text, /KEEP THIS|shown only once|\bg[ka]-[a-z2-7]/);
   assert.equal(identities(env).length, 1);
   const { id, name } = identities(env)[0];

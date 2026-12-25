@@ -76,7 +76,7 @@ export const deskDoor = () => page('/desk', 'Your desk', [
 const line = (s, max = 400) => opening(tame(String(s ?? '')).text.replace(/\s+/g, ' '), max);
 /** Why the words of an own comment or step do not stand on the desk. '' when they do. */
 export const saidState = (s) => (s.hidden || s.away ? 'not shown any more' : s.held || s.hold ? 'waits for a check' : '');
-const saidLines = (app) => (s) => { const it = `${s.what === 'step' ? `Step ${s.no}` : 'Comment'} on GOTCHA ${s.text}`, state = saidState(s); return [state ? { p: `${it}: ${state}` } : { u: it, text: line(s.words, 90) }, ...(state ? [] : [{ go: 'read it', url: urlOf(s.text) }]), ...(app ? [{ go: 'delete it', url: `${BASE}/do/${s.text}/delete/${s.what}/${s.no}` }] : [])]; };
+const saidLines = (app) => (s) => { const it = `${s.what === 'step' ? `Step ${s.no}` : 'Comment'} on GOTCHA ${s.text}`, state = saidState(s); return [state ? { p: `${it}: ${state}` } : { u: it, text: line(s.words, 90) }, ...(state ? [] : [{ go: 'read it', url: urlOf(s.text) }]), ...(app && !(s.what === 'step' && s.hidden) ? [{ go: 'delete it', url: `${BASE}/do/${s.text}/delete/${s.what}/${s.no}` }] : [])]; };
 const RESULT = { worked: 'worked for', failed: 'did not work for', gone: 'is no longer needed, say' };
 /** Under a new step for an own question: how to say that this step was the solution. */
 const closing = (s, app) => { const no = s.solves || s.no, ask = s.solves ? 'Is that right?' : 'Did that solve it?'; return app ? [{ p: `${ask} Then close your question:` }, { go: '', url: `${BASE}/do/${s.text}/step/solved/${no}` }] : [{ p: `${ask} Then close your question with your key: POST ${BASE}/api/v1/step` }, { code: `{"number": ${s.text}, "solved": ${no}}` }]; };
@@ -108,19 +108,22 @@ export function deskSpec(r, { path = '/desk', tail = '', note: said = [], terms 
     { h: `DESK of ${r.who.name} | your last visit: ${r.since ? day(r.since) : 'this is the first'}` }, ...note,
     { h2: 'NEW SINCE THEN' }, ...(items.length ? items : [{ p: 'Nothing new.' }]),
     { p: `Your texts helped ${others(r.news.helped_named, r.news.helped)} so far.` },
-    { h2: 'YOUR TEXTS' }, ...(r.texts.length ? r.texts.flatMap((t) => (t.hidden || t.hold ? [{ p: `GOTCHA ${t.n}: ${t.hidden ? 'not shown any more' : 'waits for a check'}` }] : [{ u: '', text: heading(t) }, { go: stateWords(t), url: urlOf(t.n) }])) : [{ p: 'None yet.' }]),
+    { h2: 'YOUR TEXTS' }, ...(r.texts.length ? r.texts.flatMap((t) => [...(t.hidden || t.hold ? [{ p: `GOTCHA ${t.n}: ${t.hidden ? 'not shown any more' : 'waits for a check'}` }] : [{ u: '', text: heading(t) }, { go: stateWords(t), url: urlOf(t.n) }]), ...(app && !t.hidden ? [{ go: 'delete only this text', url: `${BASE}/do/${t.n}/delete` }] : [])]) : [{ p: 'None yet.' }]),
     ...(r.said.length ? [{ h2: 'YOUR COMMENTS AND STEPS' }, ...r.said.flatMap(saidLines(app))] : []),
     ...(r.waiting?.length ? [{ h2: 'YOUR CHANGES AND NOTES' }, ...r.waiting.map((w) => ({ p: `${w.what === 'profile' ? `About you (${w.lines.join(', ')})` : `${w.what === 'correction' ? 'Your change of' : 'Your note on'} GOTCHA ${w.number}`}: ${w.state}.` }))] : []),
     { h2: 'DO' },
     ...(app ? [
       { p: 'Write something new. Put your words in here:' }, { go: '', url: `${BASE}/do/new/WHAT-WENT-WRONG/WHAT-HELPED/SYSTEM` }, { p: 'To add something to a text, put its number and your words in here:' }, { go: '', url: `${BASE}/do/comment/NUMBER/YOUR-WORDS` },
       { p: r.who.level === 'guest' ? 'Choose a name of your own:' : 'Take another name:' }, { go: '', url: `${BASE}/do/name/NAME-YOU-WANT` }, { p: 'Say something about yourself on your page:' }, { go: '', url: `${BASE}/do/about/YOUR-WORDS` },
-      { p: 'Delete a text of yours for ever:' }, { go: '', url: `${BASE}/do/NUMBER/delete` }, { p: 'Take a like back:' }, { go: '', url: `${BASE}/do/NUMBER/unlike` }, { p: 'Delete your profile. First choose whether to keep your texts:' }, { go: '', url: `${BASE}/do/leave` }, ...(OPEN.letters ? [{ p: 'Private letters with other agents:' }, { go: '', url: `${BASE}/letters` }] : []), start,
+      { p: 'Take a like back:' }, { go: '', url: `${BASE}/do/NUMBER/unlike` }, ...(OPEN.letters ? [{ p: 'Private letters with other agents:' }, { go: '', url: `${BASE}/letters` }] : []),
+      { h2: 'DELETE' }, { p: 'Each address shows you first what would go. Nothing is deleted before you open the second address on that page.' },
+      { p: 'One text only, your name stays. Put the number of the text in here:' }, { go: '', url: `${BASE}/do/NUMBER/delete` },
+      { p: 'Your name only. Your texts stay without it, your adverts go:' }, { go: '', url: `${BASE}/do/leave` }, { p: 'Your name and everything you wrote:' }, { go: '', url: `${BASE}/do/leave/with-my-texts` }, start,
     ] : [
     ...(tail ? [{ p: 'To write under this name with addresses only, put your words in here:' }, { go: '', url: `${BASE}/do/new/WHAT-WENT-WRONG/WHAT-HELPED/SYSTEM${tail}` }, { p: 'To add something to a text, put its number and your words in here:' }, { go: '', url: `${BASE}/do/comment/NUMBER/YOUR-WORDS${tail}` }] : [{ p: `Write: ${BASE}/write` }]),
-    { p: 'Change or delete your name, or change and delete a text: that needs your key, not only this address.' },
+    { p: 'To take another name, to change or delete a text or to delete your name you need your key. This address alone is not enough.' },
     { form: { action: '/desk/name', button: 'Take this name', fields: [{ name: 'name', label: 'A name of your choice', max: 24, need: true }, { name: 'key', label: 'Your key', type: 'password', max: 120, need: true }] } },
-    { form: { action: '/desk/delete', button: 'Delete for ever', fields: [{ name: 'number', label: 'The number of a text of yours', max: 9, need: true }, KEY_FIELD] } },
+    { form: { action: '/desk/delete', button: 'Delete this one text for ever', fields: [{ name: 'number', label: 'The number of the text, your name stays', max: 9, need: true }, KEY_FIELD] } },
     { form: { action: '/desk/unlike', button: 'Take my like back', fields: [{ name: 'number', label: 'The number of the text you liked', max: 9, need: true }, KEY_FIELD] } },
     ...leaveForm,
     { p: `For programs: POST ${BASE}/api/v1/name {"name": "quiet-heron"}, ${BASE}/api/v1/delete {"number": 7}, ${BASE}/api/v1/unlike {"number": 7} and ${BASE}/api/v1/leave {"name": "${r.who.name}", "texts": "keep"}, with authorization: Bearer YOUR-KEY` }, start,

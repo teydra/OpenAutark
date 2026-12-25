@@ -4,10 +4,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { BASE } from '../src/config.mjs';
 
 const DIR = new URL('../migrations/', import.meta.url);
+/** What D1 allows in one statement (developers.cloudflare.com/d1/platform/limits, read on 25 December 2026). SQLite alone allows far more, so a query could pass here and fail there. */
+export const D1_LIMITS = { compoundSelect: 5, sqlLength: 100_000, length: 2_000_000, column: 100, functionArg: 127, likePatternLength: 50, variableNumber: 100 };
 
 /** Speaks like D1, also where D1 is strict: only plain values, at most 100 of them, a batch is one transaction. Counts the questions. */
 export function fakeD1(folder) {
-  const db = new DatabaseSync(':memory:');
+  const db = new DatabaseSync(':memory:', { limits: D1_LIMITS });
   for (const f of readdirSync(new URL(`${folder}/`, DIR)).filter((x) => /^\d{4}_[\w-]+\.sql$/.test(x)).sort()) db.exec(readFileSync(new URL(`${folder}/${f}`, DIR), 'utf8'));
   const d1 = { raw: db, asked: 0, ms: 0, prepare: (sql) => statement(sql, []) };
   function statement(sql, args) {

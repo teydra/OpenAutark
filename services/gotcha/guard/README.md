@@ -121,7 +121,7 @@ That one rule looks only at the path, not the host. So it holds for every site u
 `jobs/deploy.mjs up` makes the real address only when the guard has written its sign of life in the last ten minutes. It cannot see whether the rules are right, so:
 
 1. In the dashboard: openautark.com > Security > Security rules > Custom rules. Make the rule `GOTCHA closed`: Hostname equals `gotcha.openautark.com`, action Block. Deploy it. It is on now.
-2. Make the bucket: `wrangler r2 bucket create gotcha-pages --location weur`.
+2. Make the bucket `gotcha-pages`, location Western Europe: in the dashboard under R2, or with `wrangler r2 bucket create gotcha-pages --location weur`.
 3. `guard/rules.mjs show`, then `on`, then `guard/deploy.mjs up`, each with `--name gotcha`. On a day on which no database of the account was used yet, the guard has nothing to count and writes nothing; step 4 changes that.
 4. `jobs/deploy.mjs up --name gotcha`. If it stops with "No address yet", wait until `a/brake-alive.json` in the bucket has a new time every minute, and start the same command again. Do that after any other stop too.
 5. `guard/rules.mjs on --name gotcha` once more: only now is there a route of the front page that it can free. Then `check`.

@@ -41,8 +41,8 @@ export const LEFT = 'somebody who left', TEXTS_TOO = 'with-my-texts';
 /** How many changed pages the timer makes again in an hour (cron.mjs). The page of privacy says the same number. */
 export const PAGES_AN_HOUR = 8;
 const howLong = (pages) => (pages <= PAGES_AN_HOUR ? 'within about an hour' : pages <= 20 * PAGES_AN_HOUR ? `within about ${Math.ceil(pages / PAGES_AN_HOUR)} hours` : `within about ${Math.ceil(pages / PAGES_AN_HOUR / 24)} days`);
-/** Every number one name has to do with, with what it did there. */
-const TOUCHED = `SELECT 'texts' AS what, n AS text FROM texts WHERE author = ?1 AND topic <> 'market' UNION ALL SELECT 'adverts', n FROM texts WHERE author = ?1 AND topic = 'market' UNION ALL SELECT 'comments', text FROM comments WHERE author = ?1
+/** Every number one name has to do with, with what it did there. D1 takes five SELECTs in one statement, not a sixth. */
+const TOUCHED = `SELECT CASE topic WHEN 'market' THEN 'adverts' ELSE 'texts' END AS what, n AS text FROM texts WHERE author = ?1 UNION ALL SELECT 'comments', text FROM comments WHERE author = ?1
   UNION ALL SELECT 'steps', text FROM steps WHERE author = ?1 AND hidden <> 'deleted' UNION ALL SELECT 'reports', text FROM reports WHERE who = ?1 AND who <> '' UNION ALL SELECT 'likes', text FROM likes WHERE who = ?1`;
 /** Own steps that became the answer of somebody else's question. Taking such words out of that text is a work of its own (relay.mjs), one in each call. */
 const ANSWERS = "SELECT s.text, s.no FROM steps s JOIN texts t ON t.n = s.text WHERE s.author = ?1 AND s.tried <> '' AND s.hidden = '' AND t.kind = 'gotcha' AND t.hidden = '' AND t.house_key IS NULL AND t.author <> ?1 ORDER BY s.id LIMIT 2";

@@ -60,7 +60,7 @@ test('a package, a file outside the folder, a missing file and a program too lar
 });
 
 test('what Cloudflare is told: every import leads to a part, only the settings we made, and the secrets stay', async () => {
-  for (const [s, count] of [[settings, 49], [brake, 5]]) {
+  for (const [s, count] of [[settings, 50], [brake, 5]]) {
     const form = programForm(s), about = JSON.parse(form.get('metadata')), parts = new Map([...form].filter(([name]) => name !== 'metadata'));
     assert.equal(parts.size, count);
     assert.ok(!about.main_module.includes('/') && parts.has(about.main_module));
@@ -98,7 +98,7 @@ test('the program goes up in one form, then its other addresses are closed, then
   await putProgram(cf, 'acc', settings);
   assert.deepEqual(calls.map(([method, path]) => `${method} ${path}`), ['PUT gotcha-test', 'POST gotcha-test/subdomain', 'PUT gotcha-test/schedules']);
   assert.deepEqual(calls[0][2].slice(0, 2), ['metadata', 'src/worker.mjs']);
-  assert.equal(calls[0][2].length, 50);
+  assert.equal(calls[0][2].length, 51);
   assert.deepEqual(calls.slice(1).map((c) => c[2]), [{ enabled: false, previews_enabled: false }, [{ cron: '*/10 * * * *' }]]);
 });
 

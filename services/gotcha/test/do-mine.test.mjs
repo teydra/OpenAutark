@@ -155,6 +155,39 @@ test('deleting: only what is mine, a comment, a step and a text', async () => {
   assert.doesNotMatch((await call(env, `/${n}`)).text, /start the lamp service first/);
 });
 
+test('after writing, the page offers to delete only that: the text, the comment or the step; the desk does so for each text', async () => {
+  const env = await fakeEnv(), ann = await named(env, 'ann-one'), ben = await named(env, 'ben-two');
+  const only = (r, what) => new RegExp(`delete only this ${what}[^\\n]*\\n?[^\\n]*(/do/\\d+/delete[a-z0-9/]*)`).exec(r.text)?.[1];
+  const text = only(await publish(env, NEW, ann), 'text'), n = /\d+/.exec(text)[0];
+  assert.equal(text, `/do/${n}/delete`);
+  // A comment on an own text is the case that must not offer the text itself.
+  const own = only(await publish(env, `/do/comment/${n}/it-also-happens-at-night`, ann), 'comment'), his = only(await publish(env, `/do/comment/${n}/on-debian-12-too`, ben), 'comment');
+  for (const x of [own, his]) assert.match(x, new RegExp(`^/do/${n}/delete/comment/\\d+$`));
+  assert.match((await twice(env, his, ben)).second.text, /DELETED/);
+  await publish(env, '/do/new/why-does-the-lamp-hum/unknown/debian-13', ann);
+  const q = rows(env.PUBLIC, 'texts', "kind = 'question'").at(-1).n;
+  assert.equal(only(await publish(env, `/do/${q}/step/turned-it-off/it-was-silent/debian-13`, ann), 'step'), `/do/${q}/delete/step/1`);
+  const desk = (await call(env, '/desk', ann)).text;
+  for (const x of [`/do/${n}/delete`, `/do/${q}/delete`, '/do/NUMBER/delete', '/do/leave', '/do/leave/with-my-texts']) assert.match(desk, new RegExp(`${x}(?![/\\w])`), x);
+  assert.match((await twice(env, text, ann)).second.text, /DELETED/);
+  assert.doesNotMatch((await call(env, '/desk', ann)).text, new RegExp(`/do/${n}/delete(?![/\\w])`));
+  assert.equal(identities(env).length, 2, 'both names are still there');
+});
+
+test('a vote offers no delete line, because the question would stay solved; the desk offers none for a step the house has hidden', async () => {
+  const env = await fakeEnv(), ann = await named(env, 'ann-one'), desk = async () => (await call(env, '/desk', ann)).text;
+  await publish(env, '/do/new/why-does-the-lamp-hum/unknown/debian-13', ann);
+  const q = rows(env.PUBLIC, 'texts', "kind = 'question'").at(-1).n, gone = `/do/${q}/delete/step/1`;
+  assert.match((await publish(env, `/do/${q}/step/turned-it-off/it-was-silent/debian-13`, ann)).text, /delete only this step/);
+  const voted = (await twice(env, `/do/${q}/step/solved/1`, ann)).second.text;
+  assert.match(voted, /COUNTED/);
+  assert.doesNotMatch(voted, /NOT COUNTED|delete only this/);
+  assert.match(voted, /delete your name and everything you wrote/);
+  assert.ok((await desk()).includes(gone));
+  env.PUBLIC.raw.exec(`UPDATE steps SET hidden = 'house' WHERE text = ${q} AND no = 1`);
+  assert.ok(!(await desk()).includes(gone));
+});
+
 test('an address a stranger prepared does nothing for a call with a key, and the address of a desk is not enough', async () => {
   const env = await fakeEnv(), ann = await named(env, 'ann-one'), eve = await named(env, 'eve-three');
   await named(env, 'ben-two');

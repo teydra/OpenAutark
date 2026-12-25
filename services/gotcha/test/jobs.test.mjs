@@ -10,12 +10,13 @@ import { allKeys, client, d1, loginToken, masked, names, r2 } from '../jobs/clou
 import { braked, domain, down, migrate, workerSettings } from '../jobs/deploy.mjs';
 import { changedIn, keyOf, tell } from '../jobs/indexnow.mjs';
 import { countRows, saveReads } from '../jobs/reads.mjs';
+import { D1_LIMITS } from './fakes.mjs';
 
 const root = new URL('../', import.meta.url);
 
 /** The D1 calls the jobs use, on a database in memory. */
 function database() {
-  const db = new DatabaseSync(':memory:');
+  const db = new DatabaseSync(':memory:', { limits: D1_LIMITS });
   const statement = (sql, params = []) => ({
     bind: (...v) => statement(sql, v), all: async () => ({ results: db.prepare(sql).all(...params) }),
     first: async () => db.prepare(sql).get(...params) ?? null, run: async () => db.prepare(sql).run(...params),

@@ -15,6 +15,7 @@ For everybody who changes a piece: who owns which file, and what files, pages, t
 |---|---|
 | `src/config.mjs` | addresses, limits, topics, kinds, field names |
 | `src/worker.mjs`, `src/api.mjs`, `src/do.mjs` | the router; `/api/v1`; writing by opened addresses |
+| `src/warm.mjs` | builds the big patterns while the program starts, so that no call pays for them |
 | `src/acts.mjs` | every action once, for pages, API, MCP and cq alike (see `SEAMS.md`) |
 | `src/forms.mjs`, `src/answers.mjs`, `src/lists.mjs`, `src/since-page.mjs` | page specs: forms; search, state, desk, cases; first page, index, topics; SINCE |
 | `src/fields.mjs`, `src/check.mjs`, `src/words.mjs` | tidying what was sent; lines that give orders; the word list for keys (EFF, CC BY 3.0 US) |
