@@ -1,11 +1,12 @@
 // A web page of any size in the pane (the owner, 25.12.2026: no more "too large to show here"): its bytes come piece by
 // piece, with the share that is here, then it stands as a page in the same locked frame as a short one (HtmlPage.tsx). Of
 // a page larger than one frame can draw the start stands, and one line under it says how much that is (page-text.ts) and
-// opens the rest as text, which has no limit (LongText.tsx). Where that start holds nothing to see yet, only data, it says so
-// and offers the text, instead of an empty page. A phone asks before it loads a large one over its link, as for every file
-// (blocks/ui/media-link.tsx).
+// opens the rest as text, which has no limit (LongText.tsx). Where that start holds nothing to see yet, only data, or where
+// a page draws itself with a script (a chart saved as a page), it says so and offers the text, instead of an empty page. A
+// phone asks before it loads a large one over its link, as for every file (blocks/ui/media-link.tsx).
 // Owns: loading a page, that button and that line. Never: runs a page's scripts.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { LoadingShare, MediaNote } from '../../blocks/ui/media-link.tsx';
 import { PREVIEW_MAX } from '../../lib/files.ts';
@@ -19,8 +20,11 @@ import { FileBytes } from './bytes.ts';
 import { LongText, type LongTextProps } from './LongText.tsx';
 import { PAGE_LIMIT, PAGE_LIMIT_PHONE, pageText, type PageText } from './page-text.ts';
 
-/** `here`: its bytes are on this device already, so nothing is asked before they load. Another file, or the same one read anew, gets another `key`. */
-export function LongPage(props: { here?: boolean } & Pick<LongTextProps, 'name' | 'ask' | 'notText' | 'reload' | 'note' | 'children' | 'menu'>) {
+/**
+ * `here`: its bytes are on this device already, so nothing is asked before they load. `way`: words, `open`: a button, how a
+ * page that cannot stand here opens elsewhere. Another file, or the same one read anew, gets another `key`.
+ */
+export function LongPage(props: { here?: boolean; way?: string; open?: ComponentChildren } & Pick<LongTextProps, 'name' | 'ask' | 'notText' | 'reload' | 'note' | 'children' | 'menu'>) {
   const limit = platform === 'desktop' ? PAGE_LIMIT : PAGE_LIMIT_PHONE;
   const [attempt, setAttempt] = useState(0);
   const [asked, setAsked] = useState(() => props.here === true || !onPhoneLink());
@@ -46,13 +50,13 @@ export function LongPage(props: { here?: boolean } & Pick<LongTextProps, 'name' 
     return () => { alive = false; };
   }, [file, asked]);
   const cut = !!page && page.shown < page.size;
-  const empty = cut && !page.seen;
+  const empty = !!page && !page.seen && (cut || page.script);
   const drawn = useMemo(() => page && !empty && <HtmlPage html={page.text} title={props.name} />, [page]); // checking a large page takes a moment: once, not at every render
 
   if (page === null) return <>{props.notText}</>;
-  if (cut && asText) {
+  if ((cut || empty) && asText) {
     return (
-      <LongText name={props.name} ask={props.ask} notText={props.notText} from={empty ? undefined : { at: page.shown, into: 0 }} reload={props.reload} note={props.note} menu={props.menu}>
+      <LongText name={props.name} ask={props.ask} notText={props.notText} from={empty ? undefined : { at: page!.shown, into: 0 }} reload={props.reload} note={props.note} menu={props.menu}>
         {!empty && <button type="button" class="button secondary" onClick={() => setAsText(false)}>Show as page</button>}
         {props.children}
       </LongText>
@@ -63,7 +67,7 @@ export function LongPage(props: { here?: boolean } & Pick<LongTextProps, 'name' 
   let first;
   if (failed) first = <MediaNote text={`Couldn't load this page. ${failed}`}><button type="button" class="button secondary" onClick={() => { setFailed(''); setShare(0); setAttempt((n) => n + 1); }}>Try again</button></MediaNote>;
   else if (!asked && size > PREVIEW_MAX) first = <button type="button" class="b-media-load" onClick={() => setAsked(true)}><Icon name="file" size={18} /><span>Load page · {fileSize(Math.min(size, limit.bytes))}</span></button>;
-  else if (empty) first = <MediaNote text="This page starts with so much data that it can't be shown as a page here.">{showText}</MediaNote>;
+  else if (empty) first = <MediaNote text={`This page ${cut ? "starts with so much data that it can't be shown as a page here" : "needs its scripts to show anything, and scripts don't run here"}.${props.way ? ` ${props.way}` : ''}`}>{props.open}{showText}</MediaNote>;
   else first = <LoadingShare noun="page" share={share} />;
   return (
     <div class="long-text">

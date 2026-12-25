@@ -5,14 +5,14 @@
 // Owns: those five and TEXT_SHOWN. Never: runs a page's scripts.
 
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useContext, useState } from 'preact/hooks';
 import { Markdown } from '../../blocks/markdown.tsx';
 import { HtmlPage } from '../HtmlPage.tsx';
 import { PIECE, type AskPiece } from '../long-text/bytes.ts';
 import { LongPage } from '../long-text/LongPage.tsx';
 import { LongText } from '../long-text/LongText.tsx';
 import { TEXT_VIEW_MAX } from '../media-facts.ts';
-import { BlobImage, CannotDraw, Parsed, useBlobUrl } from './Parsed.tsx';
+import { BlobImage, CannotDraw, Parsed, useBlobUrl, WayToIt } from './Parsed.tsx';
 import { CannotShow, textOf, type ViewFile, type ViewProps } from './view-file.ts';
 
 /** How much of a long text is drawn at first, and by each tap on "Show more". */
@@ -53,7 +53,8 @@ export function PlayerView({ file }: ViewProps) {
 }
 
 export function PageView({ file }: ViewProps) {
-  if (file.blob.size > TEXT_VIEW_MAX) return <LongPage here name={file.name} ask={askOf(file.blob)} notText={<CannotDraw name={file.name} />} />;
+  const way = useContext(WayToIt);
+  if (file.blob.size > TEXT_VIEW_MAX) return <LongPage here way={way} name={file.name} ask={askOf(file.blob)} notText={<CannotDraw name={file.name} />} />;
   return <Written file={file}>{(text) => <HtmlPage html={text} title={file.name} />}</Written>;
 }
 

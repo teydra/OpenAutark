@@ -10,8 +10,8 @@ import { LongPage } from './LongPage.tsx';
 import { LongText, type LongTextProps } from './LongText.tsx';
 import type { Spot } from './scroll.ts';
 
-/** `stamp`: the file's state on disk as last seen. `page`: a web page, drawn as one. Another file gets another `key`. */
-export function LongFile(props: { path: string; device?: string; stamp: string; page?: boolean; children?: ComponentChildren } & Pick<LongTextProps, 'notText' | 'menu'>) {
+/** `stamp`: the file's state on disk as last seen. `page`: a web page, drawn as one; `open`: the button that opens it elsewhere. Another file gets another `key`. */
+export function LongFile(props: { path: string; device?: string; stamp: string; page?: boolean; open?: ComponentChildren; children?: ComponentChildren } & Pick<LongTextProps, 'notText' | 'menu'>) {
   const { path, device, stamp } = props;
   const [shown, setShown] = useState<{ stamp: string; from: Spot }>({ stamp, from: 'start' });
   const at = useRef<Spot>('start');
@@ -20,5 +20,5 @@ export function LongFile(props: { path: string; device?: string; stamp: string; 
     ask: (offset: number, wanted: () => boolean) => piecePathAt({ path, device }, offset, wanted),
     reload: stamp === shown.stamp ? undefined : () => setShown({ stamp, from: at.current }),
   };
-  return props.page ? <LongPage key={shown.stamp} {...same} /> : <LongText key={shown.stamp} {...same} from={shown.from} at={at} />;
+  return props.page ? <LongPage key={shown.stamp} open={props.open} {...same} /> : <LongText key={shown.stamp} {...same} from={shown.from} at={at} />;
 }

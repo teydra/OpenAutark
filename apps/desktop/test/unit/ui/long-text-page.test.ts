@@ -64,7 +64,7 @@ test('a page over the byte limit ends before the picture that would be cut', asy
   const start = page('<p>Anfang</p>');
   const bytes = new TextEncoder().encode(`${start}<img src="data:image/png;base64,${'A'.repeat(3 * PIECE)}">`);
   const read = await pageText(held(bytes).file, { bytes: 2 * PIECE, weight: Infinity }, nothing, always);
-  assert.deepEqual(read, { text: start, shown: start.length, size: bytes.length, seen: true });
+  assert.deepEqual(read, { text: start, shown: start.length, size: bytes.length, seen: true, script: false });
 });
 
 /** The text's bytes as a file holds them. */
@@ -88,8 +88,23 @@ test('a script, a style, a comment and the data of a picture leave the page all 
   }
 });
 
-test('nothing a frame would draw passes as unseen', async () => {
-  const cells = '<td>1</td>'.repeat(300_000);
+test('a name or an ending on the border of two pieces is read as one', async () => {
+  const limit = { bytes: PAGE_LIMIT.bytes, weight: 100 };
+  for (const [opens, ends] of [['<style>', '</style>'], ['<noscript>', '</noscript>'], ['<!--', '-->']] as const) {
+    for (let before = 0; before <= opens.length + 1; before++) { // so many bytes of it lie in the first piece
+      const html = `<!--${'a'.repeat(PIECE - 7 - before)}-->${opens}${'a '.repeat(PIECE / 4)}${ends}<p>Anfang</p>`;
+      const read = await pageText(held(new TextEncoder().encode(html)).file, limit, nothing, always);
+      assert.ok(read?.shown === read?.size && read?.seen, `${opens}, ${before} bytes before the border`);
+    }
+    for (let before = 0; before <= ends.length + 1; before++) {
+      const html = `${opens}${'a'.repeat(PIECE - opens.length - before)}${ends}<p>Anfang</p>`;
+      const read = await pageText(held(new TextEncoder().encode(html)).file, limit, nothing, always);
+      assert.ok(read?.shown === read?.size && read?.seen, `${ends}, ${before} bytes before the border`);
+    }
+  }
+});
+
+test('nothing a frame would draw passes as unseen', async () => {  const cells = '<td>1</td>'.repeat(300_000);
   for (const start of ['', '<title><script></title>', '<textarea><script></textarea>', '<!-->', '<!--->', '<!-- a --><style></style>', '<script/>', '<svg><style/></svg>', '<p ">', '<p a="', "<p a='>", '<script><!-- <script></script>', '<styles>', '</ a="', '<xmp><style></xmp>', '<noscript><!--</noscript>']) {
     const html = page(`${start}<table>${cells}`);
     const read = await pageText(held(written(html, 'utf8')).file, PAGE_LIMIT_PHONE, nothing, always);
@@ -104,11 +119,27 @@ test('a page that starts with more data than is drawn says that nothing of it is
   for (const [body, seen] of [
     [`<style>${data}</style><p>Anfang</p>`, false], [`<script>${data}</script><p>Anfang</p>`, false], [`<!--${data}--><p>Anfang</p>`, false],
     [`\n<div>\n<img src="data:image/png;base64,${data}"></div>`, false], [`<style>p{}</style>\n<script>x()</script><p>\n</p><!--${data}-->`, false],
+    [`<noscript>Turn on <b>JavaScript</b></noscript><template><p>Later</p></template><iframe src="a.html">No frames</iframe><style>${data}</style>`, false],
     [`<p>A</p><style>${data}</style>`, true], [`<img src="a.png"><style>${data}</style>`, true], [`<svg><path d="M0 0h9"/></svg><!--${data}-->`, true],
   ] as const) {
     const read = await pageText(held(written(page(body), 'utf8')).file, limit, nothing, always);
     assert.ok(read && read.shown < read.size);
     assert.equal(read.seen, seen, body.slice(0, 40));
+  }
+});
+
+test('a page that draws itself with a script says so, though all of it is there', async () => {
+  const code = `draw("<p>Wien</p>");${' if (a < b && c > d) { move(a); }'.repeat(90_000)}`; // 3 MB
+  for (const [body, seen, script] of [
+    [`<div><script>${code}</script>\n<div id="chart" class="plotly-graph-div" style="height:100%"></div><script>x()</script></div>`, false, true], // a chart saved as a page
+    [`<noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div><script type="module">${code}</script>`, false, true], // an app in one file
+    [`<h1>Umsatz</h1><div id="chart"></div><script>${code}</script>`, true, true],
+    [`<style>${code}</style><div style="background:red;height:9em"></div>`, false, false], // drawn without a word, and without a script
+  ] as const) {
+    for (const as of ['utf8', 'le', 'be'] as const) {
+      const read = await pageText(held(written(page(body), as)).file, PAGE_LIMIT_PHONE, nothing, always);
+      assert.deepEqual([read!.shown === read!.size, read!.seen, read!.script], [true, seen, script], `${body.slice(0, 40)} in ${as}`);
+    }
   }
 });
 

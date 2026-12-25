@@ -23,6 +23,8 @@ export interface PageText {
   size: number;
   /** There is a word or a picture in it. A page that starts with more data than is drawn has none before the cut. */
   seen: boolean;
+  /** There is a script in it. A page without a word that has one draws itself with it, and no script runs in the frame. */
+  script: boolean;
 }
 
 /** The start of the page in `file`, up to `limit`; null when its first bytes are no text, or `wanted` says the view is gone. `far`: the share read so far. */
@@ -43,5 +45,5 @@ export async function pageText(file: FileBytes, limit: PageLimit, far: (share: n
     far(read / end);
   }
   const shown = page.at >= size ? size : lastBorder(bytes.subarray(0, page.open < 0 ? page.at : page.open), found.encoding); // never inside a tag, a picture or a letter
-  return { text: decoded(bytes.subarray(found.first, shown), found.encoding), shown, size, seen: page.seen };
+  return { text: decoded(bytes.subarray(found.first, shown), found.encoding), shown, size, seen: page.seen, script: page.script };
 }

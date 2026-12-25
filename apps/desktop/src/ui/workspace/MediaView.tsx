@@ -67,7 +67,7 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
   }, [file.id, large]);
   if (large) {
     const same = { name: file.name, ask: (offset: number, wanted: () => boolean) => pieceAt(file.id, offset, wanted), notText: <MediaNote text={`This file is not text. ${wayToIt(file)}`} /> };
-    return kind === 'html' ? <LongPage key={file.id} {...same} /> : <LongText key={file.id} {...same} />;
+    return kind === 'html' ? <LongPage key={file.id} way={wayToIt(file)} {...same} /> : <LongText key={file.id} {...same} />;
   }
   if (failed) return <p class="pane-note">{failed}</p>;
   if (text === null) return <Spinner label="Loading file" />;

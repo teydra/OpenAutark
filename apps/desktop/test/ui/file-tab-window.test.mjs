@@ -364,6 +364,19 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await long.getByRole('button', { name: 'End', exact: true }).click();
   await block.filter({ hasText: 'Erste Worte' }).waitFor();
 
+  // ---- a page that draws itself with a script (a chart saved as a page) is there whole, and nothing of it shows: it says why
+  const drawing = path.join(elsewhere, 'chart.html');
+  await writeFile(drawing, `<!doctype html><title>Umsatz</title><body><noscript>Turn on JavaScript</noscript><div><script>draw("<p>Wien</p>");${'if (a < b) move(a);\n'.repeat(150_000)}</script><div id="chart" style="height:100%"></div></div></body>`);
+  await openPath(drawing);
+  const why = long.locator('.b-media-note', { hasText: "needs its scripts to show anything, and scripts don't run here" });
+  await why.waitFor({ timeout: 60_000 });
+  assert.equal(await page.locator('.pane-file iframe.pane-html').count(), 0, 'no white page');
+  assert.deepEqual(await why.getByRole('button').allTextContents(), ['Open with system', 'Show as text']);
+  await shot('08f-chart-page-light');
+  await why.getByRole('button', { name: 'Show as text', exact: true }).click();
+  await block.filter({ hasText: 'Umsatz' }).waitFor();
+  assert.equal(await long.getByRole('button', { name: 'Show as page', exact: true }).count(), 0, 'there is no page to go back to');
+
   // ---- on a phone's width the words and every button under a large file have their room, and scrolling moves none of it
   const longPage = path.join(elsewhere, 'long.html');
   await writeFile(longPage, `<!doctype html><meta charset="utf-8">${'<p>Eine Zeile</p>\n'.repeat(260_000)}`);

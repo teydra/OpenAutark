@@ -15,8 +15,8 @@ const CLOSE = 0x3e; // >
 const SLASH = 0x2f;
 const EQUALS = 0x3d;
 const DASH = 0x2d;
-/** Up to their closing tag they hold nothing a page shows. */
-const HIDDEN = ['script', 'style', 'title'];
+/** Up to their closing tag they hold nothing the frame shows: page-doc.ts takes the last three out with all their words. */
+const HIDDEN = ['script', 'style', 'title', 'noscript', 'template', 'iframe'];
 /** Tags that show something without a word. */
 const PICTURES = ['img', 'image', 'input', 'path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline'];
 
@@ -32,6 +32,8 @@ export class PageWeight {
   open = -1;
   /** A word or a picture stands before `at`. */
   seen = false;
+  /** A script stands before `at`. */
+  script = false;
   readonly #bytes: Uint8Array;
   readonly #unit: number;
   #ends = ''; // what ends the comment or the hidden element that is open
@@ -101,7 +103,7 @@ export class PageWeight {
   /** The tag's own end: what it opens is hidden, shows something by itself, or is words again. */
   #close(): void {
     const hides = this.#last === SLASH ? undefined : HIDDEN.find((name) => this.#named(name));
-    if (hides) { this.#ends = `</${hides}`; return; }
+    if (hides) { this.#ends = `</${hides}`; this.script ||= hides === 'script'; return; }
     this.seen ||= PICTURES.some((name) => this.#named(name));
     this.open = -1;
   }
