@@ -23,8 +23,10 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import { parseWav } from '../../../src/shared/voice/wav.ts';
 
 const ID = 'a'.repeat(64);
+/** A file may hold this much in the tests of a take too long for one (the app: 300 MB, nearly three hours of WAV). */
+const SMALL_FILE = 20 * 1024 * 1024;
 
-function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean; cutter?: DictationDeps['cutter'] } = {}) {
+function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean; cutter?: DictationDeps['cutter']; most?: number } = {}) {
   const log: string[] = [];
   const befores: Array<string | undefined> = [];
   const held: string[] = [];
@@ -60,7 +62,7 @@ function setup(options: { text?: string; transcribeError?: unknown; openGate?: P
     ...(options.cutter ? { cutter: options.cutter } : {}),
   };
   return {
-    dictation: new Dictation(deps), log, uploads, befores, held, dropped, notices,
+    dictation: new Dictation(deps, options.most), log, uploads, befores, held, dropped, notices,
     speak: (seconds: number) => listeners.at(-1)!(new Float32Array(16_000 * seconds).fill(0.25), 16_000),
     /** `ms` of microphone blocks (32 ms each) at `level`. */
     say: (ms: number, level = 0.25) => { for (let at = 0; at < ms; at += 32) listeners.at(-1)!(new Float32Array(512).fill(level), 16_000); },
@@ -215,11 +217,11 @@ test('a voice message asks for the sound: every voiced piece in one WAV, only wh
   missing.say(30_000); missing.say(800, 0); missing.say(5_000);
   const partly = await missing.dictation.finish('en', { sound: true });
   assert.deepEqual([partly.text, partly.kept?.length, partly.sound], ['the rest', 1, undefined], 'a piece without words comes back by itself');
-  const long = setup();
+  const long = setup({ most: SMALL_FILE });
   await long.dictation.start();
   for (let minute = 0; minute < 12; minute++) long.speak(60);
   const words = await long.dictation.finish('en', { sound: true });
-  assert.deepEqual([words.sound, !!words.text], [undefined, true], 'above 20 MB: the words only');
+  assert.deepEqual([words.sound, !!words.text], [undefined, true], 'above what a file may hold: the words only');
   assert.deepEqual(long.notices, [TOO_LONG_NOTE], 'and it says so');
   assert.deepEqual([t.notices, missing.notices], [[], []]);
 });
@@ -281,7 +283,7 @@ test('a voice message whose compact file does not come stays the WAV it is, and 
     const page = encodingPage(options);
     try {
       for (const length of [5, 12]) {
-        const take = setup();
+        const take = setup({ most: SMALL_FILE });
         await minutes(take, length);
         let done = false;
         const finished = take.dictation.finish('en', { sound: true }).finally(() => { done = true; });
@@ -293,6 +295,21 @@ test('a voice message whose compact file does not come stays the WAV it is, and 
       }
       assert.equal(page.seen.open, 0, `${why}: closed`);
     } finally { page.restore(); }
+  }
+});
+
+test('a voice message over 20 MB goes out with all its sound, also when this page makes no compact file or its encoder breaks', async () => {
+  for (const page of [undefined, encodingPage({ fails: true })]) {
+    try {
+      const take = setup();
+      await minutes(take, 12);
+      const { sound, text } = await take.dictation.finish('en', { sound: true });
+      assert.deepEqual([sound?.blob.type, !!text, take.notices], ['audio/wav', true, []]);
+      assert.ok(sound!.blob.size > SMALL_FILE);
+      assert.match(sound!.name, /^Dictation .+\.wav$/);
+      const whole = parseWav(new Uint8Array(await sound!.blob.arrayBuffer()));
+      assert.deepEqual([whole.sampleRate, whole.samples.length], [16_000, 12 * 60 * 16_000], 'all of it');
+    } finally { page?.restore(); }
   }
 });
 

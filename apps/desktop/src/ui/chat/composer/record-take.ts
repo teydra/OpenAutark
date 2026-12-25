@@ -2,8 +2,8 @@
 // transkribiert"): the key a chat's take is kept under until the draft holds it (IndexedDB 'take:composer:<identity>:<chat id>',
 // pwa/takes.ts, written by blocks/ui/recorder.ts – never one of an ask widget's keys), its file name, and the one upload
 // that turns it into an attachment chip of the draft: chunked with progress (lib/files.ts uploadBlob, a person's device
-// with the chat's id) and, like any recording or video, not bound to the 20 MB of other files – the runtime's chunk
-// sessions bound it (300 MB, refused here before a byte goes). A scoped recovery copy survives competing draft saves. A second Attach of a chat
+// with the chat's id), as large as any other file may be (lib/files.ts MAX_FILE_BYTES, refused here before a byte goes).
+// A scoped recovery copy survives competing draft saves. A second Attach of a chat
 // while one runs joins it, so a take never goes in twice. Send waits while a chat's composer holds a take (holdsTake).
 // Owns: the key, the names, attachTake, uploadMedia and which chats attach right now.
 // Never: records, renders, or releases the backup on draft save.
@@ -11,7 +11,7 @@
 import { signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { heldTakes } from '../../blocks/ui/media-devices.ts';
-import { MEDIA_MAX_BYTES, uploadMedia as mediaUpload, type UploadRpc } from '../../lib/files.ts';
+import { MAX_FILE_BYTES, uploadMedia as mediaUpload, type UploadRpc } from '../../lib/files.ts';
 import { platform } from '../../lib/platform.ts';
 import { authorConnected } from '../../lib/draft-author.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
@@ -72,7 +72,7 @@ export function photoName(at: Date): string {
   return `Photo ${takeTime(at)}.jpg`;
 }
 
-/** A recording or a video (Send's 20 MB of other files do not bind it). */
+/** A recording or a video. */
 export function isMedia(file: { type: string }): boolean {
   return /^(audio|video)\//.test(file.type);
 }
@@ -81,8 +81,6 @@ export function isMedia(file: { type: string }): boolean {
 export function phoneCamera(): boolean {
   return platform === 'pwa' && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 }
-
-export { MEDIA_MAX_BYTES } from '../../lib/files.ts';
 
 /** Capture the intended chat and author before the first read, never after reconnecting. */
 export function chatUploadGuard(conversationId: string): () => void {
@@ -97,7 +95,7 @@ export function chatUploadGuard(conversationId: string): () => void {
 
 /** One recording or video into the store for this chat (lib/files.ts uploadMedia), only while its author is the one connected. */
 export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via?: UploadRpc): Promise<Attachment> {
-  return mediaUpload(blob, name, conversationId, onProgress, via, blob.size > MEDIA_MAX_BYTES ? undefined : chatUploadGuard(conversationId));
+  return mediaUpload(blob, name, conversationId, onProgress, via, blob.size > MAX_FILE_BYTES ? undefined : chatUploadGuard(conversationId));
 }
 
 /** Chats whose take is being attached right now. */

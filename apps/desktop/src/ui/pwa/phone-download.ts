@@ -12,7 +12,7 @@
 // Owns: the message and the chunking, and which files the app can open. Never: decides where the file lands (the app does), downloads anything outside the app.
 
 import { signal } from '@preact/signals';
-import { PHONE_FILE_MAX, toBase64 } from '../lib/files.ts';
+import { toBase64 } from '../lib/files.ts';
 import { askNative, hasNativePort, nativeValue, onNative, sendNative } from './native-port.ts';
 import { serialQueue } from '../../shared/serial.ts';
 
@@ -22,10 +22,10 @@ export const PHONE_DOWNLOAD_MAX = 25 * 1024 * 1024;
 /** The most a browser page holds in memory for a download before it follows the file's link instead. */
 export const BROWSER_DOWNLOAD_MAX = 25 * 1024 * 1024;
 
-/** The most this app takes in one save: what it says, never more than a phone takes over its link. */
+/** The most this app takes in one save: what it says. */
 export function appSaveMax(): number {
   const said = nativeValue('saveMax');
-  return typeof said === 'number' && said > 0 ? Math.min(said, PHONE_FILE_MAX) : PHONE_DOWNLOAD_MAX;
+  return typeof said === 'number' && said > 0 ? said : PHONE_DOWNLOAD_MAX;
 }
 
 /**

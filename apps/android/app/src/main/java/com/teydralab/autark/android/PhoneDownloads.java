@@ -19,6 +19,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 import android.util.Base64;
 import android.util.Log;
 import android.webkit.MimeTypeMap;
@@ -55,8 +57,9 @@ final class PhoneDownloads {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Kept> eldest) { return size() > KEEP; }
     };
 
-    /** The page sends the chunks as they arrive over the link, so a file's size costs disk here, not memory. */
-    static final long LIMIT = 100L * 1024 * 1024;
+    /** The page sends the chunks as they arrive over the link, so a file's size costs disk here, not memory: as large as a file a PC stores. */
+    static final long LIMIT = 4L * 1024 * 1024 * 1024;
+    private static final String TOO_LARGE = "The file is larger than 4 GB.";
     private static final String TAG = "AutarkDownloads";
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private final Activity activity;
@@ -65,6 +68,8 @@ final class PhoneDownloads {
     private OutputStream out;
     private long size;
     private int seq;
+    /** The running file failed and that was said: the rest of its chunks says nothing more (disk thread). */
+    private boolean broken;
 
     PhoneDownloads(Activity activity, Saved saved) {
         this.activity = activity;
@@ -93,11 +98,12 @@ final class PhoneDownloads {
                     part = File.createTempFile("download", ".part", activity.getCacheDir());
                     PartFiles.begin(part);
                     out = new FileOutputStream(part);
-                    size = 0; seq = 0;
+                    size = 0; seq = 0; broken = false;
                 }
+                if (broken) return;
                 if (out == null || at != seq || chunk == null) throw new IOException("A part of the file was missing.");
                 size += chunk.length;
-                if (size > LIMIT) throw new IOException("The file is larger than 100 MB.");
+                if (size > LIMIT) throw new IOException(TOO_LARGE);
                 out.write(chunk);
                 seq++;
                 if (!last) return;
@@ -105,6 +111,7 @@ final class PhoneDownloads {
                 File done = part; part = null;
                 finish(activity, done, name, mime, file, saved);
             } catch (IOException error) {
+                broken = true;
                 drop();
                 failed(activity, error);
             }
@@ -207,7 +214,8 @@ final class PhoneDownloads {
 
     private static void failed(Activity activity, Exception error) {
         Log.w(TAG, "download failed", error);
-        String reason = error.getMessage() == null ? "" : " " + error.getMessage();
+        boolean full = error.getCause() instanceof ErrnoException && ((ErrnoException) error.getCause()).errno == OsConstants.ENOSPC;
+        String reason = full ? " The phone's storage is full." : error.getMessage() == null ? "" : " " + error.getMessage();
         toast(activity, "The file was not saved." + reason, Toast.LENGTH_SHORT);
     }
 
@@ -220,7 +228,7 @@ final class PhoneDownloads {
         long total = 0;
         for (int read; (read = in.read(buffer)) > 0; ) {
             total += read;
-            if (total > limit) throw new IOException("The file is larger than 100 MB.");
+            if (total > limit) throw new IOException(TOO_LARGE);
             out.write(buffer, 0, read);
         }
     }

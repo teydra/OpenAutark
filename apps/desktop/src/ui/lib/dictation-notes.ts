@@ -22,7 +22,7 @@ export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; bod
 export const SMALL_MODEL_NOTE = { title: 'Only the small local model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
 
 /** Said when a voice message was asked for and the take is larger than a file of a message may be. */
-export const TOO_LONG_NOTE = { title: 'Too long for a voice message', body: 'The recording is over 20 MB, so only its words go out.' } as const;
+export const TOO_LONG_NOTE = { title: 'Too long for a voice message', body: 'The recording is over 300 MB, so only its words go out.' } as const;
 
 /** Why this browser cannot record, or undefined. */
 export function recordingProblem(): string | undefined {

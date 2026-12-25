@@ -32,7 +32,8 @@ const STUBS: Record<string, string> = {
     export const IconButton = (props) => h('button', { 'aria-label': props.label, onClick: props.onClick });
     export const Icon = () => null;
     export const Spinner = (props) => h('spinner', { 'aria-label': props.label });`,
-  'workspace/SaveButton.tsx': 'export const SaveButton = () => null;',
+  'workspace/SaveButton.tsx': `import { h } from 'preact';
+    export const SaveButton = (props) => h('save', { file: props.fileId });`,
 };
 
 const bundle = await build({
@@ -55,6 +56,8 @@ const bundle = await build({
 });
 
 const SIZE = 2048;
+/** Over what a page loads by itself (files.ts PREVIEW_MAX, 8 MB). */
+const LARGE = 9 * 1024 * 1024;
 const voice = { fileId: 'voice-1', name: 'Recording.webm', mime: 'audio/webm', size: SIZE, durationMs: 65_000 };
 const picture = { fileId: 'picture-1', name: 'garden.png', mime: 'image/png', size: SIZE, width: 720, height: 360 };
 const ON_PC = 'On your PC – comes when this phone is connected';
@@ -75,6 +78,7 @@ class Element extends Node {
   paused = true;
   currentTime = 0;
   duration = Number.NaN;
+  readyState = 0; // a player that knows nothing of its file yet
   plays = 0;
   load() { /* takes the tap, nothing to load yet */ }
   play() { this.paused = false; this.plays++; return Promise.resolve(); }
@@ -94,11 +98,13 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     /** The files it asked its PC about: name, kind and size, no bytes. */
     facts: [] as string[],
     gone: new Set<string>(),
+    /** What a file really weighs, where it is not SIZE. */
+    sizes: new Map<string, number>(),
     /** Set: an answer waits for it. */
     hold: undefined as Promise<void> | undefined,
     /** Set: an ask without a connection is given up once this comes, as the page's own queue does after a few seconds. */
     givesUp: undefined as Promise<void> | undefined,
-    call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string }) => {
+    call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string; offset?: number }) => {
       if (method === 'files.upload') return { id: `sent-${params.name}`, name: params.name, mime: params.mime, size: Buffer.from(params.dataBase64, 'base64').length, createdAt: 1 };
       const online = () => (lab.online ? undefined : new Promise<void>((go) => { queue.push(go); }));
       if (method === 'files.get') { lab.facts.push(params.id); if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
@@ -107,7 +113,8 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
       await online();
       await lab.hold;
       if (lab.gone.has(params.id)) throw Object.assign(new Error('gone'), { code: 'not_found' });
-      return { data: Buffer.alloc(SIZE, params.id).toString('base64'), size: SIZE, mime: params.id.startsWith('picture') ? 'image/png' : 'audio/webm' };
+      const size = lab.sizes.get(params.id) ?? SIZE;
+      return { data: Buffer.alloc(Math.min(1024 * 1024, size - (params.offset ?? 0)), params.id).toString('base64'), size, mime: params.id.startsWith('picture') ? 'image/png' : 'audio/webm' };
     },
   };
   const { indexedDB, IDBKeyRange } = globalThis;
@@ -384,6 +391,96 @@ test('another recording is a chip until it is tapped, then the plain player', as
   view.tap();
   await until('the player', () => !!view.src());
   assert.equal(view.root.all('chip').length, 0);
+});
+
+test('a picture over 8 MB is not loaded because it is drawn: a tap brings it in place and says how far it is, and the phone keeps it', async (t) => {
+  const idb = memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('picture-1', LARGE);
+  const view = app.picture({ ...picture, size: LARGE });
+  await wait(50);
+  assert.deepEqual([view.text(), app.lab.asked], ['Tap to load', []], 'drawing it costs no data');
+  let answer = () => undefined as void;
+  app.lab.hold = new Promise((done) => { answer = done; });
+  view.tap();
+  await until('how far it is', () => view.text() === 'Loading… 0 %');
+  answer();
+  await until('the picture', () => !!view.image());
+  assert.equal(app.urls.get(view.src()!)!.size, LARGE, 'whole');
+  assert.ok(app.said.some((text) => /^Loading… [1-9]\d? %$/.test(text)), 'the share grew');
+
+  await kept(idb, 'picture-1');
+  const after = start(t, { online: false, offlineKnown: true });
+  const seen = after.picture({ ...picture, size: LARGE });
+  await until('the kept picture at the next start', () => !!seen.image());
+  assert.deepEqual(after.lab.asked, []);
+});
+
+test('a picture larger than its line says asks before it comes, too', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('picture-1', LARGE);
+  const view = app.picture();
+  await until('it asks', () => view.text() === 'Tap to load');
+  assert.deepEqual(app.lab.asked, ['picture-1'], 'its first piece named the size');
+  view.tap();
+  await until('the picture', () => !!view.image());
+});
+
+test('a large picture that does not come says why, and the next tap asks again', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('picture-1', LARGE);
+  app.lab.gone.add('picture-1');
+  const view = app.picture({ ...picture, size: LARGE });
+  view.tap();
+  await until('it says so', () => view.text() === 'Could not be loaded – tap to try again');
+  app.lab.gone.clear();
+  view.tap();
+  await until('the picture', () => !!view.image());
+
+  const far = start(t, { online: false, offlineKnown: true });
+  const seen = far.picture({ ...picture, fileId: 'picture-2', size: LARGE });
+  assert.equal(seen.text(), 'Tap to load');
+  seen.tap();
+  await until('without a connection it says where it is', () => seen.text() === ON_PC);
+  far.connect();
+  await until('and comes with it', () => !!seen.image());
+});
+
+test('a recording of any size comes on a tap; a large one says how far it is', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('voice-1', LARGE);
+  const view = app.recording({ ...voice, size: LARGE });
+  let answer = () => undefined as void;
+  app.lab.hold = new Promise((done) => { answer = done; });
+  view.tap();
+  await until('how far it is', () => view.text() === 'Loading… 0 %');
+  answer();
+  await until('the player', () => !!view.src());
+  for (const draw of [app.recording, app.voice]) {
+    const huge = draw({ ...voice, fileId: `voice-${draw.name}`, size: 3 * 1024 ** 3 });
+    huge.tap();
+    await until('one whose line names 3 GB is not refused', () => !!huge.src());
+  }
+});
+
+test('a recording this phone cannot play says so and offers to save it; one that breaks off midway keeps its player', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  const view = app.recording();
+  view.tap();
+  await until('the player', () => !!view.src());
+  view.sound().readyState = 1;
+  view.sound().fire('Error');
+  await wait(50);
+  assert.ok(view.src(), 'it knew its file: a pause in the middle is no word about the kind');
+
+  view.sound().readyState = 0;
+  view.sound().fire('Error');
+  await until('it says so', () => view.text() === "This recording can't be played here. Save it to your phone and open it with another app.");
+  assert.deepEqual([view.root.all('audio').length, view.root.all('save').map((button) => button.attributes.file)], [0, ['voice-1']]);
 });
 
 test('a picture’s box has its final size before the picture is there', async (t) => {

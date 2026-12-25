@@ -166,9 +166,10 @@ test('3.1.185: an unexpected failure while connected is no refusal – the line 
   assert.deepEqual(shown('ch_boom'), ['keep waiting'], 'and it goes by itself');
 });
 
-test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
+test('3.1.185: a held piece over 300 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
   messagesFor('ch_big').value = [];
-  const held = await takeStore.hold(new Blob([new Uint8Array(21 * 1024 * 1024)], { type: 'audio/webm' }), 'Recording.webm', 'ch_big');
+  const piece = Object.defineProperty(new Blob(['x'], { type: 'audio/webm' }), 'size', { value: 301 * 1024 * 1024 }); // its size only, not the memory
+  const held = await takeStore.hold(piece, 'Recording.webm', 'ch_big');
   updateDraft('ch_big', { text: 'long dictation', attachments: [heldAttachment(held)] });
   const before = calls.length;
   assert.equal(await send('ch_big'), false);
@@ -176,7 +177,7 @@ test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece c
   assert.deepEqual(shown('ch_big'), [], 'the line left the outbox');
   assert.equal(draftFor('ch_big').peek().text, 'long dictation');
   assert.equal(draftFor('ch_big').peek().attachments.length, 1, 'the piece is a held chip in the field again');
-  assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 20 MB. Your message is back in the field.');
+  assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 300 MB. Your message is back in the field.');
   updateDraft('ch_big', { text: '', attachments: [] }); // the person's field holds the piece now, and as long as its chip stands there the piece stays;
   for (const piece of await takeStore.list()) await takeStore.drop(piece.key); // this test leaves both as it found them
 });

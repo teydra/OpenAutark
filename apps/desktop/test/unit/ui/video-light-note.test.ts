@@ -4,25 +4,35 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHONE_FILE_MAX } from '../../../src/ui/lib/files.ts';
 import { cantSave, saveLimit } from '../../../src/ui/workspace/media-save.ts';
 import { lightCopyLine } from '../../../src/ui/workspace/video-versions.ts';
 
 const MB = 1024 * 1024;
-/** A phone app on the link, with no native port (the S9 test): its limit is PHONE_FILE_MAX. */
-const phone = { link: () => true, port: () => false, appMax: () => PHONE_FILE_MAX };
+/** A phone app on the link that takes up to `max` bytes in one save. */
+const app = (max: number) => ({ link: () => true, port: () => true, appMax: () => max });
+/** Today's Android app (PhoneDownloads.LIMIT). */
+const phone = app(4 * 1024 * MB);
 
-test('a video too big for the phone (123.1 MB) says so in two short sentences that name the full video, with no Save button promised', () => {
-  const size = 123.1 * MB;
-  assert.notEqual(cantSave(size, phone, true), '', 'the same check that hides the Save button');
-  const line = lightCopyLine(size, saveLimit(size, phone, true), 'Save to phone');
-  assert.equal(line, 'This is a light copy. The full video is too big for the phone (over 100 MB), so open it on your PC.');
+test('a video over 100 MB is saved whole: by today\'s app, and by a page on the link without an app', () => {
+  for (const size of [123.1 * MB, 3 * 1024 * MB]) {
+    for (const page of [phone, { ...phone, port: () => false, appMax: () => 25 * MB }]) {
+      assert.deepEqual([saveLimit(size, page, true), cantSave(size, page, true)], [null, '']);
+    }
+  }
 });
 
-test('an older app (25 MB) says to update it, or use the PC', () => {
-  const old = { link: () => true, port: () => true, appMax: () => 25 * MB };
-  assert.equal(lightCopyLine(60 * MB, saveLimit(60 * MB, old, true), 'Save to phone'),
-    'This is a light copy. The full video is too big for this app (over 25 MB), so update the Autark app or open it on your PC.');
+test('an older app (25 MB, 100 MB) says to update it, or use the PC, in two short sentences that name the full video', () => {
+  for (const max of [25, 100]) {
+    const old = app(max * MB);
+    assert.notEqual(cantSave(123.1 * MB, old, true), '', 'the same check that hides the Save button');
+    assert.equal(lightCopyLine(123.1 * MB, saveLimit(123.1 * MB, old, true), 'Save to phone'),
+      `This is a light copy. The full video is too big for this app (over ${max} MB), so update the Autark app or open it on your PC.`);
+  }
+});
+
+test('an app no update helps (the iPhone\'s, 25 MB) names the PC only', () => {
+  assert.equal(lightCopyLine(60 * MB, saveLimit(60 * MB, app(25 * MB), false), 'Save to phone'),
+    'This is a light copy. The full video is too big for the phone (over 25 MB), so open it on your PC.');
 });
 
 test('a light copy of a video the phone can save points to the Save button by its own words', () => {

@@ -1,6 +1,6 @@
 // Which chat line names which file, for the files a phone keeps (kept-files.ts; the owner, 24.12.2026). Two things follow from it:
 //  - a picture is fetched when its line arrives while the phone is connected, so it is there later in flight mode although
-//    nobody opened the chat. Lines of the last week only, the newest first, one at a time, up to PREVIEW_MAX each and a cap per
+//    nobody opened the chat. Lines of the last week only, the newest first, one at a time, up to AHEAD_PICTURE each and a cap per
 //    day, which a new connection or a new start does not begin anew. Voice messages, videos and other files come when they
 //    are played or opened: their line says how long or how big they are;
 //  - a file leaves the phone with the last line that names it: a deleted message, a chat this person lost, an attachment
@@ -14,7 +14,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { messages } from '../lib/chat-lines.ts';
-import { fileFacts, FileTooLarge, PREVIEW_MAX, readStored, settled } from '../lib/files.ts';
+import { fileFacts, FileTooLarge, readStored, settled } from '../lib/files.ts';
 import { storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { viewKind } from '../workspace/media-facts.ts';
@@ -32,6 +32,8 @@ export const AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 export const AHEAD_DAY_MS = 24 * 60 * 60 * 1000;
 export const AHEAD_FILES = 60;
 export const AHEAD_BYTES = 24 * 1024 * 1024;
+/** The largest single picture fetched ahead: a third of the day, so one line does not take all of it. */
+export const AHEAD_PICTURE = 8 * 1024 * 1024;
 /** Lines come in pages: a moment later all of a page are known, and what is drawn right away has asked for itself. */
 const GATHER_MS = 1_000;
 
@@ -47,7 +49,7 @@ export interface LineFile {
 export function filesOf(line: Message): LineFile[] {
   if (!line.attachments?.length && !line.body.includes('fileId')) return []; // nearly every line
   const out: LineFile[] = (line.attachments ?? []).map(({ fileId, ...file }) => ({
-    id: fileId, picture: file.mime.startsWith('image/') && file.size <= PREVIEW_MAX, ref: { ...file, id: fileId, createdAt: line.createdAt },
+    id: fileId, picture: file.mime.startsWith('image/') && file.size <= AHEAD_PICTURE, ref: { ...file, id: fileId, createdAt: line.createdAt },
   }));
   if (line.body.includes('fileId')) for (const { block } of uiBlocksOf(line.body)) {
     for (const part of [block, ...(Array.isArray(block.items) ? block.items : [])] as Array<Record<string, unknown> | null>) {
@@ -138,11 +140,11 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
   const measure = async (id: string, one: { bytes?: number }) => {
     try {
       const { size } = await fileFacts(id);
-      if (size > PREVIEW_MAX) tried.add(id);
-      one.bytes = size > 0 ? size : PREVIEW_MAX;
+      if (size > AHEAD_PICTURE) tried.add(id);
+      one.bytes = size > 0 ? size : AHEAD_PICTURE;
     } catch (error) {
       if (settled(error)) tried.add(id);
-      else if (rpc.status.peek() === 'open') one.bytes = PREVIEW_MAX; // else the next connection asks again
+      else if (rpc.status.peek() === 'open') one.bytes = AHEAD_PICTURE; // else the next connection asks again
     }
   };
 
@@ -162,7 +164,7 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
       if (!(await filesReady())) wanted.clear(); // nothing would be kept
       else if (!counted) { count = (await savedAhead()) ?? count; counted = true; }
       while (more()) {
-        const max = Math.min(PREVIEW_MAX, AHEAD_BYTES - count.bytes);
+        const max = Math.min(AHEAD_PICTURE, AHEAD_BYTES - count.bytes);
         let next: [string, { at: number; bytes?: number }] | undefined;
         for (const one of wanted) {
           if ((one[1].bytes ?? 0) > max || holdsFile(one[0]) || tried.has(one[0])) wanted.delete(one[0]);

@@ -1,7 +1,7 @@
 // A stored video, recording, picture or other file inside a phone app (08.12.2026: a 25 MB video showed only a file icon). A phone's
 // page has no streaming route, only its link (lib/media-stream.ts): the bytes come first. Up to PREVIEW_MAX they load by
 // themselves; a bigger file waits for a tap ("Load video · 12.0 MB") – it costs data and the meeting server's daily budget
-// – and shows how far it is; over PHONE_FILE_MAX, or when it cannot be read or played, one line says so and what to do.
+// – and shows how far it is, whatever its size; when it cannot be read or played, one line says so and what to do.
 // 24.12.2026: a file the phone holds (pwa/kept-files.ts) shows at once, whatever its size and without a connection. One it
 // does not hold says that it is on the PC while there is no connection, and is asked for again when that opens.
 // Owns: that state and its words (MediaNote: the line in place of a player or picture, never a bare icon).
@@ -9,7 +9,7 @@
 
 import type { ComponentChildren, VNode } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, overLimit, PHONE_FILE_MAX, PREVIEW_MAX } from '../../lib/files.ts';
+import { ANY_SIZE, fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, overLimit, PREVIEW_MAX } from '../../lib/files.ts';
 import { fileSize } from '../../lib/format.ts';
 import { platform } from '../../lib/platform.ts';
 import { errorText } from '../../lib/rpc.ts';
@@ -22,9 +22,9 @@ import { SaveButton } from '../../workspace/SaveButton.tsx';
 export type LinkKind = 'video' | 'audio' | 'image' | 'file';
 const NOUN: Record<LinkKind, string> = { video: 'video', audio: 'recording', image: 'picture', file: 'file' };
 
-/** The most one read of a stored file brings off the phone's link (files.read READ_MAX_BYTES, runtime/rpc/handlers/files.ts). */
+/** The most one read of a stored file brings off the phone's link (files.read READ_MAX_BYTES, runtime/rpc/handlers/files.ts); on it a file comes in pieces. */
 const READ_MAX = 25 * 1024 * 1024;
-export const mostHere = (): number => (onPhoneLink() ? PHONE_FILE_MAX : READ_MAX);
+export const mostHere = (): number => (onPhoneLink() ? ANY_SIZE : READ_MAX);
 
 export function MediaNote(props: { text: string; children?: ComponentChildren }) {
   return <div class="b-media-missing b-media-note" role="status"><span>{props.text}</span>{props.children}</div>;
@@ -98,7 +98,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   if (own?.url) return { url: own.url, note: null };
   const noun = NOUN[kind];
   let note: VNode;
-  if (size !== undefined && size > most) note = <MediaNote text={onPhoneLink() ? `This ${noun} is too large for the phone: ${overLimit(size, most)}. Open it on your PC, or ask for a smaller copy.` : `This ${noun} is too large to show here: ${overLimit(size, most)}.`} />;
+  if (size !== undefined && size > most) note = <MediaNote text={`This ${noun} is too large to show here: ${overLimit(size, most)}.`} />;
   else if (onPc || (away && own?.error)) note = <MediaNote text={ON_PC} />;
   else if (own?.error) {
     const retry = () => { put(fileId, { error: undefined }); setAttempt((n) => n + 1); };

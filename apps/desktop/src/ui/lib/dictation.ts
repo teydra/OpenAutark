@@ -36,7 +36,7 @@ import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { MarkedText } from '../../shared/voice/marks.ts';
 import { androidVoiceSpan, pcmHasVoice } from '../../shared/voice/voiced.ts';
-import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
+import { pcm16Wav, pcm16WavHead, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
 import { AndroidPieces } from './android-pieces.ts';
 import { directHearing } from './dictation-direct.ts';
 import { dictationProblem, fallbackNote, SMALL_MODEL_NOTE, TOO_LONG_NOTE } from './dictation-notes.ts';
@@ -66,6 +66,8 @@ export type { Cutter, DictationDeps, DictationResult, HeardPiece, HearOptions, K
 const BLOCK_MS = 32;
 /** The text heard before a piece, as its context (voice.transcribe takes ≤ 2000 chars). */
 const BEFORE_CHARS = 2000;
+/** A voice message larger than this as a WAV (about eleven minutes) waits long for its compact file, a shorter one goes out soon. */
+const WAV_WITHOUT_WAIT = 20 * 1024 * 1024;
 
 /** Whether any take of this page (every Dictation: the composer's, the recorder's live words) holds the microphone. */
 export const dictationLive = signal(false);
@@ -76,6 +78,7 @@ export const dictationLevels = new LevelHistory(48);
 
 export class Dictation {
   private readonly deps: DictationDeps;
+  private readonly most: number;
   private take: Take | null = null;
   /** Bumped by every start and cancel: a start that is no longer the latest gives up. */
   private starts = 0;
@@ -88,9 +91,8 @@ export class Dictation {
   private readonly ending = new Set<Take>();
   private readonly ended = new WeakMap<object, Take>();
 
-  constructor(deps: DictationDeps) {
-    this.deps = deps;
-  }
+  /** `most`: the largest sound a message takes (a test sets a small one). */
+  constructor(deps: DictationDeps, most = MAX_FILE_BYTES) { this.deps = deps; this.most = most; }
 
   get heardSource(): Readonly<HearOptions> | undefined { return this.heardTake?.options; }
   /** A take holds the microphone. */
@@ -179,18 +181,20 @@ export class Dictation {
     } finally { this.ending.delete(take); }
   }
 
-  /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (about eleven minutes). */
+  /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (as a WAV about 2 h 40 min). */
   private async soundOf(take: Take, quiet: boolean): Promise<TakeFile | undefined> {
     const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob.slice(WAV_HEADER_BYTES));
     if (!spoken.length) return undefined;
-    const fits = spoken.reduce((bytes, blob) => bytes + blob.size, 0) <= MAX_FILE_BYTES;
-    // Over about four minutes as Ogg Opus (ogg-opus.ts): about 75 minutes of speech fit then, the eleven hold where this page cannot encode it.
+    const bytes = spoken.reduce((sum, blob) => sum + blob.size, 0);
+    const soon = bytes <= WAV_WITHOUT_WAIT;
+    // Over about four minutes as Ogg Opus (ogg-opus.ts), a tenth of the size; as a WAV where this page cannot encode it.
     // A phone that hears by itself hears a stopped take a second time (best-words.ts), and reads only WAVs.
-    const compact = quiet && fits && this.deps.direct?.ready() ? undefined : await this.compact.get(take)?.file(!fits);
+    const compact = quiet && soon && this.deps.direct?.ready() ? undefined : await this.compact.get(take)?.file(!soon);
     if (take.cancelled) return undefined; // given up or left during that wait (20 s, minutes in a hidden page): its length is nobody's matter now
-    if (compact && compact.size <= MAX_FILE_BYTES) return { blob: compact, name: takeName(compact.type, new Date(take.startedAt)) };
-    if (!fits) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
-    return this.fileOf(await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.arrayBuffer()))), new Date(take.startedAt), 1);
+    if (compact && compact.size <= this.most) return { blob: compact, name: takeName(compact.type, new Date(take.startedAt)) };
+    if (bytes > this.most) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
+    const blob = new Blob([pcm16WavHead(bytes, PCM_RATE), ...spoken], { type: 'audio/wav' }); // its parts stay where they are: hours need no memory
+    return { blob, name: takeName(blob.type, new Date(take.startedAt)) };
   }
 
   /** Stops the take and stores its pieces without hearing them (audio attachments): what saved, and how many voiced pieces did not (a piece without voice is no loss). */

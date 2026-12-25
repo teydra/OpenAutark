@@ -4,7 +4,7 @@
 // a phone's link read in 1 MiB pieces, file-link.ts; past PREVIEW_KEEP bytes the least recently
 // drawn go first – never one a mounted component holds through useFileUrl – and load again when drawn). 08.12.2026: a
 // phone has no streaming route, so a bigger video, recording or picture (a 39 s 1080×1920 export, its light copy 12 MB)
-// is loaded when the person asks for it, up to PHONE_FILE_MAX (blocks/ui/media-link.tsx).
+// is loaded when the person asks for it, whatever its size (blocks/ui/media-link.tsx, chat/PhoneFiles.tsx).
 // 22.12.2026: profile pictures and logos (pictureUrl) come from this device first (pwa/kept-pictures.ts); one that did not
 // load is asked for again when the connection opens.
 // 24.12.2026: in a phone app what was loaded or sent once is kept there (pwa/kept-files.ts) and read from there first, also
@@ -33,7 +33,10 @@ import { dropFiles, filesReady, holdsLate, keepFile, KEPT_FILE_MAX, keptFile, ke
 
 export { FileTooLarge, GIVE_UP_MS, megabytes, overLimit, readOverLink, settled, type PieceDeps } from './file-link.ts';
 
-export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
+/** The most one file sent from a page may have: what a chunked upload carries (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES). A larger one is refused before it goes. */
+export const MAX_FILE_BYTES = 300 * 1024 * 1024;
+/** What the person reads of a file over MAX_FILE_BYTES. */
+export const tooLargeToSend = (name: string): string => `${name} is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB.`;
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
 export const CHUNK_BYTES = 4 * 1024 * 1024;
 
@@ -79,12 +82,9 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
   throw new UploadRefused('Upload did not finish.');
 }
 
-/** What one chunked upload may carry (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES): a larger file is refused before it goes. */
-export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
-
 /** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1, `beforeCall` as in UploadTarget. */
 export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, beforeCall?: () => void): Promise<Attachment> {
-  if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
+  if (blob.size > MAX_FILE_BYTES) throw new Error(tooLargeToSend(name));
   return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined, beforeCall));
 }
 
@@ -95,9 +95,9 @@ export interface UploadTarget {
   beforeCall?: () => void;
 }
 
-/** Uploads one file (≤ 20 MB): one frame up to `chunk` bytes (4 MB), chunked above; a person's file for a chat always chunked with its id. */
+/** Uploads one file (≤ MAX_FILE_BYTES): one frame up to `chunk` bytes (4 MB), chunked above; a person's file for a chat always chunked with its id. */
 export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: UploadTarget): Promise<FileRef> {
-  if (file.size > MAX_FILE_BYTES) throw new UploadRefused(`${name ?? (file as File).name ?? 'File'} is larger than 20 MB.`);
+  if (file.size > MAX_FILE_BYTES) throw new UploadRefused(tooLargeToSend(name ?? (file as File).name ?? 'File'));
   const fileName = name ?? (file as File).name ?? 'file';
   if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
@@ -127,10 +127,11 @@ const urls = new Map<string, Signal<string | null>>();
 /** The most of a stored file a page loads by itself (a preview, a player, a picture). */
 export const PREVIEW_MAX = 8 * 1024 * 1024;
 /**
- * The most a phone takes over its link, to play or to save. Through the meeting server it is a third more on the wire
- * (base64) out of the 256 MiB a PC gets there per day at full speed (runtime/devices/rendezvous/phone-traffic.ts RELAY_DAY_BUDGET).
+ * The `max` of a load somebody asked for on a phone: none (the 100 MB before were ours; the owner, 25.12.2026). Over PREVIEW_MAX
+ * the page names the size and waits for a tap, because through the meeting server a file is a third more on the wire (base64)
+ * out of the 256 MiB a PC gets there per day at full speed (runtime/devices/rendezvous/phone-traffic.ts RELAY_DAY_BUDGET).
  */
-export const PHONE_FILE_MAX = 100 * 1024 * 1024;
+export const ANY_SIZE = Number.POSITIVE_INFINITY;
 
 /**
  * 7-8.1 (a 25 MB and a 123 MB clip in a test chat showed as bare chips): why a picture or recording shows as a chip

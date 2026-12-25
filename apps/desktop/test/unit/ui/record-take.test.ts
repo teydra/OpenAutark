@@ -78,7 +78,8 @@ const { loadSession, session, sessionDisconnected } = await import('../../../src
 const { draftFor, draftsReady, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { newTake, saveTake, loadTake, dropTake } = await import('../../../src/ui/pwa/takes.ts');
 const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-devices.ts');
-const { chatUploadGuard, recoverChips, recordingsOf, MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { chatUploadGuard, recoverChips, recordingsOf, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { MAX_FILE_BYTES } = await import('../../../src/ui/lib/files.ts');
 
 const owner = { kind: 'owner', secure: true, allowedMethods: [] } as const;
 const useOwner = () => loadSession(async () => ({ ...owner, allowedMethods: [] }));
@@ -475,7 +476,7 @@ test('a take above what one chunked upload carries is refused before a byte goes
   chunks.length = 0;
   updateDraft('ch_big', { text: '', attachments: [] });
   await store('ch_big');
-  const big = { size: MEDIA_MAX_BYTES + 1, type: 'video/webm', slice: () => { throw new Error('read'); } } as unknown as Blob;
+  const big = { size: MAX_FILE_BYTES + 1, type: 'video/webm', slice: () => { throw new Error('read'); } } as unknown as Blob;
   await assert.rejects(uploadMedia(big, 'Video.webm', 'ch_big'), /larger than 300 MB/);
   assert.equal(chunks.length, 0);
   assert.ok(await loadTake(recordKey('ch_big')), 'the stored take stays');
