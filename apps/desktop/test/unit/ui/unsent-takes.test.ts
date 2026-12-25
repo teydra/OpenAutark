@@ -754,6 +754,81 @@ test('a video of the camera app is offered, not attached, when the same chat is 
   await dropOffered(key);
 });
 
+/** A person's recording key for a chat, and what the camera app hands back. */
+const keyOf = async (chat: string) => (await import('../../../src/ui/chat/composer/record-take.ts')).recordKey(chat);
+const newVideo = () => new File(['new video'], 'VID_9.mp4', { type: 'video/mp4' });
+
+test('a video of the camera app is kept when its chat was left meanwhile, and offered on the next visit', async () => {
+  await member('per_a');
+  const chat = 'ch_camera_left', key = await keyOf(chat);
+  await withCameraApp(chat, newVideo(), async (app) => {
+    app.draw(); await settle(); await settle();
+    app.slot().actions.recordVideo(); await settle();
+    app.leave(); await settle();
+    app.back(); await until(() => data.has(`take:${key}`));
+    assert.equal(await (data.get(`take:${key}`) as StoredTake | undefined)?.blob.text(), 'new video');
+    app.draw(); await until(() => !!app.slot().bar);
+    assert.deepEqual([app.slot().bar?.props.recovered, app.slot().bar?.props.file], [true, undefined]);
+  });
+  assert.equal(rows(key).length, 1);
+  await dropOffered(key);
+});
+
+test('Retake with the camera app, the chat left and opened again meanwhile: only the new video is kept', async () => {
+  await member('per_a');
+  const chat = 'ch_camera_again', key = await keyOf(chat), old = { ...take('old video', 1), mime: 'video/webm' };
+  await saveTake(key, old);
+  await withCameraApp(chat, newVideo(), async (app) => {
+    app.draw(); await until(() => !!app.slot().bar);
+    app.slot().bar!.props.onCapture(old);
+    app.leave(); app.draw(); await until(() => !!app.slot().bar);
+    app.back(); await until(() => (data.get(`take:${key}`) as StoredTake).id !== old.id);
+    await settle(); await settle();
+    assert.deepEqual(rows(key), [`take:${key}`]);
+    assert.equal(await (await loadTake(key))?.blob.text(), 'new video');
+  });
+  await dropOffered(key);
+});
+
+test('no room for a video of the camera app while another person is here: it says so, and only its author gets it back', async () => {
+  await member('per_a');
+  const chat = 'ch_camera_full', key = await keyOf(chat);
+  await withCameraApp(chat, newVideo(), async (app) => {
+    app.draw(); await settle(); await settle();
+    app.slot().actions.recordVideo(); await settle();
+    await member('per_b'); app.draw(); await settle();
+    full = true;
+    try { app.back(); await until(() => toasts.value.some((toast) => /no room/.test(toast.body ?? ''))); await settle(); } finally { full = false; }
+    assert.ok(toasts.value.some((toast) => toast.title === 'Recording not saved'));
+    for (let i = 0; i < 6; i++) await settle(); // longer than the look for a take needs
+    assert.equal(app.slot().bar, null, 'the other person sees nothing of it');
+    assert.equal(await loadTake(await keyOf(chat)), undefined);
+    await member('per_a'); app.draw(); await until(() => !!app.slot().bar);
+    assert.ok(app.slot().bar?.props.recovered);
+    assert.equal(app.slot().bar?.props.ownerKey, key);
+    assert.equal(await (await loadTake(key))?.blob.text(), 'new video');
+  });
+  for (const toast of toasts.value) dismissToast(toast.id);
+  await dropOffered(key);
+});
+
+test('Retake with the camera app, answered on another PC while the old take\'s bar is up: the new video takes its place', async () => {
+  await signIn({ kind: 'device', device: 'dev_a' });
+  const chat = 'ch_camera_retake_pc', key = await keyOf(chat), old = { ...take('old video', 1), mime: 'video/webm' };
+  await saveTake(key, old);
+  await withCameraApp(chat, newVideo(), async (app) => {
+    app.draw(); await until(() => !!app.slot().bar);
+    app.slot().bar!.props.onCapture(old);
+    await signIn({ kind: 'device', device: 'dev_b' }); app.draw(); await settle();
+    app.back(); await until(() => (data.get(`take:${key}`) as StoredTake).id !== old.id);
+    await settle(); await settle();
+    assert.deepEqual(rows(key), [`take:${key}`]);
+    assert.equal(await (await loadTake(key))?.blob.text(), 'new video');
+    assert.equal(app.slot().bar?.props.file, undefined, 'not attached by itself');
+  });
+  await dropOffered(key);
+});
+
 for (const meanwhile of ['nothing changed', 'another person came', 'the chat was left']) {
   test(`a photo of the camera app reaches the Composer, which adds it to its chat or says why not: ${meanwhile}`, async () => {
     await member('per_a');
