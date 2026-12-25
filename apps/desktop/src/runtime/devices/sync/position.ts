@@ -2,6 +2,12 @@
 // asked for again by its key, and whether the first run through it is still going on.
 // Owns: that record, and what a pull starts with. Never: asks another device or writes what it sent (pull.ts, apply.ts).
 
+import { withdrawnAt } from './employee.ts';
+import type { Entry } from './feed.ts';
+import { PLAN_PERSON } from './plan-person.ts';
+import { plansToAsk, wordOf } from '../../accounts/only-me.ts';
+import type { Db } from '../../db/database.ts';
+import type { UserEntry } from '../../numbers/types.ts';
 import type { KvRepo } from '../../store/kv.ts';
 import { CALLS_CLEARED, CLEARED_LIST } from './kinds/calls-cleared.ts';
 import type { Peer } from './kinds/kind.ts';
@@ -17,23 +23,37 @@ export const POSITION_NS = 'sync.pos';
  * `deviceUse`: ask once for the person's own device note, withheld by serve.ts from older clients.
  * `back`: a CEO's PC read a member's list from the start once with the app that takes a to-do off when they took it back
  * (3.1.55). One before it refused those removals, also from a member's PC that had the new app already.
+ * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
+ * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true }
+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number }
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed
  * over, the terms for each of `people` (the users' ids); the marks are saved with the answer, so a call that fails asks
- * again. `most`: what one request asks for by key; `ceos`: whether this is a CEO's PC.
+ * again. One request takes a page of them, the rest waits for the next (pull.ts). `own`: whose PC this is.
  */
-export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], most: number, ceos: boolean): Position {
-  const saved = kv.get<Position>(POSITION_NS, peer.id);
-  if (!saved) return { after: 0, epoch: '', retry: [], first: true, ownRow: true, cleared: true, terms: true, back: true, deviceUse: true };
+export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], own: UserEntry | undefined, db: Db): Position {
+  const saved: Position = kv.get<Position>(POSITION_NS, peer.id) ??
+    { after: 0, epoch: '', retry: [], first: true, ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true };
   const asks: Position['retry'] = [];
+  const turn = kv.get<number>(PLAN_PERSON, 'turn');
+  if (turn && saved.planTurn !== turn && own && peer.user.role === 'ceo') {
+    if (own.role === 'ceo') {
+      for (const line of db.all<Entry>("SELECT * FROM feed WHERE kind = 'accounts' AND gone = 1")) {
+        if (withdrawnAt(db, line) !== undefined) asks.push(['accounts', line.id]);
+      }
+    }
+    for (const row of db.all<{ id: string; h: string }>("SELECT id, h FROM feed WHERE kind = 'accounts' AND l < 0")) {
+      const holder = wordOf(row.h)?.ref;
+      if (holder ? holder === own.ref && own.n === peer.user.n : own.role === 'ceo') asks.push(['accounts', row.id]);
+    }
+  }
   if (!saved.ownRow && peer.user.role !== 'ceo') asks.push(['devices', String(peer.device.n)]);
   if (!saved.cleared) asks.push([CALLS_CLEARED, CLEARED_LIST]); // another person's PC, or one without the unit, answers nothing for it
   if (!saved.terms) for (const ref of people) asks.push(['terms', ref]);
-  if (!saved.deviceUse && ceos && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
-  if (saved.retry.length + asks.length > most) return saved;
-  const again = !saved.back && ceos && peer.user.role !== 'ceo';
-  return { ...saved, ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, retry: [...asks, ...saved.retry] };
+  if (!saved.plans && peer.user.n === own?.n) for (const id of plansToAsk(db)) asks.push(['accounts', id]);
+  if (!saved.deviceUse && own?.role === 'ceo' && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
+  const again = !saved.back && own?.role === 'ceo' && peer.user.role !== 'ceo';
+  return { ...saved, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...saved.retry] };
 }

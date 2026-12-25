@@ -2,12 +2,14 @@ package com.teydralab.autark.android.shell;
 
 // What the app remembers about full access, in its private storage (no backup: allowBackup is false).
 // Owns: which companies may use it, the Wi-Fi networks where wireless debugging was allowed, the last use,
-// whether it was Autark that switched USB debugging on, or wireless debugging in this moment, how the person had wireless debugging
-// before the pairing, whether only the person can switch that on here, and in which start of the phone a helper last came in.
+// whether it was Autark that switched USB debugging on, or wireless debugging in this moment, or has a pairing open, how the person had
+// wireless debugging before the pairing, whether only the person can switch that on here, and in which start of the phone a helper last came in.
 // Never: a key, a code or the name of a network the person did not allow there; what a PC did is kept as time and company only.
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -16,7 +18,7 @@ import java.util.Set;
 
 final class ShellState {
     private static final String FILE = "full_access", GRANT = "grant:", PRINTS = "networks", NAMES = "names", POINTS = "points",
-        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", OURS = "wireless_by_us", HAND = "by_hand", PAIRED = "paired", USED = "used", USER = "used_by", BOOT = "helper_boot";
+        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", OURS = "wireless_by_us", OURS_AT = "wireless_by_us_at", OURS_BOOT = "wireless_by_us_boot", HAND = "by_hand", PAIRED = "paired", PAIRS = "pairs", ANNOUNCED = "announced", USED = "used", USER = "used_by", BOOT = "helper_boot";
 
     private ShellState() { }
 
@@ -100,7 +102,19 @@ final class ShellState {
      *  its next start then switches it off, and does not take it for the person's own. */
     static boolean wirelessOurs(Context context) { return prefs(context).getBoolean(OURS, false); }
 
-    static void wirelessOurs(Context context, boolean now) { if (wirelessOurs(context) != now) prefs(context).edit().putBoolean(OURS, now).commit(); }
+    static void wirelessOurs(Context context, boolean now) {
+        if (now) prefs(context).edit().putBoolean(OURS, now).putLong(OURS_AT, SystemClock.elapsedRealtime()).putInt(OURS_BOOT, boot(context)).commit();
+        else if (wirelessOurs(context)) prefs(context).edit().putBoolean(OURS, now).commit();
+    }
+
+    /** How long ago it noted that, in ms; -1: before this start of the phone, or by an Autark that noted no time. */
+    static long oursFor(Context context) {
+        long at = prefs(context).getLong(OURS_AT, -1);
+        return at < 0 || prefs(context).getInt(OURS_BOOT, -1) != boot(context) ? -1 : SystemClock.elapsedRealtime() - at;
+    }
+
+    /** The helper switched it off itself, `ago` ms ago: a note from before that is done with, and what is on now is the person's own. */
+    static void helperSwitchedOff(Context context, long ago) { if (oursFor(context) > ago) wirelessOurs(context, false); }
 
     /** Android refused the app wireless debugging although it has the right to settings (a 17 beta, December 2026): after each restart the person switches it on. */
     static boolean byHand(Context context) { return prefs(context).getBoolean(HAND, false); }
@@ -112,8 +126,22 @@ final class ShellState {
 
     static void pairedNow(Context context) { prefs(context).edit().putLong(PAIRED, System.currentTimeMillis()).apply(); }
 
-    /** A helper came in. It does not outlive a restart of the phone. */
-    static void cameNow(Context context) { prefs(context).edit().putInt(BOOT, boot(context)).apply(); }
+    /** Autark has a pairing open for a renewal: noted on disk before it opens, and taken off when it has ended (ShellReturn.care). */
+    static boolean pairs(Context context) { return prefs(context).getBoolean(PAIRS, false); }
+
+    static void pairs(Context context, boolean now) { prefs(context).edit().putBoolean(PAIRS, now).commit(); }
+
+    /** When a renewal last looked for its port over Wi-Fi, 0: never. On disk, because a phone that ends apps often would do it at each start. */
+    static long announced(Context context) { return prefs(context).getLong(ANNOUNCED, 0); }
+
+    static void announcedNow(Context context) { prefs(context).edit().putLong(ANNOUNCED, System.currentTimeMillis()).apply(); }
+
+    /** A helper came in. It does not outlive a restart of the phone, and on Android 12 neither do the access points Android was told. */
+    static void cameNow(Context context) {
+        SharedPreferences.Editor edit = prefs(context).edit();
+        if (Build.VERSION.SDK_INT < 33 && prefs(context).getInt(BOOT, -1) != boot(context)) edit.remove(POINTS);
+        edit.putInt(BOOT, boot(context)).apply();
+    }
 
     /** One came in since the phone started, so it may still run; true also where nothing is noted (set up before 3.1.62). */
     static boolean mayLive(Context context) { return prefs(context).getInt(BOOT, boot(context)) == boot(context); }

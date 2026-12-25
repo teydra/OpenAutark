@@ -1,6 +1,6 @@
 // Desktop-only glue between the window and Electron main (window.workforce, see
 // shared/api/desktop.ts): update state, notification-click navigation, the pre-restart draft
-// flush and the "safe to restart" signal (sent on change only; not while someone dictates or talks).
+// flush and the "safe to restart" signal (sent on change only; not while someone dictates or talks, or a stopped take has no words yet).
 // Owner 19.11.2026: the page's "voice live" (voice-live.ts) goes to main (voiceLive: a hidden window keeps full speed) and,
 // on the phone, to the Android app (native port {t:'voice.live', on, kind, connected}; the app's {t:'voice.stop'} – its "End" in the
 // notification – ends every call, conversation and dictation here: stopAllVoice); the call the page holds goes to the
@@ -92,7 +92,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
       view: route.value.view,
       overlayOpen: panelOpen.value,
       composerDirty: !!draft && (draft.text.trim().length > 0 || draft.attachments.length > 0),
-      listening: dictating.value !== null || voiceSession.value !== null || realtimeChat.value !== null,
+      listening: dictating.value !== null || transcribing.value.size > 0 || voiceSession.value !== null || realtimeChat.value !== null,
     }));
   });
 }
@@ -158,7 +158,8 @@ export function startDesktopBridge(): void {
   }
   if (platform !== 'desktop' || !bridge) return;
   const desktop = bridge;
-  follow(voice.live, (on) => desktop.voiceLive?.(on));
+  // A stopped take counts until its words are there: a hidden window goes on at full speed, and a close waits for them.
+  follow(computed(() => voice.live.value || transcribing.value.size > 0), (on) => desktop.voiceLive?.(on));
   follow(voice.call, (call) => desktop.bubbleCall?.(JSON.parse(call) as BubbleCall | null));
   desktop.onEndCall?.(endCallHere);
   const { updates } = bridge;

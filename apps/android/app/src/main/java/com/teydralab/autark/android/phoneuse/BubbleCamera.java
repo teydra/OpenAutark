@@ -1,7 +1,7 @@
 // Owns: the bubble's own camera (Stanislaus, 20.12.2026: "Kamera als Vorschau über der App, nie die Kamera-App; das
 // Panel bleibt, wird durchsichtig; mehrere Fotos und Videos, alle angehängt"; 22.12.2026: the camera button is the
 // shutter, an x beside it, nothing over anything, more settings). A rounded preview window of its own (accessibility
-// overlay, no focus, FLAG_SECURE) beside the open panel – where it stands is BubbleMedia.beside – shows the whole picture
+// overlay, no focus) beside the open panel – where it stands is BubbleMedia.beside – shows the whole picture
 // the photo will be; CameraFrame draws on it, CameraBar has its settings (CameraSettings), CameraLens says what the lens
 // can. Two fingers zoom, a tap focuses there. The shot itself is the panel's camera button (TodoButton): press() takes a
 // photo, starts a video or ends the running one, after the self-timer when one is set. Every photo (upright, in its shape
@@ -243,13 +243,15 @@ final class BubbleCamera {
         WindowManager.LayoutParams window = new WindowManager.LayoutParams(at[2], at[3],
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED | WindowManager.LayoutParams.FLAG_SECURE,
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         window.gravity = Gravity.TOP | Gravity.START;
         window.x = at[0];
         window.y = at[1];
         TodoButton.inScreen(window);
-        try { windows.addView(box, window); } catch (RuntimeException refused) { return false; }
+        ScreenShare.privateWindow(box, true);
+        try { windows.addView(box, window); }
+        catch (RuntimeException refused) { ScreenShare.privateWindow(box, false); return false; }
         frame = box;
         params = window;
         view = texture;
@@ -756,6 +758,7 @@ final class BubbleCamera {
         params = null;
         view = null;
         if (box != null) try { windows.removeViewImmediate(box); } catch (RuntimeException gone) { /* already gone */ }
+        if (box != null) ScreenShare.privateWindow(box, false);
         if (thread != null) thread.quitSafely();
     }
 }

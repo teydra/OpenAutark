@@ -180,8 +180,8 @@ export function onPc(action: ActionDescription, target: DeviceTarget): ActionDes
 /** B-075: the argument naming another company on this PC, on any call (registry.ts takes it off before validation). */
 export const COMPANY_ARG = 'company';
 
-/** Another company on this PC a call runs in: its data folder, its name, and the name of the company that sends the call. */
-export interface CompanyTarget { dir: string; name: string; from: string }
+/** Another company on this PC a call runs in: its id (null: the first one), its data folder, its name, and the name of the company that sends the call. */
+export interface CompanyTarget { id: string | null; dir: string; name: string; from: string }
 
 const THIS_COMPANY = /^this(?: company| one)?$/i;
 
@@ -209,7 +209,7 @@ function resolveCompany(services: RuntimeServices, value: string): CompanyTarget
   const company = matches[0];
   const dir = app && companyFolder(app, company.id);
   if (company.current || !dir) return null;
-  return { dir, name: nameOf(company), from: companies.find((entry) => entry.current)?.label ?? 'another company' };
+  return { id: company.id, dir, name: nameOf(company), from: companies.find((entry) => entry.current)?.label ?? 'another company' };
 }
 
 /** Why nothing goes from this company to the person's other ones: they are an employee here, so what came back would be their employer's. Undefined where it may. */

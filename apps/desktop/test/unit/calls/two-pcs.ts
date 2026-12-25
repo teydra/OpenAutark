@@ -107,6 +107,7 @@ function synced(a: Pc, b: Pc) {
 
 /** One channel of the phone's link: what PhoneLinks needs of a SecureChannel, and the phone's end of it. */
 class Channel {
+  readonly peerPub = new Uint8Array(32); // the key the phone proved: every call carries it as `via`
   closed = false;
   toPhone: (frame: any) => void = () => undefined;
   private readonly heard: Array<(frame: unknown) => void> = [];

@@ -37,12 +37,15 @@
 // Owns: the run-state file, the launch decision and the quit marks. Never: imports electron (index.ts
 // and desktop.ts pass values in) or registers anything with the OS (launcher-tasks.ts, launcher-windows.ts).
 
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { REMOVED_FILE } from '../shared/model/companies.ts';
+import { resting } from '../shared/model/company-rest.ts';
 import { CRASH_ENDS, failsOf, needOf, type Need } from '../shared/model/company-need.ts';
 import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, UPDATE_GRACE_MS, WORK_STATE_FILE, type NextDue, type QuitBy, type RunState, type WorkState } from '../shared/model/launch.ts';
 
+export const REST_ONLY_FLAG = '--rest-only';
 export const LAUNCHER_FLAG = '--launcher';
 export const BACKGROUND_FLAG = '--background';
 export const SIGN_IN_FLAG = '--sign-in'; // the Linux autostart entry's start
@@ -81,6 +84,7 @@ export interface LaunchDecision {
   reason: 'start' | 'unexpected' | 'capped' | 'quit' | 'updating' | 'resume' | 'signin' | 'needed' | 'unneeded';
   write?: RunState; // the state to write now (none: leave the file as it is)
   notice?: LaunchNotice;
+  restOnly?: true; // the Windows task hands over a file wake, not a due task
   handoff?: true; // a Windows task start that goes on: start the app again detached (it writes the state)
 }
 
@@ -94,7 +98,8 @@ export function decideLaunch(input: LaunchInput): LaunchDecision {
   const decision = decide(input);
   if (input.source !== 'task' || !decision.start) return decision;
   const { start, reason, notice } = decision; // no write: the detached start decides again and writes
-  return { start, reason, ...(notice ? { notice } : {}), handoff: true };
+  const restOnly = reason === 'needed' && input.need?.why === 'files';
+  return { start, reason, ...(notice ? { notice } : {}), handoff: true, ...(restOnly ? { restOnly: true as const } : {}) };
 }
 
 function decide(input: LaunchInput): LaunchDecision {
@@ -199,12 +204,22 @@ export function writeRunState(dataDir: string, state: RunState, log?: (line: str
   }
 }
 
+/** The helper saw a rest before starting us. A quit or a removal on the way wins, as does uncertainty. */
+function mayResumeRest(dataDir: string, previous: RunState | undefined): boolean {
+  if (!resting(previous) || !Number.isFinite(previous?.at) || existsSync(path.join(dataDir, REMOVED_FILE))) return false;
+  const work = readWorkState(dataDir);
+  return work?.v === 1 && Number.isFinite(work.at) && typeof work.open === 'boolean' &&
+    (work.next === null || Number.isFinite(work.next)) && work.removed === undefined;
+}
+
 /** Reads the state, decides and writes the new state (index.ts, before anything else starts). */
-export function beginLaunch(input: Omit<LaunchInput, 'previous' | 'need' | 'bootAt'> & { dataDir: string; bootAt: SessionStart; mode?: LaunchMode }): LaunchDecision {
+export function beginLaunch(input: Omit<LaunchInput, 'previous' | 'need' | 'bootAt'> & { dataDir: string; bootAt: SessionStart; mode?: LaunchMode; restOnly?: boolean }): LaunchDecision {
   const previous = readRunState(input.dataDir);
+  if (input.restOnly && !mayResumeRest(input.dataDir, previous)) return { start: false, reason: 'quit' };
   const bootAt = sessionSince(input.bootAt, previous?.at);
-  const resting = previous?.state === 'quit' && previous.by === 'rest' && previous.at >= bootAt;
-  const need = input.mode === 'wake' || resting ? readNeed(input.dataDir, input.now, bootAt) ?? null : undefined;
+  const sameSessionRest = previous && resting(previous) && previous.at >= bootAt;
+  const need = input.mode === 'wake' || sameSessionRest ? readNeed(input.dataDir, input.now, bootAt) ?? null : undefined;
+  if (input.source !== 'person' && need?.why === 'files' && !mayResumeRest(input.dataDir, previous)) return { start: false, reason: 'quit' };
   const decision = decideLaunch({ ...input, previous, bootAt, ...(need === undefined ? {} : { need }) });
   if (decision.write) writeRunState(input.dataDir, decision.write);
   return decision;
@@ -237,6 +252,11 @@ export class RunStateMarks {
   /** The quit mark of this process (none yet: undefined). */
   get by(): QuitBy | undefined {
     return this.mark;
+  }
+
+  /** A helper found this instance still holding the lock. A quit here wins even if its file write failed. */
+  mayResumeRest(): boolean {
+    return this.mark === 'rest' && mayResumeRest(this.dataDir, readRunState(this.dataDir));
   }
 
   quit(by: QuitBy, awake = false): void {

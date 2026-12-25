@@ -150,7 +150,21 @@ test('listenWords: the person stopping the second listen is never taken for "no 
   const stop = new AbortController();
   stop.abort();
   const gone = new WorkforceError('unavailable', 'gone');
-  await assert.rejects(listenWords(listenerOf({ acc_a: INCIDENT, acc_b: gone }).listen, { ...ASK, signal: stop.signal }), (error: unknown) => error === gone);
+  const idle = listenerOf({ acc_a: INCIDENT, acc_b: gone });
+  await assert.rejects(listenWords(idle.listen, { ...ASK, signal: stop.signal }), (error: unknown) => error === stop.signal.reason);
+  assert.equal(idle.asked.length, 0);
+  const mid = new AbortController();
+  await assert.rejects(listenWords(async (input) => {
+    const first = await idle.listen(input);
+    mid.abort();
+    return first;
+  }, { ...ASK, signal: mid.signal }), (error: unknown) => error === mid.signal.reason);
+  assert.equal(idle.asked.length, 1, 'no second account after a stop');
+  const late = new AbortController();
+  await assert.rejects(listenWords(async (input) => {
+    if (input.avoid?.includes('acc_a')) late.abort();
+    return idle.listen(input);
+  }, { ...ASK, signal: late.signal }), (error: unknown) => error === gone);
   await assert.rejects(listenWords(listenerOf({ acc_a: INCIDENT, acc_b: gone }).listen, ASK), (error: unknown) => isNotTranscript(error), 'a failure of its own: the first answer\'s');
 });
 
