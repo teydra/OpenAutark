@@ -1,5 +1,5 @@
 // Settings › Plugins: whether a dashboard shows, and every folder of <data>/plugins as a row – what it is, what is true of it
-// now, and Show, Pause, Open folder and Remove. The list, the choice and the actions are the ones the bar uses
+// now (of its own code: PluginCode.tsx), and Show, Pause, Open folder and Remove. The list, the choice and the actions are the ones the bar uses
 // (plugins/plugins.ts), so both always say the same. With the switch on and nothing to show, the ways to get a dashboard
 // stand right under it; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
 // Owns: these rows and their words. Never: decides which dashboard shows (shared/model/plugins.ts) or reads a plugin's file.
@@ -15,18 +15,30 @@ import { buildWithAi, chooseDashboard, listError, mayChange, pausePlugin, plugin
 import { DASHBOARD_READS, DASHBOARD_WEB } from '../plugins/words.ts';
 import { act, ActionButton, Group, Note, Row, Toggle, useBusy, useInline } from './controls.tsx';
 import { openPathHere } from './open-file.ts';
+import { codeState, PluginCode } from './PluginCode.tsx';
 import { thePc } from './place.ts';
 
-const WHAT = 'A plugin is a folder you add to Autark. It brings a dashboard: a page of your own, one click away next to Tasks.';
+const WHAT = 'A plugin is a folder you add to Autark. It can bring a dashboard, which is a page of your own one click away next to Tasks, and new tools for your agents.';
 /** settings.plugins counts for one PC and one company (shared/model/settings-scope.ts). */
 const WHERE = `What you show or pause here counts for this company on ${thePc}, not on other PCs.`;
+
+/** What the sentences on dashboards do not cover: code. */
+const CODE_MORE = 'A plugin that runs code can do far more, and its row says so.';
 
 /** The PC's own window always has a bin; a phone or a browser may be on a runtime without one (runtime/plugins/copy.ts). */
 const BIN = bridge ? 'Its folder goes to the Recycle Bin.' : 'Its folder goes to the Recycle Bin, or to plugins/.removed on a computer without one.';
 
-/** What is true of a plugin now, in one quiet line. */
+const showsLine = (plugin: PluginInfo): string => plugin.id === shown.value?.id ? 'Its dashboard shows now' : 'Its dashboard is not shown';
+
+/** What is true of a plugin now, in one quiet line. With code of its own, what is said of the web is said of its dashboard alone. */
 function stateLine(plugin: PluginInfo): string {
-  const state = plugin.paused ? `Paused on ${thePc}` : plugin.dashboard === undefined ? 'No dashboard' : plugin.id === shown.value?.id ? 'Shows now' : 'Not shown';
+  if (plugin.code) {
+    const state = plugin.paused ? `Paused on ${thePc}` : codeState(plugin.code);
+    if (plugin.dashboard === undefined) return state;
+    return [state, plugin.paused ? '' : showsLine(plugin), plugin.internetHeld ? 'Secure mode keeps its dashboard off the internet' : ''].filter(Boolean).join(' · ');
+  }
+  const fine = !plugin.problem && plugin.id !== shown.value?.id; // it lacks nothing: only another dashboard, or none, is the one that shows
+  const state = plugin.paused ? `Paused on ${thePc}` : plugin.dashboard === undefined ? 'No dashboard' : `${fine ? 'Ready · ' : ''}${showsLine(plugin)}`;
   const web = plugin.internetHeld ? 'Secure mode keeps it off the internet' : plugin.internet ? 'Can use the internet' : '';
   return [state, web].filter(Boolean).join(' · ');
 }
@@ -36,9 +48,11 @@ function PluginRow(props: { plugin: PluginInfo }) {
   const inline = useInline();
   const canChange = mayChange();
   const canShow = canChange && ready.value.some((one) => one.id === plugin.id) && plugin.id !== shown.value?.id;
-  const canPause = canChange && (plugin.paused || plugin.dashboard !== undefined); // without a dashboard there is nothing to pause
+  const canPause = canChange && (plugin.paused || plugin.dashboard !== undefined || plugin.code !== undefined); // without either there is nothing to pause
   const canOpen = can('files.listPath');
   const canRemove = can('plugins.remove');
+  /** No fault in a file that an agent could mend: what this PC does not run, or what waits for the person's click. */
+  const told = !plugin.paused && (plugin.code?.status === 'off' || plugin.code?.status === 'waiting');
   const pauseLabel = plugin.paused ? 'Resume' : 'Pause';
   const show = () => void inline.run(() => chooseDashboard(plugin.id));
   const pause = () => void inline.run(() => pausePlugin(plugin.id, !plugin.paused));
@@ -62,7 +76,8 @@ function PluginRow(props: { plugin: PluginInfo }) {
       hint={<>
         {plugin.about && <div>{plugin.about}</div>}
         <div>{stateLine(plugin)}</div>
-        {plugin.problem && <div><Note tone="error">Needs a fix: {plugin.problem}</Note></div>}
+        {plugin.problem && <div><Note tone="error">{told ? '' : 'Ask an agent to fix this: '}{plugin.problem}</Note></div>}
+        {plugin.code && <PluginCode plugin={plugin} code={plugin.code} />}
       </>}>
       {canShow && action('Show', show)}
       {canPause && action(pauseLabel, pause)}
@@ -77,8 +92,8 @@ function dashboardLine(on: boolean, list: readonly PluginInfo[] | undefined): st
   if (!on) return 'No dashboard shows';
   if (!list) return listError.value ? 'Your plugins could not be read' : 'Loading…';
   if (shown.value) return `${shown.value.title} shows now`;
-  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one' : 'Paused';
-  return mayChange() ? 'You have none yet. The first one you add shows by itself' : 'There is none yet';
+  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one.' : 'Paused';
+  return mayChange() ? 'You have none yet. The first one you add shows by itself.' : 'There is none yet';
 }
 
 export function PluginsPage() {
@@ -106,12 +121,12 @@ export function PluginsPage() {
           </Row>
         )}
         {missing && pickFolder && (
-          <Row label="Add a folder" hint="A plugin you already have on this PC. Autark makes its own copy">
+          <Row label="Add a folder" hint="A plugin you already have on this PC. Autark makes its own copy.">
             <ActionButton label="Choose…" busy={adding} onClick={() => void add()} />
           </Row>
         )}
       </Group>
-      <Group title="Your plugins" id="settings-plugins" hint={`${DASHBOARD_READS} ${DASHBOARD_WEB}`}
+      <Group title="Your plugins" id="settings-plugins" hint={`${DASHBOARD_READS} ${DASHBOARD_WEB} ${CODE_MORE}`}
         actions={!missing && (canBuild || pickFolder) ? (
           <>
             {canBuild && <button type="button" class="button ghost small" onClick={() => void buildWithAi()}>Build one with AI</button>}

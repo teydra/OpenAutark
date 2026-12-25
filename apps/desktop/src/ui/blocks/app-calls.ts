@@ -161,6 +161,7 @@ const TOOL_LABEL: Record<string, string> = {
   [APP_TOOLS.record]: 'Asked for a recording',
   [APP_TOOLS.rpc]: 'Called the app',
   [APP_TOOLS.listen]: 'Listened to an app event',
+  [APP_TOOLS.call]: 'Called its own code',
 };
 
 /** The words and the bridge name of one entry (only names the ring already sanitized). */

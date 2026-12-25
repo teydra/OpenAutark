@@ -4,7 +4,8 @@
 // theme tokens on :root, events, to-do completion, file hand-back (wf.upload posts the Blob
 // itself – a structured-clone handle, no base64 over the bridge), prompts, persisted state,
 // charts, mermaid, fullscreen request and auto-height; in a view of <data>/pages and in a
-// plugin's dashboard also the app's RPC and events (wf.rpc, wf.listen), and the first script error of a load for a host that asks for it.
+// plugin's dashboard also the app's RPC and events (wf.rpc, wf.listen), in a dashboard its plugin's own code (wf.call),
+// and the first script error of a load for a host that asks for it.
 // Never: touches the network, reads parent DOM, or claims to approve anything – every call is
 // an ordinary "via mini-app" event the host may rate-limit or refuse.
 
@@ -73,8 +74,9 @@ window.addEventListener('message', (event: MessageEvent) => {
     else waiter.resolve(frame.result);
     return;
   }
-  // Heartbeat of the host's CPU watchdog: answering proves this frame's thread is not stuck.
-  if (frame.method === APP_METHODS.ping && frame.id !== undefined) { post({ id: frame.id, result: {} }); return; }
+  // Heartbeat of the host's CPU watchdog: answering proves this frame's thread is not stuck. A look at a dashboard
+  // (ui/plugins/look-page.tsx) asks for its size with it, which nobody outside this document can read.
+  if (frame.method === APP_METHODS.ping && frame.id !== undefined) { post({ id: frame.id, result: (frame.params as { size?: true } | undefined)?.size ? contentSize() : {} }); return; }
   if (frame.method === APP_METHODS.hostContextChanged) applyContext(frame.params as AppHostContext);
   else if (frame.method) emit(frame.method, frame.params);
 });
@@ -107,6 +109,13 @@ function reportSize(): void {
   if (height === lastHeight) return;
   lastHeight = height;
   notify(APP_METHODS.sizeChanged, { width: document.documentElement.clientWidth, height });
+}
+
+/** The document's size with all it holds; the width only counts where the page can be scrolled sideways. */
+function contentSize(): { width: number; height: number } {
+  const root = document.documentElement;
+  const shut = [root, document.body].some((element) => element && /hidden|clip/.test(getComputedStyle(element).overflowX));
+  return { width: shut ? root.clientWidth : root.scrollWidth, height: root.scrollHeight };
 }
 
 // ------------------------------------------------------------------ tiny SVG charts
@@ -212,6 +221,10 @@ const wf = {
   /** A view in <data>/pages or a dashboard: one of the app's calls a page has (`rpc.methods` marks them with `page`); rejects with the app's message. */
   async rpc<T = unknown>(method: string, params?: Json): Promise<T> {
     return (await callTool(APP_TOOLS.rpc, { method, params: params ?? null })).result as T;
+  },
+  /** A dashboard: runs a method of its plugin's own code (autark.method); rejects with the reason, and the file and line where there is one. */
+  async call<T = unknown>(name: string, input?: Json): Promise<T> {
+    return (await callTool(APP_TOOLS.call, { name, input: input ?? null })).result as T;
   },
   /** A view in <data>/pages or a dashboard: `fn` hears one of the app's events. */
   async listen(event: string, fn: (data: unknown) => void): Promise<() => void> {

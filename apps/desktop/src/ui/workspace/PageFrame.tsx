@@ -1,7 +1,8 @@
 // The frame of a view somebody built: a page of <data>/pages in a pane tab (PageView.tsx) or a plugin's dashboard
 // (ui/plugins/DashboardView.tsx). The document has an opaque origin and speaks the mini-tools' bridge (shared/blocks/app-bridge.ts)
 // with the same helper wf.js, plus the app's RPC (wf.rpc) and events (wf.listen), both over the pages' own connection (rpc.page):
-// the PC decides what it may call. The theme follows. What differs comes in: the address, where its state is kept, what a link does.
+// the PC decides what it may call. The theme follows. What differs comes in: the address, where its state is kept, what a link does,
+// and for a dashboard the way to its plugin's own code (wf.call).
 // Owns: that frame and its bridge. Never: reads the document itself, decides what a view may call (runtime/security/page-calls.ts)
 // or calls for it as the window.
 
@@ -18,6 +19,10 @@ export interface PageFrameProps {
   /** What a screen reader calls it. */
   title: string;
   state: { get(): unknown; set(state: unknown): unknown };
+  /** What carries its calls and events; absent: the pages' own connection. A look brings its own (ui/plugins/look-page.tsx). */
+  line?: Pick<typeof rpc.page, 'call' | 'on'>;
+  /** wf.call: a method of the plugin's own code. The view names the method, never the plugin. Absent: a page, which has no code. */
+  call?(name: string, input: unknown): Promise<unknown>;
   /** `clicked`: the person has just clicked in the view. Rejects with why it could not; the view gets that text. */
   openLink(url: string, clicked: boolean): Promise<void>;
   /** The first script error of a load. Without it the view keeps its errors to itself. */
@@ -27,6 +32,8 @@ export interface PageFrameProps {
   /** Each load of the frame, also one the view started itself. */
   onLoad?(): void;
 }
+
+const NO_CODE = 'wf.call runs a method of a plugin\'s own code, and a page has none. A plugin with a dashboard and a plugin.ts has both.';
 
 export function PageFrame(props: PageFrameProps) {
   const ref = useRef<HTMLIFrameElement>(null);
@@ -41,13 +48,19 @@ export function PageFrame(props: PageFrameProps) {
     const clicks = watchFrameClicks();
     let reported = false;
     const post = (message: Record<string, unknown>) => frame.contentWindow?.postMessage({ jsonrpc: '2.0', ...message }, '*');
+    const line = latest.current.line ?? rpc.page;
     const tool = async (tool: unknown, args: Record<string, unknown>): Promise<BridgeResult> => {
       switch (tool) {
-        case APP_TOOLS.rpc: return toolResult({ result: await rpc.page.call(String(args.method), args.params ?? undefined) });
+        case APP_TOOLS.rpc: return toolResult({ result: await line.call(String(args.method), args.params ?? undefined) });
         case APP_TOOLS.listen: {
           const event = String(args.event);
-          if (!offs.has(event)) offs.set(event, rpc.page.on(event, (data) => post({ method: `event/${event}`, params: data })));
+          if (!offs.has(event)) offs.set(event, line.on(event, (data) => post({ method: `event/${event}`, params: data })));
           return toolResult({ ok: true });
+        }
+        case APP_TOOLS.call: {
+          const { call } = latest.current;
+          if (!call) return toolError(NO_CODE);
+          return toolResult({ result: await call(String(args.name), args.input ?? undefined) });
         }
         case APP_TOOLS.stateGet: return toolResult({ state: await latest.current.state.get() });
         case APP_TOOLS.stateSet: await latest.current.state.set(args.state ?? null); return toolResult({ ok: true });

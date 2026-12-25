@@ -34,6 +34,7 @@ export const APP_TOOLS = {
   record: 'wf_record', // { mode: audio|video, maxSeconds?, script? } → stored file, only after the human records and sends in the host
   rpc: 'wf_rpc', // { method, params } → { result }: the app's RPC, for views of <data>/pages and plugins' dashboards only (ui/workspace/PageFrame.tsx)
   listen: 'wf_listen', // { event } → then the host posts `event/<name>` with its data: the app's events, for those views only
+  call: 'wf_call', // { name, input } → { result }: a method of the plugin's own code, for a plugin's dashboard only
 } as const;
 
 export interface AppHostContext {

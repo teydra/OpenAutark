@@ -64,7 +64,8 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   /** The interface at one size, connected, with the few things every step looks at. */
   const open = async (size) => {
     const phone = size.width < 600;
-    const context = await browser.newContext({ viewport: size, deviceScaleFactor: phone ? 2 : 1, ...(phone ? { isMobile: true, hasTouch: true } : {}) });
+    // Density 1 on purpose: Chrome's emulation gives a sandboxed frame only 1/density of its size, which no real screen does.
+    const context = await browser.newContext({ viewport: size, deviceScaleFactor: 1, ...(phone ? { isMobile: true, hasTouch: true } : {}) });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     page.on('pageerror', (error) => errors.push(error.message));
@@ -142,6 +143,7 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   await tab.click();
   await phone.runs('Second');
   await phone.fits('the dashboard on a phone');
+  assert.equal(await phone.frame.locator('body').evaluate(() => innerWidth), 360, 'the dashboard has the whole width of the phone');
   await phone.shot('04-phone');
 
   // ---- Settings › Plugins: another one shows, pause and resume, the dashboard off and on

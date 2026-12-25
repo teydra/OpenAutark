@@ -2,7 +2,8 @@
 // folder with an index.html in <data>/plugins is an icon in the bar without a restart and opens over the whole zone; it reads
 // through wf.rpc, keeps its state over a changed file, reaches no website by itself – also right after the click that opened
 // it – but on the person's click; its script error stands with the plugin and goes once it is mended; phone width; paused and
-// removed while it is open; light and dark. A temp profile, the demo engine.
+// removed while it is open; light and dark; its own code (plugin.ts) answers its page, and an error in it comes with its file and
+// line. A temp profile, the demo engine.
 // Owns: these user paths. Never: touches the person's profile, or checks Settings › Plugins.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -39,6 +40,19 @@ const GARDEN = (word, api, more = '') => `<title>Garden</title><style>body { col
   });
   ${more}
 </script>`;
+
+/** Its own code: one method that answers and one that breaks, in line 4. */
+const CODE = `export default (autark) => {
+  autark.method('sum', ({ a, b }: { a: number; b: number }) => a + b);
+  autark.method('water', () => {
+    throw new Error('The well is dry.');
+  });
+};
+`;
+/** What the page adds to ask it. */
+const ASKS = `for (const id of ['sum', 'broken']) document.body.append(Object.assign(document.createElement('p'), { id }));
+  wf.ready.then(() => wf.call('sum', { a: 2, b: 3 })).then((sum) => say('sum', String(sum)), (error) => say('sum', error.message));
+  wf.ready.then(() => wf.call('water')).then(() => say('broken', 'answered'), (error) => say('broken', error.message));`;
 
 test('plugins: the plus explains, a folder is a dashboard in the bar', { timeout: 420_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-plugins-'));
@@ -150,6 +164,18 @@ test('plugins: the plus explains, a folder is a dashboard in the bar', { timeout
   await runs('Third');
   await until(problem, (text) => !text);
   assert.equal(await frame.locator('#word').textContent(), 'Third', 'taking the error back leaves it standing');
+
+  // ---- a plugin.ts beside it: the page calls its methods (a fresh company is in Trust AI, so the code runs at once)
+  await writeFile(path.join(garden, 'plugin.ts'), CODE);
+  await until(async () => (await rpc.call('plugins.list'))[0]?.code?.status, (status) => status === 'running' || status === 'resting');
+  await writeFile(path.join(garden, 'index.html'), GARDEN('Fourth', api, ASKS));
+  await runs('Fourth');
+  await frame.locator('#sum', { hasText: '5' }).waitFor();
+  await frame.locator('#broken', { hasText: 'plugin.ts, line 4: The well is dry.' }).waitFor();
+  assert.equal(await problem(), undefined, 'an error the page caught is no problem of the plugin');
+  await shot('05b-own-code');
+  await writeFile(path.join(garden, 'index.html'), GARDEN('Third', api));
+  await runs('Third');
 
   // ---- phone width: the first tab, without a word under it
   await size(400, 780);

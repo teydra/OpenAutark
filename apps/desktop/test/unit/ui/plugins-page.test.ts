@@ -10,13 +10,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
+import type { PluginCodeInfo, PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
 import { Node, tinyDocument } from '../../helpers/dom-node.ts';
 import { build, test } from '../../helpers/esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
-const REAL = /(settings[\\/](PluginsPage|controls)\.tsx|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
+const REAL = /(settings[\\/](PluginsPage|PluginCode|controls)\.tsx|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/]rpc-error\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
@@ -37,7 +37,7 @@ const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact';
-    export { PluginsPage } from './settings/PluginsPage.tsx';` },
+    export { PluginsPage } from './settings/PluginsPage.tsx'; export { RpcError } from './lib/rpc-error.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -70,6 +70,8 @@ interface Setup {
   picks?: string | null | false;
   /** What a call is refused with. */
   fails?: Record<string, string>;
+  /** plugins.allow finds other files than those shown; after it the list has these plugins. */
+  moved?: PluginInfo[];
 }
 
 async function page(setup: Setup = {}) {
@@ -84,6 +86,10 @@ async function page(setup: Setup = {}) {
     answer: async (method: string, params: unknown) => {
       if (method === 'plugins.list' && !setup.fails?.[method]) return setup.list ?? new Promise(() => {});
       calls.push([method, params]);
+      if (method === 'plugins.allow' && setup.moved) {
+        setup.list = setup.moved;
+        throw new (context.page as { RpcError: new (data: object) => Error }).RpcError({ code: 'conflict', message: 'changed', retriable: false });
+      }
       if (setup.fails?.[method]) throw new Error(setup.fails[method]);
       return undefined;
     },
@@ -134,10 +140,10 @@ test('each row says what is true of its plugin now, and a change reaches the ope
     plugin('broken', { dashboard: undefined, problem: 'It has no index.html', createdAt: 4 }),
   ] });
   assert.match(at.text(), /Garden shows now/);
-  assert.match(at.text(), /GardenBeds and wateringShows now · Can use the internet/);
-  assert.match(at.text(), /WeatherNot shown · Secure mode keeps it off the internet/);
+  assert.match(at.text(), /GardenBeds and wateringIts dashboard shows now · Can use the internet/);
+  assert.match(at.text(), /WeatherReady · Its dashboard is not shown · Secure mode keeps it off the internet/);
   assert.match(at.text(), /OldPaused on this PC/);
-  assert.match(at.text(), /BrokenNo dashboardNeeds a fix: It has no index\.html/);
+  assert.match(at.text(), /BrokenNo dashboardAsk an agent to fix this: It has no index\.html/);
   assert.ok(!at.buttons().includes('Show Garden'), 'what shows already has no Show');
   assert.ok(at.buttons().includes('Show Weather'));
   for (const name of ['Old', 'Broken']) assert.ok(!at.buttons().includes(`Show ${name}`), `${name} cannot show, so it is not offered`);
@@ -235,4 +241,74 @@ test('what the page says a dashboard can read and cannot do is what its connecti
   for (const method of ['messages.list', 'tasks.list', 'calendar.list', 'agents.list', 'knowledge.list', 'files.read']) assert.ok(may.includes(method), method);
   const writes = may.filter((method) => /\.(send|create|add|update|save|set|remove|delete|move|write\w*|rename|answer|start|stop)$/.test(method));
   assert.deepEqual(writes, [], 'none of its calls changes or sends anything');
+});
+
+const coded = (id: string, code: Partial<PluginCodeInfo> = {}, more: Partial<PluginInfo> = {}) =>
+  plugin(id, { dashboard: undefined, code: { file: 'plugin.ts', status: 'running', mark: 'one', ...code }, ...more });
+const CAN_DO = /Runs code: this plugin can do everything on this PC that you can\./;
+
+test('a plugin with code and no dashboard is a whole plugin: what it adds, what it can do, and no word of something missing', async () => {
+  const at = await page({ list: [coded('dice', { tools: ['dice', 'weather'], turns: true, providers: ['Night'], calls: ['tasks.list', 'chats.send'] })] });
+  assert.match(at.text(), /DiceRunningGives your agents 2 tools: dice, weatherTells your agents something each time they start to workBrings the model provider Night/);
+  assert.match(at.text(), CAN_DO);
+  assert.doesNotMatch(at.text(), /No dashboard|fix this|tasks\.list/);
+  assert.equal(at.buttons().includes('Show Dice'), false, 'nothing to show');
+  assert.ok(at.buttons().includes('Pause Dice'), 'its code can be paused');
+});
+
+test('how the code stands: resting reads as running, and what it adds is only said while it runs', async () => {
+  const tools = ['dice'];
+  const at = await page({ list: [
+    coded('resting', { status: 'resting', tools }), coded('starting', { status: 'starting' }), coded('failed', { status: 'failed', tools }, { problem: 'plugin.ts, line 12: x is not defined' }),
+    coded('off', { status: 'off' }, { problem: 'In Secure mode its code cannot run: it holds too many files.' }), coded('paused', { status: 'off', tools }, { paused: true }), coded('both', {}, { dashboard: 'index.html', internet: true, internetHeld: true }),
+  ] });
+  assert.match(at.text(), /RestingRunningGives your agents a tool: dice/);
+  assert.match(at.text(), /StartingStarting/);
+  assert.match(at.text(), /FailedStopped by an errorAsk an agent to fix this: plugin\.ts, line 12: x is not definedRuns code/);
+  assert.match(at.text(), /OffIts code does not run hereIn Secure mode its code cannot run/);
+  assert.match(at.text(), /PausedPaused on this PCRuns code/);
+  assert.match(at.text(), /BothRunning · Its dashboard shows now · Secure mode keeps its dashboard off the internet/);
+  assert.equal(at.text().match(/Runs code:/g)?.length, 6, 'in every state');
+  assert.doesNotMatch(at.text(), /rests|say yes/);
+});
+
+test('a changed file that waits for a new yes is no fault: the person clicks, and no agent is asked', async () => {
+  const at = await page({ list: [coded('dice', { status: 'waiting', mark: 'new' }, { problem: 'data.json changed, so it waits for a new yes.' })] });
+  assert.match(at.text(), /DiceIts code waits for your yesdata\.json changed, so it waits for a new yes\./);
+  assert.doesNotMatch(at.text(), /Ask an agent/);
+});
+test('the yes: said before the click what it counts for, sent with the mark that was shown', async () => {
+  const at = await page({ list: [coded('dice', { status: 'waiting', mark: 'shown' })] });
+  assert.match(at.text(), /DiceIts code waits for your yes/);
+  assert.match(at.text(), CAN_DO);
+  assert.match(at.text(), /counts for its files as they are now: if one changes, the code stops and you are asked again/);
+  await at.click('Let Dice run');
+  assert.deepEqual(at.calls(), [['plugins.allow', { id: 'dice', mark: 'shown' }]]);
+  await at.hear([coded('dice')]);
+  assert.equal(at.buttons().includes('Let Dice run'), false);
+});
+
+test('files that changed before the click: nothing was allowed, the row says so, and the next yes means the new files', async () => {
+  const at = await page({ list: [coded('dice', { status: 'waiting', mark: 'old' })], moved: [coded('dice', { status: 'waiting', mark: 'new' })] });
+  await at.click('Let Dice run');
+  assert.match(at.text(), /Its files changed in the meantime, so nothing was allowed\./);
+  await at.click('Let Dice run');
+  assert.deepEqual(at.calls().map(([, params]) => (params as { mark: string }).mark), ['old', 'new']);
+});
+
+test('a yes that fails for another reason says it beside the button, which stays', async () => {
+  const at = await page({ list: [coded('dice', { status: 'waiting' })], fails: { 'plugins.allow': 'The disk is full' } });
+  await at.click('Let Dice run');
+  assert.match(at.text(), /The disk is full/);
+  assert.ok(at.buttons().includes('Let Dice run'));
+});
+
+test('on a phone the yes is there too; a device without that right reads where it is given', async () => {
+  const list = [coded('dice', { status: 'waiting' })];
+  const phone = await page({ list, picks: false });
+  assert.ok(phone.buttons().includes('Let Dice run'));
+  assert.match(phone.text(), /can do everything on your PC that you can/);
+  const guest = await page({ list, picks: false, not: ['plugins.allow'] });
+  assert.equal(guest.buttons().includes('Let Dice run'), false);
+  assert.match(guest.text(), /The yes is given on the PC/);
 });

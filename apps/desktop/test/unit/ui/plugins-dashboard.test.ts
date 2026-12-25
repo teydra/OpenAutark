@@ -62,7 +62,7 @@ const plugin = (id: string, more: Partial<PluginInfo> = {}): PluginInfo => ({
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 const element = (name: string) => Object.assign(new Node(name), { style: {} });
 
-interface Frame { src: string; title: string; openLink(url: string, clicked: boolean): Promise<void>; onError(text: string): void; onReady(): void }
+interface Frame { src: string; title: string; call(name: string, input: unknown): Promise<unknown>; openLink(url: string, clicked: boolean): Promise<void>; onError(text: string): void; onReady(): void }
 interface Setup {
   /** Absent: no answer yet. */
   list?: PluginInfo[];
@@ -94,7 +94,7 @@ async function open(setup: Setup = {}) {
       }
       calls.push([method, params]);
       if (method === 'plugins.add') { setup.list = [...setup.list!, plugin('given', { createdAt: 5 })]; return { id: 'given' }; }
-      return undefined;
+      return method === 'plugins.call' ? { value: 4 } : undefined;
     },
   };
   context.window = context.self = context;
@@ -211,4 +211,10 @@ test('a list that cannot be read says why, with a way on', async () => {
   const at = await open({ broken: 'The folder is locked' });
   assert.match(at.text(), /Your plugins could not be read.*The folder is locked/);
   assert.deepEqual(at.buttons(), ['Try again', 'Settings › Plugins']);
+});
+
+test('wf.call: the window adds the plugin it shows, and the view gets the bare value', async () => {
+  const at = await open({ list: [plugin('garden')], seen: true });
+  assert.equal(await at.frames.at(-1)!.call('roll', { sides: 6 }), 4);
+  assert.deepEqual(at.calls(), [['plugins.call', { id: 'garden', name: 'roll', input: { sides: 6 } }]]);
 });

@@ -81,6 +81,7 @@ function Dashboard(props: { plugin: PluginInfo; again: () => void }) {
             get: () => rpc.call('plugins.state', { id }).then((kept) => kept.state ?? undefined),
             set: (state) => rpc.call('plugins.keep', { id, state }),
           }}
+          call={(name, input) => rpc.call('plugins.call', { id, name, input }).then(({ value }) => value)}
           openLink={(url, clicked) => openLink(url, plugin, clicked)}
           onError={(text) => { failed.current = true; tell(text); }}
           onReady={() => {
