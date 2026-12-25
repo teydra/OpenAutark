@@ -121,7 +121,7 @@ export function deviceFacts(s: RuntimeServices, now: number): DeviceFact[] {
     }
     const held = live.get(record.id)?.held;
     if (held) {
-      out.push({ ...base(record), state: 'held', ...(held.of ? { of: cleanLabel(held.of) } : {}), waits: held.waits.map(cleanLabel) });
+      out.push({ ...base(record), state: 'held', ...(held.of ? { of: cleanLabel(held.of) } : {}), waits: held.waits.map((name) => cleanLabel(name)) });
       continue;
     }
     const seen = record.lastSeenAt !== undefined ? { since: record.lastSeenAt } : {};

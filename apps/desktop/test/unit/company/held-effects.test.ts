@@ -164,7 +164,7 @@ test('a PC that joins later holds nobody because of a removal from before it cam
   await takesOut(a, t, a, c);
   assert.equal(how(a.dev, pubOf(keys)), 'in', 'a phone that came by that PC before it was taken out stays');
   const n = await makePc(world, 'Nu', 'http://10.0.0.5:47812');
-  n.clock.set(a.clock.now());
+  n.dev.clock.set(a.dev.clock.now());
   await join(n, a);
   await level(a, c, n);
   assert.equal(how(n.dev, key(t)), 'out');
