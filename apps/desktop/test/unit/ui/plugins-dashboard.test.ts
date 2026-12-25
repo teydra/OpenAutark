@@ -148,7 +148,7 @@ async function open(setup: Setup = {}) {
       (phone ? button : button.parentNode!).fire('ContextMenu');
       const sections = context.menu as { title?: string; items: MenuEntry[] }[];
       return {
-        lines: sections.map(({ items }) => items.map((item) => `${item.checked === undefined ? '' : item.checked ? '[x] ' : '[ ] '}${item.label}${item.disabled ? ' (off)' : ''}`)),
+        lines: Array.from(sections, ({ items }) => Array.from(items, (item) => `${item.checked === undefined ? '' : item.checked ? '[x] ' : '[ ] '}${item.label}${item.disabled ? ' (off)' : ''}`)),
         async pick(name: string) { sections.flatMap(({ items }) => items).find((item) => item.label === name)!.onSelect(); await settle(); },
       };
     },
