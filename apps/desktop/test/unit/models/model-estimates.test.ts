@@ -23,6 +23,8 @@ test('per task: its cost in Arena times what the two tests differ by – for the
   assert.deepEqual(estimateOf(only('Nova 6.3', 50, 2), ...OTHERS)?.taskCosts, [cost('swerebench', 0.6)], 'the middle factor, 0.3');
   assert.deepEqual(estimateOf(only('Nova 6.3', 50, 2), both('Nova 6.2', 50, 0.5, 0.6), ...OTHERS)?.taskCosts, [cost('swerebench', 1)], 'the version before it is the better guide');
   assert.deepEqual(estimateOf(only('Nova 6.3', 50, 0.123), ...OTHERS)?.taskCosts, [cost('swerebench', 0.037)], 'two digits: it is rough');
+  const atMax = OTHERS.map((other) => ({ ...other, taskCosts: [cost('arena', 1, 'max'), other.taskCosts[1]] }));
+  assert.deepEqual(estimateOf(only('Nova 6.3', 50, 2, 'max'), ...atMax)?.taskCosts, [cost('swerebench', 0.6)], "from Arena's cost at max to SWE-rebench at high, named by the effort it is for");
 });
 
 test('per solved task: that cost by the share of tasks a model of this overall score solves, as the measured ones show it', () => {
@@ -33,6 +35,7 @@ test('per solved task: that cost by the share of tasks a model of this overall s
   const upside = OTHERS.map((other, index) => both(other.name, 60 - 5 * index, 0.1 * (index + 1), 0.4 + 0.1 * index));
   assert.deepEqual(estimateOf(only('Nova 6.3', 50, 2), ...upside)?.solved, [], 'the better the model the less it solves: the score says nothing here');
   assert.deepEqual(estimateOf(only('Nova 6.3', 50, 2), ...OTHERS.map((other) => ({ ...other, overall: 50 })))?.solved, [], 'one score for all is no line');
+  assert.deepEqual(estimateOf(only('Nova 6.3', 90, 2), ...OTHERS, both('Odd 1', 90, 0.3, 1.25))?.solved, [cost('swerebench', 0.75)], 'a solved task cheaper than a task is no measurement: left out');
 });
 
 test('no estimate where the test measured the model, where too few models are compared, or without a cost in Arena', () => {

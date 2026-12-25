@@ -5,8 +5,8 @@
 //                      that one, else for the middle model of those both measured at the same two efforts
 //   per solved task  – that cost by the share of its tasks a model with this overall score solves in SWE-rebench: the
 //                      straight line through the models it measured
-// Rough: left out one by one (25.12.2026), four of the five models both tests knew came out within a third of the measured
-// cost per solved task and one, at effort max, three times too high; the line alone misses the share by 12% on average.
+// Rough: with the middle factor (25.12.2026), four of the five models both tests knew came out within a third of the measured
+// cost per solved task and one almost three times too high; the line alone misses the share by 12% on average.
 // So an estimate has two digits and a field of its own (Row.estimated, ModelScores.estimated), marked "~" where agents read it.
 // Owns: the estimates and when too little is known for one. Never: a measured figure, or an estimate from another estimate.
 
@@ -42,7 +42,8 @@ function middleOf(factors: readonly Factor[]): Factor | undefined {
 function shareOf(rows: readonly Row[]): (overall: number) => number | undefined {
   const points = rows.flatMap((row) => row.solved.filter(({ test }) => test === TEST).flatMap((solved) => {
     const cost = row.taskCosts.find(({ test, effort }) => test === TEST && effort === solved.effort);
-    return cost ? [{ overall: row.overall, share: cost.dollars / solved.dollars }] : [];
+    const share = cost ? cost.dollars / solved.dollars : 0;
+    return share > 0 && share <= 1 ? [{ overall: row.overall, share }] : []; // more solved than tried is no measurement
   }));
   if (points.length < LEAST_COMPARED) return () => undefined;
   const scores = points.map(({ overall }) => overall), shares = points.map(({ share }) => share);

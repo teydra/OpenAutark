@@ -1690,7 +1690,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   Artificial Analysis' index, via OpenRouter, only inside them, no AA column of its own since 21.12. – and cost per
   task and per solved task, each in one test's own dollars; attributed in `$source`; our smarts stay ours). What SWE-rebench has not
   measured, `estimates.mts` estimates from Arena's cost and the overall score (25.12.2026): a field of its own (`estimated`), shown with a "~",
-  and none where too few models are compared. A cost per solved task always stands in the agents' model table (`routing/model-facts.ts`). The
+  and none where too few models are compared. A cost per solved task stands in the agents' model table whenever a model shown has a figure or an estimate (`routing/model-facts.ts`). The
   answer counts when `Priors.parse` finds a dated `version` and at least one model; the last good copy is kept raw in kv
   `model-priors`/`feed`, and a copy not older than the priors in use is adopted in place into the one priors object
   (`Priors.shipped`, held by the catalog, routing and turn pricing; `Priors.adopt`), then the catalog rebuilds. The shipped

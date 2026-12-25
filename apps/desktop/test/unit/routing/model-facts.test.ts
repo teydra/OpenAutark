@@ -118,10 +118,12 @@ test('a cost per solved task always stands: one measured model and our estimates
 
 test('cost per solved task: a test that measured enough of the models leads; else the best filled one, a measured figure before an estimate', () => {
   const opus = model('Opus', { scores: guessed(63, 1.5, 1.8) }), old = model('Old', { scores: measuredOnce('deepswe', 50) });
+  const older = model('Older', { scores: measuredOnce('deepswe', 40) });
   const names = (...models: ModelInfo[]) => costsIn(factsTable(options(models))).map(([name]) => name).filter((name) => name.includes('solved'));
   assert.deepEqual(names(opus, old, model('None', { scores: scored(20) })), ['cost per solved task (DeepSWE)'], 'one figure each: the measured one');
   assert.deepEqual(names(opus, model('Sonnet', { scores: guessed(58, 1.4, 1.8) }), old), ['cost per solved task (SWE-rebench)'], 'two estimates say more than one measured figure of an older model');
-  assert.deepEqual(names(opus, old, model('Older', { scores: measuredOnce('deepswe', 40) })), ['cost per solved task (DeepSWE)'], 'measured often enough: no column of estimates beside it');
+  assert.deepEqual(names(opus, old, older), ['cost per solved task (DeepSWE)'], 'measured often enough: no column of estimates beside it');
+  assert.doesNotMatch(factsTable(options([opus, old, older])), /~/, 'and no word on estimates that stand nowhere');
   assert.deepEqual(names(model('None', { scores: scored(20) }), model('Neither', { scores: scored(10) })), [], 'no figure at all, no column');
 });
 
