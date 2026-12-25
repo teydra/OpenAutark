@@ -2,20 +2,47 @@
 // why in the route's own words ("my model", "X cannot run now (…)" while another stands in), an effort or temperature that was
 // asked for says so; everything else shows in the live bar. postRunLine posts one quiet line of a run in its chat (the
 // agent's own, meta.fromRun) – turn.ts, and turn-attempt.ts for a switch inside the running turn (B-083).
-// Owns: which switch gets a line and posting a run's line. Never: routes or reads state.
+// Owns: what the last turn ran on, which switch gets a line and posting a run's line. Never: routes, or reads anything but runs.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Effort, RouteDecision } from '../../shared/model/providers.ts';
 import type { StatusLine } from '../../shared/model/chat.ts';
+import type { Run } from '../../shared/model/runs.ts';
+import type { TurnPlan } from './turn-types.ts';
 import { REQUESTED_WHY, switchText } from './switch-line.ts';
 
 export interface RouteLine { text: string; details: Record<string, unknown> }
 
-/** What my last done turn ran on (turn.ts switchedFrom; B-083: with its temperature). */
+/** What my last done turn ran on (switchedFrom; B-083: with its temperature). */
 export interface SwitchFrom { modelId: string; effort: Effort; temperature?: number; at?: number }
 
 /** Whose line it is, how the turn's temperature reaches its model (sent) and whether that temperature is my own request. */
 export interface LineOf { agent: string; sent?: boolean; ownTemperature?: boolean }
+
+/** Runs looked at for my last done turn. */
+const SWITCH_WINDOW = 50;
+
+/**
+ * The switch line's base: what my last done turn ran on, in whichever chat (one context – the line stands once, in the chat
+ * of the turn that switched); none: a first turn, no line. B-083: with the temperature that turn ran with; `at`: when it
+ * began (a start model set since is new). A part has its own last turn (25.12.2026: beside the main part's model, each turn of a
+ * part that stays in a task was a switch, and its line stood there before every answer).
+ */
+export function switchedFrom(services: Pick<RuntimeServices, 'runs' | 'log'>, plan: Pick<TurnPlan, 'agent' | 'split'>): SwitchFrom | undefined {
+  const { split } = plan;
+  let last: Run | undefined;
+  try {
+    const runs = split ? [...services.runs.listBySplit?.([split.splitId]) ?? []].reverse() : services.runs.list(plan.agent.id, SWITCH_WINDOW).filter((run) => !run.splitId); // B-057
+    last = runs.find((run) => run.model && run.status === 'done');
+  } catch (error) {
+    services.log.warn('reading the last turn failed', { agentId: plan.agent.id, error: String(error) });
+  }
+  if (!last?.model) return undefined;
+  return {
+    modelId: last.model, effort: last.effort ?? 'medium',
+    ...(last.route?.temperature !== undefined ? { temperature: last.route.temperature } : {}), ...(last.startedAt !== undefined ? { at: last.startedAt } : {}),
+  };
+}
 
 export function routeLine(route: RouteDecision, modelName: string, from: SwitchFrom | undefined, of: LineOf): RouteLine | undefined {
   const model = from ? from.modelId !== route.modelId : route.standIn === true;

@@ -141,7 +141,7 @@ test('the real split service: a part on a model of its own says so in its chat o
     await w.settle();
     assert.deepEqual(lanes(w, line), ['part input']);
   }
-  assert.deepEqual(w.runs.listBySplit!([w.services.splits!.list(TOM)[0]!.splits[0]!.id]).map((run) => run.model), ['fake:small', 'fake:small', 'fake:small']);
+  assert.deepEqual(w.runs.listBySplit!([w.services.splits!.list({ agentId: TOM })[0]!.splits[0]!.id]).map((run) => run.model), ['fake:small', 'fake:small', 'fake:small']);
   assert.deepEqual(switches(), [], 'nor before its answers');
 
   part = 'fake:other';
