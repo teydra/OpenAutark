@@ -38,35 +38,24 @@ rooms, 13 scenes at both limits: every clip heard without the gate was heard wit
 0.7). A row costs 29 µs for the numbers and 53 for the net on that PC. The rooms are DEMAND's (Zenodo 1227121, CC BY-SA 3.0),
 used to measure only. Not measured: a phone's battery, and a real voice in a real room.
 
-### The nap: a phone nobody is at
+### The rest: a phone nobody is at
 
-A locked phone on its battery, its screen off, where nobody was for 30 minutes and nothing was heard or moved it for 10, closes the
-microphone and opens it for one look every 5 s (`WakeNap`, `WakeRhythm`; Android wakes nobody sooner). It does that at hours when hardly
-anybody was there in the weeks before (`WakeHabit`). It never does at hours in which the phone is normally used, three weeks of four, or in
-which somebody called it in the last four weeks. At the hours between, and at those it does not know yet, it naps only in darkness: 3 lux or less
-(`WakeSense`); in a lit room, and on a phone without a light sensor, not at all then.
+Listening day and night took 1 to 1.2 % of the battery an hour on the owner's phone with its screen off, 0.2 % without it (25.12.2026).
+So a dark phone on its battery listens on for 15 minutes after somebody was last there, and then rests (`WakeRest`): the
+microphone is closed, and "Hey Autark" has no alarm and no wake lock of its own. **In a rest it hears nothing.** That is on purpose: whoever
+wants to be heard presses the power button or lifts the phone, and always knows whether it listens.
 
-Full listening comes back at once, and stays for 30 minutes after somebody was there: the screen, the power button, a lifted phone, the
-words; and for 10 minutes after what may be nothing: a sound of about 0.4 s in a look, or a phone that was moved a little. The
-accelerometer's small movements arrive with the next look, up to 5 s later, and so does the charger.
+Somebody is there, and it listens at once and for the whole time anew, when the screen goes on, the phone is lifted or carried
+(`WakeSense`: Android's wake-up tilt sensor and its significant motion, which work while the processor sleeps), it is plugged in or unplugged,
+the words were heard, or a call, a take or a question of Autark's is under way. Sound in the room is nobody, and so are music, another app's recording and
+Autark working for the PC. On the charger it always listens. The bubble's settings have one row for the time: 15 minutes, 30 minutes, 1 hour, always.
 
-While Autark itself keeps the processor up for the PC (`Awake`: 10 minutes from the screen going off and from each step of the PC, on a
-phone the AI may use), or while music or a podcast plays, there is no nap. That is nobody at the phone, so the 30 minutes run on
-meanwhile; the nap goes on with the app's first check after it, at most 5 minutes later.
+The time is the clock's, which goes on while the processor sleeps. What can be read as a state (screen, charger, call, take) is read
+at each look and not only told by its event, and during a rest there is a look every 10 s that the processor is awake anyway: a missed
+broadcast does not leave the phone deaf. A phone without a tilt sensor has the power button and significant motion.
+The phone's log has a line when a rest begins and one when it ends: why, how long, and how much of it the processor slept.
 
-What it misses: a look listens for 1 s, so of the calls into a nap 23 % are heard at once, 20 % are cut off but end the nap or keep the look
-open for 5 s, and **57 % lie between two looks and leave no trace**. Whether the next call is heard depends on how long after the first
-it comes. One of the two is heard in 63 to 67 % of the cases when they begin 2 to 4 s apart, and in 43 % at 5 to 6 s: exactly 5 s later
-it falls into the same gap again. (Replay through the app's own classes, three computer voices, one quiet room, a beginning every
-0.1 s of the round, 24.12.2026.) Uneven looks (5 and 6, 5 and 6.5, 5 and 7, 5 and 5 and 6.5 s) and 6 s were tried the same way: each
-closes that gap in part and hears less at 2.5 to 4 s, on average over 2 to 7 s 49 to 52 % against 56 %. So the looks stay regular.
-Played voices on emulators, 10 calls into a nap: 3 heard at the first call, 3 of the other 7 at the second, 4 not at all. After the power
-button, the screen or a lift the microphone is open again within 0.03 to 0.62 s (38 times, about 0.25 s in the middle). Whoever wants to be
-sure does one of these first, and then speaks.
-
-What it saves is calculated, not measured: about 12 % of the battery in a night of 8 hours always listening, 6 to 7 % with the nap, if
-the phone really sleeps between the looks. The phone checks that itself and gives the nap up for three days if it does not (`WakeRhythm.TRIAL_MS`,
-`POOR_MS`), or if its alarms come too late. Then it tries again by itself, without a new start of the app.
+Not measured yet: what the rest takes from the battery on a real phone.
 
 ## How well it hears
 
