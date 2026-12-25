@@ -11,7 +11,7 @@ import { ActionButton, Group, Note, Row, Select, Toggle, act, type Option } from
 import { pcThere, thePc } from './place.ts';
 
 type Choice = Option<string> & { engine: VoiceEngineId };
-const PLAN: Choice = { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Uses your ChatGPT plan\'s voice limit. Unofficial – OpenAI does not offer this; it may stop working any day' };
+const PLAN: Choice = { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Uses your ChatGPT plan\'s voice limit' };
 const GPT_LIVE: Choice = { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI Live · API key', hint: 'Fast and natural; costs money per minute' };
 
 /**

@@ -83,12 +83,12 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   if (plans.length) {
     // 1.4.7679: a plan at its limit says so ("limit until 10 Dec 08:38"), so the voice switch shows why ChatGPT is greyed
     const why = free ? undefined : open.length ? `${PLAN_LIVE_PER_LOGIN} calls already run on this login` : input.held!(plans[0]);
-    out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: !!free,
+    out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', available: !!free,
       ...(why ? { why } : {}) } });
   } else {
     // a plan login here that is off or signed out: not "none" – the call says why (expectedLive), in planOffWhy's words
     const lost = input.accounts.some((account) => account.provider === 'codex' && !!account.home);
-    out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: false, why: planOffWhy(input.accounts), ...(lost ? {} : { off: true as const }) } });
+    out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', available: false, why: planOffWhy(input.accounts), ...(lost ? {} : { off: true as const }) } });
   }
 
   const off = input.realtime !== 'auto' ? REALTIME_OFF_WHY : undefined;

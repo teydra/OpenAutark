@@ -61,8 +61,6 @@ export interface VoiceEngineOffer {
   /** "ChatGPT Live · your plan", "GPT-Live · API key". */
   label: string;
   paid: 'plan' | 'api' | 'free';
-  /** codex-live: not an official OpenAI way – every place that shows it says so. */
-  unofficial?: true;
   /** API engines: list price per call minute, for the label ("~$0.05/min"). */
   perMinuteUsd?: number;
   available: boolean;
@@ -79,7 +77,6 @@ export interface CallVoiceState {
   agentId?: string;
   account?: string; // the account's label – never a token, an account id or an email
   paid: 'plan' | 'api' | 'free';
-  unofficial?: true;
   /** quiet: it listens and speaks only when addressed (Gate live: false). */
   mode: 'live' | 'quiet';
   wordsSpoken: number;

@@ -1,7 +1,7 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.1): the call sheet's rules (src/ui/calls/call-sheet-model.ts) – the main button's
 // label for a 1:1, a group, picked rows and the whole system; who is offered in a chat and with Whole system (agents
 // first, then people, searched over name and role); the Luna line; what calls.start gets (no scope for this chat's call,
-// pick, system); the engine line with its price and "unofficial"; what a row of "+ Add" does.
+// pick, system); the engine line with its price; what a row of "+ Add" does.
 // Owns: these assertions. Never: renders (test/ui/calls-sheet-window.test.mjs).
 
 import { test } from 'node:test';
@@ -57,8 +57,8 @@ test('calls.start: this chat\'s call carries no scope, a pick its members in tap
   assert.deepEqual(startParams({ conversationId: 'c1', wholeSystem: true, picked: ['p-max'] }), { conversationId: 'c1', scope: { kind: 'pick', members: ['p-max'] } });
 });
 
-test('the engine line says the price of an API engine and "unofficial" where it is', () => {
-  assert.equal(engineLabel(FAKE_ENGINES[0]), 'ChatGPT Live · your plan · unofficial');
+test('the engine line says the price of an API engine, and only "your plan" for the ChatGPT plan', () => {
+  assert.equal(engineLabel(FAKE_ENGINES[0]), 'ChatGPT Live · your plan');
   assert.equal(engineLabel(FAKE_ENGINES[1]), 'GPT-Live · API key · ~$0.05/min');
   assert.equal(engineLabel({ label: 'Realtime', paid: 'api', perMinuteUsd: 0.3 }), 'Realtime · ~$0.3/min');
 });
