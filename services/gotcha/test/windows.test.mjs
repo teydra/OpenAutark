@@ -2,18 +2,14 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { loginPaths, wranglerCommand } from '../jobs/cloud.mjs';
-import { wrangler } from '../jobs/deploy.mjs';
 
-test('whoami and deploy pass the absolute JS entry and each argument separately to Node', () => {
-  const config = resolve('fake path & spaces', 'wrangler.json');
+test('wrangler gets its absolute JS entry and each argument separately, through Node', () => {
   for (const ext of ['js', 'cjs']) {
     const entry = resolve('fake tools & scripts', 'wrangler', 'bin', 'wrangler.' + ext);
-    for (const args of [['whoami'], ['deploy', '--config', config]]) {
+    for (const args of [['whoami'], ['whoami', '--config', resolve('fake path & spaces', 'wrangler.json')]]) {
       assert.deepEqual(wranglerCommand(args, entry), [process.execPath, [entry, ...args]]);
     }
   }
-  // guard/deploy imports this same single-settings wrapper.
-  assert.equal(wrangler.length, 1);
 });
 
 test('ordinary executables and relative names still run directly', () => {

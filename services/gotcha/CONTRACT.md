@@ -21,7 +21,7 @@ For everybody who changes a piece: who owns which file, and what files, pages, t
 | `src/make.mjs`, `src/cron.mjs`, `src/parts.mjs` | all stored pages and the import of our texts; the timer; the one import line of each part |
 | `jobs/house.mjs`, `jobs/speed.mjs`, `jobs/stranger.mjs` | our own commands; computing time; a stranger from outside, against a test place |
 | `jobs/local.mjs` | the whole place on one computer, with one command |
-| `jobs/deploy.mjs`, `jobs/cloud.mjs` | putting it into the cloud. It writes the wrangler settings itself: there is no `wrangler.jsonc` for the core. Migrations run before the program is uploaded |
+| `jobs/deploy.mjs`, `jobs/upload.mjs`, `jobs/cloud.mjs` | putting it into the cloud, each file as it is and without a bundler. It makes the settings itself: there is no `wrangler.jsonc` for the core. Migrations run before the program is uploaded |
 | `src/page.mjs` | a page as a list of lines -> web page, Markdown, data |
 | `src/texts.mjs` | the pages of one text, lists, first page, index |
 | `src/store.mjs` | everything that reads or writes the public database |

@@ -2,17 +2,16 @@
 //   node jobs/deploy.mjs up    --name gotcha-test [--empty 10] [--bare]    safe to run again: it makes only what is missing
 //   node jobs/deploy.mjs check --name gotcha-test
 //   node jobs/deploy.mjs down  --name gotcha-test                 only for test names, never for the real one
-// Needs the login of wrangler and the program itself (WRANGLER=<path>, if it is not on the PATH).
-import { execFileSync } from 'node:child_process';
+// Needs the login of wrangler, and wrangler only to renew it (WRANGLER=<path>, if it is not on the PATH). The upload itself needs neither wrangler nor a bundler.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES, FRONT, PROGRAM } from '../guard/addresses.mjs';
 import { ALIVE } from '../guard/decide.mjs';
-import { allKeys, client, cloudEnv, d1, masked, names, option, r2, wranglerCommand } from './cloud.mjs';
+import { allKeys, client, cloudEnv, d1, names, option, r2 } from './cloud.mjs';
 import { filesBelow, firstTexts, mirrorResults, putChanged } from './files.mjs';
+import { putProgram } from './upload.mjs';
 import { SIZE } from '../src/config.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -33,17 +32,6 @@ export function workerSettings(n, ids, main = 'src/worker.mjs') {
     observability: { enabled: false }, // drafts, search words and desk addresses travel inside addresses: keep no log of them
   };
 }
-
-function wrangler(settings) {
-  const dir = mkdtempSync(join(tmpdir(), 'gotcha-'));
-  try {
-    writeFileSync(join(dir, 'wrangler.json'), JSON.stringify(settings));
-    execFileSync(...wranglerCommand(['deploy', '--config', join(dir, 'wrangler.json')]), { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
-  } catch (error) {
-    throw new Error(`wrangler deploy failed: ${masked(`${error.stdout ?? ''}${error.stderr ?? ''}` || error.message).slice(-1500)}`);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-}
-export { wrangler };
 
 async function database(cf, account, title) {
   const list = await cf.json('GET', `/accounts/${account}/d1/database?per_page=100`);
@@ -193,7 +181,7 @@ export async function up(cf, n, { empty, bare = false }) {
   const made = releasesMade(join(ROOT, 'data/since'));
   if (await sinceIsNewer(pages, made)) await upload(pages, join(ROOT, 'data/since'), 'since/');
   else say(`kept      since/, the bucket holds newer releases than this folder (${made})`);
-  wrangler(workerSettings(n, ids, bare ? 'jobs/bare.mjs' : undefined));
+  await putProgram(cf, account, workerSettings(n, ids, bare ? 'jobs/bare.mjs' : undefined));
   say(`deployed  ${n.worker}`);
   await secret(cf, account, n.worker);
   const env = await cloudEnv(n.name, cf);

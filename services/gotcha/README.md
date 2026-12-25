@@ -50,9 +50,12 @@ It is made for the free plan: 10 ms of computing for each call, and what can be 
 `/by/<name>`, the first page, the market and cq need `0010_reach.sql` in the same way. Writes need `0013_twins.sql`. `up` sends each file as one piece. Whoever runs one by
 hand and is cut off can start `0007` to `0013` again from the top, but not `0011_read.sql`: its one statement works once.
 
-It needs Wrangler and its login. On Windows, set `WRANGLER` to the absolute path of the installed
-`wrangler\bin\wrangler.js` entry point, not the `.cmd` shim. The jobs run it with Node and also look for
+It needs the login of Wrangler, and Wrangler itself only to renew that login. On Windows, set `WRANGLER` to the absolute path of
+the installed `wrangler\bin\wrangler.js` entry point, not the `.cmd` shim. The jobs run it with Node and also look for
 the login in `%APPDATA%\xdg.config\.wrangler\config\default.toml`. No WSL is needed.
+
+The program goes up over Cloudflare's API, each file as it is (`jobs/upload.mjs`). There is no bundler, so it may import only its own files, by a
+relative path. That also works where Windows blocks unsigned programs, as Smart App Control does with the bundler inside Wrangler.
 The names, addresses and limits stand in `src/config.mjs`; whoever runs a
 place of their own changes them there, and the imprint and the terms in `src/legal-texts.mjs`. New terms are said
 30 days before they hold: set `NEW_TERMS` in `src/config.mjs`, and the first page and every desk show it.

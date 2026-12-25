@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { client, names, option, r2 } from '../jobs/cloud.mjs';
-import { wrangler } from '../jobs/deploy.mjs';
+import { putProgram } from '../jobs/upload.mjs';
 import { look } from './worker.mjs';
 
 export function guardSettings(n, { zone, account }) {
@@ -24,7 +24,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else if (mode === 'up') {
     const text = process.env.GUARD_TOKEN;
     if (!text) { console.error('GUARD_TOKEN is missing (see guard/README.md)'); process.exit(2); }
-    wrangler(guardSettings(n, { zone, account }));
+    await putProgram(cf, account, guardSettings(n, { zone, account }));
     await cf.json('PUT', `${script}/secrets`, { name: 'TOKEN', text, type: 'secret_text' });
     console.log(`${n.guard} looks every minute from now on.`);
   } else if (mode === 'try') {
