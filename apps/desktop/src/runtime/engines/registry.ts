@@ -113,7 +113,7 @@ export function createEngineRegistry(deps: {
     compatible: () => new CompatibleEngine(http),
     acp: () => new AcpEngine({ supervisor: deps.supervisor, launch: deps.acp ?? (async () => undefined), cwd: processCwd, version: deps.version, env: env(), security: deps.security, idleMs }),
   };
-  if (deps.fake) factories.fake = () => new FakeEngine();
+  if (deps.fake) factories.fake = () => new FakeEngine({ record: false });
   // Every model call's input passes the vault's redactor (below), reached through the security service.
   return new EngineRegistry(factories, () => { const security = deps.security?.(); return security?.redact ? (text) => security.redact!(text) : undefined; });
 }
