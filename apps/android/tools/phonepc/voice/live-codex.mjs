@@ -1,10 +1,12 @@
-// The program `codex` as far as an account needs it, for ../live-runtime.mjs: it says its version, signs in at once with the invented
-// login (its first argument, a file) and tells about that account. It knows no model and works on nothing.
+// The program `codex` as far as an account needs it, for ../live-runtime.mjs: it says its version, signs in with the invented login
+// (its first argument, a file) the way the real one does for a person who is not at the PC, by a page and a one-time code, only that the
+// person's yes on that page comes by itself; and it tells about that account. It knows no model and works on nothing.
 // Owns: these answers. Never: the real program, a real login, the network.
 
 import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const [login, ...asked] = process.argv.slice(2);
 if (asked.includes('--version')) console.log('codex-cli 0.180.0');
@@ -23,6 +25,10 @@ else if (asked.includes('app-server')) {
 else if (asked[0] === 'login') {
   const home = process.env.CODEX_HOME;
   if (!home) { console.error('no CODEX_HOME: this stand-in signs in nowhere else'); process.exit(1); }
+  if (asked.includes('--device-auth')) {
+    console.log('1. Open this link in your browser and sign in to your account\n   https://auth.openai.com/codex/device\n\n2. Enter this one-time code (expires in 15 minutes)\n   TEST-CODE1');
+    await sleep(3000);
+  }
   mkdirSync(home, { recursive: true });
   copyFileSync(login, path.join(home, 'auth.json'));
   console.log('Successfully logged in');
