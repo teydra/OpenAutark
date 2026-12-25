@@ -25,7 +25,7 @@ function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { 
     live: async (_conversationId, _onEnd, _output, callId) => { done.push(`live ${callId}`); },
     realtime: async (_conversationId, _onEnd, _output, callId) => { done.push(`realtime ${callId}`); },
     realtimeOn: () => true,
-    voice: async (_conversationId, callId) => { done.push(`voice ${callId ?? ''}`.trim()); return true; },
+    voice: async (_conversationId, callId, goesOn) => { done.push(['voice', callId, goesOn && 'goes on'].filter(Boolean).join(' ')); return true; },
     microphone: async () => ({ close: () => undefined }),
     miss: (_conversationId, miss, callId) => { done.push(`miss ${miss.why} ${callId}`); },
     error: () => undefined,
@@ -71,11 +71,11 @@ test('7.1.6: a live voice that ends by itself goes on in the voice conversation 
     end(reason);
     return [...said, ...done.slice(2)];
   };
-  assert.deepEqual(await after('The voice is gone.'), ['Live voice ended: The voice is gone.', 'voice']);
+  assert.deepEqual(await after('The voice is gone.'), ['Live voice ended: The voice is gone.', 'voice goes on']);
   assert.deepEqual(await after(CALL_LOST), [`Call ended: ${CALL_LOST} (stays)`]);
   assert.deepEqual(await after(TAKEN_OVER), []);
   assert.deepEqual(await after(undefined), []);
-  assert.deepEqual(await after(VOICE_LEFT), ['voice'], '2.1.211: the voice left a meeting by itself – nothing is shown, and this device stays in it');
+  assert.deepEqual(await after(VOICE_LEFT), ['voice goes on'], '2.1.211: the voice left a meeting by itself – nothing is shown, and this device stays in it');
 });
 
 test('2.1.211: a realtime voice that hung up ends quietly – no error, no new call; one that left a meeting goes on in the voice conversation', async () => {
@@ -88,8 +88,8 @@ test('2.1.211: a realtime voice that hung up ends quietly – no error, no new c
     return [...said, ...done.slice(2)];
   };
   assert.deepEqual(await after(CALL_ENDED), []);
-  assert.deepEqual(await after(VOICE_LEFT), ['voice']);
-  assert.deepEqual(await after('The voice is gone.'), ['The voice is gone.', 'voice']);
+  assert.deepEqual(await after(VOICE_LEFT), ['voice goes on']);
+  assert.deepEqual(await after('The voice is gone.'), ['The voice is gone.', 'voice goes on']);
 });
 
 test('a join the runtime refuses starts nothing', async () => {
