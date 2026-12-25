@@ -38,7 +38,7 @@ export function secretWords(secrets: readonly SecretInfo[], groups: readonly Sec
 
 export const appWords = (apps: readonly ConnectedApp[]): string => text(apps.flatMap((app) => [app.name, app.address]));
 export const skillWords = (skills: readonly SkillInfo[]): string => text(skills.flatMap((skill) => [skill.name, skill.name.replace(/-/g, ' '), skill.description]));
-export const pluginWords = (list: readonly PluginInfo[]): string => text(list.flatMap((plugin) => [plugin.title, plugin.id, plugin.about]));
+export const pluginWords = (list: readonly PluginInfo[]): string => text(list.flatMap((plugin) => [plugin.title, plugin.id, plugin.about, plugin.store?.owner]));
 export const accountWords = (list: readonly Account[]): string => text(list.flatMap((account) => [account.label, account.provider, account.plan]));
 export const deviceWords = (devices: Iterable<string>): string => text([...devices]);
 

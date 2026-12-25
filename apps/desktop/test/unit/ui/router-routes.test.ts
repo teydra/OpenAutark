@@ -89,6 +89,13 @@ test('every page opens itself, an older name the page that holds its rows, an un
   assert.equal(settingsPage(undefined), undefined);
 });
 
+test('#/settings/plugins/<id> is the Plugins page at one plugin; no other page takes such an id', () => {
+  assert.deepEqual(parseRoute('#/settings/plugins/maria-k.tides'), { view: 'settings', section: 'plugins', entry: 'maria-k.tides' });
+  assert.equal(formatRoute({ view: 'settings', section: 'plugins', entry: 'maria-k.tides' }), '#/settings/plugins/maria-k.tides');
+  assert.deepEqual(parseRoute('#/settings/plugins'), { view: 'settings', section: 'plugins' });
+  assert.deepEqual(parseRoute('#/settings/devices/maria-k.tides'), { view: 'settings', section: 'devices' });
+});
+
 test('every new route survives a round trip', () => {
   const routes: Route[] = [
     { view: 'tasks' }, { view: 'tasks', date: '2027-01-01' },
