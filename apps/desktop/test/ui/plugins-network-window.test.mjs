@@ -1,0 +1,132 @@
+// Real Electron check: a dashboard's network follows its setting. A dashboard with "internet": true reaches a listener on this
+// PC, over a peer connection and over a fetch, by itself and from a frame it makes; without the setting, and in Secure mode
+// with it, nothing arrives, and the page works all the same, also after it loaded itself again. A temp profile, the demo engine.
+// Owns: these paths. Never: touches the person's profile or a server on the internet.
+
+import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright-core';
+import { connect } from '../e2e/lib/runtime-client.mjs';
+import { runtimeInfo } from './lib/runtime-info.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/** Longer than a peer connection takes to ask a second and a third time. */
+const LISTEN_MS = 5_000;
+const WAYS = ['itself', 'frame', 'script frame'];
+
+/** Counts what arrives, for each way and address on a port of its own; `web`: the requests of a fetch. */
+async function listeners() {
+  const lan = Object.values(os.networkInterfaces()).flat().find((one) => one?.family === 'IPv4' && !one.internal)?.address;
+  assert.ok(lan, 'this computer has a network address');
+  const got = {};
+  const at = {};
+  const sockets = [];
+  for (const [name, address] of [['loopback', '127.0.0.1'], ['network', lan]]) for (const way of WAYS) {
+    const key = `${way}, ${name}`;
+    got[key] = 0;
+    const socket = dgram.createSocket('udp4');
+    socket.on('message', () => { got[key]++; });
+    await new Promise((resolve, reject) => { socket.once('error', reject); socket.bind(0, address, resolve); });
+    sockets.push(socket);
+    (at[way] ??= []).push(`stun:${address}:${socket.address().port}`);
+  }
+  got.web = 0;
+  const server = createServer((_request, response) => { got.web++; response.writeHead(200, { 'access-control-allow-origin': '*' }); response.end('ok'); });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  return { got, at, web: `http://127.0.0.1:${server.address().port}/`, close: () => { for (const socket of sockets) socket.close(); server.close(); } };
+}
+
+/** Script text that asks these servers. */
+const ask = (servers) => `for (const urls of ${JSON.stringify(servers)}) {
+  const peer = new RTCPeerConnection({ iceServers: [{ urls }] });
+  (window.peers ??= []).push(peer);
+  peer.createDataChannel('x');
+  peer.createOffer().then((offer) => peer.setLocalDescription(offer));
+}`;
+/** That script as a document of its own, written as a string inside another script. */
+const inside = (servers) => JSON.stringify(`<script>${ask(servers)}</script>`).replaceAll('<', '\\u003c');
+
+/** The page: it asks each listener once, then loads itself again and says so. */
+const page = (word, { at, web }) => `<title>Garden</title><h1 id="word">${word}</h1>
+<img id="picture" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+<script>
+  const frame = (what) => { try { document.body.append(Object.assign(document.createElement('iframe'), what)); } catch {} };
+  wf.ready.then(async () => {
+    await wf.state.set({ seen: 1 });
+    if (performance.getEntriesByType('navigation')[0].type === 'reload') {
+      document.body.dataset.again = JSON.stringify([(await wf.state.get()).seen, document.getElementById('picture').naturalWidth]);
+      return;
+    }
+    try { ${ask(at.itself)} } catch {}
+    frame({ srcdoc: ${inside(at.frame)} });
+    frame({ src: 'javascript:' + encodeURIComponent(JSON.stringify(${inside(at['script frame'])})) });
+    await fetch('${web}').catch(() => undefined);
+    document.body.dataset.asked = '1';
+    setTimeout(() => location.reload(), ${LISTEN_MS});
+  });
+</script>`;
+
+test('a dashboard\'s network follows its setting', { timeout: 300_000 }, async (t) => {
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-plugins-net-'));
+  const app = await electron.launch({
+    executablePath: process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
+    args: [root], cwd: root, timeout: 60_000,
+    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1' }),
+  });
+  let rpc;
+  t.after(async () => {
+    rpc?.close?.();
+    await app.close().catch(() => {});
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  });
+  const window = await app.firstWindow();
+  window.setDefaultTimeout(30_000);
+  await window.waitForSelector('.shell, .mobile-shell', { timeout: 60_000 });
+  const info = await runtimeInfo(profile); // the window can show before a fresh profile's runtime wrote it (lib/runtime-info.mjs)
+  rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
+  t.diagnostic(`Chromium ${await app.evaluate(() => process.versions.chrome)}`);
+  const garden = path.join((await rpc.call('system.root')).path, 'plugins', 'garden');
+  const frame = window.frameLocator('.plugin-view iframe');
+  await mkdir(garden, { recursive: true });
+  await writeFile(path.join(garden, 'index.html'), '<h1 id="word">Empty</h1>');
+  await window.locator('.rail-item').getByRole('button', { name: 'Garden', exact: true }).click();
+  await frame.locator('#word', { hasText: 'Empty' }).waitFor();
+
+  /** Shows the dashboard under this setting and mode, and gives what arrived. */
+  const arrives = async (word, { internet, mode, held }) => {
+    const heard = await listeners();
+    try {
+      await rpc.call('settings.update', { security: { mode } });
+      await writeFile(path.join(garden, 'plugin.json'), JSON.stringify({ title: 'Garden', internet }));
+      for (let tries = 0; ; tries++) {
+        const [plugin] = await rpc.call('plugins.list');
+        if (plugin?.internet === internet && (plugin.internetHeld === true) === held) break;
+        assert.ok(tries < 60, `the setting shows: ${JSON.stringify(plugin)}`);
+        await window.waitForTimeout(150);
+      }
+      await writeFile(path.join(garden, 'index.html'), page(word, heard));
+      await frame.locator('#word', { hasText: word }).waitFor();
+      await frame.locator('body[data-asked="1"]').waitFor();
+      await frame.locator('body[data-again]').waitFor();
+      assert.equal(await frame.locator('body').getAttribute('data-again'), '[1,1]', 'after loading itself again it has its state and its picture');
+      t.diagnostic(`${word}: ${JSON.stringify(heard.got)}`);
+      return heard.got;
+    } finally { heard.close(); }
+  };
+  const nothing = (got) => Object.values(got).every((count) => count === 0);
+
+  const open = await arrives('With the web', { internet: true, mode: 'trust', held: false });
+  assert.ok(Object.values(open).every((count) => count > 0), `the listeners hear each way: ${JSON.stringify(open)}`);
+  const closed = await arrives('Without it', { internet: false, mode: 'trust', held: false });
+  const secure = await arrives('Secure mode', { internet: true, mode: 'secure', held: true });
+  assert.ok(nothing(closed), `without the setting: ${JSON.stringify(closed)}`);
+  assert.ok(nothing(secure), `in Secure mode: ${JSON.stringify(secure)}`);
+});

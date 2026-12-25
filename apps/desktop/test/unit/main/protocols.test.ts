@@ -74,6 +74,7 @@ test('wf-sandbox:// wraps ```app HTML with the sandbox CSP and the helper script
   const response = await handlers.sandbox(get('wf-sandbox://app/msg_01jab3k9z7mx2c4q/2'));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-security-policy'), `${SANDBOX_CSP}; sandbox allow-scripts allow-forms`);
+  assert.equal(response.headers.get('connection-allowlist'), '(response-origin "wf-sandbox://lib/wf.js")', 'its helper is all it loads');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const body = await response.text();
   assert.match(body, /<script src="wf-sandbox:\/\/lib\/wf\.js"><\/script>/);
@@ -93,6 +94,7 @@ test('wf-sandbox://plugin/<id> is the runtime\'s document as it is, under the po
   assert.equal(response.status, 200);
   assert.equal(await response.text(), '<!doctype html><p>Day</p>', 'the helper is in it already');
   assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; sandbox allow-scripts");
+  assert.match(response.headers.get('connection-allowlist') ?? '', /^\(response-origin/);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal((await handlers.sandbox(get('wf-sandbox://plugin/gone'))).status, 404);
   assert.equal((await handlers.sandbox(get('wf-sandbox://plugin/down'))).status, 503);

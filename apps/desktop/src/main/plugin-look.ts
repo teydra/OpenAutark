@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { LOOK_LIMITS, PHONE_BELOW, type LookAsk, type LookCall, type LookPicture, type LookSeen, type LookShot, type LookSpec, type LookTell } from '../shared/model/plugin-look.ts';
 import { toErrorData, WorkforceError } from '../shared/errors.ts';
+import { frameHeaders } from '../shared/files/frame-headers.ts';
 import { body, HiddenJobs, parseJson, readBody, status, type HiddenJobsDeps, type HiddenWindow } from './hidden-jobs.ts';
 
 export const LOOK_ORIGIN = 'wf-file://plugin-look';
@@ -117,7 +118,7 @@ export class PluginLooks {
     const shot = this.shot;
     if (!shot) return status(410);
     if (request.url === lookSrc(shot.ask.id)) {
-      return request.method === 'GET' ? body(shot.ask.html, 'text/html; charset=utf-8', { 'Content-Security-Policy': shot.ask.policy, ...NO_LOOKUP }) : status(405);
+      return request.method === 'GET' ? body(shot.ask.html, 'text/html; charset=utf-8', { ...frameHeaders(shot.ask.policy), ...NO_LOOKUP }) : status(405);
     }
     // The dashboard itself reaches none of these: its policy has no connection, and it does not know the token.
     const base = `${LOOK_ORIGIN}/${shot.token}/`;

@@ -255,6 +255,7 @@ test('/sandbox/app serves the app block in an opaque-origin sandbox document', a
     const app = await request(port, { path: tokens.mint(MESSAGE_ID, 0).url });
     assert.equal(app.status, 200);
     assert.equal(app.headers['content-security-policy'], SANDBOX_CSP);
+    assert.equal(app.headers['connection-allowlist'], '(response-origin)');
     assert.equal(app.headers['cache-control'], 'no-store');
     assert.match(app.text, /<button>Go<\/button>/);
     assert.match(app.text, /window\.wf = \{ ready: true \}/);
@@ -307,6 +308,7 @@ test('/sandbox/plugin serves a dashboard with the helper first and the policy it
     const page = await request(port, { path: url });
     assert.equal(page.status, 200);
     assert.equal(page.headers['content-security-policy'], 'default-src *; sandbox allow-scripts');
+    assert.equal(page.headers['connection-allowlist'], undefined, 'with the web it may go where it likes');
     assert.equal(page.headers['cache-control'], 'no-store');
     assert.ok(page.text.indexOf('window.wf = { ready: true }') > 0 && page.text.indexOf('window.wf = { ready: true }') < page.text.indexOf('<title>x'));
     assert.equal((await request(port, { method: 'HEAD', path: url })).status, 200);

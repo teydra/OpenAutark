@@ -77,6 +77,7 @@ test('the window gets the page, what it needs to know, and the dashboard under i
     assert.deepEqual(await (await get('spec')).json(), { src: lookSrc('my-day'), title: 'My day', state: { seen: 2 }, css: ':root{--x:1}', internet: false });
     const dashboard = await serve(new Request(lookSrc('my-day')));
     assert.equal(dashboard.headers.get('Content-Security-Policy'), "default-src 'none'");
+    assert.equal(dashboard.headers.get('Connection-Allowlist'), '(response-origin)');
     assert.equal(dashboard.headers.get('X-DNS-Prefetch-Control'), 'off', 'a name in a link is no way out either');
     assert.equal(await dashboard.text(), '<p>Hello</p>');
     assert.equal((await serve(new Request(lookSrc('other')))).status, 404, 'no other dashboard');
