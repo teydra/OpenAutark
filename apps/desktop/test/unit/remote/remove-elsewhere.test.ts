@@ -101,15 +101,12 @@ test('a company that may not remove the device here leaves it in the others too'
 test('a phone is known by the mark another company kept, also after that one was restarted; after a restart of this company it is known again once it was linked', async () => {
   const { one, a1Dir, b1Dir, phone, id } = await inBoth('else-restart');
   const shop = { folder: SHOP_FOLDER, name: SHOP };
-  one.quit(b1Dir);
-  const b1 = await one.run(b1Dir);
+  const b1 = await one.restart(b1Dir);
   await settle(20);
   assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [shop], maybe: [WINERY] }, 'the shop was restarted');
 
-  one.quit(a1Dir);
-  const a1 = await one.run(a1Dir);
+  const a1 = await one.restart(a1Dir);
   await settle(20);
-  a1.repo.patch(id, { revokedAt: undefined, status: 'offline' }); // only the rig's `quit` takes the rows out of the network
   assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [], maybe: [SHOP, WINERY] }, 'this company was: its row in the shop has another key, and nothing here says that it is the same phone');
   phone.linked(one, a1Dir);
   assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [shop], maybe: [WINERY] }, 'the phone was linked since');

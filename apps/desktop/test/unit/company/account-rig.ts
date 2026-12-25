@@ -194,6 +194,14 @@ export class Pc {
     this.devs.delete(dir);
     rmSync(path.join(dir, RUNTIME_FILE), { force: true });
   }
+  /** Its app is quit and opened again: what was linked is still linked, as in the app. `quit` alone ends those rows, and a row that ended is a removed device in the lists too. */
+  async restart(dir: string): Promise<Dev> {
+    const { repo } = this.devs.get(dir)!;
+    const linked = repo.list().filter((row) => !row.self);
+    this.quit(dir);
+    for (const { id } of linked) repo.patch(id, { revokedAt: undefined, status: 'offline' });
+    return this.run(dir);
+  }
   /** main's company.remove (main/company-remove.ts): the folder is marked, and its company stops and goes off the network. */
   stop(dir: string): void {
     writeFileSync(path.join(dir, REMOVED_FILE), '{}');
