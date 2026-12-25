@@ -1,8 +1,8 @@
-name: Unsent tasks, proof (throwaway)
+name: Sign-in opens again, proof (throwaway)
 # Which code is tested stands in probe/of.txt: a commit or a branch of this repository; empty: the code of this branch.
 on:
   push:
-    branches: ['ci/own-entries-proof-1']
+    branches: ['ci/sign-in-again-proof-1']
 permissions:
   contents: read
 concurrency:
@@ -11,14 +11,7 @@ concurrency:
 jobs:
   proof:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-          - { part: recordings-and-entries, only: '^(0|2[d-f]|3a|3b|3c|4[a-d]|6|5|7) ' }
-          - { part: field-and-deleted, only: '^(0|1|2[a-cgh]|5|7) ' }
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -48,22 +41,21 @@ jobs:
           echo no | avdmanager create avd -n proof -k "$image" -d pixel_6 --force
           printf 'hw.keyboard=no\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/proof.avd/config.ini
           nohup emulator -avd proof -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 4096 -cores 3 > emulator.log 2>&1 &
-      - name: Probe apps
-        run: bash probe/build.sh
-      - name: This run's meeting server, a page and windows the proof can look at, a PC that can refuse
+      - name: This run's meeting server, a page the proof can look at
         run: |
           set -e
           A=apps/android/app/src/main/java/com/teydralab/autark/android
-          T=apps/desktop/src/runtime/rpc/handlers/task-center.ts
           sed -i 's#wss://telecoding-relay.onrender.com/autark#ws://127.0.0.1:18080#' $A/ConnectionAddress.java
           sed -i 's#setWebContentsDebuggingEnabled(false)#setWebContentsDebuggingEnabled(true)#' $A/PhoneWeb.java
-          sed -i 's#addFlags(WindowManager.LayoutParams.FLAG_SECURE | #addFlags(#' $A/phoneuse/BubbleTyping.java
           sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, dataDir: runtime.dataDir, store#; s#25 \* 60_000#150 * 60_000#' apps/ios/Tools/e2e-pc.mjs
-          sed -i "0,/^import /s//import { existsSync as proofRefuses } from 'node:fs';\nimport /; s#^    const quest = optId(o, 'quest');#    if (proofRefuses('/tmp/proof-refuses')) bad('text', 'another text (the proof refuses)');\n&#" $T
           sed 's#autark.android.phonepc#autark.android.preview#' apps/android/tools/phonepc/emulator-page.mjs > apps/android/tools/phonepc/proof-page.mjs
           grep -q 'dataDir: runtime.dataDir' apps/ios/Tools/e2e-pc.mjs && grep -q '150 \* 60_000' apps/ios/Tools/e2e-pc.mjs && grep -q '127.0.0.1:18080' $A/ConnectionAddress.java
-          grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java && grep -q 'android.preview' apps/android/tools/phonepc/proof-page.mjs && ! grep -q 'addFlags(WindowManager.LayoutParams.FLAG_SECURE' $A/phoneuse/BubbleTyping.java
-          [ "$(grep -c "proofRefuses('/tmp/proof-refuses')" $T)" = 1 ] && [ "$(grep -c 'existsSync as proofRefuses' $T)" = 1 ]
+          grep -q 'setWebContentsDebuggingEnabled(true)' $A/PhoneWeb.java && grep -q 'android.preview' apps/android/tools/phonepc/proof-page.mjs
+      - name: The plan's own program, as the app installs it (nobody signs in)
+        run: |
+          set -eo pipefail
+          curl -fsSL https://claude.ai/install.sh | bash -s stable > /dev/null
+          "$HOME/.local/bin/claude" --version
       - name: The PC
         run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
       - name: The app's build
@@ -76,25 +68,22 @@ jobs:
           for n in 1 2 3; do sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug && break; [ $n = 3 ] && exit 1; sleep 45; done
           ls -la app/build/outputs/apk/site/debug
       - name: Proof
-        timeout-minutes: 110
-        env:
-          ONLY: ${{ matrix.only }}
+        timeout-minutes: 35
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 400 adb wait-for-device
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 15; adb root; sleep 3; timeout 60 adb wait-for-device; adb shell id -u; adb shell getprop ro.build.fingerprint; adb logcat -G 8M
-          for a in one two; do adb install -r -g probe/out/$a.apk | tail -1; done
           adb install -r -g apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
-          node probe/proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
+          node probe/sign-in-again.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
       - if: always()
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"; mkdir -p out-proof
-          timeout 40 adb logcat -d 2>/dev/null | grep -iE 'AndroidRuntime|FATAL|autark  |PROBE|chromium.*CONSOLE' | sed -E 's/[0-9]{3} ?[0-9]{3} ?[0-9]{3}/…/g' | tail -300 > out-proof/log.txt || true
+          timeout 40 adb logcat -d 2>/dev/null | grep -iE 'AndroidRuntime|FATAL|autark  |PROBE|chromium.*CONSOLE' | sed -E 's/[0-9]{3} ?[0-9]{3} ?[0-9]{3}/…/g; s#[a-z]+://[^ ]*#(address)#g' | tail -300 > out-proof/log.txt || true
           grep -E 'FATAL|AndroidRuntime' out-proof/log.txt | tail -40 || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: own-entries-${{ matrix.part }}
+          name: sign-in-again
           path: out-proof
           retention-days: 5
