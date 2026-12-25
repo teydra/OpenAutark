@@ -78,7 +78,11 @@ test('a folder where finding out what has to come takes longer than a pass may p
   b.store.open = function* (folder) { yield* open.call(b.store, folder); ahead += 31_000; };
   a.write('x', 'two').write('z', 'new').remove('y');
   const there = () => JSON.stringify(b.tree()) === JSON.stringify(a.tree());
-  for (let i = 0; i < 100 && !there(); i++) { a.engine['rested'] = 0; a.engine.look(); await sleep(50); net.tell(); }
+  for (let i = 0; i < 100 && !there(); i++) {
+    a.engine['rested'] = 0; a.engine.look(); await sleep(50);
+    await b.engine['queue']; // never read in the middle of a move
+    net.tell();
+  }
   assert.deepEqual([b.read('x'), b.read('y'), b.read('z')], ['two', undefined, 'new']);
 });
 
