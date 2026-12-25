@@ -99,6 +99,17 @@ test('a phone that never writes Google’s answer down counts only when it was a
   assert.deepEqual(answers, []);
   assert.deepEqual([outcome(silent).ok, outcome({ ...silent, asked: true, safe: true }).ok], [false, true]);
 });
+test('Google’s 0 lets a file through like 15, and an unknown code is named instead of being called missing', () => {
+  // Run 51721934547, 25.12.2026: beta.8's Lite on three new phones, each installed without a question.
+  const log = '12-25 04:25:10.698  6010  6171 I Finsky  : [89] VerifyApps: Verification package=com.teydralab.autark.android, id=3, response=0, upload_requested=false, enable_ecm=true';
+  const installed = { installed: true, same: true, asked: false, safe: false, blocked: false }, answers = answersIn(log, 'com.teydralab.autark.android');
+  assert.deepEqual(answers, [0]);
+  assert.equal(outcome({ ...installed, answers }).ok, true);
+  const unknown = outcome({ ...installed, answers: [4] }), silent = outcome({ ...installed, answers: [] });
+  assert.deepEqual([unknown.ok, silent.ok], [false, false]);
+  assert.match(unknown.says, /code 4/); assert.match(silent.says, /not in the phone/);
+});
+
 test('green only when the next phone is known to be spared the question', () => {
   const installed = { installed: true, same: true, asked: false, safe: false, blocked: false, answers: [] as number[] };
   assert.deepEqual([
