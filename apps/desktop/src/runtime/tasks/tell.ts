@@ -1,11 +1,12 @@
 // Telling someone of their work: an agent by a wake, the person by a notification, a colleague by a push (tell), and a
 // colleague's unread request taken back when the wait on them ends (withdrawWait). tasks/give.ts re-exports both.
 // A notice names the task it is about: one a plugin made rings a person only so often (chat/plugin-account.ts PLUGIN_RINGS), and
-// the last one says that the next come without a notice. What a person took in hand (ledger.theirs) is theirs and always rings.
+// the last one says that the next come without a notice. What a person took in hand (ledger.theirs) is theirs and always rings,
+// and so does what somebody else does with such a task: an agent that hands it on, an owner that is gone.
 // Owns: those two and that limit's one place (ringsStill). Never: changes a task.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isPluginAuthor, pluginKey } from '../../shared/model/external-contacts.ts';
+import { isPluginAuthor, pluginLimitKey } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
@@ -19,11 +20,21 @@ type Counting = Pick<RuntimeServices, 'db' | 'clock'>;
 /** What a plugin's last notice for now says at its end. */
 const LAST_RING = 'More to-dos of this plugin come without a notice for now; they stand in Tasks.';
 
-/** Whether a notice about `task` rings now, and counts it: what its text says at the end ('' as a rule); undefined: no notice. */
-export function ringsStill(s: Counting, task: Task): string | undefined {
+/** The due notice of one person, which names all their to-dos that fall due together: what each plugin was told for it (tasks/due.ts). */
+export interface OneNotice { who: string; told: Map<string, string | undefined> }
+
+/**
+ * Whether a notice about `task` rings now, and counts it: what its text says at the end ('' as a rule); undefined: no notice.
+ * With `one`, several to-dos of a plugin in the same notice count once.
+ */
+export function ringsStill(s: Counting, task: Task, one?: OneNotice): string | undefined {
   if (!isPluginAuthor(task.createdBy) || task.ledger.theirs !== undefined) return '';
-  const answer = pluginAccount(s).ring(pluginKey(task.createdBy), s.clock.now());
-  return answer === 'quiet' ? undefined : answer === 'last' ? LAST_RING : '';
+  const plugin = pluginLimitKey(task.createdBy), key = `${one?.who} ${plugin}`;
+  if (one?.told.has(key)) return one.told.get(key);
+  const answer = pluginAccount(s).ring(plugin, s.clock.now());
+  const last = answer === 'quiet' ? undefined : answer === 'last' ? LAST_RING : '';
+  one?.told.set(key, last);
+  return last;
 }
 
 /** A wait on a colleague that ended or says something else now takes its unread request back (lifecycle.ts changed sends it). */
@@ -34,12 +45,12 @@ export function withdrawWait(s: Pick<RuntimeServices, 'wakes'>, before: Task, af
 
 /**
  * Tells `who`: an agent by a wake (under the task's one key, task:<id>, unless another is given), the person by a
- * notification (desktop and phone), a colleague by a push to their devices (pwa/person-push.ts). A notice names its task;
- * 'counted': its to-dos went through ringsStill one by one (tasks/due.ts).
+ * notification (desktop and phone), a colleague by a push to their devices (pwa/person-push.ts). A notice names its task, or
+ * says 'always': it is no plugin's doing, or its to-dos went through ringsStill one by one (tasks/due.ts).
  */
 export function tell(s: Tellers, who: string, message: TellWake): void;
-export function tell(s: Tellers & Counting, who: string, message: NotificationInput, about: Task | 'counted'): void;
-export function tell(s: Tellers & Partial<Counting>, who: string, message: TellWake | NotificationInput, about?: Task | 'counted'): void {
+export function tell(s: Tellers & Counting, who: string, message: NotificationInput, about: Task | 'always'): void;
+export function tell(s: Tellers & Partial<Counting>, who: string, message: TellWake | NotificationInput, about?: Task | 'always'): void {
   if ('reason' in message) {
     const agent = s.org?.get(who);
     if (s.org && (!agent || agent.archivedAt !== undefined)) return;
@@ -49,7 +60,7 @@ export function tell(s: Tellers & Partial<Counting>, who: string, message: TellW
     });
     return;
   }
-  const last = about === undefined || about === 'counted' ? '' : ringsStill(s as Counting, about);
+  const last = about === undefined || about === 'always' ? '' : ringsStill(s as Counting, about);
   if (last === undefined) return;
   const notice = last ? { ...message, body: [message.body, last].filter(Boolean).join(' · ') } : message;
   if (who === HUMAN_ID) s.notifications?.notify(notice);

@@ -32,7 +32,7 @@ import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { addFacts } from './changes.ts';
-import { ringsStill, tell } from './tell.ts';
+import { ringsStill, tell, type OneNotice } from './tell.ts';
 import { noticeTitle } from './names.ts';
 import type { TaskServiceImpl } from './service.ts';
 
@@ -99,17 +99,18 @@ export class TaskTimes implements ClockSource {
 
   run(now: number): void {
     const rings: DueItem[] = [];
+    const told: OneNotice['told'] = new Map();
     for (const { task, at, from } of this.unhandled(now)) {
       if (from > now) continue;
       try {
         if (task.assigneeKind === 'agent') this.wake(task, now);
-        else this.ring(task, at, rings);
+        else this.ring(task, at, rings, told);
       } catch (error) {
         this.s.log?.warn('task time not handled – tried again', { taskId: task.id, error: String(error) });
       }
     }
     this.soon(now, rings);
-    for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice, 'counted'); // one due notice per person
+    for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice, 'always'); // one due notice per person
     for (const { task, from } of this.unplaced()) {
       if (from > now) continue;
       this.tried.set(task.id, task.rev);
@@ -180,7 +181,7 @@ export class TaskTimes implements ClockSource {
     return agent !== undefined && agent.archivedAt === undefined && !homeElsewhere(this.s, agent.id);
   }
 
-  private ring(task: Task, at: number, rings: DueItem[]): void {
+  private ring(task: Task, at: number, rings: DueItem[], told: OneNotice['told']): void {
     // 16.12.2026: an ask whose deadline passed unanswered takes its recommended option (catalog.ts deadlineAnswer) – the line
     // in its room says so (tasks/human.ts answer) and its asker is woken as for any answer; the person can still change it.
     const auto = deadlineAnswer(task.widget);
@@ -194,7 +195,7 @@ export class TaskTimes implements ClockSource {
     }));
     const item = { who: ownerOf(task)!, title: noticeTitle(task), body: excerpt(task.notes, 160), taskId: task.id };
     if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id }, task);
-    else { const last = ringsStill(this.s, task); if (last !== undefined) rings.push({ ...item, last }); }
+    else { const last = ringsStill(this.s, task, { who: item.who, told }); if (last !== undefined) rings.push({ ...item, last }); }
   }
 
   private wake(task: Task, now: number): void {

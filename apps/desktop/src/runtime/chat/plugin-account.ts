@@ -6,10 +6,12 @@
 //    of it a plugin writes, and a new way to wake somebody is counted without being named here.
 //  - A person's line in a chat takes the wakes of that chat out: a plugin a person talks through never runs dry.
 //  - Beside the wakes stand how often it gave agents work (rpc/plugin-wakes.ts has that limit) and how often its to-dos rang a
-//    person: 20 notices an hour and 60 a day, rolling. Past that a to-do comes without one (tasks/tell.ts).
+//    person: 20 notices an hour and 60 a day, rolling; those that fall due together are one. Past that a to-do comes without
+//    one (tasks/tell.ts).
 // It counts by the plugin's id, so neither a new title nor a new start of its code is a way around. Nor is a new start of
-// Autark: each count is written to the database as it changes (kv, one row for each plugin) and read once at the start. What is
-// older than a day falls out, so a row stays small. What a full account means is said where the plugin writes: a line stands and
+// Autark: each count is written to the database as it changes (kv, one row for each account) and read once at the start. All
+// plugins of another person's PCs share one account, since only those PCs say which there are (pluginLimitKey). What is older
+// than a day falls out, so a row stays small. What a full account means is said where the plugin writes: a line stands and
 // wakes nobody (delivery-route.ts), a task call that would wake an agent is refused (rpc/plugin-wakes.ts).
 // Owns: these counts and their rows. Never: wakes, refuses, or writes lines.
 

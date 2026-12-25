@@ -26,6 +26,7 @@ test('a program comes first and names the PC as the reader calls it', () => {
   assert.equal(said.length, 3);
   assert.equal(said[0], programCan('your PC'));
   assert.match(said[0] ?? '', /everything on your PC that you can/);
+  assert.match(said[0] ?? '', /uses up your AI plan, and in a company you joined that company's\.$/);
   assert.equal(said[1], dashboardReads('your PC'));
   assert.match(said[1] ?? '', /what your PC and Autark's folder on it are called/);
   assert.deepEqual(accessOf(parts(false, true, false)), [programCan('this PC')]);

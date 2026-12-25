@@ -55,6 +55,8 @@ export interface Dev {
   /** Off the network: no LAN answer, no POSTs, no dials reach it. */
   off: boolean;
   shown: RemoteIncoming[];
+  /** What else hears a request shown here (devices/join-notices.ts tell); set by a test. */
+  tell?: (view: RemoteIncoming) => void;
   notes: Array<{ title: string; body: string }>;
   /** Stands another device in the middle of this device's pairing POSTs (a MITM): returns the reply. */
   via?: (address: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -130,7 +132,7 @@ export class World {
       ...(options.mergedAway ? { mergedAway: options.mergedAway } : {}), ...(options.isDevice ? { isDevice: options.isDevice } : {}), ...(options.mark ? { mark: options.mark } : {}),
       ...(options.adding ? { adding: options.adding } : {}), ...(options.byHand ? { byHand: options.byHand } : {}),
       lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
-      notify: (view) => dev.shown.push(view),
+      notify: (view) => { dev.shown.push(view); dev.tell?.(view); },
       linked: (note) => dev.notes.push(note),
       post: async (target, body) => {
         if (dev.via) return dev.via(target, json(body as Record<string, unknown>));

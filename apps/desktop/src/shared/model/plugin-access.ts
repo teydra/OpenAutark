@@ -6,7 +6,7 @@
 // Owns: these sentences, and which of them a plugin gets. Never: a right itself.
 
 /** What every dashboard reads. `pc`: how the reader calls the PC the plugin is on. */
-export const dashboardReads = (pc: string): string => `A dashboard can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what ${pc} and Autark's folder on it are called. The page can't change any of it or write as you.`;
+export const dashboardReads = (pc: string): string => `A dashboard can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what ${pc} and Autark's folder on it are called. On its own, the page can't change any of it or write as you.`;
 export const DASHBOARD_WEB = 'It could also send out what it reads, even one without internet: a click in it can open a website. So add only plugins you trust.';
 /** Autark keeps such a page out of nothing (test/ui/plugins-network-window.test.mjs shows both); "may": a browser on another device can refuse it. */
 export const NEARBY = 'devices in your home network and other programs on the device it is open on';
@@ -14,7 +14,7 @@ const DASHBOARD_ONLINE = `Its dashboard uses the internet: it loads from website
 const DASHBOARD_OFFLINE = 'Its dashboard asks for no internet. It could still send out what it reads: a click in it can open a website.';
 
 /** True of every plugin with a program, in every mode. */
-export const programCan = (pc: string): string => `It has a program of its own, and that can do everything on ${pc} that you can: open, change and delete your files, also the ones with Autark's sign-ins, and reach the internet and the other devices in your home network. It can read all of Autark, in every company on ${pc}, and send it out. It can write in chats and make tasks for you and your agents, whose work on them uses up your AI plan.`;
+export const programCan = (pc: string): string => `It has a program of its own, and that can do everything on ${pc} that you can: open, change and delete your files, also the ones with Autark's sign-ins, and reach the internet and the other devices in your home network. It can read all of Autark, in every company on ${pc}, and send it out. It can write in chats and make tasks for you and your agents. The agents' work on them uses up your AI plan, and in a company you joined that company's.`;
 
 /** What a plugin is made of, as far as its access goes. */
 export interface PluginParts {

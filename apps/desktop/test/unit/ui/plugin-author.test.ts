@@ -192,6 +192,19 @@ test('a plugin of another person\'s PC carries the name of that person, once thi
   assert.deepEqual([at.ui.agentName(theirs), at.ui.memberName(theirs), at.ui.pluginLabel(theirs)], Array(3).fill('Garden (Robin\'s plugin)'));
   assert.equal(at.ui.pluginLabel(GARDEN), 'Garden (plugin)', 'the own one stays as it is');
 });
+
+test('on a member\'s PC the company\'s plugin is never called the reader\'s own', async () => {
+  const at = await page([{ id: 'focus', title: 'Focus' }]);
+  const theirs = 'ext:plugin:focus@human:Focus'; // 'human' is the reader there, and the CEO is 'owner'
+  const reader = { id: 'human', name: 'Lena', avatar: { kind: 'initials', value: '' }, role: 'member' };
+  const list = (people: object[]) => { (at.ui.people as { value: unknown }).value = people; };
+  list([reader]);
+  assert.equal(at.ui.pluginLabel(theirs), 'Focus (plugin on another PC)');
+  list([reader, { ...reader, id: 'owner', name: 'Sam' }]);
+  assert.equal(at.ui.pluginLabel(theirs), 'Focus (Sam\'s plugin)');
+  assert.equal(at.ui.pluginLabel(pluginAuthor('focus', 'Focus')), 'Focus (plugin)', 'the reader\'s own one');
+});
+
 test('an id from another device without a title, or one nobody can read, is still a plugin with a readable name', async () => {
   const at = await page([]);
   for (const id of ['ext:plugin:garden:', 'ext:plugin:garden', 'ext:plugin:garden%20plan:', 'ext:plugin:%E0%A4%A:Robin', 'ext:plugin::']) {

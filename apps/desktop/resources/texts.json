@@ -372,7 +372,7 @@
   },
   "skills/autark/plugins-store.md": {
    "v": 2,
-   "sha256": "9993fd33e3af7fd860321458b05c0b275bab936bdb44d7adef6df4a9768b860b",
+   "sha256": "6130767c530872ebd385b8161f2f8ac1a3d8e2ba89cd7598064a04b8fc2a282e",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "plugins.find",
@@ -381,7 +381,7 @@
   },
   "skills/autark/plugins.md": {
    "v": 13,
-   "sha256": "86264170acbbe6a612ad393ff81a5d7c0300424baf6f5e451ff3939202755880",
+   "sha256": "1880319018790b42eb0cb16b7e59d7c5fdca1aac8c79b4a050dec091c113cf96",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.list",
@@ -625,8 +625,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 17,
-   "sha256": "8ce1328affeb385eb8b94f079f58d3bc60af8bed625fe4e6f0372bd98729c988",
+   "v": 18,
+   "sha256": "4c2ac6729e3506e7770b221a89306e695e7f4fb5f3a1a73eeb2da4d205965a39",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",

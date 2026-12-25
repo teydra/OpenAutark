@@ -145,7 +145,7 @@ What the names do not say:
 | tasks and to-dos | `task.upserted`, `task.removed` |
 | the calendar | `calendar.upserted`, `calendar.removed`, and the task events for to-dos with a time |
 | chats, their unread counts and last line | `conversation.upserted`, `conversation.removed` |
-| agents and who is at work | `agent.upserted`, `agent.removed`, `agent.activity` |
+| agents and who is at work | `agent.upserted`, `agent.removed`, `agent.activity`; for `agents.runs` of one agent `run.upserted`, after subscribing to `runs:<agent id>` as in the last row |
 | AI plans | `usage.updated` |
 | notes, skills | `knowledge.upserted`, `knowledge.removed`, `skills.changed` |
 | the lines of one chat | `message.created`, `message.updated`, after `wf.rpc('events.subscribe', { topics: ['chat:<id>'] })` |
@@ -339,7 +339,7 @@ The `.catch` matters: an error nobody catches, also in a timer, ends the code. I
 ## What `autark` has
 | Call | What it does |
 | --- | --- |
-| `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. Everybody in the chat it is used in can read what it answers, another CEO too: no lines of a private chat in it. The name: small letters, digits and `_`, a letter first, up to 40 signs |
+| `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. Everybody in the chat it is used in can read what it answers, another CEO too: no lines of a private chat in it. The name: small letters, digits, `-` and `_`, a letter first, up to 40 signs |
 | `autark.method(name, run)` | what its own dashboard asks with `await wf.call(name, input)`. An error arrives there as an Error with file and line |
 | `autark.on(event, fn)` | `fn(data)` at each event, from all chats of its person and the company, without subscribing: the events of "Staying true", `message.created` too, and `notify`. It returns a function that ends it. `autark.on('stop', fn)` runs before the code ends, for what has to be closed |
 | `autark.hook('turn', fn)` | before each turn of an agent: `fn({agent: {id, name}, chat?: {id, title}, reason, text})`, where `text` is what is new for the agent. The text (or list of texts) it returns stands in that turn under the plugin's name, up to 2,000 characters, 6,000 for all plugins together; nothing or `false` adds nothing |

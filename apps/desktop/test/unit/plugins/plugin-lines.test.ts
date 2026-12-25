@@ -12,6 +12,7 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 import { authorFrom, isPluginAuthor, pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { addressedSeqs, personLine } from '../../../src/runtime/chat/addressed.ts';
 import { isPersonMention } from '../../../src/runtime/chat/mentions.ts';
+import { PLUGIN_ACCOUNT } from '../../../src/runtime/chat/plugin-account.ts';
 import { PLUGIN_LIMITS, PluginGuard } from '../../../src/runtime/chat/plugin-guard.ts';
 import { pickUpQuiet, quietPickupLine } from '../../../src/runtime/chat/quiet-pickup.ts';
 import { awaitsAnswer, fromPerson } from '../../../src/runtime/agents/publishing.ts';
@@ -168,6 +169,19 @@ test('a new title gets a plugin on another person\'s PC around no limit either',
   const guard = new PluginGuard();
   const verdicts = Array.from({ length: PLUGIN_LIMITS.perHour + 1 }, (_, n) => { guard.progress('c'); return guard.pluginLine('c', titled(n), n * S); });
   assert.deepEqual([verdicts.indexOf('hour'), verdicts.filter((verdict) => verdict === 'ok').length], [PLUGIN_LIMITS.perHour, PLUGIN_LIMITS.perHour]);
+});
+
+test('all plugins of another person share the limits over all chats: an id never seen before brings no new count', () => {
+  const theirs = (n: number, person = 'per_lena000001') => authorFrom(pluginAuthor(`watch-${n}`, `Watch ${n}`), person, HUMAN_ID);
+  const r = room();
+  for (let n = 0; n < 6; n++) r.say(theirs(n), 'disk full', { priority: 'important' });
+  assert.ok(r.notes().some((note) => note.startsWith('Important messages from Watch 5 (plugin on another PC) count as normal for now')), r.notes().join(' | '));
+  let woke = 6;
+  for (let n = 6; n < PLUGIN_ACCOUNT.perHour + 10; n++) if (r.say(theirs(n), 'disk full').length) woke++;
+  assert.equal(woke, PLUGIN_ACCOUNT.perHour);
+  assert.equal(r.notes().at(-1), `Agent replies to Watch ${PLUGIN_ACCOUNT.perHour} (plugin on another PC) paused: lines and tasks of that person's plugins woke agents 60 times in an hour, the most they can over all chats`);
+  assert.deepEqual(r.say(theirs(0, 'per_tom0000001'), 'disk full'), ['ag_tom'], 'another person\'s have their own');
+  assert.deepEqual(r.say(WATCH, 'disk full'), ['ag_tom'], 'and so has each plugin of this PC');
 });
 
 test('the notice names the plugin, also in a 1:1 with an agent; its mention rings no louder than an agent\'s', () => {
