@@ -1,5 +1,5 @@
 ---
-description: "I open this when a plugin should go into the store – 'publish my plugin', 'share my dashboard', a new version, taking one back, leaving – and when somebody wants a plugin others made: finding, installing or updating one, or asking whether it can be trusted."
+description: "I open this when a plugin goes into the store – publish, share, a new version, taking it back – and when somebody wants one that others made: finding, installing or updating it, or whether to trust it."
 ---
 
 <!--
