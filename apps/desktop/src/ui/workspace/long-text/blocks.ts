@@ -22,38 +22,46 @@ export interface Block {
   readonly closes: boolean;
 }
 
-type Encoding = 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
+/** `bytes`: a letter is one byte or, in UTF-8, up to four. */
+type Encoding = 'bytes' | 'utf-16le' | 'utf-16be';
 const LF = 10;
 const CR = 13;
 /** Control characters a text holds: tab, line feed, carriage return, form feed, escape, backspace. */
 const IN_TEXT = new Set([9, LF, CR, 12, 27, 8]);
+/** The others stand in a log now and then (a bell, a Ctrl+Z); data is full of them. */
+const ODD = 0.02;
+/** Western text has few letters above 127; mostly such bytes are data, not words. */
+const HIGH = 0.3;
 
-/** How the text is written and where it starts (after its mark); null when these bytes are no text. `whole`: nothing follows them. */
-export function encodingOf(head: Uint8Array, whole: boolean): { encoding: Encoding; first: number } | null {
+/** These bytes as UTF-8; null when most of their letters are broken as such: older Western text, or data. */
+function utf8(bytes: Uint8Array): string | null {
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { /* some of it is broken */ }
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  let broken = 0;
+  let good = 0;
+  for (const char of text) if (char === '\uFFFD') broken++; else if (char > '\x7F') good++;
+  return broken > good ? null : text;
+}
+
+/** How the text is written and where it starts (after its mark); null when these bytes are no text. */
+export function encodingOf(head: Uint8Array): { encoding: Encoding; first: number } | null {
   if (head[0] === 0xff && head[1] === 0xfe) return { encoding: 'utf-16le', first: 2 };
   if (head[0] === 0xfe && head[1] === 0xff) return { encoding: 'utf-16be', first: 2 };
   let high = 0;
+  let odd = 0;
   for (const byte of head) {
-    if (byte < 32 && !IN_TEXT.has(byte)) return null;
+    if (byte === 0) return null;
+    if (byte < 32 && !IN_TEXT.has(byte)) odd++;
     if (byte > 127) high++;
   }
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: !whole });
-    return { encoding: 'utf-8', first: head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0 };
-  } catch { /* not UTF-8 */ }
-  // Western text has few letters above 127; mostly such bytes are data, not words
-  return high > head.length * 0.3 ? null : { encoding: 'windows-1252', first: 0 };
+  if (odd > head.length * ODD || (high > head.length * HIGH && utf8(head) === null)) return null;
+  return { encoding: 'bytes', first: head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0 };
 }
 
-/** One block's bytes as text. A long file can start in plain letters and hold older Western ones further on, so this is judged block by block. */
+/** One block's bytes as text. A long log can hold UTF-8 and older Western letters, so each block is judged by its own. */
 function decoded(bytes: Uint8Array, encoding: Encoding): string {
-  let text = new TextDecoder(encoding, { ignoreBOM: true }).decode(bytes);
-  if (encoding === 'utf-8' && text.includes('\uFFFD')) {
-    let broken = 0;
-    let good = 0;
-    for (const char of text) if (char === '\uFFFD') broken++; else if (char > '\x7F') good++;
-    if (broken > good) text = new TextDecoder('windows-1252').decode(bytes);
-  }
+  const text = encoding === 'bytes' ? utf8(bytes) ?? new TextDecoder('windows-1252').decode(bytes)
+    : new TextDecoder(encoding, { ignoreBOM: true }).decode(bytes);
   return text.replace(/\r\n?/g, '\n');
 }
 
@@ -77,7 +85,7 @@ export class TextBlocks {
   /** The file's text, or null when its start is no text. */
   static async open(bytes: FileBytes): Promise<TextBlocks | null> {
     const size = await bytes.size();
-    const found = encodingOf(await bytes.read(0, HEAD), size <= HEAD);
+    const found = encodingOf(await bytes.read(0, HEAD));
     return found && new TextBlocks(bytes, size, found);
   }
 
@@ -141,7 +149,7 @@ export class TextBlocks {
     let end = this.#aligned(bytes.length);
     if (this.#unit === 2) {
       if ((this.#unitAt(bytes, end - 2) & 0xfc00) === 0xd800) end -= 2; // the first half of a pair
-    } else if (this.#encoding === 'utf-8') {
+    } else {
       let lead = end - 1;
       while (lead > end - 4 && lead > 0 && (bytes[lead]! & 0xc0) === 0x80) lead--;
       const byte = bytes[lead]!;
@@ -154,7 +162,6 @@ export class TextBlocks {
   /** The first place in `bytes` between two characters. */
   #firstBorder(bytes: Uint8Array): number {
     if (this.#unit === 2) return (this.#unitAt(bytes, 0) & 0xfc00) === 0xdc00 ? 2 : 0;
-    if (this.#encoding !== 'utf-8') return 0;
     let start = 0;
     while (start < 3 && start < bytes.length - 1 && (bytes[start]! & 0xc0) === 0x80) start++;
     return start;

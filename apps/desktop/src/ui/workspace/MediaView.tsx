@@ -21,6 +21,7 @@ import { Markdown } from '../blocks/markdown.tsx';
 import { MediaImage, MediaPlayer } from '../blocks/ui/Media.tsx';
 import { base64Bytes } from '../lib/base64.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
+import { pieceAt } from '../lib/file-piece.ts';
 import { platform } from '../lib/platform.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
@@ -60,7 +61,7 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
     }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
     return () => { alive = false; };
   }, [file.id, large]);
-  if (large) return <LongText key={file.id} fileId={file.id} name={file.name} notText={`This file is not text. ${wayToIt(file)}`} />;
+  if (large) return <LongText key={file.id} name={file.name} ask={(offset, wanted) => pieceAt(file.id, offset, wanted)} notText={<p class="pane-note">{`This file is not text. ${wayToIt(file)}`}</p>} />;
   if (failed) return <p class="pane-note">{failed}</p>;
   if (text === null) return <Spinner label="Loading file" />;
   if (kind === 'html') return <HtmlPage html={text} title={file.name} />;

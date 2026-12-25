@@ -18,7 +18,7 @@ import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
 /** What travels must not be read on the way: these stay `secure` (secrets, plans and sign-ins, devices, the PC's paths and screen). */
 const SECURE = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.export', 'secrets.import', 'accounts.list', 'accounts.add',
   'accounts.login', 'devices.list', 'devices.revoke', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.wake', 'devices.waiting', 'folders.list', 'folders.settle', 'folders.end', 'remote.connect', 'remote.qr', 'files.readPath', 'files.writePath',
-  'files.listPath', 'browser.pull', 'browser.input', 'side.open', 'apps.add', 'calendar.addIcs', 'system.backup', 'system.restore',
+  'files.piecePath', 'files.listPath', 'browser.pull', 'browser.input', 'side.open', 'apps.add', 'calendar.addIcs', 'system.backup', 'system.restore',
   // what was the owner's alone until Einfach-Runde 2: the owner's phone too, over a secure transport
   'files.open', 'files.print', 'github.credential', 'chats.delete', 'people.save', 'computer.preview', 'system.install'];
 /** The team's own work: every phone, over plain LAN http too. */

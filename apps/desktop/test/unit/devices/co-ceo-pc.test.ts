@@ -190,8 +190,8 @@ test('updates: another CEO\'s PC neither updates this one nor is updated from he
 test('the file tab: another CEO\'s PC reads only what is shared with its person', async () => {
   const d = desk();
   const read: string[] = [];
-  const paths = new RemotePaths(d.services as never, {} as never, { read: async (params: { path: string }) => { read.push(params.path); return { text: 'x' }; }, write: async () => ({}), list: async () => ({ entries: [] }) } as never);
-  for (const op of ['read', 'write', 'list', 'root']) await assert.rejects(paths.serve({ op, path: 'C:\\notes\\a.md', by: { person: true } }, 'lena_pc'), code('forbidden'), op);
+  const paths = new RemotePaths(d.services as never, {} as never, { read: async (params: { path: string }) => { read.push(params.path); return { text: 'x' }; }, piece: async () => ({}), write: async () => ({}), list: async () => ({ entries: [] }) } as never);
+  for (const op of ['read', 'piece', 'write', 'list', 'root']) await assert.rejects(paths.serve({ op, path: 'C:\\notes\\a.md', by: { person: true } }, 'lena_pc'), code('forbidden'), op);
   assert.deepEqual(read, []);
   await paths.serve({ op: 'read', path: 'C:\\notes\\a.md', by: { person: true } }, 'stan_two');
   assert.equal(read.length, 1);

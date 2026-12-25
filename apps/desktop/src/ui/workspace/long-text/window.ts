@@ -13,13 +13,13 @@ export interface View { readonly top: number; readonly height: number }
 /** The text's first byte and the file's size. */
 export interface Extent { readonly first: number; readonly size: number }
 
-/** Where a fresh run stands: at the file's start or end, or where the person scrolled to (its first line at the view's top, its last at the bottom). */
-export type Place = 'start' | 'end' | 'view' | 'bottom';
+/** Where a fresh run stands: opened with the view's top this many pixels into it, or at the file's end; or where the person scrolled to: its first line at `top` on the page, or its last at `bottom`. */
+export type Place = number | 'end' | { readonly top: number } | { readonly bottom: number };
 export type Step = { do: 'after' } | { do: 'before' } | { do: 'jump'; at: number } | { do: 'end' };
 
-/** The whole file is at most about this high, and the spacer above never grows past the second. */
-const FILE_PX = 8_000_000;
-const ABOVE_PX = 20_000_000;
+/** The whole file is at most about this high, and the spacer above never grows past the second. A browser counts its 33 million in the screen's own pixels: on a phone that draws four for one, 8 million here. */
+const FILE_PX = 3_000_000;
+const ABOVE_PX = 5_000_000;
 /** In heights of the view: drawn ahead, and kept before it goes (more than ahead, so nothing comes and goes in turns). */
 const AHEAD = 2;
 const KEEP = 6;
@@ -54,9 +54,9 @@ export function settle(was: Layout | null, spans: readonly Span[], view: View, f
   const scale = Math.min(height / Math.max(1, end - start), FILE_PX / Math.max(1, file.size - file.first));
   const share = (start - file.first) * scale;
   const below = (file.size - end) * scale;
-  if (place === 'start' || place === 'end') return { layout: { above: share, spans, below }, top: place === 'start' ? 0 : Math.max(0, share + height + below - view.height) };
-  const held = place || !was ? undefined : heldPlace(was, spans, view.top);
-  const above = held !== undefined ? view.top - held : place === 'bottom' ? view.top + view.height - height : view.top;
+  if (typeof place === 'number') return { layout: { above: share, spans, below }, top: share + place };
+  if (place === 'end') return { layout: { above: share, spans, below }, top: Math.max(0, share + height + below - view.height) };
+  const above = !place ? view.top - ((was && heldPlace(was, spans, view.top)) ?? 0) : 'top' in place ? place.top : place.bottom - height;
   const off = start <= file.first ? above !== 0 : above < Math.max(0, share / 8 - 1_000) || above > ABOVE_PX;
   return off ? { layout: { above: share, spans, below }, top: view.top + share - above } : { layout: { above, spans, below }, top: view.top };
 }

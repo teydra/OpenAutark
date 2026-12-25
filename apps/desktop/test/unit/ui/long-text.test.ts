@@ -1,11 +1,13 @@
 // A text file of any length (the owner, 25.12.2026): its bytes come in pieces of 1 MiB, its text in blocks of whole lines.
-// A character or a line that lies across a piece's border reads as if there were none.
+// A character or a line that lies across a piece's border reads as if there were none. A file at its path can change
+// while it is read: it keeps the size it was opened with.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GIVE_UP_MS, type PieceDeps } from '../../../src/ui/lib/files.ts';
-import { pieceAt } from '../../../src/ui/lib/file-piece.ts';
+import { pieceAt, piecePathAt } from '../../../src/ui/lib/file-piece.ts';
 import { BLOCK, LINES, TextBlocks, encodingOf, type Block } from '../../../src/ui/workspace/long-text/blocks.ts';
+import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { FileBytes, PIECE } from '../../../src/ui/workspace/long-text/bytes.ts';
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -75,6 +77,23 @@ test('a short answer is filled up; a file that ends before its size says so', as
   await assert.rejects(cut.read(0, 10), /ended early/);
 });
 
+test('a file that grows while it is read ends where it did when it was opened; one that got shorter says so', async () => {
+  let bytes = new Uint8Array(2 * PIECE + 100).fill(65);
+  const now = () => new FileBytes(async (offset) => ({ bytes: bytes.slice(offset, offset + PIECE), size: bytes.length }));
+  const file = now();
+  assert.equal((await file.read(2 * PIECE, 3 * PIECE)).length, 100);
+  bytes = new Uint8Array(4 * PIECE).fill(66);
+  assert.equal((await file.read(PIECE, PIECE + 10)).length, 10);
+  assert.equal(await file.size(), 2 * PIECE + 100);
+  assert.equal((await file.read(2 * PIECE, 3 * PIECE)).length, 100, 'the last piece stays as it was');
+  assert.equal(await now().size(), 4 * PIECE, 'opened again: all of it');
+
+  const cut = now();
+  await cut.size();
+  bytes = bytes.slice(0, PIECE);
+  await assert.rejects(cut.read(PIECE, PIECE + 10), /changed on disk/);
+});
+
 test('a piece that failed is asked for again by the next read', async () => {
   let calls = 0;
   const file = new FileBytes(async () => { if (++calls === 1) throw new Error('gone'); return { bytes: utf8('here'), size: 4 }; });
@@ -103,17 +122,36 @@ test('a lost connection is waited out, a refusal is not, and a closed view ends 
   assert.ok(clock - before >= GIVE_UP_MS, 'it gives up only after its time');
 });
 
+test('a file at a path: its PC goes along, and a PC that is offline or a path that holds no file says so at once', async () => {
+  const calls: unknown[] = [];
+  let next: unknown = { data: Buffer.from('abc').toString('base64'), size: 9 };
+  const deps = {
+    rpc: { call: async (...call: unknown[]) => { calls.push(call); if (next instanceof Error) throw next; return next; } } as never,
+    wait: async () => assert.fail('nothing to wait for'),
+    now: () => 0,
+  };
+  const wanted = () => true;
+  assert.deepEqual(await piecePathAt({ path: 'C:\\a.log' }, 5, wanted, deps), { bytes: utf8('abc'), size: 9 });
+  await piecePathAt({ path: '/a.log', device: 'dev_a' }, 0, wanted, deps);
+  assert.deepEqual(calls, [['files.piecePath', { path: 'C:\\a.log', offset: 5 }], ['files.piecePath', { path: '/a.log', offset: 0, device: 'dev_a' }]]);
+  for (const refusal of [{ code: 'unavailable', message: 'dev_a is offline.', details: { deviceId: 'dev_a', reachable: false } }, { code: 'conflict', message: 'This path is not a file.' }] as const) {
+    next = new RpcError(refusal);
+    await assert.rejects(piecePathAt({ path: '/a.log', device: 'dev_a' }, 0, wanted, deps), (error) => error === next);
+  }
+});
+
 test('how a text is written is read from its start', () => {
-  assert.deepEqual(encodingOf(utf8('plain'), true), { encoding: 'utf-8', first: 0 });
-  assert.deepEqual(encodingOf(new Uint8Array([0xef, 0xbb, 0xbf, 65]), true), { encoding: 'utf-8', first: 3 });
-  assert.deepEqual(encodingOf(new Uint8Array([0xff, 0xfe, 65, 0]), true), { encoding: 'utf-16le', first: 2 });
-  assert.deepEqual(encodingOf(new Uint8Array([0xfe, 0xff, 0, 65]), true), { encoding: 'utf-16be', first: 2 });
-  assert.deepEqual(encodingOf(Buffer.from('Gr\xfc\xdfe aus Wien', 'latin1'), true), { encoding: 'windows-1252', first: 0 });
-  assert.equal(encodingOf(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]), true), null, 'a zip is no text');
-  assert.equal(encodingOf(new Uint8Array(100).fill(0xc8), true), null, 'mostly high bytes are data');
-  const cut = utf8('ab€').slice(0, 4);
-  assert.deepEqual(encodingOf(cut, false), { encoding: 'utf-8', first: 0 }, 'the head may end inside a character');
-  assert.deepEqual(encodingOf(new Uint8Array(0), true), { encoding: 'utf-8', first: 0 }, 'an empty file is an empty text');
+  assert.deepEqual(encodingOf(utf8('plain')), { encoding: 'bytes', first: 0 });
+  assert.deepEqual(encodingOf(new Uint8Array([0xef, 0xbb, 0xbf, 65])), { encoding: 'bytes', first: 3 });
+  assert.deepEqual(encodingOf(new Uint8Array([0xff, 0xfe, 65, 0])), { encoding: 'utf-16le', first: 2 });
+  assert.deepEqual(encodingOf(new Uint8Array([0xfe, 0xff, 0, 65])), { encoding: 'utf-16be', first: 2 });
+  assert.deepEqual(encodingOf(Buffer.from('Gr\xfc\xdfe aus Wien', 'latin1')), { encoding: 'bytes', first: 0 });
+  assert.equal(encodingOf(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0])), null, 'a zip is no text');
+  assert.equal(encodingOf(new Uint8Array(100).fill(0xc8)), null, 'mostly high bytes are data');
+  assert.equal(encodingOf(new Uint8Array(1_000).fill(1)), null, 'mostly control characters too');
+  const cut = utf8('€'.repeat(30_000)).slice(0, 64 * 1024);
+  assert.deepEqual(encodingOf(cut), { encoding: 'bytes', first: 0 }, 'the head may end inside a character');
+  assert.deepEqual(encodingOf(new Uint8Array(0)), { encoding: 'bytes', first: 0 }, 'an empty file is an empty text');
 });
 
 test('characters of two, three and four bytes lie across the piece border at every place', async () => {
@@ -140,6 +178,25 @@ test('older Western text, also when it starts only further on in the file', asyn
   await readsAs(new Uint8Array(Buffer.from(words, 'latin1')), words.replaceAll('\r\n', '\n'));
   const late = `${'plain letters\n'.repeat(6_000)}${'Müller, Größe, Straße\n'.repeat(3_000)}`;
   await readsAs(new Uint8Array(Buffer.from(late, 'latin1')), late);
+});
+
+test('one stray byte in a log takes nothing from the rest: a control character, half a letter, a sign that stood broken in it', async () => {
+  const words = 'Grüße aus Österreich – fertig\n'.repeat(500);
+  for (const stray of [7, 26, 1, 11, 14]) {
+    const sign = String.fromCharCode(stray);
+    await readsAs(utf8(`${words}${sign}${words}`), `${words}${sign}${words}`);
+  }
+  await readsAs(new Uint8Array([0xbc, ...utf8(words)]), `\uFFFD${words}`);
+  await readsAs(utf8('name: M\uFFFDller\n'.repeat(5)), 'name: M\uFFFDller\n'.repeat(5));
+  assert.equal(encodingOf(new Uint8Array([...utf8(words), 0])), null, 'a zero byte stands in no text');
+});
+
+test('UTF-8 and older Western letters in one log, each part as it is', async () => {
+  const old = 'Müller, Größe, Straße\n'.repeat(3_000);
+  const now = 'Grüße aus Österreich – fertig\n'.repeat(3_000);
+  const text = await opened(new Uint8Array([...Buffer.from(old, 'latin1'), ...utf8(now)]));
+  const words = (await forward(text)).map((block) => block.text).join('');
+  assert.ok(words.startsWith(old.slice(0, 40_000)) && words.endsWith(now.slice(-40_000)));
 });
 
 test('line ends of Windows and of old Macs, empty lines, no line end at the end', async () => {

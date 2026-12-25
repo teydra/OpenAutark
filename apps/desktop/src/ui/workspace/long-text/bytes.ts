@@ -1,5 +1,7 @@
 // Any range of a file's bytes, read in pieces of 1 MiB as they are needed: a file of 800 MB costs the memory of the few
-// pieces the person is reading. The last KEPT pieces stay, so scrolling back and forth asks for nothing twice.
+// pieces the person is reading. The last KEPT pieces stay, so scrolling back and forth asks for nothing twice. The size is
+// the one of the first answer: what a running program adds to its log later is there after a Reload, and every place in
+// the text stays where it is until then.
 // Owns: the pieces held and which one to ask for. Never: where bytes come from (`ask`) or what they mean (blocks.ts).
 
 /** One piece; files.piece sends at most this much in one answer. */
@@ -64,8 +66,9 @@ export class FileBytes {
     let held = new Uint8Array(0);
     for (;;) {
       const { bytes, size } = await this.#ask(start + held.length);
-      this.#size = size;
-      const whole = Math.max(0, Math.min(PIECE, size - start));
+      if (this.#size < 0) this.#size = size;
+      else if (size < this.#size) throw new Error('The file changed on disk.');
+      const whole = Math.max(0, Math.min(PIECE, this.#size - start));
       if (!bytes.length && held.length < whole) throw new Error('The file ended early.');
       const joined = new Uint8Array(Math.min(whole, held.length + bytes.length));
       joined.set(held);

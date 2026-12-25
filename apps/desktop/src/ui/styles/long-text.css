@@ -1,10 +1,12 @@
-/* A text file of any length in the Media tab (workspace/long-text/LongText.tsx): its own scroller, edge to edge in the
-   stage, over one line with the place in the file. The scroller holds nothing but the two spacers and the blocks, so its
-   scroll position is their sum: a gap at the file's start and end belongs to the first and last block.
+/* A text file of any length in the Media tab and the file tab (workspace/long-text/LongText.tsx): its own scroller, edge
+   to edge in the stage or the page area, over one line with the place in the file. In the file tab it has the font of the
+   field for editing. The scroller holds nothing but the two spacers and the blocks, so its scroll position is their sum: a
+   gap at the file's start and end belongs to the first and last block.
    Owns: `long-text*`. Never: the text's look (`pane-media-text`) or the line's (`pane-foot`), both workspace-tabs.css. */
 
 .pane-media.kind-text .pane-stage:has(> .long-text) { place-items: stretch; padding: 0; overflow: hidden; }
-.long-text { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.long-text { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+.pane-file .long-text .pane-media-text { font-family: var(--mono); tab-size: 4; }
 .long-text-scroll {
   flex: 1 1 auto; min-height: 0; overflow: hidden auto; padding: 0 16px; overscroll-behavior: contain;
   overflow-anchor: none; /* the place is held by the spacers (window.ts); a browser that also holds it would move it twice */

@@ -1,7 +1,8 @@
 // RPC handlers behind the pane's file tab: read, write and list by absolute path, anywhere on the PC – for the person
 // on the PC and on the phone ('manage' on a secure transport: the phone's pane is the PC's, B-076; the whole disk with
 // the plan logins and settings.json never goes over plain LAN http, like the live picture). A file is text when it is valid UTF-8
-// without NUL bytes and small enough to edit; anything else says so and is not sent. A write is atomic
+// without NUL bytes and small enough to edit; anything else says so and is not sent. A larger one is read bit by bit
+// (files.piecePath, 25.12.2026: straight from its path, no copy in the store). A write is atomic
 // (runtime/root/text-doc.ts) and made as an outside edit, so the data folder watcher applies a saved settings.json or
 // SYSTEM.md like any other change on disk. B-076: a tab that came from a linked CEO PC names it in `device`, and the
 // call goes on to that PC (devices/sync/paths.ts), which answers with PATH_OPS – the same rules, the same stamps.
@@ -23,13 +24,14 @@ import path from 'node:path';
 import '../../../shared/api/methods-files.ts'; // the method shapes (module augmentation)
 import type { PathEntry, PathList, PathRead, PathWritten } from '../../../shared/api/methods-files.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { readPiece, type Piece } from '../../devices/files/index.ts';
 import { selfId } from '../../devices/sync/home.ts';
 import { remotePathsOf, type PathCaller, type PathOp } from '../../devices/sync/paths.ts';
 import { isPersonScope, trustsCaller } from '../../security/rpc-guard.ts';
 import { isFolder, nearPaths } from '../../files/near-paths.ts';
 import { checkNetHost, confirmHost } from '../../files/net-hosts.ts';
 import { writeAtomic } from '../../root/text-doc.ts';
-import { bad, input, onlyKeys, optId, optText, text, type Obj } from '../params.ts';
+import { bad, input, onlyKeys, optId, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { filePath } from '../../security/rpc-needs.ts';
 
@@ -89,6 +91,17 @@ async function readAt(target: string, since: string | undefined): Promise<PathRe
   return content === undefined ? { ...facts, state: 'binary' } : { ...facts, state: 'text', text: content };
 }
 
+/** One piece of the file, from `offset` on; a link is followed, as reading it does. */
+async function pieceAt(o: Obj): Promise<Piece> {
+  onlyKeys(o, ['path', 'offset']);
+  const target = absolutePath(o);
+  const offset = optNum(o, 'offset', { min: 0, max: Number.MAX_SAFE_INTEGER }) ?? 0;
+  let piece: Piece | undefined;
+  try { piece = await readPiece(await realpath(target), offset); } catch (error) { throw failure(error, 'reading', target); }
+  if (!piece) throw new WorkforceError('conflict', 'This path is not a file.');
+  return piece;
+}
+
 /** The tail of each path's queue of saves: the stamp check, the replacement and the new stamp are one step per path. */
 const saving = new Map<string, Promise<unknown>>();
 
@@ -139,12 +152,13 @@ async function listAt(o: Obj): Promise<PathList> {
   return { path: target, ...parent, entries, total: found.length };
 }
 
-/** The three operations on this PC, on parameters without `device` – the methods below and a linked CEO PC's files.path. */
+/** The four operations on this PC, on parameters without `device` – the methods below and a linked CEO PC's files.path. */
 export const PATH_OPS = {
   read: (o: Obj): Promise<PathRead> => {
     onlyKeys(o, ['path', 'since']);
     return readAt(absolutePath(o), optText(o, 'since', { max: 64, allowEmpty: true }));
   },
+  piece: pieceAt,
   write: writeAt,
   list: listAt,
 };
@@ -175,6 +189,11 @@ export function register(table: HandlerTable): void {
     description: 'What the file at `path` holds; with `since` only a change costs a read.',
     properties: { path: { type: ['string', 'null'] }, since: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } },
   } }, (params, ctx) => onDevice(ctx, params, 'read', PATH_OPS.read));
+  table.add('files.piecePath', { agent: filePath('read'), secure: true, params: {
+    type: 'object',
+    description: 'A file of any size bit by bit: the bytes from `offset` on (base64, at most 1 MiB) and its size.',
+    properties: { path: { type: ['string', 'null'] }, offset: { type: ['integer', 'null'], minimum: 0 }, device: { type: ['string', 'null'] } },
+  } }, (params, ctx) => onDevice(ctx, params, 'piece', PATH_OPS.piece));
   table.add('files.writePath', { agent: filePath('write'), secure: true, params: {
     type: 'object',
     description: 'Writes the text (folders are created). `base`: the stamp it was made on; a file changed since is a conflict.',

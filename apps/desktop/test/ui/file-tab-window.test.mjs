@@ -1,6 +1,6 @@
 // Real Electron check of the file tab: the "+" page's Files starts at the data folder, a click opens a file in a tab of its
 // own, Up goes up; a typed text gets the dot, Ctrl+S writes it; a change on disk is followed while nothing waits and is a
-// notice with Reload under typed text; a 1 MB file stays usable; a binary and a very large file say so; a path that holds
+// notice with Reload under typed text; a 1 MB file stays usable; a binary says so; a text too large to edit opens for reading; a path that holds
 // nothing shows the not-found page with Create; the path slot takes a typed path; a draft survives leaving the tab; Settings' file cell opens the tab (a right click keeps Open with system); Skills &
 // memory opens a skill and a memory; an agent's SYSTEM.md opens; a Markdown file opens as a read page (front matter as a
 // box) and Edit / Read switches in a fixed cell; an HTML file opens as its page, from a path and from a chat attachment, and Print on either makes its PDF in a Media tab; light and dark, 640×480. A temp profile, the demo engine.
@@ -9,7 +9,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -300,7 +300,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   assert.equal((await readFile(big, 'utf8')).length, line.length * 10_500 + 20);
   await shot('07-one-megabyte-light');
 
-  // ---- a binary and a very large file say so and offer the system's own app
+  // ---- a binary says so and offers the system's own app
   const binary = path.join(elsewhere, 'picture.bin');
   await writeFile(binary, Buffer.from([0x89, 0x50, 0, 1, 2, 3]));
   await openPath(binary);
@@ -308,10 +308,28 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await noEditor.filter({ hasText: 'not text' }).waitFor();
   await noEditor.getByRole('button', { name: 'Open with system' }).waitFor();
   await shot('08-binary-light');
+
+  // ---- a text too large to edit opens for reading; a log that grows meanwhile says so, and Reload goes on at its end
   const large = path.join(elsewhere, 'large.log');
-  await writeFile(large, Buffer.alloc(3 * 1024 * 1024, 0x61));
+  const logLine = (nr) => `${String(nr).padStart(7, '0')} ${'a'.repeat(55)}\n`;
+  await writeFile(large, Array.from({ length: 50_000 }, (_, nr) => logLine(nr)).join(''));
   await openPath(large);
-  await noEditor.filter({ hasText: 'too large' }).waitFor();
+  const long = page.locator('.pane-file .long-text');
+  const block = long.locator('.long-text-block');
+  const foot = (words) => long.locator('.pane-foot-text', { hasText: words });
+  await block.filter({ hasText: '0000000 a' }).waitFor();
+  await foot('Read only').waitFor();
+  assert.equal(await field.count(), 0, 'for reading, not for writing');
+  await shot('08b-large-light');
+  await long.getByRole('button', { name: 'End', exact: true }).click();
+  await block.filter({ hasText: '0049999 a' }).waitFor();
+  await appendFile(large, logLine(50_000));
+  await foot('Changed on disk').waitFor();
+  assert.equal(await block.filter({ hasText: '0050000 a' }).count(), 0, 'it stays as it was opened');
+  await shot('08c-large-changed-light');
+  await long.getByRole('button', { name: 'Reload', exact: true }).click();
+  await block.filter({ hasText: '0050000 a' }).waitFor();
+  await foot('Read only').waitFor();
 
   // ---- a path that holds nothing is the not-found page (similar paths, the nearest folder last, Create); Create makes a new file; a typed folder opens as a folder
   const fresh = path.join(elsewhere, 'sub', 'new.md');

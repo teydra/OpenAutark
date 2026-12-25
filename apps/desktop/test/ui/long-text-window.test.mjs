@@ -1,7 +1,8 @@
 // Owns: the real-window check of a long text file in the Media tab (the owner, 25.12.2026: no more "too large to show
 // here"): a log of 8 MB shows its first lines, scrolls line by line under the wheel without a jump or a gap, goes to its
-// end and back with the buttons and the keys, keeps its place when the pane gets narrower, and only a few blocks stand on
-// the page. A file that only calls itself text says so.
+// end and back with the buttons and the keys, lands where a quickly pulled scroll bar was let go, keeps its place when the
+// pane gets narrower or its lines get lower near the end, and only a few blocks stand on the page. A file that only calls
+// itself text says so.
 // Shots: 1-start, 2-scrolled, 3-end, 4-narrow, 5-dark, 6-no-text.
 // Never: touches the person's profile or the network (isolated demo profile, the demo engine).
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -77,8 +78,16 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
     throw new assert.AssertionError({ message: `${what}: ${JSON.stringify(seen)}` });
   };
 
-  await rpc.call('files.upload', { name: 'server.log', mime: 'text/plain', dataBase64: Buffer.from(log).toString('base64') });
-  await rpc.call('files.upload', { name: 'not-really.txt', mime: 'text/plain', dataBase64: Buffer.alloc(3 * 1024 * 1024, 1).toString('base64') });
+  /** Stores a file in pieces: one message takes 6 MB at most. */
+  const store = async (uploadId, name, bytes) => {
+    const piece = 2 * 1024 * 1024;
+    for (let index = 0; index * piece < bytes.length; index++) {
+      await rpc.call('files.uploadChunk', { uploadId, index, dataBase64: bytes.subarray(index * piece, (index + 1) * piece).toString('base64'),
+        final: (index + 1) * piece >= bytes.length, name, mime: 'text/plain' });
+    }
+  };
+  await store('up_longtextlog01', 'server.log', Buffer.from(log));
+  await store('up_longtextbin01', 'not-really.txt', Buffer.alloc(3 * 1024 * 1024, 1));
 
   const strip = page.locator('.browser-strip');
   const cell = page.locator('.frame-workspace-cell button');
@@ -135,14 +144,36 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   const middle = await until((seen) => seen.top !== null && Math.abs(seen.top / LINES - 0.5) < 0.05, 'the middle');
   assert.equal(middle.gap, -1);
 
+  // ---- pulled on while a place on the way is still being read: where it was let go
+  await page.evaluate(async () => {
+    const scroller = document.querySelector('.long-text-scroll');
+    for (const part of [0.2, 0.35, 0.6, 0.75]) {
+      scroller.scrollTop = scroller.scrollHeight * part;
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+  });
+  const pulled = await until((seen) => seen.top !== null && Math.abs(seen.top / LINES - 0.75) < 0.05, 'three quarters');
+  assert.equal(pulled.gap, -1);
+
   // ---- a narrower window: other line breaks, the same place
   await size(760, 800);
-  const narrow = await until((seen) => seen.top !== null && Math.abs(seen.top - middle.top) <= 3, `narrow, still at line ${middle.top}`);
+  const narrow = await until((seen) => seen.top !== null && Math.abs(seen.top - pulled.top) <= 3, `narrow, still at line ${pulled.top}`);
   assert.equal(narrow.gap, -1);
   const wide = await page.evaluate(() => { const scroller = document.querySelector('.long-text-scroll'); return scroller.scrollWidth - scroller.clientWidth; });
   assert.ok(wide <= 0, `no line runs out of the pane (${wide} px)`);
   await shot('4-narrow');
   await size(1280, 800);
+
+  // ---- near the end the lines get lower: the page ends above where the view stood, and the same line stays at the top
+  const higher = await page.addStyleTag({ content: '.long-text .pane-media-text { line-height: 60px !important; }' });
+  await foot.getByRole('button', { name: 'End', exact: true }).click();
+  await until((seen) => seen.line === 60 && seen.last === LINES - 1 && seen.bottom >= LINES - 2, 'high lines, the end');
+  await page.locator('.long-text-scroll').hover();
+  await page.mouse.wheel(0, -3000);
+  const high = await until((seen) => seen.bottom !== null && Math.abs(LINES - seen.bottom - 50) <= 2, 'high lines, fifty above the end');
+  await higher.evaluate((style) => style.remove());
+  const low = await until((seen) => seen.line < 60 && seen.top !== null && Math.abs(seen.top - high.top) <= 2, `low lines, still at line ${high.top}`);
+  assert.equal(low.gap, -1);
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('5-dark');
   await page.emulateMedia({ colorScheme: 'light' });
