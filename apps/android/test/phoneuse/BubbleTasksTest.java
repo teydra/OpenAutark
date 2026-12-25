@@ -168,6 +168,7 @@ public final class BubbleTasksTest {
         check(todo.contains("        syncDraftSoon();\n        restSoon();\n") && todo.contains("        shared.rest();\n        tasksChanged();\n"), "each change of the line is told once it rests");
         check(todo.contains("shared.back();\n                shared.leave();"), "after a restart, too");
         check(todo.contains("sounds && post.count(TodoPost.Item.AUDIO) > 0) say(BACK);") && todo.contains("BACK.contentEquals(line.getText()) && (DraftSync.silent(post.files(), went) || draftEmpty())) say(\"\");"), "a deleted recording is not announced, nor when the page names it later");
+        check(todo.contains("notBack(went); // deleted on the page") && todo.contains("renderStrip();\n                notBack(java.util.Collections.singletonList(item));") && todo.contains("keepDraft();\n                notBack(java.util.Collections.emptyList());"), "nor once it is deleted: on the page, in the bubble, or its words by hand");
         check(todo.contains("BubbleTasks.open(tasks);") && todo.contains("BubbleTasks.close(tasks);"), "while the bubble runs");
         check(todo.contains("outbox.onChange(this::tasksChanged);"), "every change of the outbox reaches it");
     }

@@ -235,7 +235,7 @@ final class TodoButton {
             String now = currentText();
             if (!text.equals(now)) setText(text, BubbleCaret.keep(now, field != null ? field.getSelectionEnd() : draftCaret, text));
             if (strip != null) renderStrip();
-            if (line != null && BACK.contentEquals(line.getText()) && (DraftSync.silent(post.files(), went) || draftEmpty())) say(""); // deleted on the page: nothing is back
+            notBack(went); // deleted on the page
         }
         @Override public boolean apart(String company, String text, List<TodoPost.Item> files) {
             List<Outbox.Part> parts = new ArrayList<>();
@@ -2003,6 +2003,7 @@ final class TodoButton {
                 if (field == null || field.getText() != now) return;
                 touched(); // typing into the field
                 keepSend(); keepDraft();
+                notBack(java.util.Collections.emptyList());
             }
         });
         editorSlot.addView(field, new FrameLayout.LayoutParams(-1, -2));
@@ -3725,6 +3726,11 @@ final class TodoButton {
         keepSend(); // the line lies below the send row: it grows downwards and the button stays
     }
 
+    /** Files left the line, or words did: once what came back is deleted, on the page or here, the panel no longer says that it is back. */
+    private void notBack(List<TodoPost.Item> went) {
+        if (line != null && BACK.contentEquals(line.getText()) && (DraftSync.silent(post.files(), went) || draftEmpty())) say("");
+    }
+
     /** The choice belongs to the draft, never to the transient message in say(). */
     private void offerWithoutScreenshot(boolean show) {
         post.missingPage(show);
@@ -3964,6 +3970,7 @@ final class TodoButton {
                 if (busy || !visiblePick(item) || !post.files().contains(item)) return;
                 dropFile(item);
                 renderStrip();
+                notBack(java.util.Collections.singletonList(item));
                 keepDraft();
             });
             at.setMarginEnd(dp(4));
