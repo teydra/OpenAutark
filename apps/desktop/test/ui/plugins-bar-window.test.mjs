@@ -1,9 +1,10 @@
 // Real Electron check of a bar with more dashboards than fit, on the PC and at phone width: every one stands in it with its own
 // sign (a picture, an app icon, or the first letter of its title) and never the plus; the app's own entries stay where they are,
 // whole and on the screen, and so does the profile below two plans, while the dashboards scroll (wheel) or swipe (a finger)
-// beside them; a right click, a long press or the name above an open one opens the ticks, which take one out and put it back at
-// once; Move up moves one, and one that is moved stays in view; an open one that is taken out gives way to the first; a paused
-// and a removed one leave at once. Pictures in light and dark. A temp profile, the demo engine and two made-up plans.
+// beside them, and a part of the next one shows at the edge; a right click, a long press or the name above an open one opens the
+// ticks, which take one out and put it back at once; Move up moves one, and one that is moved stays in view; an open one that is
+// taken out gives way to the first; a paused and a removed one leave at once. Pictures in light and dark. A temp profile, the demo
+// engine and two made-up plans.
 // Owns: these user paths. Never: touches the person's profile, or checks the page inside a dashboard (plugins-window.test.mjs).
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -95,13 +96,26 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
   const look = (stretch, own) => page.evaluate(([inside, beside]) => {
     const box = (element) => { const { left, top, right, bottom } = element.getBoundingClientRect(); return { left, top, right, bottom }; };
     const element = document.querySelector(inside);
+    const [sideways, edge] = [element.matches('.tab-dashboards'), element.getBoundingClientRect()];
+    /** How much of itself each entry shows before the far edge; the one the edge cuts through shows a part. */
+    const shown = [...element.children].map((entry) => {
+      const at = entry.getBoundingClientRect();
+      return sideways ? (edge.right - at.left) / at.width : (edge.bottom - at.top) / at.height;
+    });
     return {
+      cut: shown.find((part) => part > 0.02 && part < 0.98) ?? 0,
       box: box(element), classes: element.className, x: element.scrollLeft, y: element.scrollTop,
       hiddenX: element.scrollWidth - element.clientWidth, hiddenY: element.scrollHeight - element.clientHeight,
       own: [...document.querySelectorAll(beside)].map(box), window: { width: innerWidth, height: innerHeight },
     };
   }, [stretch, own]);
   const whole = ({ own, window }) => own.length >= 2 && own.every((entry) => entry.top >= 0 && entry.left >= 0 && entry.bottom <= window.height && entry.right <= window.width);
+  /** With more than fit, the edge cuts through one of them: whole ones up to the edge would look like all there are. */
+  const goesOn = (now, where) => assert.ok(now.hiddenX + now.hiddenY <= 1 || (now.cut > 0.4 && now.cut < 0.9), `${where}, a part of the next one shows: ${JSON.stringify(now)}`);
+  const toStart = () => page.locator('.rail-dashboards, .tab-dashboards').evaluate(async (element) => {
+    Object.assign(element, { scrollTop: 0, scrollLeft: 0 });
+    await new Promise((drawn) => { requestAnimationFrame(() => requestAnimationFrame(drawn)); });
+  });
   const rail = () => look('.rail-dashboards', '.rail [data-nav]');
   const tabs = () => look('.tab-dashboards', '.tab-bar > .tab');
   const names = () => page.locator('.tab-dashboards .tab-label').allTextContents();
@@ -145,9 +159,11 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     }
     assert.equal(await onRail('garden').locator('img.plugin-icon').count(), 1, 'its own picture');
     assert.equal(await onRail('my-day').locator('.plugin-letter').count(), 0, 'an icon the app has');
+    await toStart();
     const high = await rail();
     assert.ok(whole(high), `the app's own entries are on the screen: ${JSON.stringify(high)}`);
     assert.ok(high.own.every((entry) => entry.top >= high.box.bottom), 'and below the dashboards');
+    goesOn(high, '800 high');
     await both('pc');
   });
 
@@ -166,7 +182,9 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     await shot('pc-low-scrolled');
     for (const height of [560, 480]) { // 480 is the lowest window there is
       await wide(height);
+      await toStart();
       const now = await rail();
+      goesOn(now, `${height} high`);
       assert.ok(whole(now) && now.box.bottom - now.box.top > 60, `${height} high, the app's own entries and some dashboards: ${JSON.stringify(now)}`);
       const [plans, profile] = await page.evaluate(() => ['.usage-stack', '.profile-button'].map((part) => document.querySelector(`.rail ${part}`).getBoundingClientRect().toJSON()));
       assert.ok(plans.height >= 50 && plans.bottom <= profile.top && profile.height === 44 && profile.bottom <= height, `${height} high, a plan and the profile are whole: ${JSON.stringify([plans, profile])}`);
@@ -259,12 +277,13 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       await go('#/tasks');
       await phone(width);
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-      await page.locator('.tab-dashboards').evaluate((element) => { element.scrollLeft = 0; });
+      await toStart();
       const still = await tabs();
       assert.equal((await names()).length, count);
       assert.ok(whole(still), `the app's own tabs are on the screen: ${JSON.stringify(still)}`);
       assert.ok(still.own.every((entry) => entry.left >= still.box.right - 1), 'right of the dashboards');
       assert.ok(still.hiddenX > 60, `more than fit: ${JSON.stringify(still)}`);
+      goesOn(still, `${width} wide`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing sticks out');
       await until(tabs, ({ classes }) => /more-below/.test(classes), 'the edge fades');
       await both(`phone-${width}`);
@@ -280,15 +299,18 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
   }
 
   await part('a long press opens the same ticks on the phone, and both widths share one bar', async () => {
-    await page.locator('.tab-dashboards').evaluate((element) => { element.scrollLeft = 0; });
-    await page.waitForTimeout(200);
-    // A finger resting on a picture must not start to drag it: that ends the press (CI 25.12.2026: no menu on Garden).
+    // The sheet opens under the resting finger: lifting it must not pick the row there (CI 25.12.2026: Garden went out, the sheet closed).
+    const before = await names();
     for (const id of ['budget', 'garden']) { // an app icon, a picture of its own
-      const at = await page.locator(`.tab-dashboards [data-dashboard="${id}"] .tab-icon`).boundingBox();
+      const icon = page.locator(`.tab-dashboards [data-dashboard="${id}"] .tab-icon`);
+      await icon.evaluate((element) => element.scrollIntoView({ inline: 'center', block: 'nearest' })); // the moves above put it anywhere
+      await page.waitForTimeout(200);
+      const at = await icon.boundingBox();
       await touch('touchStart', at.x + at.width / 2, at.y + at.height / 2);
       await page.waitForTimeout(900);
       await touch('touchEnd');
-      await tick('Goals').waitFor({ timeout: 5_000 }).catch(() => assert.fail(`no ticks after a long press on ${id}`));
+      await tick('Goals').waitFor({ timeout: 5_000 }).catch(async () => assert.fail(`no ticks after a long press on ${id}; in the bar: ${await names()}`));
+      assert.deepEqual(await names(), before, 'lifting the finger took none out');
       assert.equal(await hash(), '#/tasks', 'the long press opened no dashboard');
       if (id === 'garden') break;
       await page.keyboard.press('Escape');
