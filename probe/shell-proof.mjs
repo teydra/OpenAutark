@@ -213,16 +213,17 @@ async function appPage() {
     } };
   }, 60_000, 1000);
 }
-let crashed = false;
+let crashed = false, crashedAt = 0;
 /** Ends Autark's own process. Android 14 and later let `run-as` kill it, 12 and 13 do not (run 51253346885: the same number before and after). There it is crashed, by its number: `am crash <package>` ends only the WebView's own process of that name (run 51220121327). */
 async function endApp() {
   const was = appPid(); sh(`run-as ${APP} kill -9 ${was}`); await sleep(1500);
-  if (was && appPid() === was) { say('kill did not reach it, so it is crashed'); crashed = true; sh(`am crash ${was}`); await sleep(3000); if (/keeps stopping|has stopped/.test(words())) await tapText(/^(Close app|OK)$/, 3000); }
+  if (was && appPid() === was) { say('kill did not reach it, so it is crashed'); crashed = true; sh(`am crash ${was}`); crashedAt = Date.now(); await sleep(3000); if (/keeps stopping|has stopped/.test(words())) await tapText(/^(Close app|OK)$/, 3000); }
   return was;
 }
 /** After a crash Autark shows "Autark stopped last time" first, and the person goes on with its Continue. */
 async function openApp() {
   sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); if (!crashed) return;
+  if (/keeps stopping|has stopped/.test(words())) { say('LOOK Android’s window stands over it, and the person closes it:', await tapText(/^(Close app|OK)$/, 3000)); await sleep(2000); sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); }
   if (await until(() => /stopped last time/.test(words()), 15_000, 1000)) { shot('stopped-last-time'); say('Autark tells of the crash, and the person taps Continue:', await tapText(/^Continue$/, 5000)); await sleep(2500); }
   crashed = false;
 }
@@ -1009,11 +1010,12 @@ await step('14c the same while the display is off and the phone dozes', async ()
 /** Autark's process ends in the seconds in which the renewal has wireless debugging on, with the helper or without. Phone use is off from that
  *  moment, so that nothing starts Autark again. True when it was cut there. */
 async function cutInSearch(label, withHelper) {
-  await set(label); await online(90_000); if (!check(await forget(), 'no such search is noted')) return false; await sleep(5000);
+  await set(label); await online(90_000); if (!check(await forget(), 'no such search is noted')) return false;
+  await sleep(Math.max(5000, crashedAt + 65_000 - Date.now())); // 12 and 13 can only be crashed: a second crash within a minute brings Android's window (run 51689712144, 31 a)
   const name = `ps -A -o PID,NAME | awk '$2=="${APP}"{print $1}'`;
   writeFileSync('/tmp/cut.sh', `for i in $(seq 1 6000); do if [ "$(settings get global adb_wifi_enabled)" = 1 ]; then p=$(${name}); h=$(pidof autark_helper); run-as ${APP} kill -9 $p; ${withHelper ? 'kill -9 $h; ' : ''}settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0; sleep 0.3; q=$(${name}); if [ "$q" = "$p" ]; then am crash $p; echo crashed; fi; echo "ended $p, wireless debugging then $(settings get global adb_wifi_enabled)"; exit; fi; sleep 0.02; done; echo never\n`);
   adb('push', '/tmp/cut.sh', '/data/local/tmp/cut.sh'); wire(); marker('no-ports', true); sh('rm -f /data/local/tmp/cut.txt; (nohup sh /data/local/tmp/cut.sh > /data/local/tmp/cut.txt 2>&1 &)'); inApp('renew-soon', true);
-  const how = await until(() => sh('cat /data/local/tmp/cut.txt').match(/[^]*^(ended|never)[^]*/m)?.[0], 150_000, 500); plain(); say('how it was ended:', how); if (/crashed/.test(how ?? '')) crashed = true;
+  const how = await until(() => sh('cat /data/local/tmp/cut.txt').match(/[^]*^(ended|never)[^]*/m)?.[0], 150_000, 500); plain(); say('how it was ended:', how); if (/crashed/.test(how ?? '')) { crashed = true; crashedAt = Date.now(); }
   return check(/wireless debugging then 1/.test(how ?? ''), `Autark${withHelper ? ' and its helper were' : ' was'} ended while the renewal had wireless debugging on`);
 }
 
