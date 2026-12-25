@@ -1,10 +1,12 @@
 // Owns: one spoken request from "Hey Autark" to the PC – what must be there first (a company, consent, the microphone permission), the
 // recording (TalkMic), its end by silence, Done or Discard (SpeechEnd), its signs, and the way out through VoiceInbox: at once, or when
-// Autark is opened next. If iOS refuses the microphone, it offers "Tap to talk", which opens Autark and records there. While the setup
-// guide is open (TalkGuide) a recording only proves that it works and is deleted.
+// Autark is opened next. If iOS refuses the microphone – on a real iPhone the rule once Autark was left some minutes ago – it says so at
+// once and offers "Tap to talk", which opens Autark and records there. While the setup guide is open (TalkGuide) a recording only proves
+// that it works and is deleted.
 // The signs: a tone at the start and at every end, and in sight the Live Activity, or the app's own bar, or – iOS refuses a Live
-// Activity while Autark is closed – a notice (Notifier.talk). A refused sign never stops a recording that runs. "Listening" shows only
-// after real sound arrived. If nothing was recorded and nothing can be shown, the action fails with that sentence.
+// Activity while Autark is closed – a notice (Notifier.talk). The offer to tap is a notice first, because a new Live Activity is silent.
+// A refused sign never stops a recording that runs. "Listening" shows only after real sound arrived. If nothing was recorded and nothing
+// can be shown, the action fails with that sentence.
 // Never: sends past VoiceInbox's rule, or records for a company that is not there.
 import ActivityKit
 import Foundation
@@ -18,7 +20,17 @@ final class TalkCenter: ObservableObject {
     /// false: the action is over once the microphone is on and the recording goes on by itself (Siri lets go of the sound then);
     /// true: iOS sees it as running until the request was heard.
     static let actionWaitsForTheEnd = false
-    static let offerSeconds = 600.0
+    static let offerSeconds = TalkLook.offerSeconds
+
+    /// The iPhone as this sees it; a test puts its own answers in.
+    @MainActor
+    struct Phone {
+        var place: @MainActor () -> UIApplication.State = { UIApplication.shared.applicationState }
+        var allowed: @MainActor () -> Bool = { TalkMic.allowed }
+        var start: @MainActor (TalkMic, URL) async -> Bool = { mic, file in await mic.start(file) }
+        var model: @MainActor () -> AppModel = { AppModel.shared }
+        init() {}
+    }
 
     /// One request, with its Live Activity.
     private final class Run {
@@ -51,15 +63,19 @@ final class TalkCenter: ObservableObject {
     private var listening = false
     /// On their way to the PC.
     private var delivering: [Run] = []
+    /// A tap is on its way to a recording.
+    private var tapping = false
+    private let phone: Phone
 
-    init(folder: URL? = nil) {
+    init(folder: URL? = nil, phone: Phone? = nil) {
+        self.phone = phone ?? Phone()
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
         box = VoiceInbox(folder: folder ?? base.appendingPathComponent("HeyAutark", isDirectory: true))
     }
 
-    private var inFront: Bool { UIApplication.shared.applicationState == .active }
+    private var inFront: Bool { phone.place() == .active }
     /// Also while Siri lies over the app.
-    private var onScreen: Bool { UIApplication.shared.applicationState != .background }
+    private var onScreen: Bool { phone.place() != .background }
 
     // MARK: one request
 
@@ -70,7 +86,7 @@ final class TalkCenter: ObservableObject {
         let run = Run(isTry: guideOpen && onScreen)
         current = run
         heard = nil
-        let model = AppModel.shared
+        let model = phone.model()
         model.ensureStarted() // the way to the PC opens while the person speaks
         await endActivities(besides: run)
         if let missing = await missing(model) { listening = false; return try await stopped(run, missing) }
@@ -87,8 +103,13 @@ final class TalkCenter: ObservableObject {
             throw error
         }
         let mic = TalkMic()
-        guard await mic.start(made.sound) else {
+        guard await phone.start(mic, made.sound) else {
             box.drop(made.take)
+            if onScreen { // away from the app the notice brings the tone
+                mic.play(.tap)
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                mic.close()
+            }
             listening = false
             return try await stopped(run, .tap)
         }
@@ -105,7 +126,7 @@ final class TalkCenter: ObservableObject {
 #if !APP_STORE
         if model.dictating { return .call }
 #endif
-        if TalkMic.allowed { return nil }
+        if phone.allowed() { return nil }
         guard inFront, !TalkMic.refused else { return .mic }
         return await TalkMic.ask() ? nil : .mic
     }
@@ -152,7 +173,7 @@ final class TalkCenter: ObservableObject {
         } else if waits {
             refresh()
             hold.onEnd = { [weak self] in await self?.leave(run, .kept, atOnce: true) }
-            if inFront { opened(AppModel.shared) } // Autark was opened meanwhile
+            if inFront { opened(phone.model()) } // Autark was opened meanwhile
             if !hold.ended { await leave(run, .kept) }
         } else {
             // the tone said "heard": that it waits after all has to be noticed
@@ -162,7 +183,7 @@ final class TalkCenter: ObservableObject {
             delivering.removeAll { $0 === run }
             refresh()
             if !hold.ended { await finish(run, went ? .sent : .kept, alert: !went) }
-            if !went, inFront { opened(AppModel.shared) }
+            if !went, inFront { opened(phone.model()) }
         }
         hold.release()
     }
@@ -170,7 +191,7 @@ final class TalkCenter: ObservableObject {
     /// The recording to the PC, if one answers in time; true when it is there.
     private func deliver(_ take: VoiceInbox.Take) async -> Bool {
         guard let link = try? await QuickCenter.caller() else { return !box.has(take) }
-        let model = AppModel.shared
+        let model = phone.model()
         // the person may have changed the company while this waited for the link: it stays until its own is in front again
         guard let company = take.company, model.useLink === link, model.companies.currentId == company else { return !box.has(take) }
         let box = self.box, consent = model.aiConsent, also = sendsLocked
@@ -241,13 +262,16 @@ final class TalkCenter: ObservableObject {
     // MARK: tap to talk
 
     /// autark://talk: counts only as the answer to an offer shown a moment ago, so no web page or app can start a recording with it.
+    /// The offer is used up only once the recording begins: unlocking and a cold start take a while.
     func tapped() {
         let offered = UserDefaults.standard.double(forKey: TalkCenter.offeredKey)
-        UserDefaults.standard.removeObject(forKey: TalkCenter.offeredKey)
-        guard TalkCenter.offerHolds(offered, now: Date().timeIntervalSince1970) else { return }
+        guard !tapping, TalkCenter.offerHolds(offered, now: Date().timeIntervalSince1970) else { return }
+        tapping = true
         Task {
-            for _ in 0..<30 where !inFront { try? await Task.sleep(nanoseconds: 100_000_000) }
+            defer { tapping = false }
+            for _ in 0..<100 where !inFront { try? await Task.sleep(nanoseconds: 100_000_000) }
             guard inFront else { return }
+            UserDefaults.standard.removeObject(forKey: TalkCenter.offeredKey)
             try? await talk()
         }
     }
@@ -272,16 +296,22 @@ final class TalkCenter: ObservableObject {
     private func show(_ run: Run, _ phase: TalkPhase, alert: Bool = false) async -> Bool {
         let next = TalkActivityAttributes.ContentState(phase: phase, since: Date())
         if run === current { state = next }
+        if phase == .tap, !onScreen, run === current {
+            TalkMic.layTapSound()
+            if await phone.model().talkNotice(.tap, sound: true) { return true }
+        }
         let content = ActivityContent(state: next, staleDate: TalkCenter.holds(phase).map { Date().addingTimeInterval($0) })
-        if let activity = run.activity {
+        let isNew = run.activity == nil
+        if isNew, ActivityAuthorizationInfo().areActivitiesEnabled {
+            run.activity = try? Activity.request(attributes: TalkActivityAttributes(), content: content, pushType: nil)
+        }
+        if let activity = run.activity, alert || !isNew { // iOS lets only an update make itself heard, not the first showing
             let words = AlertConfiguration(title: "\(TalkWords.title(phase))", body: "\(TalkWords.detail(phase))", sound: .default)
             await activity.update(content, alertConfiguration: alert ? words : nil)
-        } else if ActivityAuthorizationInfo().areActivitiesEnabled {
-            run.activity = try? Activity.request(attributes: TalkActivityAttributes(), content: content, pushType: nil)
         }
         if run.activity != nil || onScreen { return true }
         guard run === current else { return false } // one notice only: the newer request has it
-        return await AppModel.shared.talkNotice(phase, sound: alert)
+        return await phone.model().talkNotice(phase, sound: alert)
     }
 
     /// -AutarkTalkDemo <phase>: a sample for the simulator's pictures; nothing is recorded.
@@ -317,7 +347,7 @@ final class TalkCenter: ObservableObject {
     private func finish(_ run: Run, _ phase: TalkPhase?, alert: Bool = false, atOnce: Bool = false) async {
         guard let phase = phase else {
             await run.activity?.end(nil, dismissalPolicy: .immediate)
-            if run === current { state = nil; await AppModel.shared.talkNotice(nil) }
+            if run === current { state = nil; await phone.model().talkNotice(nil) }
             return
         }
         await show(run, phase, alert: alert)
@@ -334,7 +364,7 @@ final class TalkCenter: ObservableObject {
             await activity.end(ActivityContent(state: .init(phase: phase, since: Date()), staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(stays)))
         } else if phase == .sent, !atOnce {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if run === current { await AppModel.shared.talkNotice(nil) }
+            if run === current { await phone.model().talkNotice(nil) }
         }
     }
 
@@ -348,8 +378,9 @@ final class TalkCenter: ObservableObject {
 
     /// Takes away what older requests show, except those still on their way to the PC.
     private func endActivities(besides run: Run?) async {
-        let stay = ([run].compactMap { $0 } + delivering).compactMap { $0.activity?.id }
-        await AppModel.shared.talkNotice(nil)
+        await phone.model().talkNotice(nil)
+        // read only now: a tap may have begun a recording meanwhile
+        let stay = ([run, listening ? current : nil].compactMap { $0 } + delivering).compactMap { $0.activity?.id }
         for old in Activity<TalkActivityAttributes>.activities where !stay.contains(old.id) { await old.end(nil, dismissalPolicy: .immediate) }
     }
 

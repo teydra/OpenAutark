@@ -56,7 +56,7 @@ enum TalkWords {
         case .sending, .sent: return ""
         case .kept: return german ? "Öffne Autark, dann geht es raus." : "Open Autark to send it."
         case .nothing: return german ? "Sag „Hey Autark“ und sprich nach dem Ton." : "Say “Hey Autark” and speak after the tone."
-        case .tap: return german ? "Das iPhone hat das Mikrofon gerade nicht freigegeben." : "iPhone did not give Autark the microphone this time."
+        case .tap: return german ? "Es wurde noch nichts aufgenommen. Tippe und sprich nach dem Ton." : "Nothing was recorded yet. Tap, then speak after the tone."
         case .company: return german ? "Verbinde es dort einmal mit einer Firma. Es wurde nichts aufgenommen." : "Connect it to a company there once. Nothing was recorded."
         case .consent: return german ? "Stimme dort einmal der KI-Datennutzung zu. Es wurde nichts aufgenommen." : "Agree to AI data use there once. Nothing was recorded."
         case .mic: return german ? "Erlaube dort einmal das Mikrofon. Es wurde nichts aufgenommen." : "Allow the microphone there once. Nothing was recorded."
@@ -93,6 +93,11 @@ struct TalkStopIntent: LiveActivityIntent {
 // MARK: views
 
 enum TalkLook {
+    /// How long a tap on "Tap to talk" starts a recording.
+    static let offerSeconds = 600.0
+    /// The sound of its notice, a file in the app's Library/Sounds (TalkMic.layTapSound).
+    static let tapSound = "autark-tap-to-talk.wav"
+
     static func tint(_ phase: TalkPhase) -> Color {
         switch phase {
         case .listening: return Color(red: 0.92, green: 0.26, blue: 0.24) // recording
@@ -140,15 +145,16 @@ struct TalkButtons: View {
     var body: some View {
         HStack(spacing: 8) {
             Button(intent: TalkStopIntent(keep: true)) {
-                Label(TalkWords.done(german: german), systemImage: "checkmark").font(.subheadline.weight(.semibold))
+                Label(TalkWords.done(german: german), systemImage: "checkmark").font(.subheadline.weight(.semibold)).frame(maxHeight: .infinity)
             }
             .buttonStyle(.borderedProminent).tint(TalkLook.tint(.sent))
             Button(intent: TalkStopIntent(keep: false)) {
-                Label(TalkWords.discard(german: german), systemImage: "trash").font(.subheadline.weight(.semibold))
+                Label(TalkWords.discard(german: german), systemImage: "trash").font(.subheadline.weight(.semibold)).frame(maxHeight: .infinity)
             }
             .buttonStyle(.borderedProminent).tint(Color.gray)
         }
         .lineLimit(1).minimumScaleFactor(0.6) // large text: both words stay whole
+        .fixedSize(horizontal: false, vertical: true) // both as high as the higher symbol makes one
     }
 }
 

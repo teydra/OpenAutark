@@ -8,7 +8,8 @@ import UserNotifications
 @testable import Autark
 @testable import AutarkCore
 
-private final class FakeCenter: NoticeCenter {
+/// Also TalkTests' stand-in.
+final class FakeCenter: NoticeCenter {
     private let lock = NSLock()
     private var openList = [OpenNotice]()
     private var shownList = [NoticeContent]()
@@ -78,6 +79,9 @@ final class NotifierTests: XCTestCase {
         XCTAssertEqual(center.shown[2].title, TalkWords.title(.kept))
         XCTAssertTrue(say(.tap, sound: true))
         XCTAssertEqual(center.shown[3].url, "autark://talk")
+        XCTAssertFalse(center.shown[3].silent, "the app itself may play nothing then")
+        XCTAssertEqual(center.shown[3].sound, TalkLook.tapSound, "its own tone: tap first")
+        XCTAssertNil(center.shown[2].sound, "every other state keeps iOS's sound")
         XCTAssertTrue(say(.sending))
         XCTAssertTrue(say(nil))
         XCTAssertEqual(center.closed, ["talk", "talk"])

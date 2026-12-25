@@ -66,7 +66,7 @@ final class LiveRenderTests: XCTestCase {
                 try save(view, name: "hey-lock-\(german ? "de" : "en")-\(phase.rawValue)-rendered")
             }
         }
-        for phase in [TalkPhase.listening, .kept] { // large text
+        for phase in [TalkPhase.listening, .kept, .tap] { // large text
             let view = TalkLockView(state: .init(phase: phase, since: Date()), german: true)
                 .foregroundStyle(.white).frame(width: 370).background(Color(red: 0.25, green: 0.25, blue: 0.35))
                 .environment(\.colorScheme, .dark).dynamicTypeSize(.accessibility2)
@@ -89,6 +89,9 @@ final class LiveRenderTests: XCTestCase {
                     .frame(width: 390).background(Look.bg).environment(\.colorScheme, scheme)
                 try save(page, name: "hey-guide-\(german ? "de" : "en")-\(scheme == .dark ? "dark" : "light")-rendered")
             }
+            let large = TalkGuideContent(model: model, talk: talk, words: TalkGuideWords(german: german), allowed: false, refused: true, ask: {})
+                .frame(width: 390).background(Look.bg).environment(\.colorScheme, .light).dynamicTypeSize(.accessibility2)
+            try save(large, name: "hey-guide-\(german ? "de" : "en")-large-rendered")
         }
     }
 

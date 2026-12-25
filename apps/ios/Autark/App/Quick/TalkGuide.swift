@@ -1,9 +1,10 @@
-// Owns: the setup of "Hey Autark" (Settings › General › Hey Autark, iOS 18+): the microphone permission, the six steps through Apple's
-// Vocal Shortcuts with the exact names of its pages (English and German, by the iPhone's language), the try at the end, the switch
-// "Also send while locked", and what still waits on this iPhone. Optional: Autark works the same without it. The steps are one list
-// (TalkGuideWords.steps): the names are Apple's and change with iOS.
+// Owns: the setup of "Hey Autark" (Settings › General › Hey Autark, iOS 18+): the microphone permission, the steps through Apple's
+// Vocal Shortcuts with the exact names of its pages (English and German, by the iPhone's language), the way round when iOS does not
+// list Autark's action there (a shortcut made with it), the try at the end, the switch "Also send while locked", and what still waits
+// on this iPhone. Optional: Autark works the same without it. The steps are one list (TalkGuideWords.steps): the names are Apple's and
+// change with iOS. The page promises nothing about a locked iPhone hearing the phrase: nobody has shown that yet.
 // Also TalkBar: the state of a running recording inside the app, where iOS shows no Live Activity.
-// Never: records or sends itself (TalkCenter), or opens Apple's settings pages by a private link.
+// Never: records or sends itself (TalkCenter), or opens Apple's settings pages by a private link (the Shortcuts app has a public one).
 import SwiftUI
 import AutarkCore
 
@@ -27,19 +28,30 @@ struct TalkGuideWords {
         german ? [
             "Öffne die App **Einstellungen**, dann **Bedienungshilfen** › **Stimmkurzbefehle**.",
             "Tippe auf **Stimmkurzbefehle einrichten**, dann auf **Fortfahren**. Ist dort schon etwas eingerichtet, füge eine neue Aktion hinzu.",
-            "Wähle als Aktion **Siri-Anfrage** und schreibe: **Mit Autark sprechen**. Tippe dann auf den blauen Pfeil der Tastatur.",
-            "Schreibe als eigene Phrase: **Hey Autark**. Tippe wieder auf den blauen Pfeil.",
-            "Sag es dreimal: einmal nah, einmal mit einer Armlänge Abstand, einmal quer durchs Zimmer.",
+            "Wähle unter **Aktion wählen** die Aktion **\(TalkGuideWords.action)** von Autark.",
+            "Tippe auf **Eigene Phrase** und schreibe: **Hey Autark**.",
+            "Sag es dreimal, wenn dein iPhone dich darum bittet.",
             "Komm hierher zurück und probier es aus.",
         ] : [
             "Open the **Settings** app, then **Accessibility** › **Vocal Shortcuts**.",
             "Tap **Set Up Vocal Shortcuts**, then **Continue**. If something is already set up there, add a new action.",
-            "As the action choose **Siri Request** and type: **Talk to Autark**. Then tap the blue arrow on the keyboard.",
-            "As the custom phrase type: **Hey Autark**. Tap the blue arrow again.",
-            "Say it three times: once close, once at arm's length, once from across the room.",
+            "Under **Choose Action** pick Autark's action **\(TalkGuideWords.action)**.",
+            "Tap **Custom Phrase** and type: **Hey Autark**.",
+            "Say it three times when your iPhone asks you to.",
             "Come back here and try it.",
         ]
     }
+    /// The action's name in every language (TalkIntent.title), and the step that asks for it.
+    static let action = "Talk to Autark"
+    static let actionStep = 2
+    /// Minutes after an install iOS did not list the action there, only the person's own shortcuts.
+    var notListed: String {
+        say("Not in the list? Make a shortcut first: in the Shortcuts app search for **Autark**, tap **\(TalkGuideWords.action)** and save. Then pick that shortcut in the list.",
+            "Nicht in der Liste? Mach zuerst einen Kurzbefehl: Suche in der App Kurzbefehle nach **Autark**, tippe auf **\(TalkGuideWords.action)** und sichere. Wähle dann diesen Kurzbefehl in der Liste.")
+    }
+    var newShortcut: String { say("Make the shortcut", "Kurzbefehl anlegen") }
+    /// Apple's own address for a new, empty shortcut (iPhone User Guide for Shortcuts, "Open, create, and run a shortcut").
+    static let newShortcutLink = URL(string: "shortcuts://create-shortcut")!
     var tryTitle: String { say("Try it", "Ausprobieren") }
     var tryNow: String { say("Say “Hey Autark”, wait for the tone, then say anything. This try is not sent.", "Sag „Hey Autark“, warte auf den Ton und sag dann irgendetwas. Dieser Versuch wird nicht gesendet.") }
     var trying: String { say("Autark is listening. Speak, then stop.", "Autark hört zu. Sprich, dann hör auf.") }
@@ -56,8 +68,8 @@ struct TalkGuideWords {
     var delete: String { say("Delete", "Löschen") }
     var helpTitle: String { say("Good to know", "Gut zu wissen") }
     var help: String {
-        say("The tones: rising means speak, falling means heard. Two low tones: it is kept until you open Autark. One low tone: nothing was recorded.\n\nSiri has to be switched on. The microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
-            "Die Töne: Steigend heißt sprich, fallend heißt gehört. Zwei tiefe Töne: Es bleibt hier, bis du Autark öffnest. Ein tiefer Ton: Es wurde nichts aufgenommen.\n\nSiri muss eingeschaltet sein. Das Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
+        say("It works best while Autark is closed. If Autark was open before, your iPhone may hold the microphone back. Then a notice comes with a sound: tap it and speak.\n\nThe tones: rising means speak, falling means heard. Three short tones: tap first. Two low tones: it is kept until you open Autark. One low tone: nothing was recorded.\n\nThe microphone sign stays on while Vocal Shortcuts is active. If the phrase stops working, turn Vocal Shortcuts off and on again. You can remove it there at any time.",
+            "Am besten klappt es, wenn Autark geschlossen ist. War Autark vorher offen, hält dein iPhone das Mikrofon manchmal zurück. Dann kommt eine Mitteilung mit einem Ton: Tippe darauf und sprich.\n\nDie Töne: Steigend heißt sprich, fallend heißt gehört. Drei kurze Töne: Tippe zuerst. Zwei tiefe Töne: Es bleibt hier, bis du Autark öffnest. Ein tiefer Ton: Es wurde nichts aufgenommen.\n\nDas Mikrofonzeichen bleibt an, solange Stimmkurzbefehle aktiv ist. Reagiert der Ruf nicht mehr, schalte Stimmkurzbefehle aus und wieder ein. Dort kannst du ihn auch jederzeit entfernen.")
     }
     var back: String { say("Back", "Zurück") }
     func take(_ take: VoiceInbox.Take) -> String {
@@ -119,11 +131,14 @@ struct TalkGuideContent: View {
     /// iOS has not asked yet whether Autark may show notices: the only sign in sight while Autark is closed.
     var asksNotices = false
     var askNotices: () -> Void = {}
+    @Environment(\.openURL) private var open
+    /// The steps' numbers grow with the text.
+    @ScaledMetric(relativeTo: .callout) private var number: CGFloat = 18
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Hey Autark").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
+                Text("Hey Autark").font(.title.weight(.bold)).foregroundStyle(Look.ink)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("hey-title")
                 text(words.intro)
             }
@@ -140,15 +155,16 @@ struct TalkGuideContent: View {
                 title(words.stepsTitle)
                 ForEach(Array(words.steps.enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("\(index + 1)").font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(Look.link).frame(width: 18, alignment: .trailing)
-                        Text(LocalizedStringKey(step)).font(.system(size: 16)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
+                        Text("\(index + 1)").font(.callout.weight(.semibold).monospacedDigit()).foregroundStyle(Look.link).frame(width: number, alignment: .trailing)
+                        Text(LocalizedStringKey(step)).font(.callout).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
+                    if index == TalkGuideWords.actionStep { notListed.padding(.leading, number + 12) }
                 }
             }
             tryIt
             card {
-                Toggle(isOn: $talk.sendsLocked) { Text(words.lockedSwitch).font(.system(size: 17, weight: .medium)).foregroundStyle(Look.ink) }
+                Toggle(isOn: $talk.sendsLocked) { Text(words.lockedSwitch).font(.body.weight(.medium)).foregroundStyle(Look.ink) }
                     .tint(Look.accent).accessibilityIdentifier("hey-locked")
                 text(words.lockedRisk)
             }
@@ -156,6 +172,17 @@ struct TalkGuideContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 32)
+    }
+
+    /// The way round, set back under its step: only who misses the action needs it.
+    private var notListed: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(LocalizedStringKey(words.notListed)).font(.subheadline).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true)
+            Button { open(TalkGuideWords.newShortcutLink) } label: {
+                Label(words.newShortcut, systemImage: "arrow.up.forward.app").font(.callout.weight(.semibold)).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .foregroundStyle(Look.link).accessibilityIdentifier("hey-shortcut")
+        }
     }
 
     private var tryIt: some View {
@@ -190,24 +217,24 @@ struct TalkGuideContent: View {
             title(words.waitingTitle)
             ForEach(talk.waiting) { take in
                 HStack {
-                    Text(words.take(take)).font(.system(size: 16)).foregroundStyle(Look.ink)
+                    Text(words.take(take)).font(.callout).foregroundStyle(Look.ink)
                     Spacer()
-                    Button(words.delete, role: .destructive) { talk.delete(take) }.font(.system(size: 16, weight: .medium)).frame(minHeight: 44)
+                    Button(words.delete, role: .destructive) { talk.delete(take) }.font(.callout.weight(.medium)).frame(minHeight: 44)
                 }
             }
-            Button(words.send) { talk.sendNow(model) }.font(.system(size: 16, weight: .semibold)).foregroundStyle(Look.link).frame(minHeight: 44)
+            Button(words.send) { talk.sendNow(model) }.font(.callout.weight(.semibold)).foregroundStyle(Look.link).frame(minHeight: 44)
         }
     }
 
     private func button(_ words: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(words).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+            Text(words).font(.headline).foregroundStyle(.white)
                 .multilineTextAlignment(.center).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
                 .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
-    private func title(_ words: String) -> some View { Text(words).font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.ink) }
-    private func text(_ words: String) -> some View { Text(words).font(.system(size: 15)).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true) }
+    private func title(_ words: String) -> some View { Text(words).font(.headline).foregroundStyle(Look.ink) }
+    private func text(_ words: String) -> some View { Text(words).font(.subheadline).foregroundStyle(Look.muted).fixedSize(horizontal: false, vertical: true) }
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) { content() }
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)

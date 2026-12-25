@@ -51,13 +51,15 @@ final class Notifier {
     static let talkTag = "talk"
 
     /// The state of "Talk to Autark" while iOS shows no Live Activity: one notice that each state replaces, outside the badge. nil or
-    /// `.sending` (over in a moment) takes it away. `done(false)`: notifications are off, nothing shows.
+    /// `.sending` (over in a moment) takes it away. `done(false)`: notifications are off, nothing shows. The offer to tap is urgent, has its
+    /// own sound (iOS lets the app play none then) and goes when a tap no longer counts.
     func talk(_ phase: TalkPhase?, sound: Bool, _ done: @escaping (Bool) -> Void) {
         guard let phase = phase, phase != .sending else { return receive(PushPayload(clear: Notifier.talkTag)) { done(true) } }
         center.authorization { [weak self] state in
             guard let self = self, state == .allowed else { done(false); return }
             self.receive(PushPayload(title: TalkWords.title(phase), body: TalkWords.detail(phase), url: TalkLook.link(phase)?.absoluteString,
-                                     tag: Notifier.talkTag, silent: !sound, counts: false)) { done(true) }
+                                     tag: Notifier.talkTag, silent: !sound, ring: phase == .tap, closeAfterMs: phase == .tap ? Int(TalkLook.offerSeconds * 1000) : nil,
+                                     counts: false, sound: phase == .tap ? TalkLook.tapSound : nil)) { done(true) }
         }
     }
 
@@ -120,9 +122,9 @@ final class SystemNoticeCenter: NSObject, NoticeCenter, UNUserNotificationCenter
         made.body = content.body
         made.userInfo = content.userInfo
         if let tag = content.tag { made.threadIdentifier = tag }
-        made.sound = content.silent ? nil : .default
+        made.sound = content.silent ? nil : content.sound.map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? .default
         made.badge = NSNumber(value: content.badge)
-        made.interruptionLevel = content.ring ? .timeSensitive : .active // a call: effective once the time-sensitive entitlement is signed in
+        made.interruptionLevel = content.ring ? .timeSensitive : .active // a call, the offer to tap: effective once the time-sensitive entitlement is signed in
         let identifier = content.tag ?? UUID().uuidString // the same identifier replaces the notice open under it
         if content.ask || !content.buttons.isEmpty {
             made.categoryIdentifier = NoticeAsk.category(buttons: content.buttons)

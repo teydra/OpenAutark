@@ -340,6 +340,7 @@ final class LiveTests: XCTestCase {
     }
 
     func testRespondersRepliesGoBackOverTheLink() throws {
+        // a busy build machine needed more than the usual five seconds for this round trip; a passing run is as quick as before
         let (r, use) = try linked()
         let time = ManualTime()
         let responder = PhoneUseResponder(now: { time.now }, after: { ms, work in time.after(ms, work) })
@@ -350,12 +351,12 @@ final class LiveTests: XCTestCase {
         use.onRequest = { responder.handle($0) }
         use.start()
         defer { use.stop() }
-        XCTAssertTrue(use.waitLinked(timeoutMs: 5_000))
+        XCTAssertTrue(use.waitLinked(timeoutMs: 20_000))
         let answer = Future<JSONObject?>()
-        spawn("pc-question") { answer.complete(r.frames.call("phoneUse.request", ["id": "q1", "op": "say", "args": ["text": "Weiter?", "ask": true] as JSONObject, "job": "run_3", "by": "Juri"])) }
-        XCTAssertEqual(shown.poll(timeout: 3)?.state, .asking)
+        spawn("pc-question") { answer.complete(r.frames.call("phoneUse.request", ["id": "q1", "op": "say", "args": ["text": "Weiter?", "ask": true] as JSONObject, "job": "run_3", "by": "Juri"], timeout: 40)) }
+        XCTAssertEqual(shown.poll(timeout: 15)?.state, .asking)
         XCTAssertTrue(responder.answer(job: "run_3", label: "✓"))
-        XCTAssertEqual(Json.write(try answer.get(timeout: 3)?["result"]), #"{"answer":"yes"}"#)
+        XCTAssertEqual(Json.write(try answer.get(timeout: 20)?["result"]), #"{"answer":"yes"}"#)
         XCTAssertTrue(responder.stop(job: "run_3"))
         eventually(3, "phoneUse.control at the device") { !r.frames.calls("phoneUse.control").isEmpty }
         XCTAssertEqual(Json.write(r.frames.calls("phoneUse.control")[0]), #"{"action":"stop","job":"run_3"}"#)

@@ -24,38 +24,42 @@ final class TalkMic {
     /// iOS asks only while Autark is in front.
     static func ask() async -> Bool { await AVAudioApplication.requestRecordPermission() }
 
-    /// Records into `file` from the first real sound on; false when iOS did not give the microphone (nothing runs then). A second try
-    /// covers a moment in which something else let go of it; on a real iPhone more tries never helped, so the person hears early.
-    func start(_ file: URL) async -> Bool {
-        if await open(file) { return true }
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        return await open(file)
-    }
+    /// Asks iOS once: the running recorder, or nil (or an error) when it refuses. Tests put their own in.
+    typealias Attempt = @MainActor (URL) throws -> AVAudioRecorder?
+    private let attempt: Attempt
 
-    private func open(_ file: URL) async -> Bool {
-        try? FileManager.default.removeItem(at: file)
-        lastTime = 0
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetooth])
-            try session.setActive(true)
-            let next = try AVAudioRecorder(url: file, settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-            ])
-            next.isMeteringEnabled = true
-            guard next.record(forDuration: TalkMic.longest) else { close(); return false }
+    init(attempt: Attempt? = nil) { self.attempt = attempt ?? { file in try TalkMic.record(file) } }
+
+    /// Records into `file` from the first real sound on; false when iOS did not give the microphone (nothing runs then). A refusal is
+    /// known at once. One second try covers a moment in which something else let go of it; on a real iPhone trying for 15 seconds never
+    /// helped, so the person hears early.
+    func start(_ file: URL) async -> Bool {
+        for again in [false, true] {
+            if again { try? await Task.sleep(nanoseconds: 300_000_000) }
+            try? FileManager.default.removeItem(at: file)
+            lastTime = 0
+            guard let next = try? attempt(file) else { close(); continue }
             recorder = next
-        } catch {
+            for _ in 0..<(TalkMic.firstSoundMs / 50) {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                if isRecording, level > TalkMic.digitalSilence { return true }
+            }
             close()
             return false
         }
-        for _ in 0..<(TalkMic.firstSoundMs / 50) {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            if isRecording, level > TalkMic.digitalSilence { return true }
-        }
-        close()
         return false
+    }
+
+    private static func record(_ file: URL) throws -> AVAudioRecorder? {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetooth])
+        try session.setActive(true)
+        let next = try AVAudioRecorder(url: file, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+        ])
+        next.isMeteringEnabled = true
+        return next.record(forDuration: longest) ? next : nil
     }
 
     var isRecording: Bool { recorder?.isRecording == true }
@@ -89,9 +93,10 @@ final class TalkMic {
 
     // MARK: tones
 
-    /// Up: speak now. Down: heard. Low twice: heard, but it waits on the iPhone. Low once: nothing was recorded.
+    /// Up: speak now. Down: heard. Low twice: heard, but it waits on the iPhone. Low once: nothing was recorded. Three short ones, all the
+    /// same: tap first (it must never sound like "speak now").
     enum Tone: CaseIterable {
-        case speak, heard, kept, nothing
+        case speak, heard, kept, nothing, tap
 
         var notes: [(hertz: Double, seconds: Double)] {
             switch self {
@@ -99,6 +104,7 @@ final class TalkMic {
             case .heard: return [(990, 0.09), (660, 0.14)]
             case .kept: return [(440, 0.12), (0, 0.06), (440, 0.18)]
             case .nothing: return [(330, 0.25)]
+            case .tap: return [(784, 0.08), (0, 0.07), (784, 0.08), (0, 0.07), (784, 0.08)]
             }
         }
         var seconds: Double { notes.reduce(0) { $0 + $1.seconds } }
@@ -107,6 +113,17 @@ final class TalkMic {
     func play(_ tone: Tone) {
         player = try? AVAudioPlayer(data: TalkMic.wav(tone))
         player?.play()
+    }
+
+    /// Lays the `.tap` tone where iOS looks for a notice's sound: refused the microphone, the app itself may play nothing. Readable while
+    /// locked. If it cannot be written, iOS plays its own sound.
+    @discardableResult
+    static func layTapSound() -> URL? {
+        guard let folder = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?.appendingPathComponent("Sounds", isDirectory: true) else { return nil }
+        let file = folder.appendingPathComponent(TalkLook.tapSound), sound = wav(.tap)
+        if (try? Data(contentsOf: file)) == sound { return file }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return (try? sound.write(to: file, options: [.atomic, .noFileProtection])) == nil ? nil : file
     }
 
     /// The tone as a small WAV (16 bit, mono), each note faded in and out so that nothing clicks.
