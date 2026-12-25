@@ -290,8 +290,10 @@ async function fixturesOn(day) {
     say('a turn with an unknown outcome', { rows: rows.map((row) => row.effect_status) });
   }
   if (day === 40) {
-    const hang = '[[hang:bash {"command":"wait-for-figures"}]]';
-    const openParts = [{ title: 'Collect', brief: `Collect the figures. ${long(220)} ${long(260)}` }, ...Array.from({ length: 9 }, (_, i) => ({ title: `Wait ${i + 1}`, brief: `Wait for the figures. ${hang}`, after: [i + 1] }))];
+    // Every waiting part has a step name of its own: after a restart the made-up engine does not begin a step again whose name its
+    // input says to verify, and that line travels on in the part's answer. With one name for all, one restart ended the whole row.
+    const hang = (n) => `[[hang:wait-${n} {"command":"wait-for-figures"}]]`;
+    const openParts = [{ title: 'Collect', brief: `Collect the figures. ${long(220)} ${long(260)}` }, ...Array.from({ length: 9 }, (_, i) => ({ title: `Wait ${i + 1}`, brief: `Wait for the figures. ${hang(i + 1)}`, after: [i + 1] }))];
     const closedParts = [{ title: 'Left', brief: `Collect. ${long(200)}` }, { title: 'Right', brief: `Collect. ${long(200)}` }];
     for (const [name, parts] of [['closed', closedParts], ['open', openParts]]) {
       await quiet(Cleo); const before = new Set(read((db) => db.prepare('SELECT id FROM split_groups').all()).map((group) => group.id));
@@ -430,10 +432,12 @@ async function round(label, { advance = 61 * MIN, kill = false } = {}) {
   row.log = log.filter((line) => /clean|remov|retir|output|trace/i.test(line.msg ?? '')).map((line) => ({ msg: line.msg, ...(line.data ? { data: line.data } : {}) })).slice(0, 20);
   row.loud = log.filter((line) => ['warn', 'error'].includes(line.level)).map((line) => `${line.level} ${line.msg} ${JSON.stringify(line.data ?? {}).slice(0, 200)}`).slice(0, 10);
   row.before = before.numbers; row.after = after.numbers; Object.assign(row, check(label, before, after, { traceDays, unmarked: fixtures.unmarked }));
-  row.openGroup = after.groups[fixtures.openGroup]; last = after; results.rounds.push(row); save();
+  row.openGroup = after.groups[fixtures.openGroup];
+  row.openParts = read((db) => db.prepare('SELECT status, error FROM splits WHERE group_id = ? ORDER BY idx').all(fixtures.openGroup)).map((part) => (part.error ? `${part.status}: ${String(part.error).slice(0, 120)}` : part.status));
+  last = after; results.rounds.push(row); save();
   say(`round ${n} "${label}"`, { traceDays, files: `${before.numbers.files} -> ${after.numbers.files}`, mb: `${mb(before.numbers.bytes)} -> ${mb(after.numbers.bytes)}`, rows: `${before.numbers.rows} -> ${after.numbers.rows}`, lastChangeMs: row.lastChangeMs, answers: row.answers, wrong: row.wrong });
   if (row.wrong) throw new Gone(label);
-  if (!['pending', 'running', 'settled'].includes(row.openGroup)) throw new Error(`the open group is ${row.openGroup}: the run cannot prove its case any more`);
+  if (!['pending', 'running', 'settled'].includes(row.openGroup)) throw new Error(`the open group is ${row.openGroup} (${row.openParts.join('; ')}): the run cannot prove its case any more`);
   return row;
 }
 async function untilEmpty(label, first = 61 * MIN) {
