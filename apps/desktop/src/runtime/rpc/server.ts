@@ -22,6 +22,8 @@
 // hears main's replay before any port connects) – and a phone's or browser's connection that joins its topic gets it at
 // once, so it knows after every (re)connect whether an update waits; the window has main's own, a CLI's `wf events`
 // hears only news.
+// 25.12.2026: `chats.loading` (devices/sync/chat-hold.ts) is kept too, also for the window: one that opens while the chats of
+// another PC still come shows it at once. `chats.loaded`, many chats in one event, goes out without another CEO's own.
 // 24.12.2026: what clients hear of the running work, whole (`agent.activity`) or as changes (agents.follow), is made in running-work.ts.
 // 25.12.2026: the pages open in a window are a client of their own on the window's connection (page-client.ts), made with their
 // first call and gone with the window; they hear and see what security/page-calls.ts gives them.
@@ -258,7 +260,7 @@ export class RpcServer {
     this.ownSettings.look([client]);
   }
 
-  /** The kept state of every topic a phone's or browser's client just joined (it had none of them in `before`). */
+  /** The kept state of every topic a phone's, a browser's or the window's client just joined (it had none of them in `before`). */
   private sendKept(client: Client, before: ReadonlySet<Topic>): void {
     const { scope } = client;
     if (scope.kind !== 'device' && scope.kind !== 'person' && !(scope.kind === 'owner' && scope.desktop)) return; // a CLI's events stay news

@@ -394,6 +394,7 @@ export class DeviceSync {
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
     let chats = true; // the chats first, until they are all here, and what is new of them meanwhile (chats-first.ts)
+    let whole = false; // all there was came in one answer, so in its order too
     for (let asked = false; ;) {
       const who = current() ? this.who(id) : undefined;
       if (!who) return [];
@@ -415,7 +416,8 @@ export class DeviceSync {
       if (missing) run.free ??= holdChats(this.s, true);
       if (!page.chats || page.rows.some((row) => !TABLE.has(row?.k) && row?.k !== 'reads')) await this.ready; // tables and read marks are noted as they change
       const from = this.peer(id) ?? peer;
-      const failed = await this.apply(page.rows, from, position.first, { inOrder: Boolean(page.chats), marks: Boolean(page.chats ?? position.chats) && from.user.n === this.self()?.user.n });
+      whole ||= position.first && !position.after && !page.more;
+      const failed = await this.apply(page.rows, from, position.first, { inOrder: Boolean(page.chats), marks: Boolean(page.chats ?? position.chats ?? whole) && from.user.n === this.self()?.user.n });
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       if (!missing) { run.free?.(); run.free = undefined; }
