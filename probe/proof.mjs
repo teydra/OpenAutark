@@ -279,7 +279,7 @@ const disk = async () => {
   const raw = await sh(`cd ${FILES} && { echo '==draft'; cat bubble-outbox/draft.json 2>/dev/null; echo; echo '==sounds'; ls bubble-sound 2>/dev/null; for d in bubble-outbox/*/; do [ -f $d/entry.json ] || continue; echo '==entry'; cat $d/entry.json; echo; done; }`);
   const part = (name) => raw.split(/^==/m).filter((one) => one.startsWith(name)).map((one) => one.slice(name.length).trim());
   const json = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
-  return { draft: json(part('draft')[0] ?? '')?.text ?? '', sounds: (part('sounds')[0] ?? '').split('\n').filter((name) => /\.(wav|m4a)$/.test(name.trim())).length, entries: part('entry').map(json).filter(Boolean).map((entry) => ({ text: entry.text ?? entry.fields?.text ?? '', files: (entry.files ?? []).length, sounds: (entry.files ?? []).filter((file) => /audio|\.wav|\.m4a/.test(JSON.stringify(file))).length })) };
+  return { draft: json(part('draft')[0] ?? '')?.text ?? '', sounds: (part('sounds')[0] ?? '').split('\n').filter((name) => /\.(wav|m4a)$/.test(name.trim())).length, entries: part('entry').map(json).filter(Boolean).map((entry) => ({ text: entry.text ?? entry.fields?.text ?? '', files: (entry.files ?? []).length, pictures: (entry.files ?? []).filter((file) => /^image\//.test(file.mime ?? '')).length, line: !!entry.line, sounds: (entry.files ?? []).filter((file) => /audio|\.wav|\.m4a/.test(JSON.stringify(file))).length })) };
 };
 /** An invented sound, put where the app keeps a finished recording nobody has transcribed (this emulator has no microphone). */
 let tones = 0;
@@ -448,7 +448,7 @@ await step('3c the bubble’s own buttons at three unsent tasks, with a draft in
   await pressEntry(`Edit: ${secondWords}`); await sleep(3000); page = await Page.open(wait);
   const at = await until(async () => (await page.eval('location.hash')).startsWith('#/tasks') && page.eval('location.hash'), 15_000); check(at, `a tap on its words opens the Tasks page (${at ?? await page.eval('location.hash')})`);
   await until(async () => (await entries()).length === 1, 15_000); await shot('3c-words-tapped'); const list = await entries(); check(list.length === 1 && has(list[0], second), `there it stands, alone (${JSON.stringify(list)})`);
-  await touch(() => inEntry(second, 'remove'), 'Delete at the second'); fateOf(second, 'gone'); await sleep(2500);
+  await touch(() => inEntry(second, 'remove'), 'Delete at the second'); fateOf(second, 'gone'); fateOf('recording', 'gone'); await sleep(2500);
   await toBubble(); check(!(await inBubble(`Edit: ${secondWords}`)), 'deleted in the page, it is gone in the bubble too'); await kept('after all three'); await sendBubble(9000);
   await sleep(8000); await arrived(); await account();
 });
@@ -463,6 +463,34 @@ const both = async (words, mark, first) => {
 };
 await step('4a one draft sent from the bubble, then from the page, without a connection', () => both('Sweep the back yard', 'back yard', 'bubble'));
 await step('4b one draft sent from the page, then from the bubble, without a connection', () => both('Oil the garden hinges', 'garden hinges', 'page'));
+
+/** An agreed draft, sent in the bubble with the picture it takes along, while the PC is away: it is one task everywhere, at all times. */
+const withPicture = async (words, mark, over) => {
+  const id = now.split(' ')[0];
+  await clean(); await toPage(); await writePage(words); await agree('the draft', words, 0, { picture: false }); put(mark); await cut();
+  if (over) { await page.eval('void document.activeElement?.blur?.()'); if (!(await openPanel())) throw new Error('no panel over the page'); await sleep(1500); } else await toBubble(); // the page stays open behind the other app
+  const at = await bubbleLine(); check(at.text === words, `the bubble holds the draft before Send (${JSON.stringify(at)})`); await shot(`${id}-before-send`);
+  if (!over) await closeKeyboard();
+  if (!(await sendBubble(6000))) throw new Error('no Send in the bubble'); await shot(`${id}-after-send`);
+  const one = async (when) => {
+    const kept = await disk(), own = kept.entries.filter((entry) => entry.text.includes(mark)); say(`${when}: the bubble keeps`, JSON.stringify(kept));
+    check(own.length === 1 && own[0].pictures === 1, `${when}: the bubble keeps one entry with one picture (${own.length}, ${own[0]?.pictures ?? 0})`); check(own[0]?.line, `${when}: the entry says which agreed line it was`);
+    check(!kept.draft.includes(mark), `${when}: the bubble's draft no longer holds the words`);
+    if (!over || when !== 'sent') await toPage();
+    const left = await until(async () => !(await pageLine()).text?.includes(mark), 20_000), field = await pageLine(); check(left && !field.files, `${when}: the words have left the page's field (${JSON.stringify(field)})`);
+    await until(async () => (await entries()).length === 1, 15_000); await sleep(2000); const list = await entries(); await shot(`${id}-${when.replace(/[^a-z]+/g, '-')}-page`);
+    check(list.length === 1 && has(list[0], mark), `${when}: the page lists exactly one unsent task (${JSON.stringify(list)})`); check(list[0]?.files === 1, `${when}: it stands there with its picture`);
+  };
+  await one('sent'); await reopen(); await one('ended and opened again');
+  const field = await pageLine(); if (field.text) { say('the page still holds words, so a person can send them once more:', JSON.stringify(field)); await give(); }
+  await toBubble(); await shot(`${id}-bubble`); say('the bubble shows:', wordsOf(await ours()));
+  await back(25_000); await until(async () => (await tasksWith(mark)).length > 0, 90_000); await sleep(15_000);
+  const there = await tasksWith(mark), files = there.map((task) => filesOf(task).map((file) => file.mime)); say('on the PC:', JSON.stringify(there.map((task, n) => `${task.title} [${files[n].join(', ')}] for ${task.assigneeKind}, ${task.status}`)));
+  check(there.length === 1, `“${words}” is on the PC exactly once (${there.length})`); check(files.length === 1 && files[0].length === 1 && /^image\//.test(files[0][0]), `its picture is attached (${JSON.stringify(files)})`);
+  await account();
+};
+await step('4c an agreed draft sent in the bubble with its screenshot, the page open behind it, without the PC', () => withPicture('Buy a carton of oat milk', 'oat milk', false));
+await step('4d the same with the bubble’s panel over the open Tasks page', () => withPicture('Get a tin of olive oil', 'olive oil', true));
 
 // ===== what a person sees with the bubble's panel over the page
 await step('6 the panel over the Tasks page', async () => {
