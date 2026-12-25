@@ -93,15 +93,17 @@ export class Person {
   async typesPin() { await mine(`input text ${PIN}`); await sleep(400); await key('ENTER'); }
   /** Android's own page that asks who it is, answered; back come its words. On a busy emulator it stood there only after three seconds, and of
    *  the PIN typed before that a part was lost: the page stayed, and every step after it failed (25.12.2026). So it is waited for, and
-   *  answered again while it stands (after a finger it did not know, its picture says "Try again"). '' when it does not come: then nothing is
-   *  typed into whatever is there instead. */
+   *  answered again while it stands (after a finger it did not know, its picture says "Try again"). Only that same page: Android asks each time
+   *  in a new window, and a new one means that the app asked twice. '' when it does not come: then nothing is typed into whatever is there instead. */
   async proves(byFinger) {
     const words = async () => {
       const nodes = await this.nodes(); need(nodes.length, 'the screen could not be read');
       return nodes.some((node) => of(node, 'password') === 'true' || says(node, /^(PIN area|Fingerprint sensor|Try again)$/)) ? nodes.map((node) => of(node, 'text') || of(node, 'content-desc')).filter(Boolean).join(' / ') : '';
     };
     const asked = await until(words, (there) => typeof there === 'string' && there !== '', 'Android to ask who it is', 15_000, 700).catch(() => '');
+    const windows = async () => (await mine('dumpsys window windows')).match(/Window\{\w+ u\d+ BiometricPrompt\}/g) ?? [], first = asked ? await windows() : [];
     for (let go = 1; asked; go += 1) {
+      need(go === 1 || (await windows()).every((one) => first.includes(one)), `the ${byFinger ? 'finger' : 'PIN'} was taken, and Android asks who it is a second time; there stands: ${clip(await this.words(), 400)}`);
       if (byFinger) await finger(); else { if (go > 1) await key('DEL '.repeat(8).trim()); await this.typesPin(); } // what is left of a try goes first
       if (await until(words, (there) => there === '', 'that page to go', 8000, 700).catch(() => 'still there') === '') { if (go > 1) this.fact(`Android's page took the ${byFinger ? 'finger' : 'PIN'} at try ${go}`); break; }
       need(go < 3, `the ${byFinger ? 'finger' : 'PIN'} was not taken three times; there stands: ${clip(await this.words(), 400)}`); // after five Android makes one wait
