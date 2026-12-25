@@ -50,8 +50,33 @@ function spokenTexts() {
   }));
 }
 
+/** One standing connection, as the app's page holds one: a call ends with the connection that opened it (runtime/calls/realtime/session.ts). */
+async function standing(WebSocket, port, token) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { handshakeTimeout: 10_000 }), waiting = new Map();
+  let id = 0, gone;
+  const over = (why) => { gone ??= new Error(why); for (const { reject } of waiting.values()) reject(gone); waiting.clear(); };
+  socket.on('close', (code) => over(`the runtime closed the connection (${code})`));
+  socket.on('message', (raw) => {
+    const answer = JSON.parse(String(raw)), asked = waiting.get(answer.id);
+    if (!asked) return; // an event
+    waiting.delete(answer.id);
+    if (answer.error) asked.reject(new Error(`${asked.method}: ${answer.error.code ?? ''} ${answer.error.message ?? JSON.stringify(answer.error)}`));
+    else asked.resolve(answer.result);
+  });
+  await new Promise((resolve, reject) => { socket.once('open', resolve); socket.on('error', (error) => { over(error.message); reject(error); }); });
+  socket.send(JSON.stringify({ protocol: 1, token, client: 'pwa' }));
+  return (method, params = {}) => new Promise((resolve, reject) => {
+    if (gone) { reject(gone); return; }
+    const mine = ++id, late = setTimeout(() => { waiting.delete(mine); reject(new Error(`${method}: no answer within 60 s`)); }, 60_000);
+    const done = (end) => (value) => { clearTimeout(late); end(value); };
+    waiting.set(mine, { method, resolve: done(resolve), reject: done(reject) });
+    socket.send(JSON.stringify({ id: mine, method, params }));
+  });
+}
+
 /** The runtime with a company of its own and no PC, over the pipe the app uses (own.mjs says more about each line). */
 class OnProcess {
+  constructor(WebSocket) { this.WebSocket = WebSocket; }
   begin(part, model) { return part('a company on the phone alone', () => this.start(model), true); }
   async start(model) {
     const home = path.join(out, 'phone'), data = path.join(home, '.autark'), said = [];
@@ -84,7 +109,7 @@ class OnProcess {
       db.prepare("INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES ('tok_test', ?, 'device', ?, ?, 'Test phone', ?)")
         .run(phone.id, createHash('sha256').update(token).digest('hex'), JSON.stringify(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions']), Date.now());
     } finally { db.close(); }
-    return rpcTo(this.port, token);
+    return standing(this.WebSocket, this.port, token);
   }
   /** A recording sent as the page sends one, and the text that comes back, written into the chat. */
   async dictate(samples) {
@@ -126,7 +151,7 @@ class OnProcess {
 
 async function main() {
   const sound = spokenTexts(), key = `stand-in-${randomBytes(8).toString('hex')}`;
-  const { WebSocketServer } = createRequire(path.join(relay, 'package.json'))('ws');
+  const { WebSocket, WebSocketServer } = createRequire(path.join(relay, 'package.json'))('ws');
   const others = Object.keys(sound).flatMap((a, i, all) => all.slice(i + 1).map((b) => alike(sound[a], sound[b])));
   fact(`the test sentences are alike by at most ${Math.max(...others).toFixed(2)}; the same one counts from 0.70`);
   const service = await voiceStandIn({ WebSocketServer, key, log, sentences: [
@@ -136,7 +161,7 @@ async function main() {
   cleanup.push(() => service.close());
   const model = await standIn({ plan: () => [], log });
   cleanup.push(() => model.close());
-  const phone = onProcess ? new OnProcess() : new (await import('./voice-phone.mjs')).SpokenTo({ apk, out, log, fact });
+  const phone = onProcess ? new OnProcess(WebSocket) : new (await import('./voice-phone.mjs')).SpokenTo({ apk, out, log, fact });
   // The loudspeaker also gives the call's own sounds and passes two sound cards on its way; the runtime alone gives the answer or nothing.
   const least = onProcess ? 0.95 : 0.7;
   const failed = new Set();
