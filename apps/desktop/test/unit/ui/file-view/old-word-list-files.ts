@@ -34,13 +34,16 @@ export function lists(patterns: LevelOf[][], all: ListOf[]): Tables {
 export const inList = (at: number, depth = 0): Bytes[] => [entry(0x260a, depth), entry(0x460b, word(at & 0xffff))];
 export const indent = (left: number, first: number): Bytes[] => [entry(0x840f, word(left & 0xffff)), entry(0x8411, word(first & 0xffff))];
 
-/** Styles by their place; an empty place is left out. `base`: the place of the one it is made from. */
-export function styles(all: ({ base?: number; list?: Bytes[] } | undefined)[]): Bytes {
+/** Styles by their place; an empty place is left out. `base`: the place of the one it is made from. `list`: what it says about its
+ *  paragraphs, `letters` about their letters. `forLetters`: a style that letters have of their own (0x4a30 names its place). */
+export interface StyleOf { base?: number; list?: Bytes[]; letters?: Bytes[]; forLetters?: boolean }
+export function styles(all: (StyleOf | undefined)[]): Bytes {
   const head = join(word(all.length), word(10), blank(14));
   return join(word(head.length), head, ...all.map((one, i) => {
     if (!one) return word(0);
-    const list = join(...one.list ?? []);
-    const style = join(word(i), word(1 | ((one.base ?? 0xfff) << 4)), word(1), word(0), word(0), word(1), wide('S'), word(0), word(2 + list.length), word(i), list);
-    return join(word(style.length), style, blank(style.length & 1));
+    const even = (part: Bytes) => join(word(part.length), part, blank(part.length & 1));
+    const letters = even(join(...one.letters ?? []));
+    const says = one.forLetters ? [letters] : [even(join(word(i), ...one.list ?? [])), letters];
+    return even(join(word(i), word((one.forLetters ? 2 : 1) | ((one.base ?? 0xfff) << 4)), word(says.length), word(0), word(0), word(1), wide('S'), word(0), ...says));
   }));
 }

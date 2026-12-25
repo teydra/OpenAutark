@@ -13,6 +13,8 @@ export interface Shape { start: number; places: Place[]; header: boolean; rtl: b
 
 /** Word's own limit for a row. */
 const MOST = 63;
+/** A new cell with its place and its lines costs so many times what an entry does. */
+const WORK = 8;
 /** Edges this close (1 point) are meant to be one: rows set by hand or by another program differ by a hair. */
 const CLOSE = 20;
 
@@ -44,7 +46,7 @@ export function shapeOf({ found, torn }: Entries, far: Far): Shape | null | unde
         const count = value[2] ?? 0;
         const kinds = 3 + 2 * (count + 1);
         if (count > MOST || kinds > value.length) return null;
-        spend(far, count);
+        spend(far, WORK * count);
         start = i16(value, 3);
         places = [];
         for (let i = 0; i < count; i++) {
@@ -57,7 +59,7 @@ export function shapeOf({ found, torn }: Entries, far: Far): Shape | null | unde
       case 0x7621: { // new cells, all of one width
         const [first, count] = value;
         if (first > places.length || places.length + count > MOST) return null;
-        spend(far, count);
+        spend(far, WORK * count);
         places.splice(first, 0, ...Array.from({ length: count }, () => ({ width: u16(value, 2), joined: false, down: 0, own: {} })));
         break;
       }

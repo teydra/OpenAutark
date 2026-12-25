@@ -7,10 +7,10 @@ import type { Bytes } from '../../../../src/ui/workspace/file-view/old-office/bi
 import { parseOld } from '../../../../src/ui/workspace/file-view/old-office/parse.ts';
 import { paragraphsOf, wordsOf, type FlowDocument } from '../../../../src/ui/workspace/file-view/word/model.ts';
 import { blank, word } from './old-office-files.ts';
-import { cells, entry, inFont, row, says, wordFile, type Line } from './old-word-files.ts';
+import { cells, entry, inFont, row, says, wordFile, type Extras, type Line } from './old-word-files.ts';
 import { indent, inList, lists, styles, type Tables } from './old-word-list-files.ts';
 
-async function open(lines: Line[], tables: Tables, sheet?: Bytes): Promise<FlowDocument> {
+async function open(lines: Line[], tables: Tables & Extras, sheet?: Bytes): Promise<FlowDocument> {
   const bytes = wordFile(lines, undefined, { ...tables, styles: sheet });
   const page = await parseOld(bytes, { name: 'a.doc', mime: '', blob: new Blob([bytes]) });
   assert(page.kind === 'word');
@@ -81,6 +81,34 @@ test('an empty numbered cell has its number, a row has none, and a page may end 
   const marks = [...paragraphsOf(doc.blocks)].flatMap((line) => line.mark?.text ?? []);
   assert.deepEqual(marks, ['1.', '2.', '3.', '4.', '5.']);
   assert(read(doc).includes('5.|last'));
+});
+
+test('a clause taken out takes its number with it, and two joined by a change have one', async () => {
+  const gone = entry(0x0800, 1);
+  const tables = lists([CLAUSES], [{ pattern: 0 }]);
+  const clause = (...runs: Line['runs']): Line => ({ runs, list: inList(1) });
+  // a tab, a line break, a hyphen and the mark of a page in it do not keep it on the page
+  for (const inside of ['\t', '\x0b', '\x1e', '\x1f', '\x0e']) {
+    assert.deepEqual(read(await open([item('A', 1), clause([`B${inside}\r`, gone]), item('C', 1)], tables)), ['1.|A', '2.|C']);
+    assert.deepEqual(read(await open([item('A', 1), clause([`B${inside}\r`, entry(0x083c, 1)]), item('C', 1)], tables)), ['1.|A', '2.|C']);
+  }
+  assert.deepEqual(read(await open([clause('A', [' \r', gone]), item('B', 1), item('C', 1)], tables)), ['1.|AB', '2.|C']);
+  assert.deepEqual(read(await open([clause('A', ['\r', gone]), clause(['B', gone], '\r'), item('C', 1)], tables)), ['1.|A', '2.|C']);
+});
+
+test('a list named beside a whole piece, and one that goes * † ‡ §', async () => {
+  const tables = lists([CLAUSES, [{ text: '\0', style: 9 }]], [{ pattern: 0 }, { pattern: 1 }]);
+  const doc = await open([says('A\r'), says('B\r'), ...Array.from({ length: 5 }, () => item('C', 2)), says('D\r')], { ...tables, pieces: [{ letters: 2, beside: inList(1) }, { letters: 2, beside: [...inList(1), entry(0x260a, 1)] }] });
+  assert.deepEqual(read(doc), ['1.|A', '1.1|B', '*|C', '†|C', '‡|C', '§|C', '**|C', '|D']);
+});
+
+test('a list mark that is not known stands as a dot, and the page says so once it is there', async () => {
+  const tick = [{ text: '\uf061', style: 23, letters: [entry(0x4a4f, word(4)), entry(0x4a51, word(4))] }];
+  const tables = lists([tick, CLAUSES], [{ pattern: 0 }, { pattern: 1 }]);
+  const doc = await open([item('allowed', 1)], tables);
+  assert.deepEqual(read(doc), ['•|allowed']);
+  assert.match(doc.remarks.join(), /marks of its lists could not be read\. They stand as a dot/);
+  assert.deepEqual((await open([item('Rent', 2)], tables)).remarks, []);
 });
 
 test('a mark is never longer than a line', async () => {

@@ -19,7 +19,7 @@ export interface Numbering {
 
 const STYLES: Record<string, NumberStyle | 'bullet'> = {
   decimal: 'decimal', decimalZero: 'zero', lowerRoman: 'roman', upperRoman: 'ROMAN', lowerLetter: 'letter', upperLetter: 'LETTER', bullet: 'bullet', none: 'none',
-  decimalEnclosedCircle: 'circle', numberInDash: 'dash', russianLower: 'russian', russianUpper: 'RUSSIAN',
+  decimalEnclosedCircle: 'circle', numberInDash: 'dash', russianLower: 'russian', russianUpper: 'RUSSIAN', chicago: 'signs',
 };
 
 /** What the format calls a way of counting; undefined when the file does not say or it is not a number. */

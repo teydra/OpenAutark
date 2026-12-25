@@ -4,10 +4,13 @@
 // Owns: that tidying, the parts, and in which of them a spot or a note's mark stands. Never: drops a word.
 
 import { weightOf } from './looks.ts';
-import { isEmpty, paragraphsOf, type Block } from './model.ts';
+import { isEmpty, paragraphsOf, type Block, type Inline } from './model.ts';
 
 /** Paragraphs in a part, roughly. */
 const PART = 400;
+/** A paragraph longer than this, in letters or in inlines, is drawn as several. */
+const LETTERS = 100_000;
+const INLINES = 2_000;
 /** Empty paragraphs in a row that stay. */
 const EMPTY_KEPT = 2;
 
@@ -33,10 +36,41 @@ export function tidy(blocks: Block[]): Block[] {
   return kept;
 }
 
+/** Where a text is cut that is longer than `room`: behind a space, or between two letters where there is none for long. */
+function cutIn(text: string, from: number, room: number): number {
+  const end = from + room;
+  if (end >= text.length) return text.length;
+  const space = text.lastIndexOf(' ', end - 1) + 1;
+  if (space > from + room / 2) return space;
+  return text.charCodeAt(end) >> 10 === 0x37 ? end + 1 : end; // some letters take two places
+}
+
+/** A paragraph without end, such as a file of data somebody pasted, as several that stand one below the other. */
+function shorter(block: Block): Block[] {
+  if (block.kind !== 'paragraph') return [block];
+  const all: Inline[][] = [[]];
+  let letters = 0;
+  const put = (inline: Inline) => {
+    if (letters >= LETTERS || all[all.length - 1].length >= INLINES) { all.push([]); letters = 0; }
+    all[all.length - 1].push(inline);
+    letters += inline.kind === 'text' ? inline.text.length : 0;
+  };
+  for (const inline of block.inlines) {
+    if (inline.kind !== 'text' || inline.text.length <= LETTERS) { put(inline); continue; }
+    for (let at = 0; at < inline.text.length;) {
+      const end = cutIn(inline.text, at, LETTERS);
+      put({ ...inline, text: inline.text.slice(at, end) });
+      at = end;
+    }
+  }
+  if (all.length === 1) return [block];
+  return all.map((inlines, i) => ({ ...block, inlines, ...(i ? { mark: undefined, first: undefined, before: undefined } : {}), ...(i < all.length - 1 ? { after: undefined } : {}) }));
+}
+
 export function partsOf(blocks: Block[]): Block[][] {
   const parts: Block[][] = [];
   let weight = PART;
-  for (const block of blocks) {
+  for (const block of blocks.flatMap(shorter)) {
     if (weight >= PART) { parts.push([]); weight = 0; }
     parts[parts.length - 1].push(block);
     weight += weightOf(block);

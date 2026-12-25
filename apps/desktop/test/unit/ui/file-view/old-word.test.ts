@@ -242,6 +242,14 @@ test('a box or a choice that cannot be read says so instead of vanishing', async
   }
 });
 
+test('a choice has at most 25 entries of 255 letters: what goes beyond that is not read as one', async () => {
+  const store = new Store();
+  const many = (count: number, letters = 3) => Array.from({ length: count }, (_, i) => `${i + 1}`.padEnd(letters, '.'));
+  const doc = await open([{ runs: [...store.form(25, 24, many(25, 255)), ' ', ...store.form(25, 25, many(26)), ' ', ...store.form(0, 0, many(2, 256)), '\r'] }], store);
+  assert.equal(wordsIn(doc.blocks), `${'25'.padEnd(255, '.')} [?] [?]`);
+  assert.match(doc.remarks.join(), SIGNS);
+});
+
 test('a symbol put in by hand and letters typed in a symbol font read as what they show', async () => {
   const doc = await open([
     { runs: ['Paid: ', symbol(1, 0xf0fe), ' yes, late: ', symbol(1, 0xf0a8), ' no (or both)\r'] },
@@ -282,6 +290,10 @@ test('hidden words stay hidden, also where only the style says otherwise', async
 test('a field that never ends hides nothing behind it', async () => {
   const doc = await open([{ runs: ['Page \x13 PAGE \x142\x15, \x13 REF Annex\r'] }, says('Rent 900.00\r'), { runs: ['Date \x13 DATE \x141 May\r'] }, says('Thanks\r')]);
   assert.equal(wordsIn(doc.blocks), 'Page 2,  REF Annex/Rent 900.00/Date 1 May/Thanks');
+});
+
+test('a file full of fields that never end is refused', async () => {
+  await assert.rejects(open([says(`${'\x13'.repeat(400_001)}\r`)]), /too large/);
 });
 
 test('a footnote with a mark of its own keeps it, and only the others are counted', async () => {

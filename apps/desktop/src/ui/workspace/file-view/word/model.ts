@@ -135,13 +135,19 @@ export function hexColour(raw: string | undefined): string | undefined {
   return /^[0-9a-f]{3}$/.test(hex) ? `#${[...hex].map((digit) => digit + digit).join('')}` : undefined;
 }
 
+/** Whether a web address names a computer as the internet allows it: 253 letters at most, and 63 from dot to dot. */
+function hasHost(link: string): boolean {
+  const host = link.replace(/[\t\n\r]/g, '').replace(/^https?:[\\/]*/i, '').split(/[\\/?#]/, 1)[0].split('@').pop() ?? '';
+  return host.length <= 253 && host.split(/[.。．｡:]/).every((label) => label.length <= 63);
+}
+
 /** A link a file may carry: http, https, mailto, tel, or '#name' for a spot in the document. Anything else is no link. */
 export function safeLink(raw: string | undefined): string | undefined {
   const link = raw?.trim();
   if (!link || link.length > 4_000) return undefined;
   if (link.startsWith('#')) return link.length > 1 ? link : undefined;
-  if (/^www\.[^\s]+$/i.test(link)) return `https://${link}`;
-  if (!/^(?:https?:\/\/|mailto:|tel:)[^\s]/i.test(link)) return undefined;
+  if (/^www\.[^\s]+$/i.test(link)) return hasHost(link) ? `https://${link}` : undefined;
+  if (!/^(?:https?:\/\/|mailto:|tel:)[^\s]/i.test(link) || (/^http/i.test(link) && !hasHost(link))) return undefined;
   try { return new URL(link).href; } catch { return undefined; }
 }
 

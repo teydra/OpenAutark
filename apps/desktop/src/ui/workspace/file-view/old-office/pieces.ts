@@ -1,38 +1,14 @@
 // Word may save an edit by appending letters out of order. The piece table, not a scan of the file,
 // gives the current text. The formatting pages use byte addresses, so translate them before joining.
-// Owns: CLX, direct character formatting, and what the paragraph pages say: style, list, tables, the shape of a row.
+// An edit of a whole piece, too, may stand beside it alone: "all of this is bold", "all of this is gone".
+// Owns: CLX, how letters stand in the end, and what the paragraph pages say: style, list, tables, the shape of a row.
 // Never: treats an old or deleted piece as part of the text.
 
-import type { Look } from '../word/model.ts';
-import { ansi, check, i16, large, part, u16, u32, wide, type Bytes } from './binary.ts';
-import { entries, type Entries, type Far } from './entries.ts';
+import { ansi, check, large, part, u16, u32, wide, type Bytes } from './binary.ts';
+import { entries, spend, type Entries, type Far } from './entries.ts';
+import { lettersOf, listedOf, type Letters, type Listed } from './letters.ts';
 import { shapeOf, type Shape } from './rows.ts';
-
-export interface Letters {
-  look: Look;
-  hidden?: boolean;
-  /** These letters are marks: a "(" stands for a symbol, a "<" for the start of a content control. */
-  special?: boolean;
-  /** Font and code of the symbol. */
-  symbol?: Bytes;
-  /** Place in the list of fonts, for plain letters and for all others. */
-  plain?: number;
-  other?: number;
-  /** Where in the Data stream the picture or the form field stands. */
-  object?: number;
-}
-
-/** What a paragraph, its style or the level of a list says about standing in a list. */
-export interface Listed {
-  /** Place in the table of lists, from 1; 0: in none, although its style may name one. */
-  list?: number;
-  depth?: number;
-  /** Its own indent holds, whatever the list says. */
-  keeps?: boolean;
-  /** In points, as in a `Paragraph`. */
-  indent?: number;
-  first?: number;
-}
+import { styled, type Styles } from './styles.ts';
 
 export interface Para {
   /** Place in the style sheet; 1 to 9 are the headings. */
@@ -59,43 +35,26 @@ export function field(main: Bytes, table: Bytes, index: number): Bytes {
   return length ? part(table, u32(main, pos), length) : table.subarray(0, 0);
 }
 
-export function lettersOf(list: Entries['found']): Letters {
-  const look: Look = {};
-  const says: Letters = { look };
-  for (const [code, value] of list) {
-    switch (code) {
-      case 0x0800: case 0x083c: if ((value[0] & 127) === 1) says.hidden = true; break; // 0x81: other than its style, which shows its letters
-      case 0x0835: look.bold = !!(value[0] & 1); break;
-      case 0x0836: look.italic = !!(value[0] & 1); break;
-      case 0x0837: look.strike = !!(value[0] & 1); break;
-      case 0x0855: says.special = !!(value[0] & 1); break;
-      case 0x2a3e: look.underline = !!value[0]; break;
-      case 0x4a43: look.size = Math.min(96, Math.max(5, u16(value, 0) / 2)); break;
-      case 0x4a4f: says.plain = u16(value, 0); break;
-      case 0x4a51: says.other = u16(value, 0); break;
-      case 0x6a03: says.object = u32(value, 0); break;
-      case 0x6a09: says.symbol = value; break;
-    }
-  }
-  return says;
-}
+/** An edit laid over a whole piece. */
+interface Edit { found: Entries['found']; listed?: Listed; style?: number }
+const UNTOUCHED: Edit = { found: [] };
+/** An edit of one short entry names it by its place in a list of Word's own. These are the ones a page shows. */
+const SHORT: Record<number, number> = { 0x0c: 0x260a, 0x41: 0x0800, 0x55: 0x0835, 0x56: 0x0836, 0x57: 0x0837, 0x5c: 0x083c, 0x5e: 0x2a3e, 0x75: 0x0855 };
 
-export function listedOf(list: Entries['found']): Listed {
-  const says: Listed = {};
-  for (const [code, value] of list) {
-    switch (code) {
-      case 0x260a: says.depth = value[0]; break;
-      case 0x460b: {
-        const at = i16(value, 0);
-        says.list = at === -0x7ff ? 0 : Math.abs(at);
-        says.keeps = at < 0;
-        break;
-      }
-      case 0x840f: case 0x845e: says.indent = i16(value, 0) / 20; break;
-      case 0x8411: case 0x8460: says.first = i16(value, 0) / 20; break;
-    }
+/** `code`: what stands beside the piece. `long`: where the longer edits begin in `clx`. */
+function editOf(code: number, clx: Bytes, long: number[], far: Far): Edit {
+  if (!code) return UNTOUCHED;
+  let found: Entries['found'] = [];
+  if (code & 1) {
+    const at = long[code >> 1];
+    if (at !== undefined) ({ found } = entries(part(clx, at + 3, u16(clx, at + 1)), far));
+  } else {
+    const entry = SHORT[code >> 1 & 127];
+    if (entry) found = [[entry, Uint8Array.of(code >> 8)]];
   }
-  return says;
+  const listed = listedOf(found);
+  const style = found.findLast(([entry]) => entry === 0x4600)?.[1];
+  return { found, listed: Object.keys(listed).length ? listed : undefined, style: style && u16(style, 0) };
 }
 
 function paraAt(page: Bytes, at: number, far: Far): Para {
@@ -147,8 +106,8 @@ function pages<T>(main: Bytes, positions: Bytes, width: number, none: T, read: (
   return ranges;
 }
 
-/** First run which extends beyond a file position. Pieces can come in any order. */
-function find(ranges: { end: number }[], at: number): number {
+/** First run which extends beyond a position. */
+export function find(ranges: { end: number }[], at: number): number {
   let lo = 0;
   let hi = ranges.length;
   while (lo < hi) {
@@ -160,10 +119,14 @@ function find(ranges: { end: number }[], at: number): number {
 }
 
 /** `data`: the Data stream, where the file has one. */
-export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, length: number) {
+export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, length: number, styles: Styles) {
   const clx = field(main, table, 33);
+  const long: number[] = [];
   let p = 0;
-  while (clx[p] === 1) p += 3 + u16(clx, p + 1);
+  while (clx[p] === 1) {
+    if (long.length < 0x8000) long.push(p);
+    p += 3 + u16(clx, p + 1);
+  }
   check(clx[p] === 2);
   const list = part(clx, p + 5, u32(clx, p + 1));
   const count = (list.length - 4) / 12;
@@ -172,6 +135,23 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
   const far: Far = { data, left: 4_000_000 };
   const chars = pages(main, field(main, table, 12), 1, PLAIN, (page, at) => lettersOf(entries(page.subarray(at + 1, Math.min(511, at + 1 + page[at])), far).found));
   const paras = pages(main, field(main, table, 13), 13, LOOSE, (page, at) => paraAt(page, at, far));
+  const edits = new Map<number, Edit>();
+  // the last result of each serves the next stretch too: a paragraph stays one and the same, however often its letters change
+  let whole: { from: Para; edit: Edit; says: Para } | undefined;
+  const paraOf = (from: Para, edit: Edit): Para => {
+    if (!edit.listed && edit.style === undefined) return from;
+    if (whole?.from !== from || whole.edit !== edit) whole = { from, edit, says: { ...from, style: edit.style ?? from.style, listed: { ...from.listed, ...edit.listed } } };
+    return whole.says;
+  };
+  let last: { from: Letters; edit: Edit; para: number; says: Letters } | undefined;
+  const lettersIn = (from: Letters, edit: Edit, para: number): Letters => {
+    if (last?.from !== from || last.edit !== edit || last.para !== para) {
+      const { found } = edit;
+      spend(far, found.length);
+      last = { from, edit, para, says: styled(found.length ? lettersOf(found, from) : from, para, styles) };
+    }
+    return last.says;
+  };
   const parts: string[] = [];
   const ranges: Range[] = [];
   for (let i = 0; i < count; i++) {
@@ -186,12 +166,18 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
     const last = Math.min(length, next);
     const letters = part(main, start, (last - first) * step);
     parts.push(step === 1 ? ansi(letters) : wide(letters));
+    const beside = u16(list, 4 * (count + 1) + 8 * i + 6);
+    let edit = edits.get(beside);
+    if (!edit) edits.set(beside, edit = editOf(beside, clx, long, far));
     let c = find(chars, start);
     let b = find(paras, start);
     for (let cp = first; cp < last;) {
       const stop = Math.min(chars[c]?.end ?? Infinity, paras[b]?.end ?? Infinity);
       const end = Math.min(last, first + Math.ceil((stop - start) / step));
-      if (end > cp) ranges.push({ end, letters: chars[c]?.says ?? PLAIN, para: paras[b]?.says ?? LOOSE });
+      if (end > cp) {
+        const para = paraOf(paras[b]?.says ?? LOOSE, edit);
+        ranges.push({ end, letters: lettersIn(chars[c]?.says ?? PLAIN, edit, para.style), para });
+      }
       if (chars[c]?.end === stop) c++;
       if (paras[b]?.end === stop) b++;
       if (ranges.length > 400_000) large();

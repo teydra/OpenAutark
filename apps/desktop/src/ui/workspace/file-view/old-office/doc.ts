@@ -1,15 +1,19 @@
 // Word 97–2003. A field keeps the saved result after its separator, not the instruction (which might name a file outside the
 // document). A box or a choice of a form has no result: what it is set to stands in the Data stream.
-// Owns: stories, paragraphs, fields, symbols and footnote references (lists.ts reads the lists). Never: runs a field, or shows a sign it could not read as another.
+// Owns: stories, paragraphs, fields, symbols and footnote references (lists.ts reads the lists). Never: runs a field, or shows a sign
+// it could not read as another.
 
 import { Counting } from '../word/counting.ts';
 import { addText, newDocument, paragraph, safeLink, WORD_LIMITS, type Block, type FlowDocument, type Note } from '../word/model.ts';
 import { check, large, locked, u16, u32, type Bytes } from './binary.ts';
 import { stream, type Storage } from './cfb.ts';
 import { Flow } from './flow.ts';
+import type { Letters } from './letters.ts';
 import { count, listsOf, type Lists } from './lists.ts';
-import { field, pieces, type Letters, type Para, type Range } from './pieces.ts';
+import { noteNumbers } from './note-numbers.ts';
+import { field, find, pieces, type Para, type Range } from './pieces.ts';
 import { fontsOf, formState, symbolOf, typed, type Font } from './signs.ts';
+import { stylesOf } from './styles.ts';
 
 interface Story {
   doc: FlowDocument;
@@ -38,12 +42,18 @@ interface Field {
   link?: string;
   /** A box or a choice whose state stands on the page. */
   shown?: boolean;
+  /** It was looked up, once, whether this is a box or a choice and what it is set to. */
+  asked?: boolean;
   /** How many texts stood on the page before its result. */
   said?: number;
 }
 
 /** What stands on the page where a sign could not be read. */
 const UNREAD = '[?]';
+/** So many steps – stretches of text, marks and signs – are read; nobody reads through more. */
+const MARKS = 400_000;
+/** The longest mark somebody gives a note by hand, such as "10" or "***". */
+const LONGEST = 10;
 
 /** Whether the field is a box (1) or a choice (2) of a form. */
 function formKind(instruction: string): 1 | 2 | undefined {
@@ -68,22 +78,31 @@ function words(story: Story, text: string, letters: Letters): string {
 
 /** Where fields begin that have neither a result nor an end. What follows such a mark is text; as an instruction all of it would be gone. */
 function endless(text: string, start: number, end: number): Set<number> {
-  const open: { at: number; result?: boolean }[] = [];
+  const open: number[] = []; // -1: it has its result
   for (let at = start; at < end; at++) {
     const code = text.charCodeAt(at);
-    if (code === 19) open.push({ at });
-    else if (code === 20 && open.length) open.at(-1)!.result = true;
+    if (code === 19) {
+      if (open.push(at) > MARKS) large();
+    } else if (code === 20 && open.length) open[open.length - 1] = -1;
     else if (code === 21) open.pop();
   }
-  return new Set(open.flatMap(({ at, result }) => (result ? [] : [at])));
+  return new Set(open.filter((at) => at >= 0));
+}
+
+/** The words a note begins with. */
+function leadOf(note: Note) {
+  const lead = note.blocks[0]?.kind === 'paragraph' ? note.blocks[0].inlines[0] : undefined;
+  return lead?.kind === 'text' ? lead : undefined;
 }
 
 /** A note with a mark of its own, such as a star. The mark begins the words of the note too, where the page draws it itself. */
 function sign(note: Note, mark: string): void {
   if (!mark.trim()) return;
   note.mark = mark;
-  const lead = note.blocks[0]?.kind === 'paragraph' ? note.blocks[0].inlines[0] : undefined;
-  if (lead?.kind === 'text' && lead.text.startsWith(mark)) lead.text = lead.text.slice(mark.length).trimStart();
+  const lead = leadOf(note);
+  if (!lead?.text.startsWith(mark)) return;
+  const rest = lead.text.slice(mark.length);
+  if (!/[\p{L}\p{N}]$/u.test(mark) || !/^[\p{L}\p{N}]/u.test(rest)) lead.text = rest.trimStart(); // "a" does not stand before "apples"
 }
 
 function read(story: Story, start: number, end: number): Block[] {
@@ -93,19 +112,13 @@ function read(story: Story, start: number, end: number): Block[] {
   const counting = new Counting();
   let counted: Para | undefined;
   let line = paragraph();
-  let run = 0;
-  let hi = ranges.length;
-  while (run < hi) {
-    const mid = (run + hi) >> 1;
-    if (ranges[mid].end <= start) run = mid + 1;
-    else hi = mid;
-  }
+  let run = find(ranges, start);
   const fields: Field[] = [];
   let hidden = 0;
   let said = 0;
   const instruction = (one: Field, to: number) => text.slice(one.from, Math.min(to, one.from + 4096));
   for (let cp = start; cp < end && !doc.cut;) {
-    if (++story.marks > 400_000) { doc.cut = true; break; }
+    if (++story.marks > MARKS) { doc.cut = true; break; }
     while (ranges[run].end <= cp) run++;
     const { letters, para, end: stop } = ranges[run];
     const { look } = letters;
@@ -136,50 +149,64 @@ function read(story: Story, start: number, end: number): Block[] {
       fields.pop();
       if (current?.hidden) hidden--;
       const asked = current && !current.shown && !hidden && (current.said ?? said) === said ? instruction(current, cp) : '';
-      if (formKind(asked) || (current?.hidden && !letters.hidden && UNSAVED.test(asked))) {
+      if (!letters.hidden && (formKind(asked) || (current?.hidden && UNSAVED.test(asked)))) {
         addText(line.inlines, UNREAD, look);
         story.signs = true;
       }
     } else if (code >= 32) {
       const first = cp;
       const note = hidden || letters.hidden ? undefined : story.signed.get(cp);
+      const limit = Math.min(end, stop, (current?.hidden && current.label) || end);
       if (note !== undefined) {
-        sign(doc.notes[note], words(story, text[cp++], letters));
+        let mark = words(story, text[cp++], letters);
+        // the file only names the first letter of the mark; the others are those with which the note begins too
+        while (cp < limit && cp - first < LONGEST && text[cp] > ' ' && !story.signed.has(cp)) {
+          const longer = words(story, text.slice(first, cp + 1), letters);
+          if (!leadOf(doc.notes[note])?.text.startsWith(longer)) break;
+          mark = longer;
+          cp++;
+        }
+        sign(doc.notes[note], mark);
         line.inlines.push({ kind: 'note', note });
         continue;
       }
-      const limit = Math.min(end, stop, (current?.hidden && current.label) || end);
       do { cp++; } while (cp < limit && text.charCodeAt(cp) >= 32 && !story.signed.has(cp));
       if (!hidden && !letters.hidden) {
         addText(line.inlines, words(story, text.slice(first, cp), letters), look, current?.link);
         said++;
       }
       continue;
-    } else if (code === 1 && hidden === 1 && current?.hidden && !current.shown && letters.object !== undefined && !letters.hidden) {
+    } else if (code === 1 && hidden === 1 && current?.hidden && !current.shown && !current.asked && letters.object !== undefined && !letters.hidden) {
+      current.asked = true;
       const kind = formKind(instruction(current, cp));
       const state = kind && data && formState(data, letters.object, kind);
       if (state !== undefined) {
         addText(line.inlines, state, look);
         current.shown = true;
       }
-    } else if (!hidden) {
-      if (code === 7 || code === 13 || code === 12) {
-        if (++story.blocks > WORD_LIMITS.blocks) { doc.cut = true; break; }
-        if (para.style > 0 && para.style < 10) line.level = para.style;
-        // a page may end inside a paragraph, which has one number all the same; the end of a row and hidden words have none
-        if (para !== counted && !para.row && (line.inlines.length || (code !== 12 && !letters.hidden))) {
-          count(story.lists, counting, line, para, look);
-          counted = para;
-        }
-        flow.add(line, code, para);
-        line = paragraph();
-        if (code === 12 && !para.depth) flow.blocks.push({ kind: 'page' });
-      } else if (code === 1 || code === 8) story.pictures = true;
+    } else if (!hidden && (code === 7 || code === 13 || code === 12)) {
+      // the end of a paragraph that was taken out in a tracked change: its words run on into the next one. Where all of it is hidden,
+      // no empty line is left
+      const next = cp + 1 < stop ? para : ranges[run + 1]?.para;
+      if (code === 13 && (letters.deleted || (letters.hidden && !line.inlines.length)) && !para.row && !para.cell && cp + 1 < end && next?.depth === para.depth) { cp++; continue; }
+      if (++story.blocks > WORD_LIMITS.blocks) { doc.cut = true; break; }
+      if (para.style > 0 && para.style < 10) line.level = para.style;
+      // a page may end inside a paragraph, which has one number all the same; the end of a row and hidden words have none
+      if (para !== counted && !para.row && (line.inlines.length || (code !== 12 && !letters.hidden))) {
+        count(story.lists, counting, line, para, look);
+        counted = para;
+      }
+      flow.add(line, code, para);
+      line = paragraph();
+      if (code === 12 && !para.depth) flow.blocks.push({ kind: 'page' });
+    } else if (!hidden && !letters.hidden) {
+      if (code === 1 || code === 8) story.pictures = true;
       else if (code === 2) {
         const note = story.notes.get(cp);
         if (note !== undefined) line.inlines.push({ kind: 'note', note });
       } else if (code === 9) line.inlines.push({ kind: 'gap' });
-      else if (code === 11 || code === 10) line.inlines.push({ kind: 'break' });
+      else if (code === 10 || code === 11) line.inlines.push({ kind: 'break' });
+      else if (code === 14 && line.inlines.length) line.inlines.push({ kind: 'break' }); // the next column of the page
       else if (code === 30 || code === 31) addText(line.inlines, code === 30 ? '\u2011' : '\u00ad', look);
     }
     cp++;
@@ -201,13 +228,15 @@ export function readDoc(folder: Storage): FlowDocument {
   for (let p = 76; p <= 104; p += 4) offsets.push(offsets.at(-1)! + u32(main, p));
   const doc = newDocument();
   const data = stream(folder, 'Data');
-  const { far, ...letters } = pieces(main, table, data, offsets[8]);
+  const styles = stylesOf(field(main, table, 1), data);
+  const { far, ...letters } = pieces(main, table, data, offsets[8], styles);
   const fonts = fontsOf(field(main, table, 15));
   const story: Story = {
-    doc, data, ...letters, notes: new Map(), signed: new Map(), fonts, lists: listsOf(main, table, fonts, far),
+    doc, data, ...letters, notes: new Map(), signed: new Map(), fonts, lists: listsOf(main, table, fonts, far, styles),
     blocks: 0, marks: 0, pictures: false, columns: false, signs: false, deep: false,
   };
-  for (const [index, position] of [[1, 2], [5, 46]]) {
+  const numberOf = noteNumbers(main, table);
+  for (const [kind, index, position] of [['foot', 1, 2], ['end', 5, 46]] as const) {
     const base = offsets[index];
     const length = offsets[index + 1] - base;
     if (!length) continue;
@@ -219,15 +248,16 @@ export function readDoc(folder: Storage): FlowDocument {
       continue;
     }
     if (n > WORD_LIMITS.notes) large();
-    let counted = 0;
     for (let i = 0; i < n; i++) {
       const a = u32(cuts, i * 4);
       const b = u32(cuts, i * 4 + 4);
       check(a <= b && b <= length);
       const at = u32(refs, i * 4);
-      const own = !u16(refs, 4 * (n + 1) + 2 * i) && story.text.charCodeAt(at) >= 32; // its mark stands in the text and is not counted
-      (own ? story.signed : story.notes).set(at, doc.notes.length);
-      doc.notes.push({ mark: own ? '*' : String(++counted), kind: index === 1 ? 'foot' : 'end', blocks: read(story, base + a, base + b) });
+      const inText = at < offsets[1]; // a damaged file names a place outside the text: such a note keeps its words, and nothing refers to it
+      if (inText && story.ranges[find(story.ranges, at)].letters.hidden) continue; // the page leaves its mark out, and the note with it
+      const own = inText && !u16(refs, 4 * (n + 1) + 2 * i) && story.text.charCodeAt(at) >= 32; // its mark stands in the text and is not counted
+      if (inText) (own ? story.signed : story.notes).set(at, doc.notes.length);
+      doc.notes.push({ mark: own ? '*' : numberOf(kind, at), kind, blocks: read(story, base + a, base + b) });
     }
   }
   doc.blocks = read(story, 0, offsets[1]);
@@ -236,6 +266,7 @@ export function readDoc(folder: Storage): FlowDocument {
   if (story.columns) doc.remarks.push('The columns of a table could not be read. Its words stand one below the other.');
   if (story.lists.torn) doc.remarks.push('The numbers of its lists could not be read.');
   if (story.signs) doc.remarks.push('Some boxes, choices or symbols could not be read. They stand as [?].');
+  if (story.lists.strange) doc.remarks.push('Some marks of its lists could not be read. They stand as a dot.');
   if (story.deep) doc.remarks.push('Tables deep inside other tables are shown as plain text.');
   if (story.pictures || (flags & 8)) doc.remarks.push('Pictures and drawings are not shown.');
   return doc;

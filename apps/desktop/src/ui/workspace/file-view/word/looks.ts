@@ -131,10 +131,13 @@ export const cellStyle = (cell: Cell): Style => ({ ...groundStyle(cell.ground), 
 
 export { WHITE as PAPER };
 
-/** How much work it is to draw: paragraphs, also those in tables and boxes. */
+/** How much work it is to draw: paragraphs, also those in tables and boxes. A very long one counts as several. */
 export function weightOf(block: Block): number {
   if (block.kind === 'table') { let sum = 1; for (const row of block.rows) for (const cell of row.cells) for (const inner of cell.blocks) sum += weightOf(inner); return sum; }
-  return block.kind === 'box' ? 1 + block.blocks.reduce((sum, inner) => sum + weightOf(inner), 0) : 1;
+  if (block.kind === 'box') return 1 + block.blocks.reduce((sum, inner) => sum + weightOf(inner), 0);
+  if (block.kind === 'page') return 1;
+  const letters = block.inlines.reduce((sum, inline) => sum + (inline.kind === 'text' ? inline.text.length : 0), 0);
+  return Math.max(1, Math.ceil(letters / 1_000), Math.ceil(block.inlines.length / 20));
 }
 
 /**

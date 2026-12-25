@@ -11,8 +11,8 @@ export interface Entries {
   torn: boolean;
 }
 
-/** The Data stream, where the file has one, and how much may still be done for what stands there: many paragraphs can name the same
- *  long list. An entry counts one, and one more for each cell of a table row it changes. */
+/** The Data stream, where the file has one, and how much may still be done for all lists of the file: many letters and paragraphs can
+ *  name the same long list. An entry counts one, and what it does to the cells of a table row counts on top. */
 export interface Far { data?: Bytes; left: number }
 
 export function spend(far: Far, steps: number): void { if ((far.left -= steps) < 0) large(); }
@@ -38,7 +38,7 @@ export function entries(list: Bytes, far: Far, depth = 0): Entries {
     p += 2;
     const size = sizeOf(code, list, p);
     if (p + size > list.length) return { found, torn: true };
-    if (depth) spend(far, 1);
+    spend(far, 1);
     const value = list.subarray(p, p + size);
     p += size;
     if (code === 0x646b || (code === 0x6646 && first)) {

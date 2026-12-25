@@ -63,6 +63,10 @@ test('a look comes from the styles: based on one another, the document as a whol
   assert.deepEqual([runOf(direct.blocks, 'Own').look.colour, runOf(direct.blocks, 'Own').look.size], ['#ff0000', 20], 'what stands at the words wins');
 });
 
+test('notes and lists that go * † ‡ § and then double them', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 8].map((n) => formatNumber(n, 'signs')), ['*', '†', '‡', '§', '**', '§§']);
+});
+
 test('lists count by level, start again where they should, and clauses carry their chapter', async () => {
   const doc = await made('Contract with everything.docx');
   const marks = [...paragraphsOf(doc.blocks)].flatMap((one) => (one.mark ? [one.mark.text] : []));
@@ -129,6 +133,10 @@ test('a table of contents leads to its headings, notes to their marks, and an un
   assert.deepEqual([all(doc.header), all(doc.elsewhere)], [['Draft of 24 December'], ['Agreement on works, sheet for all pages']]);
   for (const bad of ['javascript:alert(1)', 'file:///c:/x', 'data:text/html,x', ' java\nscript:x', '\\\\server\\x', '']) assert.equal(safeLink(bad), undefined, bad);
   assert.equal(safeLink('www.example.com/a'), 'https://www.example.com/a');
+  // a computer's name has at most 63 letters from dot to dot and 253 in all; how long the rest of an address is does not matter
+  const [part, whole] = ['a'.repeat(63), `${'a.'.repeat(120)}example.com`];
+  for (const good of [`https://${part}.com/`, `https://${whole}/`, `https://example.com/${'a'.repeat(900)}?b=c.${'d'.repeat(900)}`, `https://${'u'.repeat(80)}@example.com/`]) assert.equal(safeLink(good), good);
+  for (const bad of [`https://a${part}.com/`, `www.a${part}.com`, `https://ab${whole}.org/`, `http:\\\\a${part}.com`]) assert.equal(safeLink(bad), undefined);
 });
 
 test('nothing outside the file is asked for, and no strange value gets through', async () => {
@@ -156,6 +164,23 @@ test('a very long document is shown to its limit and says that it goes on', asyn
   const parts = partsOf(doc.blocks);
   assert.equal(parts.length, 100);
   assert.equal(parts.reduce((sum, part) => sum + part.length, 0), WORD_LIMITS.blocks, 'no part loses a line');
+});
+
+test('a paragraph without end is drawn as several, and no letter is lost', () => {
+  const look = {};
+  const sum = (blocks: Block[]) => all(blocks).join('');
+  const long = paragraph([{ kind: 'text', text: 'word '.repeat(90_000), look }, { kind: 'gap' }, { kind: 'text', text: 'x'.repeat(150_000), look }], { mark: { text: '1.', look }, align: 'end' });
+  const parts = partsOf([paragraph([{ kind: 'text', text: 'before', look }]), long]);
+  const [, ...cut] = parts.flat();
+  assert(parts.length > 1 && cut.every((block) => block.kind === 'paragraph' && wordsOf(block).length <= 200_000 && block.align === 'end'));
+  assert.equal(sum(cut), wordsOf(long));
+  assert.deepEqual(cut.map((block) => block.kind === 'paragraph' && !!block.mark), cut.map((_, i) => i === 0), 'it has one number');
+  assert(all(cut).slice(0, 4).every((text) => text.endsWith('word ')), 'a word stays whole where there is a space');
+  // a letter that takes two places is never cut in half, and many short pieces are too many for one paragraph as well
+  const faces = partsOf([paragraph([{ kind: 'text', text: `a${'😀'.repeat(60_000)}`, look }])]).flat();
+  assert(faces.length === 2 && all(faces).every((text) => text.isWellFormed()));
+  const pieces = partsOf([paragraph(Array.from({ length: 5_000 }, (_, i): Inline => ({ kind: 'text', text: `${i} `, look: { bold: i % 2 === 0 } })))]).flat();
+  assert.deepEqual(pieces.map((block) => block.kind === 'paragraph' && block.inlines.length), [2_000, 2_000, 1_000]);
 });
 
 const line = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;

@@ -63,16 +63,56 @@ export const symbol = (font: number, code: number, marked = true): Run => ['(', 
 /** Letters typed in that font. */
 export const inFont = (font: number, text: string): Run => [text, entry(0x4a4f, word(font)), entry(0x4a51, word(font))];
 
-/** A footnote: where its mark stands in the text, whether Word counts it, and its own words. */
+/** A footnote or an endnote: where its mark stands in the text, whether Word counts it, and its own words. */
 export interface NoteOf { at: number; counted: boolean; line: Line }
+/** A section: where it ends, and what it says about itself. */
+export interface SectionOf { end: number; list: Bytes[] }
+/** Letters kept in a piece of their own. `beside`: an edit of all of them, as one short entry or as a list. */
+export interface PieceOf { letters: number; beside: number | Bytes[] }
 
-/** `tables`: styles and lists, as old-word-list-files.ts writes them; the levels stand behind the patterns, outside their length. */
-export function wordFile(page: Line[], store?: { bytes: Bytes }, tables: { styles?: Bytes; patterns?: Bytes; levels?: Bytes; lists?: Bytes; notes?: NoteOf[] } = {}): Bytes {
-  const { notes = [] } = tables;
-  const lines = notes.length ? [...page, ...notes.map((one) => one.line), says('\r')] : page;
-  const lengthOf = (some: Line[]) => some.flatMap((line) => line.runs).reduce((sum, run) => sum + (typeof run === 'string' ? run : run[0]).length, 0);
+export interface Extras {
+  /** Styles and lists, as old-word-list-files.ts writes them; the levels stand behind the patterns, outside their length. */
+  styles?: Bytes;
+  patterns?: Bytes;
+  levels?: Bytes;
+  lists?: Bytes;
+  notes?: NoteOf[];
+  ends?: NoteOf[];
+  sections?: SectionOf[];
+  /** The settings of the whole document. */
+  settings?: Bytes;
+  /** That of a Word later than 97, which writes itself behind the places of the tables. */
+  version?: number;
+  /** The first pieces; what they leave of the text stands in one more. */
+  pieces?: PieceOf[];
+}
+
+const lengthOf = (some: Line[]): number => some.flatMap((line) => line.runs).reduce((sum, run) => sum + (typeof run === 'string' ? run : run[0]).length, 0);
+
+/** The words of notes, and a paragraph that closes them. */
+const told = (notes: NoteOf[]): Line[] => (notes.length ? [...notes.map((one) => one.line), says('\r')] : []);
+/** Where the marks of notes stand in a text of that length, and where the words of each begin. */
+const marksOf = (notes: NoteOf[], length: number): Bytes => join(...(notes.length ? [...notes.map((one) => num(one.at)), num(length), ...notes.map((one) => word(one.counted ? 1 : 0))] : []));
+const cutsOf = (notes: NoteOf[]): Bytes => join(...(notes.length ? [num(0), ...told(notes).map((_, i, all) => num(lengthOf(all.slice(0, i + 1))))] : []));
+
+/** Which bytes hold the letters of each piece, with the edits beside them: a list stands in front, and its piece says which. */
+function pieceTable(length: number, start: number, some: PieceOf[]): Bytes {
+  const all = [...some, { letters: length - some.reduce((sum, one) => sum + one.letters, 0), beside: 0 }];
+  const lists: Bytes[] = [];
+  const cuts = [0];
+  const says = all.map(({ letters, beside }) => {
+    const at = cuts.at(-1)!;
+    cuts.push(at + letters);
+    return join(word(0), num(start + 2 * at), word(typeof beside === 'number' ? beside : 2 * (lists.push(join(...beside)) - 1) + 1));
+  });
+  const table = join(...cuts.map(num), ...says);
+  return join(...lists.map((list) => join(Uint8Array.of(1), word(list.length), list)), Uint8Array.of(2), num(table.length), table);
+}
+
+export function wordFile(page: Line[], store?: { bytes: Bytes }, extras: Extras = {}): Bytes {
+  const { notes = [], ends = [], sections = [] } = extras;
+  const lines = [...page, ...told(notes), ...told(ends)];
   const own = lengthOf(page);
-  const cuts = [0, ...notes.map((_, i) => lengthOf(lines.slice(page.length, page.length + i + 1))), lengthOf(lines) - own];
   const runs = lines.flatMap((line) => line.runs.map((run) => (typeof run === 'string' ? { text: run, list: blank(0) } : { text: run[0], list: join(...run.slice(1) as Bytes[]) })));
   const text = runs.map((run) => run.text).join('');
   const pages: Bytes[] = [];
@@ -96,21 +136,30 @@ export function wordFile(page: Line[], store?: { bytes: Bytes }, tables: { style
   const looks = stretches(runs.map((run) => ({ length: run.text.length, list: run.list })), (list) => join(Uint8Array.of(list.length), list));
   const paras = stretches(lines.map((line) => ({ length: lengthOf([line]), list: join(...line.list ?? []), style: line.style })),
     (list, style = 0) => join(Uint8Array.of(0, Math.ceil((2 + list.length) / 2)), word(style), list));
-  const piece = join(num(0), num(text.length), word(0), num(START), word(0));
   const main = blank(first * 512);
   main.set(join(word(0xa5ec), word(0xc1)));
   main.set(word(0x200), 10);
-  main.set(join(num(own), num(text.length - own)), 76);
+  main.set(join(num(own), num(lengthOf(told(notes)))), 76);
+  main.set(num(lengthOf(told(ends))), 96);
+  if (extras.version) {
+    main.set(word(0xa4), 152);
+    main.set(join(word(2), word(extras.version)), 154 + 8 * 0xa4);
+  }
   main.set(wide(text), START);
+  // what the sections say stands behind everything else in the same stream
+  const lists = sections.map(({ list }) => { const body = join(...list); return join(word(body.length), body); });
+  const behindAll = main.length + 512 * pages.length;
+  const places = sections.map((_, i) => join(word(0), num(behindAll + join(...lists.slice(0, i)).length), blank(6)));
   let table = blank(0);
   const none = blank(0);
   for (const [index, part, behind = none] of [
-    [33, join(Uint8Array.of(2), num(piece.length), piece)], [12, looks], [13, paras], [15, fontList],
-    [2, notes.length ? join(...notes.map((one) => num(one.at)), num(own), ...notes.map((one) => word(one.counted ? 1 : 0))) : none], [3, notes.length ? join(...cuts.map(num)) : none],
-    [1, tables.styles ?? none], [74, tables.lists ?? none], [73, tables.patterns ?? none, tables.levels],
+    [33, pieceTable(text.length, START, extras.pieces ?? [])], [12, looks], [13, paras], [15, fontList],
+    [2, marksOf(notes, own)], [3, cutsOf(notes)], [46, marksOf(ends, own)], [47, cutsOf(ends)],
+    [6, sections.length ? join(num(0), ...sections.map((one) => num(one.end)), ...places) : none], [31, extras.settings ?? none],
+    [1, extras.styles ?? none], [74, extras.lists ?? none], [73, extras.patterns ?? none, extras.levels],
   ] as const) {
     main.set(join(num(table.length), num(part.length)), 154 + 8 * index);
     table = join(table, part, behind);
   }
-  return packed(folder({ WordDocument: join(main, ...pages), '1Table': table, ...(store ? { Data: store.bytes } : {}) }));
+  return packed(folder({ WordDocument: join(main, ...pages, ...lists), '1Table': table, ...(store ? { Data: store.bytes } : {}) }));
 }
