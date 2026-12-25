@@ -309,11 +309,12 @@ test('without a Recycle Bin a removed folder is kept in plugins/.removed, which 
   assert.equal(readFileSync(path.join(dir, '.removed', 'a-2', 'index.html'), 'utf8'), 'second');
 });
 
-test('what the settings say after a plugin is removed: neither chosen nor paused, the rest as it was', () => {
-  const choice = { showDashboard: true, dashboard: 'a', paused: ['a', 'b'] };
-  assert.deepEqual(withoutPlugin(choice, 'a'), { dashboard: '', paused: ['b'] });
-  assert.deepEqual(withoutPlugin(choice, 'b'), { paused: ['a'] });
+test('what the settings say after a plugin is removed: neither paused nor in any bar\'s lists, the rest as it was', () => {
+  const choice = { paused: ['a', 'b'], bars: { self: { off: ['a'], order: ['b', 'a'] }, dev_phone: { order: ['b'] } } };
+  assert.deepEqual(withoutPlugin(choice, 'a'), { paused: ['b'], bars: { self: { off: [], order: ['b'] } } });
+  assert.deepEqual(withoutPlugin(choice, 'b'), { paused: ['a'], bars: { self: { off: ['a'], order: ['a'] }, dev_phone: { order: [] } } });
   assert.equal(withoutPlugin(choice, 'c'), undefined);
+  assert.equal(withoutPlugin({ paused: [] }, 'a'), undefined);
   assert.equal(withoutPlugin(undefined, 'a'), undefined);
 });
 
