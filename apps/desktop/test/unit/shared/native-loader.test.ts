@@ -113,9 +113,12 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
   assert.match(pull, /webView\.addSubview\(mark\)[\s\S]{0,400}mark\.topAnchor\.constraint\(equalTo: webView\.safeAreaLayoutGuide\.topAnchor\)/);
   // Unseen at rest, seen while the page is pulled down, and kept until the dot has landed however soon the page is back.
   assert.match(pull, /mark\.alpha = 0\n/);
-  assert.match(pull, /observe\(\\\.contentOffset\)[^\n]*\n[^\n]*mark\?\.alpha = min\(1, max\(0, \(-scroll\.contentOffset\.y/);
+  assert.match(pull, /observe\(\\\.contentOffset\)[^\n]*\n[^\n]*showPullMark\(\)/);
+  // A new page puts the scroll view back to its top at once, so the place alone must not decide while it refreshes.
+  assert.match(pull, /alpha = refreshing \? 1 : min\(1, max\(0, \(-webView\.scrollView\.contentOffset\.y/);
+  assert.match(pull, /refreshing = true\s+reload\(\)/);
   assert.equal(pull.match(/endRefreshing\(\)/g)?.length, 1);
-  assert.match(pull, /\.now\(\) \+ 1\.7\)[\s\S]{0,120}endRefreshing\(\)/);
+  assert.match(pull, /\.now\(\) \+ 1\.7\)[\s\S]{0,160}refreshing = false\s+control\.endRefreshing\(\)[\s\S]{0,160}showPullMark\(\)/);
 });
 
 test('the native screens that wait show it', () => {

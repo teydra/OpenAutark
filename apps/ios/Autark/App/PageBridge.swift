@@ -52,6 +52,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     /// Autark's loader in the pull-to-refresh, in place of the system's: the whole logo while pulled, moving while the page loads.
     private let pullMark = UIHostingController(rootView: AutarkLoader(moves: false))
     private var pullWatch: NSKeyValueObservation?
+    private var refreshing = false
     private(set) var origin: String?
     private var lastCompanies: String?
     private(set) var lastOffers: String?
@@ -143,9 +144,14 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             mark.heightAnchor.constraint(equalToConstant: 60),
         ])
         // It comes once the pulled page has moved out of its way (from 40 of the control's 60 points) and goes as the page returns.
-        pullWatch = webView.scrollView.observe(\.contentOffset) { [weak mark] scroll, _ in
-            MainActor.assumeIsolated { mark?.alpha = min(1, max(0, (-scroll.contentOffset.y - 40) / 20)) }
+        pullWatch = webView.scrollView.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.showPullMark() }
         }
+    }
+
+    /// While it refreshes the mark stays: a new page starts at its top at once, often before the dot has landed.
+    private func showPullMark() {
+        pullMark.view?.alpha = refreshing ? 1 : min(1, max(0, (-webView.scrollView.contentOffset.y - 40) / 20))
     }
 
     /// " AutarkIOS/0.1.0 (iOS 26.1; iPhone15,2)" – the model sits in the user agent because Safari's own hides it and a
@@ -207,13 +213,17 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     @objc private func pullToRefresh(_ control: UIRefreshControl) {
         pullMark.rootView = AutarkLoader(moves: true)
+        refreshing = true
         reload()
         // The refresh ends here and nowhere else: a page that is back sooner would take the mark away half drawn.
         // 1.7 s: the dot has drawn the A and landed in its middle, so the mark stops as the whole logo (LoaderMotion, 60 % of a round)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
             MainActor.assumeIsolated {
+                guard let self = self else { return }
+                self.refreshing = false
                 control.endRefreshing()
-                self?.pullMark.rootView = AutarkLoader(moves: false)
+                self.pullMark.rootView = AutarkLoader(moves: false)
+                UIView.animate(withDuration: 0.2) { self.showPullMark() } // a new page is at its top already: no scroll takes the mark away
             }
         }
     }
