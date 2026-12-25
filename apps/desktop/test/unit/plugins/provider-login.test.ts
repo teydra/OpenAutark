@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import type { ServerResponse } from 'node:http';
 import { test } from 'node:test';
-import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
+import { keyReader } from '../../../src/runtime/accounts/new-key.ts';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
 import type { ProviderOffer } from '../../../src/runtime/plugins/host/protocol.ts';
 import { entryIdOf } from '../../../src/runtime/plugins/provider-login.ts';
@@ -37,7 +37,7 @@ async function provider(t: { after(fn: () => unknown): void }, first = FIRST) {
   return { server, state, url: `${server.url}/v1` };
 }
 
-const turn = (w: ReturnType<typeof world>) => new CompatibleEngine({ apiKey: (account) => w.service.apiKey(account.id) }).run(turnInput({ account: w.account(), model: 'm' }).input);
+const turn = (w: ReturnType<typeof world>) => new CompatibleEngine({ apiKey: keyReader(w.service) }).run(turnInput({ account: w.account(), model: 'm' }).input);
 
 // ------------------------------------------------------------------ it appears
 
@@ -401,17 +401,20 @@ test('the plugin\'s new name and models are followed, the person\'s own name is 
   assert.deepEqual([w.entry()?.name, w.entry()?.models], ['My corp', undefined]);
 });
 
-// ------------------------------------------------------------------ today's behaviour, waiting for the engines
+// ------------------------------------------------------------------ a turn that runs meanwhile
 
-test('WAITS FOR 6.1.45: a turn that runs while the key changes goes on with the old one, and its 401 marks the connection', async (t) => {
-  const { state, url } = await provider(t);
+test('a turn that runs while its key is renewed goes on with the new one, on the yes it began with', async (t) => {
+  const { server, state, url } = await provider(t);
   const w = world({ real: true, offers: [plugin([offer({ url })])] });
-  await w.settle();
-  state.during = async () => { await w.vault.save({ id: `${ID}-key`, label: 'x', kind: 'api_key', value: SECOND }); state.key = SECOND; };
+  w.plug.answer = () => ({ value: w.plug.asks.length === 1 ? FIRST : SECOND, expiresAt: w.clock.now() + HOUR });
+  await w.offers(w.plug.offers);
+  for (let i = 0; i < 50 && w.account()?.state !== 'ok'; i++) { await new Promise((done) => setTimeout(done, 10)); await w.settle(); }
+  w.service.keyByPerson(ID, true);
+  const before = server.requests.length;
+  state.during = async () => { await w.pass(56 * MINUTE); state.key = SECOND; }; // the plugin renews, and the old key ends
   const result = await turn(w);
-  assert.ok(result.error, 'the second request of the turn still carried the old key'); // with 6.1.45: the turn ends well, and this test goes
-  recordAccountFailure({ accounts: w.service, clock: w.clock }, w.account()!, 'm', result);
-  assert.equal(w.account()?.state, 'key_refused');
-  assert.equal(await w.key(), SECOND, 'though the new key is stored');
-  assert.equal((await turn(w)).text, 'hello', 'the next turn takes it');
+  assert.equal(result.text, 'hello', JSON.stringify(result.error));
+  assert.deepEqual(server.requests.slice(before).map((request) => request.headers.authorization), [`Bearer ${FIRST}`, `Bearer ${SECOND}`]);
+  assert.deepEqual([w.account()?.state, enteredKey(w.account()!)], ['ok', true]);
+  w.secretFree(FIRST, SECOND);
 });
