@@ -49,6 +49,8 @@ export {
 } from './chat-lines.ts';
 
 export const conversations = signal<ConversationSummary[]>([]);
+/** The PC is taking in a linked device's chats (chats.loading): the rows hold still until chats.loaded, the list's header shows the sign. */
+export const chatsLoading = signal(false);
 /** The chat route's chat – only for what is about the route (the Chats tab remembers it, the chat list marks it); whatever
  *  asks which chat is on screen reads `shownConversationId` (a task's room counts, 04.12.2026). */
 export const activeConversationId = computed<string | null>(() => (route.value.view === 'chat' ? route.value.id : null));
@@ -122,12 +124,36 @@ export function removeById<T extends { id: string }>(list: Signal<T[]>, id: stri
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
 }
 
-/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
+/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. One that says nothing new changes nothing. */
 export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
   const { last, ...row } = chat;
-  upsertById(conversations, row);
-  if (last) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
+  if (!same(conversationMap.peek().get(row.id), row)) upsertById(conversations, row);
+  const line = last && messages.get(row.id)?.peek().find((held) => held.id === last.id);
+  if (last && !same(line, last)) putMessage(last, true, refresh && !line);
   return row;
+}
+
+/** The chats a linked device brought (chats.loaded) in one step: the list is drawn once, however many they are. */
+export function upsertChats(chats: readonly ConversationSummary[]): void {
+  batch(() => {
+    const rows = new Map(chats.map(({ last: _last, ...row }) => [row.id, row]));
+    const held = conversations.peek(), known = new Set(held.map((chat) => chat.id));
+    conversations.value = [...held.map((chat) => rows.get(chat.id) ?? chat), ...[...rows.values()].filter((row) => !known.has(row.id))];
+    putNewest(chats);
+  });
+}
+
+/** What the PC said before, said again. */
+const same = (held: unknown, next: unknown): boolean => JSON.stringify(held) === JSON.stringify(next);
+
+/** Each chat's `last` goes into its list; lists lacking it catch up, newest first, at most CATCH_UP_MAX. */
+function putNewest(chats: readonly ConversationSummary[]): void {
+  let caught = 0;
+  for (const chat of chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
+    const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
+    putMessage(last, true, false);
+    if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
+  }
 }
 
 export function agentName(id: string): string {
@@ -138,7 +164,7 @@ export function agentName(id: string): string {
 
 // ------------------------------------------------------------------ loaders
 
-/** The most chats one (re)connect refreshes; the others refresh when opened or when their next line comes. */
+/** The most chats one (re)connect, or one chats.loaded, refreshes; the others refresh when opened or when their next line comes. */
 const CATCH_UP_MAX = 20;
 /** A failed loadAll asks again on the same open socket by itself (owner 27.11.2026: no Try now), on the page pace (shared/flow/again.ts). */
 let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0;
@@ -279,15 +305,9 @@ export async function loadAll(): Promise<void> {
     if (current && !current()) return;
     if (attempt) attempt.admit();
     else void loadDay(undefined, { tz: settings.peek()?.profile?.timezone }); // the shown settings: a newer state may have come during the load
-    // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
     const open = shownConversationId.value;
-    if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
-    let caught = 0;
-    for (const chat of snapshot.chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
-      const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
-      putMessage(last, true, false);
-      if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
-    }
+    if (open && messages.has(open)) refreshSoon(open); // the open chat first; none in a phone app (chat-lines.ts)
+    putNewest(snapshot.chats);
     void loadSystemInfo(current);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels(false, current).catch(() => undefined);

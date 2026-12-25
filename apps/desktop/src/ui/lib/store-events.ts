@@ -19,8 +19,8 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, models, signInFailures,
-  putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  accounts, activity, allAgents, chatsLoading, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, models, signInFailures,
+  putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, upsertChats, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
@@ -106,6 +106,10 @@ export function wireEvents(): void {
   // chats / messages – a phone app's are its local store's (pwa/local-page.ts)
   const stored = (): boolean => !readsLocal();
   rpc.on('conversation.upserted', (chat) => { if (stored()) upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
+  // A linked device's chats come together: one change of the list. The single events after it say nothing new (upsertChat).
+  rpc.on('chats.loaded', ({ chats }) => { if (stored()) upsertChats(chats); });
+  rpc.on('chats.loading', ({ loading }) => { chatsLoading.value = loading && stored(); });
+  effect(() => { if (rpc.status.value !== 'open') chatsLoading.value = false; }); // the next connection is told anew (runtime/rpc/server.ts KEPT)
   rpc.on('conversation.removed', ({ id }) => { if (stored()) { removeById(conversations, id); forgetChat(id); } });
   rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
   rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });

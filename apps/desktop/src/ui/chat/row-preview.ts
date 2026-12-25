@@ -5,19 +5,23 @@
 // agents work the line says who and what in the chat header's own words (`live`: live-text.ts liveStatus over the chat's
 // running runs – "Manager: running a command, Ava: running a command +2", '' while nobody works; one source for who is
 // working), otherwise it stays empty.
-// Owns: the line's text. Never: markup, fetching older messages.
+// While a linked device's chats come in, a row keeps its line and time until its place changes too (rowLine).
+// Owns: which line a row stands for, and its text. Never: markup, fetching older messages.
 
 import { callRecord, callState } from '../../shared/model/call.ts';
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { itemHead, itemLine } from './call/call-card-model.ts';
 import { callLost } from './call/call-away.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
 import { plainPreview, time } from '../lib/format.ts';
-import { newestLine } from '../lib/store.ts';
+import { chatsLoading, newestLine } from '../lib/store.ts';
+
+/** The line a row stands for: its chat's newest. While the PC takes in a linked device's chats (chatsLoading) none younger than the row's place in the list: the lines come one by one, the places all at once. */
+export const rowLine = (chat: ConversationSummary): Message | undefined => newestLine(chat.id, chatsLoading.value ? chat.lastMessageAt ?? 0 : undefined);
 
 /** The row's preview line; `nameOf` gives an agent's name (undefined: unknown), `live` the chat header's live line. */
 export function rowPreview(chat: ConversationSummary, nameOf: (id: string) => string | undefined, live?: () => string): string {
-  const last = newestLine(chat.id);
+  const last = rowLine(chat);
   if (chat.draft) return `Draft: ${plainPreview(chat.draft, 120)}`;
   if (!last) return '';
   const call = callRecord(last); // 3.1.91: a call is one item – "Call ended · 0:48", never one of its lines
