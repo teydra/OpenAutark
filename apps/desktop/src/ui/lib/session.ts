@@ -25,11 +25,15 @@ export const session = signal<SessionInfo | null>(null);
 // What this link answered: it holds until the link closes or answers anew, also while a pull-down asks again.
 export const negotiated = signal<SessionInfo | null>(null);
 let connection = 0;
-/** A cached identity still owns its local fields. It says nothing about a new socket's permissions. */
+/** The link ended or a new one opened. A cached identity still owns its local fields; it says nothing about a new socket's permissions. */
 export function sessionDisconnected(): void {
   connection++;
   negotiated.value = null;
 }
+export const resetSessionLink = sessionDisconnected;
+/** Cached data can draw the offline page, never authorize an upload on a fresh connection. */
+export function sessionConfirmed(): boolean { return negotiated.peek() !== null && negotiated.peek() === session.peek(); }
+
 export function supportsVoicedWindow(): boolean {
   return negotiated.peek() === session.peek() && negotiated.peek()?.voicedWindow === true;
 }

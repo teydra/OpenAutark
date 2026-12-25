@@ -1,6 +1,6 @@
 // Owner 19.11.2026 ("Call läuft weiter, wenn man die App verlässt"): closing the app window (X) while the page's voice is
-// live – a call, a conversation, a dictation or a recording – only hides it, so the page and its microphone live on (the
-// floating bubble's pill shows the call). Once the voice ends while the window is still hidden, the close that was asked
+// live – a call, a conversation, a dictation (until its words are there) or a recording – only hides it, so the page and
+// its microphone live on (the floating bubble's pill shows the call). Once the voice ends while the window is still hidden, the close that was asked
 // for happens after all, with the window's normal close behaviour (to the tray, desktop.ts). While quitting the window closes normally.
 // 08.12.2026: where there is no bubble (Wayland, bubble-owner.ts) nothing would show the call, so the window is
 // minimized instead of hidden: it stays in the dock, one click away.

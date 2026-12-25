@@ -5,49 +5,13 @@
 // - a phone's or browser's are of the person that version's app snapshot names ('offline', pwa/device-copy.ts).
 // Only `recordKey` is added, so that version still reads the line too. A write that failed leaves the line as it was, for the
 // next start; without a snapshot that names somebody it stays as it is, neither shown nor sent.
-// Owns: the shapes a kept line can have, and the author of the old ones. Never: shows, sends or removes a line.
+// Owns: the author of the old lines. Never: their shapes (outbox-line.ts), or shows, sends or removes a line.
 
-import type { ParamsOf, SessionInfo } from '../../shared/api/methods.ts';
+import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { KeyValue } from '../lib/outbox.ts';
 import { platform } from '../lib/platform.ts';
 import { idbChange } from '../pwa/idb.ts';
-import type { Draft } from './composer/draft.ts';
-import type { OutboxLine } from './pending-sends.ts';
-
-/** The shape before OutboxLine: the params for the PC and a copy of the draft. */
-export interface EarlierLine {
-  recordKey: string;
-  id: string;
-  conversationId: string;
-  at: number;
-  params: ParamsOf<'messages.send'>;
-  draft: Pick<Draft, 'text' | 'secrets' | 'level' | 'replyTo' | 'marks'>;
-  held?: Record<string, Blob>;
-}
-
-type Unnamed<T> = Omit<T, 'recordKey'> & { recordKey?: unknown };
-
-/** A line in either shape, whether it names its author or not. */
-export function isLine(value: unknown): value is Unnamed<OutboxLine> | Unnamed<EarlierLine> {
-  const line = value as Partial<OutboxLine & EarlierLine> | null | undefined;
-  if (typeof line?.id !== 'string' || typeof line.conversationId !== 'string' || typeof line.at !== 'number') return false;
-  if (line.params && line.draft) return typeof line.params.body === 'string' && typeof line.draft.text === 'string';
-  return typeof line.body === 'string' && typeof line.text === 'string' && Array.isArray(line.attachments);
-}
-
-/** The line as the page works with it; on the disk it keeps its shape until something else of it changes. */
-export function upgrade(line: OutboxLine | EarlierLine): OutboxLine {
-  if (!('params' in line)) return line;
-  const { params, draft } = line;
-  return {
-    recordKey: line.recordKey, id: line.id, conversationId: line.conversationId, at: line.at,
-    text: draft.text, attachments: [...(params.attachments ?? [])], secrets: draft.secrets, level: draft.level ?? 'normal',
-    ...(draft.replyTo ? { replyTo: draft.replyTo } : {}), ...(draft.marks ? { marks: draft.marks } : {}),
-    body: params.body, mentions: params.mentions ?? [], as: params.silent ? 'silent' : params.priority === 'important' ? 'important' : 'normal',
-    ...(params.speech ? { speech: params.speech } : {}), ...(params.marks ? { sentMarks: params.marks } : {}),
-    ...(line.held ? { held: line.held } : {}),
-  };
-}
+import { isLine, type EarlierLine, type OutboxLine, type Unnamed } from './outbox-line.ts';
 
 const unnamed = (value: unknown): value is Unnamed<OutboxLine> | Unnamed<EarlierLine> => isLine(value) && value.recordKey === undefined;
 

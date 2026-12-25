@@ -17,11 +17,11 @@
 // again after its channel ended (the page then hears 'resume'); refused() (the PC refused the page, 4401) moves the
 // page to a PC of the company that has not refused while this connection lives.
 // A better way to the same PC never cuts the page (owner 27.11.2026): its frames move to the new way – the PC answers on
-// its newest channel – and the old one closes.
+// its newest channel – and the old one takes nothing new and closes once the calls running on it are answered (Leaving).
 // F29 stage 1 (16.11.2026): a channel goes straight to the PC whenever one of its addresses (phoneUse.attach, kept with
 // the PC) answers – Route races them and falls back to the tunnel, the same handshake either way; the direct socket
 // replaces that PC's tunnel. After a resume or a network change the page's PC, if reached through the tunnel, is tried
-// directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up); the tunnel closes. While the
+// directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up). While the
 // page stays on the tunnel it is tried again on DirectAgain's steps (30 s … 5 min, 08.12.2026), with a longer bound for a
 // busy PC's upgrade answer; the addresses on the phone's own networks go first (DirectPipe.nearFirst).
 // 02.12.2026 (identity-sync §6 answer 4): those are the only two ways – the WebRTC way (F25, 16.11.2026) is gone from the
@@ -44,6 +44,9 @@ import java.util.List;
 import java.util.Map;
 
 public final class PhoneConnection {
+    /** A redial keeps the call; a new Android process has lost it, even when the service reconnects at once. */
+    private static final String CALL_RUN = java.util.UUID.randomUUID().toString();
+
     /** One PC of the company as the phone keeps it. */
     public static final class Pc {
         public final String fingerprint;
@@ -168,6 +171,8 @@ public final class PhoneConnection {
     private Entrance entrance;
     /** P8: the page's and the app's frames on the page's channel. */
     private final PageLink pageLink = new PageLink(this::used, PageLink.background());
+    /** The tunnels a direct channel took the place of, while calls still run on them. */
+    private final Leaving leaving = new Leaving(pageLink);
     private Thread worker;
     private volatile RelayLink link;
     private final PcLinks<PeerChannel> links = new PcLinks<>(PeerChannel::isClosed);
@@ -245,6 +250,7 @@ public final class PhoneConnection {
     private void closeChannels() {
         for (PeerChannel open : links.all()) open.close();
         for (PeerChannel open : door.kept().values()) open.close();
+        leaving.closeAll();
     }
 
     /** Frees the local entrance's port now (a loopback listener: no network write, fine on Android's main thread). */
@@ -425,6 +431,7 @@ public final class PhoneConnection {
                 RelayLink current = link;
                 List<String> order = order();
                 for (PeerChannel gone : links.prune(order)) gone.close();
+                leaving.prune(order);
                 boolean portFirst = keptBack(order);
                 if (links.used() == null && links.live() > 0) settle(order, current, null); // the page's PC dropped: move now, not after this round's opens
                 String failure = null;
@@ -521,6 +528,7 @@ public final class PhoneConnection {
         try {
             List<String> order = order();
             for (PeerChannel gone : links.prune(order)) gone.close();
+            leaving.prune(order);
             if (links.live() > 0) { settle(order, link, null); return true; }
             synchronized (pageGate) {
                 if (stopped) return true;
@@ -613,8 +621,8 @@ public final class PhoneConnection {
         if (asks) {
             if (due) directAgain.failed(Door.nowMs()); // the answer comes later: the next step counts from the question
             if (!door.link(fp, used, due)) return;
-            settle(order, current, null); // as in tryDirect: the page's frames move first, then the tunnel closes
-            used.close();
+            settle(order, current, null); // as in tryDirect: the page's frames move first, then the tunnel leaves
+            leaving.hold(fp, used);
             directAgain.reset();
             return;
         }
@@ -638,7 +646,7 @@ public final class PhoneConnection {
             boolean linked = door.link(fp, tunnel, false);
             if (!linked && !tunnel.isClosed() && door.waiting(tunnel)) continue;
             door.release(fp);
-            if (linked || links.live(fp)) tunnel.close();
+            if (linked || links.live(fp)) leaving.hold(fp, tunnel);
             else if (tunnel.isClosed()) links.failed(fp, System.currentTimeMillis(), front);
             else { take(fp, tunnel); portFirst |= door.portOpen(tunnel); }
         }
@@ -646,15 +654,15 @@ public final class PhoneConnection {
     }
 
     /** F29: the page's PC, reached through the tunnel, tried directly once; true when a direct channel took its place: the
-     *  page's frames move (P8: the PC answers on its newest channel), then the tunnel closes – closed first, it reads as a lost
-     *  channel and the page reconnects and reloads. */
+     *  page's frames move (P8: the PC answers on its newest channel), then the tunnel leaves, and closes once no call runs on it
+     *  (Leaving) – closed first, it reads as a lost channel and the page reconnects and reloads. */
     private boolean tryDirect(List<String> order, RelayLink current) {
         String fp = links.usedPc();
         PeerChannel used = links.used();
         if (fp == null || used == null || used.direct() || addressesOf(fp).isEmpty()) return false;
         try { openChannel(fp, true); } catch (IOException | RuntimeException error) { return false; } // it stays on the tunnel
         settle(order, current, null);
-        used.close();
+        leaving.hold(fp, used);
         return true;
     }
 
@@ -758,6 +766,11 @@ public final class PhoneConnection {
             next = Route.open(direct, windowMs, tunnel,
                     (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row, welcomeMs.getAsLong()));
             openedAt[0] = System.currentTimeMillis();
+            // First on every supported channel, before even an answer to a PC that spoke during the handshake.
+            if (next.peerProtocol() >= PeerChannel.PROTOCOL) {
+                try { next.send(Json.map("t", "callRun", "run", CALL_RUN)); }
+                catch (RuntimeException error) { next.close(); throw error; }
+            }
             holder[0] = next;
             answer.opened(next);
         } finally { known.countDown(); }
@@ -797,7 +810,8 @@ public final class PhoneConnection {
 
     /** `channel` to `fp` ended (its listener, on whatever thread ended it): logged, counted, its calls answered, the loop woken. */
     void channelEnded(String fp, PeerChannel channel, long openedAt) {
-        if (channel != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt) + " ms after its handshake, " + (channel.direct() ? "direct" : "tunnel"));
+        if (channel != null) status.log("channel to " + nameOf(fp) + " ended " + (System.currentTimeMillis() - openedAt) + " ms after its handshake, " + (channel.direct() ? "direct" : "tunnel") + ": " + channel.why());
+        if (channel != null) leaving.ended(channel);
         if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
         if (channel != null) pageLink.channelClosed(channel);
         synchronized (pageGate) { // task_avfwcb0x: the page's last channel is gone – the page and the bubble's call hear it now, not when the loop gets round to it

@@ -5,12 +5,15 @@
 // snapshot 'offline-scoped' and, in a browser, each chat's newest lines 'chat-lines:<id>') and the page's one
 // outbox (lib/outbox.ts: chat lines, feedback reports, dictation pieces not yet on a PC) keep their own keys in it, the
 // profile pictures shown here theirs ('picture:<file id>', kept-pictures.ts), in a phone app the files of its chats theirs
-// ('file:<file id>', 'file-facts:<file id>', 'file-ref:<file id>', 'file-ahead', kept-files.ts) – and
+// ('file:<file id>', 'file-facts:<file id>', 'file-ref:<file id>', 'file-ahead', kept-files.ts), the ticks shown on the person's
+// own lines theirs ('ticks:<chat id>', lib/kept-ticks.ts), a picture or file picked for a message until a PC has it its bytes
+// ('picked/<scope>/<id>', lib/local-file-store.ts) – and
 // (F07, takes.ts) the unsent takes ('take:<draftKey>', at most TAKE_MAX_BYTES each; 'take-older:<draftKey>|<at>:<id>' one
 // that a newer take of the same draft found there; 'take-attached:<draftKey>|<id>' one that is a chip of the draft or of a line
 // that waits, until the message is confirmed; 'take-line:<draftKey>|chat:<line>' which of them a waiting line sends, an index
 // without words or files, complete for older lines once 'take-lines-indexed' is there). The composer's drafts not on a PC yet
-// are 'owner-draft:', 'person-draft:' and 'draft-answered:' (chat/composer/draft.ts). Two windows share all of it, so what
+// are 'owner-draft:', 'person-draft:', 'device-draft:' and 'draft-answered:' (chat/composer/draft-fields.ts), one with a picked
+// file is 'draft:<scope>/<chat id>' beside its bytes (chat/composer/draft-store.ts). Two windows share all of it, so what
 // depends on another row is read and written in one transaction (idbChange).
 // Never: stores tokens or the vault's secrets (the device token lives in localStorage 'wf.token' only; a chat line that
 // waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
@@ -186,10 +189,21 @@ export function idbDelete(key: string): Promise<void> {
   });
 }
 
-/** Several rows in one transaction: all of them or none (undefined: the row goes). */
+/** Several rows a PC can give again, in one transaction: all of them or none (undefined: the row goes). What exists only here: idbBatch. */
 export function idbPut(rows: ReadonlyArray<readonly [string, unknown]>): Promise<void> {
   if (!rows.length) return Promise.resolve();
   return write((store) => { for (const [key, value] of rows) if (value === undefined) store.delete(key); else store.put(value, key); });
+}
+
+/** All of them or none, for what exists only on this device; a change without a value deletes its key. */
+export function idbBatch(changes: readonly { key: string; value?: unknown }[]): Promise<void> {
+  return writeOnly((store, needs) => {
+    for (const { key, value } of changes) {
+      if (value !== undefined) { putRow(store, key, value, needs); continue; }
+      if (key.startsWith('chat:')) unindexLine(store, key);
+      store.delete(key);
+    }
+  });
 }
 
 /**

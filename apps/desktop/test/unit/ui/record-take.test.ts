@@ -75,7 +75,7 @@ let gate: Promise<void> | null = null;
 };
 
 const { loadSession, session, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
-const { draftFor, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { draftFor, draftsReady, flushDraft, startDraftSaves, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { newTake, saveTake, loadTake, dropTake } = await import('../../../src/ui/pwa/takes.ts');
 const { holdTake, releaseTake } = await import('../../../src/ui/blocks/ui/media-devices.ts');
 const { chatUploadGuard, recoverChips, recordingsOf, MEDIA_MAX_BYTES, attachTake, attachingTake, holdsTake, isMedia, photoName, recordKey, recordName, uploadMedia } = await import('../../../src/ui/chat/composer/record-take.ts');
@@ -87,6 +87,9 @@ const usePerson = (id = 'per_1') => loadSession(async () => member(id));
 rpc.status.value = 'open';
 await useOwner();
 const take = (text = 'voice', mime = 'audio/webm;codecs=opus') => newTake(new Blob([text], { type: mime }), mime, 4, 7);
+/** The drafts of whoever is here now are read from this device, however long its storage takes, and what follows from them had time to run. */
+const settle = async () => { await draftsReady(); await new Promise((resolve) => setTimeout(resolve, 50)); };
+const until = async (done: () => boolean) => { for (let i = 0; i < 100 && !done(); i++) await settle(); };
 const store = async (chat: string) => {
   const item = take();
   await saveTake(recordKey(chat), item);
@@ -269,7 +272,6 @@ test('member drafts survive restart but never enter owner/device recovery or rep
   const chat = 'ch_member_only';
   data.set('person-draft:per_1:' + chat, { conversationId: chat, at: 1, text: 'mine', attachments: [] });
   startDraftSaves();
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
   for (const kind of ['owner', 'device', 'person']) {
     session.value = { kind, ...(kind === 'person' ? { person: { id: 'per_other' } } : {}), capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
     for (const reconnect of reconnects) reconnect();
@@ -298,7 +300,6 @@ test('member drafts survive restart but never enter owner/device recovery or rep
 });
 
 test('only a confirmed owner connection may replay saved drafts; delayed member and refused sessions keep them local', async (t) => {
-  const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
   const chat = 'ch_cold', key = 'owner-draft:' + chat;
   data.set(key, { conversationId: chat, text: 'unsent', attachments: [], at: 1 });
   data.set('draft:ch_old', { conversationId: 'ch_old', text: 'unknown', attachments: [], at: 1 });
@@ -309,22 +310,23 @@ test('only a confirmed owner connection may replay saved drafts; delayed member 
   const gate = Promise.withResolvers<ReturnType<typeof member>>();
   const delayed = loadSession(() => gate.promise);
   for (const reconnect of reconnects) reconnect();
-  await wait();
+  await settle();
   assert.equal(draftFor(chat).peek().text, '');
   gate.resolve(member('per_cached'));
   await delayed;
-  await wait();
+  await settle();
   assert.equal(draftFor(chat).peek().text, '');
   assert.ok(data.has(key));
   const { RpcError } = await import('../../../src/ui/lib/rpc.ts');
   await loadSession(async () => { throw new RpcError({ code: 'forbidden', message: 'Access denied.' }); });
   for (const reconnect of reconnects) reconnect();
-  await wait();
+  await settle();
   assert.ok(data.has(key));
   assert.ok(!saves.some((save) => save.conversationId === chat));
   await usePerson('per_cached');
   await loadSession(async () => ({ kind: 'device', secure: true, allowedMethods: ['ui.saveDraft'] }));
-  await wait();
+  await until(() => !data.has(key));
+  await settle();
   assert.equal(draftFor(chat).peek().text, 'unsent');
   assert.equal(saves.filter((save) => save.conversationId === chat).length, 1);
   assert.equal(data.has(key), false);
@@ -332,12 +334,12 @@ test('only a confirmed owner connection may replay saved drafts; delayed member 
   assert.ok(data.has('draft:ch_old'));
   sessionDisconnected();
   updateDraft(chat, { text: 'offline' }); flushDraft(chat);
-  await wait();
+  await until(() => data.has(key));
   assert.equal(draftFor(chat).peek().text, 'offline', 'known identity can still work offline');
   assert.ok(data.has(key));
   await usePerson('per_cached');
   for (const reconnect of reconnects) reconnect();
-  await wait();
+  await settle();
   assert.equal(saves.filter((save) => save.conversationId === chat).length, 1);
   assert.ok(data.has(key));
 });

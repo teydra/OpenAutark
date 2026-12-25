@@ -28,14 +28,14 @@ import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversationMap, conversations, removeById, shownConversationId, upsertById } from '../lib/store.ts';
 import { dropMessage, forgetChat, messages, onListChange, onOpen, onRead, putMessage, setLocalLines } from '../lib/chat-lines.ts';
-import { isSending } from '../lib/chat-order.ts';
 import { storeFilled, storeRead, whenStoreRead } from '../lib/local-store.ts';
-import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
+import { dropTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
 import { takePeople } from '../lib/people.ts';
 import { session } from '../lib/session.ts';
 import { FirstScreen, readFirstLines, readFirstList } from './first-screen.ts';
+import { mergedLines, openTasksByChat, stampOf, turns, type ShownLine } from './local-lists.ts';
 import { idbUnitBackend, PhoneUnits, type HeldRow, type UnitChange } from './units.ts';
-import { chatOf, chatTitleOf, lineOf, marksOf, taskOf } from './unit-views.ts';
+import { chatOf, chatTitleOf, lineOf, marksOf, taskOf, type PageKind } from './unit-views.ts';
 import { onPhoneLink } from './phone-link.ts';
 import { rpc } from '../lib/rpc.ts';
 
@@ -43,8 +43,6 @@ type Row = Record<string, unknown>;
 
 /** Rows read in one step: few enough that a tap waits some milliseconds at most. */
 const PART = 300;
-/** How long the page may be held at a stretch while the whole store is made ready. */
-const SLICE_MS = 8;
 /** The chats whose newest lines are fetched before a tap asks for them: about what a phone's list shows. */
 const NEXT_CHATS = 12;
 
@@ -58,23 +56,8 @@ export interface StartOptions {
 /** A chat made ready from the whole store: the list it was made over, its stored lines, its summary (none: no row, or its lines could not be read). */
 interface Made { here: readonly Message[] | undefined; lines: Message[]; chat?: ConversationSummary }
 
-const stampOf = (row: HeldRow): string => `${row.l}/${row.at}/${row.by}`;
-
-/** Awaited between two steps of a long work: gives the page its turn once the work has held it for SLICE_MS. */
-function turns(): () => Promise<void> | undefined {
-  let since = performance.now();
-  return () => (performance.now() - since < SLICE_MS ? undefined : new Promise((resolve) => { setTimeout(() => { since = performance.now(); resolve(); }, 0); }));
-}
-
 /** Read marks reach the owner's own devices only (a person's phone gets none). */
 const hasMarks = (): boolean => session.peek()?.kind !== 'person';
-
-/** Per chat the number of its open top-level tasks. */
-function openTasksByChat(views: ReadonlyMap<string, TaskView>): Map<string, number> {
-  const open = new Map<string, number>();
-  for (const task of views.values()) if (!task.parentId && isOpenTask(task) && task.conversationId) open.set(task.conversationId, (open.get(task.conversationId) ?? 0) + 1);
-  return open;
-}
 
 export class LocalPage {
   readonly units: PhoneUnits;
@@ -101,7 +84,7 @@ export class LocalPage {
   /** What the first screen put onto the page, until the whole store takes its place: chats, tasks, lines with their row's stamp … */
   private readonly shownChats = new Set<string>();
   private readonly shownTasks = new Set<string>();
-  private readonly shownLines = new Map<string, { line: Message; stamp: string }>();
+  private readonly shownLines = new Map<string, ShownLine>();
   /** … and the chats whose newest lines were asked for (true: the phone knew them). */
   private readonly brought = new Map<string, Promise<boolean>>();
   /** The newest lines of the chats opened before the store is read: its next part waits for them. */
@@ -177,7 +160,7 @@ export class LocalPage {
 
   /** What a start shows first: the agents and people (few), the chat list and the open chat's newest lines, with what comes `along`. */
   private async firstScreen(run: number, along?: Promise<() => void>): Promise<void> {
-    const few = (kind: string): Promise<HeldRow[]> => this.units.read(kind).catch(() => this.units.read(kind))
+    const few = (kind: PageKind): Promise<HeldRow[]> => this.units.read(kind).catch(() => this.units.read(kind))
       .catch((error: unknown) => { console.warn(`[local] ${kind} could not be read`, error); return []; });
     const [list, people, agents, put] = await Promise.all([
       readFirstList(this.units.backend).catch(() => undefined), few('people'), few('agents'), along?.catch(() => undefined),
@@ -260,7 +243,7 @@ export class LocalPage {
         this.shownLines.set(line.id, { line, stamp: stampOf(row) });
         return line;
       });
-      if (ids) setLocalLines(id, this.merged(id, lines, true));
+      if (ids) setLocalLines(id, mergedLines(messages.get(id)?.peek(), lines, this.shownLines, true));
       for (const row of chats) {
         if (conversationMap.peek().has(id)) continue;
         this.shownChats.add(id); // it is being opened: nothing in it counts as unread
@@ -277,7 +260,7 @@ export class LocalPage {
    */
   private async readStore(run: number): Promise<{ chats: number; place: () => void }> {
     const failed = new Set<string>();
-    const all = async (kind: string, take: (row: HeldRow) => void): Promise<void> => {
+    const all = async (kind: PageKind, take: (row: HeldRow) => void): Promise<void> => {
       try {
         for await (const part of this.units.parts(kind, PART)) {
           if (run !== this.run) return;
@@ -311,7 +294,7 @@ export class LocalPage {
     const marks = this.counted = hasMarks();
     const make = (id: string): Made => {
       const here = messages.get(id)?.peek();
-      const lines = this.merged(id, byChat.get(id) ?? [], complete);
+      const lines = mergedLines(here, byChat.get(id) ?? [], this.shownLines, complete);
       const known = complete || lines.length > 0 || !conversationMap.peek().has(id);
       return { here, lines, chat: known ? this.summary(id, lines, { marks, open, tasks: views }) : undefined };
     };
@@ -335,20 +318,6 @@ export class LocalPage {
       this.flush(); // chats read here meanwhile
     };
     return { chats: byChat.size, place };
-  }
-
-  /**
-   * A chat's stored lines in their order: the store's rows, and the lines here that somebody else than the first screen put (an
-   * action's answer is no older than its row). `complete`: a line of the first screen the rows do not name is gone.
-   */
-  private merged(id: string, rows: readonly Message[], complete: boolean): Message[] {
-    const byId = new Map(rows.map((line) => [line.id, line]));
-    for (const line of messages.get(id)?.peek() ?? []) {
-      if (isSending(line)) continue; // it stands after them (chat-order.ts withSending)
-      const shown = this.shownLines.get(line.id)?.line === line;
-      if (!shown || (!complete && !byId.has(line.id))) byId.set(line.id, line);
-    }
-    return [...byId.values()].sort((a, b) => a.seq - b.seq);
   }
 
   /** The changes of a page of rows, into the signals. */

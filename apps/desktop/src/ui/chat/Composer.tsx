@@ -33,7 +33,10 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import { composerPlaceholder } from '../lib/chat-naming.ts';
 import { enterSendsHere, isMobile } from '../lib/store.ts';
 import { bridge } from '../lib/platform.ts';
-import { toAttachment, uploadFile } from '../lib/files.ts';
+import { toAttachment } from '../lib/files.ts';
+import { holdChip, stageFile } from '../lib/local-files.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
+import { session } from '../lib/session.ts';
 import { COMPOSER_BUSY, composerFill, composerFillText } from '../lib/shell-state.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { ComposerAttachments } from './Attachments.tsx';
@@ -52,7 +55,7 @@ import { findToken, suggestionsFor, SuggestionList, useSuggestions } from './com
 import type { Suggestion } from './composer/Suggestions.tsx';
 import { PlusMenu } from './composer/PlusMenu.tsx';
 import { useRecordSlot } from './composer/RecordBar.tsx';
-import { chatUploadGuard, forgetChip, isMedia, recordKey, uploadMedia } from './composer/record-take.ts';
+import { forgetChip, isMedia, recordKey } from './composer/record-take.ts';
 import { clearDraftSpeech } from './composer/draft-speech.ts';
 import { dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
@@ -96,7 +99,6 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
   const layerRef = useRef<HTMLDivElement>(null);
   const [openMark, setOpenMark] = useState<SpanMark | null>(null);
   const [caret, setCaret] = useState(0);
-  const [uploading, setUploading] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const preparingSend = useRef(false);
   const [dragOver, setDragOver] = useState(false);
@@ -146,17 +148,36 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
     requestAnimationFrame(() => { fieldRef.current?.setSelectionRange(position, position); setCaret(position); });
   };
 
-  const addFiles = async (list: File[]) => {
-    if (!list.length || !sameAuthor()) return;
-    setUploading((current) => [...current, ...list.map((file) => file.name)]);
+  // The chooser, the camera app or the clipboard may answer after a reconnect to another PC or as another person, where this
+  // chat id is another chat. Every callback is the one of the render it was opened in: it adds only while that session holds.
+  void session.value; // a new session renders anew, so its own picks go in
+  const owner = pickedScope();
+  const sameSession = () => {
+    if (sameAuthor() && pickedScope() === owner) return true;
+    pushToast({ title: 'Not added: the connection changed in the meantime. Please add it again.', tone: 'info' }, 5000);
+    return false;
+  };
+
+  // The field and Send take the chip immediately. The draft save uploads it behind the field.
+  const addFiles = (list: File[]) => {
+    if (!list.length || !sameSession()) return;
+    const added = [];
     for (const file of list) {
-      if (!sameAuthor()) { setUploading([]); return; }
       try {
-        const attachment = isMedia(file) ? await uploadMedia(file, file.name, chat.id) // a recording or video: chunked, no 20 MB cap
-          : await uploadFile(file, undefined, { conversationId: chat.id, beforeCall: chatUploadGuard(chat.id) }); // F-52: a person's file goes into this chat
-        if (sameAuthor()) updateDraft(chat.id, { attachments: [...draft.value.attachments, attachment] });
-      } catch (error) { if (sameAuthor()) toastError(error, 'Upload failed'); }
-      setUploading((current) => { const index = current.indexOf(file.name); return index === -1 ? current : [...current.slice(0, index), ...current.slice(index + 1)]; });
+        const chip = stageFile(file, { conversationId: chat.id, media: isMedia(file) });
+        added.push(chip);
+        void holdChip(chip, () => {
+          const { attachments } = draft.peek();
+          const left = attachments.filter((file) => file.fileId !== chip.fileId);
+          if (left.length === attachments.length || !sameAuthor()) return false; // removed or sent meanwhile, or another person's field is here now
+          updateDraft(chat.id, { attachments: left });
+          return true;
+        }, chat.id);
+      } catch (error) { toastError(error, 'Upload failed'); }
+    }
+    if (added.length) {
+      updateDraft(chat.id, { attachments: [...draft.peek().attachments, ...added] });
+      flushDraft(chat.id);
     }
   };
 
@@ -165,7 +186,7 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
       // Desktop: the native dialog; main uploads the choice by path (no bytes through here).
       try {
         const refs = await bridge.files.pick(images ? 'images' : 'files');
-        if (refs.length && sameAuthor()) updateDraft(chat.id, { attachments: [...draft.value.attachments, ...refs.map(toAttachment)] });
+        if (refs.length && sameSession()) updateDraft(chat.id, { attachments: [...draft.value.attachments, ...refs.map(toAttachment)] });
       } catch (error) { if (sameAuthor()) toastError(error, 'Upload failed'); }
       return;
     }
@@ -271,9 +292,9 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
     level, setLevel: (next: SendLevel) => updateDraft(chat.id, { level: next }),
   };
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
-  const micOnly = !sendable && !uploading.length && !record.held && !iosStoreTextOnly(); // nothing to send: the mic stands in Send's place
+  const micOnly = !sendable && !record.held && !iosStoreTextOnly(); // nothing to send: the mic stands in Send's place
   const primary = <button type="button" class={`send-button${micOnly ? ' away' : ''}`} aria-label="Send" {...sendMenu}
-    disabled={!sendable || sending || uploading.length > 0 || record.held || !key}
+    disabled={!sendable || sending || record.held || !key}
     onClick={() => { if (!justStarted(chat.id)) void send(); }}><Icon name="arrow-up" size={19} /></button>; // a double tap on the mic: Send slid under its second tap
 
   return (
@@ -288,7 +309,7 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
         {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { setReply(chat.id, null); fieldRef.current?.focus(); }} />}
         {notSent && (text || attachments.length > 0) && <div class="composer-not-sent" role="alert"><span>{notSent}</span><IconButton icon="x" label="Dismiss" size="small" iconSize={14} onClick={() => updateDraft(chat.id, { notSent: undefined })} /></div>}
         <SecretAttachments ids={secrets} onRemove={id => updateDraft(chat.id, { secrets: secrets.filter(entry => entry !== id) })} />
-        <ComposerAttachments attachments={attachments} uploading={uploading} conversationId={chat.id}
+        <ComposerAttachments attachments={attachments} conversationId={chat.id}
           onRetry={(attachment) => retryTake(chat.id, attachment, targetOf(fieldRef.current))}
           onRemove={(fileId) => {
             if (!sameAuthor()) return;

@@ -89,7 +89,7 @@ test('F23: Plus offers Photos & videos, Record audio and Record video; Take phot
   assert.match(composer, /accept: 'image\/\*,video\/\*'/, 'Photos & videos takes both');
   assert.match(composer, /\{record\.bar\}\n\s+\{replyTo/, 'the bar sits in the slot above the text');
   assert.match(composer, /\.\.\.record\.actions,/);
-  assert.match(composer, /\|\| uploading\.length > 0 \|\| record\.held \|\| !key\}/, 'Send waits while a take records, attaches or waits, and while nobody is known to send as');
+  assert.match(composer, /disabled=\{!sendable \|\| sending \|\| record\.held \|\| !key\}/, 'Send waits while a take records, attaches or waits, and while nobody is known to send as');
   assert.match(composer, /if \(!sameAuthor\(\) \|\| preparingSend\.current \|\| record\.held\) return;/, 'Send does nothing for another author, during preparation or while a take of the RecordBar is held (a dictation is settled, voice.ts settleTake)');
   assert.match(read('../main/files-pick.ts'), /images: \{ name: 'Photos & videos', extensions: \[[^\]]*'png'[^\]]*'mp4'[^\]]*\] \}/, 'the desktop dialog lists videos too');
 });

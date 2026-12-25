@@ -10,14 +10,19 @@
 // is no longer listed; withOtherFacts asks each other running company for its own role and linked PCs (Settings ›
 // the profile menu, the agents' companies.list). 21.12.2026: nor is a leftover folder a wake helper's log line made again
 // after its removal (host/company-folder.ts: one that holds nothing but logs/ and no fresh creation mark).
-// Owns: the list, a company's folder, the logins folder's place, another company's workspace folder and that loopback
-// call. Never: writes into a company's folder, starts a company (main does: main/companies.ts), logs, returns or keeps a token.
+// 24.12.2026 (12.1.21): a company that stood still and ended itself (shared/model/company-rest.ts) looks closed, yet a call
+// needs it: callResting has it started in the background and calls again. One a person closed stays closed.
+// Owns: the list, a company's folder, the logins folder's place, another company's workspace folder, that loopback call and
+// when a call starts a company. Never: writes into a company's folder, starts one itself (main does: main/companies.ts), logs,
+// returns or keeps a token.
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
 import { holdsCompanyAt } from '../../host/company-folder.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import { resting } from '../../shared/model/company-rest.ts';
+import { RUN_STATE_FILE, type RunState } from '../../shared/model/launch.ts';
 import { WorkforceError, isErrorCode } from '../../shared/errors.ts';
 import { blobParts } from '../../shared/files/serving.ts';
 import { companyLabel, folderOf, isCompanyId, LOGINS_FOLDER, parseRuntimeFile, PROGRAMS_FOLDER, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
@@ -181,6 +186,17 @@ function endpointOf(dir: string): { port: number; token: string } | null {
 /** Does the company in `dir` run now? */
 export const companyRuns = (dir: string): boolean => endpointOf(dir) !== null;
 
+function runState(dir: string): Partial<RunState> | undefined {
+  try { return JSON.parse(readFileSync(path.join(dir, RUN_STATE_FILE), 'utf8')); } catch { return undefined; }
+}
+
+/** Did the company in `dir` end itself because it stood completely still? One a person closed did not. */
+export function companyRests(dir: string): boolean {
+  return resting(runState(dir));
+}
+
+const closed = (state: Partial<RunState> | undefined): boolean => state?.state === 'quit' && !resting(state);
+
 /** An RPC answer's frame, undefined when the text is none. */
 function replyOf(text: string): { result?: unknown; error?: { code?: unknown; message?: unknown } } | undefined {
   try {
@@ -189,6 +205,72 @@ function replyOf(text: string): { result?: unknown; error?: { code?: unknown; me
   } catch {
     return undefined;
   }
+}
+
+/** callCompany did not reach that company: it does not run, and nothing happened there. */
+export const notThere = (error: unknown): boolean => ((error as WorkforceError | undefined)?.details as { reachable?: boolean } | undefined)?.reachable === false;
+
+/** How long a company that did not run has to start. */
+export const START_MS = 90_000;
+
+type Opener = { openCompany?(input: { id: string | null; background: true }): Promise<unknown> };
+
+/** Makes `call` once a company that was just opened answers it, at the latest after `startMs`. */
+export async function onceUp<T>(call: () => Promise<T>, startMs: number, signal?: AbortSignal): Promise<T> {
+  for (const until = Date.now() + startMs; ;) {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    try { return await call(); } catch (again) { if (!notThere(again) || Date.now() > until || signal?.aborted) throw again; }
+  }
+}
+
+/** Share only the start, not a call or its signal. The child can still say "rest" long after openCompany returns. */
+const starting = new Map<string, Promise<void>>();
+
+function startCompany(dir: string, open: () => Promise<unknown>): Promise<void> {
+  const until = Date.now() + START_MS;
+  let timer: ReturnType<typeof setInterval>;
+  const ready = new Promise<void>((resolve, reject) => {
+    timer = setInterval(() => {
+      if (closed(runState(dir)) || Date.now() >= until) reject(notReached('That company did not start, so nothing ran there.'));
+      else if (companyRuns(dir)) resolve(); // runtime/main.ts writes runtime.json after listen()
+    }, 1_000);
+    open().catch(reject);
+  }).finally(() => {
+    clearInterval(timer);
+    starting.delete(dir);
+  });
+  starting.set(dir, ready);
+  return ready;
+}
+
+/** One caller can leave the wait without stopping it for another. */
+function waitForStart(ready: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return ready;
+  return new Promise<void>((resolve, reject) => {
+    const stop = () => reject(notReached('Stopped before the call was sent.'));
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    ready.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/** callCompany for a company that may rest: one that does starts without a window first, because this call needs it. */
+export async function callResting(host: Opener, company: { id: string | null; dir: string }, method: string, params: unknown, options: { signal?: AbortSignal } = {}): Promise<unknown> {
+  const { id, dir } = company;
+  const call = () => callCompany(dir, method, params, options);
+  try { return await call(); } catch (error) {
+    if (!notThere(error) || !host.openCompany || options.signal?.aborted) throw error;
+    const state = runState(dir);
+    if (closed(state)) throw error;
+    let ready = starting.get(dir);
+    if (!ready) {
+      if (!resting(state)) throw error;
+      ready = startCompany(dir, () => host.openCompany!({ id, background: true }));
+    }
+    await waitForStart(ready, options.signal);
+    if (closed(runState(dir))) throw error;
+  }
+  return call();
 }
 
 const notReached = (message: string): WorkforceError => new WorkforceError('unavailable', message, { details: { reachable: false } });

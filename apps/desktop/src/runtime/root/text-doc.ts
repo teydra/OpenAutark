@@ -169,7 +169,8 @@ export function writeAtomic(file: string, text: string, writes?: OwnWrites, guar
   writes?.wrote(file, text);
 }
 
-function renameRetrying(from: string, to: string): void {
+/** A rename Windows refuses for a moment is tried again a few times; every other refusal is thrown at once. */
+export function renameRetrying(from: string, to: string): void {
   for (let attempt = 0; ; attempt++) {
     try {
       renameSync(from, to);

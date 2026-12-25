@@ -87,7 +87,7 @@ export interface HearOptions {
 
 export type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 
-/** A piece's file as it goes up, or a whole take's `sound`: always a 16 kHz WAV (see the header). */
+/** A piece's file as it goes up: always a 16 kHz WAV. A whole take's `sound`: that too, or Ogg Opus (audio/ogg) once it is long (ogg-opus.ts). */
 export interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). `holding`: its one place in this page (holdPiece). */

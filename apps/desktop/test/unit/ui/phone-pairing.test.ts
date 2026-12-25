@@ -76,6 +76,7 @@ const STAYS: Array<[string, unknown]> = [
   ['take-older:compose:ch_0|1:tk_1', { blob: new Blob(['older']), id: 'tk_1', at: 1 }], ['take-attached:compose:ch_0|tk_2', { fileId: 'fil_3', take: { blob: new Blob(['a chip']), id: 'tk_2', at: 2 } }],
   ['take-line:compose:ch_0|chat:cl_1', { recordings: [] }], ['take-lines-indexed', true],
   ['owner-draft:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/1', text: 'not on a PC yet', attachments: [] }], ['person-draft:per_nils:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/2', text: 'a member’s only copy', attachments: [] }],
+  ['device-draft:device%3Adev_1:ch_5', { conversationId: 'ch_5', at: 1, rev: 'req_1/3', text: 'typed on a paired phone', attachments: [] }],
   ['draft-answered:owner-draft:ch_5', { rev: 'req_1/0', at: 1 }],
   ['taskdraft:line', { text: 'a to-do' }], ['feedback:f1', { text: 'a report' }],
 ];
@@ -137,7 +138,7 @@ async function olgasPhone(t: TestContext) {
   await before.leave();
   before.stop();
   blank();
-  for (const [key, value] of [...STAYS, ['units.pos', { epoch: 'pc', after: { pc: 4 } }], ['devices', []], ['picture:fil_1', { at: 1 }], ['file:fil_2', new Blob(['voice'])], ['file-facts:fil_2', { at: 1 }], ['file-ref:fil_2', { id: 'fil_2' }], ['file-ahead', {}], ['chat-lines:ch_9', { v: COPY_VERSION, at: 1, list: [] }]] as const) idb.rows.set(key, value);
+  for (const [key, value] of [...STAYS, ['units.pos', { epoch: 'pc', after: { pc: 4 } }], ['devices', []], ['picture:fil_1', { at: 1 }], ['file:fil_2', new Blob(['voice'])], ['file-facts:fil_2', { at: 1 }], ['file-ref:fil_2', { id: 'fil_2' }], ['file-ahead', {}], ['ticks:ch_9', { at: 1, ticks: [['msg_9', 1, 1]] }], ['chat-lines:ch_9', { v: COPY_VERSION, at: 1, list: [] }]] as const) idb.rows.set(key, value);
   for (const [key, value] of Object.entries({ ...ENTRIES_STAY, ...ENTRIES_GO })) entries.set(key, value);
   assert.ok([...idb.rows.keys()].some((key) => key.startsWith('first:')), 'her last use wrote the first screen');
   /** The page opens: what stood on it at any moment, and what stood there when it was drawn. */
@@ -356,4 +357,5 @@ test('the names it drops are the ones their owners write, and the page asks befo
   ]) for (const name of names) assert.ok(source(path).includes(name), `${path}: ${name}`);
   const main = source('main.tsx');
   assert.ok(main.indexOf('await ownCopies()') > 0 && main.indexOf('await ownCopies()') < main.indexOf('void restoreDeviceCopy('));
+  assert.ok(main.indexOf('await ownCopies()') < main.indexOf('if (own) void readTicks()') && main.split('void readTicks()').length === 3, 'the ticks too; only the desktop window, which has no pairing, reads them before');
 });

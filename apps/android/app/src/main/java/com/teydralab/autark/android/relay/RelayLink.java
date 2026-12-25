@@ -299,7 +299,7 @@ public final class RelayLink implements WebSocketClient.Listener {
             case "closed": {
                 if ("quota".equals(frame.get("code"))) events.limit(System.currentTimeMillis());
                 Tunnel tunnel = tunnels.remove((int) Json.num(frame, "tid", -1));
-                if (tunnel != null) tunnel.ended();
+                if (tunnel != null) tunnel.ended(Ended.server(Json.str(frame, "code")));
                 return;
             }
             case "incoming": // this phone accepts no tunnels: only a pinned PC could open one, and it never does
@@ -356,7 +356,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         presence.clear();
         ready.completeExceptionally(new IOException(reason));
         for (CompletableFuture<Map<String, Object>> future : new ArrayList<>(pending.values())) future.completeExceptionally(new IOException(reason));
-        for (Tunnel tunnel : new ArrayList<>(tunnels.values())) tunnel.ended();
+        for (Tunnel tunnel : new ArrayList<>(tunnels.values())) tunnel.ended(Ended.link(reason));
         tunnels.clear();
         events.down(reason);
     }

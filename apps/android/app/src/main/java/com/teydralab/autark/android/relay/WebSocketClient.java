@@ -48,6 +48,8 @@ public final class WebSocketClient {
     private volatile long lastFrameAt = System.currentTimeMillis();
     /** Frames read so far (only the reader thread counts). */
     private volatile long frames;
+    /** A frame could not be written: the connection is gone, not silent. */
+    private volatile boolean unsent;
 
     private WebSocketClient(Socket socket, InputStream in, Listener listener, int maxMessage) throws IOException {
         this.socket = socket;
@@ -175,11 +177,13 @@ public final class WebSocketClient {
     }
 
     /** Ends a dead connection now: closes the socket without the send lock, so a writer stuck in a send fails at once. */
-    public void kill() { shutdown("no answer"); }
+    public void kill() { shutdown(unsent ? Ended.UNSENT : Ended.SILENT); }
 
     private void send(int opcode, byte[] payload) throws IOException {
         sending.lock();
-        try { write(opcode, payload); } finally { sending.unlock(); }
+        try { write(opcode, payload); }
+        catch (IOException error) { unsent = true; throw error; }
+        finally { sending.unlock(); }
     }
 
     private void write(int opcode, byte[] payload) throws IOException {

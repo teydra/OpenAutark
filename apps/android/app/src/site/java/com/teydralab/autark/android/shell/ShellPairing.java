@@ -97,7 +97,8 @@ final class ShellPairing {
             return;
         } catch (IOException | RuntimeException broken) {
             Log.w("AutarkFullAccess", "the pairing did not work", broken);
-            if (looking == Thread.currentThread()) failed = ShellWords.failed(broken);
+            String words = ShellWords.failed(broken, ShellReturn.leftOn(context)); // may take some seconds
+            if (looking == Thread.currentThread()) failed = words;
         } finally {
             rest.run();
             boolean mine = looking == Thread.currentThread();

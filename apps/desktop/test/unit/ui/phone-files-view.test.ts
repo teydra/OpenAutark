@@ -1,7 +1,7 @@
 // 24.12.2026: what a person sees of a message's picture and recording in a phone app (chat/PhoneFiles.tsx with
 // chat/VoicePlayer.tsx): a recording is not loaded because it is drawn, one tap loads and plays it, what the phone holds is
 // there at the next start without a connection, and what it does not hold says so and comes with the connection. The same for
-// a picture inside an agent's block (blocks/ui/media-link.tsx).
+// a picture inside an agent's block (blocks/ui/media-link.tsx), and for a picture picked here that no PC has yet.
 // The real views, file calls (lib/files.ts) and store (pwa/kept-files.ts) run here, bundled with esbuild, in node:vm over a small
 // DOM stand-in; the connection and the icons are stood in. A new page on the same storage is the app's next start.
 // Owns: these assertions. Never: styles, sound or a WebView (test/e2e).
@@ -39,7 +39,7 @@ const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h } from 'preact'; import { useLinkFile } from './blocks/ui/media-link.tsx';
     export function BlockPicture({ fileId }) { const { url, note } = useLinkFile(fileId, 'image'); return url ? h('img', { src: url }) : note; }
     export { h, render } from 'preact'; export { PhonePicture, PhoneRecording, pictureBox } from './chat/PhoneFiles.tsx';
-    export { fileFacts, uploadFile } from './lib/files.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
+    export { fileFacts, uploadFile } from './lib/files.ts'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -120,7 +120,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
   };
   const document = { ...tinyDocument, createTextNode, createElementNS: (_: string, name: string) => { const node = new Element(name); if (name === 'spinner') spinners.push(node); return node; } };
   const context = vm.createContext({
-    lab, document, console, indexedDB, IDBKeyRange, Blob, atob, btoa, setTimeout, clearTimeout, queueMicrotask,
+    lab, document, console, crypto, indexedDB, IDBKeyRange, Blob, atob, btoa, setTimeout, clearTimeout, queueMicrotask,
     URL: { createObjectURL: (blob: Blob) => { const url = `blob:page/${urls.size + 1}`; urls.set(url, blob); return url; }, revokeObjectURL: () => undefined },
     requestAnimationFrame: (fn: () => void) => setTimeout(fn, 5), cancelAnimationFrame: (id: NodeJS.Timeout) => clearTimeout(id),
     navigator: { userAgent: 'Mozilla/5.0 AutarkAndroid/0.3.38', platform: 'Linux armv8l', onLine: !offlineKnown, storage: { estimate: async () => ({ quota: 1e12 }) } },
@@ -331,6 +331,48 @@ test('a recording sent from this phone is ready without a load', async (t) => {
   await app.page.uploadFile(new Blob([Buffer.alloc(SIZE, 'x')], { type: 'audio/webm' }), 'take.webm');
   await until('it is ready', () => !!view.src());
   assert.deepEqual([app.lab.asked, view.sound().plays], [[], 0]);
+});
+
+test('a picture picked here shows without a connection and is no file of the PC’s; once sent, the phone keeps it under the PC’s id', async (t) => {
+  const idb = memoryIdb();
+  const app = start(t);
+  await app.page.loadSession(async () => ({ kind: 'device', device: 'dev_1', secure: true, allowedMethods: [] }));
+  app.cut();
+  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), { conversationId: 'c1' });
+  const view = app.picture(picked);
+  await until('the picked picture', () => !!view.image());
+  await wait(50);
+  assert.deepEqual([app.lab.asked, app.lab.facts, app.said.includes(ON_PC)], [[], [], false], 'no PC is asked for it or named as its place');
+  (view.image() as Element).fire('Error');
+  await until('a kind of picture this page cannot draw is a chip', () => view.root.all('chip').length === 1);
+  assert.equal(view.text(), 'a file', 'which a tap opens: nothing is missing');
+
+  app.connect();
+  const sent = await app.page.uploadLocalFile(picked, 'c1');
+  assert.equal(sent.fileId, 'sent-beach.png');
+  await kept(idb, sent.fileId);
+  assert.deepEqual([...idb.rows.keys()].filter((key) => String(key).startsWith('file:')), [`file:${sent.fileId}`], 'the pick itself is not kept a second time');
+  const after = start(t, { online: false, offlineKnown: true });
+  const seen = after.picture(sent);
+  await until('the sent picture at the next start', () => !!seen.image());
+  assert.deepEqual([app.lab.asked, after.lab.asked], [[], []], 'it was never loaded back');
+});
+
+test('a picked picture whose bytes this phone lost is not said to be on the PC: no connection brings it', async (t) => {
+  const idb = memoryIdb();
+  const device = async () => ({ kind: 'device', device: 'dev_1', secure: true, allowedMethods: [] });
+  const app = start(t);
+  await app.page.loadSession(device);
+  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), { conversationId: 'c1' });
+  await until('the pick is on the phone', () => idb.rows.has(picked.fileId));
+  idb.rows.delete(picked.fileId);
+
+  const after = start(t, { online: false, offlineKnown: true });
+  await after.page.loadSession(device);
+  const seen = after.picture(picked);
+  await until('it says so', () => seen.text() === 'Not loaded on this device – click to open');
+  await wait(50);
+  assert.deepEqual([after.said.includes(ON_PC), after.lab.asked, after.lab.facts], [false, [], []], 'also not for a blink, and no PC is asked');
 });
 
 test('another recording is a chip until it is tapped, then the plain player', async (t) => {

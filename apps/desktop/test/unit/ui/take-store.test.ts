@@ -222,6 +222,25 @@ test('the bytes stay until the draft is saved, and a piece deleted meanwhile hol
   assert.deepEqual(await store.list(), []);
 });
 
+test('a refused line gives its piece back under the same chip, to the author who sent it; it uploads like any other', async () => {
+  owner();
+  const storage = fakeStorage();
+  const store = new TakeStore(storage, () => 1000);
+  const held = await store.hold(wav(), 'a.wav', 'c1');
+  const taken = await store.take(held.key);
+  await store.drop(held.key); // the line keeps its own copy
+  assert.deepEqual([await store.list(), storage.data.size], [[], 0]);
+  person('per_1'); // the refusal comes while somebody else is here
+  assert.equal(await store.putBack(held.key, taken!.blob, taken!.name, 'c1', 'owner'), true);
+  assert.deepEqual([await store.list(), await store.url(held.key)], [[], undefined], 'nothing of it for them');
+  owner();
+  assert.deepEqual((await store.list()).map(({ key, name, owner: chat }) => [key, name, chat]), [[held.key, 'a.wav', 'c1']]);
+  const sent: string[] = [];
+  await store.flush(async (_blob, name) => { sent.push(name); return ref(name); }, () => undefined);
+  assert.deepEqual([sent, storage.data.size], [['a.wav'], 0]);
+  assert.equal(await new TakeStore(fakeStorage(true)).putBack('k', wav(), 'a.wav', 'c1'), false, 'storage refused: the line keeps its copy');
+});
+
 test('while nobody is known, a piece is only in memory', async () => {
   const storage = fakeStorage();
   const store = new TakeStore(storage);

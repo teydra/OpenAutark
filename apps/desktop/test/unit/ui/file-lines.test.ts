@@ -394,3 +394,14 @@ test('what the PC no longer gives this person leaves the phone; without a connec
   await settle();
   assert.equal(holdsFile('p1'), false);
 });
+
+test('the start of a phone app follows its lines before the page takes one', async () => {
+  const { restoreDeviceCopy } = await import('../../../src/ui/pwa/device-copy.ts');
+  const order: string[] = [];
+  const page = {
+    units: { onChange: () => { order.push('follows'); return () => undefined; } },
+    start: async () => { order.push('reads'); return 2; },
+  };
+  const restored = await restoreDeviceCopy({ readApp: async () => null, readChats: async () => [] } as never, page as never);
+  assert.deepEqual([order, restored], [['follows', 'reads'], { app: false, chats: 2 }]);
+});

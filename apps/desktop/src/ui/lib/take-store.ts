@@ -83,6 +83,13 @@ class AuthorTakes {
     return entry && { blob: entry.blob, name: entry.name };
   }
 
+  /** A refused line gives a piece back under its own chip; true once storage holds it – until then the line keeps its copy. */
+  putBack(key: string, blob: Blob, name: string, owner: string): Promise<boolean> {
+    this.dropped.delete(key);
+    this.taken.delete(key);
+    return this.box.put({ key, name, size: blob.size, at: this.now(), owner, blob });
+  }
+
   /** Every held piece, oldest first. */
   async list(): Promise<HeldTake[]> {
     return (await this.entries()).map(view);
@@ -171,6 +178,7 @@ export class TakeStore {
 
   take(key: string, scope = localAuthor()) { return this.for(scope).take(key); }
   drop(key: string, scope = localAuthor()) { return this.for(scope).drop(key); }
+  putBack(key: string, blob: Blob, name: string, owner: string, scope = localAuthor()) { return this.for(scope).putBack(key, blob, name, owner); }
 
   async list(): Promise<HeldTake[]> {
     const scope = localAuthor();

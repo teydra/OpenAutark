@@ -3,7 +3,8 @@
 // routing/layout, then – in the browser build – whose copies this device keeps (pwa/pairing.ts: a new pairing drops the old one's
 // before anything reads them), its copy of the last data and chats (pwa/device-copy.ts) and pairing (it
 // must finish before the first WebSocket Hello), then the first render (the frame), event wiring, the repair watch,
-// the person's theme.css, desktop bridge glue and finally the RPC connection.
+// the person's theme.css, desktop bridge glue and finally the RPC connection. The ticks this device kept (lib/kept-ticks.ts) are
+// read as early as that allows: the first line drawn needs them.
 // Owns: startup order and the few global effects (theme-color, the theme.css style). Never: view logic, data
 // shaping or anything a component could own.
 
@@ -11,6 +12,7 @@ import './styles/index.css';
 import { render } from 'preact';
 import { effect } from '@preact/signals';
 import { applyTheme } from './lib/theme.ts';
+import { readTicks } from './lib/kept-ticks.ts';
 import { startRouter } from './lib/router.ts';
 import { bridge, platform, watchLayout } from './lib/platform.ts';
 import { atDevice } from './lib/at-device.ts';
@@ -93,6 +95,7 @@ async function boot(): Promise<void> {
   applyTheme(); // data-theme / platform attributes on <html>
   watchTheme();
   syncThemeColor();
+  if (platform === 'desktop') void readTicks(); // a phone or browser: once it is known whose they are, below
   startRouter();
   rpc.onOpening(() => { void rpc.call('calls.showsRecording').catch(() => undefined); }); // this page draws the sign of a recorded meeting (meeting/MeetingRecording.tsx); a PC from before that does not know the call
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
@@ -102,6 +105,7 @@ async function boot(): Promise<void> {
   if (platform === 'pwa') {
     startPhoneTerms(); // before the copy and before anything else asks the PC: the question never comes after the company
     const own = await ownCopies(); // the phone was paired anew: what the pairing before showed goes before anything is read
+    if (own) void readTicks();
     const shown = !own ? Promise.resolve() : new Promise<void>((resolve) => { void restoreDeviceCopy(undefined, undefined, resolve).finally(resolve); }); // 19.11.2026: the whole app with its last data until the PC answers; 29.11.2026: each chat opens with its newest lines at once – one restore (pwa/device-copy.ts)
     await startPwa(); // #pair=<secret> → device token, service worker, push, the offline copy kept current
     // 24.12.2026: a phone app draws once its first screen – the chat list, the open chat's newest lines – is read: the first

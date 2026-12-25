@@ -59,6 +59,8 @@ test('D: a change made here while the recovery read is pending wins – typing a
   assert.equal(draftFor('typed').peek().text, 'new');
   assert.equal(draftFor('cleared').peek().text, '');
   assert.equal(draftFor('fresh').peek().text, 'offline');
+  assert.equal(disk.has('draft:typed'), false, 'no legacy draft to resurrect');
+  assert.equal(disk.has('draft:cleared'), false, 'the clear also retired its unscoped predecessor');
   assert.equal(pc.get('typed'), 'new');
   assert.equal(pc.get('cleared'), '');
   assert.deepEqual(written.filter(([, text]) => text === 'old'), [], 'the old text was never written to the PC');

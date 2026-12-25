@@ -22,6 +22,7 @@ import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
+import { isLocalFile, localFileBlob } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
 import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
 import { rpc, RpcError } from './rpc.ts';
@@ -76,6 +77,15 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
     }
   }
   throw new UploadRefused('Upload did not finish.');
+}
+
+/** What one chunked upload may carry (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES): a larger file is refused before it goes. */
+export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
+
+/** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1, `beforeCall` as in UploadTarget. */
+export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, beforeCall?: () => void): Promise<Attachment> {
+  if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
+  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined, beforeCall));
 }
 
 /** Where an upload goes: the chat it is for (a person's device sends it with the upload). */
@@ -136,6 +146,13 @@ export const PREVIEW_KEEP = 48 * 1024 * 1024;
 /** The cap trim() uses (PREVIEW_KEEP; a test sets a small one). */
 export const previewLimit = { bytes: PREVIEW_KEEP };
 
+/** A picked file that waits on this device (lib/local-file-store.ts): no PC has it yet, so it never goes over a link or into the kept files. */
+async function pickedBlob(fileId: string): Promise<Blob> {
+  const blob = await localFileBlob(fileId);
+  if (!blob) throw new Error('This file is no longer on this device.');
+  return blob;
+}
+
 async function readBlob(fileId: string, max: number, progress: (ratio: number) => void, enough: () => boolean = () => false): Promise<Blob> {
   if (onPhoneLink()) return readOverLink(fileId, max, progress, { ...PIECES, enough });
   const { dataBase64, mime } = await rpc.call('files.read', { id: fileId, maxBytes: max }).catch((error: unknown) => {
@@ -158,6 +175,7 @@ const reads = new Map<string, { blob: Promise<Blob>; hear: Set<(ratio: number) =
  * one shows without a connection all the same.
  */
 export async function readStored(fileId: string, max: number, progress: (ratio: number) => void = () => undefined): Promise<Blob> {
+  if (isLocalFile(fileId)) return pickedBlob(fileId);
   if (!onPhoneLink()) return readBlob(fileId, max, progress);
   let slow: Blob | undefined;
   let came: (blob: Blob) => void = () => undefined;
@@ -183,7 +201,7 @@ const KEPT_PIECE = 1024 * 1024;
  * saves again without a connection.
  */
 export async function storedPieces(fileId: string, max: number, take: (bytes: Uint8Array<ArrayBuffer>, file: { mime: string; size: number }) => boolean | void, progress?: (ratio: number) => void): Promise<void> {
-  const held = await keptFile(fileId);
+  const held = isLocalFile(fileId) ? await pickedBlob(fileId) : await keptFile(fileId);
   if (held) {
     for (let offset = 0; offset < held.size; offset += KEPT_PIECE) {
       const bytes = new Uint8Array(await held.slice(offset, offset + KEPT_PIECE).arrayBuffer());
@@ -382,8 +400,8 @@ export function fileUrlReady(fileId: string, max?: number): Promise<string> {
   return load(fileId, max);
 }
 
-/** The object URL of a file this device already holds – in the page, or on the phone –, else null: a PC is asked only when the kept bytes turn out to be lost. */
+/** The object URL of a file this device already holds – in the page, picked on it, or kept on the phone –, else null: a PC is asked only when the kept bytes turn out to be lost. */
 export async function heldFileUrl(fileId: string): Promise<string | null> {
-  if (!kept.has(fileId) && !(await holdsLate(fileId))) return null;
+  if (!kept.has(fileId) && !isLocalFile(fileId) && !(await holdsLate(fileId))) return null;
   return load(fileId).catch(() => null);
 }

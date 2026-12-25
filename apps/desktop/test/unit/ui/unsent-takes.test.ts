@@ -469,6 +469,8 @@ async function withCamera(check: (page: Page) => Promise<void>): Promise<void> {
   }
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+/** A chat that opens reads its draft and its takes from this device, however long its storage takes. */
+const until = async (done: () => boolean) => { for (let i = 0; i < 50 && !done(); i++) await settle(); };
 
 test('Start pressed before the unsent take was found offers that take instead of recording over it', async () => {
   data.set('take:task_h1', take('the only copy', 0));
@@ -618,7 +620,7 @@ test('Retake where the camera app records names the take it replaces; a cancelle
     const root = { childNodes: [] } as unknown as Element;
     let slot!: ReturnType<typeof useRecordSlot>;
     act(() => render(h(function Slot() { slot = useRecordSlot('ch_h6', () => undefined); return null; }, {}), root));
-    await settle();
+    await until(() => !!slot.bar);
     const before = slot.bar;
     assert.ok(before, 'the unsent take brought its bar back');
     before.props.onCapture(old); // Retake … and the camera is cancelled
@@ -648,13 +650,14 @@ test('a mounted record slot follows the person as well as the chat', async () =>
     let slot!: ReturnType<typeof useRecordSlot>;
     const Slot = () => { slot = useRecordSlot(chat, () => undefined); return null; };
     const draw = () => act(() => render(h(Slot, {}), root));
-    draw(); await settle();
+    draw(); await until(() => !!slot.bar);
     assert.ok(slot.bar);
     await loadSession(async () => ({ kind: 'person', secure: true, allowedMethods: [], person: { id: 'per_else' } }) as never);
-    draw(); await settle();
+    draw();
+    for (let i = 0; i < 10; i++) await settle(); // longer than the look for a take needs
     assert.equal(slot.bar, null);
     assert.equal((await loadTake(key))?.id, mine.id);
-    await owner(); draw(); await settle();
+    await owner(); draw(); await until(() => !!slot.bar);
     assert.ok(slot.bar);
     act(() => render(null, root));
   });

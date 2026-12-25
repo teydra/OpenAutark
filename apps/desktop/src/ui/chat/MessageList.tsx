@@ -7,8 +7,8 @@
 // start ChatView captured; "↓ N new" counts new messages below the visible part and goes to the newest.
 // 13.11.2026: only real messages – who works shows in the live bar above the composer (LiveBar.tsx), never here.
 // Owner 24.11.2026: the person's lines on their way stand after the messages and a send scrolls to them; each own message
-// gets its ticks (receipts.ts, read from the chat's members, agent placement and – identity-sync P6 – the devices whose
-// version vector holds the line, line-receipts.ts). Einfach-Runde 29.11.2026: a line on its
+// gets its ticks (line-receipts.ts: from the chat's members, agent placement and – identity-sync P6 – the devices whose
+// version vector holds the line; a tick shown once stays after a reload, 25.12.2026). Einfach-Runde 29.11.2026: a line on its
 // way is an ordinary message of the list (state 'sending', store.ts) that MessageItem draws with the clock – no second renderer.
 // 04.12.2026: a jump to a line (focusMessage – search hits, task links, the ask strip, tasks/jump.ts) pages older lines in
 // here, bounded, once the chat's own page is loaded – the one copy of that; a jump that finds no line ends quietly. A task's
@@ -26,8 +26,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
 import { storeRead } from '../lib/local-store.ts';
 import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
-import { receiptFor } from './receipts.ts';
-import { useLineReceipts } from './line-receipts.ts';
+import { useLineTicks } from './line-receipts.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Spinner } from '../lib/ui.tsx';
@@ -111,6 +110,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   first.current = visible[0]?.id ?? null;
   shownCount.current = visible.length;
   const rows = groupRows(visible);
+  const shown = rows.flatMap((row) => (row.kind === 'message' ? [row.message] : []));
   const held = taskViews.value.has(conversationId);
   /** The person's parts without a line of their own, and whether `at` lies in the lines from index `from` on (an older one's place is not here yet). */
   const parts = room ? partStarts(taskViews.value.get(conversationId)?.steps ?? [], conversationId, list) : [];
@@ -121,8 +121,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const known = agentMap.value;
   /** The agent runs on the device this window talks to (no deviceId, or that device's): its cursor counts in this device's seqs ('seen'). Never a delivery proof – the runtime's receipts (lineReceipts) are the one source for that. */
   const agentHere = (agentId: string) => { const agent = known.get(agentId); return !!self && !!agent && !agent.archivedAt && (!agent.deviceId || agent.deviceId === self); };
-  /** identity-sync P6: which devices hold the visible own lines (their version vectors – line-receipts.ts). */
-  const receipts = useLineReceipts(conversationId, visible.filter((message) => message.authorKind === 'human' && message.state === 'final').slice(-60).map((message) => message.id));
+  const ticks = useLineTicks(conversationId, shown, conversationMap.value.get(conversationId)?.members ?? [], agentHere);
   const unsent = list.filter(isSending).length;
   const unsentBefore = useRef(unsent);
   if (unsent > unsentBefore.current) atBottom.current = true; // a line just sent: the chat goes to it, as after any send
@@ -331,20 +330,17 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
 
   const nodes: VNode[] = [];
   const divider = () => <UnreadDivider key="unread-divider" count={info!.count} />;
-  const members = conversationMap.value.get(conversationId)?.members ?? [];
-  const replaced = supersededCards(rows.flatMap((row) => (row.kind === 'message' ? [row.message] : []))); // "too small" cards a newer one has replaced
+  const replaced = supersededCards(shown); // "too small" cards a newer one has replaced
   const shownParts = parts.filter((part) => within(part.at, start));
   /** The parts made before `time` that are not drawn yet. */
   const partsBefore = (time: number) => { while (shownParts.length && shownParts[0].at < time) { const { id } = shownParts.shift()!; nodes.push(<TaskStart key={startIdOf(id)} taskId={id} roomId={conversationId} lines={list} />); } };
   for (const row of rows) {
     partsBefore((row.kind === 'message' ? row.message : row.messages[0]).createdAt);
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
-    const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
-    const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => Boolean(held?.members.includes(memberId)), agentHere, (memberId) => Boolean(held?.seen?.includes(memberId))) : undefined;
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} superseded={replaced.has(row.message.id)} />
+      ? <MessageItem key={row.message.id} message={row.message} receipt={ticks.get(row.message.id)} superseded={replaced.has(row.message.id)} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
   partsBefore(Infinity);

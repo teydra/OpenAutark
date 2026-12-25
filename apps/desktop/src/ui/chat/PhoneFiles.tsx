@@ -14,6 +14,7 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { fileBlob, FileTooLarge, fileUrlReady, heldFileUrl, holdFileUrl, notShownWhy, PHONE_FILE_MAX, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
+import { isLocalFile } from '../lib/local-file-store.ts';
 import { recordingLengths } from '../lib/media-kinds.ts';
 import { playerGuard } from '../lib/media-stream.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -34,7 +35,9 @@ export function PhonePicture(props: { attachment: Attachment; alone: boolean; ch
   const { fileId, name, size } = props.attachment;
   const url = useFileUrl(fileId);
   const [failed, setFailed] = useState<unknown>(null);
-  const away = useAway();
+  const [undrawn, setUndrawn] = useState(false); // the page has no decoder for it (HEIC, TIFF): a tap still shows it
+  const gone = useAway();
+  const away = gone && !isLocalFile(fileId); // a picture picked here waits on this phone, never on the PC
   const onPc = useNotHere(away && !url ? fileId : null);
   const late = useLate(!url);
   useEffect(() => {
@@ -44,10 +47,11 @@ export function PhonePicture(props: { attachment: Attachment; alone: boolean; ch
     const off = rpc.onOpen(load); // one that failed without a connection comes with it
     return () => { alive = false; off(); };
   }, [fileId]);
+  if (undrawn) return props.chip({});
   if (!url && (failed || onPc)) return props.chip({ why: away && !(failed instanceof FileTooLarge) ? ON_PC : notShownWhy(size, failed) });
   return (
     <button type="button" class="attachment-image" title={name} style={props.alone ? pictureBox(props.attachment) : undefined} onClick={props.onOpen}>
-      {url ? <img src={url} alt={name} loading="lazy" /> : late ? <Spinner size={14} /> : null}
+      {url ? <img src={url} alt={name} loading="lazy" onError={() => setUndrawn(true)} /> : late ? <Spinner size={14} /> : null}
     </button>
   );
 }

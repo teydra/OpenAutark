@@ -175,7 +175,7 @@ public final class UseService extends AccessibilityService {
 
     static boolean appFront() { return appFront; }
 
-    /** An agent touched the screen less than `ms` ago: a tap that arrives now may be its own, not the person's (ShellSetup). */
+    /** An agent touched the screen less than `ms` ago, or while the phone was locked: a tap that arrives now may be its own, not the person's (ShellSetup). */
     public static boolean touched(long ms) { return BubbleTyping.aiTouched(ms); }
 
     /** task_7h78g0xj – "Forget this phone" (MainActivity, main thread): the to-do bubble's draft and its outbox entries for the
@@ -759,8 +759,12 @@ public final class UseService extends AccessibilityService {
         int[] size = screen();
         synchronized (shooting) {
             observation.dispatch(screenshotField(null));
-            try { return CoverShot.take(this, size[0], size[1]); }
-            catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.REFUSED, unavailable.getClass().getName()); }
+            Object approval = ApprovalPage.captureTicket();
+            try {
+                Bitmap shot = CoverShot.take(this, size[0], size[1], session.exposed);
+                if (approval != ApprovalPage.captureTicket()) throw ShotFail.of(ShotFail.Why.CHANGED);
+                return shot;
+            } catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.REFUSED, unavailable.getClass().getName()); }
         }
     }
 
@@ -790,6 +794,7 @@ public final class UseService extends AccessibilityService {
     private Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard, boolean asSeen,
                            boolean windowFirst, TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
         if (Build.VERSION.SDK_INT < 30) throw session.denied(Build.VERSION.SDK_INT); // Both callers need the platform screenshot API, including attachments.
+        Object approval = ApprovalPage.captureTicket();
         BubbleCapture.Route route = session.route(Build.VERSION.SDK_INT, asSeen);
         if (route == BubbleCapture.Route.DENY) throw session.denied(Build.VERSION.SDK_INT);
         synchronized (shooting) {
@@ -861,6 +866,7 @@ public final class UseService extends AccessibilityService {
                 if (!done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS)
                         || SystemClock.elapsedRealtime() >= deadline) throw ShotFail.of(ShotFail.Why.TIMEOUT);
                 if (refused.get() != null) throw refused.get();
+                if (approval != ApprovalPage.captureTicket()) throw ShotFail.of(ShotFail.Why.CHANGED);
                 if (shot.get() == null || (page != null && !page.matches(capturePage(session)))) throw ShotFail.of(ShotFail.Why.CHANGED, "after");
                 if (!request.ready() || session != BubbleTyping.session() || current != this || shown != bubble || button != todo)
                     throw ShotFail.of(ShotFail.Why.CHANGED);
@@ -941,7 +947,7 @@ public final class UseService extends AccessibilityService {
             try { one = alone(app, deadline); }
             catch (ShotFail no) {
                 if (no.why == ShotFail.Why.PROTECTED && screen.apps.size() > 1) continue; // that app allows no picture: black, as in Android's own
-                if (no.why == ShotFail.Why.PROTECTED) throw no;
+                if (no.why == ShotFail.Why.PROTECTED || SystemClock.elapsedRealtime() + AGAIN_MS >= deadline) throw no;
                 Thread.sleep(AGAIN_MS); // Android has no picture yet of a window that has just come or moved
                 one = alone(app, deadline);
             }
@@ -954,26 +960,37 @@ public final class UseService extends AccessibilityService {
 
     private static final long AGAIN_MS = 400; // over the 333 ms Android wants between two pictures
 
-    /** API 34+: the picture of one app's window. */
+    /** API 34+: the picture of one app's window. Android sometimes stays silent on the first request: then it is asked once more,
+     *  and the first one still counts when it comes after all (a slow phone). */
     @android.annotation.TargetApi(34)
     private Bitmap alone(BubbleCapture.App app, long deadline) throws ShotFail, InterruptedException {
-        AtomicReference<Bitmap> shot = new AtomicReference<>();
-        AtomicReference<ShotFail> refused = new AtomicReference<>(ShotFail.of(ShotFail.Why.TIMEOUT));
-        CountDownLatch done = new CountDownLatch(1);
+        ShotWait.Answer<Bitmap> answer = new ShotWait.Answer<>();
+        long from = SystemClock.elapsedRealtime();
+        ask(app, answer);
+        if (answer.await(ShotWait.remaining(from, deadline, ShotWait.SILENT_MS)) || SystemClock.elapsedRealtime() >= deadline) return answer.get();
+        ask(app, answer);
+        boolean came = answer.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000));
+        android.util.Log.i("autark", "screenshot: asked twice, " + (came ? "over after " : "silent for ") + (SystemClock.elapsedRealtime() - from) + " ms");
+        return answer.get();
+    }
+
+    @android.annotation.TargetApi(34)
+    private void ask(BubbleCapture.App app, ShotWait.Answer<Bitmap> answer) {
+        answer.asked();
         takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
             @Override public void onSuccess(ScreenshotResult result) {
+                Bitmap one = null;
+                ShotFail none = ShotFail.of(ShotFail.Why.EMPTY, "no bitmap");
                 try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
                     Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                    if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
+                    if (hardware != null) one = hardware.copy(Bitmap.Config.ARGB_8888, false);
                 } catch (RuntimeException error) {
-                    refused.set(ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName()));
-                } finally { done.countDown(); }
+                    none = ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName());
+                }
+                if (one != null) answer.came(one); else answer.refused(none);
             }
-            @Override public void onFailure(int code) { refused.set(ShotFail.refused(code)); done.countDown(); }
+            @Override public void onFailure(int code) { answer.refused(ShotFail.refused(code)); }
         });
-        done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS);
-        if (shot.get() == null) throw refused.get();
-        return shot.get();
     }
 
     /** API 34+ only. A window image omits other windows, including keyboard, panel and system UI. Never
@@ -1580,7 +1597,7 @@ public final class UseService extends AccessibilityService {
         DarkCover cover = coverNow();
         boolean covered = cover != null && cover.up();
         if (cover != null) cover.passThrough(true, new float[] { stroke.points[0], stroke.points[1] });
-        BubbleTyping.aiGesture(stroke.durationMs + 1_000); // its touch is no reason to end the person's typing
+        BubbleTyping.aiGesture(stroke.durationMs + 1_000, locked()); // its touch is no reason to end the person's typing
         try {
             went = covered && cover.fingered() ? Went.TOUCHED : send(description, stroke.durationMs, cover, covered);
         } finally {
@@ -1620,7 +1637,7 @@ public final class UseService extends AccessibilityService {
             if (landed < fingers || go == GESTURE_GOES || !state.acting()) return Went.CANCELLED;
             cover.slower();
             notLate();
-            BubbleTyping.aiGesture(lengthMs + 1_000);
+            BubbleTyping.aiGesture(lengthMs + 1_000, locked());
         }
     }
 
@@ -1878,7 +1895,7 @@ public final class UseService extends AccessibilityService {
         DarkCover cover = coverNow();
         boolean covered = cover != null && cover.up();
         passThrough(shown, button, cover, true, null); // no place named: ADB can read a window's openings, and this may be a PIN
-        BubbleTyping.aiGesture(end + 1_000);
+        BubbleTyping.aiGesture(end + 1_000, locked());
         long started = SystemClock.uptimeMillis();
         try {
             for (int from = 0; from < paths.size(); from += most) {
@@ -1933,7 +1950,7 @@ public final class UseService extends AccessibilityService {
         long most = Math.min(ms, LET_THROUGH_MOST_MS);
         letThroughEnds.postDelayed(() -> passThrough(shown, button, cover, false, null), most);
         passThrough(shown, button, cover, true, null);
-        BubbleTyping.aiGesture(most);
+        BubbleTyping.aiGesture(most, locked());
         if (state.acting()) return;
         letThroughEnds.removeCallbacksAndMessages(null); // Pause or ✕ came in between: their buttons take touches again at once
         passThrough(shown, button, cover, false, null);

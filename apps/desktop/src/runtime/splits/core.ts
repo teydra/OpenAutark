@@ -76,9 +76,13 @@ export class SplitCore {
 
   now(): number { return this.deps.clock.now(); }
 
-  /** Run `runId` was shown these ended parts (see `read`). */
-  noteRead(runId: string, splitIds: readonly string[]): void {
+  /** Run `runId` was shown these ended parts (see `read`); what it returns takes that back, for a run that goes on without the session that read it. */
+  noteRead(runId: string, splitIds: readonly string[]): () => void {
     this.read.set(runId, [...(this.read.get(runId) ?? []), ...splitIds]);
+    return () => {
+      const left = this.read.get(runId);
+      for (const id of splitIds) { const at = left?.lastIndexOf(id) ?? -1; if (at >= 0) left!.splice(at, 1); } // one reading of each: another one stands
+    };
   }
 
   /** The agent's name for texts ('This agent' when it is unknown). */

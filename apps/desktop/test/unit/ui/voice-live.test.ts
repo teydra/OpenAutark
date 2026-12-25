@@ -152,10 +152,41 @@ test('7.1.13: a call without a voice yet is told as starting, until its voice op
   chats.value = [{ conversationId: 'c' }]; // a voice conversation is a voice too
   assert.deepEqual(told(), [liveMessage('dictation'), { ...call, starting: true }, { ...call, connected: true }]);
   chats.value = [];
-  assert.deepEqual(told(), [{ ...call, starting: true }]);
-  chats.value = [{ conversationId: 'c', phase: 'starting' }]; // it holds the microphone, the PC has not answered yet
+  starting.value = 'd';
+  assert.deepEqual(told(), [call, { ...call, starting: true }], 'another chat starts: another call, its voice is still to come');
+  chats.value = [{ conversationId: 'd', phase: 'starting' }]; // it holds the microphone, the PC has not answered yet
   assert.deepEqual(told(), [call], 'only the word goes: told all the same');
   assert.deepEqual(liveMessage('dictation', false, null, true), liveMessage('dictation'), 'only a call starts');
+  stop();
+});
+
+test('7.1.19: the live voice fails in its own start and the voice conversation takes over: one call for the phone, it keeps its sound and the earpiece', () => {
+  const starting = signal<string | null>(null);
+  const chats = signal<readonly TalkingChat[]>([]);
+  const realtime = signal<string | null>(null);
+  const phase = signal<'connecting' | 'listening' | 'speaking'>('connecting');
+  const voice = voiceSignals({ dictation: signal(false), chats, realtime, phase, starting, title: () => 'Call' });
+  let sent: unknown[] = [];
+  const told = () => { const now = sent; sent = []; return now; };
+  const stop = reportToApp(voice.kind, { send: (msg) => { sent.push(msg); return true; }, onPort: () => () => undefined }, voice.connected, voice.held, voice.starting);
+  const call = { t: 'voice.live', on: true, kind: 'call' };
+  starting.value = 'a';
+  realtime.value = 'a';
+  assert.deepEqual(told(), [{ ...call, starting: true }, { ...call, held: 'a' }]);
+  realtime.value = null; // it failed, the start goes on
+  assert.deepEqual(told(), [call], 'never "starting" again: at that word the phone gives its sound back');
+  chats.value = [{ conversationId: 'a', phase: 'starting' }];
+  chats.value = [{ conversationId: 'a', phase: 'listening' }];
+  starting.value = null;
+  assert.deepEqual(told(), [{ ...call, connected: true }]);
+  chats.value = [];
+  assert.deepEqual(told(), [liveMessage(null)]);
+  starting.value = 'a'; // the same chat is called again: a new call
+  assert.deepEqual(told(), [{ ...call, starting: true }]);
+  realtime.value = 'a';
+  realtime.value = null;
+  starting.value = 'b'; // gives way to another chat's call before that one has a voice
+  assert.deepEqual(told().at(-1), { ...call, starting: true });
   stop();
 });
 

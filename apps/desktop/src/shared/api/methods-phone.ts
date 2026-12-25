@@ -148,6 +148,13 @@ declare module '../api/methods.ts' {
      */
     'phoneUse.agents': { params: { on: boolean; news: boolean }; result: { on: boolean } };
     /**
+     * 24.12.2026: a phone app on a tunnel of the meeting server asks this runtime, itself on a phone, to open a port for it for
+     * `forMs` (runtime/http/door.ts). `nets`: the IPv4 networks the asking phone is in ("192.168.1.0/24"). The answer: where to dial
+     * `/peer/phone` ("http://192.168.1.23:41234"), or an empty list – a PC, no network in common, asked too often, any other
+     * refusal; only `nets` that cannot be read are a bad_request. An older runtime knows no such method.
+     */
+    'direct.open': { params: { nets: string[] }; result: { addresses: string[]; forMs?: number } };
+    /**
      * 3.4.13: the person's line from the use bubble, for the ONE run that holds this phone (`job` = the run id the bubble was
      * showing; `id` = the app's durable client id, so a resend after a lost answer delivers once). It goes to that run's
      * running turn at once (dispatcher.tell, main lane or part), read at its next step – no chat line; its answer is that run's phone.say. Refused

@@ -32,6 +32,7 @@
 // `outdated` (the quiet state says "Update Autark on <PC>"), the socket closes and it is asked again every
 // OUTDATED_RETRY_MS. `turnedAway` counts the sockets that opened and were sent off – refused by their PC (4401/4403/4404)
 // or found too old – so the phone app can move the page to the company's next PC (pwa/native.ts reportRefusals).
+// Pages of <data>/pages (25.12.2026): rpc.page is their side of this line, marked both ways (rpc-listeners.ts).
 // Owns: framing, request ids, the event fan-out, connection status, the reconnect steps and the socket's liveness checks.
 // Never: holds app state (see store.ts) or retries calls itself (callers decide; effects must never be blindly repeated).
 
@@ -48,11 +49,11 @@ import { onNative } from '../pwa/native-port.ts';
 import { LineWaits, MOVING, MOVING_LIMIT, READING } from './line-waits.ts';
 import { pcFits } from './pc-floor.ts';
 import { bridge, electronWindow, platform } from './platform.ts';
-import { RefusalMemory } from './refusal.ts';
-import type { Refusal } from './refusal.ts';
+import { RefusalMemory, type Refusal } from './refusal.ts';
+import { Listeners, pageSide, type Listener, type TopicCall } from './rpc-listeners.ts';
 import { CallQueue } from './rpc-queue.ts';
 import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from './rpc-error.ts';
-import { sessionDisconnected } from './session.ts';
+import { resetSessionLink, sessionDisconnected } from './session.ts';
 import { readToken } from './rpc-token.ts';
 import { RuntimeEpochs, requestPort } from './runtime-port.ts';
 
@@ -85,7 +86,8 @@ const turnedAway = signal(0);
 const OUTDATED_RETRY_MS = 10_000;
 const pending = new Map<number, Pending>();
 const queue = new CallQueue(); // requests issued while not connected
-const listeners = new Map<string, Set<(data: unknown) => void>>();
+const listeners = new Listeners();
+const pageListeners = new Listeners();
 /** Every topic this page holds, with how many holders hold it (Einfach-Runde 29.11.2026: one count here, so no holder drops another's topic). */
 const topics = new Map<Topic, number>();
 let transport: Transport | null = null;
@@ -118,8 +120,7 @@ function handleFrame(raw: unknown): void {
     try { frame = JSON.parse(raw); } catch { return; }
   }
   if (isEvent(frame)) {
-    const set = listeners.get(frame.event);
-    if (set) for (const fn of [...set]) {
+    for (const fn of (frame.page ? pageListeners : listeners).of(frame.event)) {
       try { fn(frame.data); } catch (error) { console.error(`[rpc] listener for ${frame.event} failed`, error); }
     }
     return;
@@ -137,19 +138,26 @@ function handleFrame(raw: unknown): void {
 }
 
 /** Tells the PC about held or released topics in slices of TOPICS_PER_CALL (a PC refuses a longer list whole); a refused slice is logged, since the page then hears none of it. */
-function tell(method: 'events.subscribe' | 'events.unsubscribe', list: Topic[]): void {
+function tell(method: TopicCall, list: Topic[], page?: true): void {
   for (let at = 0; at < list.length; at += TOPICS_PER_CALL) {
     const part = list.slice(at, at + TOPICS_PER_CALL);
-    void call(method, { topics: part }).catch((error) => { if ((error as RpcError).code !== 'unavailable') console.warn(`[rpc] ${method} of ${part.length} topics refused`, error); });
+    void ask(method, { topics: part }, page).catch((error) => { if ((error as RpcError).code !== 'unavailable') console.warn(`[rpc] ${method} of ${part.length} topics refused`, error); });
   }
 }
 
+/** The window's topics, and its pages' while one listens. */
+function tellBoth(method: TopicCall, list: Topic[]): void {
+  tell(method, list);
+  if (pageListeners.any) tell(method, list, true);
+}
+
 function onOpen(next: Transport): void {
+  resetSessionLink();
   transport = next;
   status.value = 'open';
   everOpen = true;
   emitLocal('rpc.opening');
-  tell('events.subscribe', [...topics.keys()]);
+  tellBoth('events.subscribe', [...topics.keys()]);
   for (const request of queue.take()) { watchAnswer(); next.send(request); }
   emitLocal('rpc.open');
 }
@@ -369,15 +377,15 @@ function awaitProbe(): void {
 export function refresh(): void { health(true); }
 
 function emitLocal(name: string): void {
-  const set = listeners.get(name);
-  if (set) for (const fn of [...set]) fn(undefined);
+  for (const fn of [...listeners.of(name), ...pageListeners.of(name)]) fn(undefined);
 }
 
-function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<ResultOf<M>> {
+function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<ResultOf<M>> { return ask(method, params); } // a time limit behind the params (shared/voice/conversation.ts) says nothing here
+function ask<M extends MethodName>(method: M, params?: ParamsOf<M>, page?: true): Promise<ResultOf<M>> {
   start();
   waits.asked();
   const id = nextId++;
-  const request: RpcRequest = params === undefined ? { id, method } : { id, method, params };
+  const request: RpcRequest = { id, method, ...(params === undefined ? {} : { params }), ...(page ? { page } : {}) };
   return new Promise<ResultOf<M>>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method });
     if (transport && status.value === 'open') {
@@ -390,24 +398,16 @@ function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<Re
 }
 
 function on<E extends EventName>(event: E, fn: (data: EventMap[E]) => void): () => void {
-  let set = listeners.get(event);
-  if (!set) { set = new Set(); listeners.set(event, set); }
-  const wrapped = fn as (data: unknown) => void;
-  set.add(wrapped);
-  return () => { set.delete(wrapped); };
+  return listeners.add(event, fn as Listener);
 }
+
+const page = pageSide(pageListeners, (method, params) => ask(method as MethodName, params as never, true),
+  (method) => { if (transport && status.value === 'open') tell(method, [...topics.keys()], true); });
 
 /** Called after every (re)connect – used by the store to reload snapshots. */
-const onOpenEvent = (fn: () => void) => onLocal('rpc.open', fn);
+const onOpenEvent = (fn: () => void) => listeners.add('rpc.open', fn);
 /** Called on every (re)connect before the topics and the queued requests go out: what the PC must know of this page before it acts on them. */
-const onOpening = (fn: () => void) => onLocal('rpc.opening', fn);
-
-function onLocal(name: string, fn: () => void): () => void {
-  let set = listeners.get(name);
-  if (!set) { set = new Set(); listeners.set(name, set); }
-  set.add(fn);
-  return () => { set.delete(fn); };
-}
+const onOpening = (fn: () => void) => listeners.add('rpc.opening', fn);
 
 /** Holds each topic once more; the PC hears only about topics no one held before. Every subscribe has its one unsubscribe. */
 function subscribe(next: Topic[]): void {
@@ -417,7 +417,7 @@ function subscribe(next: Topic[]): void {
     topics.set(topic, held + 1);
     if (!held) fresh.push(topic);
   }
-  if (transport && status.value === 'open') tell('events.subscribe', fresh);
+  if (transport && status.value === 'open') tellBoth('events.subscribe', fresh);
 }
 
 /** Releases one hold of each topic; the PC hears only about topics the last holder released. */
@@ -429,7 +429,7 @@ function unsubscribe(next: Topic[]): void {
     if (held > 1) topics.set(topic, held - 1);
     else { topics.delete(topic); gone.push(topic); }
   }
-  if (transport && status.value === 'open') tell('events.unsubscribe', gone);
+  if (transport && status.value === 'open') tellBoth('events.unsubscribe', gone);
 }
 
 /** Starts the connection once (idempotent). Reconnects when the network or the page comes back. */
@@ -444,4 +444,4 @@ function start(): void {
   onNative('resume', checkAlive);
 }
 
-export const rpc = { call, on, subscribe, unsubscribe, onOpen: onOpenEvent, onOpening, start, status, refused, outdated, turnedAway, refresh, serve };
+export const rpc = { call, on, page, subscribe, unsubscribe, onOpen: onOpenEvent, onOpening, start, status, refused, outdated, turnedAway, refresh, serve };

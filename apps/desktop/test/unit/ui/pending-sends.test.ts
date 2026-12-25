@@ -177,7 +177,8 @@ test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece c
   assert.equal(draftFor('ch_big').peek().text, 'long dictation');
   assert.equal(draftFor('ch_big').peek().attachments.length, 1, 'the piece is a held chip in the field again');
   assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 20 MB. Your message is back in the field.');
-  for (const piece of await takeStore.list()) await takeStore.drop(piece.key); // the person's field holds it now; this test leaves the store as it found it
+  updateDraft('ch_big', { text: '', attachments: [] }); // the person's field holds the piece now, and as long as its chip stands there the piece stays;
+  for (const piece of await takeStore.list()) await takeStore.drop(piece.key); // this test leaves both as it found them
 });
 
 test('3.1.185: the line above the field is short and plain: a chat that is gone, a chat you cannot write in, a long reason cut', async () => {

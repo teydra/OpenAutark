@@ -1,13 +1,18 @@
-// A voice message's waveform (wish 20.12.2026: "the player has a waveform and seeking", VoicePlayer.tsx): the recording is
-// decoded once at a low rate (OfflineAudioContext, 3 kHz mono is plenty for bar heights) and folded into PEAK_BARS levels,
-// kept per file for the page's life. A file that cannot be read or decoded here (or is too big to decode in the page)
-// gets no levels: the player then draws even bars and still seeks. The seek and time helpers are plain, for the tests.
+// A voice message's waveform (wish 20.12.2026: "the player has a waveform and seeking", VoicePlayer.tsx): a long voice
+// message of our own carries its bar heights (lib/ogg-opus.ts); any other recording is decoded once at a low rate
+// (OfflineAudioContext, 3 kHz mono is plenty for bar heights) and folded into PEAK_BARS levels. Both are kept per file for
+// the page's life. A file that cannot be read or decoded here (or is too big to decode in the page) gets no levels: the
+// player then draws even bars and still seeks. The seek and time helpers are plain, for the tests.
 // Owns: the levels, their cache and the seek arithmetic. Never: plays, renders, reads the DOM or fetches.
+
+import { LEVELS_WITHIN, writtenLevels } from '../lib/ogg-opus.ts';
 
 /** Bars across a voice message's player. */
 export const PEAK_BARS = 48;
 /** Larger recordings are not decoded for their bars (a 20-minute WAV at 16 kHz is about 38 MB). */
 export const PEAKS_MAX_BYTES = 48 * 1024 * 1024;
+/** The same for a compressed one, which the page unpacks to 48 kHz first: five minutes of speech take about 200 MB of memory (measured 25.12.2026). */
+export const PACKED_MAX_BYTES = 2.5 * 1024 * 1024;
 const DECODE_RATE = 3000;
 
 /** `bars` levels 0..1 (the loudest bar 1), each the peak of its stretch; a quiet stretch keeps a small floor. */
@@ -61,13 +66,18 @@ export function loadPeaks(fileId: string, bytes: Blob | undefined, size: number)
   let levels = known.get(fileId);
   if (levels) return levels;
   if (!bytes && size <= PEAKS_MAX_BYTES) return Promise.resolve(null);
-  levels = !bytes || size > PEAKS_MAX_BYTES || typeof OfflineAudioContext === 'undefined' ? Promise.resolve(null) : decodePeaks(bytes);
+  levels = !bytes || size > PEAKS_MAX_BYTES ? Promise.resolve(null) : readPeaks(bytes);
   known.set(fileId, levels);
   return levels;
 }
 
-async function decodePeaks(file: Blob): Promise<number[] | null> {
+async function readPeaks(file: Blob): Promise<number[] | null> {
   try {
+    const start = new Uint8Array(await file.slice(0, LEVELS_WITHIN).arrayBuffer());
+    const written = writtenLevels(start);
+    if (written) return peaksOf(written);
+    const wav = String.fromCharCode(...start.subarray(0, 4)) === 'RIFF';
+    if (typeof OfflineAudioContext === 'undefined' || (!wav && file.size > PACKED_MAX_BYTES)) return null;
     const bytes = await file.arrayBuffer();
     const decoded = await new OfflineAudioContext(1, 1, DECODE_RATE).decodeAudioData(bytes);
     return peaksOf(decoded.getChannelData(0));

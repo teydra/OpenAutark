@@ -1,4 +1,5 @@
-// The drafts this device keeps itself: 'owner-draft:<chat>' until the PC answered the save, 'person-draft:<person>:<chat>' for good
+// The drafts without a picked file that this device keeps itself (those with one: draft-store.ts): 'owner-draft:<chat>' until the PC
+// answered the save, 'device-draft:<session>:<chat>' the same for a device that names itself, 'person-draft:<person>:<chat>' for good
 // (a member's only copy). Two windows of this device share these rows, and neither sees the other's field. So every save has a
 // revision, and a window removes or empties only what it knows: its own saves, the row its field came from, and what the PC held
 // when it asked. Which save the PC took last stays as 'draft-answered:<row>' (its revision and time, no words). Between two texts
@@ -20,6 +21,8 @@ export interface DraftSave extends SavedPart {
   at: number;
   /** Which save this is, across windows; rows of older versions have none. */
   rev?: string;
+  /** Draft.returnedIds: kept here, never sent. */
+  returnedIds?: string[];
 }
 export const isSave = (value: unknown): value is DraftSave => {
   const save = value as Partial<DraftSave> | null | undefined;
@@ -45,6 +48,12 @@ const rowKey = (scope: RowScope, conversationId: string) => scope.prefix + conve
 const answeredKey = (scope: RowScope, conversationId: string) => 'draft-answered:' + rowKey(scope, conversationId);
 const revOf = (save: DraftSave): string => save.rev ?? `at:${save.at}`;
 
+/** One page wrote both saves, `rev` first: whoever knows the later one knows what became of the earlier. */
+export function wasBefore(rev: string | undefined, later: string | undefined): boolean {
+  const [page, count] = rev?.split('/') ?? [], [laterPage, laterCount] = later?.split('/') ?? [];
+  return !!count && page === laterPage && Number(count) < Number(laterCount);
+}
+
 /** Reads rows, then writes (undefined: deletes) or declines, with no other window in between. A test's map has no transactions. */
 async function change(keys: string[], choose: (rows: unknown[]) => Array<[string, unknown]> | undefined): Promise<void> {
   if (typeof globalThis.indexedDB?.open === 'function') return void await idbChange(keys, choose);
@@ -65,13 +74,15 @@ export function draftRows() {
 
   /** Whether this page may empty or remove what is saved. Otherwise it is newer than the page's field: another window wrote it. */
   function knows(seen: Seen | undefined, row: DraftSave | undefined, answered: Answered | undefined): boolean {
-    const mine = (rev: string) => rev.startsWith(page) || rev === seen?.rev;
+    const mine = (rev: string) => rev.startsWith(page) || rev === seen?.rev || wasBefore(rev, seen?.rev);
     if (row) return mine(revOf(row));
     return !answered || mine(answered.rev) || answered.at < (seen?.asOf ?? 0);
   }
 
   return {
-    saveOf: (conversationId: string, draft: SavedPart): DraftSave => ({ conversationId, at: Date.now(), rev: page + ++count, ...savedPart(draft) }),
+    saveOf: (conversationId: string, draft: SavedPart & { returnedIds?: string[] }): DraftSave => ({
+      conversationId, at: Date.now(), rev: page + ++count, ...savedPart(draft), ...(draft.returnedIds?.length ? { returnedIds: draft.returnedIds } : {}),
+    }),
 
     /** The rows an earlier page left, oldest first. Not in line: a slow read holds no save back. */
     async left(scope: RowScope): Promise<DraftSave[]> {

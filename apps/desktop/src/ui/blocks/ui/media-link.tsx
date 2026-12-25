@@ -1,4 +1,4 @@
-// A stored video, recording or picture inside a phone app (08.12.2026: a 25 MB video showed only a file icon). A phone's
+// A stored video, recording, picture or other file inside a phone app (08.12.2026: a 25 MB video showed only a file icon). A phone's
 // page has no streaming route, only its link (lib/media-stream.ts): the bytes come first. Up to PREVIEW_MAX they load by
 // themselves; a bigger file waits for a tap ("Load video · 12.0 MB") – it costs data and the meeting server's daily budget
 // – and shows how far it is; over PHONE_FILE_MAX, or when it cannot be read or played, one line says so and what to do.
@@ -16,10 +16,15 @@ import { errorText } from '../../lib/rpc.ts';
 import { Icon, Spinner } from '../../lib/ui.tsx';
 import { ON_PC, useAgain, useAway, useLate, useNotHere } from '../../pwa/away.ts';
 import { isPhoneApp } from '../../pwa/native.ts';
+import { onPhoneLink } from '../../pwa/phone-link.ts';
 import { SaveButton } from '../../workspace/SaveButton.tsx';
 
-export type LinkKind = 'video' | 'audio' | 'image';
-const NOUN: Record<LinkKind, string> = { video: 'video', audio: 'recording', image: 'picture' };
+export type LinkKind = 'video' | 'audio' | 'image' | 'file';
+const NOUN: Record<LinkKind, string> = { video: 'video', audio: 'recording', image: 'picture', file: 'file' };
+
+/** The most one read of a stored file brings off the phone's link (files.read READ_MAX_BYTES, runtime/rpc/handlers/files.ts). */
+const READ_MAX = 25 * 1024 * 1024;
+const mostHere = (): number => (onPhoneLink() ? PHONE_FILE_MAX : READ_MAX);
 
 export function MediaNote(props: { text: string; children?: ComponentChildren }) {
   return <div class="b-media-missing b-media-note" role="status"><span>{props.text}</span>{props.children}</div>;
@@ -28,7 +33,7 @@ export function MediaNote(props: { text: string; children?: ComponentChildren })
 /** Why nothing shows and how to get it all the same: a player that cannot play the file, a picture that cannot be shown. `save: false` where the view's own line already has the one Save button (the Video tab). */
 export function CantShow(props: { kind: LinkKind; fileId?: string | null; why?: string; save?: boolean }) {
   const noun = NOUN[props.kind];
-  const verb = props.kind === 'image' ? 'shown' : 'played';
+  const verb = props.kind === 'image' || props.kind === 'file' ? 'shown' : 'played';
   const desktop = platform === 'desktop';
   const way = desktop ? 'Open it with another app.' : `${isPhoneApp() ? 'Save it to your phone' : 'Download it'} and open it with another app.`;
   return (
@@ -49,9 +54,12 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   const put = (id: string, next: { size?: number; url?: string; error?: string; asked?: boolean }) =>
     setState((old) => ({ ...(old?.id === id ? old : {}), ...next, id }));
   const waiting = !!fileId && !own?.url;
-  const away = useAway();
+  const phone = onPhoneLink();
+  const gone = useAway();
+  const away = gone && phone; // the desktop and a browser hold nothing: no words of a phone without its PC there
   const onPc = useNotHere(waiting && away ? fileId : null);
-  const late = useLate(waiting);
+  const slow = useLate(waiting);
+  const late = slow || !phone;
   const again = useAgain(waiting);
   useEffect(() => (fileId ? holdFileUrl(fileId) : undefined), [fileId]);
   useEffect(() => {
@@ -70,11 +78,12 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
     return () => { alive = false; };
   }, [fileId, attempt, again]);
   const size = own?.size;
-  const wanted = size !== undefined && size <= PHONE_FILE_MAX && (size <= PREVIEW_MAX || own?.asked === true);
+  const most = mostHere();
+  const wanted = size !== undefined && size <= most && (size <= PREVIEW_MAX || own?.asked === true);
   useEffect(() => {
     if (!fileId || !wanted) return undefined;
     let alive = true;
-    fileUrlReady(fileId, PHONE_FILE_MAX).then((url) => { if (alive) put(fileId, { url }); },
+    fileUrlReady(fileId, most).then((url) => { if (alive) put(fileId, { url }); },
       (error: unknown) => { if (alive) put(fileId, { error: errorText(error) }); });
     return () => { alive = false; };
   }, [fileId, wanted, attempt, again]);
@@ -83,7 +92,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   if (own?.url) return { url: own.url, note: null };
   const noun = NOUN[kind];
   let note: VNode;
-  if (size !== undefined && size > PHONE_FILE_MAX) note = <MediaNote text={`This ${noun} is too large for the phone: ${overLimit(size, PHONE_FILE_MAX)}. Open it on your PC, or ask for a smaller copy.`} />;
+  if (size !== undefined && size > most) note = <MediaNote text={onPhoneLink() ? `This ${noun} is too large for the phone: ${overLimit(size, most)}. Open it on your PC, or ask for a smaller copy.` : `This ${noun} is too large to show here: ${overLimit(size, most)}.`} />;
   else if (onPc || (away && own?.error)) note = <MediaNote text={ON_PC} />;
   else if (own?.error) {
     const retry = () => { put(fileId, { error: undefined }); setAttempt((n) => n + 1); };
@@ -93,7 +102,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   else if (!wanted) {
     note = (
       <button type="button" class="b-media-load" onClick={() => put(fileId, { asked: true })}>
-        <Icon name={kind === 'image' ? 'image' : 'play'} size={18} /><span>Load {noun} · {fileSize(size)}</span>
+        <Icon name={kind === 'image' || kind === 'file' ? kind : 'play'} size={18} /><span>Load {noun} · {fileSize(size)}</span>
       </button>
     );
   } else {

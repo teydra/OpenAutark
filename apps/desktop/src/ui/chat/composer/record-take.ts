@@ -11,11 +11,8 @@
 import { signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { heldTakes } from '../../blocks/ui/media-devices.ts';
-import { CHUNK_BYTES, toAttachment, uploadBlob } from '../../lib/files.ts';
-import type { UploadRpc } from '../../lib/files.ts';
-import { isPersonSession } from '../../lib/people.ts';
+import { MEDIA_MAX_BYTES, uploadMedia as mediaUpload, type UploadRpc } from '../../lib/files.ts';
 import { platform } from '../../lib/platform.ts';
-import { rpc } from '../../lib/rpc.ts';
 import { authorConnected } from '../../lib/draft-author.ts';
 import { takeExtension, takeTime } from '../../lib/take-name.ts';
 import { forgetAttached, keepAttached, recoverAttached, sameTake, takeGone, type AttachedTake, type TakeRef } from '../../pwa/takes.ts';
@@ -85,8 +82,7 @@ export function phoneCamera(): boolean {
   return platform === 'pwa' && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 }
 
-/** What one chunked upload may carry (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES): a larger file is refused before it goes. */
-export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
+export { MEDIA_MAX_BYTES } from '../../lib/files.ts';
 
 /** Capture the intended chat and author before the first read, never after reconnecting. */
 export function chatUploadGuard(conversationId: string): () => void {
@@ -99,10 +95,9 @@ export function chatUploadGuard(conversationId: string): () => void {
   return check;
 }
 
-/** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1. */
-export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc): Promise<Attachment> {
-  if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
-  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined, chatUploadGuard(conversationId)));
+/** One recording or video into the store for this chat (lib/files.ts uploadMedia), only while its author is the one connected. */
+export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via?: UploadRpc): Promise<Attachment> {
+  return mediaUpload(blob, name, conversationId, onProgress, via, blob.size > MEDIA_MAX_BYTES ? undefined : chatUploadGuard(conversationId));
 }
 
 /** Chats whose take is being attached right now. */
