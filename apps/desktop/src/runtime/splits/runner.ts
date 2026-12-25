@@ -24,23 +24,27 @@
 // first (canIsolate; a refusal fails that part with git's reason, create cannot wait for git) – and that folder is the
 // turn's cwd; one beyond WORKTREE_LIMITS on a disk without room for more waits with WORKTREE_QUEUED_TEXT until one closes;
 // when the part ends (any way) its work is committed on its branch (finish) before it counts as ended.
-// Stops (stop): the person's (or another agent's) stop of a group or of all its splits stops the group – its native
-// sessions released (release.ts; again for a part whose lane ends later), its parent told once who ended it (gather.ts
-// groupEnded; `quiet` – the person stopped the parent's own work with it – and a move tell nobody); the person's stop of
-// one part, and the parent's own stop, let the group end normally (the parent gets the partial results). Running parts are
-// aborted on their lane (dispatcher.stopSplit), waiting ones stopped (one whose work is being committed ends as it ran).
+// A part that stays with a chat or task (stays.ts) is queued again, at rest, whenever its turn is over (stay-life.ts
+// stayTurn). It takes no place among the parts at work and starts when there is something for it (pumpOnce: a line, a note,
+// a command's word), before parts that only wait for a place; it ends as it says so, or with its place (leavePlaces). Each
+// pump first frees the places of parts that ended without letting go (stay-life.ts freeEnded).
+// Stops (stop) follow the rules of stop.ts; this file ends or cuts the single part.
 // Owns: those transitions, the in-process worktree folders and the per-agent cap. Never: runs a turn or changes results.
 
-import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SPLIT_LIMITS, type Split, type SplitGroup, type SplitStatus } from '../../shared/model/splits.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
 import type { Dispatcher } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
-import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
+import { LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
 import { COMMAND_WAIT } from './commands.ts';
-import { NOTHING_BACK, SELF_STOPPED, waitsForCommand, wakesOrigin } from './ended.ts';
-import { cancelSplitWakes, groupEnded, returned, settle } from './gather.ts';
+import { NOTHING_BACK, turnsOf, waitsForCommand, wakesOrigin } from './ended.ts';
+import { groupEnded, returned, settle } from './gather.ts';
+import { MOVED_TEXT } from './handover.ts';
+import { freeEnded, letGo, placeOf, quiet, stayTurn, type StopHow, type StopQuery } from './stay-life.ts';
+import { awaited, due, resting, stays } from './stays.ts';
+import { PERSON_STOPPED, stopParts } from './stop.ts';
 import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
@@ -49,7 +53,6 @@ import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { NO_ROOM, WORKTREE_LIMITS } from '../../shared/model/worktrees.ts';
 import { PAID_FALLBACK_OFF } from '../accounts/paid-lock.ts';
 
-const PERSON_STOPPED = 'Stopped by the person.';
 const ENDED: Partial<Record<SplitStatus, string>> = { failed: 'failed', stopped: 'was stopped', skipped: 'was skipped' };
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -125,7 +128,7 @@ export class SplitRunner {
         const blocker = before.find((other) => isTerminal(other.status) && other.status !== 'done');
         const patch = blocker
           ? { status: 'skipped' as const, endedAt: now, error: `Part #${blocker.idx}, which it builds on, ${ENDED[blocker.status] ?? blocker.status}.` }
-          : before.every((other) => other.status === 'done') ? { status: 'queued' as const } : undefined;
+          : before.every((other) => other.status === 'done' || !(isTerminal(other.status) || awaited(this.core.deps.db, other))) ? { status: 'queued' as const } : undefined;
         if (!patch) continue;
         const next = this.core.repo.updateSplit(split.id, patch);
         if (next) byIdx.set(next.idx, next);
@@ -144,6 +147,7 @@ export class SplitRunner {
   private pumpNow(): void {
     if (this.pumping) { this.again = true; return; }
     this.pumping = true;
+    freeEnded(this.core);
     const changed = new Set<string>();
     try { do { this.again = false; this.pumpOnce(changed); } while (this.again); }
     catch (error) { this.core.deps.log.error('split pump failed', { error: message(error) }); }
@@ -161,15 +165,19 @@ export class SplitRunner {
     const byAgent = new Map<string, Split[]>();
     for (const split of queued) (byAgent.get(split.agentId) ?? byAgent.set(split.agentId, []).get(split.agentId)!).push(split);
     const atOnce = this.core.deps.partsAtOnce ?? PARTS_AT_ONCE;
+    const { db } = this.core.deps;
+    const placed = new Map(stays(db).map((stay) => [stay.splitId, stay]));
+    const called = (split: Split) => { const stay = placed.get(split.id); return stay !== undefined && due(db, stay); }; // somebody waits for its answer: before parts that only wait for room
     for (const [agentId, list] of byAgent) {
       const lanes = this.core.repo.listSplits({ agentId, statuses: ['running'] }).filter((split) => !this.finishing.has(split.id)).length;
       let running = lanes + [...this.opening.values()].filter((id) => id === agentId).length;
       let onLane = new Set<string>(); // a retry waits until its ended attempt's lane is gone (see the header)
       try { onLane = new Set((dispatcher.splitLanes?.(agentId) ?? []).map((lane) => lane.splitId)); } catch { /* no lane listing */ }
-      for (const split of list) {
-        if (this.opening.has(split.id) || onLane.has(split.id)) continue;
+      for (const split of placed.size ? [...list.filter(called), ...list.filter((split) => !called(split))] : list) {
+        if (this.busy(split.id) || onLane.has(split.id)) continue;
         const group = groupOf(split.groupId);
-        if (!group || group.status !== 'running' || this.paused(group.taskId) || this.core.commands.holds(split)) continue;
+        const stay = placed.get(split.id);
+        if (!group || group.status !== 'running' || this.paused(stay ? stay.taskId : group.taskId) || (stay?.rests ? quiet(this.core, stay) : this.core.commands.holds(split))) continue;
         if (running >= atOnce) { this.noteWaiting(split, changed); continue; }
         if (split.worktree && !this.folders.has(split.id)) {
           if (this.worktreesFull(group.cwd, groupOf)) { this.noteWaiting(split, changed, WORKTREE_QUEUED_TEXT); continue; }
@@ -182,12 +190,14 @@ export class SplitRunner {
     }
   }
 
-  /** A part that waits for its background command starts now: there is a word for it. */
+  /** A part that waits for its background command, or rests, starts now: there is a word for it. */
   goOn(splitId: string): void {
     const split = this.core.repo.getSplit(splitId);
-    if (split?.status !== 'queued' || split.error !== COMMAND_WAIT) return;
-    this.core.commands.goesOn(splitId);
-    this.core.repo.updateSplit(splitId, { error: undefined });
+    if (!split || !resting(this.core.deps.db, split)) return;
+    if (split.error === COMMAND_WAIT) {
+      this.core.commands.goesOn(splitId);
+      this.core.repo.updateSplit(splitId, { error: undefined });
+    }
     this.pump();
   }
 
@@ -219,7 +229,7 @@ export class SplitRunner {
   private startOne(dispatcher: Dispatcher, split: Split): 'started' | 'busy' | 'refused' {
     const attempts = split.attempts + 1;
     if (putBackByRestart(split.error)) this.restarts.set(split.id, split.error === MOVED_AGAIN ? MOVED_NOTE : RESTART_NOTE); // read by inputFor while the lane builds the turn; kept until an attempt really ran (onRunEnd)
-    if (split.error === COMMAND_WAIT) this.core.commands.goesOn(split.id);
+    if (split.error === COMMAND_WAIT || (resting(this.core.deps.db, split) && this.core.commands.hasWord(split.id))) this.core.commands.goesOn(split.id);
     this.core.repo.updateSplit(split.id, { status: 'running', attempts, startedAt: split.startedAt ?? this.core.now(), error: undefined });
     let result: 'started' | 'busy' | 'refused';
     try { result = dispatcher.startSplit!({ agentId: split.agentId, splitId: split.id }); } catch (error) {
@@ -282,7 +292,6 @@ export class SplitRunner {
       this.after(split.groupId);
       return;
     }
-    const now = this.core.now();
     const back = putBack(this.core, end) && mayPutBack(this.core, split); // did not really run: its attempt does not count
     // No account could run it (a limit or an outage): it waits for one without using its attempt (holds.ts).
     const held = !back && end.status === 'failed' && end.wait === true && end.retryable === true && this.holds.hold(splitId, split.agentId);
@@ -290,7 +299,16 @@ export class SplitRunner {
     // Its turn came to its end: what it had in its input is read. While a command of it runs, or has news, it may wait for that.
     const turnOver = goesOn || end.status === 'done' || end.unfinished === true || end.error === NOTHING_BACK;
     this.core.commands.ran(splitId, turnOver);
-    if (turnOver && !goesOn && !this.core.calledBack.has(splitId) && this.core.commands.open(splitId) && waitsForCommand(this.core.deps.runs, splitId, end.runId)) {
+    const stayed = back || held ? undefined : stayTurn(this.core, split, end, turnOver);
+    if (stayed === 'rests') {
+      this.holds.clear(splitId);
+      this.restarts.delete(splitId);
+      if (end.status === 'stopped' && end.error === undefined) this.core.commands.drop(splitId, PERSON_STOPPED);
+      this.after(split.groupId);
+      return;
+    }
+    if (stayed === 'done') { this.endWith(split, end.runId, { status: 'done' }); return; }
+    if (turnOver && !goesOn && !this.core.calledBack.has(splitId) && this.core.commands.open(splitId) && waitsForCommand(this.core.deps, splitId, end.runId)) {
       this.restarts.delete(splitId);
       this.core.repo.updateSplit(splitId, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });
       this.after(split.groupId);
@@ -304,17 +322,35 @@ export class SplitRunner {
       this.after(split.groupId);
       return;
     }
-    this.holds.clear(splitId); // it ended for good
-    this.restarts.delete(splitId);
-    this.core.release([split]); // nothing resumes its session: it leaves its engine now, while its siblings still run
     // A part its origin called back was asked to stop with what it has: "Not finished" is no failure then, and what builds on it goes on.
-    const outcome = end.status === 'done' || (end.unfinished === true && this.core.calledBack.has(splitId)) ? { status: 'done' as const }
-      : { status: end.status === 'stopped' ? 'stopped' as const : 'failed' as const, error: end.error ?? (end.status === 'stopped' ? 'Stopped.' : 'The part failed.') };
-    if (outcome.status === 'stopped') this.core.commands.drop(splitId, outcome.error); // the person stopped its turn, not the part: the same holds
-    if (this.folders.has(splitId)) { this.finishThenEnd(split, end.runId, outcome); return; }
-    this.core.repo.updateSplit(splitId, { status: outcome.status, endedAt: now, error: 'error' in outcome ? outcome.error : undefined, notify: this.wakes(split, end.runId) });
-    returned(this.core, splitId);
+    this.endWith(split, end.runId, end.status === 'done' || (end.unfinished === true && this.core.calledBack.has(splitId)) ? { status: 'done' }
+      : { status: end.status === 'stopped' ? 'stopped' : 'failed', error: end.error ?? (end.status === 'stopped' ? 'Stopped.' : 'The part failed.') });
+  }
+
+  /** The part ended for good. */
+  private endWith(split: Split, runId: string, outcome: { status: SplitStatus; error?: string }): void {
+    this.holds.clear(split.id);
+    this.restarts.delete(split.id);
+    letGo(this.core, split); // it failed or was stopped while it stayed somewhere
+    this.core.release([split]); // nothing resumes its session: it leaves its engine now, while its siblings still run
+    if (outcome.status === 'stopped') this.core.commands.drop(split.id, outcome.error ?? PERSON_STOPPED); // the person stopped its turn, not the part: the same holds
+    if (this.folders.has(split.id) || (split.status !== 'running' && split.branch?.name)) { this.finishThenEnd(split, runId, outcome); return; }
+    this.core.repo.updateSplit(split.id, { status: outcome.status, endedAt: this.core.now(), error: outcome.error, notify: this.wakes(split, runId) });
+    returned(this.core, split.id);
     this.after(split.groupId);
+  }
+
+  /** Parts whose place is gone (stay-life.ts placeOf): one at work ends its turn first (onRunEnd), one at rest is done now, with its last words. */
+  leavePlaces(): void {
+    for (const stay of stays(this.core.deps.db)) {
+      const split = this.core.repo.getSplit(stay.splitId);
+      const place = placeOf(this.core, stay);
+      if (place === 'open' || !split || isTerminal(split.status) || split.status === 'running' || this.busy(split.id)) continue;
+      letGo(this.core, split, place);
+      const last = turnsOf(this.core.deps, split.id).at(-1);
+      if (stay.restedAt !== undefined && last) this.endWith(split, last.id, { status: 'done' });
+      else this.after(split.groupId);
+    }
   }
 
   /** Whether this part's end wakes its origin (ended.ts wakesOrigin) – asked once, as it ends: its call back is used up then. */
@@ -363,7 +399,8 @@ export class SplitRunner {
     }
   }
 
-  private after(groupId: string): void {
+  /** A part of this group changed: what follows for the group, for the turn that waits for it and for the queue. */
+  after(groupId: string): void {
     this.advance(groupId);
     this.core.waits.look(); // decision 10: a turn waiting for these parts inside its own turn goes on when they ended
     this.core.emit([groupId]);
@@ -371,44 +408,12 @@ export class SplitRunner {
   }
 
   // ---------------------------------------------------------------- stopping
-  /** Stops splits (see the header); an empty query: every pending or running group. Returns how many splits stopped. */
-  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string, how: { quiet?: boolean; chatGone?: boolean } = {}): number {
-    const targets: Array<{ group: SplitGroup; splits: Split[]; whole: boolean }> = [];
-    if (q.splitId) {
-      const split = this.core.repo.getSplit(q.splitId);
-      const group = split && this.core.repo.getGroup(split.groupId);
-      if (split && group) targets.push({ group, splits: [split], whole: false });
-    } else {
-      const groups = q.groupId
-        ? [this.core.repo.getGroup(q.groupId)].filter((group): group is SplitGroup => group !== undefined)
-        : this.core.repo.listGroups({ ...(q.agentId ? { agentId: q.agentId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}),
-          ...(q.taskId !== undefined ? { taskId: q.taskId } : {}), statuses: BUSY_GROUPS }); // taskId: exactly the groups split on that task
-      const splits = this.core.repo.listSplits({ groupIds: groups.map((group) => group.id) });
-      for (const group of groups) targets.push({ group, splits: splits.filter((split) => split.groupId === group.id), whole: true });
-    }
-    let count = 0;
-    const changed = new Set<string>();
-    for (const { group, splits, whole } of targets) {
-      if (group.status !== 'pending' && group.status !== 'running') continue; // ended: nothing to stop
-      const self = by === group.agentId;
-      const why = reason ?? (self ? SELF_STOPPED : by === HUMAN_ID ? PERSON_STOPPED : `Stopped by ${this.core.agentName(by)}.`);
-      const live = splits.filter((split) => LIVE_SPLITS.includes(split.status) && !this.finishing.has(split.id));
-      for (const split of live) { this.stopOne(split, why); count++; changed.add(group.id); }
-      const ended = this.core.repo.listSplits({ groupId: group.id }).every((split) => isTerminal(split.status));
-      // A move (the system's stop) lets a part whose work is being committed end: its group settles then and wakes its origin.
-      const committing = by === SYSTEM_ID && splits.some((split) => this.finishing.has(split.id));
-      // Nothing ran yet, or the person stopped the whole group: it ends here, its origin told once. Otherwise it ends normally.
-      if ((group.status === 'pending' && (whole || ended)) || (group.status === 'running' && whole && !self && !committing)) {
-        this.core.repo.updateGroup(group.id, { status: 'stopped', endedAt: this.core.now() });
-        const parts = this.core.repo.listSplits({ groupId: group.id });
-        for (const part of parts) { this.core.shown.delete(part.id); this.core.commands.drop(part.id, why); } // a stopped group is never gathered
-        this.core.release(parts);
-        cancelSplitWakes(this.core, group);
-        if (!self && !how.quiet && by !== SYSTEM_ID) groupEnded(this.core, group, why, how.chatGone);
-        changed.add(group.id);
-      } else if (this.advance(group.id)) changed.add(group.id);
-      else if (!whole && live[0]) returned(this.core, live[0].id);
-    }
+  /** Stops splits (stop.ts); an empty query: every pending or running group. Returns how many splits stopped. */
+  stop(q: StopQuery, by: string, reason?: string, how: StopHow = {}): number {
+    const { count, changed } = stopParts(this.core, {
+      end: (split, why) => this.stopOne(split, why), cut: (split) => this.cutLane(split),
+      finishing: (id) => this.finishing.has(id), advance: (id) => this.advance(id),
+    }, q, by, reason, how);
     if (count) this.core.deps.log.info('splits stopped', { count, by: by === HUMAN_ID ? 'person' : by });
     this.core.waits.look(); // decision 10: a stopped part ends the wait of the turn that split it
     this.core.emit(changed);
@@ -416,11 +421,18 @@ export class SplitRunner {
     return count;
   }
 
+  /** Aborts the part's turn on its lane; false when none runs. */
+  private cutLane(split: Split): boolean {
+    try { return this.dispatcher()?.stopSplit?.(split.id, 'human') ?? false; } catch (error) {
+      this.core.deps.log.warn('split lane not stopped', { splitId: split.id, error: message(error) });
+      return false;
+    }
+  }
+
   private stopOne(split: Split, why: string): void {
     this.holds.clear(split.id);
-    try { if (split.status === 'running') this.dispatcher()?.stopSplit?.(split.id, 'human'); } catch (error) {
-      this.core.deps.log.warn('split lane not stopped', { splitId: split.id, error: message(error) });
-    }
+    if (split.status === 'running') this.cutLane(split);
+    if (why !== MOVED_TEXT) letGo(this.core, split); // a moved part stays where it stayed, on its new PC (handover.ts)
     this.core.repo.updateSplit(split.id, { status: 'stopped', endedAt: this.core.now(), error: why });
     this.restarts.delete(split.id);
     this.core.calledBack.delete(split.id);

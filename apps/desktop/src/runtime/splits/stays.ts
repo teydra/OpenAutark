@@ -15,7 +15,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Split } from '../../shared/model/splits.ts';
+import { SPLIT_TERMINAL, type Split } from '../../shared/model/splits.ts';
 import { KvRepo } from '../store/kv.ts';
 import { COMMAND_WAIT } from './commands.ts';
 
@@ -45,7 +45,16 @@ export interface Stay {
   notes: StayNote[];
   /** How many of the notes the turn that runs was given. */
   given?: number;
+  /** `rung` as that turn started: it has read that far at least, also when a stop or a crash kept it from saying how far. */
+  had?: number;
+  /** Its origin called it back (agents.split_tell {end}), and whether with "wake": it has one last turn, also after a restart. */
+  called?: boolean;
+  /** Whose task it was as the stay began: with a task given to somebody else since then, its place is gone (stay-life.ts). */
+  owner?: string;
 }
+
+/** What a part takes along to its next place: whether it rests, the notes it has not had, a call back. */
+export type Carried = Pick<Stay, 'rests' | 'restedAt' | 'notes' | 'given' | 'called'>;
 
 type Store = { db: Db } & Pick<RuntimeServices, 'clock'>;
 
@@ -90,6 +99,10 @@ export function resting(db: Db, split: Pick<Split, 'id' | 'status' | 'error'>): 
   return stayOf(db, split.id)?.rests ?? split.error === COMMAND_WAIT;
 }
 
+/** Does its origin still wait for this part? For one that stays only until its first rest: from then on it works for its place. */
+export const awaited = (db: Db, split: Pick<Split, 'id' | 'status'>): boolean =>
+  !SPLIT_TERMINAL.includes(split.status) && stayOf(db, split.id)?.restedAt === undefined;
+
 /** Nothing for a resting part to do here: no line and no note. Whether a command of it has word, commands.ts knows. */
 export const quietAt = (db: Db, stay: Stay): boolean => stay.rests && !stay.notes.length && !due(db, stay);
 
@@ -97,11 +110,12 @@ export const quietAt = (db: Db, stay: Stay): boolean => stay.rests && !stay.note
 /**
  * The part stays with this chat from now on. `read`: how far the turn that says so has the chat, else the agent's read mark
  * counts – what came after that is the part's to answer. Said again of the same place it changes nothing. A part that
- * stays elsewhere lets go of that first (stay-end.ts): two places are refused here, as is a chat another part holds.
+ * stays elsewhere lets go of that first (stay-life.ts moveStay, `carried`): two places are refused here, as is a chat
+ * another part holds.
  */
-export function beginStay(s: Store, input: { splitId: string; agentId: string; conversationId: string; taskId?: string; read?: number }): Stay {
+export function beginStay(s: Store, input: { splitId: string; agentId: string; conversationId: string; taskId?: string; owner?: string; read?: number }, carried?: Carried): Stay {
   return s.db.tx(() => {
-    const { splitId, agentId, conversationId, taskId } = input;
+    const { splitId, agentId, conversationId, taskId, owner } = input;
     const held = stayIn(s.db, agentId, conversationId);
     if (held?.splitId === splitId) return held;
     if (held) throw new WorkforceError('conflict', 'Another part of me stays there already.', { details: { splitId: held.splitId, conversationId } });
@@ -110,7 +124,7 @@ export function beginStay(s: Store, input: { splitId: string; agentId: string; c
     const mark = s.db.get<{ seq: number }>('SELECT read_seq AS seq FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NULL', [conversationId, agentId])?.seq;
     const last = lastSeq(s.db, conversationId);
     const from = Math.min(input.read ?? Number(mark ?? last), last); // not a member yet: no line there was for this agent
-    return save(s, { splitId, agentId, conversationId, ...(taskId ? { taskId } : {}), since: s.clock.now(), from, seen: from, rung: from, rests: false, notes: [] });
+    return save(s, { splitId, agentId, conversationId, ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), since: s.clock.now(), from, seen: from, rung: from, ...(carried ?? { rests: false, notes: [] }) });
   });
 }
 
@@ -133,29 +147,56 @@ export function noteStay(s: Store, splitId: string, text: string): boolean {
   });
 }
 
-/** A turn of the part starts: the notes it is given. After a turn that failed or was cut off they are the same ones again. */
+/** Its origin called it back: kept with the stay, because a part that rests may be started only after a restart. */
+export function callStay(s: Store, splitId: string, wake: boolean): void {
+  s.db.tx(() => {
+    const stay = stayOf(s.db, splitId);
+    if (stay) save(s, { ...stay, called: wake });
+  });
+}
+
+/** A turn of the part starts: the notes it is given. After a turn that failed they are the same ones again. */
 export function startStay(s: Store, splitId: string): StayNote[] {
   return s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return [];
-    save(s, { ...stay, rests: false, given: stay.notes.length });
+    save(s, { ...stay, rests: false, given: stay.notes.length, had: stay.rung });
     return stay.notes;
   });
 }
 
 /**
- * A turn of the part ended well, having read its chat up to `reached`; `rests`: nothing is left for it to go on with at
- * once (it does so after compacting). For a turn that failed this is not called: its lines and notes stay unread.
+ * A turn of the part ended well or a person stopped it, having read its chat up to `reached` (at least up to `had`); `rests`:
+ * nothing is left for it to go on with at once (it does so after compacting). For a turn that failed this is not called: its
+ * lines and notes stay unread.
  */
 export function turnRead(s: Store, splitId: string, reached: number | undefined, rests: boolean): Stay | undefined {
   return s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return undefined;
-    const { given = 0, ...rest } = stay;
+    const { given = 0, had = 0, ...rest } = stay;
     return save(s, {
-      ...rest, seen: Math.max(stay.seen, Math.min(reached ?? 0, lastSeq(s.db, stay.conversationId))), notes: stay.notes.slice(given),
+      ...rest, seen: Math.max(stay.seen, Math.min(reached ?? had, lastSeq(s.db, stay.conversationId))), notes: stay.notes.slice(given),
       rests, ...(rests ? { restedAt: s.clock.now() } : {}),
     });
+  });
+}
+
+/** The part leaves its place while a turn of it works: what that turn was given there is its to answer, so it is read. */
+export function hadRead(s: Store, splitId: string): void {
+  s.db.tx(() => {
+    const stay = stayOf(s.db, splitId);
+    if (stay?.had !== undefined) save(s, { ...stay, seen: Math.max(stay.seen, Math.min(stay.had, lastSeq(s.db, stay.conversationId))) });
+  });
+}
+
+/** A start that came to no turn (its agent was paused meanwhile): it rests as before, with all it had. One that never had a turn still has its first one to come. */
+export function fellBack(s: Store, splitId: string): void {
+  s.db.tx(() => {
+    const stay = stayOf(s.db, splitId);
+    if (!stay) return;
+    const { given: _given, had: _had, ...rest } = stay;
+    save(s, { ...rest, rests: stay.restedAt !== undefined });
   });
 }
 

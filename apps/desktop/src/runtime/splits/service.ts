@@ -6,9 +6,8 @@
 // group wakes the parent once ('child', coalesceKey splits:<groupId>) and its results reach the parent's next turn on
 // that thread (gather.ts pendingResults); agents.split_results reads any group of the agent's (B-080). The lane builds a split's TurnRequest from turnFor and inputFor
 // (results.ts: the part's brief and the results of the parts it builds on). Stops: splits.stop, agents.split_tell stop,
-// the person's work-stop ('work.state' stopped), pausing or archiving the agent ('agent.upserted') and deleting the chat
-// it was split in ('conversation.removed'; settled groups there, or of an archived agent, end too – nobody gathers them) –
-// watch(). Parts that wait for an account start when the dispatcher's gate fires the lanes (holds.ts, agents/dispatch-gate.ts).
+// and what comes as an event: all work stopped, the agent paused or archived, a chat deleted (watch.ts).
+// Parts that wait for an account start when the dispatcher's gate fires the lanes (holds.ts, agents/dispatch-gate.ts).
 // Boot recovery: reconcile.ts. Views: views.ts.
 // KI-Runde 17.11.2026 (decision 10): `agents.split {wait: true}` starts its parts at the call and waitFor holds that call
 // until they ended, until the wait's bound, until a line for that turn ends it (endWait – the dispatcher) or until the
@@ -24,9 +23,12 @@
 // with its input notes at its start; in memory – a restart drops it, the part's brief still holds its job).
 // 2.1.177: a background command a part started reports to that part, not to the agent (commandStarted, commandEnded – commands.ts);
 // so does a cloud job (cloud/jobs.ts).
+// 25.12.2026: a part can stay with a task or chat (stayWith; stays.ts, stay-life.ts). It rests when its turn is over; a line
+// there, a note (noteFor) or its call back starts it again, and its turns belong to that place, not to where it was split.
 // Owns: the split lifecycle (create, start, settle, gather, stop, reconcile) on the split repo. Never: runs a turn itself
 // (the dispatcher's lanes do), touches the parent's native session, ledger or chat, or nests groups (depth stays 1).
 
+import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { cleanOrigin } from '../../shared/model/origin.ts';
 import { SPLIT_LIMITS, type Split, type SplitGroup, type SplitGroupView, type SplitPartInput, type SplitTurn, type SplitView } from '../../shared/model/splits.ts';
@@ -34,20 +36,23 @@ import type { SplitCreateContext, SplitProgress, SplitRunEnd, SplitService } fro
 import { BUSY_GROUPS, LIVE_SPLITS, OPEN_GROUPS, SplitCore, isTerminal, type SplitServiceDeps } from './core.ts';
 import { checkCreate, checkTune, type CheckedPart } from './validate.ts';
 import { SplitRunner } from './runner.ts';
-import { cancelSplitWakes, groupEnded, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
+import { STAYS_NOWHERE } from '../context/stay-words.ts';
+import { markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
 import { workerNotes } from './results.ts';
 import { reconcileSplits, type SplitRecovery } from './reconcile.ts';
+import { moveStay } from './stay-life.ts';
+import { callStay, noteStay, resting, startStay, stayOf, type Stay } from './stays.ts';
 import { groupView, groupViews } from './views.ts';
 import type { SplitWaited } from './wait.ts';
+import { watchStops } from './watch.ts';
 import type { StartedCommand } from './commands.ts';
 
 export type { SplitServiceDeps } from './core.ts';
+export { CHAT_REMOVED } from './watch.ts';
 
 export const PARENT_STOPPED = 'Not started: the person stopped the turn that split.';
 /** Decision 10: a part whose waiting turn the person stopped. */
 export const WAIT_STOPPED = 'Stopped: the person stopped the turn that waited for it.';
-const WORK_STOPPED = 'Stopped: the person stopped all agent work.';
-export const CHAT_REMOVED = 'Stopped: the chat it was split in was deleted.';
 const LIST_LIMIT = 200;
 
 type ListQuery = { agentId?: string; parentRunId?: string; groupId?: string; conversationId?: string; active?: boolean; limit?: number };
@@ -191,7 +196,7 @@ export class SplitServiceImpl implements SplitService {
     this.core.read.delete(runId);
     if (status === 'stopped') {
       const groupIds = new Set(held.flatMap((id) => this.core.repo.getSplit(id)?.groupId ?? []));
-      for (const groupId of groupIds) this.runner.stop({ groupId }, HUMAN_ID, WAIT_STOPPED, { quiet: true });
+      for (const groupId of groupIds) this.runner.stop({ groupId }, HUMAN_ID, WAIT_STOPPED, { quiet: true, waited: true });
     } else if (status === 'done') {
       if (read.length) this.markGathered(runId, read);
     } else {
@@ -219,10 +224,11 @@ export class SplitServiceImpl implements SplitService {
     const folder = this.runner.folderOf(splitId);
     if (split.worktree && !folder) return undefined; // a worktree part never runs in the parent's folder
     const cwd = folder ?? group.cwd;
+    const place = stayOf(this.core.deps.db, splitId) ?? group; // its turn is for the place where it stays, and booked there
     return {
       splitId, groupId: group.id, idx: split.idx, of: split.of, title: split.title, parentRunId: group.parentRunId,
-      parentThread: group.thread, ...(group.conversationId ? { parentConversationId: group.conversationId } : {}),
-      ...(group.taskId ? { parentTaskId: group.taskId } : {}), context: split.context, ...(group.modeKey ? { modeKey: group.modeKey } : {}),
+      parentThread: group.thread, ...(place.conversationId ? { parentConversationId: place.conversationId } : {}),
+      ...(place.taskId ? { parentTaskId: place.taskId } : {}), context: split.context, ...(group.modeKey ? { modeKey: group.modeKey } : {}),
       ...(cwd ? { cwd } : {}), ...(split.model ? { model: split.model } : {}), ...(split.effort ? { effort: split.effort } : {}),
       ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
       ...(split.chat ? { chat: split.chat } : {}), // 13.11.2026: the chat its run is for
@@ -241,7 +247,7 @@ export class SplitServiceImpl implements SplitService {
     if (!split || !group) return [];
     const splits = this.core.repo.listSplits({ groupId: group.id });
     const notes = workerNotes(this.core.deps.runs, group, split, splits);
-    const told = this.notes.get(splitId) ?? []; // B-083: what was told to it before it started
+    const told = [...startStay(this.core.deps, splitId), ...(this.notes.get(splitId) ?? [])]; // B-083: what was told to it before it started, or while it rested
     this.notes.delete(splitId);
     // Live test L7: an attempt after a restart's put-back is told why it runs again (before the recap of the cut attempt's calls);
     // Einfach-Runde 29.11.2026: so is a part that waited for an account (holds.note) – one wording, agents/restart-note.ts.
@@ -266,17 +272,36 @@ export class SplitServiceImpl implements SplitService {
   noteFor(splitId: string, text: string): boolean {
     const split = this.core.repo.getSplit(splitId);
     if (!split || (split.status !== 'pending' && split.status !== 'queued')) return false;
-    this.notes.set(splitId, [...(this.notes.get(splitId) ?? []), { text, at: this.core.now() }]);
-    this.runner.goOn(splitId); // one that waits for its background command reads it now
+    if (!noteStay(this.core.deps, splitId, text)) this.keep(splitId, [{ text, at: this.core.now() }]);
+    this.runner.goOn(splitId); // one that waits for its background command, or rests, reads it now
     return true;
+  }
+
+  private keep(splitId: string, notes: Array<{ text: string; at: number }>): void {
+    if (notes.length) this.notes.set(splitId, [...(this.notes.get(splitId) ?? []), ...notes]);
+  }
+
+  stayWith(splitId: string, at?: { conversationId: string; taskId?: string; read?: number }): Stay | undefined {
+    const { repo, deps } = this.core;
+    const split = repo.getSplit(splitId);
+    if (!split) throw new WorkforceError('not_found', 'There is no such part.');
+    if (isTerminal(split.status)) throw new WorkforceError('conflict', 'That part has ended.');
+    const rested = resting(deps.db, split) && stayOf(deps.db, splitId) !== undefined;
+    const { stay, notes } = moveStay(this.core, split, at);
+    // Without its place it has one more turn, and that turn must know why it runs: nobody wrote to it there.
+    if (!stay) this.keep(splitId, [...notes, ...(rested ? [{ text: `${STAYS_NOWHERE} I bring back what my origin should know.`, at: this.core.now() }] : [])]);
+    this.runner.after(split.groupId);
+    return stay;
   }
 
   callBack(splitId: string, wake: boolean): boolean {
     const split = this.core.repo.getSplit(splitId);
     if (!split || !LIVE_SPLITS.includes(split.status)) return false;
     this.core.calledBack.set(splitId, wake);
+    callStay(this.core.deps, splitId, wake);
     this.core.repo.updateSplit(splitId, { notify: wake });
     this.core.emit([split.groupId]);
+    this.pump(); // one that rests has its last turn now
     return true;
   }
 
@@ -390,58 +415,6 @@ export class SplitServiceImpl implements SplitService {
     return reconcileSplits(this.core, this.runner);
   }
 
-  /**
-   * The stops that come as events (S13): the person's work-stop stops every running and waiting split; pausing or
-   * archiving an agent stops its splits; deleting a chat stops the groups split there. Settled groups whose block has no
-   * turn left to ride in (their chat deleted, their agent archived) end as stopped. Their origin is told each time (gather.ts
-   * groupEnded): that wake waits while it is paused or all work is stopped, and is dropped when it is archived. Returns the unsubscribe.
-   */
-  watch(): () => void {
-    const { bus } = this.core.deps;
-    const offs = [
-      bus.on('work.state', (state) => { if (state.stopped) this.stopLive({}, WORK_STOPPED); }),
-      // A resumed task's queued parts start. Deferred: the spend check announces the task once before it pauses it.
-      bus.on('task.upserted', () => queueMicrotask(() => this.pump())),
-      bus.on('agent.upserted', (agent) => {
-        if (agent.archivedAt !== undefined) {
-          this.stopLive({ agentId: agent.id }, `Stopped: ${agent.name} was archived.`);
-          this.endSettled({ agentId: agent.id }); // its fan-in wake is dropped: those results are never gathered
-        }
-        else if (agent.status === 'paused') this.stopLive({ agentId: agent.id }, `Stopped: ${agent.name} was paused.`);
-      }),
-      // The person deleted the chat: the work split there ends. Its origin reads so outside that chat – a task may still wait for it.
-      bus.on('conversation.removed', ({ id }) => {
-        try { this.runner.stop({ conversationId: id }, HUMAN_ID, CHAT_REMOVED, { chatGone: true }); } catch (error) { this.core.deps.log.warn('splits of a removed chat not stopped', { error: String(error) }); }
-        this.endSettled({ conversationId: id });
-      }),
-    ];
-    return () => { for (const off of offs) off(); };
-  }
-
-  /** Settled groups that can no longer be gathered (their chat is gone, their agent archived) end as stopped; their sessions go. */
-  private endSettled(q: { agentId?: string; conversationId?: string }): void {
-    try {
-      const groups = this.core.repo.listGroups({ ...q, statuses: ['settled'] });
-      this.core.commands.dropAll(q, q.agentId ? 'Stopped: its agent was archived.' : CHAT_REMOVED); // also of parts whose result was read
-      for (const group of groups) {
-        this.core.repo.updateGroup(group.id, { status: 'stopped' });
-        cancelSplitWakes(this.core, group);
-        if (q.conversationId) groupEnded(this.core, group, CHAT_REMOVED, true); // archived: nobody is left to wake
-        this.core.release(this.core.repo.listSplits({ groupId: group.id }));
-      }
-      this.core.emit(groups.map((group) => group.id));
-    } catch (error) {
-      this.core.deps.log.warn('settled splits not ended', { ...q, error: String(error) });
-    }
-  }
-
-  /** Stops as the person when anything still runs or waits there (cheap no-op otherwise). */
-  private stopLive(q: { agentId?: string }, reason: string): void {
-    try {
-      if (!this.core.repo.listSplits({ ...q, statuses: LIVE_SPLITS }).length) return;
-      this.runner.stop(q, HUMAN_ID, reason);
-    } catch (error) {
-      this.core.deps.log.warn('splits not stopped', { ...q, error: String(error) });
-    }
-  }
+  /** The stops that come as events; returns the unsubscribe. */
+  watch(): () => void { return watchStops(this.core, this.runner); }
 }

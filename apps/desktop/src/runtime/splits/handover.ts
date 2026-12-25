@@ -23,6 +23,7 @@ import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { upsert } from '../devices/sync/tables.ts';
 import type { Db } from '../db/database.ts';
 import { MOVED_AGAIN, withinPutBacks } from './reconcile.ts';
+import { stayOf } from './stays.ts';
 
 /** Why a part that had not ended stopped when its agent moved (Split.error). */
 export const MOVED_TEXT = 'Stopped: the agent moved to another PC before this part ended.';
@@ -113,7 +114,9 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
           const unended = OPEN.includes(split.status as typeof OPEN[number]);
           // Put back like a restart, but only while the part's runs (they travel with it) are within the put-back bound: a part that
           // flaps between PCs stays stopped with MOVED_TEXT. A part that had started does not count that attempt; one that never started just waits.
-          const runCount = s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM runs WHERE split_id = ?', [split.id as string])?.n ?? 0;
+          // Of one that stays (stays.ts) only the runs since it last rested count: in ten days it has many.
+          const rested = stayOf(s.db, split.id as string)?.restedAt ?? -1;
+          const runCount = s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM runs WHERE split_id = ? AND COALESCE(started_at, 0) > ?', [split.id as string, rested])?.n ?? 0;
           const again = cut(split) && withinPutBacks(runCount) ? { ...split, status: 'pending', ended_at: null, gathered_at: null, error: Number(split.attempts) > 0 ? MOVED_AGAIN : null, attempts: Math.max(0, Number(split.attempts) - 1) } : undefined;
           upsert(s.db, 'splits', resume && again ? again : unended ? { ...split, status: 'stopped', ended_at: split.ended_at ?? now, error: MOVED_TEXT } : split);
         }
