@@ -1,7 +1,7 @@
 name: Stable rights proof (throwaway)
 on:
   push:
-    branches: ['ci/stable-rights-8']
+    branches: ['ci/stable-rights-9']
 permissions:
   contents: read
 concurrency:

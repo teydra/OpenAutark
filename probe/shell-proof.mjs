@@ -952,7 +952,8 @@ const spans = () => { const all = sh('cat /data/local/tmp/wire.txt').split('\n')
 async function back(label) {
   if (helper()) return true;
   await awake(label);
-  if (SDK >= 33) for (let i = 0; i < (hand ? 1 : 2); i += 1) { await question(`${label}back`); if (await until(() => helper() !== '', hand ? 30_000 : 65_000, 1000)) return true; }
+  if (SDK >= 33) for (let i = 0; i < (hand ? 1 : 2); i += 1) { await question(`${label}back`); if (await until(() => helper() !== '', hand ? 30_000 : 95_000, 1000)) { if (i) say('LOOK it took the second question'); return true; } }
+  if (SDK >= 33 && !hand) check(false, `${label}the helper comes back without the person`);
   return byPerson(label);
 }
 const ended = async () => { plain(); if (setting('adb_wifi_enabled') === '1' && !helper()) sh('settings put global adb_wifi_enabled 0'); sh('input keyevent 3'); };
@@ -1013,7 +1014,7 @@ await step('14c the same while the display is off and the phone dozes', async ()
  *  moment, so that nothing starts Autark again. True when it was cut there. */
 async function cutInSearch(label, withHelper) {
   await set(label); await online(90_000); if (!check(await forget(), 'no such search is noted')) return false;
-  await sleep(Math.max(5000, crashedAt + 65_000 - Date.now())); // 12 and 13 can only be crashed: a second crash within a minute brings Android's window (run 51689712144, 31 a)
+  await sleep(Math.max(5000, crashedAt + 125_000 - Date.now())); // 12 and 13 can only be crashed: a second crash within two minutes brings Android's window (run 51689712144, 31 a: 60.1 s were too few)
   const name = `ps -A -o PID,NAME | awk '$2=="${APP}"{print $1}'`;
   writeFileSync('/tmp/cut.sh', `for i in $(seq 1 6000); do if [ "$(settings get global adb_wifi_enabled)" = 1 ]; then p=$(${name}); h=$(pidof autark_helper); run-as ${APP} kill -9 $p; ${withHelper ? 'kill -9 $h; ' : ''}settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0; sleep 0.3; q=$(${name}); if [ "$q" = "$p" ]; then am crash $p; echo crashed; fi; echo "ended $p, wireless debugging then $(settings get global adb_wifi_enabled)"; exit; fi; sleep 0.02; done; echo never\n`);
   adb('push', '/tmp/cut.sh', '/data/local/tmp/cut.sh'); wire(); marker('no-ports', true); sh('rm -f /data/local/tmp/cut.txt; (nohup sh /data/local/tmp/cut.sh > /data/local/tmp/cut.txt 2>&1 &)'); inApp('renew-soon', true);
@@ -1177,6 +1178,21 @@ await step('13d the person has switched USB debugging off', async () => {
 
 for (const name of existsSync(path.join(dataDir, 'logs')) ? execFileSync('ls', [path.join(dataDir, 'logs')], { encoding: 'utf8' }).split('\n').filter(Boolean) : []) for (const line of readFileSync(path.join(dataDir, 'logs', name), 'utf8').split('\n')) if (/adb through the app|second screen/i.test(line)) say('PC log:', line.slice(0, 260));
 try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
+/** Ends of Autark, its helper or Android itself that no step asked for, in all the kept logs. */
+const unasked = (dir) => {
+  const found = new Map();
+  for (const name of readdirSync(dir).filter((one) => /^logcat.*\.txt$/.test(one))) {
+    const all = readFileSync(path.join(dir, name), 'utf8').split('\n'), id = (line) => line.trim().split(/\s+/)[2], own = all.filter((line) => / E AndroidRuntime: /.test(line));
+    own.forEach((line, i) => {
+      if (!/FATAL EXCEPTION/.test(line)) return; const next = own.slice(i + 1, i + 40).filter((one) => id(one) === id(line)).slice(0, 2).map((one) => one.replace(/^.*AndroidRuntime: /, '')), system = /IN SYSTEM PROCESS/.test(line);
+      if (system || (next[0]?.startsWith(`Process: ${APP}`) && !/shell-induced crash|CrashedByAdb/.test(next[1] ?? ''))) found.set(`${line.trim().slice(0, 18)} ${id(line)}`, `${system ? 'Android itself: ' : ''}${next.join(' ')}`);
+    });
+    for (const line of all) if (/WATCHDOG KILLING SYSTEM PROCESS/.test(line) || new RegExp(`>>> (${APP.replaceAll('.', '\\.')}|autark_helper)\\S* <<<`).test(line)) found.set(line.trim().slice(0, 18), line.trim().slice(19));
+  }
+  return [...found].map((one) => one.join(' ').slice(0, 260));
+};
+rows.push(now = { name: '15 nothing ended that no step ended', result: 'passed', red: [], notes: [] }); const ends = unasked(out);
+check(!ends.length, `neither Autark nor Android ended without a step asking for it${ends.length ? `: ${ends.join(' ; ')}` : ''}`); if (now.red.length) now.result = 'RED';
 now = undefined; table();
 say(failures ? `RESULT ${failures} failed` : 'RESULT all passed');
 writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
