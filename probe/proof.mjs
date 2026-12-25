@@ -348,7 +348,7 @@ await step('2b words deleted while the PC cannot be reached', async () => {
   await back(); await agree('connected again', 'Paint the fence', 0);
   await cut(); await toBubble(); await eraseBubble(' fence'.length); await closeKeyboard(); await reopen(); await agree('deleted in the bubble, ended, still cut', 'Paint the', 0, { online: false, own: 'bubble' });
   await back(); await agree('connected again after the bubble', 'Paint the', 0);
-  await cut(); await toBubble(); await eraseBubble(12); await closeKeyboard(); await reopen(); await back(); await agree('all deleted in the bubble without the PC, connected again', '', 0);
+  await cut(); await toBubble(); await eraseBubble(12); await closeKeyboard(); await sleep(2500); await agree('all deleted in the bubble, still cut', '', 0, { online: false }); await reopen(); await agree('all deleted in the bubble, ended, still cut', '', 0, { online: false }); await back(); await agree('all deleted in the bubble without the PC, connected again', '', 0);
   put('fence', 'gone'); put('green', 'gone'); await account();
 });
 await step('2c words deleted while the phone was with another line of the PC', async () => {
@@ -359,6 +359,16 @@ await step('2c words deleted while the phone was with another line of the PC', a
   await cut(); setLineRow(first); say('the first line is back, with the old words'); await back(); await agree('back at the first line', 'Rake', 0);
   await toPage(); await writePage(''); put('leaves', 'gone'); await sleep(6000); await account();
 });
+await step('2g a whole text deleted in the page while the PC cannot be reached, then the same words written anew', async () => {
+  const words = 'Repair the gutter above the door';
+  await clean(); await toPage(); await writePage(words); await agree('written', words, 0, { picture: false }); await cut();
+  await toPage(); await writePage(''); await sleep(2500); await agree('all deleted in the page, still cut', '', 0, { online: false });
+  await reopen(); await agree('all deleted in the page, ended, still cut', '', 0, { online: false }); await back(); await agree('all deleted in the page, connected again', '', 0);
+  await toPage(); await writePage(words); await agree('written once more', words, 0, { picture: false }); await cut();
+  await toPage(); await writePage(''); await sleep(2500); await agree('deleted once more, still cut', '', 0, { online: false, picture: false });
+  await toPage(); await writePage(words); await sleep(1500); await back(); await agree('the same words written anew without the PC, connected again', words, 0);
+  await toPage(); await writePage(''); await agree('and deleted with a connection', '', 0, { picture: false }); put('gutter', 'gone'); await account();
+});
 await step('2d a recording nobody transcribed, deleted in the page', async () => {
   await clean(); await placeSound(); put('recording', 'gone'); await shot('2d-recording-bubble'); await toPage();
   const came = await until(async () => (await pageLine()).files === 1, 30_000); check(came, `the recording stands in the page too (${JSON.stringify(await pageLine())})`); await shot('2d-recording-page');
@@ -367,11 +377,11 @@ await step('2d a recording nobody transcribed, deleted in the page', async () =>
 await step('2e a recording nobody transcribed, deleted in the bubble while the PC cannot be reached', async () => {
   await clean(); await placeSound(); put('recording', 'gone'); await toPage(); await until(async () => (await pageLine()).files === 1, 30_000); await cut();
   await toBubble(); const chip = (await ours()).find((node) => /, remove$/i.test(node.desc || node.text)); if (!check(chip, 'the recording can be removed in the bubble')) { say('on the screen:', wordsOf(await ours())); return; }
-  await tapAt(chip.at); await sleep(1500); await shot('2e-tapped'); await agree('deleted in the bubble, still cut', '', 0, { online: false, own: 'bubble' }); await reopen(); await back(); await agree('deleted in the bubble, ended, connected again', '', 0); await account();
+  await tapAt(chip.at); await sleep(1500); await shot('2e-tapped'); await agree('deleted in the bubble, still cut', '', 0, { online: false }); await reopen(); await agree('deleted in the bubble, ended, still cut', '', 0, { online: false }); await back(); await agree('deleted in the bubble, ended, connected again', '', 0); await account();
 });
 await step('2f a recording deleted in the page while the PC cannot be reached', async () => {
   await clean(); await placeSound(); put('recording', 'gone'); await toPage(); await until(async () => (await pageLine()).files === 1, 30_000); await sleep(3000); await cut();
-  await toPage(); say('removed in the page:', await removeChips()); await sleep(2000); await reopen(); await agree('deleted in the page, ended, still cut', '', 0, { online: false, own: 'page' }); await back(); await agree('deleted in the page, connected again', '', 0); await account();
+  await toPage(); say('removed in the page:', await removeChips()); await sleep(2000); await agree('deleted in the page, still cut', '', 0, { online: false }); await reopen(); await agree('deleted in the page, ended, still cut', '', 0, { online: false }); await back(); await agree('deleted in the page, connected again', '', 0); await account();
 });
 
 // ===== 3. three unsent tasks are three entries
