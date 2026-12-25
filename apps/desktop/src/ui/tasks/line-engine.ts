@@ -2,7 +2,8 @@
 // all the time"): what stands in the field is kept on this device at once (lib/outbox.ts, taskdraft) and on the PC
 // shortly after (tasks.saveDraft), where the phone's bubble has it, too. When both sides changed it, their words and
 // recordings come together (shared/model/task-draft.ts mergeDraft) from the state both last agreed on; nothing is
-// overwritten. While a line is being given (Line.giving) it holds still: neither read nor saved until it is gone.
+// overwritten. While the PC is away the phone's bubble hears over the app what he deletes here, and the page what he deletes there.
+// While a line is being given (Line.giving) it holds still: neither read nor saved until it is gone.
 // The line is only what is being written now: a row the merge has no place for, or one no task got, is an entry of its own
 // (line-entries.ts), never glued to other words. Only where this device can't keep an entry do its words stand in the line.
 // A person of the organisation has no PC draft: the line and outgoing tasks then stay in that person's own outbox.
@@ -19,7 +20,7 @@ import { withPickedLock } from '../lib/local-file-store.ts';
 import { saveLocalFile } from '../lib/local-files.ts';
 import { RpcError } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { agreedId, baseFor, blank, bodyOf, EMPTY, mergeFrom, remember, same, sameState, underneath, type Agreed, type Body } from './line-base.ts';
+import { agreedId, baseFor, blank, bodyOf, droppedOf, EMPTY, leavingOf, mergeFrom, remember, same, sameState, toSave, underneath, unheard, type Agreed, type Body } from './line-base.ts';
 import { deliver, source, uploaded, type PendingLine } from './line-delivery.ts';
 import type { Sent } from './line-drafts.ts';
 import { LineOnDevice } from './line-device.ts';
@@ -27,6 +28,8 @@ import { claim, editEntry, leaveEntry, removeEntry, sendEntry, setAside } from '
 
 /** Typing reaches the PC this often, not per key. */
 const SAVE_MS = 600;
+/** A field that stood empty this long is cleared, not about to be written anew (the bubble's: TodoButton.REST_MS). */
+const REST_MS = 1_500;
 /** Saves without an answer that are remembered (a line that keeps losing its link). */
 const SENT_MAX = 5;
 const NAME_MAX = 200; // runtime/rpc/handlers/task-center.ts
@@ -48,6 +51,10 @@ export class LineSync extends LineOnDevice {
   private retry: ReturnType<typeof setTimeout> | undefined;
   /** What the PC does not take of the line as it is (tooBig was said). */
   private over: 'words' | 'files' | undefined;
+  private emptied: ReturnType<typeof setTimeout> | undefined;
+  private rested = false;
+  /** What the bubble was last told as deleted here. */
+  private passed: string | undefined;
 
   /** This session may have the line: what an earlier page kept is in the field again. */
   async begin(): Promise<void> {
@@ -63,6 +70,7 @@ export class LineSync extends LineOnDevice {
     this.dispose?.();
     clearTimeout(this.timer);
     clearTimeout(this.retry);
+    clearTimeout(this.emptied);
     this.storage.reset();
   }
 
@@ -106,8 +114,38 @@ export class LineSync extends LineOnDevice {
   bubble(): void {
     if (this.stopped || !this.ready) return;
     this.tell();
+    this.passed = undefined;
     this.checkQueue = true;
     void this.round();
+  }
+
+  /** The page goes out of sight: an empty field is not about to be written anew. */
+  rest(): void {
+    if (this.stopped || !this.ready) return;
+    this.rested = !this.current().text;
+    this.passOn();
+  }
+
+  private watchEmpty(): void {
+    if (!this.base.body.text || this.current().text) {
+      clearTimeout(this.emptied);
+      this.emptied = undefined;
+      this.rested = false;
+    } else if (!this.rested) this.emptied ??= setTimeout(() => { this.emptied = undefined; this.rest(); }, REST_MS);
+  }
+
+  /** While the PC is away the bubble hears from here what is deleted; otherwise the PC tells it. */
+  private passOn(): void {
+    if (this.stopped || !this.ready || this.handingOff || this.d.line.giving.peek()) return;
+    this.watchEmpty();
+    if (this.d.open()) return;
+    const what = droppedOf(this.base, this.current(), this.rested);
+    const now = JSON.stringify(what);
+    if (!what || now === this.passed || !this.d.dropped?.(what)) return;
+    this.passed = now;
+    if (!what.text || this.base.cleared) return;
+    this.base = { ...this.base, cleared: true };
+    void this.keep();
   }
 
   /** The person's steps on one entry (line-entries.ts). `edit` answers the id the words have now. */
@@ -204,6 +242,7 @@ export class LineSync extends LineOnDevice {
     void this.keep();
     if (!this.dirty()) this.over = undefined; // as the PC has it: it fits
     if (this.d.line.giving.peek()) return;
+    this.watchEmpty();
     const empty = same(this.current(), EMPTY);
     if (empty) this.checkQueue = true;
     if (!this.checkQueue && !this.dirty() && !this.stale) return;
@@ -227,6 +266,7 @@ export class LineSync extends LineOnDevice {
         if (!this.stopped) this.failed(error);
       } finally {
         this.running = null;
+        this.passOn();
         // A Give may have arrived while a draft upload was being refused. Do not lose its turn.
         if (this.again && this.checkQueue && !this.stopped) void this.round();
       }
@@ -257,7 +297,11 @@ export class LineSync extends LineOnDevice {
         return;
       }
     }
-    if (this.d.open()) await this.draft(held);
+    if (this.d.open()) return this.draft(held);
+    const there = this.base.given ? undefined : this.d.droppedThere?.();
+    const leaving = there && sameState(there, this.base) ? leavingOf(this.base, there, this.current()) : undefined;
+    // Deleted in the bubble while the PC is away: here that part goes as if the PC's line had lost it.
+    if (leaving && !await this.join(leaving, EMPTY, leaving.body.text ? { ...this.base, cleared: true } : this.base, this.sent, held)) this.checkQueue = true;
   }
 
   private async forward(first: PendingLine): Promise<void> {
@@ -299,7 +343,7 @@ export class LineSync extends LineOnDevice {
     }
     if (this.d.localOnly) return;
     if (this.current().attachments.some((file) => source(file) === file.fileId)) { this.again = true; return; }
-    const save: Sent = { id: this.d.id(), body: this.current() };
+    const save: Sent = { id: this.d.id(), body: toSave(this.base, this.current()) };
     this.sent = [...this.sent, save].slice(-SENT_MAX);
     await this.keep(); // the page may close before the answer
     if (this.stopped || !this.d.open()) return;
@@ -355,8 +399,9 @@ export class LineSync extends LineOnDevice {
     const own = this.sent.find((save) => save.id === theirs.save); // its answer got lost: both agreed on it after all
     const base: Agreed = own ? { store: theirs.store, rev: theirs.rev, body: own.body, ...(own.said === undefined ? {} : { said: own.said }) }
       : baseFor(theirs, this.base, this.others);
-    const next: Agreed = { ...(sameState(theirs, base) ? base : {}), store: theirs.store, rev: theirs.rev, body: bodyOf(theirs) };
-    return this.join(base, bodyOf(theirs), next, [], held);
+    const old = !own && unheard(base, theirs); // its words are the cleared ones, and stay so until this side saved
+    const next: Agreed = { ...(sameState(theirs, base) ? base : {}), ...(old ? { cleared: true } : {}), store: theirs.store, rev: theirs.rev, body: bodyOf(theirs) };
+    return this.join(base, { ...bodyOf(theirs), ...(old ? { text: '' } : {}) }, next, [], held);
   }
 
   /** What has no place in the merged line is kept first, then the line shown: a page that closes between the two merges again. */

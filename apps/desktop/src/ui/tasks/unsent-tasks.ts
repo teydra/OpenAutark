@@ -8,7 +8,7 @@ import { computed, signal } from '@preact/signals';
 import type { DraftState } from '../../shared/model/task-draft.ts';
 import { toastError } from '../lib/toasts.ts';
 import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
-import { idOfLine } from './line-base.ts';
+import { idOfLine, type Dropped } from './line-base.ts';
 import type { LineSync } from './line-engine.ts';
 import { waitingLines } from './page-state.ts';
 
@@ -78,11 +78,25 @@ export const bubbleLines = (): DraftState[] => bubbleTasks.peek().flatMap(({ lin
 /** Tells the bubble that this agreed line went out here. */
 export const tellTook = ({ store, rev }: DraftState): boolean => nativeCan('bubbleTasks') && sendNative({ t: 'bubble.took', store, rev });
 
+let droppedThere: Dropped | undefined;
+/** What he deleted of an agreed line in the bubble, as it last said. */
+export const bubbleDropped = (): Dropped | undefined => droppedThere;
+/** Tells the bubble what he deleted of this agreed line here. */
+export const tellDropped = (what: Dropped): boolean => nativeCan('bubbleTasks') && sendNative({ t: 'bubble.gone', ...what });
+
+function parseDropped(value: unknown): Dropped | undefined {
+  const gone = value as Partial<Dropped> | null | undefined;
+  if (typeof gone?.store !== 'string' || typeof gone.rev !== 'number') return undefined;
+  const files = (Array.isArray(gone.files) ? gone.files : []).filter((id) => typeof id === 'string');
+  return { store: gone.store, rev: gone.rev, ...(gone.text === true ? { text: true } : {}), ...(files.length ? { files } : {}) };
+}
+
 /** Once, with the page's line. `sync`: the one of the person here now. */
 export function startBubbleTasks(sync: () => LineSync | undefined): void {
   onNative('bubble.tasks', (msg) => {
     const list = (Array.isArray(msg.list) ? msg.list : []).map(parse).filter((task) => task !== undefined);
     bubbleTasks.value = list;
+    droppedThere = msg.away === true ? undefined : parseDropped(msg.gone);
     if (msg.away === true) { // the phone is locked: nothing left, it is only not shown
       for (const edit of written.values()) edit.again = true;
       return;

@@ -72,12 +72,14 @@
 // {instead?}), app → page myId {id, result} | {id, error}, myId.updated, myId.show (replayed); 'status' says myId:true
 // (shell/my-id/door.ts).
 // UNSENT TASKS 25.12.2026: app → page bubble.tasks {list: [{id, text, files: [{name, kind: 'audio' | 'image' | 'file'}], to?, state:
-// 'held' | 'waiting' | 'sending', note?, at, line?: {store, rev}}], away?} (replayed; at every page load and change) – the tasks the
+// 'held' | 'waiting' | 'sending', note?, at, line?: {store, rev}}], away?, gone?} (replayed; at every page load and change) – the tasks the
 // to-do bubble has not sent, only of the company on screen; `line`: the agreed line (tasks.draft) a task was, gone once its words
 // change; away:true with an empty list: locked or not running, so nothing left, it is only not shown. Page → app bubble.task {id,
 // act: 'send' | 'delete' | 'text', text?} – the next list is the answer; for a task on its way or gone the list alone. Page → app
 // bubble.took {store, rev} – the page made a task of this agreed line, so the bubble's line loses it; for a task with `line` the
-// page does the same. 'status' says bubbleTasks:true (tasks/unsent-tasks.ts).
+// page does the same. `gone` {store, rev, text?: true, files?: [fileId]}, and page → app bubble.gone with the same fields: what he
+// deleted of this agreed line on one side (all its words, those recordings), for the other while the PC is away. 'status' says
+// bubbleTasks:true (tasks/unsent-tasks.ts).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface

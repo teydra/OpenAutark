@@ -8,7 +8,7 @@ import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import type { PendingLine } from '../../../src/ui/tasks/line-delivery.ts';
 import type { LineSync } from '../../../src/ui/tasks/line-engine.ts';
 import { waitingLines } from '../../../src/ui/tasks/page-state.ts';
-import { bubbleLines, sendingLine, startBubbleTasks, tellTook, UnsentEdit, unsentTasks } from '../../../src/ui/tasks/unsent-tasks.ts';
+import { bubbleDropped, bubbleLines, sendingLine, startBubbleTasks, tellDropped, tellTook, UnsentEdit, unsentTasks } from '../../../src/ui/tasks/unsent-tasks.ts';
 
 const own = (id: string, at: number, more: Partial<PendingLine> = {}): PendingLine =>
   ({ id, at, text: id, attachments: [], picked: null, dropped: [], sound: { files: [] }, ...more });
@@ -197,9 +197,29 @@ test('words of a bubble task that left, and the storage is full: the next list t
   assert.deepEqual(steps.filter((step) => step.startsWith('edit')), ['edit  Ask Anna', 'edit  Ask Anna']);
 });
 
+test('what he deleted of the agreed line crosses in both directions; a locked phone says nothing, and what is no such note is none', () => {
+  steps = [];
+  app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: true, files: ['a', 7], more: 1 } });
+  assert.deepEqual(bubbleDropped(), { store: 's', rev: 3, text: true, files: ['a'] });
+  assert.deepEqual(steps, ['bubble'], 'the line looks at it');
+  app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: 'yes', files: 'a' } });
+  assert.deepEqual(bubbleDropped(), { store: 's', rev: 3 }, 'nothing of it is named');
+  for (const gone of [undefined, null, 'x', { rev: 3, text: true }, { store: 's', rev: '3', text: true }]) {
+    app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: true } });
+    app({ t: 'bubble.tasks', list: [], gone });
+    assert.equal(bubbleDropped(), undefined);
+  }
+  app({ t: 'bubble.tasks', list: [], gone: { store: 's', rev: 3, text: true }, away: true });
+  assert.equal(bubbleDropped(), undefined);
+  sent = [];
+  assert.ok(tellDropped({ store: 's', rev: 3, files: ['a'] }));
+  assert.deepEqual(sent, [{ t: 'bubble.gone', store: 's', rev: 3, files: ['a'] }]);
+});
+
 test('an app from before it hears nothing', () => {
   app({ t: 'status' });
   sent = [];
   assert.equal(tellTook({ store: 's', rev: 3 }), false);
+  assert.equal(tellDropped({ store: 's', rev: 3, text: true }), false);
   assert.deepEqual(sent, []);
 });

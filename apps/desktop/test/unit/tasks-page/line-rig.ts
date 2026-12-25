@@ -8,6 +8,7 @@ import type { Attachment } from '../../../src/shared/model/chat.ts';
 import type { DraftState, SaveTaskDraft, TaskDraft } from '../../../src/shared/model/task-draft.ts';
 import { NO_CHOICE, type PhraseChoice } from '../../../src/shared/model/task-line.ts';
 import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
+import type { Dropped } from '../../../src/ui/tasks/line-base.ts';
 
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = {};
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
@@ -86,7 +87,7 @@ let seq = 0;
 export function side(server: ReturnType<typeof pc>, kv = storage()) {
   const line = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false) };
   const gone: string[] = [], tooBig: string[] = [];
-  const bubble = { took: [] as DraftState[], taken: [] as DraftState[], listens: false };
+  const bubble = { took: [] as DraftState[], taken: [] as DraftState[], dropped: [] as Dropped[], gone: undefined as Dropped | undefined, listens: false };
   const state = { open: true, loseAnswers: 0, expire: 0, calls: 0, block: undefined as Promise<void> | undefined };
   const link = () => { if (!state.open) throw lost(); if (state.expire > 0) { state.expire -= 1; throw lost(); } }; // expire: no answer in time, the link stays
   const sync = new LineSync({
@@ -94,6 +95,7 @@ export function side(server: ReturnType<typeof pc>, kv = storage()) {
     queue: new LineOutbox('owner', kv),
     box: new LineDrafts('taskdraft:', kv),
     took: (agreed) => { if (bubble.listens) bubble.took.push(agreed); return bubble.listens; }, taken: () => bubble.taken,
+    dropped: (what) => { if (bubble.listens) bubble.dropped.push(what); return bubble.listens; }, droppedThere: () => bubble.gone,
     open: () => state.open, id: () => `save${++seq}`, zone: () => 'UTC',
     read: async () => { state.calls += 1; link(); await state.block; return structuredClone(server.line); },
     save: async (draft) => {
