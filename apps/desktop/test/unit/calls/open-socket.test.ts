@@ -161,6 +161,20 @@ test('openai: a session stands once its settings are taken; a model that refuses
   (await opening).close();
 });
 
+test('openai: its regional addresses are its own too: a model refused there is left for the next one', async () => {
+  for (const baseUrl of [undefined, 'https://eu.api.openai.com/v1', 'https://us.api.openai.com/v1']) {
+    const server = fakeConnect();
+    const opening = new OpenAiRealtime({ key: 'k', baseUrl, connect: server.connect }).open(config, events([])).then(() => 'open', (error: Error) => error);
+    server.last().message({ type: 'session.created' });
+    server.last().message({ type: 'error', error: { code: 'invalid_value' } });
+    assert.ok(await opening instanceof ModelRefused, String(baseUrl));
+  }
+  const elsewhere = fakeConnect(); // a server that only sounds like it
+  const opening = new OpenAiRealtime({ key: 'k', baseUrl: 'https://api.openai.com.example.org/v1', connect: elsewhere.connect }).open(config, events([]));
+  elsewhere.last().message({ type: 'session.created' });
+  (await opening).close();
+});
+
 test('one open path: neither adapter owns a timer or a cancel listener of its own', () => {
   for (const file of ['openai.ts', 'gemini-live.ts']) {
     const source = readFileSync(new URL(`../../../src/runtime/calls/realtime/${file}`, import.meta.url), 'utf8');

@@ -258,6 +258,8 @@ export interface LiveVoiceSession extends VoiceHush {
   tell(text: string): void;
   /** A line typed into the chat during the call: a person's own words as context, never system authority. */
   typed?(text: string): void;
+  /** What the person said to a session that never answered: their own words again, to be answered now. An engine without it is told of them (tell). */
+  asked?(words: string): void;
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;

@@ -74,7 +74,7 @@ export class OpenAiRealtime implements VoiceEngine {
 
   open(config: VoiceEngineConfig, events: VoiceEngineEvents, signal?: AbortSignal): Promise<VoiceEngineSession> {
     const url = realtimeUrl(this.options.baseUrl, config.model);
-    const answers = url.startsWith('wss://api.openai.com/'); // OpenAI says whether it took the settings; a compatible server may not
+    const answers = /^wss:\/\/([a-z]+\.)?api\.openai\.com\//.test(url); // OpenAI says whether it took the settings; a compatible server may not
     return openSocketSession({
       connect: () => this.options.connect(url, { Authorization: `Bearer ${this.options.key}` }),
       make: (socket) => new OpenAiSession(socket),

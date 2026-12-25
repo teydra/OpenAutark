@@ -114,6 +114,10 @@ class SocketVoiceSession implements LiveVoiceSession {
     this.inner.addText('user', text); // context, no answer asked for
   }
 
+  asked(words: string): void {
+    this.inner.addText('user', words, { respond: true });
+  }
+
   tell(text: string): void {
     const line = text.trim();
     if (!line) return;

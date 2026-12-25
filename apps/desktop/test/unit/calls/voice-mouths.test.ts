@@ -7,24 +7,22 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { ARRIVAL, MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
+import { ARRIVAL, MOUTH, OUTPUT_CUT, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { CallLog, callRowId, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { callRowId, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
-import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-voices.ts';
-import { REFUSED_MS } from '../../../src/runtime/calls/realtime/newest.ts';
-import { MUTE_MS, MUTE_RENEWS, RENEW_MS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
-import { GPT_LIVE_MODEL, type LiveFetch } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { MUTE_OUT_MS } from '../../../src/runtime/calls/realtime/newest.ts';
+import { MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { GPT_LIVE_MODEL } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { AUDIO_PORT_LEG } from '../../../src/shared/model/call.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
-import { fakeConnect } from './fake-socket.ts';
-import { ClockTimers, VOICE, fakeSession, liveSetup } from './live-fixture.ts';
+import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
+import { DEVICE, KEY, NEWER, liveApi, plan, voices } from './voices-fixture.ts';
 
 // ------------------------------------------------------------------ the hub
 
@@ -113,45 +111,6 @@ test('M-1 hub: a session replaced under its key – the old one\'s end leaves th
 });
 
 // ------------------------------------------------------------------ VoiceCalls
-
-const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', home: 'h', planVoice: true, state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as unknown as Account;
-const DEVICE = { key: 'pc-1', name: 'PC' };
-const KEY = { id: 'acc_key', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as Account;
-const NEWER = 'gpt-live-9';
-
-/** VoiceCalls on a fake engine and a fake hub that records every attach; `account`: the one login there is, `listed`: the models it lists; `fetch`: the real engines on that network instead. */
-function voices(account: Account = plan, listed: string[] = [], fetch?: LiveFetch) {
-  const h = harness();
-  h.org.add(agent('ag_ava', 'Ava'));
-  h.org.add(agent('ag_ben', 'Ben'));
-  const chat = h.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: HUMAN_ID, lead: 'ag_ava' });
-  Object.assign(h.services, {
-    settings: { get: () => ({ profile: { name: 'Stan' }, voice: { realtime: 'auto' }, routing: { allowPaidFallback: true } }) },
-    accounts: { list: () => [account], get: () => account, apiKey: async () => 'sk-test' },
-    catalog: { list: () => listed.map((model) => ({ provider: account.provider, model, accounts: [] })) },
-  });
-  const services = h.services as unknown as RuntimeServices;
-  const log = new CallLog(() => services);
-  const timers = new ClockTimers(h.clock);
-  const shown: string[] = []; // the models the hub was told after the attach
-  const opened: Array<{ session: LiveVoiceSession & { said: string[] }; events: LiveVoiceEvents; offer?: string; voice?: string; model: string }> = [];
-  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (config, events, media) => {
-    opened.push({ session: fakeSession(), events, offer: media.offer, voice: config.voice, model: candidate.model });
-    return { session: opened.at(-1)!.session, answer: `v=0 answer ${opened.length}`, model: candidate.model };
-  } });
-  const attached: Array<{ session: LiveVoiceSession; mouth?: VoiceMouth; closed: Array<string | undefined> }> = [];
-  const hub = { setVoiceModel: (_callId: string, model: string) => { shown.push(model); }, attachVoice: (_callId: string, session: LiveVoiceSession, _voice: unknown, mouth?: VoiceMouth) => {
-    const one = { session, mouth, closed: [] as Array<string | undefined> };
-    attached.push(one);
-    return { heardPartial: () => undefined, heard: () => undefined, said: () => undefined, speechStarted: () => undefined, answerStarted: () => undefined, answerDone: () => undefined,
-      delegated: () => undefined, toolCall: async () => '', usage: () => undefined, error: () => undefined, closed: (reason?: string) => { one.closed.push(reason); } } as LiveVoiceEvents;
-  } };
-  const voice: VoiceCalls = new VoiceCalls({ services: () => services, log, fetch: fetch ?? (async () => { throw new Error('no network'); }), connect: fakeConnect().connect, engine: fetch ? undefined : engine, timers, hub: () => hub as never });
-  const control: Array<Record<string, unknown>> = [];
-  h.bus.on('calls.voiceControl' as never, ((data: { event: Record<string, unknown> }) => { control.push(data.event); }) as never);
-  const start = async (device = DEVICE) => { const callId = log.start(chat.id, device); await voice.connect(callId, device.key, 'v=0 offer'); return callId; };
-  return { h, log, voice, timers, opened, attached, shown, control, start, chat };
-}
 
 test('M-1 VoiceCalls: a mouth opens beside the shared voice without closing it; its end ends only itself', async () => {
   const v = voices();
@@ -318,16 +277,6 @@ test('M-1 watchdog: a tell with no answer in 3 s renews the session through its 
   v.voice.stop();
 });
 
-/** OpenAI's session creation: every model opens; `asked` in order. */
-function liveApi() {
-  const asked: string[] = [];
-  const fetch: LiveFetch = async (_url, init) => {
-    if (init.body) asked.push(String(JSON.parse(init.body).session.model));
-    return { status: 201, headers: { get: () => null }, text: async () => JSON.stringify({ session: { id: `sess_${asked.length}` }, transport: { sdp: 'v=0 answer' } }) };
-  };
-  return { asked, fetch };
-}
-
 test('watchdog, 7.1.39: a newer GPT-Live model that opens and never answers – the renewal takes the tested one, and so does the next call', async () => {
   const api = liveApi();
   const v = voices(KEY, [NEWER, GPT_LIVE_MODEL], api.fetch);
@@ -343,9 +292,9 @@ test('watchdog, 7.1.39: a newer GPT-Live model that opens and never answers – 
   v.log.end(callId);
   v.log.end(await v.start());
   assert.deepEqual(api.asked.slice(2), [GPT_LIVE_MODEL], 'the next call does not begin with three silent seconds');
-  v.h.clock.advance(REFUSED_MS);
+  v.h.clock.advance(MUTE_OUT_MS);
   await v.start();
-  assert.deepEqual(api.asked.slice(3), [NEWER], 'after the hour it gets its chance again');
+  assert.deepEqual(api.asked.slice(3), [NEWER], 'after a day it gets its chance again');
   v.voice.stop();
 });
 

@@ -10,8 +10,8 @@ import type { LiveVoiceEvents } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { ModelRefused } from '../../../src/runtime/calls/realtime/engine.ts';
-import { modelsToTry, newestThatOpens, REFUSED_MS, RefusedModels } from '../../../src/runtime/calls/realtime/newest.ts';
-import { engineCandidates, GPT_LIVE_USD_PER_MIN, openedAs, socketCandidate, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
+import { modelsToTry, MUTE_OUT_MS, newestThatOpens, REFUSED_MS, RefusedModels } from '../../../src/runtime/calls/realtime/newest.ts';
+import { afterMute, engineCandidates, GPT_LIVE_USD_PER_MIN, openedAs, socketCandidate, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { GPT_LIVE_MODEL, type LiveFetch } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { engineFor } from '../../../src/runtime/calls/voice/voice-engines.ts';
 import { fakeConnect } from './fake-socket.ts';
@@ -163,4 +163,22 @@ test('the offer names the newest model; a price stands only beside the model it 
   const google = socketCandidate({ account: { ...KEY, provider: 'google' }, model: 'gemini-live-1', models: ['gemini-live-1', 'gemini-4-live'] });
   assert.equal(google.offer.perMinuteUsd, undefined);
   assert.equal(openedAs(google, 'gemini-4-live').offer.perMinuteUsd, 0.02);
+});
+
+test('a newer model that opened keeps the tested one behind it: once it stays silent that one opens, and it is out for a day', () => {
+  const at = { now: 1_000_000 };
+  const refused = new RefusedModels(() => at.now);
+  const ran = openedAs(gptLive([NEWER, GPT_LIVE_MODEL]), NEWER);
+  assert.deepEqual([ran.model, ran.models, ran.last], [NEWER, undefined, GPT_LIVE_MODEL], 'a renewal without a fault opens the same one');
+  const next = afterMute(ran, refused)!;
+  assert.deepEqual([next.model, next.offer.model, next.offer.perMinuteUsd, next.last], [GPT_LIVE_MODEL, GPT_LIVE_MODEL, GPT_LIVE_USD_PER_MIN, undefined]);
+  at.now += MUTE_OUT_MS - 1;
+  assert.ok(refused.has(KEY.id, NEWER));
+  at.now += 1;
+  assert.ok(!refused.has(KEY.id, NEWER));
+
+  const tested = openedAs(gptLive([NEWER, GPT_LIVE_MODEL]), GPT_LIVE_MODEL);
+  assert.equal(tested.last, undefined);
+  assert.equal(afterMute(tested, refused), tested, 'the tested one has nothing behind it');
+  assert.ok(!refused.has(KEY.id, GPT_LIVE_MODEL), 'and is never left out');
 });

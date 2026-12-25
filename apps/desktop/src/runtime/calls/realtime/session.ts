@@ -130,7 +130,7 @@ export class RealtimeCalls {
     try {
       if (session.closed) throw new WorkforceError('unavailable', session.closed);
       // the cost lock right before the provider is connected, and for as long as it talks
-      const mayCost = () => assertChargeAllowed(this.s.settings, this.s.accounts.get(choice.account.id) ?? choice.account, 'realtime voice session', { now: this.s.clock.now(), model: session.model });
+      const mayCost = () => assertChargeAllowed(this.s.settings, this.s.accounts.get(choice.account.id) ?? choice.account, 'realtime voice session', { now: this.s.clock.now(), model: session.handle?.model ?? session.model });
       mayCost();
       session.off.push(this.s.bus.on('settings.updated', () => {
         try { mayCost(); } catch (error) {
@@ -264,7 +264,7 @@ export class RealtimeCalls {
       }),
       said: (text: string) => this.write(session, () => this.s.chats.send({
         conversationId: session.conversationId, body: text, authorId: session.agentId, authorKind: 'agent', silent: true,
-        meta: { via: 'voice', model: session.model, call: call(`agent:${session.agentId}`, this.s.org.get(session.agentId)?.name ?? 'Agent', true) },
+        meta: { via: 'voice', model: session.handle?.model ?? session.model, call: call(`agent:${session.agentId}`, this.s.org.get(session.agentId)?.name ?? 'Agent', true) },
       })),
       delegated: (request: string) => { if (!session.handle?.hub) this.handOver(session, request); }, // with the hub the Bridge hands it to the agent
       error: (message: string) => this.push(session, { type: 'error', message }),

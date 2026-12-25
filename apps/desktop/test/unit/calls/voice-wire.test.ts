@@ -12,7 +12,7 @@ import { DIGEST_EVERY_MS } from '../../../src/runtime/calls/live/digest.ts';
 import type { VoiceEngine, VoiceEngineEvents, VoiceEngineSession } from '../../../src/runtime/calls/realtime/engine.ts';
 import { engineCandidates, socketCandidate, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { createSocketVoice } from '../../../src/runtime/calls/voice/socket-voice.ts';
-import { VoiceCalls, type VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { LATE_MS, MUTE_MS, RENEW_MS, VoiceCalls, type VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { renderEndBlock } from '../../../src/runtime/calls/live/delta-render.ts';
 import { fakeSession, liveSetup } from './live-fixture.ts';
 
@@ -31,7 +31,7 @@ function setup(deps: Partial<VoiceCallsDeps> = {}, candidates: () => EngineCandi
   Object.assign(s.log, { running: () => [{ callId: CALL, conversationId: s.call }], holder: () => 'device:pc', who: () => 'device:pc' });
   const voices: VoiceCalls = new VoiceCalls({
     services: () => s.services, log: s.log as unknown as VoiceCallsDeps['log'], fetch: async () => { throw new Error('no network'); },
-    connect: (() => { throw new Error('no socket'); }) as never, hub: () => s.hub,
+    connect: (() => { throw new Error('no socket'); }) as never, hub: () => s.hub, timers: s.timers,
     ...deps,
   });
   voices.candidates = candidates;
@@ -197,4 +197,111 @@ test('a group call\'s socket voice: the speaking mark and the agents\' lines nam
   assert.match(block, /Ben's voice \(\d+ words[^)]*\): "Ben again: the build is green\."/);
   assert.doesNotMatch(block, /My voice/, 'Ava never reads Ben\'s words as her own');
   s.voices.stop();
+});
+
+// ------------------------------------------------------------------ a newer model on a socket that never answers (7.1.39)
+
+const NEWER = 'gpt-realtime-9';
+
+/** A device's socket voice on a newer model with the tested one behind it; `opened` in order, `second` runs before the second one stands. */
+async function newerSocket(second: () => Promise<void> = async () => undefined, models = [NEWER, CONFIG.model]) {
+  const opened: Array<{ model: string; sink: VoiceEngineEvents; did: string[] }> = [];
+  const engine: VoiceEngine = {
+    id: 'fake',
+    open: async (config, sink) => {
+      const one = { model: config.model, sink, did: [] as string[] };
+      opened.push(one);
+      if (opened.length > 1) await second();
+      return { ...SILENT, sendAudio: () => { one.did.push('audio'); }, addText: (role, words) => { one.did.push(`${role}: ${words}`); }, close: () => { one.did.push('close'); } };
+    },
+  };
+  const s = setup({ socketEngine: () => engine });
+  const ended: Array<string | undefined> = [];
+  const handle = await s.voices.openSocket({
+    callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate({ account: ACCOUNT, model: models[0], models }), config: { ...CONFIG, model: models[0] },
+    onAudio: () => undefined, onInterrupt: () => undefined,
+  }, { closed: (reason) => { ended.push(reason); } });
+  const wait = async (ms: number) => { s.timers.advance(ms); await settled(); };
+  return { s, opened, handle, ended, wait };
+}
+
+test('a socket\'s newer model that never answers a person: the runtime opens the tested one itself, and it gets the words as theirs', async () => {
+  const { s, opened, handle, ended, wait } = await newerSocket();
+  assert.equal(handle.model, NEWER);
+  opened[0].sink.heardPartial?.('What is');
+  opened[0].sink.heard('What is new?');
+  await wait(LATE_MS - 1);
+  assert.equal(opened.length, 1);
+  await wait(1);
+  assert.deepEqual(opened.map((one) => one.model), [NEWER, CONFIG.model]);
+  assert.deepEqual(opened[0].did, ['close']);
+  assert.deepEqual(opened[1].did, ['user: What is new?'], 'the person\'s own words, no note about them');
+  assert.deepEqual([handle.model, s.entry.state.voice?.model], [CONFIG.model, CONFIG.model], 'the device and the call name the one that speaks');
+  assert.ok(s.voices.refused.has(ACCOUNT.id, NEWER), 'the next call does not begin with it');
+
+  handle.session.sendAudio?.(new Uint8Array(2));
+  assert.equal(opened[1].did.at(-1), 'audio', 'the device\'s sound goes to the new one');
+  opened[0].sink.said('Too late.'); // the old one goes nowhere now
+  opened[1].sink.answerStarted();
+  opened[1].sink.said('All green.');
+  await wait(RENEW_MS);
+  assert.deepEqual(s.entry.lines.filter((line) => line.who !== 'system').map((line) => line.text), ['What is new?', 'All green.']);
+  assert.deepEqual(ended, []);
+  assert.equal(opened.length, 2);
+  s.voices.stop();
+});
+
+test('a socket\'s newer model that takes a tell and stays silent: the tested one says it, once; a tested one alone is not watched', async () => {
+  const { s, opened, handle, wait } = await newerSocket();
+  handle.session.tell('The build is done.');
+  await wait(MUTE_MS);
+  assert.equal(opened.length, 1, 'a socket has longer than a WebRTC voice');
+  await wait(LATE_MS - MUTE_MS);
+  assert.deepEqual(opened.map((one) => one.did.filter((line) => line.includes('The build is done.')).length), [1, 1]);
+  s.voices.stop();
+
+  const tested = await newerSocket(undefined, [CONFIG.model]);
+  tested.handle.session.tell('The build is done.');
+  tested.opened[0].sink.heard('Hello?');
+  await tested.wait(LATE_MS * 3);
+  assert.equal(tested.opened.length, 1);
+  tested.s.voices.stop();
+});
+
+test('a socket\'s newer model that answers while the tested one opens keeps the call', async () => {
+  let open!: () => void;
+  const { s, opened, handle, ended, wait } = await newerSocket(() => new Promise((resolve) => { open = resolve; }));
+  opened[0].sink.heard('What is new?');
+  await wait(LATE_MS);
+  assert.equal(opened.length, 2);
+  opened[0].sink.answerStarted();
+  open();
+  await settled();
+  assert.deepEqual([opened[0].did, opened[1].did], [[], ['close']]);
+  await wait(RENEW_MS * 2);
+  assert.deepEqual(ended, []);
+  assert.equal(handle.model, NEWER);
+  s.voices.stop();
+});
+
+test('a silent socket voice whose tested model does not open ends with one reason; a hang-up meanwhile leaves nothing open', async () => {
+  const failed = await newerSocket(async () => { throw new Error('no network'); });
+  failed.opened[0].sink.heard('What is new?');
+  await failed.wait(LATE_MS);
+  assert.equal(failed.ended.length, 1, 'at once');
+  await failed.wait(RENEW_MS);
+  assert.equal(failed.ended.length, 1);
+  assert.equal(failed.s.voices.sessionOf(CALL), undefined);
+  assert.deepEqual(failed.opened[0].did, ['close']);
+
+  let open!: () => void;
+  const left = await newerSocket(() => new Promise((resolve) => { open = resolve; }));
+  left.opened[0].sink.heard('What is new?');
+  await left.wait(LATE_MS);
+  left.handle.close();
+  open();
+  await settled();
+  assert.deepEqual(left.opened.map((one) => one.did), [['close'], ['close']]);
+  assert.equal(left.ended.length, 1);
+  left.s.voices.stop();
 });

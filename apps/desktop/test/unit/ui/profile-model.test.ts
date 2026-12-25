@@ -55,6 +55,16 @@ test('review PR 818: a voice outside the list is shown under its own name where 
   assert.deepEqual(verse.map((option) => option.value), voicesOf('openai'));
 });
 
+test('on a key OpenAI does not know Cove: Cove, Verse and no voice of one\'s own sound the same, and say so', () => {
+  const team = [speaks('Ravi', 'Cove'), speaks('Lena', 'verse'), speaks('New')];
+  const hint = (who: number, id: string) => voiceChoices(team[who], team, 'gpt-live', [])!.options.find((option) => option.value === id)!.hint;
+  assert.equal(hint(0, 'cove'), 'ChatGPT plan calls only · Same as Lena, New');
+  assert.equal(hint(0, 'verse'), 'Deep · Same as Lena, New');
+  assert.equal(hint(1, 'verse'), 'Deep · Same as Ravi, New');
+  assert.equal(hint(2, 'verse'), 'Deep · Same as Ravi, Lena');
+  assert.equal(hint(2, 'ash'), 'Deep');
+});
+
 test('each voice says its pitch, its name in ChatGPT on a plan, and who sounds the same', () => {
   const team = [speaks('Ravi', 'marin'), speaks('Lena', 'alloy'), speaks('Tom', 'Kore'), speaks('Ida', 'marin'), speaks('Old', 'ash', 1), speaks('New')];
   const hint = (id: string, engine: Parameters<typeof voiceChoices>[2], accounts: { provider: string; enabled?: boolean }[] = []) =>

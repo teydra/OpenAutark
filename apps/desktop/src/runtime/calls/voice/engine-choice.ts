@@ -13,15 +13,15 @@ import type { Account } from '../../../shared/model/providers.ts';
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
-import { modelsToTry, type RefusedModels } from '../realtime/newest.ts';
+import { MUTE_OUT_MS, modelsToTry, type RefusedModels } from '../realtime/newest.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import type { RealtimeChoice } from '../realtime/setup.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
 
 export const TRANSPORT: Record<VoiceEngineId, VoiceTransport> = { 'codex-live': 'webrtc', 'gpt-live': 'webrtc', 'gpt-realtime': 'socket', 'gemini-live': 'socket' };
 
-/** One engine as Auto would try it: the offer shown, and the account and model it runs on (`models`: all it may try, `model` first – realtime/newest.ts). */
-export interface EngineCandidate { offer: VoiceEngineOffer; account?: Account; model: string; models?: string[] }
+/** One engine as Auto would try it: the offer shown, and the account and model it runs on (`models`: all it may try, `model` first – realtime/newest.ts; `last`: a newer one opened, and this is the one to go back to when it stays mute). */
+export interface EngineCandidate { offer: VoiceEngineOffer; account?: Account; model: string; models?: string[]; last?: string }
 
 export interface ChoiceInput {
   accounts: Account[];
@@ -51,20 +51,21 @@ const SOCKET_USD_PER_MIN = { 'gpt-realtime': 0.1, 'gemini-live': 0.02 };
 const PRICED: Partial<Record<VoiceEngineId, string>> = { 'gpt-live': GPT_LIVE_MODEL, 'gpt-realtime': VOICE_DEFAULTS.openai, 'gemini-live': VOICE_DEFAULTS.google };
 const priced = (id: VoiceEngineId, model: string, usd: number) => (model === PRICED[id] ? { perMinuteUsd: usd } : {});
 
-/** `candidate` as it runs once `model` opened: that one only, also for a renewal. */
+/** `candidate` as it runs once `model` opened: that one only, also for a renewal; the last of those it could try stays known. */
 export function openedAs(candidate: EngineCandidate, model: string | undefined): EngineCandidate {
   if (!model || (model === candidate.model && !candidate.models)) return candidate;
-  const { models: _tried, ...one } = candidate;
+  const { models, last: was, ...one } = candidate;
+  const last = models?.at(-1) ?? was;
   const { perMinuteUsd: _price, ...offer } = candidate.offer;
   const usd = offer.id === 'gpt-live' ? GPT_LIVE_USD_PER_MIN : offer.id === 'codex-live' ? 0 : SOCKET_USD_PER_MIN[offer.id];
-  return { ...one, model, offer: { ...offer, model, ...priced(offer.id, model, usd) } };
+  return { ...one, model, ...(last && last !== model ? { last } : {}), offer: { ...offer, model, ...priced(offer.id, model, usd) } };
 }
 
-/** What a renewal opens for a voice that opened and never answered (voice-renew.ts): the tested GPT-Live in place of a newer one, which is left out for a while then. */
+/** What a renewal opens for a voice that opened and never answered (voice-renew.ts): the tested model in place of a newer one, which is left out for a day then. One that was the only choice stays. */
 export function afterMute(candidate: EngineCandidate | undefined, refused: RefusedModels): EngineCandidate | undefined {
-  if (candidate?.offer.id !== 'gpt-live' || !candidate.account || candidate.model === GPT_LIVE_MODEL) return candidate;
-  refused.add(candidate.account.id, candidate.model);
-  return openedAs(candidate, GPT_LIVE_MODEL);
+  if (!candidate?.last || !candidate.account) return candidate;
+  refused.add(candidate.account.id, candidate.model, MUTE_OUT_MS);
+  return openedAs(candidate, candidate.last);
 }
 
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';

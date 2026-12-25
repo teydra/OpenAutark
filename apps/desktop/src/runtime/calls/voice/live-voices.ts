@@ -6,15 +6,8 @@
 // after about 6 s. So that route gets the ChatGPT voice of the same tone; the agent's voice stays the catalog's.
 // Owns: which voice a Live session opens with for an agent's voice name. Never: opens a session.
 
-import { CHATGPT_VOICES, LIVE_ONLY_VOICES, speakAs, voiceIds } from '../../../shared/model/voice-catalog.ts';
+import { LIVE_ONLY_VOICES, voiceIds } from '../../../shared/model/voice-catalog.ts';
+
+export { liveVoice } from '../../../shared/model/voice-catalog.ts'; // one rule with the profile, which says who sounds alike
 
 export const LIVE_VOICES = [...LIVE_ONLY_VOICES, ...voiceIds('openai')];
-/** On an API key: the voice that is Cove on the plan (CHATGPT_VOICES), so an agent keeps its tone when its call moves there. */
-const COVE_ON_A_KEY = 'verse';
-
-/** The voice Live knows for the agent's voice name: itself, the voice of its tone when it is another provider's, else the default – on the ChatGPT-plan route (`codex`) ChatGPT's voice of that tone, on an API key only voices OpenAI's API knows. */
-export function liveVoice(name: string | undefined, dialect: 'codex' | 'public' = 'public'): string {
-  const voice = speakAs('openai', name, { extra: LIVE_ONLY_VOICES, fallback: LIVE_ONLY_VOICES[0] });
-  if (dialect === 'codex') return CHATGPT_VOICES[voice] ?? LIVE_ONLY_VOICES[0];
-  return LIVE_ONLY_VOICES.includes(voice) ? COVE_ON_A_KEY : voice;
-}

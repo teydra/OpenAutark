@@ -8,6 +8,8 @@ import { ModelRefused } from './engine.ts';
 
 /** How long a refused model is left out on its account: a call must not begin with the same failing try each time. */
 export const REFUSED_MS = 60 * 60_000;
+/** The same for one that opened and never answered: finding that out costs the person seconds of silence, so it happens once a day at most. */
+export const MUTE_OUT_MS = 24 * 60 * 60_000;
 /** New models tried before the last one: each costs the person a moment of silence. */
 const NEW_TRIES = 2;
 
@@ -23,12 +25,12 @@ export function modelsToTry(listed: readonly string[], connection: LiveConnectio
   return names.slice(0, names.findIndex((name) => plain(name) === plain(tested)) + 1);
 }
 
-/** The models an account's provider refused lately. */
+/** The models an account's provider refused lately, and those that opened there and stayed mute. */
 export class RefusedModels {
   private readonly until = new Map<string, number>();
   private readonly now: () => number;
   constructor(now: () => number) { this.now = now; }
-  add(accountId: string, model: string): void { this.until.set(`${accountId}:${model}`, this.now() + REFUSED_MS); }
+  add(accountId: string, model: string, ms = REFUSED_MS): void { this.until.set(`${accountId}:${model}`, this.now() + ms); }
   has(accountId: string, model: string): boolean { return (this.until.get(`${accountId}:${model}`) ?? 0) > this.now(); }
 }
 
