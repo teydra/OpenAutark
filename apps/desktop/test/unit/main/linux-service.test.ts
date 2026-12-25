@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { adoptScreen, isServiceCgroup, onPassingScreen, screenOfStart, serviceArgs, takeScreen } from '../../../src/main/linux-service.ts';
+import { adoptScreen, isServiceCgroup, onOwnScreen, onPassingScreen, screenOfStart, serviceArgs, takeScreen } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -114,9 +114,13 @@ test('an app on our virtual screen goes to the desktop a later start came from; 
   assert.match(index, /app\.on\('second-instance', \(_event, argv, _folder, start\) => \{[\s\S]{0,700}?secondStart\(argv, desktop, show, \(\) => takeScreen\(/);
 });
 
-test('the app asks for its own screen before it lets a still company rest', () => {
+test('the app asks for its own screen before it lets a still company rest, and opens no bubble on one of ours', () => {
+  const own = [{ DISPLAY: ':99', AUTARK_SCREEN: ':99' }, { DISPLAY: ':0' }, { DISPLAY: ':0', AUTARK_SCREEN: ':99' }, { AUTARK_SCREEN: ':99' }, {}].map((env) => onOwnScreen(env));
+  assert.deepEqual(own, [true, false, false, false, false], 'the mark counts only beside its own screen');
   const source = readFileSync(new URL('../../../src/main/desktop.ts', import.meta.url), 'utf8');
   assert.match(source, /watchRest\(\{[^\n]*\bpassingScreen: onPassingScreen\(\),/);
+  assert.match(source, /watchRest\(\{[^\n]*\bunseen: onOwnScreen\(\),/);
+  assert.match(source, /wireBubble\([\s\S]{0,1200}?\bunseen: onOwnScreen\(\),/);
 });
 
 const systemd = process.platform === 'linux' && spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 5000 }).status === 0;

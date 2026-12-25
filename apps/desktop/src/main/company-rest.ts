@@ -32,6 +32,8 @@ export interface CompanyRestDeps extends TimerHooks {
   wakeHelper(): boolean | undefined;
   /** The window is open – minimized counts as well. */
   window(): boolean;
+  /** This app shows itself on a virtual screen of ours (linux-service.ts onOwnScreen): nobody sees its window there or can close it. */
+  unseen: boolean;
   /** The floating bubble and its shortcut would be gone from this PC with this company (bubble-wiring.ts keeps). */
   bubble(): boolean;
   /** The screen this app runs on may be gone when it comes back (linux-service.ts onPassingScreen). */
@@ -53,7 +55,7 @@ export interface CompanyRestDeps extends TimerHooks {
 export function mainReasons(deps: CompanyRestDeps): string[] {
   const { waker, exists = existsSync } = deps;
   const why: string[] = [];
-  if (deps.window()) why.push('window');
+  if (!deps.unseen && deps.window()) why.push('window');
   if (deps.bubble()) why.push('bubble');
   if (deps.updating()) why.push('update');
   if (deps.passingScreen) why.push('passing-screen');
