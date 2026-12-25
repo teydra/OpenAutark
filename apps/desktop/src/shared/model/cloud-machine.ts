@@ -5,8 +5,9 @@
 
 export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
 
-/** Why a machine is `failed`: every one has its sentence in shared/text/cloud-text.ts. */
-export type MachineWhy = 'no_answer' | 'no_session' | 'no_git' | 'window_closed' | 'gone' | 'offline' | 'setup' | 'other';
+/** Why a machine is `failed`: every one has its sentence in shared/text/cloud-text.ts. slow: Claude Code on this PC did not finish
+ *  asking it, which says nothing about the machine. */
+export type MachineWhy = 'no_answer' | 'slow' | 'no_session' | 'no_git' | 'window_closed' | 'gone' | 'offline' | 'setup' | 'other';
 
 export interface CloudMachine {
   id: string; // 'cm_…'

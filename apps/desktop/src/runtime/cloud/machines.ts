@@ -209,22 +209,22 @@ export class CloudMachines {
       if (session === undefined) return;
       this.turn(machine, { state: 'starting', session });
       const until = this.deps.clock.now() + READY_MS;
-      let last = ''; let extra = false;
+      let last: CloudError | undefined; let extra = false;
       for (let look = 1; ; look += 1) {
         await this.deps.clock.sleep(againIn(look, READY_PACE), this.closing.signal);
         const current = this.get(machine.id);
         if (current?.key !== machine.key || current.state !== 'starting') return; // removed, restarted or checked meanwhile
         if (extra && current.off !== undefined) break;
-        try { if (this.seen(current, await this.deps.channel.look(current))) return; } catch (error) {
+        try { if (this.seen(current, await this.deps.channel.look(current))) return; last = undefined; } catch (error) {
           if (!(error instanceof CloudError) || !['offline', 'other'].includes(error.fault)) throw error;
-          last = error.message; // a session that was made a moment ago may not be readable yet
+          last = error; // a session that was made a moment ago may not be readable yet
           // 2.1.256: one local CLI timeout can take the whole two minutes. Give that session one more
           // look after the usual pause, not a second start or send. Its group waits out the previous CLI.
           if (look === 1 && error.fault === 'offline' && this.deps.clock.now() >= until) { extra = true; continue; }
         }
         if (extra || this.deps.clock.now() >= until) break;
       }
-      throw new CloudError('other', last, { why: 'no_answer' });
+      throw last?.why === 'slow' ? last : new CloudError('other', last?.message ?? '', { why: 'no_answer' });
     } catch (error) { if (!this.closing.signal.aborted) this.fault(machine, error); }
   }
 

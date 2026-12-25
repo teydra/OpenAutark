@@ -384,7 +384,11 @@ export class ClaudeEngine implements Engine {
   async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
     if (!stale || !account.home || account.detected) return 'kept';
     const outcome = await deleteStale(this.files, account.home, ref, stale, () => this.forks.reads(ref));
-    if (outcome !== 'kept') { this.trust.forget(account, ref); this.folders.delete(ref); }
+    if (outcome === 'kept') return outcome;
+    // The mark may have been renewed, or the session bound again, during the last file operation.
+    if (this.forks.reads(ref) || !stale.free()) return outcome === 'missing' ? 'kept' : outcome;
+    this.trust.forget(account, ref);
+    this.folders.delete(ref);
     return outcome;
   }
 

@@ -1,7 +1,8 @@
 // Composition of the cloud machines (2.1.107): the records and jobs (runtime/cloud) on RuntimeServices, with the Claude Code
 // channel, their files and the wake of a job's agent. createCloud(s) picks up what was open when Autark last ended; with no
 // open job nothing runs. stopCloud(s) ends every wait – a job goes on on its machine and is asked for after the next start.
-// Every change of a machine lets the line look again (cloud/line.ts), and with it which machine has no work (cloud/further.ts).
+// Every change of a machine lets the line look again (cloud/line.ts), and with it which machine has no work (cloud/further.ts)
+// and which one out of reach is asked again (cloud/look-again.ts).
 // Owns: this wiring, which plan a new machine runs on and what of a job's output is kept. Never: behaviour.
 
 import path from 'node:path';
@@ -22,6 +23,7 @@ import { CloudFiles } from '../cloud/files.ts';
 import { FurtherMachines } from '../cloud/further.ts';
 import { makeJobBundle } from '../cloud/job-bundle.ts';
 import { CloudJobs } from '../cloud/jobs.ts';
+import { LookAgain } from '../cloud/look-again.ts';
 import { CloudMachines, type CloudClock } from '../cloud/machines.ts';
 import { clockText, dateText, profileZone, stampText } from '../context/time.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -54,7 +56,8 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
   const dir = path.join(s.paths.data, 'cloud');
   const kv = new KvRepo(s.db);
   const clock: CloudClock = time ?? { now: () => s.clock.now(), sleep: async (ms, signal) => { await sleep(ms, undefined, { ref: false, ...(signal ? { signal } : {}) }); } };
-  const changed = (id: string) => { s.bus.emit('cloud.changed', { id }); s.cloud?.further.look(); };
+  let again: LookAgain | undefined;
+  const changed = (id: string) => { s.bus.emit('cloud.changed', { id }); s.cloud?.further.look(); again?.plan(); };
   const files = new CloudFiles({ data: dir, workspace: s.paths.workspace });
   const channel = given ?? new ClaudeChannel({ ...deps, cwd: path.join(dir, 'cwd'), account: (id) => s.accounts.get(id) });
   const machines = new CloudMachines({
@@ -95,8 +98,9 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
   });
   const further = new FurtherMachines({ kv, machines, jobs, clock, time: (at) => stampText(at, profileZone(s), clock.now()), log: s.log, account: (id) => s.accounts.get(id), stopSignal: () => workStopSignal(s), ...(idleMs === undefined ? {} : { idleMs }) });
   s.cloud = { machines, jobs, further, files };
+  again = new LookAgain({ machines, jobs, clock });
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
-  offs.set(s, () => { off(); further.close(); jobs.close(); machines.close(); });
+  offs.set(s, () => { off(); again?.close(); further.close(); jobs.close(); machines.close(); });
   machines.recover();
   // From before the start: the person's "Stop all", or this PC's removal from the company, which Autark ended in the middle of. A job
   // it had not reached yet begins no more. When that fails, Autark starts all the same.
@@ -105,7 +109,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     else if (removedHere(s.db)) jobs.stopAll(stopWords(REMOVED_REASON));
   } catch (error) { s.log.warn('cloud jobs not stopped at the start', { error: String(error) }); }
   jobs.recover();
-  further.look();
+  further.look(); again.plan();
   s.splits?.settleCommands?.();
 }
 
