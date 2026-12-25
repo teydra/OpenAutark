@@ -55,6 +55,8 @@ export class Engine {
   private stopped = false;
   private lookAt = 0;
   private actAt = Infinity;
+  /** The same for what can wait until finding out what has to come has rested (walkAt). */
+  private wishAt = Infinity;
   /** The earliest next look: a big folder is not read without a pause. */
   private rested = 0;
   /** When this pass began to hash, or to place. */
@@ -93,8 +95,11 @@ export class Engine {
 
   /** Looks at the folder soon. */
   look(ms = 0): void { this.lookAt = Math.min(this.lookAt, now() + ms); this.arm(); }
-  /** Other members' rows arrived, or one can be reached again. */
-  poke(ms = Math.max(200, this.walkAt - now())): void { this.actAt = Math.min(this.actAt, now() + ms); this.arm(); }
+  /** Other members' rows arrived, or one can be reached again. With `ms`: then, whether that rests or not. */
+  poke(ms?: number): void {
+    if (ms === undefined) this.wishAt = Math.min(this.wishAt, now() + 200); else this.actAt = Math.min(this.actAt, now() + ms);
+    this.arm();
+  }
   /** No waiting for the next try: one of these members can be reached, and could not in the last pass. Without `of`: a phone has a better way now. */
   resume(of?: (member: string) => boolean): void {
     if (of) { if (this.bringer.missed(of)) this.poke(); return; }
@@ -178,19 +183,20 @@ export class Engine {
   private arm(): void {
     if (this.timer) clearTimeout(this.timer);
     if (this.stopped) return;
-    const at = Math.min(this.actAt, Math.max(this.lookAt, this.rested));
-    const acts = at >= Math.min(this.actAt, this.walkAt);
-    this.timer = unref(setTimeout(() => { void this.run(() => this.pass(acts)); }, Math.max(0, at - now())));
+    const at = Math.min(this.actAt, Math.max(this.wishAt, this.walkAt), Math.max(this.lookAt, this.rested));
+    this.timer = unref(setTimeout(() => { void this.run(() => this.pass(at)); }, Math.max(0, at - now())));
   }
 
-  /** `acts`: false when only a look is due while finding out what has to come still rests; what the look changed for that comes after the rest. */
-  private async pass(acts = true): Promise<void> {
+  /** What is due at `at`, or by now; without it what has to come is found out in any case. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
+  private async pass(at = Infinity): Promise<void> {
     if (this.stopped) return;
-    this.actAt = acts ? Infinity : Math.min(this.actAt, this.walkAt);
+    const acts = Math.max(at, now()) >= Math.min(this.actAt, this.walkAt);
+    if (acts) this.actAt = this.wishAt = Infinity;
     try {
       if (await this.enter()) {
-        const first = !this.listing;
-        if (first || now() >= Math.max(this.lookAt, this.rested)) await this.lookNow();
+        const first = !this.listing, looks = first || now() >= Math.max(this.lookAt, this.rested);
+        if (looks && !acts) this.wishAt = Math.min(this.wishAt, now()); // what the look changes for that comes after the rest
+        if (looks) await this.lookNow();
         if (acts || first) await this.act();
         await this.remark();
         this.lookAt = Math.min(this.lookAt, now() + (this.pending.size ? this.settleMs : Math.max(this.o.everyMs, 60 * this.took)));

@@ -2,16 +2,16 @@
 // stretch at a time, rests in proportion to how long it took, and starts anew only for something that can change its answer.
 
 import assert from 'node:assert/strict';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { MEMBERS } from '../../../src/runtime/devices/folders/store.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { F, many, waiting, type Pc } from './folders-engine-rig.ts';
 import { calm, mesh, places, until } from './folders-rig.ts';
+import { settle } from './sync-net.ts';
 
 /** How long until this engine wants to find out again what has to come. */
-const next = (engine: Pc['engine']): number => engine['actAt'] - performance.now();
+const next = (engine: Pc['engine']): number => Math.min(engine['actAt'], Math.max(engine['wishAt'], engine['walkAt'])) - performance.now();
 
 /** Every walk through the records of `pc` seems to take `ms` (of a clock that jumps ahead), and is counted. */
 function slowly(t: TestContext, pc: Pc, ms: number) {
@@ -83,11 +83,34 @@ test('the slower it is to find out what has to come, the longer it rests: before
   assert.ok(next(b.engine) <= 0, 'what must not wait does not');
 });
 
+test('rows that arrive while it finds out what has to come: once more after the rest, not once for every page of them', async (t) => {
+  const { net, b, pass } = await waiting(t, many(3));
+  net.off('a');
+  const { store } = b.engine['o'], { open } = store;
+  let pages = 0;
+  store.open = function* () {
+    for (; pages > 0; pages--) {
+      b.engine.poke();
+      for (const until = performance.now() + 30; performance.now() < until;);
+      yield new Map();
+    }
+    yield* open.call(store);
+  };
+  const seen = slowly(t, b, 1000);
+  for (let i = 0; i < 3; i++) await pass(b);
+  seen.ahead += 60_000; // quiet for long
+  [pages, seen.walks] = [12, 0];
+  await pass(b);
+  await b.engine['queue']; // the passes those pages put in the line
+  assert.deepEqual([pages, seen.walks], [0, 1]);
+  assert.ok(next(b.engine) > 3000 && next(b.engine) < 10_000, `once more in ${next(b.engine)} ms`);
+});
+
 test('a look while that rests is only a look, and what it may have changed is found out after the rest', async (t) => {
   const { net, b, pass } = await waiting(t, many(3));
   net.off('a');
   const seen = slowly(t, b, 5000);
-  await pass(b); // counted as about 0.1 s, so the rest is about half a second
+  for (let i = 0; i < 3; i++) await pass(b); // counted as about 0.7 s, so it rests for 3.5 s
   const before = b.engine['listing'];
   seen.walks = 0;
   b.engine.look();
@@ -121,8 +144,7 @@ test('an exchange with a PC starts the copy here only when it misses files of a 
   a.write('new.md', 'new');
   for (const one of a.engines) one.look();
   await until(() => why() === SAID.away, 'b misses it');
-  await sleep(300); // the exchanges about it are over
-  await engine['queue'];
+  for (let quiet = 0; quiet < 2; quiet = engine['wishAt'] === Infinity ? quiet + 1 : 0) { await settle(); await engine['queue']; } // the exchanges about it are over
   const waits = (what: string) => assert.ok(next(engine) > 5000, what);
   const members = [...store.members(id)], of = (device: string) => members.find(([, member]) => member.device === device)![0];
   assert.deepEqual([engine['bringer'].missed((member) => member === of('a')), engine['bringer'].missed((member) => member === of('c'))], [true, false]);
