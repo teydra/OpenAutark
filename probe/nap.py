@@ -945,7 +945,7 @@ try:
     if JOB in ('B1', 'B2'):
         control([0, 1, 2, 3, 4]); still = renewed()
     {'A': quiet_night, 'B1': lambda: noise_and_clicks(still), 'B2': lambda: somebody(still),
-     **{f'R{i}': second_proof for i in range(1, 6)}, 'D1': lost_microphone, 'D2': kept_words, **{f'E{i}': second_proof for i in range(1, 7)},
+     **{f'R{i}': second_proof for i in range(1, 30)}, 'D1': lost_microphone, 'D2': kept_words, **{f'E{i}': second_proof for i in range(1, 7)},
      'C1': lambda: offsets(still, [0.0, 1.0, 2.0, 3.0, 4.0], 0), 'C2': lambda: offsets(still, [0.5, 1.5, 2.5, 3.5, 4.5], 0)}[JOB]()
 finally:
     sh('dumpsys battery reset')

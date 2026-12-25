@@ -61,7 +61,7 @@ final class WakeSense {
         WakeRest.soon = 1_000 * new java.io.File(context.getFilesDir(), "soon").length(); // THROWAWAY
         if (WakeRest.soon > 0) android.util.Log.i("autark", "TestRest: rests after " + WakeRest.soon / 1_000 + " s");
         Sensor found = null;
-        if (sensors != null) for (Sensor one : sensors.getSensorList(Sensor.TYPE_ALL)) if (found == null && one.getType() == TILT && one.isWakeUpSensor()) found = one;
+        if (sensors != null) for (Sensor one : sensors.getSensorList(Sensor.TYPE_ALL)) if (found == null && one.getType() == (new java.io.File(context.getFilesDir(), "feel").exists() ? Sensor.TYPE_PROXIMITY : TILT) && one.isWakeUpSensor()) found = one;
         this.tilt = found;
         this.walk = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
         this.lifts = tilt != null;

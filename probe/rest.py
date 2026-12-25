@@ -112,11 +112,13 @@ def ignored(point, take, begin):
 def back(point, way, take, n=0, after=1.0):
     """Somebody comes to the locked phone, and the words begin `after` seconds later."""
     calm(); clip_of(take)
+    doze = deep()
     trip, off = offset(); drift = off - clock()
     before, cursor = (locked(), awake()), len(LOG)
     sent = now() + drift
     if way == 'lift':
-        emu('sensor', 'set', 'acceleration', TILTS[n % 2]); woke = (sent, 'acceleration set')
+        LIFTS[0] += 1
+        emu('sensor', 'set', 'proximity', ('0', '5')[LIFTS[0] % 2]); woke = (sent, 'proximity set')  # files/feel: WakeSense takes this wake-up sensor for the tilt one
     elif way == 'charger':
         sh('dumpsys battery set ac 1'); sh('dumpsys battery set status 2'); woke = (now() + drift, 'battery on ac')
     else:
@@ -133,10 +135,10 @@ def back(point, way, take, n=0, after=1.0):
         c['void'] = c['void'] or f'the words began {c["began"] - woke[0]:.2f} s after it'
     happened = (f'microphone open {opened - woke[0]:+.2f} s after the {way} (dumpsys audio)' if opened else 'NO microphone opened') + f'; still locked: {"yes" if still else "NO"}; words at {c["began"] - woke[0]:+.2f} s: {outcome(c)}'
     result = verdict(c)
-    if not opened or not over or not still:
-        result = 'WRONG'
-    row(point, planned, happened, (show(over) + ' // ' + show(c['line'], 60)) if over else show(c['line']), result)
-    if result == 'WRONG':
+    row(f'{point}, MICROPHONE', f'opens after the {way}, the phone stays locked', happened.split('; words')[0] + f'; Doze before: {doze}, now: {deep()}', show(over), 'right' if opened and over and still else 'WRONG')
+    row(f'{point}, WORDS', planned, happened.split('; ', 2)[2], show(c['line']), result)
+    lock_log(point, over)
+    if result == 'WRONG' or not opened:
         note('\n'.join(ours(sent - 1)[-30:])); note('\n'.join(monitor()))
         checked(point + ', the same voice a little later', 'expected heard', tries=1)
     DELAYS.setdefault(way, []).append(opened and round(opened - woke[0], 2))
@@ -145,7 +147,78 @@ def back(point, way, take, n=0, after=1.0):
     return c
 
 
-DELAYS = {}
+DELAYS, LIFTS = {}, [0]
+
+
+def deep():
+    return sh('dumpsys deviceidle get deep').strip()
+
+
+def lock_log(point, over):
+    """What Android wrote of the wake locks around the return, beside the app's own line of it."""
+    text = sh('dumpsys power')
+    text = text[text.find('Wake Lock Log'):]
+    kept = [l.strip() for l in text.splitlines() if re.search('hotword|AudioIn|autark|sensor', l, re.I)][-14:]
+    held = [l.strip() for l in sh('dumpsys power | grep -E "_WAKE_LOCK +\'(autark|AudioIn)"').splitlines()]  # DISABLED would stand here if Doze ignored one
+    note(f'{point}: held now {held}; wake lock log, phone clock {sh("date +%T.%N").strip()}, epoch {sh("date +%s.%N").strip()}; the rest ended {over and over[0]}\n  ' + '\n  '.join(kept))
+
+
+def doze():
+    """Into Android's Doze as it comes by itself, step by step, so that the screen ends it as on a real phone; forced only if that fails."""
+    for _ in range(12):
+        if deep() == 'IDLE':
+            note('Doze: stepped into IDLE'); return
+        sh('dumpsys deviceidle step deep'); pause(0.3)
+    note('Doze: not by steps (' + deep() + '), ' + sh('dumpsys deviceidle force-idle deep').strip())
+
+
+def deep_returns(way):
+    """R11 to R13 (power button), R21 to R23 (the stand-in for the lift): one rest of 31 minutes in Doze, then short ones in Doze."""
+    second.END[0] += 15 * 60
+    after, opened, heard, measured = 75, 0, 0, 0
+    sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0')
+    sh('wm size 540x1200; wm density 210'); pause(3)
+    if way == 'lift':
+        sh(f'run-as {PKG} touch files/feel')
+    note('sensors of this phone: ' + ' // '.join(l.strip() for l in sh('dumpsys sensorservice | grep -E "^0x|^ *0x" | head -40').splitlines()))
+    control_calls([0, 1, 2])
+    since = short_time(after)
+    note('it feels: ' + ' '.join(t for _, t in logged('the dark phone feels', since - 60)))
+    listening('control of the lists')
+    for n in range(1, 11):
+        name = f'{way}, ' + ('31 min' if n == 1 else f'short no. {n - 1}')
+        if not fits(35 * 60 if n == 1 else 260):
+            break
+        begin = begins(f'{name}: the rest begins', since, after)
+        if not begin:
+            since = renewed(); continue
+        doze(); slept_before = slept()
+        silent(f'{name}: silent, Doze {deep()}', begin)
+        if n % 2:
+            ignored(f'{name}: words into the rest', SURE[n % len(SURE)], begin)
+        due = begin + 300
+        while now() < begin + (31 * 60 if n == 1 else 40):
+            pause(1)
+            if now() >= due:
+                silent(f'{name}: silent, minute {(now() - begin) / 60:.0f}, Doze {deep()}', begin); due += 300
+        c = back(f'{name}: back', way, SURE[n % len(SURE)], n)
+        note(f'{name}: the emulator\'s processor, times it slept (success, fail) and uptime: before {slept_before}, after {slept()}')
+        sh('dumpsys deviceidle unforce')
+        if c:
+            opened += bool(DELAYS[way][-1]); measured += c['result'] != 'void'; heard += c['result'] == 'right'
+            again(c)
+        # the control: the same words (and the same button), but no rest before. The emulator's microphone is silent for up to 30 s after a lock.
+        since = lock(); pause(38); calm(5, 12)
+        clip_of(SURE[n % len(SURE)]); trip, off = offset(); drift = off - clock()
+        woke = key_wake(way, len(LOG)) if way == 'power button' else (now() + drift, '')
+        if woke:
+            c = judge(call(SURE[n % len(SURE)], woke[0] + 1.0, drift))
+            rested_before = logged(RESTS, since, c['began'])
+            row(f'{name}: CONTROL, no rest before', 'the microphone was open all along' + ('; words 1 s after the power button' if way == 'power button' else '') + ': expected heard', outcome(c) + ('; it rested already' if rested_before else ''), show(c['line']), 'void' if rested_before else verdict(c)); again(c)
+        since = lock()
+    tries = len(DELAYS.get(way, []))
+    row(f'{way} in all', 'every return from Doze opens the microphone, on the locked phone', f'microphone {opened} of {tries}, after {DELAYS.get(way)} s; words heard {heard} of {measured} measured, {tries - measured} not measured', 'the rows above',
+        'void' if not tries else 'right' if opened == tries else 'WRONG')
 
 
 def cycles(name, way, wanted, after=SHORT):
@@ -366,7 +439,7 @@ def large():
 
 def run(job):
     try:
-        dict(R1=button, R2=lift, R3=long_button, R4=long_lift, R5=always, R6=large)[job]()
+        dict(R1=button, R2=lift, R3=long_button, R4=long_lift, R5=always, R6=large, **{f'R1{i}': lambda: deep_returns('power button') for i in range(1, 4)}, **{f'R2{i}': lambda: deep_returns('lift') for i in range(1, 4)})[job]()
     except Exception as wrong:
         broke(job, wrong)
     note('TABLE\n' + rules.table(job))
