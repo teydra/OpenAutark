@@ -1,7 +1,8 @@
 // The companies that lie only on the person's other devices, as small tiles under the companies of this device in the profile
 // menu (ProfileMenu.tsx; Stanislaus 23.12.2026), the same on the PC and the phone: two in a row, each with its picture and name
 // only, grey because it is not here. A press marks one and opens a strip under its row of two: the device that has it and "Add to
-// this device" – or, where that cannot be pressed now, only the line that says why. One that is in offers "Open".
+// this device" – or, where that cannot be pressed now, only the line that says why. One that is in offers "Open". One that failed
+// while the menu was closed stands open with its reason.
 // The one place for them (Stanislaus 24.12.2026: Settings › Devices belongs to the open company), so without a tile one quiet
 // line says how it stands: looking, none found, or why the look failed – it looks again by itself.
 // Owns: the tiles' look and which one is open. Never: who may add, what adding does or the words (settings/company-offers.ts).
@@ -9,7 +10,7 @@
 import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Button } from '../lib/ui.tsx';
-import { addingOne, addOffer, canAdd, offerLine, offersFailed, offerSteps, openAdded, type OfferRow } from '../settings/company-offers.ts';
+import { addingOne, addOffer, canAdd, missedOffer, offerLine, offersFailed, offerSteps, openAdded, type OfferRow } from '../settings/company-offers.ts';
 import { act } from '../settings/controls.tsx';
 import { Badge } from './LocalProfile.tsx';
 
@@ -20,7 +21,7 @@ const SETTLE_MS = 400;
 
 /** `rows`: none before the first answer. `close`: closes the menu, before a company opens. */
 export function CompanyTiles(props: { rows: OfferRow[] | undefined; close: () => void }) {
-  const [opened, setOpened] = useState<string>();
+  const [opened, setOpened] = useState(missedOffer);
   const tile = useRef<HTMLButtonElement>(null); // the opened one
   const rows = props.rows ?? [];
   const at = rows.findIndex((row) => row.key === opened);

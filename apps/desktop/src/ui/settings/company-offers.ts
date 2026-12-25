@@ -54,7 +54,14 @@ export function takeOffers(offers: OfferRow[]): void {
   offersFailed.value = null;
 }
 
+/** Whether the tiles are in sight, and what failed while they were not: the next opening still says why. */
+let inSight = false;
+const missed = new Set<string>();
+/** The company whose add failed while nobody looked: its strip stands open at the next opening. */
+export const missedOffer = (): string | undefined => [...missed][0];
+
 function step(key: string, to: OfferStep | undefined): void {
+  if (to?.at === 'failed' && !inSight) missed.add(key); else missed.delete(key);
   const steps = new Map(offerSteps.peek());
   if (to) steps.set(key, to); else steps.delete(key);
   offerSteps.value = steps;
@@ -129,7 +136,11 @@ const ADDING_LOOK_MS = 5_000;
 /** Keeps the rows fresh while they are `shown`: it looks at once, when a device comes or goes, and by the timer. */
 export function useOffers(shown: boolean): void {
   const online = shown ? deviceList.items.value.filter((device) => device.status === 'online').map((device) => device.id).join() : '';
-  useEffect(() => { if (shown) startOffers(); }, [shown]);
+  useEffect(() => {
+    if (!shown) return undefined;
+    startOffers();
+    return leaveOffers;
+  }, [shown]);
   useEffect(() => { if (shown) void lookForOffers(); }, [shown, online]);
   const adding = shown && (offerRows.value?.some((row) => row.adding !== undefined) ?? false);
   useEffect(() => {
@@ -140,15 +151,22 @@ export function useOffers(shown: boolean): void {
 }
 
 let wired = false;
-/** The page opens: the app's messages are heard from now on, and what an earlier visit left behind goes. */
+/** The page opens: the app's messages are heard from now on, and what an earlier visit left behind goes – but not a failure nobody saw. */
 export function startOffers(): void {
+  inSight = true;
   const steps = offerSteps.peek();
   offerRows.value = offerRows.peek()?.filter((row) => steps.get(row.key)?.at !== 'in');
-  offerSteps.value = new Map([...steps].filter(([, { at }]) => at === 'busy' || (at === 'asking' && phone())));
+  offerSteps.value = new Map([...steps].filter(([key, { at }]) => at === 'busy' || (at === 'asking' && phone()) || missed.has(key)));
   if (!phone() || wired) return;
   wired = true;
   onNative('offers', (msg) => takeOffers(parseOffers(msg)));
   onNative('offerAdded', takeAdded);
+}
+
+/** The page closes: what it showed counts as seen. */
+export function leaveOffers(): void {
+  inSight = false;
+  missed.clear();
 }
 
 /** The phone app adds one company at a time: while it does, the other buttons wait. */

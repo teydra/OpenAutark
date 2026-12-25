@@ -57,7 +57,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   ] },
   // This phone, browser or PC
   { id: 'devices', icon: 'monitor', requires: [], keywords: [
-    'this pc', 'company id', 'companies', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
+    'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
     'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },

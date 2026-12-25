@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { phoneStatus } from '../../../src/ui/pwa/phone-companies.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { addingOne, addOffer, canAdd, keepRows, offerLine, offerRows, offersFailed, offersHere, offerSteps, parseOffers, startOffers, takeAdded, takeOffers, type OfferRow, type OfferStep } from '../../../src/ui/settings/company-offers.ts';
+import { addingOne, addOffer, canAdd, keepRows, leaveOffers, missedOffer, offerLine, offerRows, offersFailed, offersHere, offerSteps, parseOffers, startOffers, takeAdded, takeOffers, type OfferRow, type OfferStep } from '../../../src/ui/settings/company-offers.ts';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const LAB: OfferRow = { key: 'a', name: 'Teydra Lab', on: 'Office PC' };
@@ -112,6 +112,26 @@ test('the holder went offline meanwhile: the row says which device to turn on; o
   assert.equal(offerLine(SHOP, offerSteps.value.get('b')), 'This company could not be added now. Try again in a moment.');
   takeAdded({ error: 'no key' });
   assert.equal(offerSteps.value.size, 1);
+});
+
+test('a failure that came while the menu was closed stays for its next opening and goes with the one after; one that was seen goes at once', () => {
+  startOffers();
+  takeOffers([LAB, SHOP]);
+  takeAdded({ key: 'a', error: 'Office PC did not answer.' });
+  assert.equal(missedOffer(), undefined, 'it stood there');
+  leaveOffers();
+  takeAdded({ key: 'b', error: 'Side Shop is full.' });
+  assert.equal(missedOffer(), 'b');
+  startOffers();
+  assert.equal(offerSteps.value.get('a'), undefined);
+  assert.equal(offerLine(SHOP, offerSteps.value.get('b')), 'Side Shop is full.');
+  leaveOffers();
+  startOffers();
+  assert.equal(offerSteps.value.size, 0);
+  leaveOffers();
+  takeAdded({ key: 'b', error: 'Side Shop is full.' });
+  takeAdded({ key: 'b', ok: true, id: 'c-shop' });
+  assert.equal(missedOffer(), undefined, 'in after all: nothing to tell');
 });
 
 test('a tap that takes long says so after 20 seconds and still waits; one tapped before the page opened anew shows the same', async (t) => {

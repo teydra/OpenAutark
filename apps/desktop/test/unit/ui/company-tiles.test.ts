@@ -115,19 +115,21 @@ function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown
   const button = (label: string) => root.all((node) => node.localName === 'button' && node.textContent === label && node.attributes.class !== 'company-tile')[0];
   const press = (node: Node | undefined) => { assert.ok(node, 'there to press'); node.handlers.get('click')!.call(node, { type: 'click', detail: 0 }); };
   const settled = () => new Promise((done) => setTimeout(done, 40));
-  return { root, calls, sent, says, tiles, button, press, settled, tick: () => { for (const run of [...timers.values()]) run(); }, say: page.say, end: () => page.hide(root) };
+  return { root, calls, sent, says, tiles, button, press, settled, show: () => page.show(root), tick: () => { for (const run of [...timers.values()]) run(); }, say: page.say, end: () => page.hide(root) };
 }
 const TITLE = 'On your other devices';
 const ADD = 'Add to this device';
 
-test('Settings › Devices has no companies: the profile menu is the one place that shows them, and a search for them still finds a page', () => {
+test('Settings › Devices has no companies: the profile menu is the one place that shows them, and a search for them does not lead there', () => {
   const users: string[] = [];
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
   }
   assert.deepEqual(users.sort(), ['settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
-  for (const words of ['company', 'companies', 'add a company', 'company id']) assert.ok(searchSections(words).some(({ id }) => id === 'devices'), words);
+  const leadsThere = (words: string) => searchSections(words).some(({ id }) => id === 'devices');
+  assert.ok(leadsThere('company id'), 'the ID of the open company stands there');
+  assert.ok(!leadsThere('companies'));
 });
 
 test('nothing to add: the line says that it looks, why a look failed, that it found none – and the next look takes its place', async () => {
@@ -178,6 +180,34 @@ test('the PC: a tile adds its company; the refusal stands there with the button 
   await page.settled();
   assert.deepEqual(page.calls.filter(({ method }) => method === 'companies.open'), [{ method: 'companies.open', params: { id: 'c-star' } }]);
   assert.deepEqual(page.sent, [{ t: 'closed' }], 'the menu closed first');
+  page.end();
+});
+
+test('the PC: the menu closes while a company is on its way and it fails: the next opening has the reason in sight with the button, the one after does not', async () => {
+  let fail = (_error: Error) => {};
+  const page = open('desktop', {
+    'companies.offers': () => ({ offers: [{ key: 'shop', name: 'Side Shop', on: 'Office PC' }, { key: 'star', name: 'North Star', on: 'Kitchen PC' }] }),
+    'companies.addHere': () => new Promise((_done, reject) => { fail = reject; }),
+  });
+  await page.says('North Star');
+  await page.settled();
+  page.press(page.tiles()[1]);
+  await page.says('On Kitchen PC');
+  page.press(page.button(ADD));
+  await page.says('Adding it to this device…');
+  page.end();
+  fail(new Error('North Star did not answer.'));
+  await page.settled();
+  page.show();
+  await page.says('North Star did not answer.');
+  await new Promise((done) => setTimeout(done, 150)); // the opening's own effects ran
+  assert.match(page.root.textContent, /North Star did not answer\./);
+  assert.ok(page.button(ADD), 'to try again');
+  page.end();
+  page.show();
+  await new Promise((done) => setTimeout(done, 150));
+  assert.doesNotMatch(page.root.textContent, /did not answer/);
+  assert.equal(page.button(ADD), undefined, 'no strip stands open');
   page.end();
 });
 
