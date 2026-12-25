@@ -195,6 +195,7 @@ struct TalkBar: View {
                     .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Look.line) }
                     .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
                     .padding(.horizontal, 12).padding(.top, 4)
+                    .onTapGesture { if state.phase == .tap { talk.tapped() } }
                     .accessibilityIdentifier("talk-bar")
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
