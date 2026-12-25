@@ -28,9 +28,10 @@ function rig(t: TestContext, peers = [pc('A')]) {
   const pulls: string[] = [];
   const pending = new Set<string>();
   const relay = { ready: true };
+  const look = { began: () => {} };
   const serve = { piece: (_peer: string, _offset: number): { data: string; size: number } => { throw new Error('file gone'); } };
   const devices = {
-    list: () => peers,
+    list: () => { look.began(); return peers; },
     online: (id: string) => peers.some((p) => p.id === id && p.status === 'online'),
     restWakeReady: () => relay.ready,
     startResting: async (id: string) => { starts.push(id); throw new Error('answer lost'); },
@@ -55,7 +56,7 @@ function rig(t: TestContext, peers = [pc('A')]) {
     assert.equal(lane.transferring, false);
   };
   return {
-    s, clock, starts, pulls, pending, relay, idle, serve,
+    s, clock, starts, pulls, pending, relay, idle, serve, look,
     at: () => lane.filesAt(),
     wait: (id: string, fields: Partial<Want> = {}) => {
       pending.add(id);
@@ -235,6 +236,30 @@ test('only unsealed bytes still to come above 5 MiB wait a day; the timer catche
   await r.idle();
   assert.deepEqual(r.starts, ['B', 'C', 'A']);
 });
+
+for (const [what, error] of [['a file', new Error('file gone')], ['a PC whose link dropped', new WorkforceError('timeout', 'dropped')]] as const) {
+  test(`${what} that becomes due while the lane looks is asked again after a second, not at the next round`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    const r = rig(t, [pc('A', { status: 'online', via: 'direct' })]);
+    r.serve.piece = () => { throw error; };
+    r.wait('log');
+    await r.idle();
+    assert.deepEqual(r.pulls, ['A']);
+    const due = now + 30_000;
+    now = due - 0.1; // the timer comes a little early
+    r.look.began = () => { now = Math.max(now, due + 0.2); }; // and the time passes `due` after the look has read the clock
+    t.mock.timers.tick(30_000);
+    await r.idle();
+    assert.equal(now, due + 0.2, 'the lane looked');
+    assert.deepEqual(r.pulls, ['A'], 'it was not due yet');
+    now += 1000;
+    t.mock.timers.tick(1000);
+    await r.idle();
+    assert.deepEqual(r.pulls, ['A', 'A']);
+  });
+}
 
 test('spent tunnel share: the earliest look is midnight UTC, not a day from now or a busy wait', async (t) => {
   const a = pc('A', { via: 'tunnel', status: 'online' });
