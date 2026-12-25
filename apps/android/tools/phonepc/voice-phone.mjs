@@ -14,7 +14,7 @@ import { RATE, room } from './voice-stand-in.mjs';
 
 const FORMAT = ['--raw', `--rate=${RATE}`, '--channels=1', '--format=s16le'];
 const bytesOf = (samples) => Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
-const HANG_UP = 'button[aria-label="Hang up"], button[aria-label="End call"], button[aria-label="End voice"]';
+const HANG_UP = 'button.call-control.hang-up'; // the call page's own: the chat's header under it has an "End voice" as well
 
 export class SpokenTo extends OnAndroid {
   /** `port`: the voice service's, which the phone reaches at the same number; `service`: what that one heard. */
@@ -104,7 +104,7 @@ export class SpokenTo extends OnAndroid {
     const calls = this.service.seen.calls.length;
     await this.phone.tap('button', 'Call');
     await this.phone.touch(() => this.page.spot('button.call-main'), 'the call sheet’s own Call');
-    const live = async () => (await this.call('calls.live')).calls;
+    let failed;
     try {
       await until(() => this.service.seen.calls.length, (now) => now > calls, 'the call to reach the voice service', 60_000);
       await sleep(3000); // the call's own sounds are over
@@ -115,10 +115,14 @@ export class SpokenTo extends OnAndroid {
       const sound = heard();
       need(this.service.seen.calls.at(-1).open, 'the call ended by itself');
       return { sound, kinds: [] };
-    } finally {
-      if (await this.page.eval(`Boolean(document.querySelector(${JSON.stringify(HANG_UP)}))`)) await this.phone.touch(() => this.page.spot(HANG_UP), 'Hang up');
-      await until(live, (left) => left?.length === 0, 'the call to end', 30_000);
+    } catch (error) { failed = error; throw error; } finally {
+      // The next step needs the chat again; a hang-up that fails hides no earlier fault.
+      await this.hangUp().catch((error) => { if (!failed) throw error; console.log(`   and the call was not hung up: ${error.message}`); });
     }
+  }
+  async hangUp() {
+    if (await this.page.eval(`Boolean(document.querySelector(${JSON.stringify(HANG_UP)}))`)) await this.phone.touch(() => this.page.spot(HANG_UP), 'Hang up');
+    await until(async () => (await this.call('calls.live')).calls, (left) => left?.length === 0, 'the call to end', 30_000);
   }
   async close() { this.noise?.kill(); await super.close(); }
 }

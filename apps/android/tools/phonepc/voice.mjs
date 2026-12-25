@@ -189,6 +189,7 @@ async function main() {
   const [called, dictated, silent] = ['an agent on the phone is called and answers aloud', 'a line is dictated and stands in the chat', 'nobody speaks, or somebody says what the service does not know: nothing comes back'];
   await part(called, async () => {
     const { sound: back, kinds } = await phone.talk(speak(sound.asked), 9000);
+    writeFileSync(path.join(out, 'sound', 'came-back.wav'), wavOf(back));
     const like = alike(sound.answer, back);
     need(like >= least, `${(back.length / RATE).toFixed(1)} s of sound came back, ${like.toFixed(2)} like the answer; events: ${kinds.join(', ') || 'none'}; the service heard ${JSON.stringify(service.seen.calls.at(-1)?.sentences ?? [])}`);
     await until(lines, (all) => Array.isArray(all) && all.includes(TEXTS.asked) && all.includes(TEXTS.answer), 'both lines of the call in the chat', 20_000);
