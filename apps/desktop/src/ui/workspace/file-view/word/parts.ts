@@ -40,8 +40,8 @@ export function tidy(blocks: Block[]): Block[] {
 function cutIn(text: string, from: number, room: number): number {
   const end = from + room;
   if (end >= text.length) return text.length;
-  const space = text.lastIndexOf(' ', end - 1) + 1;
-  if (space > from + room / 2) return space;
+  const space = text.slice(from, end).lastIndexOf(' ') + 1; // only in this stretch: a text can hold no space at all
+  if (space > room / 2) return from + space;
   return text.charCodeAt(end) >> 10 === 0x37 ? end + 1 : end; // some letters take two places
 }
 

@@ -52,6 +52,8 @@ interface Field {
 const UNREAD = '[?]';
 /** So many steps – stretches of text, marks and signs – are read; nobody reads through more. */
 const MARKS = 400_000;
+/** What looking up a box or a choice counts, in steps. */
+const LOOKED_UP = 10;
 /** The longest mark somebody gives a note by hand, such as "10" or "***". */
 const LONGEST = 10;
 
@@ -68,7 +70,12 @@ const UNSAVED = /^\s*(?:AUTONUM(?:LGL|OUT)?|LISTNUM|EQ|SYMBOL)\b/i;
 
 function words(story: Story, text: string, letters: Letters): string {
   const { fonts } = story;
-  const unread = () => { story.signs = true; return UNREAD; };
+  const unread = () => {
+    story.signs = true;
+    if (++story.marks <= MARKS) return UNREAD;
+    story.doc.cut = true;
+    return '';
+  };
   // some programs do not mark the "(" of a symbol as a sign, others mark a whole sentence as one
   const marks = letters.special ? /^[<>(]+$/ : letters.symbol && /^\(+$/;
   if (!marks || !marks.test(text)) return typed(text, fonts[letters.plain ?? -1], fonts[letters.other ?? -1]).replace(/[\uf000-\uf0ff]/g, unread);
@@ -178,6 +185,7 @@ function read(story: Story, start: number, end: number): Block[] {
       continue;
     } else if (code === 1 && hidden === 1 && current?.hidden && !current.shown && !current.asked && letters.object !== undefined && !letters.hidden) {
       current.asked = true;
+      story.marks += LOOKED_UP;
       const kind = formKind(instruction(current, cp));
       const state = kind && data && formState(data, letters.object, kind);
       if (state !== undefined) {

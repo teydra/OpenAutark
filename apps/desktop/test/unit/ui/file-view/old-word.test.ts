@@ -275,6 +275,12 @@ test('letters of a sign font show their sign or say that it is not known', async
   assert.match(doc.remarks.join(), SIGNS);
 });
 
+test('a file full of signs nobody knows shows its beginning', async () => {
+  const doc = await open([{ runs: [inFont(4, 'a'.repeat(500_000)), '\r'] }]);
+  assert.equal(wordsIn(doc.blocks), '[?]'.repeat(399_999)); // the stretch they stand in counts too
+  assert.equal(doc.cut, true);
+});
+
 test('brackets in a sentence marked as a sign are brackets', async () => {
   const sign = entry(0x0855, 1);
   const doc = await open([{ runs: [['Rent (cold) < 900 >', sign], ' and ', ['(see (2))', sign, entry(0x6a09, word(2), word(0xf06d))], '\r'] }]);
