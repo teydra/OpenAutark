@@ -7,21 +7,20 @@
 // - Whether an order counts is asked again after every wait, for an install right before the folder gets its place.
 // - Somebody else's order is said to the person here, whether it was done or waits for their yes: plain words, no agent wakes.
 // Afterwards this PC writes down how it is (report.ts), for the person's other PCs and for the CEOs'.
-// Owns: this order of things, the retries and the notices. Never: who may order what (rules.ts), a download or a folder
-// (store/service.ts, service.ts), or a yes: that is a click in this PC's own window (rpc/handlers).
+// Owns: this order of things, the retries and when a notice is due. Never: who may order what (rules.ts), a notice's words
+// (notices.ts), a download or a folder (store/service.ts, service.ts), or a yes: a click in this PC's own window (rpc/handlers).
 
 import { createHash } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { barOff, OWN_BAR, setBar, shownAlso, shownOnAll, showsOn, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import type { Bus } from '../../bus.ts';
 import { isCeo, severalCeos } from '../../company/rules.ts';
-import type { Logger, NotificationInput } from '../../contracts.ts';
+import type { Logger } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
-import { readableName } from '../folder.ts';
 import type { Plugins } from '../service.ts';
-import { nameOf } from '../store/list.ts';
 import { NotAsOrdered } from '../store/ordered.ts';
 import type { PluginStore } from '../store/service.ts';
+import { askNotice, doneNotice, type Changed, type OrderNotice, type Reader } from './notices.ts';
 import { barIn, orderKey, ORDERS, orderState, reportKey, type First, type Order, type Why } from './order.ts';
 import { reportsOf } from './report.ts';
 import { cameNow, concerns, decide, ranked, reaches, type Side, type Verdict } from './rules.ts';
@@ -47,17 +46,15 @@ export interface OrderWorkerDeps {
   /** A linked device's row here and its public key, either way round. */
   deviceId(key: string): string | undefined;
   deviceKey(id: string): string | undefined;
-  notify(notice: Pick<NotificationInput, 'kind' | 'title' | 'body' | 'route' | 'tag'>): void;
+  notify(notice: OrderNotice): void;
   now(): number;
   log?: Pick<Logger, 'warn'>;
 }
 
 /** An order stopped counting while it was being done. */
 class CountsNoMore extends Error {}
-/** What doing an order changed here; undefined: it was so already. */
-type Changed = 'installed' | 'updated' | 'paused' | 'resumed' | 'removed' | undefined;
-/** `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store cannot be reached. `wait`: what it names is not here yet. */
-type Outcome = { is: 'done'; changed: Changed; folder?: string } | { is: 'again' | 'later' | 'wait' } | { is: 'ended'; why?: Why } | { is: 'failed'; why: Why };
+/** `changed` is undefined when it was so already. `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store cannot be reached. `wait`: what it names is not here yet. */
+type Outcome = { is: 'done'; changed: Changed | undefined; folder?: string } | { is: 'again' | 'later' | 'wait' } | { is: 'ended'; why?: Why } | { is: 'failed'; why: Why };
 
 /** An order that waits for a yes, and the mark a yes to exactly it names. `installs`: what that yes puts on this PC. */
 export interface Waiting { order: Order; passer?: string; mark: string; installs?: First }
@@ -216,7 +213,12 @@ export class OrderWorker {
       if (verdict.do === 'wait') continue; // it names somebody who is not known here yet; the lists say when they are
       if (verdict.do === 'end') { this.note(order, 'ended'); continue; }
       let outcome = await this.unasked(order, verdict.do === 'ask');
-      if (!outcome && verdict.do === 'ask') { this.ask(held); return; }
+      if (!outcome && verdict.do === 'ask') { // said once for each order; it stands in Settings until the person answers
+        if (this.deps.rows.note(order.id)?.stage === 'asks') return;
+        this.note(order, 'asks');
+        this.deps.notify(askNotice(held, this.installs(order) !== undefined, this.reader()));
+        return;
+      }
       outcome ??= await this.carryOut(held);
       if (this.stopped || outcome.is === 'later') return;
       if (outcome.is === 'again') { this.again = true; return; }
@@ -225,7 +227,7 @@ export class OrderWorker {
       if (outcome.is === 'ended') { this.note(order, 'ended', outcome.why); continue; }
       this.note(order, 'done');
       for (const { order: wider } of inTurn.slice(index + 1)) this.note(wider, 'ended');
-      if (verdict.do === 'run' && verdict.tell && outcome.changed) this.tell(held, outcome.changed, outcome.folder);
+      if (verdict.do === 'run' && verdict.tell && outcome.changed) this.deps.notify(doneNotice(held, outcome.changed, outcome.folder, this.reader()));
       return;
     }
   }
@@ -372,53 +374,7 @@ export class OrderWorker {
   /** The pass sets one timer when it is through (pass). */
   private retryAt(at: number): void { this.due = Math.min(this.due ?? at, at); }
 
-  // ---- what the person here reads ----
-
-  private nameOf(ref: string): string { return this.deps.numbers()?.userOf(ref)?.name ?? 'Somebody'; }
-
-  private byWhom({ order, passer }: HeldOrder): string {
-    const me = this.self()?.side.user.ref;
-    const over = passer !== undefined && passer !== order.orderer && passer !== me ? ` It came over a PC of ${this.nameOf(passer)}.` : '';
-    const where = order.scope.on === 'company' ? 'for the whole company' : order.scope.on === 'user' ? 'for all your PCs' : 'for this PC';
-    return `${this.nameOf(order.orderer)} ordered this ${where}.${over}`;
-  }
-
-  private tell(held: HeldOrder, changed: NonNullable<Changed>, folder: string | undefined): void {
-    const { order } = held;
-    const name = readableName(nameOf(order.plugin)); // never the author's own title: nobody here chose this plugin
-    const now: Record<NonNullable<Changed>, string> = {
-      installed: `“${name}” was installed on this PC`, updated: `“${name}” was updated on this PC`, paused: `“${name}” was paused on this PC`,
-      resumed: `“${name}” runs again on this PC`, removed: `“${name}” was removed from this PC`,
-    };
-    const then: Record<NonNullable<Changed>, string> = {
-      installed: `${this.access(order)} ${order.want === 'pause' ? 'It is paused; you can switch it on' : 'You can pause'} or remove it in Settings, Plugins.`, updated: `${this.access(order)} You can pause or remove it in Settings, Plugins.`,
-      paused: 'You can switch it on again in Settings, Plugins.', resumed: 'You can pause or remove it in Settings, Plugins.', removed: 'It is in the Recycle Bin.',
-    };
-    this.deps.notify({
-      kind: 'todo', title: now[changed], body: `${this.byWhom(held)} ${then[changed]}`,
-      route: changed === 'removed' || folder === undefined ? '#/settings/plugins' : `#/settings/plugins/${encodeURIComponent(folder)}`, tag: `plugin-order:${order.id}`,
-    });
-  }
-
-  private access(order: Order): string {
-    const { access } = order.first ?? order;
-    if (access?.program) return 'It has a program of its own that can do everything on this PC that you can.';
-    return access?.internet ? 'Its dashboard can read what is in Autark and uses the internet.' : 'Its dashboard can read what is in Autark.';
-  }
-
-  /** Once for each order; it stands in Settings until the person answers. */
-  private ask(held: HeldOrder): void {
-    const { order } = held;
-    if (this.deps.rows.note(order.id)?.stage === 'asks') return;
-    this.note(order, 'asks');
-    const name = readableName(nameOf(order.plugin));
-    const wants = { install: `install “${name}”`, pause: `pause “${name}”`, resume: `switch “${name}” on again`, remove: `remove “${name}”`, bar: '' };
-    this.deps.notify({
-      kind: 'todo', title: `May Autark ${wants[this.installs(order) ? 'install' : order.want]} on this PC?`,
-      body: `${this.byWhom(held)} In the store it is ${order.plugin}. Nothing happens before your yes in Settings, Plugins.`,
-      route: '#/settings/plugins', tag: `plugin-order:${order.id}`,
-    });
-  }
+  private reader(): Reader { return { me: this.self()?.side.user.ref, person: (ref) => this.deps.numbers()?.userOf(ref)?.name ?? 'Somebody' }; }
 
   // ---- how this PC is ----
 
