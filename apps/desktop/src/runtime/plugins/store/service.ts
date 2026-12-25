@@ -66,6 +66,17 @@ export interface OrderedInstall {
   came(here: StoreRecord | undefined): StoreRecord['came'];
   /** Asked right before the folder gets its place, after every wait: throws when the order does not count any more. */
   still(): void;
+  /** The person here said yes to exactly this order, with their own click: also the yes Secure mode asks for. */
+  clicked?: boolean;
+}
+
+/** What a step that also means other PCs came to: exactly the version its caller was shown, for the order that names it. */
+export interface ForOthers {
+  step: 'order';
+  pin: { commit: string; hash: string };
+  access: PluginParts;
+  /** The folder on this PC, when it was meant too. */
+  plugin?: string;
 }
 
 /** This PC could install the plugin, but not as it was ordered. */
@@ -220,11 +231,20 @@ export class PluginStore {
   }
 
   /** One step, whichever comes next for this caller. */
-  install(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean } = {}): Promise<StoreLook | StoreDone> {
-    return this.inTurn(id, () => this.one(id, caller, said));
+  async install(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean } = {}): Promise<StoreLook | StoreDone> {
+    const next = await this.inTurn(id, () => this.one(id, caller, said, 'here'));
+    return next.step === 'look' ? next : { step: 'done', plugin: next.plugin! };
   }
 
-  /** What another PC ordered, in one go; the folder it lies in. Nobody clicked here, so in Secure mode its program still waits for a yes. */
+  /**
+   * The same step when other PCs are meant (plugins/orders/desk.ts); each of them downloads the plugin itself. With `here` this
+   * PC gets it as well, unless it has this version already. Without, nothing changes here: the files are only looked at.
+   */
+  forOthers(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean }, here: boolean): Promise<StoreLook | ForOthers> {
+    return this.inTurn(id, () => this.one(id, caller, said, here ? 'both' : 'others'));
+  }
+
+  /** What another PC ordered, in one go; the folder it lies in. Without a click here its program still waits for a yes in Secure mode. */
   ordered(id: string, order: OrderedInstall): Promise<string> { return this.inTurn(id, () => this.byOrder(id, order)); }
 
   private inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -235,15 +255,17 @@ export class PluginStore {
     return run;
   }
 
-  private async one(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean }): Promise<StoreLook | StoreDone> {
+  private async one(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean }, to: 'here' | 'both' | 'others'): Promise<StoreLook | ForOthers> {
     const key = `${caller.person ? 'person' : caller.key} ${id}`;
     const seen = this.seen(key);
     const hash = caller.person ? said.shown : seen?.hash;
     await this.lists.look();
     if (hash !== undefined) await this.lists.lookOut();
     this.takeOut();
-    const here = await this.records.folderOf(id);
-    const { entry, side, access } = await this.fetched(id, here?.record);
+    const at = await this.records.folderOf(id);
+    const { entry, side, access } = await this.fetched(id, at?.record, to !== 'here');
+    const changes = to !== 'others' && at?.record.hash !== entry.hash; // anything on this PC
+    const here = changes ? at : undefined;
     const lost = here ? (await keptOf(path.join(this.root, here.name), here.record.files, side.files)).lost : 0;
     const ask = needsTick(access);
     const wasSaid = hash === entry.hash && lost <= (seen?.hash === hash ? seen.lost : 0) && (!caller.person || !ask || said.agreed === true);
@@ -256,22 +278,24 @@ export class PluginStore {
       };
     }
     this.shown.delete(key);
+    const order: ForOthers = { step: 'order', pin: { commit: entry.commit, hash: entry.hash }, access };
+    if (!changes) return to === 'both' && at ? { ...order, plugin: at.name } : order;
     const record = { ...recordOf(entry, side.files, access), at: this.deps.now(), by: caller.person ? 'person' : caller.by, ...(here?.record.came ? { came: here.record.came } : {}), ...(here?.record.stars === undefined ? {} : { stars: here.record.stars }) };
     const { name, own } = here ? await this.update(here, side, record, lost) : { name: await this.first(id, side, record), own: false };
     this.sides.taken(id);
     this.deps.plugins().changed();
     if (caller.person && caller.click && said.agreed === true && access.program && !own) await this.yes(name, side.files);
-    return { step: 'done', plugin: name };
+    return { ...order, plugin: name };
   }
 
-  /** The version the store lists now, in its side folder and compared, with what these files can access. */
-  private async fetched(id: string, here: StoreRecord | undefined): Promise<{ entry: StoreEntry; side: Side; access: PluginParts }> {
-    let entry = this.entryOf(id, here);
+  /** The version the store lists now, in its side folder and compared, with what these files can access. `same`: also the one that is here. */
+  private async fetched(id: string, here: StoreRecord | undefined, same = false): Promise<{ entry: StoreEntry; side: Side; access: PluginParts }> {
+    let entry = this.entryOf(id, here, same);
     let side: Side;
     try { side = await this.sides.ready(entry); } catch (error) {
       if (!(error instanceof FilesGone)) throw error;
       await this.lists.renew(); // the list at hand may name a version nobody needs any more
-      const now = this.entryOf(id, here);
+      const now = this.entryOf(id, here, same);
       if (now.hash === entry.hash && now.commit === entry.commit && now.repo === entry.repo && now.path === entry.path) throw error;
       entry = now;
       side = await this.sides.ready(entry);
@@ -305,9 +329,10 @@ export class PluginStore {
     }
     const { stars } = here?.record ?? {};
     const record = { ...recordOf(entry, side.files, access), at: this.deps.now(), by: 'order', came: order.came(here?.record), ...(stars === undefined ? {} : { stars }) };
-    const name = here ? (await this.update(here, side, record, 0, order.still)).name : await this.first(id, side, record, order.still);
+    const { name, own } = here ? await this.update(here, side, record, 0, order.still) : { name: await this.first(id, side, record, order.still), own: false };
     this.sides.taken(id);
     this.deps.plugins().changed();
+    if (order.clicked && access.program && !own) await this.yes(name, side.files);
     return name;
   }
 
@@ -326,12 +351,12 @@ export class PluginStore {
     return this.shown.get(key);
   }
 
-  private entryOf(id: string, here: StoreRecord | undefined): StoreEntry {
+  private entryOf(id: string, here: StoreRecord | undefined, same = false): StoreEntry {
     const out = isStoreId(id) ? this.lists.takenOut(id) : undefined;
     if (out) throw new WorkforceError('forbidden', `The store took this plugin out ${WHY[out.why]}. It cannot be installed.`);
     const entry = isStoreId(id) ? this.lists.entry(id) : undefined;
     if (!entry) throw new WorkforceError('not_found', here ? 'This plugin is no longer in the store. It keeps working here and gets no updates.' : 'The store has no plugin with this name.');
-    if (here?.hash === entry.hash) throw new WorkforceError('conflict', 'This version is installed already.');
+    if (!same && here?.hash === entry.hash) throw new WorkforceError('conflict', 'This version is installed already.');
     return entry;
   }
 

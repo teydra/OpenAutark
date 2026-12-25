@@ -3,6 +3,8 @@
 // it came from. Days are written 2027-01-05.
 // Owns: these shapes. Never: behaviour, or the sentences about access (shared/model/plugin-access.ts).
 
+import type { PluginTargets } from './methods-plugin-devices.ts';
+
 /** One plugin of the store. What it is called and says of itself are its author's words; the rest are facts. */
 export interface StorePlugin {
   /** '<owner>.<name>', lower case. */
@@ -89,6 +91,13 @@ export interface PluginStoreInfo {
   out?: 'harmful' | 'broken' | 'name' | 'other';
 }
 
+/** The second step when other devices were meant too: it is ordered there, and plugins.devices says how far each of them is. */
+export interface StoreOrdered {
+  step: 'ordered';
+  /** Its PluginInfo.id on this PC, when it is here as well. */
+  plugin?: string;
+}
+
 declare module '../api/methods-plugins.ts' {
   interface PluginInfo {
     /** It came from the store; absent: somebody made it here or brought its folder. */
@@ -108,8 +117,10 @@ declare module '../api/methods.ts' {
      * folder and only says what it can access. The second installs exactly those files: an agent sends the same call again,
      * the person's window sends what it showed (`shown`) and the tick (`agreed`) when `ask` was true. A version that moved
      * in between answers with the first step again. In Secure mode an agent is refused.
+     * Without `on` it is for the device the person installs it on, and an agent's for this PC. With `on` it is for the
+     * devices named there: each PC fetches exactly this version itself, also one that is off now, once it is back.
      */
-    'plugins.install': { params: { id: string; shown?: string; agreed?: boolean }; result: StoreLook | StoreDone };
+    'plugins.install': { params: { id: string; shown?: string; agreed?: boolean; on?: PluginTargets }; result: StoreLook | StoreDone | StoreOrdered };
     /** The person's stars for a plugin that is installed from the store, 1 to 5. */
     'plugins.rate': { params: { id: string; stars: number }; result: { ok: true } };
     /** The person switches on again what was taken out of the store. */

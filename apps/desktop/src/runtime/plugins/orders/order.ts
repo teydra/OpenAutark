@@ -46,6 +46,11 @@ export interface Order extends Address {
   /** With `install`: the version, and what it could access as the orderer was shown it. */
   pin?: Pin;
   access?: PluginParts;
+  /**
+   * With `install`: the public keys of the devices its dashboard shows on, when the person chose them one by one. Absent: on
+   * every device. It counts only from the person themselves (worker.ts).
+   */
+  show?: string[];
   /** With `bar`. */
   bar?: Bar;
 }
@@ -63,6 +68,7 @@ const HASH = /^[0-9a-f]{64}$/;
 /** A person may have named a plugin's folder themselves, so nearly anything; the settings keep the same. */
 const FOLDER = /^(?!\.)[^\u0000-\u001f/\\]{1,255}$/;
 const MAX_NAMES = 200;
+const MAX_SHOWN = 100;
 
 const matches = (value: unknown, pattern: RegExp): value is string => typeof value === 'string' && pattern.test(value);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -99,10 +105,10 @@ function readBar(value: unknown): Bar | undefined {
 }
 
 /** What an order's row holds beside its key. */
-export function orderState({ id, want, device, whose, pin, access, bar }: Order): Record<string, unknown> {
+export function orderState({ id, want, device, whose, pin, access, show, bar }: Order): Record<string, unknown> {
   return {
     id, want, device, ...(whose ? { whose } : {}), ...(pin ? { pin: { ...pin } } : {}), ...(access ? { access: { ...access } } : {}),
-    ...(bar ? { bar: { off: [...bar.off], order: [...bar.order] } } : {}),
+    ...(show ? { show: [...show] } : {}), ...(bar ? { bar: { off: [...bar.off], order: [...bar.order] } } : {}),
   };
 }
 
@@ -125,7 +131,9 @@ export function readOrder(key: string, state: unknown): Order | undefined {
   if (order.want !== 'install') return order;
   const access = readAccess(state.access);
   if (!access || !isRecord(pin) || !matches(pin.commit, COMMIT) || !matches(pin.hash, HASH)) return undefined;
-  return { ...order, pin: { commit: pin.commit, hash: pin.hash }, access };
+  const { show } = state;
+  if (show !== undefined && !(Array.isArray(show) && show.length <= MAX_SHOWN && show.every((key) => matches(key, DEVICE_KEY)))) return undefined;
+  return { ...order, pin: { commit: pin.commit, hash: pin.hash }, access, ...(show === undefined ? {} : { show: [...new Set(show as string[])] }) };
 }
 
 /**

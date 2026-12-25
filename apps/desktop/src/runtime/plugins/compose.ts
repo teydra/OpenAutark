@@ -2,8 +2,10 @@
 // once the open interface is there to answer it (compose/network.ts), and whatever uses what the code offers.
 // Owns: this wiring and its order. Never: how a plugin is read, run or judged.
 
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { withoutPlugin } from '../../shared/model/plugins.ts';
+import '../../shared/api/methods-plugin-devices.ts';
+import { withoutPlugin, type PluginPatch } from '../../shared/model/plugins.ts';
 import type { SettingsPatch } from '../../shared/model/system.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
@@ -16,6 +18,7 @@ import { KvRepo } from '../store/kv.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { PluginRunner } from './code.ts';
 import { pluginProgram } from './host/process.ts';
+import { OrderDesk } from './orders/desk.ts';
 import { onOrderRows, OrderRows } from './orders/store.ts';
 import { OrderWorker } from './orders/worker.ts';
 import { followPluginProviders } from './provider-login.ts';
@@ -73,14 +76,22 @@ export function startPluginCode(s: RuntimeServices, by: { supervisor: Supervisor
   return { stop: () => { orders?.stop(); endLogins(); return code.stop(); } };
 }
 
-/** Carries out here what another PC ordered. */
-function ordersFor(s: RuntimeServices, plugins: Plugins, store: PluginStore): OrderWorker {
+/** Carries out here what another PC ordered, and is where the person here orders for their other devices (s.pluginOrders). */
+function ordersFor(s: RuntimeServices, plugins: Plugins, store: PluginStore): Pick<OrderWorker, 'start' | 'stop'> {
   const devices = new DevicesRepo(s.db);
-  return new OrderWorker({
-    rows: new OrderRows(s.db), listen: (listener) => onOrderRows(s.db, listener), bus: s.bus, numbers: () => s.numbers, now: () => s.clock.now(), log: s.log,
-    secure: () => modeOf(s.security) !== 'trust', store, plugins, choice: () => s.settings.get().plugins,
-    choose: (patch) => { s.settings.update({ plugins: patch } as unknown as SettingsPatch); },
-    deviceId: (key) => devices.list().find(({ publicKey }) => publicKey === key)?.id, deviceKey: (id) => devices.get(id)?.publicKey,
+  const shared = {
+    rows: new OrderRows(s.db), listen: (listener: Parameters<typeof onOrderRows>[1]) => onOrderRows(s.db, listener), numbers: () => s.numbers, now: () => s.clock.now(),
+    store, plugins, choice: () => s.settings.get().plugins,
+    choose: (patch: PluginPatch) => { s.settings.update({ plugins: patch } as unknown as SettingsPatch); },
+    deviceId: (key: string) => devices.list().find(({ publicKey }) => publicKey === key)?.id,
+  };
+  const worker = new OrderWorker({
+    ...shared, bus: s.bus, log: s.log, secure: () => modeOf(s.security) !== 'trust', deviceKey: (id) => devices.get(id)?.publicKey,
     notify: (notice) => s.notifications?.notify(notice),
   });
+  const desk = new OrderDesk({
+    ...shared, worker, online: (id) => s.devices?.online(id) === true, changed: () => s.bus.emit('plugins.devices', {}), newId: () => randomBytes(8).toString('hex'),
+  });
+  s.pluginOrders = desk;
+  return { start: () => { desk.start(); worker.start(); }, stop: () => { worker.stop(); desk.stop(); } };
 }

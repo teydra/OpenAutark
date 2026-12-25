@@ -12,8 +12,9 @@
 
 import { createHash } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { OWN_BAR, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
+import { OWN_BAR, shownAlso, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import type { Bus } from '../../bus.ts';
+import { isCeo, severalCeos } from '../../company/rules.ts';
 import type { Logger, NotificationInput } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import { readableName } from '../folder.ts';
@@ -267,9 +268,10 @@ export class OrderWorker {
       if (!pin || !access) return { is: 'ended' };
       this.note(order, 'works');
       const folder = await store.ordered(order.plugin, {
-        ...pin, access, still: () => this.still(held),
+        ...pin, access, clicked: this.agreed.has(markOf(order)), still: () => this.still(held),
         came: (record) => { const here = this.self(); return here ? cameNow(order, record, here.side) : record?.came; },
       });
+      this.showOn(order, folder, !before);
       return { is: 'done', changed: !before ? 'installed' : before.hash === pin.hash ? undefined : 'updated', folder };
     }
     if (!before) return { is: 'done', changed: undefined };
@@ -281,6 +283,16 @@ export class OrderWorker {
     }
     return this.setPause(order, before.name);
   }
+
+  /** The devices the person chose, as far as they look through this PC. Whoever else ordered it has no say in that. */
+  private showOn({ orderer, show }: Order, folder: string, fresh: boolean): void {
+    if (!show || orderer !== this.self()?.side.user.ref) return;
+    const patch = shownAlso(this.deps.choice(), folder, show.flatMap((key) => this.barKey(key) ?? []), fresh);
+    if (patch) this.deps.choose(patch);
+  }
+
+  /** How the settings here name the bar of a device; undefined: it never looked through this PC. */
+  private barKey(key: string): string | undefined { return key === this.self()?.side.device.key ? OWN_BAR : this.deps.deviceId(key); }
 
   private isPaused(folder: string): boolean { return this.deps.choice()?.paused.includes(folder) === true; }
 
@@ -308,7 +320,7 @@ export class OrderWorker {
 
   private setBar(order: Order): Outcome {
     const key = barIn(order.plugin);
-    const device = key === undefined ? undefined : key === this.self()?.side.device.key ? OWN_BAR : this.deps.deviceId(key);
+    const device = key === undefined ? undefined : this.barKey(key);
     if (device === undefined || !order.bar) return { is: 'ended' }; // that device was never linked to this PC, so it shows nothing of it
     this.deps.choose({ bars: { [device]: order.bar } });
     return { is: 'done', changed: undefined };
@@ -385,7 +397,9 @@ export class OrderWorker {
     }
     const here = this.self(); // read last: it may be another person's PC by now
     if (!here || this.stopped) return;
-    const { device } = here.side;
+    const { device, user } = here.side;
+    // also an empty one: it tells a CEO that the Autark here knows orders
+    const toCeo = !isCeo(user) || severalCeos(here.numbers);
     const bars = Object.entries(this.deps.choice()?.bars ?? {}).flatMap(([id, bar]) => {
       const key = id === OWN_BAR ? device.key : this.deps.deviceKey(id);
       return key === undefined ? [] : [{ key, bar: { off: bar.off ?? [], order: bar.order ?? [] } }];
@@ -396,7 +410,7 @@ export class OrderWorker {
     });
     for (const side of ['own', 'company'] as const) {
       const key = reportKey(device.key, side);
-      if (side === 'own' || reports.company.plugins.length || rows.report(key)) rows.setReport(key, reports[side], this.deps.now(), 'here');
+      if (side === 'own' || toCeo || rows.report(key)) rows.setReport(key, reports[side], this.deps.now(), 'here');
     }
   }
 }

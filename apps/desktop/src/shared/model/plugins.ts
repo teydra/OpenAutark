@@ -48,6 +48,18 @@ export function barDashboards(plugins: readonly PluginInfo[], choice: PluginChoi
 /** A change of the choice as settings.update takes it: null takes a plugin's entry in `only` out. */
 export type PluginPatch = Partial<Omit<PluginChoice, 'only'>> & { only?: Record<string, string[] | null> };
 
+/**
+ * What changes when the person chose these devices for a plugin. New here (`fresh`) it shows on those alone. One that was here
+ * already gets them beside the ones it has; undefined: it shows on all of them already.
+ */
+export function shownAlso(choice: PluginChoice | undefined, id: string, devices: readonly string[], fresh: boolean): PluginPatch | undefined {
+  if (!devices.length) return undefined;
+  if (fresh) return { only: { [id]: [...devices] } };
+  const now = onlyOn(choice, id);
+  const more = now ? devices.filter((device) => !now.includes(device)) : [];
+  return now && more.length ? { only: { [id]: [...now, ...more] } } : undefined;
+}
+
 /** One device's whole order as it is saved: also the names of dashboards that are paused or away, so they keep their place. */
 export function barOrder(plugins: readonly PluginInfo[], choice: PluginChoice | undefined, device: string, kind = kindOf(device)): string[] {
   const saved = choice?.bars?.[device]?.order ?? [];
