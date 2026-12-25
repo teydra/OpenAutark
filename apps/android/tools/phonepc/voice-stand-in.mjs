@@ -69,7 +69,7 @@ function shape(samples) {
 }
 
 /** From the first loud frame to the last one. */
-function spoken(samples) {
+export function spoken(samples) {
   let first = -1, last = -1;
   for (let at = 0; at + FRAME <= samples.length; at += FRAME) if (rms(samples, at, at + FRAME) > LOUD) { if (first < 0) first = at; last = at + FRAME; }
   return first < 0 ? samples.subarray(0, 0) : samples.subarray(first, last);
@@ -121,7 +121,7 @@ async function decoded(bytes) {
 /** `sentences`: [{ text, samples, answer?: { text, samples } }]. `WebSocketServer`: of the package ws. `key`: the one it lets in.
  *  `seen`: per recording and per sentence of a call what arrived (seconds, how loud, how alike) and what it was taken for. */
 export async function voiceStandIn({ sentences, WebSocketServer, key, log, host = '127.0.0.1' }) {
-  const seen = { dictated: [], calls: [] };
+  const seen = { dictated: [], calls: [], samples: [] };
   /** Every known sentence in it, in the order they were said. */
   const recognised = (samples) => {
     const all = sentences.map((one) => ({ one, ...found(one.samples, samples) })), known = all.filter(({ like }) => like >= SAME).sort((a, b) => a.at - b.at).map(({ one }) => one);
@@ -162,7 +162,7 @@ export async function voiceStandIn({ sentences, WebSocketServer, key, log, host 
       const heard = joined(...kept), id = `item_${++no}`;
       kept = []; speaking = false; quiet = 0;
       const { what, one } = recognised(heard);
-      mine.sentences.push(what); log(`   the voice service heard in the call: ${JSON.stringify(what)}`);
+      mine.sentences.push(what); seen.samples.push(heard); log(`   the voice service heard in the call: ${JSON.stringify(what)}`);
       say('input_audio_buffer.speech_stopped', { item_id: id });
       if (!one) return;
       say('conversation.item.input_audio_transcription.completed', { item_id: id, content_index: 0, transcript: what.text });

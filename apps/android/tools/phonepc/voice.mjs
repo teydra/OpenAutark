@@ -27,7 +27,7 @@ import path from 'node:path';
 import { arg, proof, until } from './company.mjs';
 import { sleep, standIn } from './stand-in.mjs';
 import { Office, OnProcess, OnProcessJoined } from './voice-runtime.mjs';
-import { alike, bare, heardIn, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, LOUD, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
+import { alike, bare, heardIn, HEARING_MODEL, joined, JUDGING_MODEL, judgeStandIn, LIVE_MODEL, LOUD, RATE, room, spoken, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
 
 const [out, appRoot, apk, relay] = ['out', 'runtime', 'apk', 'relay'].map((name) => arg(name) && path.resolve(arg(name)));
 const kit = path.resolve(arg('kit') ?? process.env.VOICE_KIT ?? ''), inKit = (...names) => path.join(kit, ...names);
@@ -155,21 +155,36 @@ async function main() {
   // Throwaway (ci/phone-voice-16): the microphone of a call with a loudspeaker behind it (old) and without (new), on one phone in one run.
   if (!onProcess && !broken) await part('compared: a call\'s microphone with a loudspeaker behind it and without', async () => {
     const { look, shell } = await import('./emulator-page.mjs');
-    const way = (name) => phone.page.eval(`(() => { const real = window.realAudioContext ??= window.AudioContext; window.sinksDropped = 0;
-      window.AudioContext = ${name === 'old'} ? class extends real { constructor(options = {}) { const { sinkId, ...rest } = options; if (sinkId) window.sinksDropped++; super(rest); } } : real; })()`);
+    // Every graph the call opens is noted: the rate it was asked for, the rate it reports, and whether it has a loudspeaker.
+    const way = (name) => phone.page.eval(`(() => { const real = window.realAudioContext ??= window.AudioContext; window.sinksDropped = 0; window.graphs = [];
+      window.AudioContext = class extends real { constructor(options = {}) {
+        const { sinkId, ...rest } = options, drop = ${name === 'old'} && sinkId; if (drop) window.sinksDropped++;
+        super(drop ? rest : options);
+        window.graphs.push({ asked: options.sampleRate ?? null, rate: this.sampleRate, microphone: Boolean(sinkId), sinkless: this.sinkId?.type === 'none' });
+      } }; })()`);
+    // The question as it would sound at another speed, length and pitch together, which is what a wrong rate does to it.
+    const atSpeed = (samples, speed) => Int16Array.from({ length: Math.floor(samples.length / speed) }, (_, i) => samples[Math.floor(i * speed)]);
+    const speeds = [0.5, 0.67, 0.92, 0.96, 0.98, 1, 1.02, 1.04, 1.088, 1.5, 2].map((speed) => ({ speed, samples: atSpeed(sound.asked, speed) }));
+    const saidS = spoken(sound.asked).length / RATE;
     const mark = (text) => shell(`log -t autark-compare '${text}'`);
     await shell('logcat -G 16M');
     const rows = [];
     for (let at = 0; at < 20; at++) {
-      const name = at % 2 ? 'new' : 'old', row = { call: at + 1, way: name }, before = service.seen.calls.length;
+      const name = at % 2 ? 'new' : 'old', row = { call: at + 1, way: name }, before = service.seen.calls.length, sentences = service.seen.samples.length;
       rows.push(row);
       try {
         await phone.inTheChat(); await way(name); await mark(`call ${at + 1} ${name}`);
         const { sound: back } = await phone.talk(speak(sound.asked), 8000), { like, loud } = heardIn(sound.answer, back);
-        Object.assign(row, { answerLike: Number(like.toFixed(2)), answerLoud: loud, dropped: await phone.page.eval('window.sinksDropped') });
+        Object.assign(row, { answerLike: Number(like.toFixed(2)), answerLoud: loud, dropped: await phone.page.eval('window.sinksDropped'), graphs: await phone.page.eval('window.graphs') });
       } catch (error) { row.fault = String(error?.message ?? error).slice(0, 200); }
       const seen = service.seen.calls.length > before ? service.seen.calls.at(-1) : undefined;
-      Object.assign(row, seen && { ms: seen.ms, loudMs: seen.loudMs, answered: seen.answered });
+      Object.assign(row, seen && { ms: seen.ms, loudMs: seen.loudMs, answered: seen.answered, text: seen.sentences.map(({ text }) => text).join(' | ') });
+      const heard = service.seen.samples.slice(sentences).sort((a, b) => b.length - a.length)[0];
+      if (heard) {
+        const all = speeds.map(({ speed, samples }) => ({ speed, like: Number(alike(samples, heard).toFixed(3)) })), best = all.reduce((a, b) => (b.like > a.like ? b : a));
+        Object.assign(row, { saidS: Number(saidS.toFixed(2)), heardS: Number((spoken(heard).length / RATE).toFixed(2)), speed: best.speed, speedLike: best.like, likeAtOne: all.find(({ speed }) => speed === 1).like });
+        writeFileSync(path.join(out, 'sound', `compared-${at + 1}-${name}.wav`), wavOf(heard));
+      }
       log(`   compared: ${JSON.stringify(row)}`);
     }
     const alone = { old: { moved: 0, stood: 0 }, new: { moved: 0, stood: 0 } }, stood = [];
@@ -187,9 +202,9 @@ async function main() {
         const began = context.currentTime; await wait(500);
         const moved = context.currentTime - began, state = context.state;
         await Promise.race([context.close(), wait(1000)]);
-        return { ready, moved, state };
+        return { ready, moved, state, rate: context.sampleRate };
       })()`);
-      alone[name][is.moved > 0.1 ? 'moved' : 'stood']++;
+      alone[name][is.moved > 0.1 ? 'moved' : 'stood']++; (alone[name].rates ??= {})[is.rate] = (alone[name].rates[is.rate] ?? 0) + 1;
       if (is.moved <= 0.1) stood.push({ graph: at + 1, way: name, ...is });
     }
     await mark('end');
@@ -200,6 +215,8 @@ async function main() {
     writeFileSync(path.join(out, 'compare.json'), JSON.stringify({ rows, alone, stood, refused }, null, 1));
     const deaf = (name) => rows.filter((row) => row.way === name && !(row.loudMs > 500)), mute = (name) => rows.filter((row) => row.way === name && row.answered && !(row.answerLike >= least));
     for (const name of ['old', 'new']) fact(`compared, ${name} way: ${deaf(name).length} of 10 calls heard nothing (ms at the service: ${rows.filter((row) => row.way === name).map((row) => row.ms ?? row.fault).join(', ')}); ${mute(name).length} answered without a sound; of 50 graphs opened alone ${alone[name].stood} stood still`);
+    for (const name of ['old', 'new']) { const of = rows.filter((row) => row.way === name && row.speed);
+      fact(`compared, ${name} way, the sound at the service: said ${saidS.toFixed(2)} s, arrived ${of.map((row) => row.heardS).join(', ')} s; speed ${of.map((row) => row.speed).join(', ')} (${of.map((row) => row.speedLike).join(', ')} like it); understood ${of.filter((row) => row.text === TEXTS.asked).length} of ${of.length}; the microphone's graph ran at ${[...new Set(rows.filter((row) => row.way === name).flatMap((row) => row.graphs ?? []).filter((one) => one.microphone).map((one) => `${one.rate} Hz, sinkless ${one.sinkless}, asked ${one.asked}`))].join(' and ')}; alone ${JSON.stringify(alone[name].rates)}`); }
     fact(`compared, what Android refused: ${JSON.stringify(refused)}`);
     need(rows.filter((row) => row.way === 'old').every((row) => row.dropped > 0), 'an old call did not run the old way');
     need(!deaf('new').length && !alone.new.stood, 'the new way failed too');
