@@ -94,6 +94,38 @@ test('the holder leaving while Momo is in keeps the call with this PC (holderOut
   assert.ok(h.record(id).endedAt !== undefined, 'the last one out ends it');
 });
 
+/** The CEO's window holds the call, Momo is in it; the window's connection closes for good, the call stays here for Momo (holderOut). */
+function keptForMomo() {
+  const h = setup('dev_ceo', 'Dominik', [pcRecord('dev_momo', { personId: 'per_momo' }), pcRecord('dev_tab')]);
+  const mine = { ...PC, personId: ownerPersonId(h.s), stay: 's1' };
+  const id = h.log.start(h.chat.id, mine);
+  servePeer(h.s, { op: 'note', conversationId: h.chat.id, callId: id, device: { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo' }, left: false }, 'dev_momo', LIVE);
+  h.log.end(id, PC.key, true);
+  assert.deepEqual([h.record(id).holderOut, h.record(id).joined?.length, h.log.live(h.chat.id, id, PC.key)], [true, 1, false]);
+  return { ...h, id, mine };
+}
+
+test('7.1.19: the holder\'s connection closed for good while Momo stays, and a late row of the CEO\'s other PC, which took the call, still names the holder: no leg of it here, and that PC is told once', () => {
+  const h = keptForMomo();
+  const row = h.chats.messages(h.chat.id, { limit: 50 }).find((m) => callRecord(m)?.id === h.id)!;
+  const left = () => h.chats.messages(h.chat.id, { limit: 50 }).filter((m) => m.meta.status?.details?.callId === h.id && m.meta.status.details.left === true).length;
+  assert.equal(left(), 0);
+  writeCallRow(h.s, row.id, (record) => {
+    const { holderOut: _out, ...rest } = record;
+    return { ...rest, pc: 'dev_tab', participant: 'device:dev_phone', name: 'Phone', joined: [...record.joined!, { participant: 'device:pc', name: PC.name, pc: 'dev_ceo', personId: h.mine.personId, stay: h.mine.stay }] };
+  });
+  assert.equal(h.log.live(h.chat.id, h.id, PC.key), false, 'its connection is closed');
+  assert.equal(left(), 1, 'the PC that holds the call now takes it out');
+});
+
+test('7.1.19: the holder comes back into the call kept for Momo by a connection that is closed already: it is out again, the call stays', () => {
+  const h = keptForMomo();
+  h.log.start(h.chat.id, h.mine, AbortSignal.abort());
+  assert.deepEqual([h.record(h.id).holderOut, h.log.live(h.chat.id, h.id, PC.key), h.record(h.id).endedAt], [true, false, undefined]);
+  h.log.start(h.chat.id, h.mine);
+  assert.deepEqual([h.record(h.id).holderOut, h.log.live(h.chat.id, h.id, PC.key)], [undefined, true], 'with an open one it is in');
+});
+
 test('Momo\'s seat: the join goes to the CEO\'s PC by the mesh (no note here), the call is listed with others, Join only', async () => {
   const h = setup('dev_momo', 'Momo', [pcRecord('dev_ceo', { joinedAs: 'employee' } as Partial<DeviceRecord>)]);
   const far: CallRecord = { id: 'call_ceo', participant: 'device:pc', name: 'office', pc: 'dev_ceo', person: 'Dominik', startedAt: h.clock.now(), lines: [] };

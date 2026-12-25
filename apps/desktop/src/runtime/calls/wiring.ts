@@ -26,6 +26,7 @@ import { stopMeetingRelay, wireMeetingRelay } from './relay/relay-wiring.ts';
 import { stopPictures, wirePictures } from './pictures.ts';
 import { endPhoneCall, stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
+import { stopStandIn } from './spoken-stand-in.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
@@ -127,6 +128,7 @@ export function stopCalls(services: object): void {
   stopPictures(services);
   stopVoice(services);
   stopGate(services);
+  stopStandIn(services);
   stopLive(services);
   realtimes.get(services)?.stop();
   rings.get(services)?.stop();
