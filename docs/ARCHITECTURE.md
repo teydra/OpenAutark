@@ -2225,7 +2225,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `claude --cloud` in a window starts it, because Claude Code's folder and upload questions are the person's; `claude -p --cloud
   <session>` with the message on stdin sends; `claude -p --teleport <session>` reads the transcript, calls no model and wakes
   nothing. Its prompt is `/model`, because `/cost` reads every session saved under the plan first (3.6 GB a look, 24.12.2026); the
-  copy it saves is deleted after the look, and one that a cut-off look left behind with a later look (`stale.ts` `deleteLeft`). *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
+  copy it saves is deleted after the look, and one that a cut-off look left behind with a later look (`stale.ts` `deleteLeft`)
+  or by itself, 2 minutes after each start and once a day (`cloud/claude/left.ts`): in every Claude Code home on the PC, for the cloud
+  folder of each of its companies, also of a plan or a company that was removed. *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
   hooks do what the `<autark-job>` blocks of a message say, in the prompt's place, so no model reads a script or a file, and
   answer with one signed line (`marker.ts`, HMAC with the machine's key). Every state and result comes from such a line, never
   from what a model wrote. *A job* (`jobs.ts`): files, then the script; a model turn that only runs a waiting command keeps the

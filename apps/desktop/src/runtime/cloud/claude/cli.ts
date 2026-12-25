@@ -92,11 +92,14 @@ export async function sendText(deps: CloudCliDeps, account: Account, group: stri
   if (answer?.ok !== true) throw classify(typeof answer?.error === 'string' ? answer.error : result.stderr, Date.now());
 }
 
+/** Deletes the copies that looks from `cwd` left behind in `home`, none that a look may still write; how many sessions went. */
+export const clearLeft = (home: string, cwd: string): Promise<number> => deleteLeft(nodeFiles, home, cwd, Date.now() - LEFT_MS);
+
 /** The session's transcript as it is now. The copy Claude Code makes of it among this account's sessions goes again, and so do
- *  copies that earlier looks left behind. */
+ *  copies that earlier looks left behind (left.ts: those that no later look comes for). */
 export async function readText(deps: CloudCliDeps, account: Account, group: string, session: string): Promise<string> {
   const home = loginDir(account, deps.env);
-  if (home) await deleteLeft(nodeFiles, home, deps.cwd, Date.now() - LEFT_MS);
+  if (home) await clearLeft(home, deps.cwd);
   const result = await call(deps, account, group, ['-p', '--teleport', session, '--output-format', 'json'], LOOK);
   const id = json(result.stdout)?.session_id;
   if (typeof id !== 'string' || !home) throw classify(result.stderr, Date.now());
