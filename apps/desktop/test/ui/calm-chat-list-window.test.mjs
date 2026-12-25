@@ -103,7 +103,11 @@ test('a PC that is new or was away: its chat list changes once, with the right d
   const write = async (rounds, word, to = chats) => {
     for (let round = 1; round <= rounds; round++) {
       const from = (round * 37) % to.length; // each round begins with another chat, so on the way every order is a different one
-      for (let i = 0; i < to.length; i += 20) await Promise.all(to.slice(i, i + 20).map((_, k) => a.call('messages.send', { conversationId: to[(from + i + k) % to.length], body: `${word} ${round}`, silent: true })));
+      const together = round < rounds ? 20 : 1; // the last round one by one, each in a millisecond of its own: two chats with the same time have no order between them
+      for (let i = 0; i < to.length; i += together) {
+        await Promise.all(to.slice(i, i + together).map((_, k) => a.call('messages.send', { conversationId: to[(from + i + k) % to.length], body: `${word} ${round}`, silent: true })));
+        if (together === 1) await new Promise((resolve) => setTimeout(resolve, 2));
+      }
     }
   };
   const answered = async (indexes) => {
