@@ -265,6 +265,24 @@ for (const [what, error] of [['a file', new Error('file gone')], ['a PC whose li
   });
 }
 
+test('a large file whose day is over while the lane looks takes the tunnel a second later, not at the next round', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t, [pc('A', { status: 'online', via: 'tunnel' })]);
+  r.wait('film', { size: 6 * MB });
+  await r.idle();
+  r.clock.advance(DAY - 1500);
+  await r.resume();
+  r.clock.advance(1499); // the timer comes a little early
+  r.look.began = () => { r.look.began = () => {}; r.clock.advance(1); }; // and the day is over after the look has read the clock
+  t.mock.timers.tick(1500);
+  await r.idle();
+  assert.deepEqual(r.pulls, [], 'its day was not over yet');
+  r.clock.advance(1000);
+  t.mock.timers.tick(1000);
+  await r.idle();
+  assert.deepEqual(r.pulls, ['A']);
+});
+
 test('a file that is due but has no way yet does not make the lane look every second', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let now = 1000;

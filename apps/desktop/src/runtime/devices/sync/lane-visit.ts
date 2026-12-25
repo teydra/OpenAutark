@@ -24,11 +24,10 @@ export interface Visit {
   settled(): boolean;
 }
 
-/** One pass after trying every available way (ask), or a read only, just before stopping. */
-export function visitFiles(s: RuntimeServices, files: Iterable<Visit>, ask = false): number | undefined {
+/** One pass after trying every available way (ask), or a read only, just before stopping. `now`: when those ways were tried; what became due since then is still to be tried. */
+export function visitFiles(s: RuntimeServices, files: Iterable<Visit>, ask = false, now = s.clock.now()): number | undefined {
   const { startResting, restWakeReady } = s.devices as Starter;
   if (!startResting) return undefined;
-  const now = s.clock.now();
   const reset = (Math.floor(now / DAY) + 1) * DAY;
   const allowance = allowanceOf(s);
   const due = new Map<string, number>();

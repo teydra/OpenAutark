@@ -97,6 +97,8 @@ export class Lane {
   private turn = 0;
   /** The moment the last look at what waits went by: what was not due then gets the next timer, also when it is due by now. */
   private looked = 0;
+  /** The same moment on the wall clock, for the visits. */
+  private lookedAt = 0;
   private busy = false;
   private stopped = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -238,7 +240,7 @@ export class Lane {
   /** What comes next: one whose bytes are here; else sign-ins, then a straight way before the tunnel, there what the day's share allows. */
   private pick(): Next | undefined {
     const [now, clock] = [performance.now(), this.s.clock.now()];
-    this.looked = now;
+    [this.looked, this.lookedAt] = [now, clock];
     const devices = this.s.devices.list();
     const ways = new Map<string, 'near' | 'far' | undefined>();
     const wayTo = (id: string) => {
@@ -421,7 +423,7 @@ export class Lane {
     if (this.stopped || !this.items.size) return;
     const [now, clock] = [performance.now(), this.s.clock.now()];
     let ms = LOOK_MS;
-    try { ms = Math.min(ms, (visitFiles(this.s, this.visits(), true) ?? Infinity) - clock); }
+    try { ms = Math.min(ms, (visitFiles(this.s, this.visits(), true, this.lookedAt) ?? Infinity) - clock); }
     catch (error) { this.s.log.info('file visit deferred', { error: errorText(error) }); } // keep normal retries
     for (const { until } of this.pauses.values()) if (until > this.looked) ms = Math.min(ms, until - now);
     for (const { next, since } of this.items.values()) {
