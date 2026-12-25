@@ -18,11 +18,12 @@
 // While the person is at this PC (atPc), the phones' copy – the bus event to phones (`to`, rpc/server.ts), web push and
 // relay – waits PHONE_HOLD_MS and goes only if its chat is still unread; the window's toast and this PC's notice go at once.
 // A notice with its own `tag` and `closeAfterMs` (the due notice, notify/due.ts) carries both to every receiver unchanged.
+// A caller may name the way (NoticeWay): the phones' copy at once, or web push only to this PC's phones or not at all.
 
 import { randomUUID } from 'node:crypto';
 import type { Bus } from '../bus.ts';
 import type { ConversationSettings } from '../../shared/model/chat.ts';
-import type { Clock, Logger, NotificationChannel, NotificationInput, NotificationService, SettingsService } from '../contracts.ts';
+import type { Clock, Logger, NotificationChannel, NoticeWay, NotificationInput, NotificationService, SettingsService } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { wallOf } from '../../shared/text/when.ts';
 import { levelAllows, levelForcesPush, toastFor } from './levels.ts';
@@ -92,7 +93,7 @@ export class Notifications implements NotificationService {
 
   get waiting(): boolean { return this.held.length > 0; }
 
-  notify(input: NotificationInput): void {
+  notify(input: NotificationInput, way: NoticeWay = {}): void {
     // an ask is one notice, its to-do's with the buttons: its line in the room right after adds none (and would replace it on the phone)
     if (input.kind === 'reply' && this.deps.clock.now() - (this.recent.get(`todo:${input.taskId}`) ?? -Infinity) < DEDUPE_MS) return;
     // 16.12.2026 (changes B-078): a to-do that can wait waits out quiet hours and comes with the others as one notice then
@@ -108,12 +109,12 @@ export class Notifications implements NotificationService {
     const chat = this.chatSettings(clean.conversationId);
     const note = { ...clean, toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
     const { atPc, unread } = this.deps;
-    if (!atPc) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat)); return; }
+    if (!atPc || way.now) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat), way.push); return; }
     // the window's toast and this PC's own notice at once; the phones' copy (their app, web push, my other PCs) waits
     // while the person is at this PC and goes only if the chat is still unread then
     this.deps.bus.emit('notify', { ...note, to: 'pc' });
     const pushed = this.pushHere(clean, chat);
-    const phones = () => { this.deps.bus.emit('notify', { ...note, to: 'phone' }); this.toPhones(pushed); };
+    const phones = () => { this.deps.bus.emit('notify', { ...note, to: 'phone' }); this.toPhones(pushed, way.push); };
     void atPc().catch(() => false).then((here) => {
       if (!here) { phones(); return; }
       setTimeout(() => { if (!clean.conversationId || unread?.(clean.conversationId) !== false) phones(); }, PHONE_HOLD_MS).unref?.();
@@ -161,11 +162,11 @@ export class Notifications implements NotificationService {
     return pushed;
   }
 
-  /** A push to the phones: web push channels and my other PCs. */
-  private toPhones(pushed: Pushed | undefined): void {
-    if (!pushed) return;
+  /** A push to the phones: web push channels and my other PCs (`push`: NoticeWay). */
+  private toPhones(pushed: Pushed | undefined, push: NoticeWay['push'] = 'all'): void {
+    if (!pushed || push === 'none') return;
     this.toChannels(pushed);
-    this.deps.relay?.(pushed);
+    if (push === 'all') this.deps.relay?.(pushed);
   }
 
   /** The channels (web push), each on its own. */
