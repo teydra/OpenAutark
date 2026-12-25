@@ -132,7 +132,8 @@ for (const user of [1, 2] as const) {
     at.bus.emit('person.notice', { ...told, body: 'of a task' }); // a task's own notice names no chat (tasks/tell.ts)
     await settle();
     const bodies = (client: TestClient) => client.events('person.notice').map((event) => (event.data as { body: string }).body);
-    assert.deepEqual([at.window, phone, page].map(bodies), Array(3).fill(['in a group', 'of a task']));
+    assert.deepEqual([at.window, phone].map(bodies), Array(2).fill(['in a group', 'of a task']));
+    assert.deepEqual(bodies(page), [], 'a page hears no notice at all (security/page-calls.ts)');
     assert.deepEqual(bodies(agents), ['in theirs', 'in a group', 'of a task'], 'an agent\'s own session hears what it did before');
   });
 
