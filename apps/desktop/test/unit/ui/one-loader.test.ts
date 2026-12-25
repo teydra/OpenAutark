@@ -131,12 +131,14 @@ test('every kind of a second loading sign is named with its file and line', () =
   ] as const) assert.deepEqual(one(file, text), []);
 });
 
-test("the bubble's page and the pull on a phone take the loader from the same source", () => {
+test("the bubble's page, the user picker and the pull on a phone take the loader from the same source", () => {
   const css = readFileSync(path.join(APPS, LOADER_CSS), 'utf8');
   const page = floatPage(css);
   assert.ok(page.includes(css), "its movement is the app's own stylesheet");
   assert.ok(page.includes(JSON.stringify(loaderMarkup(14)).slice(1, -1)), "its shape is the app's own markup");
   assert.match(floatPage(), /const LOADER = "<span class=/, 'without the stylesheet the page still stands');
   assert.match(loaderHtml(16), /^<span class="spinner" style="width:16px;height:16px" aria-hidden="true"><i class="spur small"/);
-  assert.match(readFileSync(path.join(APPS, 'desktop/scripts/build.mjs'), 'utf8'), /src\/ui\/styles\/loader\.css'\), path\.join\(out, 'loader\.css'\)/);
+  const build = readFileSync(path.join(APPS, 'desktop/scripts/build.mjs'), 'utf8');
+  assert.match(build, /src\/ui\/styles\/loader\.css'\), path\.join\(out, 'loader\.css'\)/);
+  assert.match(build, /__LOADER_CSS__: JSON\.stringify\(readFileSync\(path\.join\(root, 'src\/ui\/styles\/loader\.css'\), 'utf8'\)\)/);
 });

@@ -74,8 +74,9 @@ const targets = {
     await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal });
     await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
   },
+  // __LOADER_CSS__: the user picker's page loads nothing, so the loader's movement is built into it (preload/local-users-page.ts).
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
-  preload: () => build({ ...common, entryPoints: {
+  preload: () => build({ ...common, define: { ...common.define, __LOADER_CSS__: JSON.stringify(readFileSync(path.join(root, 'src/ui/styles/loader.css'), 'utf8')) }, entryPoints: {
     preload: 'src/preload/index.ts', 'local-users': 'src/preload/local-users.ts',
     meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts',
   }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
