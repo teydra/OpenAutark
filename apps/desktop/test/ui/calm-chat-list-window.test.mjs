@@ -35,13 +35,13 @@ async function until(read, ok, what, timeoutMs = 60_000) {
   }
 }
 
-/** In the page: each different state the other PC's chats ("Chat 001" …) are drawn in, with their dots, and when the loading sign came and went. */
+/** In the page: each different state the other PC's chats ("Chat 001" …) are drawn in, with their dots, and when the loading sign came and went. A row names the agent first: "Manager · Chat 001". */
 const record = () => {
   const begun = performance.now();
   window.__lists = [];
   window.__signs = [];
   const look = () => {
-    const rows = [...document.querySelectorAll('.chat-row')].map((row) => [row.querySelector('.row-title')?.textContent ?? '', row.querySelector('.unread-badge')?.textContent ?? ''])
+    const rows = [...document.querySelectorAll('.chat-row')].map((row) => [(row.querySelector('.row-title')?.textContent ?? '').split(' · ').at(-1), row.querySelector('.unread-badge')?.textContent ?? ''])
       .filter(([title]) => /^Chat \d+$/.test(title)).map(([title, unread]) => (unread ? `${title} (${unread})` : title));
     if (rows.length && rows.join() !== window.__lists.at(-1)?.join()) window.__lists.push(rows);
     const sign = Boolean(document.querySelector('[title="Loading chats"]'));
@@ -160,6 +160,7 @@ test('a PC that is new or was away: its chat list changes once, with the right d
     await sign(page).waitFor({ state: 'detached', timeout: 60_000 });
     await page.waitForTimeout(3_000); // a late change would show by now
     const { lists, signs } = await page.evaluate(() => ({ lists: window.__lists, signs: window.__signs }));
+    assert.ok(lists.length, `${what}: the window drew the other PC's chats`);
     t.diagnostic(`${what}: ${lists.length} state(s) of ${lists.map((list) => list.length).join(', ')} chats; the sign ${JSON.stringify(signs)}`);
     assert.deepEqual(lists.at(-1), want, `${what}: the order and the dots are the other PC's`);
     return lists;

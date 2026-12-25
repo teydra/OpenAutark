@@ -7,7 +7,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Attachment, ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import type { AgentView } from '../../../src/shared/model/agents.ts';
+import type { Agent } from '../../../src/shared/model/org.ts';
 import { agent } from '../chat/harness.ts';
 import { joinToday, makePc, Net, settle } from '../devices/sync-net.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
@@ -87,7 +87,7 @@ beforeEach(() => {
 });
 
 test('the open page, the rows, the agents, the tasks and what a window keeps per chat take the new ids', () => {
-  store.allAgents.value = [{ id: '2.1.1', name: 'Own' } as unknown as AgentView];
+  store.allAgents.value = [{ id: '2.1.1', name: 'Own' } as unknown as Agent];
   putTask({ id: '1.1.7', conversationId: '1.1.1', title: 'Water the plants', status: 'open', rev: 1, updatedAt: 1 } as unknown as TaskView);
   store.messagesFor('1.1.1').value = [line('1.1.1', 'msg_1', 'Written before')];
   store.messagesFor('ch_room').value = [line('ch_room', 'msg_2', 'Hello')];
