@@ -33,6 +33,8 @@ export interface VoiceSources {
   phase?: ReadonlySignal<CallPhase>;
   /** The chat whose call starts now (chat/call/start-turn.ts startingChat). */
   starting?: ReadonlySignal<string | null>;
+  /** 7.1.30: the chat whose call goes on while its next voice starts (start-turn.ts goesOnIn): still that call, only no live voice holds it (`held`). */
+  goesOn?: ReadonlySignal<string | null>;
   title(conversationId: string): string;
 }
 
@@ -61,7 +63,7 @@ export function callChat(facts: VoiceFacts): string | null {
 /** "Voice live", what the Android app hears of it (`kind`: a call from its tap on; `starting`: it has no voice yet), whether a call is connected, and the bubble's
  *  call (as JSON, 'null' without one – a string, so an equal call is no change). */
 export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<boolean>; kind: ReadonlySignal<'call' | 'dictation' | null>; connected: ReadonlySignal<boolean>; starting: ReadonlySignal<boolean>; held: ReadonlySignal<string | null>; call: ReadonlySignal<string> } {
-  const facts = (): VoiceFacts => ({ dictation: sources.dictation.value, chats: sources.chats.value, realtime: sources.realtime.value });
+  const facts = (): VoiceFacts => ({ dictation: sources.dictation.value, chats: sources.chats.value, realtime: sources.realtime.value ?? sources.goesOn?.value ?? null });
   // 7.1.19: the chat that starts and already had a voice in this start. Its live voice failed and the voice conversation comes next: still
   // one call, so the phone keeps its sound and the earpiece the person chose. Another chat's start is another call.
   let spoke: string | null = null;

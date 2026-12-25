@@ -264,7 +264,7 @@ export async function live() {
   } as unknown as MediaLegDeps;
   const voice = voiceSignals({ dictation: signal(false), chats: signal([]), realtime: realtimeChat, phase: realtimePhase, title: () => 'Call' });
   const untell = reportToApp(voice.kind, { send: (msg) => { w.phone.held(msg.held ?? null); return true; }, onPort: () => () => undefined }, voice.connected, voice.held);
-  await startLive(w.chat.id, (reason) => ends.push(reason), null, undefined, deps);
+  await startLive(w.chat.id, (reason) => { ends.push(reason); }, null, undefined, deps);
   peer.state('connected');
   await settle();
   const callId = w.running(w.a)[0];

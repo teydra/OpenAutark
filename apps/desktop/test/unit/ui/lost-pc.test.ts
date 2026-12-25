@@ -340,5 +340,6 @@ test('7.1.19: the live voice of a call ended and its voice conversation finds no
   const said = (error: Error, goesOn: boolean) => { const { error: why, title, stays } = notStarted(error, goesOn); return [title, (why as Error).message, stays]; };
   assert.deepEqual(said(new Error(START_LOST), true), ['Call ended', CALL_LOST, true]);
   assert.deepEqual(said(new Error(START_LOST), false), ['Conversation could not start', START_LOST, false]);
-  assert.deepEqual(said(new Error('No microphone here.'), true), ['Conversation could not start', 'No microphone here.', false]);
+  assert.deepEqual(said(new Error('No microphone here.'), true), ['Call ended', 'No microphone here.', true]); // 7.1.30: that call is over here, whatever the reason
+  assert.deepEqual(said(new Error('No microphone here.'), false), ['Conversation could not start', 'No microphone here.', false]);
 });
