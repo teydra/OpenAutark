@@ -21,7 +21,7 @@ import type { RouteRequest, Router, RuntimeServices, Strength } from '../contrac
 import type { Account, ModelInfo, RouteDecision } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { isProviderChoice, chosenFor } from '../../shared/model/models-uses.ts';
+import { chosenFor, isProviderChoice, isRealtimeModel, servesUse } from '../../shared/model/models-uses.ts';
 import { servesModel } from '../../shared/model/providers.ts';
 import { blockedUntil, compareAccounts } from '../../shared/model/account-order.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
@@ -79,7 +79,7 @@ export class RouterImpl implements Router {
 export function choose(services: RuntimeServices, request: RouteRequest): Choice {
   const s = companyPlansOnly(services, request.agent); // Konrad 27.11.2026: a company agent on an employee's PC runs on the company's plans only
   const policy = effectivePolicy(s, request.agent);
-  const listed = s.catalog.list().filter((model) => !model.functions?.length);
+  const listed = s.catalog.list().filter((model) => !model.functions?.length && (!isRealtimeModel(model) || servesUse(model, 'work'))); // a call model refuses a written turn
   const chat = listed.filter((model) => !excludes(policy.excluded, model));
   if (!chat.some((model) => model.available)) {
     const none = listed.some((model) => model.available) ? EXCLUDED_MESSAGE : NO_MODEL_MESSAGE;
