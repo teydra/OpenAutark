@@ -44,7 +44,9 @@ state/signals.json    who used and rated what (keys, no names), and how far the 
 3. Settings › Actions › General: workflow permissions "Read and write". When a rule protects `main`, it has to let
    `github-actions[bot]` merge. Settings › General › Pull Requests: allow squash merging, with the default message "Pull
    request title", so that no text of a stranger gets into the history of `main`.
-4. The first run by hand: `gh workflow run run.yml --repo <the store>`. It makes the branch `index`; only a run that finds
+4. GitHub writes about a failed daily run to one account only: the one that put `run.yml` there, or that changed its
+   schedule last. So that commit comes from an account whose mail somebody reads.
+5. The first run by hand: `gh workflow run run.yml --repo <the store>`. It makes the branch `index`; only a run that finds
    no such branch starts from nothing.
 
 **Every day**
@@ -56,7 +58,10 @@ state/signals.json    who used and rated what (keys, no names), and how far the 
   stay as they are and need a line of their own when they have to go.
 - *The run is red at "Say when plugins were held":* the list lost more than five plugins and over a fifth, or all of them, so
   the lost ones stand as they stood before; everything else went through. The log of "Write the list" names them. Look why.
-  When it is right that they go: `gh workflow run run.yml --repo <the store> -f allow_smaller=true`.
+  When it is right that they go: `gh workflow run run.yml --repo <the store> -f allow_smaller=true`. The count is made anew
+  each day: once the lost ones are five or fewer, because others came back, they go without a red run.
+- *A line with `harmful` goes out of `out.json` again:* look at the plugin's newest version first. It went on waiting
+  meanwhile, so the next run can already offer it.
 - *A run started by hand shows as cancelled:* one run works and one waits, and a newer one takes the place of the one that
   waits. Start it again.
 - *The run stops because a file "cannot be read":* put the last good version of that file back. The run never starts from
@@ -69,6 +74,9 @@ Everything an author controls is data: read through GitHub's API at one commit, 
 shell line. In a comment it stands only as a code span of plain letters. A commit comes only from the head of the
 repository's default branch as GitHub names it, because GitHub also serves other people's fork commits under the author's
 name. How the times between check and use are closed is said at the top of `answer.mjs` and `run.mjs`.
+
+The 7 days count only while everybody can look. The run looks once a day: it sees a repository that is private or gone at
+that moment and lets the days begin anew, but not one that is hidden only between two runs.
 
 Only a clear "not there" ever ends a plugin. A server error, a timeout or a limit leaves its entry as it was.
 

@@ -12,6 +12,8 @@
 //   - a repository that is made slow or breaks on purpose, or GitHub in trouble: no clear answer changes nothing;
 //   - a listing deleted and added again, or a repository that vanishes and returns, to get around the wait: the row keeps
 //     its version and those that wait, so it goes on where it stood and is never a first listing again;
+//   - a version hidden while it waits, in a private repository or behind a listing that is gone or points elsewhere, and
+//     shown again on its day: `away` in the row lets the wait begin anew, as the days are there for people to look;
 //   - more from somebody whose plugin was taken out as harmful: barredBy (rules.mjs) lets nothing new of theirs in;
 //   - two runs at once: the workflow lets one run at a time, and its push is refused when the branch moved, so nothing
 //     is overwritten; the whole result is written at the end, or not at all.
@@ -53,7 +55,7 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
     const moved = row.file?.repo !== place.repo || row.file?.path !== place.path;
     plugins.push({ id, row, place, moved, fresh: !row.pin || row.removed !== undefined });
   }
-  for (const [id, row] of Object.entries(rows)) if (row.pin && !listings.has(id)) row.removed ??= today;
+  for (const [id, row] of Object.entries(rows)) if (row.pin && !listings.has(id)) { row.removed ??= today; row.away = true; }
 
   // 2. the heads, by node id where we know it; a repository that was made anew under its name is asked once more by it
   const heads = await hub.heads(plugins.map(({ row, place, moved }) => (row.node && !moved ? { node: row.node } : { repo: place.repo })));
@@ -117,13 +119,18 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
     const arrival = arrived.get(`plugins/${id}.json`);
     // the comments belong under the request that listed the plugin, not under one that changed the file later
     if (arrival?.request !== undefined && (fresh || row.request === undefined)) row.request = arrival.request;
+    // what an earlier run could not see for everybody; a listing that moves is away until it is taken at its new place
+    const { away } = row;
+    if (moved) row.away = true;
     if (head.state === 'unsure') { log.push(`${id}: no clear answer, stays as it was`); return; }
     if (head.state === 'gone' || head.isPrivate) {
+      row.away = true;
       if (fresh || moved) tell(plugin, [`There is no public repository ${code(place.repo)}. Make it public, or correct "repo" in the file.`]);
       if (row.pin && !moved && !row.ended) { row.ended = { why: 'gone', day: today }; log.push(`${id}: ended, its repository is gone or private`); }
       return;
     }
     if (row.owner !== undefined && head.owner.id !== row.owner && !moved) {
+      row.away = true;
       if (!row.ended) { row.ended = { why: 'owner', day: today }; log.push(`${id}: ended, its repository belongs to another account`); }
       return;
     }
@@ -141,6 +148,8 @@ export async function run({ main, index, hub, store, commit, rows: signedRows, a
     if (!plugin.read) { log.push(`${id}: its folder could not be read, stays as it was`); return; }
     const { version, refused } = plugin.read;
     if (row.pin && !fresh) delete row.ended;
+    if (away) row.noted = [];
+    delete row.away;
     const free = (one) => titleProblem(one.title, { owner: head.owner.id, others: titles(id, head.owner.id), kept: fresh ? undefined : row.pin.title });
     const wrong = stopped && version?.hash !== row.pin.hash ? [stopped] : refused ?? [free(version)].filter(Boolean);
     Object.assign(row, { read: plugin.read, node: head.node, repoId: head.id, repo: head.name, path: place.path, file: place });

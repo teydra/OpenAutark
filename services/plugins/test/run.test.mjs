@@ -268,7 +268,7 @@ test('main is judged again: a listing that got there past the request keeps no r
   assert.deepEqual(w.read('plugins.json').plugins, []);
 });
 
-test('its author takes it out, and in again: no new wait to jump, the same day in the entry, the same rules', async () => {
+test('its author takes it out, and in again: its new version begins its days anew, the same day in the entry, the same rules', async () => {
   const w = await maria();
   w.listed('bob', 'notes', PAGE('Notes'));
   w.push('maria-k/my-day', page('two'));
@@ -278,7 +278,7 @@ test('its author takes it out, and in again: no new wait to jump, the same day i
   assert.equal(w.entry(ID), undefined);
   w.toMain({ [FILE]: listing('maria-k/my-day') }, 12);
   await w.run(jan(4));
-  assert.deepEqual([w.entry(ID).listed, w.entry(ID).since, w.entry(ID).next], [jan(1), jan(1), jan(9)]);
+  assert.deepEqual([w.entry(ID).listed, w.entry(ID).since, w.entry(ID).next], [jan(1), jan(1), jan(11)]);
 });
 
 test('out.json wins over everything, and an unreadable one stops the run', async () => {

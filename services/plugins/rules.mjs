@@ -68,7 +68,7 @@ export function parseListing(bytes, file) {
   const at = code(file);
   if (bytes.length > LIMITS.listingBytes) return { problems: [`${at} is larger than ${LIMITS.listingBytes} bytes. It holds only the two entries, like this: ${EXAMPLE}.`] };
   let json;
-  try { json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { return { problems: [`${at} is not valid JSON. Write it like this: ${EXAMPLE}.`] }; }
+  try { json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { return { problems: [`${at} is not valid JSON in UTF-8. Write it like this and save it as UTF-8: ${EXAMPLE}.`] }; }
   const shape = json !== null && typeof json === 'object' && !Array.isArray(json) && Object.keys(json).sort().join() === 'path,repo'
     && typeof json.repo === 'string' && typeof json.path === 'string';
   if (!shape) return { problems: [`${at} has to hold exactly the two texts "repo" and "path", like this: ${EXAMPLE}. Title, sentence and icon come from the plugin itself.`] };
@@ -165,8 +165,14 @@ export function line(text, max) {
 const LOOK_ALIKE = new Map(Object.entries({
   ΑАᴀаαɑ: 'a', ΒВʙвβ: 'b', СᴄсϹϲ: 'c', ᴅԁɗ: 'd', ΕЕᴇеεɛ: 'e', ꜰƒ: 'f', ɢɡԌ: 'g', ΗНʜнһ: 'h', ΙІɪіιıӀӏ: 'i', Јᴊјȷ: 'j', ΚКᴋкκĸ: 'k', ʟ: 'l',
   ΜМᴍм: 'm', Νɴηո: 'n', ΟОᴏоοσօ: 'o', ΡРᴘрρ: 'p', ԚԛԳ: 'q', ʀг: 'r', Ѕꜱѕ: 's', ΤТᴛтτ: 't', ᴜυμս: 'u', ᴠνѵ: 'v', ᴡωԝԜ: 'w', ΧХхχ: 'x',
-  ΥУʏуγү: 'y', Ζᴢ: 'z', ß: 'ss', Ææ: 'ae', Œœ: 'oe', Øø: 'o', Łł: 'l', Đđ: 'd', Þþ: 'th',
+  ΥУʏуγү: 'y', Ζᴢ: 'z', ß: 'ss', Ææ: 'ae', Œœ: 'oe', Øø: 'o', Łł: 'l', Đđ: 'd', Þþ: 'th', ΔΛλ: 'a', Ωω: 'o', Ππ: 'n',
 }).flatMap(([letters, ours]) => [...letters].map((letter) => [letter, ours])));
+
+/** Cherokee, Coptic and Lisu capitals drawn like ours (Unicode's confusables.txt); their small letters are the same ones, smaller. */
+for (const [letters, ours] of Object.entries({
+  ᎪⲀꓮ: 'a', ᏴᏏⲂꓐ: 'b', ᏟⲤꓚ: 'c', ᎠᏧꓓꓒ: 'd', ᎬⲈꓰ: 'e', ꓝ: 'f', ᏀᏳꓖ: 'g', ᎻᏂⲎꓧ: 'h', ᎥⲒꓲ: 'i', Ꭻꓙ: 'j', ᏦⲔꓗ: 'k', ᏞⳐꓡ: 'l', ᎷⲘꓟ: 'm', Ⲛꓠ: 'n', Ⲟꓳ: 'o',
+  ᏢⲢⳎꓑ: 'p', ᎡᏒᎱⲄꓣ: 'r', ᏕᏚꓢ: 's', ᎢⲦꓔ: 't', Ꮜꓴ: 'u', Ꮩꓦ: 'v', ᎳᏔⲰꓪ: 'w', Ⲭꓫ: 'x', ᎩᎽⲨꓬ: 'y', ᏃⲌꓜ: 'z',
+})) for (const letter of letters) for (const one of [letter, letter.toLowerCase()]) LOOK_ALIKE.set(one, ours);
 
 /** Unicode's list of signs that are drawn as nothing, some of them letters by its rules, like the Hangul fillers. */
 const DRAWN_AS_NOTHING = /\p{Default_Ignorable_Code_Point}/gu;
@@ -189,12 +195,18 @@ const claimsToBeOurs = (title) => {
 const LATIN = /\p{Script=Latin}/u;
 const LIKE_LATIN = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}\p{Script=Lisu}]/u;
 
+/** Greek letters that people write beside Latin ones as signs: μSD, kΩ, ΔT, πCalc. One of them in a word is ordinary. */
+const SIGN = /[μΩΔπλ]/u;
+
 /**
  * The first word that mixes Latin letters with those of an alphabet that has the same shapes. Nobody writes so, except
- * to look like somebody else. Latin beside Japanese, Korean, Thai and so on is ordinary. The micro sign is ours too.
+ * to look like somebody else. Latin beside Japanese, Korean, Thai and so on is ordinary.
+ * The words are cut before NFKD: afterwards ™ and № would be Latin letters in a word that its author wrote without any.
  */
-const mixedWord = (title) => readable(title).replaceAll('\u00b5', 'u').normalize('NFKD').match(/[\p{L}\p{M}\p{N}]+/gu)
-  ?.find((word) => LATIN.test(word) && LIKE_LATIN.test(word))?.normalize('NFC');
+const mixedWord = (title) => readable(title).match(/[\p{L}\p{M}\p{N}]+/gu)?.find((word) => {
+  const letters = word.normalize('NFKD').replace(SIGN, '');
+  return LATIN.test(letters) && LIKE_LATIN.test(letters);
+});
 
 /** The titles that a plugin holds: that of its version in the store, and those of the versions that wait. */
 export const titlesOf = ({ pin, noted = [] }) => [pin, ...noted].map((version) => version.title);

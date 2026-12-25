@@ -153,6 +153,24 @@ test('a word of two alphabets that look alike is no title, one beside an alphabe
   for (const fine of ['TODO\u30ea\u30b9\u30c8', 'AI\u52a9\u624b', 'K\ud31d', 'Line\u0e44\u0e17\u0e22', '\u041c\u043e\u0439 day', 'Caf\u00e9 \u0394', 'My \u041c\u0438\u0440-Tool', '5\u00b5m', '\u041c\u043e\u0439 \u0434\u0435\u043d\u044c']) assert.equal(said(fine), '', fine);
 });
 
+test('letters of other alphabets drawn like ours are ours: Cherokee, Coptic and Lisu, big and small', () => {
+  for (const name of ['\ua4ee\ua4f4\ua4d4\ua4ee\ua4e3\ua4d7', '\u13aa\u13cc\u13a2\u13aa\u13a1\u13e6', '\u2c80\ua4f4\u2ca6\u2c81\u13d2\u2c94', '\u0394UTARK', '\u039bUT\u039bRK']) {
+    assert.equal(titleKey(name), 'autark', name);
+    assert.match(titleProblem(name, { owner: 1, others: [] }), /sounds as if/, name);
+  }
+  assert.equal(titleKey('\ua4da\ua4f3\ua4d1\ua4f0'), titleKey('COPE'));
+  // Cherokee and Coptic have small forms of the same shapes
+  assert.equal(titleKey('\uabaf\u2c9f\u2ca3\uab7c'), titleKey('cope'));
+  assert.match(titleProblem('\ua4da\ua4f3\ua4d1\ua4f0', { owner: 1, others: ['Cope'] }), /already called/);
+});
+
+test('one sign in a word is ordinary, a sign between words divides them, and two letters are a mixed word', () => {
+  const said = (title) => titleProblem(title, { owner: 1, others: [] });
+  for (const fine of ['k\u03a9 meter', '10k\u2126', '\u0394T', '\u03bcSD', '\u03c0Calc', '\u03bbCalc', '\u041c\u0438\u0440\u2122', '\u2116\u0434\u043e\u043c', 'k\u03a9 and \u0394T']) assert.equal(said(fine), '', fine);
+  for (const mixed of ['Telegram\u0431\u043e\u0442', '\u0421\u043c\u0435\u0442\u0430v2', '\u03bc\u03bcSD', 'Not\u03b5s', '\uff27\u0430rden']) assert.match(said(mixed), /mixes letters of two alphabets/, mixed);
+  assert.match(said('Big G\u0430rd\u0435n\u2122'), /The word `G\u0430rd\u0435n` in/, 'the word as its author wrote it');
+});
+
 test('two titles that look the same are the same, also with a kra for a k or a filler that draws nothing', () => {
   assert.equal(titleKey('\u0138itchen'), titleKey('Kitchen'));
   for (const filler of ['\u3164', '\u1160', '\u115f', '\uffa0']) {

@@ -4,11 +4,12 @@
 // Two guards stand before the list is written, and neither of them stops the others' plugins:
 //   - size: at most 4 MB, the newest listings wait. The app reads up to 8 MB, so a full list never breaks it;
 //   - one bad run must not empty the store: when it would lose all plugins of the last list, or more than five and over
-//     20 % of them, those stay in the list exactly as they stood there ("held"), and everything else goes through. The
+//     20 % of them, those stay in the list as they stood there ("held"), only without `next`, because nothing of theirs
+//     comes out before they are back, and everything else goes through. The
 //     run then ends red after its push (run.yml), and a person who has looked starts it with the allowance to let them
 //     go. A plugin whose file its author deleted, or that we took out, is no loss and is never held. Up to five go
 //     unheld, because one account has five at most. Holding is a matter of the list alone: the plugin's row keeps its
-//     version and the waiting ones, so one that comes back goes on from there and nothing in it skips its wait.
+//     version and the waiting ones, so one that comes back goes on from there, and its new version begins its days anew.
 // Owns: reading main, the entries' form, the two guards. Never: asks the network or decides about a plugin.
 
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
@@ -55,7 +56,7 @@ function tooMany({ last, offered, listings, out }) {
   const before = last.plugins.filter(({ id }) => listings.has(id) && !out.has(id));
   const lost = before.filter(({ id }) => !offered.has(id));
   const many = lost.length > LIMITS.perOwner && before.length - lost.length < before.length * MIN_KEPT;
-  return many || lost.length === before.length ? lost : [];
+  return many || lost.length === before.length ? lost.map(({ next, ...entry }) => entry) : [];
 }
 
 /**

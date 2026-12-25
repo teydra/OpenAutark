@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { barredBy } from '../rules.mjs';
+import { note } from '../versions.mjs';
 import { listing, PAGE, world } from './fake-github.mjs';
 
 const worlds = [];
@@ -94,25 +95,93 @@ test('the last plugin of a small store does not go in silence', async () => {
   assert.deepEqual(ids(w), [ID]);
 });
 
-test('a held one that comes back has its old version and its waiting ones, with their own days', async () => {
+test('a held one that comes back has its old version, and the days of its new one begin that day', async () => {
   const w = await twelve();
   const first = w.head('usera/tool');
-  const second = w.push('usera/tool', PAGE('Tool a', 'two'));
+  w.push('usera/tool', PAGE('Tool a', 'two'));
   await w.run(jan(2));
+  assert.equal(w.entry(ID).next, jan(9));
   hide(w, 'abcdef');
   await w.run(jan(3));
+  assert.ok(FIRST_SIX.every((id) => !('next' in w.entry(id))), 'the list promises nothing of a held one');
   const third = w.push('usera/tool', PAGE('Tool a', 'three'));
   hide(w, 'abcdef', false);
   await w.run(jan(4));
   assert.deepEqual([w.entry(ID).commit, w.entry(ID).listed, w.entry(ID).since], [first, jan(1), jan(1)]);
-  await w.run(jan(8));
-  assert.equal(w.entry(ID).commit, first);
-  await w.run(jan(9));
-  assert.deepEqual([w.entry(ID).commit, w.entry(ID).since], [second, jan(2)]);
-  await w.run(jan(10));
-  assert.equal(w.entry(ID).commit, second);
+  for (let day = 5; day <= 10; day++) {
+    await w.run(jan(day));
+    assert.equal(w.entry(ID).commit, first, jan(day));
+  }
   await w.run(jan(11));
   assert.deepEqual([w.entry(ID).commit, w.entry(ID).since], [third, jan(4)]);
+});
+
+// A version waits so that people can look at it. Each way hides it on the days between, and shows it again on its day.
+const HIDDEN = {
+  'its repository is private': [(w) => hide(w, 'a'), (w) => hide(w, 'a', false)],
+  'its listing is gone': [(w) => w.toMain({ [FILE]: undefined }), (w) => w.toMain({ [FILE]: listing('usera/tool') }, 90)],
+  'its listing points to a private repository': [(w) => { w.repo('usera/other', PAGE('Tool a'), { isPrivate: true }); hide(w, 'a'); w.toMain({ [FILE]: listing('usera/other') }); }, (w) => { hide(w, 'a', false); w.toMain({ [FILE]: listing('usera/tool') }, 90); }],
+  'its listing points to the repository of somebody else': [(w) => { hide(w, 'a'); w.toMain({ [FILE]: listing('userb/tool') }); }, (w) => { hide(w, 'a', false); w.toMain({ [FILE]: listing('usera/tool') }, 90); }],
+  'its listing points to an empty repository': [(w) => { w.repo('usera/other'); hide(w, 'a'); w.toMain({ [FILE]: listing('usera/other') }); }, (w) => { hide(w, 'a', false); w.toMain({ [FILE]: listing('usera/tool') }, 90); }],
+  'its repository belongs to somebody else': [(w) => { [...w.repos.values()].find(({ name }) => name === 'usera/tool').owner = w.account('zoe'); }, (w) => { [...w.repos.values()].find(({ name }) => name === 'usera/tool').owner = w.account('usera'); }],
+};
+for (const [way, [away, back]] of Object.entries(HIDDEN)) {
+  test(`a version does not wait while ${way}`, async () => {
+    const w = await twelve();
+    const old = w.entry(ID).commit;
+    const bad = w.push('usera/tool', PAGE('Tool a', 'bad'));
+    await w.run(jan(2));
+    await away(w);
+    for (let day = 3; day <= 8; day++) await w.run(jan(day));
+    await back(w);
+    for (let day = 9; day <= 15; day++) {
+      await w.run(jan(day));
+      assert.equal(w.entry(ID).commit, old, jan(day));
+    }
+    await w.run(jan(16));
+    assert.deepEqual([w.entry(ID).commit, w.entry(ID).since], [bad, jan(9)]);
+  });
+}
+
+test('what waits in the repository before goes when the listing moves to another one', async () => {
+  const w = await twelve();
+  const old = w.entry(ID).commit;
+  w.push('usera/tool', PAGE('Tool a', 'bad'));
+  await w.run(jan(2));
+  w.repo('usera/other', PAGE('Tool a', 'good'));
+  w.toMain({ [FILE]: listing('usera/other') }, 90);
+  await w.run(jan(3));
+  for (let day = 4; day <= 9; day++) {
+    await w.run(jan(day));
+    assert.equal(w.entry(ID).commit, old, jan(day));
+  }
+  await w.run(jan(10));
+  assert.deepEqual([w.entry(ID).commit, w.entry(ID).since], [w.head('usera/other'), jan(3)]);
+});
+
+test('a listing that moves within its repository loses no day, and GitHub in trouble costs none', async () => {
+  const w = await twelve();
+  const files = { ...PAGE('Tool a', 'two'), 'new/index.html': PAGE('Tool a', 'two')['index.html'] };
+  w.push('usera/tool', files);
+  w.toMain({ [FILE]: listing('usera/tool', 'new') }, 90);
+  await w.run(jan(2));
+  assert.equal(w.entry(ID).next, jan(9));
+  w.push('usera/tool', { 'app/index.html': files['new/index.html'] });
+  w.toMain({ [FILE]: listing('usera/tool', 'app') }, 90);
+  await w.run(jan(3));
+  w.fault = (address, body) => (body?.includes?.('...R }') ? new Response('', { status: 502 }) : undefined);
+  await w.run(jan(4)).catch(() => {});
+  w.fault = undefined;
+  await w.run(jan(9));
+  assert.deepEqual([w.entry(ID).commit, w.entry(ID).since, w.entry(ID).path], [w.head('usera/tool'), jan(2), 'app']);
+});
+
+test('one version a day waits, the newest, and each keeps its own day', () => {
+  const version = (hash) => ({ hash, title: hash, commit: hash, repo: 'usera/tool', repoId: 1, path: '' });
+  let row = note({}, version('first'), jan(1));
+  for (const [hash, day] of [['a', 2], ['b', 2], ['c', 3], ['d', 3], ['e', 3]]) row = note(row, version(hash), jan(day));
+  assert.deepEqual(row.noted.map(({ hash, seen }) => [hash, seen]), [['b', jan(2)], ['e', jan(3)]]);
+  assert.deepEqual(note(row, version('b'), jan(4)).noted.map(({ hash, seen }) => [hash, seen]), [['b', jan(2)]], 'the folder put back');
 });
 
 // Each way back brings a version that nobody has seen. None of them may put it out at once.

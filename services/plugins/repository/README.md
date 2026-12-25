@@ -13,7 +13,9 @@ names one plugin and the public GitHub repository it comes from. The plugin itse
 
 If you use Autark, tell your agent: "Put my plugin into the store." It has a page about this. By hand it is three steps.
 
-**1. Put the plugin into a public repository of your own GitHub account.** For example `maria-k/my-day`, with these files:
+**1. Put the plugin into a public repository of your own GitHub account.** What you upload on github.com carries your e-mail address
+for everybody to see, unless "Keep my email addresses private" is on in your [e-mail settings](https://github.com/settings/emails).
+The repository can be `maria-k/my-day`, with these files:
 
 ```
 index.html
@@ -46,7 +48,8 @@ GitHub offers you a copy of this repository first (a "fork"); say yes. Call the 
   repository, close the request and open it again.
 - **Your plugin shows up in Autark** after the next run of the store's program, normally within the hour.
 - **For a new version you need no request.** Push it to the default branch of your repository. The store looks once a day
-  and offers the new version 7 days after it first saw it. The first version has no wait.
+  and offers the new version 7 days after it first saw it. When your repository is private or your file is gone in
+  between, the 7 days begin anew. The first version has no wait.
 - **To take back a version that still waits,** put your folder back exactly as it was before, for example with
   `git revert`. There is no faster way for a repair either: it waits its 7 days too.
 - **When a new version breaks a rule,** people keep getting the last one that fits. You get a comment on the request that
@@ -74,7 +77,7 @@ The program holds every version against them.
 - At most 60 characters. The sentence in `about` has at most 200.
 - It is not the title of somebody else's plugin here, also not with other capitals, signs or look-alike letters.
 - It does not sound as if the plugin came from Autark or Teydra.
-- No word mixes Latin letters with Cyrillic, Greek or other letters that look like them.
+- No word mixes Latin letters with Cyrillic, Greek or other letters that look like them. A sign as in `kΩ` or `ΔT` is fine.
 
 **Your folder**
 - It has a page (`index.html` or `dashboard.html`), a program (`plugin.ts` or `plugin.js`), or both. A page with another name
