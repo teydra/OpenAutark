@@ -1,0 +1,41 @@
+// The dashboards of one device's bar as a list to switch on and off: a row for each that can stand there, in the bar's order,
+// and Move up and Move down in its menu. The same choice as the bar's own menu (plugins/BarIcon.tsx), for whoever looks for it
+// in Settings, and with `device` for another device's bar. With none to switch, one row says why.
+// Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or saves it (plugins/plugins.ts).
+
+import type { ComponentChildren } from 'preact';
+import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import type { MenuSection } from '../lib/popover.tsx';
+import { Spinner } from '../lib/ui.tsx';
+import { PluginIcon } from '../plugins/PluginIcon.tsx';
+import { barOf, choicesOf, listError, mayChange, moveDashboard, plugins, tickDashboard } from '../plugins/plugins.ts';
+import { Row, Toggle, useInline } from './controls.tsx';
+
+function BarRow(props: { plugin: PluginInfo; device?: string; before?: string; after?: string }) {
+  const { plugin, device } = props;
+  const inline = useInline();
+  const on = barOf(device).some(({ id }) => id === plugin.id);
+  const step = (label: string, icon: string, to: string | undefined) => ({
+    label, icon, disabled: to === undefined, onSelect: () => { if (to !== undefined) void inline.run(() => moveDashboard(plugin.id, to, device)); },
+  });
+  const menu = (): MenuSection[] => mayChange() ? [{ items: [step('Move up', 'arrow-up', props.before), step('Move down', 'arrow-down', props.after)] }] : [];
+  return (
+    <Row label={<><PluginIcon plugin={plugin} /><span>{plugin.title}</span></>} hint={mayChange() ? undefined : on ? 'In the bar' : 'Not in the bar'} menu={menu} inline={inline}>
+      {mayChange() && <Toggle label={`${plugin.title} in the bar`} checked={on} onChange={(next) => void inline.run(() => tickDashboard(plugin.id, next, device))} />}
+    </Row>
+  );
+}
+
+/** Why there is nothing to switch. */
+function none(list: readonly PluginInfo[] | undefined): ComponentChildren {
+  if (!list) return listError.value ? 'Your plugins could not be read' : <Spinner inline />;
+  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one.' : 'Paused';
+  return mayChange() ? 'You have none yet. Each one you add stands in the bar by itself, with its own icon.' : 'There is none yet';
+}
+
+/** `device`: whose bar, by its row in devices.list; without it, this one's. */
+export function PluginBar(props: { device?: string }) {
+  const choices = choicesOf(props.device);
+  if (!choices.length) return <Row label="Your dashboards" hint={none(plugins.value)} />;
+  return <>{choices.map((plugin, at) => <BarRow key={plugin.id} plugin={plugin} device={props.device} before={choices[at - 1]?.id} after={choices[at + 1]?.id} />)}</>;
+}

@@ -16,6 +16,15 @@ test('#/dashboard is an address of the app, also as a link on a page', () => {
   assert.deepEqual(appAddress('#/dashboard'), { view: 'dashboard' });
 });
 
+test('each dashboard has its own address, whatever its folder is called', () => {
+  for (const id of ['garden', 'my garden', 'Büro 2', 'a%b']) {
+    const address = formatRoute({ view: 'dashboard', id });
+    assert.match(address, /^#\/dashboard\/[^ /]+$/, id);
+    assert.deepEqual(parseRoute(address), { view: 'dashboard', id });
+    assert.deepEqual(appAddress(address), { view: 'dashboard', id });
+  }
+});
+
 test('a dashboard without internet opens a website only on a click; the app itself it always reaches', () => {
   const offline = { internet: false };
   assert.equal(mayOpenLink({ inApp: false, plugin: offline, clicked: false }), false, 'an address could carry out what it read');

@@ -194,7 +194,19 @@
 }
 .rail-top { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
 .rail-item { position: relative; display: grid; }
-/* feedback 20031F6D: arranging the rail (shell/rail-order.ts) – the drop marker is a line on the side the dragged one
+/* the plugins' dashboards above the destinations (plugins/BarIcon.tsx): as tall as they need, and once the rail has no more
+   room they scroll here, at least one and a half of them in view, so the destinations and the profile keep their place.
+   The padding is room for the drop marker and the focus ring, which a scrolling box cuts off. */
+.rail-dashboards {
+  display: flex; flex-direction: column; align-items: center; align-self: stretch; gap: 6px; flex: 0 1 auto;
+  min-height: calc(min(var(--dashboards), 1.6) * 42px); margin: -4px 0 2px; padding: 4px 0;
+  overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain;
+}
+.rail-dashboards > .rail-item { flex: none; }
+.rail-dashboards.more-below { mask-image: var(--mask-fade-stack-below); }
+.rail-dashboards.more-above { mask-image: var(--mask-fade-stack-above); }
+.rail-dashboards.more-above.more-below { mask-image: var(--mask-fade-stack-both); }
+/* feedback 20031F6D: arranging the rail (shell/arrange.ts) – the drop marker is a line on the side the dragged one
    lands, drawn in the 6px gap, and the dragged one fades; nothing in the rail moves until the drop */
 .rail-item.dragging { opacity: .45; }
 .rail-item.drop-before::before, .rail-item.drop-after::after {

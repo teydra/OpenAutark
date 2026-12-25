@@ -1,4 +1,4 @@
-// #/dashboard: the plugin's dashboard that shows, over the whole zone, or the explanation with the ways to one (Ways.tsx).
+// #/dashboard: the plugin's dashboard that is open, over the whole zone, or the explanation with the ways to one (Ways.tsx).
 // It waits with a sign that it loads, and one that cannot be opened says why and goes on from there. When it is paused,
 // removed or changed while it is open, the list changes and this view follows (plugins.ts).
 // Owns: which of these stands here and what a dashboard's frame gets from the app. Never: the bridge (workspace/PageFrame.tsx),
@@ -16,7 +16,7 @@ import { PageFrame } from '../workspace/PageFrame.tsx';
 import { openFromPage } from '../workspace/page-links.ts';
 import { LINK_NEEDS_CLICK, mayOpenLink } from './dashboard-link.ts';
 import { useDashboardSrc } from './dashboard-src.ts';
-import { listError, plugins, pluginsLoad, readPlugins, shown } from './plugins.ts';
+import { listError, opened, plugins, pluginsLoad, readPlugins } from './plugins.ts';
 import { Ways } from './Ways.tsx';
 
 /** A document that loaded without its helper answering is asked for its reason after this long. */
@@ -104,7 +104,7 @@ function Shown(props: { plugin: PluginInfo }) {
 }
 
 function Content() {
-  const plugin = shown.value;
+  const plugin = opened.value;
   if (plugin) return <Shown key={plugin.id} plugin={plugin} />;
   if (plugins.value && settings.value) return <Ways />;
   if (listError.value) return <Problem title="Your plugins could not be read" again={() => void readPlugins()}>{listError.value}</Problem>;
@@ -117,4 +117,4 @@ export function DashboardView() {
 }
 
 /** The title of the row above it, on the PC and the phone. */
-export const dashboardTitle = (): string => shown.value?.title ?? 'Dashboard';
+export const dashboardTitle = (): string => opened.value?.title ?? 'Dashboard';

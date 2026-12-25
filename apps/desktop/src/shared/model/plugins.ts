@@ -31,6 +31,12 @@ export function barDashboards(plugins: readonly PluginInfo[], choice: PluginChoi
   return barChoices(plugins, choice, device).filter(({ id }) => !off.includes(id));
 }
 
+/** One device's whole order as it is saved: also the names of dashboards that are paused or away, so they keep their place. */
+export function barOrder(plugins: readonly PluginInfo[], choice: PluginChoice | undefined, device: string): string[] {
+  const saved = choice?.bars?.[device]?.order ?? [];
+  return [...saved, ...barChoices(plugins, choice, device).map(({ id }) => id).filter((id) => !saved.includes(id))];
+}
+
 /** What changes in the choice when a plugin is removed; undefined: nothing named it. */
 export function withoutPlugin(choice: PluginChoice | undefined, id: string): Partial<PluginChoice> | undefined {
   const rest = (names: string[]): string[] => names.filter((name) => name !== id);

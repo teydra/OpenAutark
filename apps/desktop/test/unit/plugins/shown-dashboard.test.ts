@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import { barChoices, barDashboards, dashboardsOf, OWN_BAR, type PluginChoice } from '../../../src/shared/model/plugins.ts';
+import { barChoices, barDashboards, barOrder, dashboardsOf, OWN_BAR, type PluginChoice } from '../../../src/shared/model/plugins.ts';
 
 const plugin = (id: string, createdAt: number, more: Partial<PluginInfo> = {}): PluginInfo =>
   ({ id, title: id, dashboard: 'index.html', internet: false, paused: false, path: `/plugins/${id}`, createdAt, updatedAt: createdAt, ...more });
@@ -43,6 +43,13 @@ test('what one can tick keeps an unticked dashboard at its place', () => {
   const chosen = choice({ [OWN_BAR]: { off: ['weather'], order: ['sales', 'weather', 'my-day'] } });
   assert.deepEqual(ids(barChoices(LIST, chosen, OWN_BAR)), ['sales', 'weather', 'my-day']);
   assert.deepEqual(shows(LIST, chosen), ['sales', 'my-day']);
+});
+
+test('the order that is saved names all of them, also those that are paused or away', () => {
+  assert.deepEqual(barOrder(LIST, undefined, OWN_BAR), ['my-day', 'weather', 'sales']);
+  const chosen = choice({ [OWN_BAR]: { off: ['sales'], order: ['gone', 'weather'] } });
+  assert.deepEqual(barOrder(LIST, chosen, OWN_BAR), ['gone', 'weather', 'my-day', 'sales']);
+  assert.deepEqual(barOrder(LIST, chosen, 'dev_phone'), ['my-day', 'weather', 'sales'], 'another device has its own');
 });
 
 test('two of the same moment stand by name, and the list handed in keeps its order', () => {
