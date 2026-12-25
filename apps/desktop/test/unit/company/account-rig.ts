@@ -1,7 +1,8 @@
 // The companies of one person on several devices, for the tests of "Add to this device" (remote/company-offers.ts): made-up PCs that
 // keep their company folders in a temp dir. Each company that runs is a rig device (rig.ts) with its own AccountOffers, as
-// devices/connect.ts makes it, and the loopback calls between the companies of one PC are answered as rpc/handlers/remote.ts
-// answers them. What a device says about itself (devices/marks.ts) is one map here, as if every company had heard it.
+// devices/connect.ts makes it, and its RemoveElsewhere; the loopback calls between the companies of one PC are answered as
+// rpc/handlers/remote.ts answers them. What a device says about itself (devices/marks.ts) only the company knows that it was said to,
+// and only until that one is quit; the hash of it that every PC of the company keeps is one map here, as if each had heard it at a link-up.
 // Owns: the rig only.
 import { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ import path from 'node:path';
 import { sign } from 'node:crypto';
 import { addText } from '../../../src/shared/company/index.ts';
 import { folderOf, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
+import type { DeviceElsewhere } from '../../../src/shared/model/devices.ts';
 import type { Added, Offer } from '../../../src/shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../../src/shared/errors.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
@@ -19,11 +21,12 @@ import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { AccountOffers } from '../../../src/runtime/remote/company-offers.ts';
 import { addingHere, approvedPc, dropFollowMark, followHere, takeFollow, takePc, useByHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { approvedPhone, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
+import { RemoveElsewhere } from '../../../src/runtime/remote/remove-elsewhere.ts';
 import { companyFolder, listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, localProfile, profileEntries, profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { phoneKeys, type PhoneKeys } from './phone.ts';
+import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
 import { World, settle, type Dev } from './rig.ts';
 import { until } from './stage.ts';
 
@@ -39,7 +42,8 @@ export const handlers = createHandlerTable();
 type App = { dataDir: string; companies: { first: string; dir: string } };
 const pcs: Pc[] = [];
 /** What each device key said about itself. */
-const marks = new Map<string, string>();
+const kept = new Map<string, string>();
+const isKept = (key: string, mark?: string): boolean => mark !== undefined && kept.get(key) === mark;
 const markOf = (text: string) => b64url(Buffer.from(text.padEnd(32, '.').slice(0, 32)));
 /** The company a device counts as holding: none once it was removed from it (company-keys.ts heldKey, devices/connect.ts ownKey). */
 const held = (dev: Dev): string | undefined => (removedHere(dev.db) ? undefined : dev.company.keys.pub());
@@ -51,21 +55,26 @@ const running = (dir: string): { pc: Pc; dev: Dev } | undefined => {
 };
 
 /**
- * The methods the companies of one PC called at each other, and the folder of one whose linkPc fails, as if it went offline meanwhile.
+ * The methods the companies of one PC called at each other; the folder of one whose linkPc fails, as if it went offline meanwhile, and of one that refuses to remove a device.
  * `standing`: the company in `dir` answers how a device stands with this error, once `first` has run; every other call still works.
+ * `before`: runs before each call, with the time the caller gives it; what it throws is the answer.
  */
-export const loopback: { calls: string[]; linkFails?: string; standing?: { dir: string; code: ErrorCode; first?: () => void } } = { calls: [] };
-export async function call(dir: string, method: string, params: unknown): Promise<unknown> {
+export const loopback: { calls: string[]; linkFails?: string; refuses?: string; standing?: { dir: string; code: ErrorCode; first?: () => void }; before?: (method: string, dir: string, ms: number) => void } = { calls: [] };
+const REMOVALS = ['profiles.holds', 'profiles.takeRemoval', 'profiles.removeDevice'];
+export async function call(dir: string, method: string, params: unknown, options: { timeoutMs?: number } = {}): Promise<unknown> {
   const at = running(dir);
   if (!at) throw new Error('That company does not run right now.');
   const app = at.pc.app(dir);
   const { ticket, folder, device } = params as { ticket: string; folder: string; device?: unknown };
   loopback.calls.push(method);
+  loopback.before?.(method, dir, options.timeoutMs ?? 0);
   if (method === 'profiles.standing' && dir === loopback.standing?.dir) {
     loopback.standing.first?.();
     throw new WorkforceError(loopback.standing.code, 'No answer.');
   }
   if (method === 'profiles.standing') return handlers.get(method)!.handler(params as never, { scope: owner, services: { host: { app } }, extras: { remote: at.dev.remote } } as never);
+  if (method === 'profiles.removeDevice' && dir === loopback.refuses) throw new Error('This device may not remove another one.');
+  if (REMOVALS.includes(method)) return handlers.get(method)!.handler(params as never, { scope: owner, services: { host: { app } }, extras: { remote: at.dev.remote, elsewhere: at.pc.elsewhere(dir) } } as never);
   if (method === 'profiles.takePc') return takePc(ticket, folder);
   if (method === 'profiles.linkPc' && dir === loopback.linkFails) throw new Error('That company does not run right now.');
   if (method === 'profiles.linkPc') return at.dev.remote.linkPc(await approvedPc(app, ticket, folder, call as never));
@@ -90,9 +99,12 @@ export class Pc {
   readonly companies: { first: string; dir: string };
   readonly devs = new Map<string, Dev>();
   private readonly offered = new Map<string, AccountOffers>();
+  private readonly removers = new Map<string, RemoveElsewhere>();
   private readonly dbs = new Map<string, Db>();
   private readonly keys = new Map<string, string | undefined>();
   private readonly persons = new Map<string, string | undefined>();
+  /** What devices said about themselves to the company in this folder since it runs (devices/marks.ts saidBy). */
+  private readonly said = new Map<string, Map<string, string>>();
   readonly opened: unknown[] = [];
   private port = 47812;
   readonly world: World;
@@ -102,6 +114,8 @@ export class Pc {
   old = false;
   /** A folder whose database cannot be read now. */
   busy?: string;
+  /** The person's other PCs give no answer to what companies they have. */
+  silent = false;
   constructor(world: World, label: string, name: string, host: string) {
     this.world = world;
     this.host = host;
@@ -134,28 +148,38 @@ export class Pc {
   };
   async run(dir: string, options: { setUp?: boolean; owner?: string } = {}): Promise<Dev> {
     const db = this.dbs.get(dir);
+    this.said.set(dir, new Map());
     const dev = await this.world.add(this.name, `${this.host}:${this.port++}`, {
-      owner: OWNER, ...options, ...(db ? { db } : {}), isDevice: (key, mark) => marks.get(key) === mark, mark: (key, mark) => { if (mark) marks.set(key, mark); },
+      owner: OWNER, ...options, ...(db ? { db } : {}), isDevice: isKept, mark: (key, mark) => { if (mark) this.says(dir, key, mark); },
       adding: () => addingHere(this.app(dir)), byHand: () => useByHand(this.app(dir)),
     });
     this.devs.set(dir, dev);
     this.dbs.set(dir, dev.db);
-    marks.set(dev.company.selfKey, this.mark);
+    this.says(dir, dev.company.selfKey, this.mark);
     writeFileSync(path.join(dir, RUNTIME_FILE), JSON.stringify({ port: 1, token: 'test', pid: process.pid }));
     if (this.old) return dev;
     const offers = new AccountOffers({
       ...this.checks, bus: dev.bus, log: silentLog, mesh: dev.mesh, now: () => dev.clock.now(), startMs: 0,
       here: () => ({ app: this.app(dir), db: dev.db, numbers: dev.numbers }), name: () => this.name, records: () => dev.repo.list(),
-      mark: (key) => marks.get(key ?? dev.company.selfKey), isDevice: (key, mark) => marks.get(key) === mark, ownKey: () => held(dev),
+      mark: (key) => this.said.get(dir)?.get(key ?? dev.company.selfKey), isDevice: isKept, ownKey: () => held(dev),
       open: async (input) => { this.opened.push(input); await this.run(this.dir(input.id), input.create ? { setUp: false } : {}); },
       remove: ({ id }) => this.remove(this.dir(id)),
     });
     offers.start();
     this.offered.set(dir, offers);
+    this.removers.set(dir, new RemoveElsewhere({
+      here: () => ({ app: this.app(dir), db: dev.db, numbers: dev.numbers }), selfKey: dev.company.selfKey, log: silentLog, call: call as never,
+      mark: (key) => this.said.get(dir)?.get(key), marked: (key) => kept.has(key), isDevice: isKept,
+      away: async () => (this.silent ? await new Promise<string[]>(() => {}) : (await offers.forThisPc()).map(({ name }) => name)),
+      removal: { ...removalWays(dev), everywhere: (key) => dev.ownRemovals.remove(key) },
+    }));
     return dev;
   }
   get mark(): string { return markOf(this.host); }
+  /** A device says over its link to the company in `dir` what it is; the hash goes to every PC of that company. */
+  says(dir: string, key: string, mark: string): void { this.said.get(dir)!.set(key, mark); kept.set(key, mark); }
   offers(dir: string): AccountOffers { return this.offered.get(dir)!; }
+  elsewhere(dir: string): RemoveElsewhere { return this.removers.get(dir)!; }
   dev(id: string | null): Dev { return this.devs.get(this.dir(id))!; }
   /** The offers for this PC, by company name. */
   async list(dir: string): Promise<Record<string, Offer>> { return Object.fromEntries((await this.offers(dir).forThisPc()).map((offer) => [offer.name, offer])); }
@@ -166,8 +190,17 @@ export class Pc {
     if (dev) { this.keys.set(dir, held(dev)); this.persons.set(dir, personOf(dev)); dev.off = true; for (const row of dev.repo.list()) if (!row.self) dev.mesh.revoke(row.id); }
     this.offered.get(dir)?.stop();
     this.offered.delete(dir);
+    this.removers.delete(dir);
     this.devs.delete(dir);
     rmSync(path.join(dir, RUNTIME_FILE), { force: true });
+  }
+  /** Its app is quit and opened again: what was linked is still linked, as in the app. `quit` alone ends those rows, and a row that ended is a removed device in the lists too. */
+  async restart(dir: string): Promise<Dev> {
+    const { repo } = this.devs.get(dir)!;
+    const linked = repo.list().filter((row) => !row.self);
+    this.quit(dir);
+    for (const { id } of linked) repo.patch(id, { revokedAt: undefined, status: 'offline' });
+    return this.run(dir);
   }
   /** main's company.remove (main/company-remove.ts): the folder is marked, and its company stops and goes off the network. */
   stop(dir: string): void {
@@ -211,13 +244,28 @@ export class Phone {
     await settle(20);
     return dev.numbers.deviceByKey(pub)!.ref!;
   }
-  /** What the offers of the company `at` show it: its row there is the one with the phone's key. */
-  async list(pc: Pc, dir: string, mark: string | undefined = this.mark): Promise<Record<string, Offer>> {
-    return Object.fromEntries((await pc.offers(dir).forPhone(this.idIn(pc.devs.get(dir)!), mark)).map((offer) => [offer.name, offer]));
+  /** Linked again in the company of `dev` with the key it had there: it asks with the My ID, as a Pixel (phone.ts), and gets an Accept. */
+  async again(dev: Dev): Promise<void> {
+    const before = new Set(dev.shown.map((view) => view.id));
+    const asked = await ask(dev, undefined, true, this.keys.get(dev.company.keys.pub()!)!);
+    await dev.remote.decide(dev.shown.find((view) => !before.has(view.id))!.id, true);
+    assert.equal((await asked.wait({ mark: this.mark })).status, 'accepted');
+    await settle(20);
   }
+  /** Its link to the company in `dir` came up again: it says there what it is. */
+  linked(pc: Pc, dir: string): void { pc.says(dir, Phone.pub(this.keys.get(pc.devs.get(dir)!.company.keys.pub()!)!), this.mark); }
+  /** What the offers of the company `at` show it: its row there is the one with the phone's key. */
+  private async offers(pc: Pc, dir: string, mark?: string): Promise<Offer[]> { return pc.offers(dir).forPhone(this.idIn(pc.devs.get(dir)!), mark); }
+  async list(pc: Pc, dir: string, mark: string | undefined = this.mark): Promise<Record<string, Offer>> {
+    return Object.fromEntries((await this.offers(pc, dir, mark)).map((offer) => [offer.name, offer]));
+  }
+  /** The offer of one company, by its key. */
+  async offer(pc: Pc, dir: string, company: string): Promise<Offer | undefined> { return (await this.offers(pc, dir, this.mark)).find((offer) => offer.key === company); }
+  /** Its row there: the live one, where it was linked again with the same key. */
   idIn(dev: Dev): string {
     const pub = Phone.pub(this.keys.get(dev.company.keys.pub()!)!);
-    return dev.repo.list({ includeRevoked: true }).find((row) => row.publicKey === pub)?.id ?? 'dev_notlinkedhere';
+    const rows = dev.repo.list({ includeRevoked: true }).filter((row) => row.publicKey === pub);
+    return (rows.find((row) => !row.revokedAt) ?? rows[0])?.id ?? 'dev_notlinkedhere';
   }
   /** "Add to this device" over its link with the company at `dir`: a fresh key, signed by the one it has there. */
   async tap(pc: Pc, dir: string, company: string, keys = phoneKeys(), forge: { by?: PhoneKeys; pub?: string; company?: string } = {}): Promise<Added> {
@@ -230,6 +278,42 @@ export class Phone {
     await settle(20);
     return added;
   }
+}
+
+/** How a company here removes a device (devices/connect.ts), but for the signed removal. */
+export const removalWays = (dev: Dev) => ({
+  list: () => dev.mesh.list().map((device) => { // with the company's number, as its people see it (devices/remove.ts ofCompany)
+    const n = dev.numbers.deviceByKey(dev.repo.get(device.id)?.publicKey ?? '')?.n;
+    return n === undefined ? device : { ...device, n };
+  }),
+  keyOf: (id: string) => dev.repo.get(id)?.publicKey,
+  phone: async (id: string) => { dev.mesh.revoke(id); }, pc: (id: string) => { dev.mesh.revoke(id); },
+});
+/** What devices.revoke and devices.elsewhere get in the app (devices/connect.ts, compose/network.ts). */
+const removing = (pc: Pc, dir: string, scope: object) => {
+  const dev = pc.devs.get(dir)!;
+  const ways = removalWays(dev);
+  return {
+    scope, services: { devices: { list: ways.list }, db: dev.db, numbers: dev.numbers, host: { app: pc.app(dir) } },
+    extras: {
+      company: { keyOf: ways.keyOf, remove: (key: string, word?: { own?: boolean }) => (word?.own ? dev.ownRemovals : dev.company).remove(key) },
+      pwa: { revoke: ways.phone }, mesh: dev.mesh, elsewhere: pc.elsewhere(dir),
+    },
+  } as never;
+};
+/** Remove in Settings › Devices of the company at `dir`: pressed by whoever `scope` is, by default this PC's own person. */
+export async function pressRemove(pc: Pc, dir: string, id: string, input: { companies?: string[]; scope?: object } = {}): Promise<{ ok: true; failed?: string[] }> {
+  const done = await handlers.get('devices.revoke')!.handler({ id, ...(input.companies ? { companies: input.companies } : {}) } as never, removing(pc, dir, input.scope ?? owner));
+  await settle(20);
+  return done as { ok: true; failed?: string[] };
+}
+/** What the question about that device asks first. */
+export const askElsewhere = async (pc: Pc, dir: string, id: string, scope: object = owner): Promise<DeviceElsewhere | null> =>
+  await handlers.get('devices.elsewhere')!.handler({ id } as never, removing(pc, dir, scope)) as DeviceElsewhere | null;
+
+/** Bea is in this company too, as its list says. */
+export function withBea(...devs: Dev[]): void {
+  for (const dev of devs) dev.numbers.put({ list: 'users', entry: { ...dev.numbers.user(1)!, n: 77, name: 'Bea', ref: 'per_bea0000000', role: 'member' } });
 }
 
 /** The devices and users lists of `from` reach `to`, as at each link-up between two PCs of one company (devices/sync/lists.ts). */
@@ -304,6 +388,49 @@ export async function memberPcs(label: string, input: { own?: boolean } = {}) {
   share(ceo, first);
   await settle(20);
   return { world, office, desk, laptop, ceo, first, shop, lap, firstDir, shopDir, lapDir, b: shop.company.keys.pub()! };
+}
+
+/** Bea joins the first company of `rig` with a PC of her own; the lists of `knows` name her. */
+export async function beaJoins(rig: Awaited<ReturnType<typeof twoPcs>>, ...knows: Dev[]): Promise<Dev> {
+  const bea = await rig.world.add('Office', 'http://10.0.0.9:1', { owner: 'Bea', setUp: false });
+  await settle();
+  await rig.world.ask(bea, rig.a1.company.ids().companyId!, 'Bea');
+  await accept(rig.one, rig.a1Dir);
+  assert.equal(bea.remote.state().outgoing?.status, 'accepted');
+  for (const dev of [bea, ...knows]) share(rig.a1, dev);
+  return bea;
+}
+/** A third PC of the person, in the company at `dir` of their first PC. */
+export async function tower(world: World, label: string, one: Pc, dir: string): Promise<Dev> {
+  const pc = new Pc(world, `${label}-3`, 'Tower', 'http://10.0.0.3');
+  const dev = await pc.run(pc.folder(null), { setUp: false });
+  await settle();
+  await world.ask(dev, one.devs.get(dir)!.company.ids().myId!);
+  await accept(one, dir);
+  assert.equal(dev.remote.state().outgoing?.status, 'accepted');
+  share(one.devs.get(dir)!, dev);
+  await settle(20);
+  return dev;
+}
+
+export interface Call { to: string; method: string; params: unknown }
+/** Every call `dev` makes over its links goes through `change`; `calls` holds them. Undone by the answer. */
+export function between(dev: Dev, change: (call: Call) => unknown = ({ params }) => params) {
+  const calls: Call[] = [];
+  const mesh = dev.mesh as unknown as { call: (to: string, method: string, params: unknown, ...rest: unknown[]) => Promise<unknown> };
+  const real = Object.getPrototypeOf(dev.mesh).call as typeof mesh.call;
+  mesh.call = async (to, method, params, ...rest) => {
+    calls.push({ to, method, params });
+    return real.call(dev.mesh, to, method, change({ to, method, params }), ...rest);
+  };
+  return { calls, undo: () => { delete (dev.mesh as unknown as { call?: unknown }).call; } };
+}
+export const cut = (): never => { throw new Error('unreachable'); };
+/** The link from `dev` to `other` came up (again). */
+export async function linkUp(dev: Dev, other: Dev): Promise<void> {
+  dev.bus.emit('device.upserted', { ...dev.repo.get(other.identity.deviceId)!, status: 'online' } as never);
+  await dev.company.linkUp(other.identity.deviceId);
+  await settle();
 }
 
 /** The live devices of `kind` in a company's list, by name. */

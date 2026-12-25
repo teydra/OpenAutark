@@ -76,7 +76,7 @@ public final class BubbleLockTest {
         check(button.contains("if (!readable) return;\n        UseLink link") && button.contains("private void renderNow() {\n        if (!quickReadable) return;"), "no message, name or count is even asked for");
         check(button.contains("if (on && !BubbleLock.readable(locked()))") && button.contains("locked() ? \"✓ Sent.\" : BubbleChat.sentLine("), "no list of chats, and no name in what it says");
         check(button.contains("paste.setVisibility(readable ?") && button.contains("private void pasteHere() {\n        if (!BubbleLock.readable(locked())) return;"), "nor what he copied");
-        check(button.contains("BubbleLock.readable(locked()) ? outbox.waiting(company()) : new ArrayList<>()") && button.contains("if (aiTap() || guarded()) return;\n            try { outbox.release(entry); }"), "what waits shows, and goes, only on the phone its owner unlocked");
+        check(button.contains("!BubbleLock.readable(locked()) ? new ArrayList<>() : stuck ? outbox.unsent(company()) : outbox.waiting(company())") && button.contains("if (aiTap() || guarded()) return;\n            try { outbox.release(entry); }") && button.contains("if (aiTap() || guarded()) return;\n            if (!outbox.drop(entry.id))"), "what waits shows, and goes or is deleted, only on the phone its owner unlocked");
         // a call from the locked phone
         int open = button.indexOf("private void opened()");
         String opened = button.substring(open, button.indexOf("\n    }\n", open));
