@@ -101,7 +101,7 @@ test('the PC that has it is off: the offer stays and says so', async () => {
   a2.mesh.revoke(a1.identity.deviceId);
   a2.repo.patch(a1.identity.deviceId, { revokedAt: undefined, status: 'offline' });
   assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk', off: true });
-  await assert.rejects(two.offers(a2Dir).addHere(b), { message: `Desk is offline. Turn it on to add ${SHOP}.` });
+  await assert.rejects(two.offers(a2Dir).addHere(b), { message: `Offline now. Turn on Desk to add ${SHOP}.` });
   assert.deepEqual((await phone.list(two, a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk', off: true });
   assert.deepEqual(await phone.tap(two, a2Dir, b), { off: true, on: 'Desk' });
   assert.deepEqual(two.ids(), [null], 'nothing made for it');
