@@ -21,37 +21,47 @@ export function textPieces(text: string, size = PIECE): string[] {
   return out;
 }
 
-const COLUMNS = 80; // characters in a row: about the Activity page's width; a narrower panel corrects itself once drawn
+const WIDE = 80, NARROW = 40; // characters in a row: about the Activity page's width, and a phone's
 
-/** About how many rows a text takes: the room it holds before the browser lays it out, so the rail lands right. */
-export function textRows(text: string): number {
-  let rows = 0;
-  for (let at = 0; at <= text.length;) {
+/** About how many rows a text takes. A line break at its end begins none: nothing is drawn behind it. */
+export function textRows(text: string, columns = WIDE): number {
+  let rows = text ? 0 : 1;
+  for (let at = 0; at < text.length;) {
     const line = text.indexOf('\n', at), end = line < 0 ? text.length : line;
-    rows += Math.max(1, Math.ceil((end - at) / COLUMNS));
+    rows += Math.max(1, Math.ceil((end - at) / columns));
     at = end + 1;
   }
   return rows;
 }
 
-export interface TextPart { text: string; rows: number; section?: string; table?: ModelTable }
+/** The room a text holds before the browser lays it out, so the rail lands right and a scroll does not jump: its rows at both widths, of which activity.css takes the panel's. */
+export type Rows = { '--wide': number; '--narrow': number };
+export const rowsOf = (count: (columns: number) => number): Rows => ({ '--wide': count(WIDE), '--narrow': count(NARROW) });
+
+/** `section`: the part of the live block that begins with this piece; `inside`: the one it stands in. */
+export interface TextPart { text: string; rows: Rows; section?: string; inside?: string; table?: ModelTable }
 
 /**
- * A part's text as it is drawn: in pieces, cut too where the rail jumps to (`cuts`, whose name the piece then carries) and
- * around each models table, which is drawn as cards. Joined it is the text again.
+ * A part's text as it is drawn: in pieces, cut too where a part the rail jumps to begins and ends (`cuts`) and around each
+ * models table, which is drawn as cards. Joined it is the text again.
  */
-export function textParts(text: string, cuts: ReadonlyArray<{ at: number; name: string }> = []): TextPart[] {
+export function textParts(text: string, cuts: ReadonlyArray<{ at: number; to: number; name: string }> = []): TextPart[] {
   const tables = modelTables(text);
-  const marks = [...new Set([0, ...cuts.map((cut) => cut.at), ...tables.flatMap((table) => [table.from, table.to]), text.length])].sort((a, b) => a - b);
+  const marks = [...new Set([0, ...cuts.flatMap((cut) => [cut.at, cut.to]), ...tables.flatMap((table) => [table.from, table.to]), text.length])].sort((a, b) => a - b);
   return marks.slice(1).flatMap((end, i) => {
-    const from = marks[i]!, table = tables.find((one) => one.from === from), section = cuts.find((cut) => cut.at === from)?.name;
+    const from = marks[i]!, table = tables.find((one) => one.from === from), cut = cuts.find((one) => one.at <= from && from < one.to);
     const slice = text.slice(from, end);
-    return (table ? [slice] : textPieces(slice)).map((piece, nth) => ({ text: piece, rows: textRows(piece), section: nth ? undefined : section, table }));
+    return (table ? [slice] : textPieces(slice)).map((piece, nth) => (
+      { text: piece, rows: rowsOf((columns) => textRows(piece, columns)), section: !nth && cut?.at === from ? cut.name : undefined, inside: cut?.name, table }
+    ));
   });
 }
 
+/** The skills' list cut around each skill's name ("- name – what it is for"): every second part is a name. Joined it is the text again. */
+export const skillNames = (text: string): string[] => text.split(/(?<=^- )(\S+)(?= – )/m);
+
 /** The rows a folded piece takes: one, and a tool's row has its description under its name, in two rows at most. */
-export const foldRows = (kind: string, line: string): number => (kind === 'tool' && line ? 1 + Math.min(2, textRows(line)) : 1);
+export const foldRows = (kind: string, line: string, columns = WIDE): number => (kind === 'tool' && line ? 1 + Math.min(2, textRows(line, columns)) : 1);
 
 /** A key per block that stays with it when the view refreshes and blocks before it come or go: its drawn text stays. */
 export function blockKeys(blocks: ReadonlyArray<{ kind: string; head: string; body: string }>): string[] {

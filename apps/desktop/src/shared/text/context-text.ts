@@ -121,9 +121,9 @@ const ROLE: Record<string, ContextKind> = { system: 'system', developer: 'system
 const OWN: Record<string, ContextKind> = { answer: 'agent', update: 'agent', said: 'user' };
 const CALL = /(^|_)(tool_use|calls?)$/, RESULT = /(^|_)(output|tool_result)$/, WORK = /^(redacted_)?thinking$|^(reasoning|thought|plan)$/;
 const FOLDS = new Set<ContextKind>(['tool', 'call', 'result', 'work']);
-/** The handover an agent wrote when it compacted, as the app opens it: a text of its own, or behind the app's line in the same one
- *  (runtime/context/fresh-start.ts and projection.ts, which the UI may not import: a test keeps the words alike). */
-const HANDOVER = /^(?:What follows is my handover[^\n]*\n\n)?Where I stand:\n/;
+/** The handover an agent wrote when it compacted, as the app opens it: a text of its own, or behind one of the app's two lines in
+ *  the same one (runtime/context/fresh-start.ts and projection.ts, which the UI may not import: a test keeps the words alike). */
+const HANDOVER = /^(?:(?:What follows is my handover[^\n]*|What came before:)\n\n)?Where I stand:\n/;
 /** Beta (CEO 20.12.2026): the agent's line to its chat stands open like one. In any engine's name for the tool, also run through tools.call. */
 const CHAT_SEND = /(^|[._])chat(\.|__)send$/;
 /** What a folded row leaves to the opened piece: where it stands, its ids, and settings that say nothing of what it is. */
@@ -144,6 +144,8 @@ const NAMESPACED = /^tools \d+ · (?:[^\n]*? · )?name: (\S+)/gm;
 
 /** The line Claude Code puts first in its system prompt. */
 const BILLING = 'x-anthropic-billing-header:';
+/** What it sends along for the provider only. Any other part of a request that has no kind stays open. */
+const TECHNICAL = new Set(['betas', 'context_management', 'data_flow']);
 
 /** A function with nothing long in it stands as JSON under "function:" (Chat Completions): its fields, read from there. */
 function held(body: string): Rec {
@@ -184,6 +186,8 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
     answered = kind === 'result' ? tool ?? called.get(ANSWERS.map((key) => marks.get(key)).find(Boolean) ?? '') ?? (same ? answered : undefined) : undefined;
     // What the program says of itself comes folded, so a phone opens on what a person can rework (CEO 25.12.2026).
     if (kind === 'plain' && !index && !piece.body) return { ...block, name: 'request settings', line: oneLine(piece.head) };
+    const field = top.split('.')[0]!;
+    if (kind === 'plain' && TECHNICAL.has(field)) return { ...block, name: field, line: oneLine(piece.body || piece.head) };
     if (kind === 'system' && piece.body.startsWith(BILLING)) return { ...block, name: 'billing header', line: oneLine(piece.body.slice(BILLING.length)) };
     // The handover is named, whoever's turn it is (CEO 25.12.2026: it is the agent's own words, he looks for it). A line to a chat is no handover.
     if (!FOLDS.has(kind)) return !call && HANDOVER.test(piece.body) ? { ...block, name: 'My handover' } : block;
@@ -202,8 +206,8 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
 
 // ---- 3. the live block's parts that have a stop of their own
 
-/** A part of a live block that the rail has a stop for: the block it stands in, where its heading begins in that block's text, and how many it lists. */
-export interface LiveSection { name: 'skills' | 'models'; block: number; at: number; count: number }
+/** A part of a live block that the rail has a stop for: the block it stands in, where in that block's text it begins (its heading) and what comes after it begins, and how many it lists. */
+export interface LiveSection { name: 'skills' | 'models'; block: number; at: number; to: number; count: number }
 
 /** A live block stands at a text's start or after a blank line, its tags on lines of their own. */
 const LIVE = /(?<=^|\n\n)<live>\n[\s\S]*?\n<\/live>(?=\n|$)/g;
@@ -244,8 +248,8 @@ export function liveSections(blocks: readonly ContextBlock[]): LiveSection[] {
       for (const [name, heading, count] of SECTIONS) {
         const found = [...live[0].matchAll(heading)].at(-1);
         if (!found) continue;
-        const at = live.index! + found.index!, blank = body.indexOf('\n\n', at); // a section ends at the next blank line
-        newest.set(name, { name, block, at, count: count(body.slice(at, blank < 0 || blank > close ? close : blank)) });
+        const at = live.index! + found.index!, blank = body.indexOf('\n\n', at), last = blank < 0 || blank > close; // a section ends at the next blank line, the last one with the block
+        newest.set(name, { name, block, at, to: last ? close + 1 : blank + 2, count: count(body.slice(at, last ? close : blank)) });
       }
     }
   });

@@ -149,6 +149,14 @@ test('what the program says of itself stands folded, so the page opens on what a
   assert.deepEqual(blocks.map((block) => [block.name, block.line]), [
     ['request settings', 'model: claude-opus · max_tokens: 8000'], ['billing header', 'cc_version=1.2; cc_entrypoint=sdk;'], [undefined, undefined], [undefined, undefined],
   ]);
+  // What it sends along for the provider only, whatever its form; a part nobody knows yet stays open.
+  const edits = [{ type: 'clear_thinking', keep: 'all' }], names = Array.from({ length: 8 }, (_, i) => `feature-${i}-2026-01-01`);
+  const body = { model: 'claude-opus', system: 'I am Anton.', betas: names, context_management: { edits, note: 'long enough to stand as a part of its own' }, data_flow: { edges: [{ source: 'tool '.repeat(20) }] }, mystery: { note: 'some new thing '.repeat(8) }, messages: [{ role: 'user', content: 'Go' }] };
+  const parts = read(body).filter((block) => block.kind === 'plain').slice(1);
+  assert.deepEqual([...new Set(parts.map((block) => block.name))], ['betas', 'context_management', 'data_flow', undefined]);
+  assert.ok(parts.every((block) => block.name ? block.line : /mystery/.test(pieceText(block))), 'each folded one has its line');
+  for (const word of [...names, 'clear_thinking', 'tool tool', 'some new thing']) assert.ok(file(body).includes(word), `${word} still stands in the text`);
+  assert.deepEqual(read({ betas: [{ type: 'one', about: 'a list of parts '.repeat(8) }], messages: [] }).filter((block) => /about/.test(pieceText(block))).map((block) => block.name), ['betas'], 'also as a list of parts');
 });
 
 const live = (body: string) => `<live>\n${body}\n</live>`;
@@ -175,6 +183,10 @@ test('Skills and Models are found in the newest live block that has each, also i
   ] });
   assert.ok(blocks.length > 800);
   assert.deepEqual(found(blocks), [['models', 2, 'user', '# Models'], ['skills', 4, 'result', '# My skills']]);
+  // Each to its last line, with the blank line behind it: the rail then marks one of them at every height.
+  const whole = (parts: ContextBlock[]) => liveSections(parts).map(({ block, at, to }) => parts[block]!.body.slice(at, to));
+  assert.deepEqual(whole(blocks), [`${MODELS}\n`, `${SKILLS}\n- delta – four\n`]);
+  assert.deepEqual(whole(read({ messages: [{ role: 'user', content: `${live(`${SKILLS}\n\n${MODELS}\n\n# Now\nMonday.`)}\n\nGo` }] })), [`${SKILLS}\n\n`, `${MODELS}\n\n`]);
   assert.deepEqual(found(read({ messages: [{ role: 'user', content: live('# Now\nMonday.') }, { role: 'user', content: 'About # My skills and\n# Models' }] })), [], 'no heading in a live block, no stop');
 });
 
@@ -259,12 +271,13 @@ test('the handover after a compaction is named, in every form the app sends it',
   const handover = `${WHERE_I_STAND}\nThe page is half done.`, head = `${PROJECTION.compacted}, each once under its chat id.`;
   const named = (body: unknown) => read(body).filter((block) => block.name === 'My handover').map((block) => block.body);
   // A turn of the agent's own behind the app's line; a user turn (no line ahead of it, or an engine without roles); the
-  // record of an engine with its own session; and behind the line in the same message.
+  // record of an engine with its own session; and behind the line in the same message, where what came before may be only this.
   assert.deepEqual(named({ messages: [{ role: 'user', content: head }, { role: 'assistant', content: handover }] }), [handover]);
   assert.deepEqual(named({ messages: [{ role: 'user', content: [{ type: 'text', text: handover }] }] }), [handover]);
   assert.deepEqual(named({ ...ENGINE, earlier: [{ input: [head], work: [{ kind: 'answer', text: handover }] }], input: [], work: [] }), [handover]);
   const joined = `${head}\n\n${handover}\n\nThat was before.`;
-  assert.deepEqual(named({ messages: [{ role: 'user', content: joined }] }), [joined]);
+  const before = `${PROJECTION.history}\n\n${handover}`;
+  assert.deepEqual(named({ messages: [{ role: 'user', content: joined }, { role: 'user', content: [{ type: 'text', text: before }] }] }), [joined, before]);
   // Not what only holds its words: the agent's line to a chat, a file it read, a person's quote, a sentence that begins so.
   assert.deepEqual(named({ messages: [
     { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'mcp__workforce__chat__send', input: { to: '1.1.2', text: handover } }] },

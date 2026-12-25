@@ -11,7 +11,8 @@
 
 /* An agent's context (team/ContextView.tsx, ContextRail.tsx) – also in the chat side panel (chat/ChatContext.tsx): one running
    text, whole, and over it what is read from it: a slight tint per kind – tools, calls, results and thinking folded to one row each –, and the rail
-   that stays in view beside it. What is off screen is not laid out; --rows (context-pieces.ts) holds its room. */
+   that stays in view beside it. What is off screen is not laid out; --rows (context-pieces.ts rowsOf) holds its
+   room, the padding aside, which stays either way. */
 .activity-context { --covered: 0px; container-type: inline-size; font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
 .ctx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 20px; }
 .ctx-head > div { flex: 1 1 200px; min-width: 0; }
@@ -19,7 +20,8 @@
 .ctx-head small { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .ctx-grid { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 12px; align-items: start; }
 .ctx-blocks { font: calc(12px * var(--ui-text, 1))/1.55 var(--mono); }
-.ctx-block { padding: 6px 10px; content-visibility: auto; contain-intrinsic-size: auto calc(var(--rows) * 1.55em + 12px); }
+.ctx-block, .ctx-piece { --rows: var(--wide); }
+.ctx-block { padding: 6px 10px; content-visibility: auto; contain-intrinsic-size: auto calc(var(--rows) * 1.55em); }
 .ctx-block:is(.tool, .call) { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .ctx-block.result { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .ctx-block.user { background: color-mix(in srgb, var(--update) 6%, transparent); }
@@ -30,7 +32,7 @@
 .ctx-mine { display: block; color: var(--text); font-weight: 700; }
 /* A tool, a call, its result, thinking: one row – its name, then its line cut to the width –; opened, its whole text. A name
    is never cut. A tool has its name over two lines of its description. */
-.ctx-fold:not([open]) { padding-block: 3px; contain-intrinsic-size: auto calc(var(--rows) * 1.55em + 6px); }
+.ctx-fold:not([open]) { padding-block: 3px; }
 .ctx-fold > summary { display: flex; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }
 .ctx-fold > summary::-webkit-details-marker { display: none; }
 .ctx-fold > summary::before { content: '▸'; flex: none; width: 1ch; }
@@ -44,7 +46,7 @@
 .ctx-fold.tool .ctx-line { display: -webkit-box; grid-column: 2; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
 @media (pointer: coarse) {
   .ctx-fold > summary { align-items: center; min-height: 32px; }
-  .ctx-fold:not([open]) { contain-intrinsic-size: auto calc(max(32px, var(--rows) * 1.55em) + 6px); }
+  .ctx-fold:not([open]) { contain-intrinsic-size: auto max(32px, var(--rows) * 1.55em); }
 }
 .ctx-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .ctx-piece { content-visibility: auto; contain-intrinsic-size: auto calc(var(--rows) * 1.55em); }
@@ -97,6 +99,7 @@ i[data-kind='result'] { width: 6px; height: 6px; border: 1.5px solid var(--muted
   .ctx-strip > b { left: 0; width: 24px; }
   i[data-kind='person'], i[data-kind='input'] { width: 20px; }
   i[data-kind='own'] { width: 10px; }
+  .ctx-block, .ctx-piece { --rows: var(--narrow); }
   .ctx-block { padding-inline: 4px; }
 }
 .chat-context { padding: 8px 12px; }

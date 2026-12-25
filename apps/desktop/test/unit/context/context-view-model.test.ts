@@ -9,7 +9,7 @@ import { copyAsFile } from '../../../src/main/clipboard-file.ts';
 import { contextFileName as allowedName } from '../../../src/main/ipc-args.ts';
 import { overlay, wholeText, type ContextBlock } from '../../../src/shared/text/context-text.ts';
 import { contextFileName, copyContextFile, type ContextFileDeps } from '../../../src/ui/team/context-file.ts';
-import { blockKeys, foldRows, railIndex, railKind, railTicks, textParts, textPieces, textRows, type RailKind } from '../../../src/ui/team/context-pieces.ts';
+import { blockKeys, foldRows, railIndex, railKind, railTicks, skillNames, textParts, textPieces, textRows, type RailKind } from '../../../src/ui/team/context-pieces.ts';
 
 test('a long text in pieces is the same text, cut at line ends and never inside a character', () => {
   const lines = Array.from({ length: 4000 }, (_, i) => `line ${i}`).join('\n');
@@ -44,19 +44,35 @@ test('a context of 1 MB is drawn whole at once: its arithmetic grows with its le
 });
 
 test('a text\'s rows: one per line, a long line takes several, an empty text one', () => {
-  assert.deepEqual(['', 'short', 'a\nb\n\nc', 'x'.repeat(161), `${'x'.repeat(80)}\ny`].map(textRows), [1, 1, 4, 3, 2]);
+  assert.deepEqual(['', 'short', 'a\nb\n\nc', 'x'.repeat(161), `${'x'.repeat(80)}\ny`, 'a\n', 'a\n\n'].map((text) => textRows(text, 80)), [1, 1, 4, 3, 2, 1, 2]);
+  assert.equal(textRows('x'.repeat(161), 40), 5, 'a phone has fewer characters in a row');
   const text = Array.from({ length: 900 }, (_, i) => `line ${i}`).join('\n');
   assert.equal(textRows(text), 900);
 });
 
 test('a part drawn in pieces, cut where the rail jumps to and around the models table, which keeps its columns', () => {
   const text = '# Models\nThe models that can run now.\nmodel | overall | note\nOpus | 9 | slow \\| dear\nHaiku | 4 | quick\nFigures: a source (CC BY).';
-  const parts = textParts(text, [{ at: 0, name: 'models' }]);
+  const parts = textParts(text, [{ at: 0, to: text.length, name: 'models' }]);
   assert.equal(parts.map((part) => part.text).join(''), text);
-  assert.deepEqual(parts.map((part) => [part.section, part.table?.rows.length]), [['models', undefined], [undefined, 2], [undefined, undefined]]);
+  assert.deepEqual(parts.map((part) => [part.section, part.inside, part.table?.rows.length]), [['models', 'models', undefined], [undefined, 'models', 2], [undefined, 'models', undefined]]);
+  assert.deepEqual(parts[0]!.rows, { '--wide': 2, '--narrow': 2 });
   assert.deepEqual(parts[1]!.table!.columns, ['model', 'overall', 'note']);
   assert.deepEqual(parts[1]!.table!.rows[0], ['Opus', '9', 'slow \\| dear']);
   assert.deepEqual(textParts('model | overall\nno table, its rows do not fit | a | b').map((part) => part.table), [undefined]);
+  // Every piece says which part it stands in, a long one's later pieces too, and the text around it none.
+  const list = `# My skills\n${'- one – what it is for\n'.repeat(600)}\n`, around = `Before.\n\n${list}# Now\nMonday.`, at = around.indexOf('# My');
+  const pieces = textParts(around, [{ at, to: at + list.length, name: 'skills' }]);
+  assert.equal(pieces.map((part) => part.text).join(''), around);
+  assert.equal(pieces.filter((part) => part.inside).map((part) => part.text).join(''), list);
+  assert.deepEqual([pieces.length > 4, pieces.filter((part) => part.section).length, pieces[1]!.section], [true, 1, 'skills']);
+});
+
+test("a skill's name is found where its line begins, and the text stays the same", () => {
+  const text = '# My skills\nI open it: knowledge.open <name> – then I work.\n- memory – I read this – before I keep something\n- rich-answers – tables - and charts – too\n  - deeper – no name\n(+2 more – see skills.list)\n';
+  const bits = skillNames(text);
+  assert.equal(bits.join(''), text);
+  assert.deepEqual(bits.filter((_, i) => i % 2), ['memory', 'rich-answers']);
+  assert.deepEqual(skillNames('no list'), ['no list']);
 });
 
 test('a block keeps its key when blocks before it come or go, and equal blocks stay apart', () => {

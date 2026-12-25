@@ -3,7 +3,8 @@
 // small tick per stretch of the chat that differs by length and shape – a person's line, other text to the agent, the
 // agent's own words, a tool call, its result (CEO 25.12.2026: "die Balken sind immer gleich"). In a long chat neighbours
 // share a tick, which takes the most telling of them and jumps to that one. A press jumps, dragging runs along, the arrow
-// keys go one by one; the frame shows what is on screen now. It only finds parts of the one text, by the marks on its blocks.
+// keys go one by one; the frame shows what is on screen now, and one named stop is marked: the skills' or the models' while
+// their list is there, else the area's. It only finds parts of the one text, by the marks on its blocks.
 // At a phone's width the names stand in a row over the text and the ticks in a thin strip at its side (activity.css).
 // It stays in view inside whatever scrolls around it (the side panel, the phone's sheet, the Activity page).
 // Owns: the rail, where it stands and the jump. Never: draws or changes a block (a fold it jumps into, it opens).
@@ -13,7 +14,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ContextArea, ContextBlock, LiveSection } from '../../shared/text/context-text.ts';
 import { railIndex, railKind, railTicks, type RailKind } from './context-pieces.ts';
 
-const STOPS: Record<ContextArea | LiveSection['name'], string> = { system: 'System prompt', tools: 'Tools', chat: 'Chat', skills: 'Skills', models: 'Models' };
+const STOPS: Record<Named, string> = { system: 'System prompt', tools: 'Tools', chat: 'Chat', skills: 'Skills', models: 'Models' };
 const KINDS: Record<RailKind, [string, string]> = {
   person: ['Person', 'A person'], input: ['Other input', 'To the agent'], own: ['Agent', 'The agent'], call: ['Call', 'Tool call'], result: ['Result', 'Tool result'],
 };
@@ -21,16 +22,17 @@ const ROOM = 12; // px above a block after a jump, and the rail's own distance t
 const PAD = 12; // px the tick strip keeps free above and below its ticks
 const TICK = 12; // px between two ticks while there is room …
 const TIGHT = 8; // … and at the least
-const SETTLE = 4; // frames a jump holds its block in place
-const WAIT = 30; // frames a jump waits for a fold to draw its text
+const SETTLE = 8; // frames a block stands still before a jump lets go of it …
+const LONGEST = 45; // … and the most it holds on, also while a fold draws its text
 
 function scrollerOf(node: HTMLElement): HTMLElement {
   for (let up = node.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) return up;
   return document.documentElement;
 }
 
-/** `stop`: the last marked block that begins above the top edge. */
-interface Here { area?: ContextArea; stop: number }
+type Named = ContextArea | LiveSection['name'];
+/** `named`: the named stop on screen; `stop`: the last marked block that begins above the top edge. */
+interface Here { named?: Named; stop: number }
 
 export interface RailProps {
   root: RefObject<HTMLElement>;
@@ -50,6 +52,10 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
   /** What the named stops hide of the text: at a phone's width they stand in a row over it. */
   const covered = (): number => (getComputedStyle(named.current!).position === 'sticky' ? named.current!.offsetHeight : 0);
 
+  const looked = useRef(() => {});
+  const jumping = useRef(0); // the frame a running jump waits for
+  const pressed = useRef<Named>(); // the named stop of the last jump, while the text stands where that left it
+
   useLayoutEffect(() => {
     const view = root.current!;
     const box = scroller.current = scrollerOf(view);
@@ -57,7 +63,7 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
     const stopNodes = [...view.querySelectorAll<HTMLElement>('[data-stop]')];
     const look = () => {
       const edge = box.getBoundingClientRect().top + covered() + ROOM * 3;
-      const end = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+      const bottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 2, end = box.scrollTop > 0 && bottom;
       // The last one that starts above the edge; they stand in order.
       const last = (nodes: HTMLElement[]) => {
         let low = 0, high = nodes.length;
@@ -65,9 +71,16 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
         return low - 1;
       };
       const area = (end ? areaNodes.at(-1) : areaNodes[Math.max(0, last(areaNodes))])?.dataset.area as ContextArea | undefined;
+      // The skills or the models while the edge stands in them; read afresh, because a fold draws its text only once it opens.
+      const lists = [...view.querySelectorAll<HTMLElement>('[data-in]')], list = lists[last(lists)];
+      const section = list && list.getBoundingClientRect().bottom > edge ? list.dataset.in as Named : undefined;
+      // Where the text ends before a pressed one reaches the top, that one is still what was asked for.
+      if (!bottom && !jumping.current) pressed.current = undefined;
+      const named = (bottom && pressed.current) || section || area;
       const stop = end ? stopNodes.length - 1 : last(stopNodes);
-      setHere((now) => (now.area === area && now.stop === stop ? now : { area, stop }));
+      setHere((now) => (now.named === named && now.stop === stop ? now : { named, stop }));
     };
+    looked.current = look;
     let frame = 0, sizing = 0;
     const onScroll = () => { frame ||= requestAnimationFrame(() => { frame = 0; look(); }); };
     const measure = () => {
@@ -79,26 +92,36 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
     // A frame later: what it measures moves the strip, which a resize observer may not do to what it watches.
     const sized = new ResizeObserver(() => { cancelAnimationFrame(sizing); sizing = requestAnimationFrame(measure); });
     for (const node of [box, named.current!, track.current!]) sized.observe(node);
+    // Whoever scrolls by hand while a jump still holds its block has the say.
+    const onHand = (event: Event) => { if (!(event.target as Element).closest('.ctx-rail')) { cancelAnimationFrame(jumping.current); jumping.current = 0; } };
     box.addEventListener('scroll', onScroll, { passive: true });
+    for (const by of ['wheel', 'touchstart']) box.addEventListener(by, onHand, { passive: true });
+    view.addEventListener('toggle', onScroll, true); // a fold opened or closed by hand moves the text without a scroll
     measure();
-    return () => { sized.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(sizing); box.removeEventListener('scroll', onScroll); };
+    return () => {
+      sized.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(sizing);
+      box.removeEventListener('scroll', onScroll); view.removeEventListener('toggle', onScroll, true);
+      for (const by of ['wheel', 'touchstart']) box.removeEventListener(by, onHand);
+    };
   }, [stops]);
 
-  const jumping = useRef(0);
-  const jump = (selector: string, fold?: string) => {
+  useLayoutEffect(() => () => cancelAnimationFrame(jumping.current), []);
+
+  const jump = (selector: string, name?: Named, fold?: string) => {
     const box = scroller.current;
     if (!box) return;
+    pressed.current = name;
     const closed = fold ? root.current?.querySelector<HTMLDetailsElement>(fold) : null;
     if (closed) closed.open = true; // its toggle tells the fold, which then draws its text
     cancelAnimationFrame(jumping.current);
-    let left = SETTLE, wait = WAIT;
+    let still = 0, left = LONGEST;
     const go = () => {
-      const node = root.current?.querySelector<HTMLElement>(selector);
-      if (node) {
-        box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - covered() - ROOM;
-        left--;
-      }
-      if (left && --wait) jumping.current = requestAnimationFrame(go); // blocks around it are laid out only now and may move it
+      const node = root.current?.querySelector<HTMLElement>(selector), from = box.scrollTop;
+      if (node) box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - covered() - ROOM;
+      // The blocks around it are laid out only now, over several frames, and each may move it.
+      still = node && box.scrollTop === from ? still + 1 : 0;
+      if (still < SETTLE && --left) jumping.current = requestAnimationFrame(go);
+      else { jumping.current = 0; looked.current(); } // at the text's end a jump may not scroll at all
     };
     go();
   };
@@ -115,6 +138,7 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
   const toMark = (index: number) => { if (index >= 0 && index < n) jump(`[data-stop="${marks[index]!.stop}"]`); };
 
   const [hover, setHover] = useState(-1);
+  /** The mark (its place in `marks`) a press at this height means. */
   const pointed = (event: PointerEvent) => {
     const strip = (event.currentTarget as HTMLElement).firstElementChild!.getBoundingClientRect();
     return ticks[railIndex(strip.height ? (event.clientY - strip.top) / strip.height : 0, ticks.length)]!.stop;
@@ -144,12 +168,14 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
     <nav class="ctx-rail" aria-label="Jump in the context" style={{ '--tall': `${height}px` }}>
       <div class="ctx-stops" ref={named}>
         {areas.map((area) => (
-          <button key={area} type="button" class="ctx-stop" aria-current={here.area === area ? 'true' : undefined} onClick={() => jump(`[data-area="${area}"]`)}>
+          <button key={area} type="button" class="ctx-stop" aria-current={here.named === area ? 'true' : undefined} onClick={() => jump(`[data-area="${area}"]`, area)}>
             {area === 'system' ? <>System<span class="ctx-wide"> prompt</span></> : STOPS[area]}{area === 'tools' && tools > 0 && ` ${tools}`}
           </button>
         ))}
         {sections.map(({ name, count }) => (
-          <button key={name} type="button" class="ctx-stop" onClick={() => jump(`[data-section="${name}"]`, `details[data-holds~="${name}"]`)}>{STOPS[name]} {count}</button>
+          <button key={name} type="button" class="ctx-stop" aria-current={here.named === name ? 'true' : undefined} onClick={() => jump(`[data-section="${name}"]`, name, `details[data-holds~="${name}"]`)}>
+            {STOPS[name]} {count}
+          </button>
         ))}
       </div>
       <div class="ctx-track" ref={track}>
@@ -157,8 +183,8 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
           <div
             class="ctx-ticks" role="slider" tabIndex={0} aria-label="Messages and tools" aria-orientation="vertical"
             aria-valuemin={1} aria-valuemax={n} aria-valuenow={Math.max(0, at) + 1} aria-valuetext={words(Math.max(0, at))}
-            title={words(marks.findIndex((mark) => mark.stop === hover))} onKeyDown={onKeyDown}
-            onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); dragged.current = pointed(event); toMark(marks.findIndex((mark) => mark.stop === dragged.current)); }}
+            title={words(hover)} onKeyDown={onKeyDown}
+            onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); dragged.current = pointed(event); toMark(dragged.current); }}
             onPointerMove={drag} onPointerUp={() => { dragged.current = -1; }} onPointerCancel={() => { dragged.current = -1; }}
           >
             <div class="ctx-strip" style={{ height: `${length}px` }}>
@@ -170,7 +196,8 @@ export function ContextRail({ root, areas, sections, tools, stops }: RailProps) 
       </div>
       {n > 1 && (
         <div class="ctx-legend" aria-hidden="true">
-          {(Object.keys(KINDS) as RailKind[]).map((kind) => <span key={kind}><i data-kind={kind} />{KINDS[kind][0]}</span>)}
+          {/* In a long chat every result shares its tick with a call: its name then only keeps its place. */}
+          {(Object.keys(KINDS) as RailKind[]).map((kind) => <span key={kind} style={{ visibility: kind === 'result' && !ticks.some((tick) => tick.kind === kind) ? 'hidden' : undefined }}><i data-kind={kind} />{KINDS[kind][0]}</span>)}
         </div>
       )}
     </nav>

@@ -1,9 +1,13 @@
 // Electron window check of an agent's context (team/ContextView.tsx) with a long made-up request (lib/made-up-request.mjs), as
 // the chat's sheet on a phone and as the Activity page on a desktop, light and dark:
-//   * a tool's row names its tool whole, the technical lines at the top stand folded, the text has the width;
+//   * a tool's row names its tool whole, what the program says of itself stands folded, the text has the width;
 //   * the handover after a compaction is named, and the chat's stop lands just above it;
 //   * the rail has a named stop for the skills and one for the models, which also opens the fold the newest one lies in;
-//   * the rail's ticks tell a person's line, the agent's words and a tool call apart.
+//   * after a press on a named stop exactly that one is marked, also where the text ends before it reaches the top, and the
+//     chat's again once the text goes on behind the skills or the models;
+//   * a press on a tick lands on the part it stands for; the ticks tell a person's line, the agent's words and a tool call apart;
+//   * each skill's name is bold, and the page holds about the height its text takes before that is drawn.
+// Most checks collect what is wrong, so that one run names all of it.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -49,11 +53,14 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Release', agentIds: [manager.id] });
   // The agent's last request as the runtime keeps it (context/model-request.ts): no turn and no provider needed.
-  const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5000 });
-  try {
-    const row = { text: JSON.stringify(madeUpRequest(90)), runId: 'run_madeup', model: 'claude:claude-opus-5-6', engine: 'claude', at: Date.now(), boundary: 'http' };
-    db.prepare('INSERT OR REPLACE INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)').run('model_request', manager.id, JSON.stringify(row), Date.now());
-  } finally { db.close(); }
+  const sent = (turns) => {
+    const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5000 });
+    try {
+      const row = { text: JSON.stringify(madeUpRequest(turns)), runId: 'run_madeup', model: 'claude:claude-opus-5-6', engine: 'claude', at: Date.now(), boundary: 'http' };
+      db.prepare('INSERT OR REPLACE INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)').run('model_request', manager.id, JSON.stringify(row), Date.now());
+    } finally { db.close(); }
+  };
+  sent(90);
 
   const cdp = await page.context().newCDPSession(page);
   const size = async ({ width, height, scale }) => {
@@ -88,11 +95,66 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
     }
     await context.waitFor({ timeout: 20_000 });
   };
-  const jumped = async (name, section) => {
+  const activity = async () => {
+    await page.evaluate((id) => { location.hash = `#/team/${id}/activity`; }, manager.id);
+    await page.getByRole('tab', { name: 'Context' }).click();
+    await context.waitFor({ timeout: 20_000 });
+  };
+  const wrong = [];
+  let where = '';
+  const check = (ok, text) => { if (!ok) wrong.push(`${where}: ${text}`); };
+  /** The rail marks one named stop, this one. */
+  const marks = async (name, after) => {
+    const now = await context.locator('.ctx-stop[aria-current]').allTextContents();
+    check(now.length === 1 && now[0].startsWith(name), `${after}: marked is ${JSON.stringify(now)}, not ${name}`);
+  };
+  const press = async (name) => {
     await stop(name).click();
     await page.waitForTimeout(600);
+    await marks(name, `a press on ${name}`);
+  };
+  const jumped = async (name, section) => {
+    await press(name);
     const at = await landed(`[data-section="${section}"]`);
-    assert.ok(at >= 0 && at < 40, `${name} lands on its heading, ${at} px under the edge`);
+    check(at >= 10 && at <= 14, `${name} lands on its heading, ${at} px under the edge`);
+  };
+  /** Scrolls until a point of a list (0 its start, 1 its end) stands `below` px under the edge. */
+  const scrolled = async (section, point, below) => {
+    const found = await page.evaluate(([section, point, below]) => {
+      const nodes = [...document.querySelectorAll(`[data-in="${section}"]`)];
+      if (!nodes.length) return false;
+      let box = nodes[0].parentElement;
+      while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      const named = document.querySelector('.ctx-stops'), covered = getComputedStyle(named).position === 'sticky' ? named.offsetHeight : 0;
+      const top = nodes[0].getBoundingClientRect().top, bottom = nodes.at(-1).getBoundingClientRect().bottom;
+      box.scrollTop += top + (bottom - top) * point - box.getBoundingClientRect().top - covered - below;
+      return true;
+    }, [section, point, below]);
+    check(found, `the page does not say where the ${section} stand`);
+    await page.waitForTimeout(300);
+  };
+  const IS = { person: ['A person', '.user'], input: ['To the agent', '.user, .system'], own: ['The agent', '.agent'], call: ['Tool call', '.call'], result: ['Tool result', '.result'] };
+  /** Presses the tick of a kind that stands nearest to a height of the rail (0 to 1): the frame comes to it, and its part to the top. */
+  const tick = async (kind, height) => {
+    const strip = await context.locator('.ctx-strip').boundingBox();
+    const middles = (selector) => context.locator(selector).evaluateAll((nodes) => nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return (top + bottom) / 2; }));
+    const all = await middles('.ctx-strip > i'), step = strip.height / (all.length - 1), aim = strip.y + strip.height * height;
+    const at = (await middles(`.ctx-strip > i[data-kind="${kind}"]`)).sort((a, b) => Math.abs(a - aim) - Math.abs(b - aim))[0];
+    await page.mouse.click(strip.x + strip.width / 2, at);
+    await page.waitForTimeout(600);
+    const frame = (await middles('.ctx-strip > b'))[0] ?? strip.y, off = Math.abs(frame - at) / step;
+    check(off <= 1.2, `a press on a tick (${kind}, at ${height}) lands ${off.toFixed(1)} ticks beside it`);
+    const top = await page.evaluate((says) => {
+      const row = document.querySelector('.ctx-stops'), grid = document.querySelector('.ctx-blocks');
+      let box = grid.parentElement;
+      while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      const edge = box.getBoundingClientRect().top + (getComputedStyle(row).position === 'sticky' ? row.offsetHeight : 0);
+      const node = [...document.querySelectorAll('[data-stop]')].find((one) => one.getBoundingClientRect().top >= edge);
+      return { at: Math.round(node.getBoundingClientRect().top - edge), is: node.matches(says), text: node.textContent.slice(0, 160) };
+    }, IS[kind][1]);
+    check(top.is && top.at >= 10 && top.at <= 14 && (kind !== 'person' || /\(CEO\)/.test(top.text)), `a press on a tick (${kind}, at ${height}) brings "${top.text.slice(0, 60)}" to ${top.at} px`);
+    const title = await context.locator('.ctx-ticks').getAttribute('title');
+    check(title?.startsWith(`${IS[kind][0]}:`), `the tick (${kind}, at ${height}) says "${title?.slice(0, 40)}"`);
   };
 
   for (const [device, screen] of [['phone', PHONE], ['desktop', DESKTOP]]) {
@@ -101,36 +163,49 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
       await page.emulateMedia({ colorScheme: theme });
       const name = `${device}-${theme}`;
       if (device === 'phone') await sheet();
-      else {
-        await page.evaluate((id) => { location.hash = `#/team/${id}/activity`; }, manager.id);
-        await page.getByRole('tab', { name: 'Context' }).click();
-        await context.waitFor({ timeout: 20_000 });
-      }
+      else await activity();
+      where = name;
+      // Nothing is scrolled yet: the height the page holds for its text.
+      const held = await context.locator('.ctx-blocks').evaluate((node) => node.offsetHeight);
       // As it first stands, above everything: on a phone only here does the legend show.
       await context.evaluate((node) => { let box = node.parentElement; while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement; box.scrollTop = 0; });
       await shot(`${name}-0-open`);
-      await stop('System').click(); // from the top again, whatever the theme before left
+      await press('System'); // from the top again, whatever the theme before left
       await shot(`${name}-1-top`);
 
-      await stop('Tools').click();
+      await press('Tools');
       await shot(`${name}-2-tools`);
       await jumped('Skills', 'skills');
       await shot(`${name}-3-skills`);
+      await scrolled('skills', 0.6, 0);
+      await marks('Skills', 'in the middle of the skills');
+      await scrolled('skills', 1, 10);
+      await marks('Chat', 'behind the skills');
       await jumped('Models', 'models');
       await shot(`${name}-4-models`);
-      await stop('Chat').click();
-      await page.waitForTimeout(600);
+      await scrolled('models', 1, 10);
+      await marks('Chat', 'behind the models');
+      await press('Models');
+      await context.locator('details[data-holds~="models"]').evaluate((node) => { node.open = false; });
+      await page.waitForTimeout(300);
+      await marks('Chat', 'the fold with the models closed again');
+      await press('Chat');
       // The handover has no stop of its own (a sixth would wrap the phone's row): the chat's stop lands just above it.
       const mine = await landed('.ctx-mine');
       assert.ok(mine >= 0 && mine < screen.height / 2, `Chat lands just above the handover: ${mine} px under the edge`);
       await shot(`${name}-5-handover`);
-      const strip = await context.locator('.ctx-strip').boundingBox();
-      await page.mouse.click(strip.x + strip.width / 2, strip.y + strip.height * 0.45);
+      for (const [kind, height] of [['call', 0.2], ['own', 0.7], ['call', 0.9], ['person', 0.45]]) await tick(kind, height);
       await shot(`${name}-5-chat`);
 
       if (theme === 'dark') continue;
       assert.deepEqual((await context.locator('.ctx-stop').allTextContents()).sort(), ['Chat', 'Models 5', 'Skills 17', 'System prompt', 'Tools 25'], 'every part has its named stop');
       assert.deepEqual(await context.locator('.ctx-name').evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.textContent)), ['request settings', 'billing header'], 'the technical lines stand folded');
+      const plain = await context.locator('.ctx-block.plain .ctx-name').allTextContents();
+      check(plain.join() === 'request settings,betas,context_management,data_flow', `what only the provider reads stands folded: ${plain}`);
+      const bold = await context.locator('.ctx-piece strong').evaluateAll((nodes) => nodes.map((node) => [node.textContent, node.parentElement.dataset.in]));
+      check(bold.length === 17 && bold[0][0] === 'memory' && bold.every(([, inside]) => inside === 'skills'), `the skills' names are bold: ${JSON.stringify(bold)}`);
+      const results = await context.locator('.ctx-strip i[data-kind="result"]').count(), told = await context.locator('.ctx-legend span', { hasText: 'Result' }).evaluate((node) => getComputedStyle(node).visibility);
+      check(told === (results ? 'visible' : 'hidden'), `the legend's Result is ${told} with ${results} such ticks`);
       assert.deepEqual(await context.locator('.ctx-mine').allTextContents(), ['My handover'], 'the handover is named, once');
       const names = context.locator('.ctx-block.tool .ctx-name');
       assert.equal(await names.first().textContent(), 'agents.split');
@@ -150,6 +225,18 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
       await context.locator('.ctx-block.tool > summary').first().click();
       await shot(`${name}-6-tool-open`);
       await context.locator('.ctx-block.tool > summary').first().click();
+      // Every fold is closed again: the height all of it takes once it is drawn.
+      const drawn = await context.locator('.ctx-blocks').evaluate((node) => {
+        const style = document.createElement('style');
+        style.textContent = '.ctx-block, .ctx-piece { content-visibility: visible !important; }';
+        document.head.append(style);
+        const height = node.offsetHeight;
+        style.remove();
+        return height;
+      });
+      const part = Math.round(held / drawn * 100);
+      t.diagnostic(`${name}: the page holds ${part} % of its text's height`);
+      check(part >= 85 && part <= 115, `the page holds ${part} % of its text's height`);
     }
   }
   // A low phone: the rail still has room for its ticks.
@@ -158,5 +245,19 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
   await sheet();
   await stop('Chat').click();
   await shot('phone-low-chat');
+  // A chat that has just begun: the text ends before the models reach the top.
+  sent(0);
+  for (const [device, screen] of [['phone', PHONE], ['desktop', DESKTOP]]) {
+    where = `${device}, a short request`;
+    await page.evaluate(() => { location.hash = '#/team'; }); // away and back reads the request again
+    await context.waitFor({ state: 'detached', timeout: 20_000 });
+    await size(screen);
+    await (device === 'phone' ? sheet() : activity());
+    check(await context.locator('.ctx-block.call').count() === 0, 'the short request is shown');
+    for (const name of ['System', 'Tools', 'Skills', 'Models', 'Chat', 'Models', 'Tools']) await press(name);
+    await press('Models');
+    await shot(`${device}-short-models`);
+  }
+  assert.deepEqual(wrong, [], 'every press does what it says');
   assert.deepEqual(errors, [], 'no renderer errors');
 });

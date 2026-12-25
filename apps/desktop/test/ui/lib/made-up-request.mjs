@@ -1,6 +1,7 @@
 // A model request as Claude Code writes it, made up and long enough to try the Context page: a billing header, the system
 // prompt, 25 tools with long descriptions, a live block with notes, skills and models, a long chat of a person, a colleague and
-// the agent with its tools, and after a compaction the live block again inside a tool's result.
+// the agent with its tools, after a compaction the live block again inside a tool's result, and what the program tells the
+// provider only (betas, context_management, data_flow).
 // Owns: that data. Never: real people, chats or paths.
 
 const HUB = ['agents__split', 'agents__split_results', 'agents__split_tell', 'chat__open', 'chat__read', 'chat__send', 'compact', 'context__restore',
@@ -108,6 +109,9 @@ export function madeUpRequest(turns = 60) {
       { type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } },
     ],
     tools: TOOLS,
+    betas: ['made-up-tools-2026-01-01', 'made-up-thinking-2026-02-02', 'made-up-long-context-2026-03-03', 'made-up-cache-2026-04-04', 'made-up-files-2026-05-05'],
+    context_management: { edits: [{ type: 'clear_made_up_thinking_20260101', keep: 'all' }] },
+    data_flow: { session: { type: 'made_up_session', id: 'session-1' }, edges: [1, 2, 3].map((n) => ({ source: { type: 'tool', id: `tool-${n}` }, action: 'made_up', destination: { type: 'model', id: 'model-1' } })), complete: true },
     messages,
   };
 }
