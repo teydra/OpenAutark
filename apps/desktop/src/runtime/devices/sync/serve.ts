@@ -46,7 +46,7 @@ export interface Has { after: number; at: number; replay?: number; unread?: numb
 export async function servePage(sync: DeviceSync, params: unknown, id: string): Promise<Page> {
   const peer = sync.peer(id);
   if (!peer) throw new WorkforceError('forbidden', 'This device takes no sync from that device.');
-  await sync.ready;
+  if (peer.device.kind === 'pc') await sync.ready; // a phone or browser takes PAGE_KINDS only, noted before the first look returns (pull.ts)
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const ask = (params ?? {}) as Ask;
