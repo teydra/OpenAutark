@@ -271,6 +271,8 @@ const typeBubble = async (words) => { const field = await until(bubbleField, 10_
 /** The last letters of the bubble's words go, by the keyboard's own key. */
 const eraseBubble = async (count) => { const field = await until(bubbleField, 10_000); if (!field) throw new Error('the bubble shows no field for words'); await tapAt(field.at); await sleep(2000); await sh('input keycombination 113 123'); await sleep(200); await sh(`input keyevent ${Array(count).fill(67).join(' ')}`); await sleep(1500); };
 const closeKeyboard = async () => { if (/mInputShown=true/.test(await sh('dumpsys input_method'))) { await sh('input keyevent 4'); await sleep(1200); } };
+/** Send in the bubble. A slow emulator may be too late with the page's picture: that is no answer from the PC, so Send is tapped again. */
+const sendBubble = async (rest) => { for (let i = 1; i <= 4; i += 1) { if (!(await press('autark_action_send_task'))) return false; await sleep(rest); if (!(await ours()).some((node) => /took too long for the screenshot/.test(`${node.text} ${node.desc}`))) return true; say('the emulator was too slow for the picture, Send again, try', i); } return check(false, 'the emulator took the picture for Send'); };
 /** What the bubble keeps on the phone: its draft, its recordings, its unsent entries. */
 const disk = async () => {
   const raw = await sh(`cd ${FILES} && { echo '==draft'; cat bubble-outbox/draft.json 2>/dev/null; echo; echo '==sounds'; ls bubble-sound 2>/dev/null; for d in bubble-outbox/*/; do [ -f $d/entry.json ] || continue; echo '==entry'; cat $d/entry.json; echo; done; }`);
@@ -377,7 +379,7 @@ const sendThree = async () => {
   for (const [n, [words, mark]] of TASKS.entries()) {
     if (n === 1) { await placeSound(); put('recording'); } else await toBubble();
     await typeBubble(words); put(mark); await closeKeyboard(); await shot(`${now.split(' ')[0]}-task-${n + 1}-written`);
-    if (!(await press('autark_action_send_task'))) throw new Error('no Send in the bubble'); await sleep(8000); say(`after Send ${n + 1}:`, JSON.stringify(await disk()));
+    if (!(await sendBubble(8000))) throw new Error('no Send in the bubble'); say(`after Send ${n + 1}:`, JSON.stringify(await disk()));
   }
 };
 /** Three entries in both places, each with its own words, and no draft holds any of them. */
@@ -409,8 +411,8 @@ const sendEntry = async (words, which) => {
   await sleep(2500); await shot(`${now.split(' ')[0]}-${which.replace(' ', '-')}-sent`);
 };
 /** Today there may be no entries to act on: then what a person can do is Send once more, and what arrives shows what was glued. */
-const sendOnce = async () => { await toBubble(); if ((await bubbleLine()).text || (await bubbleLine()).files) { say('no three entries: Send once in the bubble, as it stands:', JSON.stringify(await bubbleLine())); await press('autark_action_send_task'); await sleep(9000); } };
-const arrived = async () => { const names = []; for (const [, mark] of TASKS) for (const task of await tasksWith(mark)) names.push(`${task.title.slice(0, 80)} [${filesOf(task).map((file) => file.mime).join(', ')}]`); say(`the PC holds ${names.length} of them:`, JSON.stringify(names)); return names; };
+const sendOnce = async () => { await toBubble(); if ((await bubbleLine()).text || (await bubbleLine()).files) { say('no three entries: Send once in the bubble, as it stands:', JSON.stringify(await bubbleLine())); await sendBubble(9000); } };
+const arrived = async () => { const names = []; for (const [, mark] of TASKS) for (const task of await tasksWith(mark)) names.push(`${task.title.slice(0, 80)} [${filesOf(task).map((file) => file.mime).join(', ')}] for ${task.assigneeKind}, ${task.status}`); say(`the PC holds ${names.length} of them:`, JSON.stringify(names)); return names; };
 await step('3a three tasks from the bubble while the PC refuses them, one with a recording', async () => {
   await clean(); refuse(true); await sendThree(); const good = await three(); await reopen(); await sleep(3000); say('ended and opened again:'); const still = await three(); refuse(false);
   if (good && still) await actOnThree(); else await sendOnce();
@@ -425,10 +427,10 @@ await step('3b three tasks from the bubble while the PC cannot be reached, one w
 // ===== 4. the same unchanged draft from both sides arrives once
 const both = async (words, mark, first) => {
   await clean(); await toPage(); await writePage(words); await agree('the draft', words, 0, { picture: false }); put(mark); await cut();
-  const fromBubble = async () => { await toBubble(); const at = await bubbleLine(); await shot(`${now.split(' ')[0]}-bubble`); if (at.text !== words) { say('the bubble no longer holds the draft:', JSON.stringify(at)); return 0; } await closeKeyboard(); await press('autark_action_send_task'); await sleep(5000); return 1; };
+  const fromBubble = async () => { await toBubble(); const at = await bubbleLine(); await shot(`${now.split(' ')[0]}-bubble`); if (at.text !== words) { say('the bubble no longer holds the draft:', JSON.stringify(at)); return 0; } await closeKeyboard(); await sendBubble(5000); return 1; };
   const fromPage = async () => { await toPage(); await sleep(3000); const at = await pageLine(); await shot(`${now.split(' ')[0]}-page`); if (at.text !== words) { say('the page no longer holds the draft:', JSON.stringify(at)); return 0; } await give(); return 1; };
   const sends = first === 'bubble' ? await fromBubble() + await fromPage() : await fromPage() + await fromBubble(); say(`it could be sent ${sends} times`);
-  await back(25_000); await until(async () => (await tasksWith(mark)).length > 0, 90_000); await sleep(15_000); const count = (await tasksWith(mark)).length; check(count === 1, `“${words}” arrived once (${count})`); await account();
+  await back(25_000); await until(async () => (await tasksWith(mark)).length > 0, 90_000); await sleep(15_000); const there = await tasksWith(mark), count = there.length; say('on the PC:', JSON.stringify(there.map((task) => `${task.title} for ${task.assigneeKind}, ${task.status}, client ${task.clientId ?? '?'}`))); check(count === 1, `“${words}” arrived once (${count})`); await account();
 };
 await step('4a one draft sent from the bubble, then from the page, without a connection', () => both('Sweep the back yard', 'back yard', 'bubble'));
 await step('4b one draft sent from the page, then from the bubble, without a connection', () => both('Oil the garden hinges', 'garden hinges', 'page'));
@@ -441,7 +443,9 @@ await step('6 the panel over the Tasks page', async () => {
 
 // ===== 5. the sum
 await step('5 every word and every recording put in is accounted for', async () => { if (total.put) check(total.right === total.put, `${total.right} of ${total.put} ended as they should (a task once, or deleted for good)`); });
-say('crashes:', (await sh('logcat -d -b crash')).split('\n').filter((line) => /FATAL|Process: com\.teydra|^.*Caused by/.test(line)).slice(0, 10).join(' // ') || 'none');
+const crashes = await sh('logcat -d -b crash'); writeFileSync(path.join(out, 'crashes.txt'), crashes);
+say('crashes of any program:', crashes.split('\n').filter((line) => /FATAL|Process: |PID: |Exception|Error:/.test(line)).slice(0, 10).map((line) => line.slice(0, 200)).join(' // ') || 'none');
+await step('7 the app never crashed', async () => check(!/Process: com\.teydra/.test(crashes), 'no crash of the app in the phone’s record'));
 for (const name of new Set(results.map((one) => one.step))) { const own = results.filter((one) => one.step === name), bad = own.filter((one) => !one.ok); say(bad.length ? 'FAILED' : 'PASSED', name, `(${own.length - bad.length} of ${own.length} checks)`); }
 const failed = results.filter((one) => !one.ok).length;
 say(failed ? `RESULT ${failed} checks failed` : 'RESULT all passed');
