@@ -57,8 +57,7 @@ export class Engine {
   /** When finding out what has to come is due: `actAt` whatever rests, `wishAt` not before `walkAt`. */
   private actAt = Infinity;
   private wishAt = Infinity;
-  /** The earliest next look: a big folder is not read without a pause. */
-  private rested = 0;
+  private rested = 0; // the earliest next look: a big folder is not read without a pause
   private began = 0; // when this pass began to hash, or to place
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
@@ -187,7 +186,7 @@ export class Engine {
     this.timer = unref(setTimeout(() => { void this.run(() => this.pass(at)); }, Math.max(0, at - now())));
   }
 
-  /** Finds out what has to come when that is due at `at` or no longer rests by then, and without `at` or a list in any case; looks when a look is due by now, or there is no list. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
+  /** Finds out what has to come when, at `at` or by now, that is due or no longer rests, and without `at` or a list in any case; looks when a look is due by now, or there is no list. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
   private async pass(at = Infinity): Promise<void> {
     if (this.stopped) return;
     const acts = Math.max(at, now()) >= Math.min(this.actAt, this.walkAt);
