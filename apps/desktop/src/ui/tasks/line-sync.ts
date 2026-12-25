@@ -21,10 +21,12 @@ import { LineSync } from './line-engine.ts';
 import { LineOutbox } from './line-outbox.ts';
 import { clearLineTakes, keepLineTake } from './line-takes.ts';
 import { clearLine, lineOf, micKey, waitingLines, type Line } from './page-state.ts';
+import { bubbleLines, sendingLine, startBubbleTasks, tellTook } from './unsent-tasks.ts';
 import { joinSaid } from './when-text.ts';
 
 export { isKeptLine, type KeptLine } from './line-drafts.ts';
-export { LineSync, type LineSyncDeps } from './line-engine.ts';
+export type { LineSyncDeps } from './line-device.ts';
+export { LineSync } from './line-engine.ts';
 
 let sync: LineSync | undefined;
 export const activeLineSync = (): LineSync | undefined => sync;
@@ -36,10 +38,11 @@ export function startLineSync(): void {
     add: (file: Attachment) => { if (!line.files.peek().some((entry) => entry.fileId === file.fileId)) line.files.value = [...line.files.peek(), file]; },
     drop: (fileId: string) => { if (line.files.peek().some((entry) => entry.fileId === fileId)) line.files.value = line.files.peek().filter((entry) => entry.fileId !== fileId); },
     say: (words: string) => { line.text.value = joinSaid(line.text.peek(), words); },
-    take: (sound: TakeFile, words: string) => keepLineTake(line, sound, words),
+    take: (sound: TakeFile, words: string) => keepLineTake(line, sound, words, (from, to) => sync?.heard(from, to)),
   };
   keepTakes(micKey('main'), keep);
   keepTakes(micKey('pane'), keep);
+  startBubbleTasks(() => sync);
   rpc.on('task.draft', (event) => sync?.news(event));
   rpc.onOpen(() => sync?.news());
   let identity: string | undefined;
@@ -53,7 +56,7 @@ export function startLineSync(): void {
       sync.stop();
       sync = undefined;
       clearLineTakes();
-      batch(() => { clearLine(line); line.giving.value = false; waitingLines.value = []; });
+      batch(() => { clearLine(line); line.giving.value = false; waitingLines.value = []; sendingLine.value = undefined; });
     }
     identity = next;
     if (!allowed) return;
@@ -67,11 +70,10 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
   const person = session.peek()?.person?.id;
   // Upgrade a pre-scope PWA draft only with the cached identity it belonged to, never on a new pairing.
   const legacy = !sessionConfirmed() ? box(person ? `taskdraft:${person}:` : 'taskdraft:') : undefined;
-  // A late reading of the queue before a new pairing never shows in the new one. A refused line is shown by the field.
+  // A late reading of the queue before a new pairing never shows in the new one.
   const seen = (entries: PendingLine[]) => {
     if (sync !== own || pickedScope() !== scope) return;
-    const waiting = entries.filter((entry) => !entry.refused);
-    if (waiting.length || waitingLines.peek().length) waitingLines.value = waiting;
+    if (entries.length || waitingLines.peek().length) waitingLines.value = entries;
   };
   const own: LineSync = new LineSync({
     line, localOnly, queue: new LineOutbox(scope, undefined, seen),
@@ -81,6 +83,7 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
     save: (draft) => rpc.call('tasks.saveDraft', draft),
     open: () => rpc.status.peek() === 'open' && sessionConfirmed() && pickedScope() === scope && can(localOnly ? 'tasks.addLine' : 'tasks.saveDraft'),
     id: () => newId('up'), zone: () => dayZone.peek(),
+    took: tellTook, taken: bubbleLines, sending: (id) => { if (sync === own) sendingLine.value = id; },
     gone: (files) => pushToast({ title: 'No longer on your PC', body: files.map((file) => file.name || 'File').join(', '), tone: 'error' }, 10_000),
     tooBig: (what) => pushToast({ title: 'Not saved on your PC', body: what === 'words' ? `More than ${DRAFT_TEXT_MAX.toLocaleString('en')} characters` : `More than ${DRAFT_FILES_MAX} files`, tone: 'error' }, 10_000),
   });
@@ -91,7 +94,7 @@ function makeSync(line: Line, scope: string, localOnly: boolean): LineSync {
  *  while the link is open; when that try gets no answer they come here with its `id`, so the PC adds them once. */
 export async function queueLine(text: string, files: Attachment[], sound: PendingLine['sound'], choice?: PhraseChoice, id?: string): Promise<boolean> {
   const direct = id === undefined && !files.length && sessionConfirmed() && rpc.status.peek() === 'open';
-  if (!sync || (direct && !sync.correcting)) return false;
+  if (!sync || direct) return false;
   return sync.give(text, files, sound, choice, id);
 }
 

@@ -364,7 +364,7 @@ public final class TodoTest {
     }
 
     /** Rebuild tasks P7 in the outbox's send (Outbox.deliver): the entry goes from the phone with its client id; a refusal
-     *  for good stays one, sent once. */
+     *  for good is sent once and waits for the person. */
     private static void outboxSend() throws Exception {
         java.io.File folder = Files.createTempDirectory("todo-outbox").toFile();
         try {
@@ -381,7 +381,7 @@ public final class TodoTest {
             outbox.put("place", "Schrauben bestellen", new ArrayList<>(), 2L);
             sends.clear();
             Outbox.Round refused = outbox.round((method, params) -> { sends.add(params); throw new Outbox.Refused("Invalid parameter \"params.text\": expected text."); }, "place");
-            check(refused.refused.size() == 1 && refused.sent.isEmpty() && sends.size() == 1 && outbox.size() == 0);
+            check(refused.held.size() == 1 && refused.refused.isEmpty() && refused.sent.isEmpty() && sends.size() == 1 && outbox.waiting("place").size() == 1);
         } finally {
             java.io.File[] left = folder.listFiles();
             if (left != null) for (java.io.File dir : left) { java.io.File[] in = dir.listFiles(); if (in != null) for (java.io.File file : in) file.delete(); dir.delete(); }
@@ -395,13 +395,13 @@ public final class TodoTest {
             throw new AssertionError("Hold must start the recorder without taking a screenshot.");
         }
         check(pressStart.contains("take.start()"));
-        check(pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") >= 0 && pressStart.indexOf("TodoHold.blocked(sending, outbox, company())") < pressStart.indexOf("take.start()")
+        check(pressStart.indexOf("TodoHold.blocked(sending)") >= 0 && pressStart.indexOf("TodoHold.blocked(sending)") < pressStart.indexOf("take.start()")
                 && pressStart.contains("BubbleCapture.Route.DENY") && pressStart.indexOf("BubbleCapture.Route.DENY") < pressStart.indexOf("take.start()"));
         String quickSend = button.substring(button.indexOf("private void holdDone()"), button.indexOf("private void holdSent()"));
         check(quickSend.indexOf("requiredPicture(picture)") >= 0 && quickSend.indexOf("requiredPicture(picture)") < quickSend.indexOf("synchronized (outbox)")
                 && quickSend.contains("if (closed || epoch != draftEpoch) { if (ended != null) ended.leave(recover); return; }") && quickSend.contains("\"Not sent. Check phone storage.\"")
                 && quickSend.indexOf("entry = put(") < quickSend.indexOf("if (ended != null) ended.taken();") // the take goes only once the outbox has it
-                && quickSend.contains("error instanceof NoPicture") && !quickSend.contains("show(Look.PANEL)"));
+                && quickSend.contains("recoverHold(text, voice, ended, error.getMessage(), said);") && !quickSend.contains("show(Look.PANEL)"));
         String pressEnd = button.substring(button.indexOf("void holdRelease()"), button.indexOf("void finishHoldTake()"));
         check(pressEnd.contains("captureAtSend()") && pressEnd.indexOf("captureAtSend()") < pressEnd.indexOf("finishHoldTake()"));
         check(button.contains("if (held) holdCut();"));
@@ -409,7 +409,7 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at)")
+        check(button.contains("put(company, text, post, page, new ArrayList<>(), marks, to, at, state)")
                 && button.contains("put(company, text, said, page, voice, marks, null, 0)")
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
@@ -449,13 +449,13 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) (outboxSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), marks, to, at, state);")
                 && outboxSource.contains("BubbleChat.addLine(text, entry.clientId, attachments(entry, wire))")
                 && !outboxSource.contains("olderPc"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat)") && sendPath.contains("outbox.round(wire(link), link.origin())")
+        check(sendPath.contains("chat = to == null ? null : BubbleNow.to(to);") && sendPath.contains("outbox.putAll(company, body, parts, System.currentTimeMillis(), chat, exact ? state : null)") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));

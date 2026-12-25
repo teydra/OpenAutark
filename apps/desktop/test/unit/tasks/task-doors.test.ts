@@ -66,5 +66,5 @@ test('wiring: the bubble, the float bar and /todo send through tasks.addLine wit
   // Only a line written into an opened row of the bubble's list is no task (19.12.2026): its entry says so, and it goes into that chat.
   assert.match(outbox, /if \("chat"\.equals\(entry\.kind\)\) return toChat\(entry, wire\);\s*String text = words\(entry\);\s*Object result, spoken = [^;]+;\s*try \{ result = wire\.call\("tasks\.addLine"/);
   assert.equal(outbox.match(/wire\.call\("messages\.send", /g)!.length, outbox.match(/wire\.call\("messages\.send", BubbleChat\.chatLine\(chat, text, entry\.clientId, /g)!.length);
-  assert.match(android('TodoButton.java'), /chat = to == null \? null : BubbleNow\.to\(to\);[\s\S]{0,200}if \(to == null && at > 0\) \{[^\n]*"slotAt", at\); \}\s*for \(String mark : marks\) [^\n]*\s*return outbox\.putAll\(company, body, parts, System\.currentTimeMillis\(\), chat\)/, 'a time said goes with a task only, never into a chat');
+  assert.match(android('TodoButton.java'), /chat = to == null \? null : BubbleNow\.to\(to\);[\s\S]{0,200}if \(to == null && at > 0\) \{[^\n]*"slotAt", at\); \}\s*for \(String mark : marks\) [^\n]*\s*return outbox\.putAll\(company, body, parts, System\.currentTimeMillis\(\), chat, exact \? state : null\)/, 'a time said goes with a task only, never into a chat');
 });
