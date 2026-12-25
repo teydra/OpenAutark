@@ -107,13 +107,13 @@ test('an answer for a draft nobody touched still empties the field, a failed lin
 
 test('the first line failed: its files stay for the retry; a later line failing uses them up', async () => {
   start('Review\nShop');
-  line.files.value = [file('quote.pdf')];
+  line.files.value = [{ ...file('quote.pdf'), fileId: 'quote.pdf' }]; // on the PC already
   (rpc as any).call = async () => ({ tasks: [], failed: ['Review'], keepFiles: true });
   give(); await turn(); await turn();
   assert.equal(line.text.peek(), 'Review');
   assert.deepEqual(names(), ['quote.pdf']);
   start('Review\nShop');
-  line.files.value = [file('quote.pdf')];
+  line.files.value = [{ ...file('quote.pdf'), fileId: 'quote.pdf' }]; // on the PC already
   (rpc as any).call = async () => ({ tasks: [], failed: ['Shop'] });
   give(); await turn(); await turn();
   assert.deepEqual(names(), []);
