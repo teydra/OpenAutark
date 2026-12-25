@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { connect, createServer, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -170,7 +170,7 @@ test('on a real sh: each start by a company on our screen gets a live one of its
   const stopped = await start('stopped', gone);
   const itsShell = new RegExp(`^\\d+ \\(sh\\) \\S ${stopped.pid} `); // a stat line: process id, name, state, parent
   let loops: string[] = [];
-  await until('one process beside the app that ends the screen after it', () => { // for a blink the app's next `sleep` is an sh, too
+  await until('one process beside the app that ends the screen after it', () => {
     loops = readdirSync('/proc').filter((name) => { try { return itsShell.test(readFileSync(`/proc/${name}/stat`, 'utf8')); } catch { return false; } });
     return loops.length === 1;
   });
@@ -204,6 +204,19 @@ test('on a real sh: each start by a company on our screen gets a live one of its
   assert.match(made, /^\/tmp\/autark-screen\.\w{6}$/);
   assert.ok(!existsSync(made), 'and its folder is not left behind');
   keyless.end();
+
+  if (existsSync('/run/user')) { // a runtime folder made by hand: `id` says a number here that leads to it
+    const [named, hand] = ['named', 'hand'].map((name) => path.join(dir, name)) as [string, string];
+    mkdirSync(named);
+    mkdirSync(hand);
+    writeFileSync(path.join(named, 'id'), `#!/bin/sh\necho "../..${hand}"\n`, { mode: 0o755 });
+    for (const [mode, place] of [[0o777, /^\/tmp\/autark-screen\.\w{6}\/\w{6}$/], [0o755, /\/hand\/xauth_\w{6}$/]] as const) {
+      chmodSync(hand, mode);
+      const there = await start(`made ${mode.toString(8)}`, { ...gone, XDG_RUNTIME_DIR: `/run/user/../..${hand}`, PATH: `${named}:${process.env.PATH ?? '/usr/bin:/bin'}` });
+      assert.match(there.key, place, 'the key lies there only when nobody else can write in it');
+      there.end();
+    }
+  }
 
   const person = await start('person', { DISPLAY: ':98764', XAUTHORITY: '/home/a/key' });
   assert.deepEqual([person.display, person.ours, person.key], [':98764', '', '/home/a/key'], 'no mark: a person\'s, also when nothing answers there');

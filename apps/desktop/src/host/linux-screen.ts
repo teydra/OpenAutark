@@ -37,16 +37,18 @@ const cookie: Array<string | number[]> = [[0, COOKIE.length], COOKIE, [0, 16]];
 
 /** `key`: makes the key file of screen :$n and names it in `$k`, and in `$d` what is removed with the screen; it fails when the file is not
  *  whole. The file lies in the user's own runtime folder under the name KDE gives its own there, xauth_: a snap program, as Ubuntu's Firefox
- *  is one, may read no other name of ours in that folder, and nothing in a folder below it. Where there is no such folder, it lies in one of
- *  its own in /tmp. In both nobody else can put a file in the key's place. Its format (libXau): family, address, number, kind and key, each
- *  but the family with its length before it, two bytes, the high one first. The key stands in it twice (`half`: from the number on): for any
- *  address (family ffff), which most programs take and which outlives a new name of the PC, and for this PC's name (family 0100), because
+ *  is one, may read no other name of ours in that folder, and nothing of ours in a folder below it. Where there is no such folder, or one made
+ *  by hand that is another user's or that others can write in, it lies in one of its own in /tmp (no snap program sees that: each has its own
+ *  /tmp). So in both nobody else can put a file in the key's place. Its format (libXau): family, address, number, kind and key, each but the
+ *  family with its length before it, two bytes, the high one first. The key stands in it twice (`half`: from the number on): for any address
+ *  (family ffff), which most programs take and which outlives a new name of the PC, and for this PC's name (family 0100), because
  *  python-xlib, and with it pyautogui, takes no other. It never stands on a command line: others read those. (`c` is unset first: a variable
  *  that came with the environment would hand it on.) */
 const SCREEN_KEY = [
   `size() { ${bytes(Array.from({ length: 65 }, (_, size) => size))} | tail -c +$(($1+1)) | head -c 1; };`, // a PC's name has at most 64
   `half() { ${bytes([0])}; size \${#n}; echo $n | head -c \${#n}; ${bytes(...cookie)}; echo $c | base64 -d; };`,
-  'key() { unset c; [ "$XDG_RUNTIME_DIR" = "/run/user/$(id -u)" ] && d=$(mktemp "$XDG_RUNTIME_DIR/xauth_XXXXXX") && k=$d ||',
+  'key() { unset c; [ "$XDG_RUNTIME_DIR" = "/run/user/$(id -u)" ] && [ -O "$XDG_RUNTIME_DIR" ] &&',
+  'case "$(ls -ld "$XDG_RUNTIME_DIR")" in drwx?-??-*) ;; *) false;; esac && d=$(mktemp "$XDG_RUNTIME_DIR/xauth_XXXXXX") && k=$d ||',
   '{ d=$(mktemp -d /tmp/autark-screen.XXXXXX) && k=$(mktemp "$d/XXXXXX"); } &&',
   'c=$(head -c 16 /dev/urandom | base64) && h=$(uname -n) && {',
   `${bytes([0xff, 0xff, 0, 0])}; half; ${bytes([1, 0, 0])}; size \${#h}; echo "$h" | head -c \${#h}; half;`,
@@ -56,7 +58,7 @@ const SCREEN_KEY = [
 /** Xvfb on the first number from :99 that is really ours: two companies may start at the same moment, and then the lock file names the
  *  other one's. Its key is there before it starts, because Xvfb reads it with the first program that connects; no key, no screen. The loop
  *  beside it ends Xvfb after the app ($$ is the app's process: it takes this shell's place), because nothing else does outside the
- *  launcher's service, and touches the lock file and the key once an hour: /tmp and the runtime folder are cleaned of old files. (The key
+ *  launcher's service, and touches the lock file and the key once an hour: /tmp and the runtime folder may be cleaned of old files. (The key
  *  only as read: Xvfb reads a changed one anew.) When the loop is ended itself, as with that service, the screen and its key go together
  *  (`end`); a terminal that closes does not end it (HUP), so it sees whether the app went with that terminal. */
 const OWN_SCREEN = [
