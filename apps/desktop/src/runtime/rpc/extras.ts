@@ -106,7 +106,8 @@ export interface PolicyApi {
 
 /** Media library (src/runtime/media/service.ts MediaService). */
 export interface MediaApi {
-  list(filter: MediaFilter): MediaInfo[];
+  /** `without`: chats whose files stay out, unless another chat has them too. */
+  list(filter: MediaFilter, without?: readonly string[]): MediaInfo[];
   /** `by` = 'human' (RPC) or an agent id (tools). */
   describe(fileId: string, patch: MediaPatch, by: string): MediaInfo;
   get(fileId: string): MediaInfo | undefined;

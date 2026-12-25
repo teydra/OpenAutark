@@ -9,12 +9,13 @@ import type { Agent } from '../../shared/model/org.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { KvRepo } from '../store/kv.ts';
 import { findDirect } from '../chat/direct.ts';
+import '../contracts/numbers.ts';
 
 const NS = 'model_ask';
 
 export interface ModelAsk { modelId: string; by: string; at: number; text?: string }
 
-type Services = Pick<RuntimeServices, 'db' | 'clock' | 'catalog' | 'dispatcher' | 'wakes' | 'log'>;
+type Services = Pick<RuntimeServices, 'db' | 'clock' | 'catalog' | 'dispatcher' | 'wakes' | 'log'> & Partial<Pick<RuntimeServices, 'numbers'>>;
 
 const wakeKey = (agentId: string): string => `model-ask:${agentId}`;
 const nameOf = (s: Pick<RuntimeServices, 'catalog'>, id: string): string => s.catalog.get(id)?.name ?? id;

@@ -38,6 +38,7 @@ import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
+import { OwnEvents } from './own-events.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
 import { joinEventFor } from './join-codes.ts';
@@ -105,12 +106,14 @@ export class RpcServer {
   private readonly offKept: Array<() => void> = [];
   private offBus: (() => void) | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
+  private readonly ownEvents = new OwnEvents(() => this.deps.services());
   private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
   private readonly work = new RunningWork<Client>({
     clients: this.clients,
     services: () => this.deps.services(),
     send: (client, frame) => this.send(client, frame),
     whole: (client, work, shared) => this.deliver(client, 'org', 'agent.activity', work, shared),
+    own: (scope, work) => this.ownEvents.work(scope, work),
     failed: (error) => this.log()?.warn('rpc open-work refresh failed', { error: error instanceof Error ? error.message : String(error) }),
   });
 
@@ -303,9 +306,11 @@ export class RpcServer {
   private releaseBus(): void {
     this.offBus?.();
     this.offBus = undefined;
+    this.ownEvents.forget();
   }
 
   private forward(event: EventName, data: unknown): void {
+    this.ownEvents.heard(event, data);
     if (event === 'run.upserted') this.rememberRun(data as Run);
     if (event === 'device.upserted') this.dropRevoked(data as Device);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
@@ -333,7 +338,9 @@ export class RpcServer {
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
-    if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, data) }); return; } // security/page-calls.ts
+    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
+    const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
+    if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
     if (event === 'calls.signal') {
@@ -344,14 +351,14 @@ export class RpcServer {
     if (!mayReceive(client.scope, topic, event, data)) return;
     if (event === 'calls.live') {
       const { calls } = data as { calls: LiveCall[] };
-      this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls) } });
+      this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls, this.ownEvents.theirsFor(client.scope)) } });
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
-      : seenBy(client.scope, event, joinEventFor(client.scope, event, data)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+      : seenBy(client.scope, event, event === 'agent.activity' ? work() : joinEventFor(client.scope, event, data)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 

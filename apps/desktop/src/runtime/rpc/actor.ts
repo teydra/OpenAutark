@@ -2,7 +2,7 @@
 // organisation is data of the call, not a second handler). The checks that differ by kind of caller live here once:
 // whether the caller still holds (a person's token and access), which topics it may hear, how many topics one call may
 // name, the device a person reads on (`readerDevice`), and – through `actorOf` – who the call acts as, which chat it may read (the
-// owner every chat, a person theirs from their visible time on) and how it sees what comes back (ids projected for a
+// owner every chat but another CEO's own with an agent – chat/own-pair.ts; a person theirs from their visible time on) and how it sees what comes back (ids projected for a
 // person). What a person may call at all stays the registration's statement (rpc/table.ts: `person`).
 // Owns: those per-kind checks and projections. Never: decides which methods a kind reaches, or holds a person's data rules
 // itself (people/access.ts, people/events.ts, people/perspective.ts decide; this file asks them).
@@ -13,10 +13,12 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
+import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, personUnreadCounts } from '../people/access.ts';
 import { personMaySubscribe } from '../people/events.ts';
 import { realId, viewId, viewMember, viewMessage, viewSummary } from '../people/perspective.ts';
+import { showsPerson } from './page-client.ts';
 import { maySubscribe } from './scopes.ts';
 import { selfId } from '../devices/sync/home.ts';
 import type { HandlerContext } from './table.ts';
@@ -58,7 +60,13 @@ export function personOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Perso
 }
 
 /** A chat the caller reads: with a person's membership (none for a CEO reading a company chat) and the first time they see. */
-export interface ReadChat { chat: Conversation; member?: { joinedAt: number; readSeq: number }; from: number }
+export interface ReadChat {
+  chat: Conversation;
+  member?: { joinedAt: number; readSeq: number };
+  from: number;
+  /** Another CEO's own chat, which the company's first CEO may read by its id: no list of theirs has it, and they keep no cursor there. */
+  readOnly?: true;
+}
 
 /** Who a call acts as and what it sees (see the header). */
 export interface Actor {
@@ -71,6 +79,14 @@ export interface Actor {
   reads(conversationId: string): ReadChat;
   /** The same as a question: undefined for a chat this caller does not read (or that is gone). */
   access(conversationId: string): ReadChat | undefined;
+  /** Of these list rows, those that belong in this caller's own list (a person's rows are theirs already). */
+  listed(chats: ConversationSummary[]): ConversationSummary[];
+  /** Throws when the chat is another CEO's own: only they write, stop, file or change something there. */
+  mayAct(conversationId: string): void;
+  /** The chat is another CEO's own (false for a person of the organisation and for an agent's session). */
+  others(conversationId: string | undefined): boolean;
+  /** The ids of all those chats, for a list that leaves them out before its limit. */
+  theirs(): string[];
   /** A stored chat line, list row or member as this caller sees it. */
   message(message: Message): Message;
   summary(summary: ConversationSummary): ConversationSummary;
@@ -88,11 +104,32 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
   const s = ctx.services;
   const scope = ctx.scope;
   if (scope?.kind === 'person') return personActor(s, personOf(ctx)!);
-  const whole = (conversationId: string): ReadChat | undefined => { const chat = s.chats.get(conversationId); return chat && { chat, from: 0 }; };
   // A plugin's code and a page read what the owner sees. Neither writes as him: security/plugin-calls.ts, security/page-calls.ts.
+  // Only where the person themselves reads (a page in their window too): an agent's own session works in the chats of whichever CEO it serves.
+  let rule: OwnChats | null | undefined;
+  const own = (): OwnChats | null => (rule === undefined ? (rule = (scope && showsPerson(scope) ? ownChats(s) : null) ?? null) : rule);
+  const whole = (conversationId: string): ReadChat | undefined => {
+    const chat = s.chats.get(conversationId);
+    if (!chat || !own()?.others(chat, s.chats.members(conversationId))) return chat && { chat, from: 0 };
+    return own()?.me === HUMAN_ID ? { chat, from: 0, readOnly: true } : undefined;
+  };
+  const known = new Map<string, boolean>(); // one call asks for many runs of the same few chats
+  const others = (id: string | undefined): boolean => {
+    if (!id || !own()) return false;
+    let theirs = known.get(id);
+    if (theirs === undefined) known.set(id, (theirs = own()!.theirs(id)));
+    return theirs;
+  };
   return {
-    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole,
+    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole, others,
+    theirs: () => own()?.allTheirs() ?? [],
     reads: (conversationId) => whole(conversationId) ?? chatNotFound(conversationId),
+    listed: (chats) => (own() ? chats.filter((chat) => !own()?.others(chat, chat.members)) : chats),
+    mayAct: (conversationId) => {
+      if (!s.chats.get(conversationId)) return; // the call itself says so, in its own words
+      if (!whole(conversationId)) chatNotFound(conversationId);
+      if (whole(conversationId)?.readOnly) throw new WorkforceError('forbidden', 'This is another CEO\'s own chat. You can read it, but only they can write in it or change it.', { details: { conversationId } });
+    },
   };
 }
 
@@ -111,6 +148,7 @@ function personActor(s: RuntimeServices, person: Person): Actor {
   return {
     kind: 'person', id: self, person,
     access, reads: (conversationId) => access(conversationId) ?? chatNotFound(conversationId),
+    listed: same, others: () => false, theirs: () => [], mayAct: () => {}, // a person's calls check their membership themselves
     real: (id) => realId(self, id),
     view: (id) => viewId(self, id),
     member: (member) => viewMember(self, member),

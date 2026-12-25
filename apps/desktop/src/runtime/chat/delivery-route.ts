@@ -42,7 +42,7 @@ import { callHub } from '../calls/live/hub-of.ts';
 
 
 export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock' | 'db'>
-  & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'notifications' | 'log' | 'tasks' | 'runs' | 'tools' | 'bus' | 'people'>>; // people (F-52): colleagues' names; runs/tools (B-080): chat/delivery-route.ts
+  & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'notifications' | 'log' | 'tasks' | 'runs' | 'tools' | 'bus' | 'people' | 'numbers'>>; // people (F-52): colleagues' names; numbers: whose own chat (own-pair.ts); runs/tools (B-080): chat/delivery-route.ts
 
 /** Coalesce key of the normal message wake of a chat. */
 export const chatWakeKey = (conversationId: string) => `chat:${conversationId}`;
