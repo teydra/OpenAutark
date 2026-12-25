@@ -11,12 +11,14 @@
 // Run: node voice.mjs --out <empty folder> (--process --runtime <folder with app/> | --apk <apk>) --relay <services/remote-relay, for its ws>
 //      --python <python with piper-tts> --voice <a piper voice, .onnx> [--break sound|phone]
 //      --break: to see it fail. sound: nobody speaks where somebody should; phone: the phone's runtime is ended before the steps.
+//      It ends red either way; summary.txt says "red where it should be" only when the steps failed for that reason and the rest held.
 
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { arg, proof, until } from './company.mjs';
 import { rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
 import { alike, HEARING_MODEL, joined, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
@@ -65,9 +67,20 @@ class OnProcess {
     const { grant, why } = await until(() => said.find((line) => 'grant' in line), Boolean, 'the phone’s place in the company');
     need(grant, `no place for the phone: ${why}`);
     const { port, token } = JSON.parse(readFileSync(path.join(data, 'runtime.json'), 'utf8'));
-    this.call = rpcTo(port, token);
+    this.call = rpcTo(port, token); this.port = port; this.data = data;
     need((await useStandIn(this.call, `http://127.0.0.1:${model.port}/v1`)).length, 'the stand-in is no usable model');
     this.chat = (await this.call('onboarding.start')).conversationId;
+  }
+  /** A call as the person on this phone, which the runtime's own door is not: with a token for the phone, as pairing leaves one (plans.mjs). */
+  async asPerson(method, params) {
+    const phone = (await this.call('devices.list')).find((device) => device.kind === 'phone' && device.status !== 'revoked');
+    need(phone, 'the phone is no device of its own company');
+    const token = randomBytes(32).toString('base64url'), db = new DatabaseSync(path.join(this.data, 'workforce.db'), { timeout: 10_000 });
+    try {
+      db.prepare("INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES ('tok_test', ?, 'device', ?, ?, 'Test phone', ?)")
+        .run(phone.id, createHash('sha256').update(token).digest('hex'), JSON.stringify(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions']), Date.now());
+    } finally { db.close(); }
+    return rpcTo(this.port, token)(method, params);
   }
   /** A recording sent as the page sends one, and the text that comes back, written into the chat. */
   async dictate(samples) {
@@ -122,7 +135,8 @@ async function main() {
   const phone = onProcess ? new OnProcess() : new (await import('./voice-phone.mjs')).SpokenTo({ apk, out, log, fact });
   // The loudspeaker also gives the call's own sounds and passes two sound cards on its way; the runtime alone gives the answer or nothing.
   const least = onProcess ? 0.95 : 0.7;
-  const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { await phone.failed?.(title).catch((gone) => log(`nothing kept: ${gone.message}`)); throw error; } }, must);
+  const failed = new Set();
+  const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { failed.add(title); await phone.failed?.(title).catch((gone) => log(`nothing kept: ${gone.message}`)); throw error; } }, must);
   cleanup.push(() => phone.close());
   const lines = async () => (await phone.call('messages.list', { conversationId: phone.chat, limit: 50 })).map((message) => message.body ?? '');
   const speak = (samples) => (broken === 'sound' ? room(samples.length / RATE * 1000) : joined(room(400), samples, room(400)));
@@ -134,12 +148,15 @@ async function main() {
     const account = await phone.call('accounts.add', { provider: 'compatible', label: 'Voice stand-in', apiKey: key, baseUrl: `http://127.0.0.1:${service.port}/v1` });
     const id = account.id ?? account.account?.id;
     need(id, `the voice service was not added: ${JSON.stringify(Object.keys(account))}`);
-    await phone.call('settings.update', { routing: { allowPaidFallback: true, voice: `${id}:${LIVE_MODEL}`, stt: `${id}:${HEARING_MODEL}` }, voice: { realtime: 'auto', engine: 'gpt-realtime' } });
+    // A key is billed per use, and only the person allows that, by a call of its own (runtime/security/person-click.ts).
+    await phone.asPerson('settings.update', { routing: { allowPaidFallback: true } });
+    await phone.call('settings.update', { routing: { voice: `${id}:${LIVE_MODEL}`, stt: `${id}:${HEARING_MODEL}` }, voice: { realtime: 'auto', engine: 'gpt-realtime' } });
     fact('a company with the phone as its only PC; no meeting server; calls and dictation go to a voice service that knows two sentences');
   }, true);
   if (broken === 'phone') { await phone.end(); fact('--break phone: the phone’s runtime was ended'); }
 
-  await part('an agent on the phone is called and answers aloud', async () => {
+  const [called, dictated, silent] = ['an agent on the phone is called and answers aloud', 'a line is dictated and stands in the chat', 'nobody speaks, or somebody says what the service does not know: nothing comes back'];
+  await part(called, async () => {
     const { sound: back, kinds } = await phone.talk(speak(sound.asked), 9000);
     const like = alike(sound.answer, back);
     need(like >= least, `${(back.length / RATE).toFixed(1)} s of sound came back, ${like.toFixed(2)} like the answer; events: ${kinds.join(', ') || 'none'}; the service heard ${JSON.stringify(service.seen.calls.at(-1)?.sentences ?? [])}`);
@@ -147,14 +164,14 @@ async function main() {
     fact(`called: the spoken question reached the voice service, ${(back.length / RATE).toFixed(1)} s of its spoken answer came back (${like.toFixed(2)} like it), and both lines stand in the chat`);
   });
 
-  await part('a line is dictated and stands in the chat', async () => {
+  await part(dictated, async () => {
     const text = await phone.dictate(speak(sound.dictated));
     need(text === TEXTS.dictated, `the dictation came back as ${JSON.stringify(text)}; the service heard ${JSON.stringify(service.seen.dictated)}`);
     need((await lines()).includes(TEXTS.dictated), 'the dictated line is not in the chat');
     fact('dictated: the recording became its text, and the line stands in the chat');
   });
 
-  await part('nobody speaks, or somebody says what the service does not know: nothing comes back', async () => {
+  await part(silent, async () => {
     const before = (await lines()).length;
     for (const [what, samples] of [['a quiet room', room(4000)], ['another sentence', joined(room(400), sound.other, room(400))]]) {
       const { sound: back } = await phone.talk(samples, 4000);
@@ -167,6 +184,11 @@ async function main() {
     need(!after.slice(before).some((line) => Object.values(TEXTS).includes(line)), 'a line nobody said stands in the chat');
     fact('a quiet room and an unknown sentence: no answer in the call, no text from the dictation, no line in the chat');
   });
+
+  // Broken on purpose: without sound both still reach the service, which knows nothing; without the runtime nothing reaches it.
+  const reached = [service.seen.calls.length > 0, service.seen.dictated.length > 0];
+  const as = { sound: failed.has(called) && failed.has(dictated) && !failed.has(silent) && reached.every(Boolean), phone: [called, dictated, silent].every((title) => failed.has(title)) && !reached.some(Boolean) };
+  if (broken) fact(as[broken] ? `--break ${broken}: red where it should be` : `--break ${broken}: NOT as it should be; failed: ${[...failed].join('; ') || 'nothing'}; the service was reached by a call: ${reached[0]}, by a dictation: ${reached[1]}`);
 }
 
 await run(main, onProcess ? 15 : 45);

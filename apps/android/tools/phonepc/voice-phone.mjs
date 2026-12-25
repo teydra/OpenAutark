@@ -29,6 +29,32 @@ export class SpokenTo extends OnAndroid {
     Readable.from((function* () { for (;;) yield bytesOf(room(1000)); })()).pipe(this.noise.stdin);
   }
 
+  /** A call as the person on this phone: over the link the app holds for its page, sent beside the page's own next one (own-app.mjs). */
+  async asPerson(method, params) {
+    const id = 7_000_000_000_000 + Math.floor(Math.random() * 1e9), here = `#/chat/${encodeURIComponent(this.chat)}`;
+    const answer = await this.page.eval(`new Promise((resolve, reject) => {
+      const send = MessagePort.prototype.postMessage, id = ${id};
+      const late = setTimeout(() => { MessagePort.prototype.postMessage = send; reject(new Error('no answer within 40 s')); }, 40000);
+      MessagePort.prototype.postMessage = function (data, ...more) {
+        if (typeof data === 'string' && data.startsWith('{"t":"link"')) {
+          MessagePort.prototype.postMessage = send;
+          const hears = ({ data: said }) => {
+            if (typeof said !== 'string' || !said.includes(String(id))) return;
+            const f = JSON.parse(said).f;
+            if (f?.id !== id) return;
+            clearTimeout(late); this.removeEventListener('message', hears);
+            resolve(f.error ? { error: f.error } : { done: true });
+          };
+          this.addEventListener('message', hears);
+          send.call(this, JSON.stringify({ t: 'link', f: { id, method: ${JSON.stringify(method)}, params: ${JSON.stringify(params)} } }));
+        }
+        return send.call(this, data, ...more);
+      };
+      ['#/tasks', ${JSON.stringify(here)}, '#/settings/security', '#/chats'].forEach((hash, at) => setTimeout(() => { if (MessagePort.prototype.postMessage !== send) location.hash = hash; }, at * 2500));
+    })`);
+    need(answer?.done, `${method} was refused to the person on the phone: ${JSON.stringify(answer)}`);
+  }
+
   /** Played into the room; back when the last of it was heard. */
   speak(samples) {
     return new Promise((resolve, reject) => {
