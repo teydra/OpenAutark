@@ -32,6 +32,12 @@ final class WakeRest {
     /** Somebody is there, `why` in a few words: a rest ends, and the time starts anew. `up`: SystemClock.uptimeMillis. */
     void there(long now, long up, String why) {
         seen = now;
+        ends(now, up, why);
+    }
+
+    /** A rest ends, if one is on. By itself this says nothing of a person (it may not listen at the moment, or is to listen always): the
+     *  time goes on, and where it is over the next rest has its own line. */
+    void ends(long now, long up, String why) {
         if (since == NONE) return;
         long whole = now - since, slept = Math.max(0, whole - (up - ran));
         log.accept("the rest ends after " + whole / 1000 + " s: " + why + "; the processor slept " + 100 * slept / Math.max(1, whole) + " % of it");

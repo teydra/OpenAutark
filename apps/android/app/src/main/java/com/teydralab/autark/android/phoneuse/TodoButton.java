@@ -4031,6 +4031,7 @@ final class TodoButton {
         boolean left = state.may() && after != WakeRest.ALWAYS && !inUse();
         wakeSense.on(left);
         if (left && wakeRest.rests(seen, SystemClock.uptimeMillis(), after)) state = WakeWhen.RESTS;
+        if (!left) wakeRest.ends(seen, SystemClock.uptimeMillis(), "no rest is due any more");
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();
         wakeSeenDark = dark;

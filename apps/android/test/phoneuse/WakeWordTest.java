@@ -82,6 +82,7 @@ public final class WakeWordTest {
         String screen = part(button, "    private final BroadcastReceiver lockChanged", "    private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice");
         check(begins.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && begins.contains("filter.addAction(Intent.ACTION_SCREEN_ON);") && begins.contains("filter.addAction(Intent.ACTION_USER_PRESENT);")
                 && screen.contains("main.post(() -> { sync(); opened(); });") && part(button, "    private void sync() {", "    // ---").contains("followWake();"), "event: the screen and the lock");
+        check(screen.contains("\n            wakeRest.there("), "a press so short that the screen is dark again before followWake looks: the receiver itself ends the rest, on every one of its broadcasts");
         check(button.contains("if (Hotword.KEY.equals(key) || WakeRest.KEY.equals(key) || lock) main.post(this::followWake);"), "event: the switch, the choice for the locked phone and the one for the rest");
         check(part(button, "        @Override public void onRecordingConfigChanged(", "\n        }").contains("followWake();") && begins.contains("registerAudioRecordingCallback(recordings, main)"),
                 "event: another app's recording, and the app's own hushed one");

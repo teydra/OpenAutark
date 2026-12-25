@@ -55,6 +55,8 @@ at each look and not only told by its event, and during a rest there is a look e
 broadcast does not leave the phone deaf. The power button and the cable bring it back at once. A lift takes a moment longer, because
 the tilt sensor averages over about 2 seconds, and carrying takes some steps. Not every phone has that sensor: without it the bubble's
 row and the notice name only the power button. The log says which sensors the phone gave.
+Words the phone kept because no PC was there (`LaterTake`) are no reason to end a rest or to look for the PC in it: they only become
+entries that the person sends or deletes by hand, and whoever does that has the phone in hand, which ends the rest.
 The phone's log has a line when a rest begins and one when it ends: why, how long, and how much of it the processor slept.
 
 Not measured yet: what the rest takes from the battery on a real phone.
