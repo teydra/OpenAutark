@@ -62,6 +62,16 @@ const ELSEWHERE = 'The app in "front" shows instead: it led on there, the page c
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
 /** A say is a question with ask or with buttons. */
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
+const YES = '✓';
+
+/** The answers a say offers beside ✕; none: a plain line. With ask one of them is always ✓, first unless I placed it myself:
+ *  a question for the phone that nobody can say yes to runs out unanswered (25.12.2026). Buttons without ask stand alone. */
+function answersOf({ ask, buttons }: { ask?: boolean; buttons?: string[] }): string[] | undefined {
+  if (!Array.isArray(buttons)) return ask === true ? [YES] : undefined;
+  if (ask !== true || buttons.some((label) => String(label).trim() === YES)) return buttons;
+  if (buttons.length >= PHONE_SAY_BUTTONS_MAX) throw new WorkforceError('bad_request', `With ask, ✓ is one of the ${PHONE_SAY_BUTTONS_MAX} answers: at most ${PHONE_SAY_BUTTONS_MAX - 1} of my own beside it. Nothing was asked.`);
+  return [YES, ...buttons];
+}
 
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 /** A phone's number in the device list, also written as text; no ADB serial is that short. */
@@ -284,7 +294,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string }>({
     name: 'phone.say',
-    description: "Asks the person on their phone, or shows them a line there, in the Autark app's bubble. ask: true asks for ✓ or ✕, buttons adds answers of my own (✕ stays); I get their answer, or none after 60 s. ✓ gives me the phone for this task, so this is how I ask for it when they are using it; with ask, waitFor runs only after ✓.",
+    description: "Asks the person on their phone, or shows them a line there, in the Autark app's bubble. ask: true asks for ✓ or ✕, with buttons also answers of my own; buttons without ask offers only those and ✕. I get their answer, or none after 60 s. ✓ gives me the phone for this task, so this is how I ask for it when they are using it; with ask, waitFor runs only after ✓.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -302,8 +312,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       const question = asks(args);
       ctx.status(question ? 'asking on the phone' : 'writing on the phone');
-      const buttons = Array.isArray(args.buttons) ? args.buttons : question ? ['✓'] : undefined;
-      const said = await adb.say(args.serial, args.text, buttons, step(ctx));
+      const said = await adb.say(args.serial, args.text, answersOf(args), step(ctx));
       if (!question) return text("The bubble shows my line until my next one or the end of this task's phone use.");
       if (said.answer === 'yes') return text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
       const unanswered = (line: string, more?: { answer: string } | { wrote: true }) => ({ ...text(line), structured: { held: true, ...more } }); // no ✓: a waitFor is skipped

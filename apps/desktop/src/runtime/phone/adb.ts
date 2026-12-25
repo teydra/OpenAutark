@@ -390,9 +390,18 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
       const stderr = result.stderr.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300);
       if (/unauthorized/i.test(stderr)) throw new WorkforceError('unavailable', 'The phone has not allowed this PC yet: unlock it and accept the "Allow USB debugging" prompt.');
       if (/device offline|no devices|not found/i.test(stderr)) throw new WorkforceError('unavailable', `The phone is not reachable (${stderr || 'offline'}). Reconnect wireless debugging.`);
+      // adb says nothing when the link goes while a command runs (25.12.2026, S23: the app's channel ended): its list tells.
+      const phone = args[0] === '-s' ? args[1] : device?.serial;
+      if (!stderr && phone !== undefined && await this.gone(phone)) throw new WorkforceError('unavailable', 'The connection to the phone broke off during this step, so it may have run or not. I look at the phone, then decide whether to call it again.');
       throw new WorkforceError('unavailable', `adb failed${stderr ? `: ${stderr}` : ''}.`);
     }
     return result;
+  }
+
+  /** adb does not list this phone as ready any more; false too when adb gives no list. */
+  private async gone(serial: string): Promise<boolean> {
+    const now = this.link.at(serial);
+    return this.devices(5_000, true).then((devices) => !devices.some((device) => device.serial === now && device.state === 'device'), () => false);
   }
 }
 
