@@ -225,7 +225,7 @@ test('a company that says it is not there is answered like a name nobody has', B
 });
 
 test('one person\'s older companies stay together although their profile ids differ, beside a registered user too', BOUNDED, async (t) => {
-  const { studio, works, garden } = await pc(t);
+  const { studio, works, garden, companies } = await pc(t);
   studio.belongsTo(randomUUID());
   garden.belongsTo(randomUUID()); // person.ts gives a company that nothing places an id of its own
   assert.equal(severalUsers(studio.app), false);
@@ -233,6 +233,16 @@ test('one person\'s older companies stay together although their profile ids dif
   assert.equal(await studio.into('Blue Garden'), 'In Blue Garden:\njotted in Blue Garden');
   assert.equal(await studio.into('Green Works'), 'In Green Works:\njotted in Green Works');
   assert.deepEqual(Object.keys(garden.tools()[0]).filter((key) => key === 'folder' || key === 'proof'), [], 'and nothing to sign');
+
+  const registry = path.join(companies.dir, '.profiles', 'local');
+  mkdirSync(registry, { recursive: true });
+  mkdirSync(path.join(registry, 'notes'));
+  writeFileSync(path.join(registry, 'notes.txt'), '');
+  assert.equal(severalUsers(studio.app), false, 'what is no user\'s id says nothing');
+  const odd = path.join(registry, randomUUID());
+  writeFileSync(odd, '');
+  assert.equal(severalUsers(studio.app), true, 'a user\'s id that is no folder may be somebody\'s');
+  rmSync(odd);
 
   const kim = createLocalUser(studio.app, 'Kim Reed').id;
   assert.equal(severalUsers(studio.app), true);
