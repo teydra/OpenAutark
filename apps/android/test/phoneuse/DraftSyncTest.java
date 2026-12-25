@@ -205,6 +205,10 @@ public final class DraftSyncTest {
             stores();
             agreedState();
             took();
+            deletedThere();
+            deletedHere();
+            writtenAnew();
+            foundWords();
             heardLater();
             deletedRecording();
             lostAnswer();
@@ -423,6 +427,133 @@ public final class DraftSyncTest {
         pc.up = true;
         phone.meet(pc, A);
         check(pc.text.isEmpty() && pc.files.isEmpty(), "and the PC hears it");
+    }
+
+    /** Deleted on the Tasks page while the PC is away: gone here at once, and nothing else. */
+    private static void deletedThere() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "buy milk";
+        TodoPost.Item one = phone.record(3), two = phone.record(3);
+        phone.meet(pc, A);
+        pc.up = false;
+        long rev = pc.rev;
+        phone.sync.gone("store_1", rev + 1, true, List.of());
+        phone.sync.gone("store_2", rev, true, List.of());
+        equal("buy milk", phone.text, "another state is not this one");
+        phone.sync.gone("store_1", rev, false, List.of("fi_" + one.name, "fi_unknown"));
+        check(phone.files.equals(List.of(two)) && phone.text.equals("buy milk"), "one recording goes, the other and the words stay");
+        phone.text = "buy milk\ncall Ben";
+        TodoPost.Item later = phone.record(3);
+        phone.held = true;
+        phone.sync.gone("store_1", rev, true, List.of("fi_" + one.name, "fi_" + two.name));
+        equal("buy milk\ncall Ben", phone.text, "nothing changes while it is held");
+        Phone again = Phone.start(phone.disk, two, later); // Android ended the app
+        again.sync.back();
+        again.sync.leave();
+        for (Phone each : new Phone[] { phone, again }) {
+            each.held = false;
+            each.sync.leave();
+            equal("call Ben", each.text, "the deleted words leave, what was written since stays");
+            check(each.files.size() == 1 && each.files.get(0).name.equals(later.name), "and so does a recording made since");
+        }
+        phone.text = "buy milk";
+        phone.sync.gone("store_1", rev, true, List.of());
+        equal("buy milk", phone.text, "said twice, it takes nothing written since");
+        check(phone.sync.agreed(A) == null, "and that is no agreed line to send");
+        phone.text = "call Ben";
+        pc.up = true;
+        phone.meet(pc, A);
+        check(pc.text.equals("call Ben") && ids(pc.files).equals(List.of("fi_" + later.name)), "the PC hears it: nothing comes back");
+        equal("call Ben", phone.text, "nor here");
+        check(!phone.sync.dirty() && phone.sync.gone(A) == null, "both agree again");
+    }
+
+    /** Deleted here while the PC is away: the page is told, by what the two last agreed on. */
+    private static void deletedHere() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "buy milk";
+        TodoPost.Item one = phone.record(3), two = phone.record(3);
+        check(phone.sync.gone(A) == null, "nothing agreed: nothing to tell");
+        phone.meet(pc, A);
+        check(phone.sync.gone(A) == null, "nothing deleted");
+        pc.up = false;
+        phone.files.remove(one);
+        equal(Json.map("store", "store_1", "rev", pc.rev, "files", List.of("fi_" + one.name)), phone.sync.gone(A), "one of two recordings");
+        check(phone.sync.gone(B) == null, "never to another company's page");
+        phone.text = "buy bread";
+        phone.sync.rest();
+        check(!phone.sync.gone(A).containsKey("text"), "changed words are not deleted ones");
+        phone.text = "";
+        check(!phone.sync.gone(A).containsKey("text"), "an empty field may be about to be written anew");
+        phone.held = true;
+        phone.sync.rest();
+        check(phone.sync.gone(A) == null, "a held line says nothing");
+        phone.held = false;
+        phone.sync.rest();
+        Map<String, Object> all = Json.map("store", "store_1", "rev", pc.rev, "text", true, "files", List.of("fi_" + one.name));
+        equal(all, phone.sync.gone(A), "it stayed empty: the words are deleted");
+        Phone again = Phone.start(phone.disk, two);
+        check(again.sync.gone(A) == null, "not before the recordings are back");
+        again.sync.back();
+        equal(all, again.sync.gone(A), "after a restart, too");
+        again.text = "call Ben";
+        equal(all, again.sync.gone(A), "new words change nothing about the old ones");
+        pc.up = true;
+        again.meet(pc, A);
+        check(pc.text.equals("call Ben") && ids(pc.files).equals(List.of("fi_" + two.name)), "the PC has what is left");
+        check(again.sync.gone(A) == null, "and nothing is left to tell");
+    }
+
+    /** After the words were deleted on both sides, the same ones written again are new: they stay, whoever meets the PC first. */
+    private static void writtenAnew() throws Exception {
+        for (String words : new String[] { "buy milk", "buy milk tomorrow", "" }) for (int other = 0; other < 4; other++) {
+            Pc pc = new Pc();
+            Phone phone = Phone.start();
+            phone.text = "buy milk";
+            phone.meet(pc, A);
+            pc.up = false;
+            phone.sync.gone("store_1", pc.rev, true, List.of());
+            equal("", phone.text, "deleted on the page");
+            phone.text = words;
+            phone.keep();
+            if (other == 1) pc.write(""); // the page met the PC first
+            if (other == 2) pc.write("buy milk", "fi_photo"); // a window that never heard of it added a file
+            if (other == 3) pc.write("buy milk\ncall Ben"); // or wrote on
+            pc.up = true;
+            Phone again = Phone.start(phone.disk);
+            again.sync.back();
+            again.hears(pc);
+            again.meet(pc, A);
+            String at = "'" + words + "' " + other;
+            equal(again.text, pc.text, "both sides agree: " + at);
+            if (other < 3) equal(words, pc.text, "deleted stays deleted, written anew stays: " + at);
+            else check(pc.text.contains("call Ben") && (pc.text.contains(words) || again.apart.equals(List.of(words + " []"))), "nothing newer is lost, in the line or as a task of its own: " + at + " " + pc.text + again.apart);
+            equal(other == 2 ? List.of("fi_photo") : List.of(), ids(pc.files), "the added file stays: " + at);
+        }
+    }
+
+    /** A recording the phone turned into words is not a deleted one, and the page's deletion takes no words whose recording it kept. */
+    private static void foundWords() throws Exception {
+        for (boolean both : new boolean[] { false, true }) {
+            Pc pc = new Pc();
+            Phone phone = Phone.start();
+            phone.text = "today";
+            TodoPost.Item voice = phone.record(3);
+            phone.meet(pc, A);
+            pc.up = false;
+            phone.sync.heard(voice.pc, "today", "today\nbuy milk");
+            phone.text = "today\nbuy milk";
+            phone.files.clear();
+            phone.keep();
+            check(phone.sync.gone(A) == null, "its words stand here: the page keeps the recording");
+            phone.sync.gone("store_1", pc.rev, true, both ? List.of("fi_" + voice.name) : List.of());
+            equal(both ? "" : "buy milk", phone.text, both ? "the whole line is deleted, better words and all" : "only the words of the page's line go");
+            pc.up = true;
+            phone.meet(pc, A);
+            equal(phone.text, pc.text, "the PC has the same");
+        }
     }
 
     /** Words the phone found later in a recording are no change of his. */

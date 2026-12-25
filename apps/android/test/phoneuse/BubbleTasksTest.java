@@ -20,13 +20,16 @@ public final class BubbleTasksTest {
         String company = HERE;
         boolean locked;
         int changed;
-        final List<String> took = new ArrayList<>();
+        final List<String> took = new ArrayList<>(), leaves = new ArrayList<>();
+        Map<String, Object> gone;
         Phone(Outbox outbox) { this.outbox = outbox; }
         @Override public Outbox outbox() { return outbox; }
         @Override public String company() { return company; }
         @Override public boolean locked() { return locked; }
         @Override public void changed() { changed++; }
         @Override public void took(String store, long rev) { took.add(store + "-" + rev); }
+        @Override public void gone(String store, long rev, boolean words, List<String> files) { leaves.add(store + "-" + rev + " " + words + " " + files); }
+        @Override public Map<String, Object> gone() { return gone; }
     }
 
     private static List<?> list(String message) { return (List<?>) Json.object(message).get("list"); }
@@ -117,6 +120,20 @@ public final class BubbleTasksTest {
         BubbleTasks.took("s1", 7);
         BubbleTasks.took("", 7);
         check(phone.took.equals(List.of("s1-7")), "the page took the line");
+        BubbleTasks.gone("s1", 7, true, List.of("fi_1"));
+        BubbleTasks.gone(null, 7, true, List.of());
+        BubbleTasks.gone("", 7, true, List.of());
+        check(phone.leaves.equals(List.of("s1-7 true [fi_1]")) && phone.took.size() == 1, "he deleted some of it on the page: that is no sent line");
+        check(!last(heard).contains("\"gone\""), "nothing is deleted here");
+        phone.gone = Json.map("store", "s1", "rev", 7L, "files", List.of("fi_2"));
+        BubbleTasks.changed();
+        check(Json.write(Json.object(last(heard)).get("gone")).equals("{\"store\":\"s1\",\"rev\":7,\"files\":[\"fi_2\"]}") && list(last(heard)).size() == 2, "deleted in the bubble: beside the list");
+        phone.locked = true;
+        BubbleTasks.changed();
+        check(!last(heard).contains("\"gone\""), "not while the phone is locked");
+        phone.locked = false;
+        phone.gone = null;
+        BubbleTasks.changed();
 
         List<String> next = new ArrayList<>();
         BubbleTasks.Page newer = next::add;
@@ -146,6 +163,11 @@ public final class BubbleTasksTest {
         check(port.contains("BubbleTasks.listen(tasks);") && port.contains("BubbleTasks.unlisten(tasks);"), "for the page that is there");
         check(port.contains("case \"bubble.task\": BubbleTasks.act(text(in, \"id\"), text(in, \"act\"), text(in, \"text\")); break;"), "its steps");
         check(port.contains("case \"bubble.took\": BubbleTasks.took(text(in, \"store\"), in.optLong(\"rev\", -1)); break;"), "the line it took");
+        check(port.contains("case \"bubble.gone\": BubbleTasks.gone(text(in, \"store\"), in.optLong(\"rev\", -1), in.optBoolean(\"text\"), texts(in.optJSONArray(\"files\"))); break;"), "what he deleted there");
+        check(todo.contains("{ shared.gone(store, rev, words, files); }") && todo.contains("return shared.gone(TodoButton.company());"), "the line hears it and says its own");
+        check(todo.contains("        syncDraftSoon();\n        restSoon();\n") && todo.contains("        shared.rest();\n        tasksChanged();\n"), "each change of the line is told once it rests");
+        check(todo.contains("shared.back();\n                shared.leave();"), "after a restart, too");
+        check(todo.contains("sounds && post.count(TodoPost.Item.AUDIO) > 0) say(BACK);") && todo.contains("BACK.contentEquals(line.getText()) && draftEmpty()) say(\"\");"), "a deleted recording is not announced, nor when the page names it later");
         check(todo.contains("BubbleTasks.open(tasks);") && todo.contains("BubbleTasks.close(tasks);"), "while the bubble runs");
         check(todo.contains("outbox.onChange(this::tasksChanged);"), "every change of the outbox reaches it");
     }

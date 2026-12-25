@@ -224,6 +224,7 @@ final class TodoButton {
         thread.setDaemon(true);
         return thread;
     });
+    private static final String BACK = "Your last recording is back in the draft.";
     private final DraftSync shared = new DraftSync(new DraftSync.Line() {
         @Override public String text() { return currentText(); }
         @Override public List<TodoPost.Item> files() { return post.files(); }
@@ -234,6 +235,7 @@ final class TodoButton {
             String now = currentText();
             if (!text.equals(now)) setText(text, BubbleCaret.keep(now, field != null ? field.getSelectionEnd() : draftCaret, text));
             if (strip != null) renderStrip();
+            if (line != null && BACK.contentEquals(line.getText()) && draftEmpty()) say(""); // deleted on the page: nothing is back
         }
         @Override public boolean apart(String company, String text, List<TodoPost.Item> files) {
             List<Outbox.Part> parts = new ArrayList<>();
@@ -253,6 +255,9 @@ final class TodoButton {
     /** Typing reaches the PC this often, not per key. */
     private static final long SYNC_MS = 1_000;
     private final Runnable draftRound = this::syncDraft;
+    /** A line that stood without words this long is cleared, not about to be written anew (the page's: line-engine.ts REST_MS). */
+    private static final long REST_MS = 1_500;
+    private final Runnable rested = this::rested;
     private boolean syncing, syncAgain, syncSoon;
     private int syncTries;
     private final Runnable tasksTold = BubbleTasks::changed;
@@ -263,6 +268,8 @@ final class TodoButton {
         @Override public boolean locked() { return !BubbleLock.readable(TodoButton.this.locked()); }
         @Override public void changed() { waitsChanged(); sendOutbox(); }
         @Override public void took(String store, long rev) { shared.took(store, rev); }
+        @Override public void gone(String store, long rev, boolean words, List<String> files) { shared.gone(store, rev, words, files); }
+        @Override public Map<String, Object> gone() { return shared.gone(TodoButton.company()); }
     };
     // A slow link/upload must never make a send capture a later page.
     private final ExecutorService sendCapture = Executors.newSingleThreadExecutor(job -> {
@@ -646,6 +653,18 @@ final class TodoButton {
         main.post(tasksTold);
     }
 
+    private void restSoon() {
+        main.removeCallbacks(rested);
+        main.postDelayed(rested, REST_MS);
+    }
+
+    /** Nothing was written for a moment: the page hears what is deleted here. */
+    private void rested() {
+        if (closed) return;
+        shared.rest();
+        tasksChanged();
+    }
+
     /** The service went off: the button goes for good (any thread). */
     void close() {
         UseLink.onLinked(null);
@@ -669,7 +688,7 @@ final class TodoButton {
             if (audio != null) audio.unregisterAudioRecordingCallback(recordings);
             if (modeOver != null) modeOver.run();
             main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close(); doze.close();
-            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(later); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
+            stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(later); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(rested); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
         });
     }
 
@@ -785,7 +804,8 @@ final class TodoButton {
             ensure();
             refreshLanguage();
             shared.news(null); // and the line meets the PC's
-            shared.leave(); // what the page made a task of while the phone was locked
+            shared.leave(); // what the page made a task of, or he deleted there, while the phone was locked
+            restSoon();
             syncDraft();
             boolean moved = quickPlace != null && !quickPlace.equals(company())
                     || openRow != null && !company().equals(openPlace);
@@ -4700,6 +4720,7 @@ final class TodoButton {
     private void dropFile(TodoPost.Item item) {
         post.detach(item);
         fileThumbs.remove(item);
+        tasksChanged();
         if (!item.here()) return;
         File file = new File(item.path);
         if (!sound.holds(file)) { file.delete(); return; }
@@ -4748,10 +4769,12 @@ final class TodoButton {
                 for (String name : gone) shared.known(name);
                 boolean sounds = attach(sound.list());
                 shared.back();
+                shared.leave(); // what he deleted on the page before the app ended
+                restSoon();
                 syncDraft();
                 if (!gone.isEmpty()) { keepDraft(); afterDraft(() -> sound.forgotten(gone)); }
                 for (HeldAudio take : left) afterDraft(take::taken);
-                if (!words.isEmpty() || sounds) say("Your last recording is back in the draft.");
+                if (!words.isEmpty() || sounds && post.count(TodoPost.Item.AUDIO) > 0) say(BACK);
             });
         };
         try { draftWork.execute(find); } catch (RuntimeException shutDown) { /* the service went off: the next start finds them */ }
@@ -5415,6 +5438,7 @@ final class TodoButton {
         if (!busy && !draftEmpty()) dropSentPage(); // the next words are a new draft
         kept.changed(text, caret, headDevice, headId, shared.state());
         syncDraftSoon();
+        restSoon();
     }
 
     /** An AI tap on Send or Call stays the person's. */

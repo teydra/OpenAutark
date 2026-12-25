@@ -23,9 +23,9 @@
 // (the way back to the to-do bubble): the page's 'bubble.pull' {x, y}, 'bubble.move' {x, y}, 'bubble.drop' {x, y} and 'bubble.park' {x, y} (dropped on the icon's own place: the bubble goes, as with the ✕), 'bubble.back' (the icon tapped while the bubble is out: it goes back in)
 // (CSS px of the page; a pull without x is a press without a finger) go to phoneuse/BubblePull in screen px, and
 // 'bubble.state' {available, out} goes to every new page and on every change, so its header icon knows. 25.12.2026 (2.1.263, phoneuse/BubbleTasks):
-// 'bubble.tasks' {list, away?} – the bubble's unsent tasks – goes to every new page and on every change; the page's 'bubble.task'
-// {id, act: 'send'|'delete'|'text', text?} acts on one, its 'bubble.took' {store, rev} says it made a task of the line's agreed state, and
-// 'status' says bubbleTasks:true. STIMME 21.11.2026
+// 'bubble.tasks' {list, away?, gone?} – the bubble's unsent tasks – goes to every new page and on every change; the page's 'bubble.task'
+// {id, act: 'send'|'delete'|'text', text?} acts on one, its 'bubble.took' {store, rev} says it made a task of the line's agreed state,
+// its 'bubble.gone' {store, rev, text?, files?} – as `gone` in the list – what he deleted of it there, and 'status' says bubbleTasks:true. STIMME 21.11.2026
 // (the phone hears dictation itself): the page's 'hear' {id, data (base64), mime, language} – a dictation piece – goes to
 // the person's ChatGPT plan from here (phoneuse/PlanHearing over the company's UseLink, on a thread of its own) and is
 // answered 'heard' {id, text} or {id, error} (the page then sends it to the PC as before); 'status' says hear:true so
@@ -94,6 +94,8 @@ import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phonepc.PhonePc;
@@ -681,6 +683,7 @@ final class NativePort {
             case "bubble.back": BubblePull.back(); break;
             case "bubble.task": BubbleTasks.act(text(in, "id"), text(in, "act"), text(in, "text")); break;
             case "bubble.took": BubbleTasks.took(text(in, "store"), in.optLong("rev", -1)); break;
+            case "bubble.gone": BubbleTasks.gone(text(in, "store"), in.optLong("rev", -1), in.optBoolean("text"), texts(in.optJSONArray("files"))); break;
             case "bubble.home": { int[] at = onScreen(in); BubblePull.home(at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.move": case "bubble.drop": { int[] at = onScreen(in); if (at != null) BubblePull.move(at[0], at[1], "bubble.drop".equals(in.optString("t"))); break; }
             default: Log.w(TAG, "unknown message " + in.optString("t"));
@@ -822,6 +825,12 @@ final class NativePort {
     }
 
     private static String text(JSONObject in, String key) { return in.isNull(key) ? null : in.optString(key, null); }
+
+    private static List<String> texts(JSONArray in) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; in != null && i < in.length(); i++) out.add(in.optString(i));
+        return out;
+    }
 
     private static JSONObject message(String type, String... pairs) {
         JSONObject out = new JSONObject();

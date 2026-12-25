@@ -4,7 +4,8 @@
 // for the company on the screen, oldest first; `held` waits for him, `waiting` goes out by itself, `sending` is on its way. While
 // the phone is locked, no company is linked or the bubble is not running the list is empty and says `away`: nothing left, it is
 // only not shown. Its steps come back through act and took; the next list is the answer, also when there was nothing to do (a
-// task on its way or gone).
+// task on its way or gone). `gone` beside the list, and gone() from the page: what he deleted of the agreed line on that side, for
+// the time the PC is away (DraftSync).
 // Pure Java, main thread only, so a host test pins it (test/phoneuse/BubbleTasksTest.java).
 // Never: Android classes, sends or renders anything itself, logs the words, or names another company's tasks.
 package com.teydralab.autark.android.phoneuse;
@@ -30,6 +31,10 @@ public final class BubbleTasks {
         void changed();
         /** The page made a task of the line's agreed state. */
         void took(String store, long rev);
+        /** He deleted this of the line's agreed state on the page: all its words, and `files` by their ids. */
+        void gone(String store, long rev, boolean words, List<String> files);
+        /** What he deleted here of the line's agreed state {store, rev, text?, files?}, or null. */
+        Map<String, Object> gone();
     }
 
     private static Page page;
@@ -81,10 +86,15 @@ public final class BubbleTasks {
     /** The page made a task of the line's agreed state {store, rev}. */
     public static void took(String store, long rev) { if (bubble != null && store != null && !store.isEmpty()) bubble.took(store, rev); }
 
+    /** He deleted this of the line's agreed state {store, rev} on the page. */
+    public static void gone(String store, long rev, boolean words, List<String> files) { if (bubble != null && store != null && !store.isEmpty()) bubble.gone(store, rev, words, files); }
+
     private static String message() {
         String company = bubble == null || bubble.locked() ? "" : bubble.company();
         if (company.isEmpty()) return Json.write(Json.map("t", "bubble.tasks", "list", new ArrayList<>(), "away", true));
-        return Json.write(Json.map("t", "bubble.tasks", "list", list(bubble.outbox(), company)));
+        Map<String, Object> message = Json.map("t", "bubble.tasks", "list", list(bubble.outbox(), company)), gone = bubble.gone();
+        if (gone != null) message.put("gone", gone);
+        return Json.write(message);
     }
 
     static List<Object> list(Outbox outbox, String company) {
