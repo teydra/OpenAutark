@@ -21,6 +21,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { createCompanyRoom } from '../chat/company-room.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
+import { withoutOthers } from '../chat/own-pair.ts';
 import { isSetUp } from '../devices/connect.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { setupBrief, setupLines } from './brief.ts';
@@ -50,7 +51,7 @@ export class Onboarding {
     const s = this.deps.services();
     const manager = managerAgent(s.org.list()) ?? s.org.ensureSeed(); // none yet: made to connect, then set up as its own
     if (!manager) throw new WorkforceError('not_found', 'There is no Manager on the team.');
-    const conversationId = managerFirstChat(s.chats.list(), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
+    const conversationId = managerFirstChat(withoutOthers(s, s.chats.list()), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
     const { start, answer } = setupLines(s);
     const guided = Boolean(answer && setupBrief(s));
     const last = s.chats.messages(conversationId, { limit: 1 }).at(-1);

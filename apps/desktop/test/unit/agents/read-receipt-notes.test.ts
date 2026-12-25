@@ -20,7 +20,7 @@ const NOTE = 'A person has read these lines of mine while I work (read u.d = use
 function office(beta = true) {
   const h = harness();
   h.services.settings = { get: () => ({ profile: { name: 'Alex', timezone: 'UTC' }, preferences: { betaVersions: beta } }) } as never;
-  h.services.numbers = { userOf: (ref: string) => (ref === HUMAN_ID ? { n: 1 } : undefined), deviceByRef: (ref: string) => (ref === 'dev_phone' ? { n: 7 } : undefined) } as never;
+  h.services.numbers = { self: () => undefined, userOf: (ref: string) => (ref === HUMAN_ID ? { n: 1 } : undefined), deviceByRef: (ref: string) => (ref === 'dev_phone' ? { n: 7 } : undefined) } as never;
   for (const [id, name] of [['ag_lukas', 'Lukas'], ['ag_paula', 'Paula']]) h.org.add(agent(id, name));
   const lukas = h.chats.create({ agentIds: ['ag_lukas'], createdBy: HUMAN_ID });
   const paula = h.chats.create({ agentIds: ['ag_paula'], createdBy: HUMAN_ID });
