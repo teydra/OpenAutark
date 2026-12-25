@@ -16,13 +16,13 @@ function settle(context: CanvasRenderingContext2D, x: number, y: number) {
 }
 
 // The last tiles are cut to the picture. Safari draws all of a frame, whatever part is asked for (WebKit bug 260459), and would
-// press the black filling into the picture. So such a tile goes whole onto a canvas, and the part is taken from there.
-function still(edge: HTMLCanvasElement, frame: VideoFrame, { width, height }: Size) {
+// press the black filling into the picture. So such a tile goes whole onto a canvas that ends where the picture ends.
+function cut(edge: HTMLCanvasElement, frame: VideoFrame, tile: Size, { width, height }: Size) {
   edge.width = width;
   edge.height = height;
   const context = edge.getContext('2d');
   check(context, unavailable);
-  context.drawImage(frame, 0, 0, width, height);
+  context.drawImage(frame, 0, 0, tile.width, tile.height);
   settle(context, width / 2, height / 2);
   return edge;
 }
@@ -42,8 +42,9 @@ export async function video(photo: Photo, context: CanvasRenderingContext2D, sig
       const { width, height } = tile;
       const x = (i % columns) * width, y = Math.floor(i / columns) * height;
       if (x + width > photo.width || y + height > photo.height) {
+        const part = { width: Math.min(width, photo.width - x), height: Math.min(height, photo.height - y) };
         edge ??= document.createElement('canvas');
-        lay(context, still(edge, frame, tile), tile, x, y, tile, photo);
+        lay(context, cut(edge, frame, tile, part), part, x, y, part, photo);
       } else lay(context, frame, { width: frame.displayWidth, height: frame.displayHeight }, x, y, tile, photo);
       settle(context, x + width / 2, y + height / 2);
       seen.add(i);
