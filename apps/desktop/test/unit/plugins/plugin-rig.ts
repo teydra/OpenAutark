@@ -4,6 +4,7 @@
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
+import type { Db } from '../../../src/runtime/db/database.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { createSecurity } from '../../../src/runtime/security/service.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -17,9 +18,9 @@ export const plugin = (id: string): Extract<ClientScope, { kind: 'owner' }> => (
 export const HOUR = 3_600_000;
 export const LINE = 'The person wrote this line';
 
-/** A chat with a line of the person, their to-do and an agent's task. `title`: what the plugin "weather" calls itself. */
-export function rig(t: TestContext, title = 'Weather') {
-  const f = rpcFixture({ table: createHandlerTable() });
+/** A chat with a line of the person, their to-do and an agent's task. `title`: what the plugin "weather" calls itself. `db`: one that is there already; its caller closes it. */
+export function rig(t: TestContext, title = 'Weather', db?: Db) {
+  const f = rpcFixture({ table: createHandlerTable(), ...(db ? { db } : {}) });
   t.after(f.cleanup);
   f.services.settings.update({ security: securityDefaults('trust') } as SettingsPatch);
   const known = [{ id: 'weather', title }, { id: 'garden', title: 'Garden' }];

@@ -278,7 +278,7 @@ const tasks: Table = {
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);
     const task = repo.get(id);
-    repo.delete(id);
+    repo.delete(id, s.clock.now()); // deleted on another PC counts here too: a plugin of this one does not make it again
     s.bus.emit('task.removed', { id, ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
   },
   emit: (id, { s }) => { const view = s.tasks.get(id); if (view) s.bus.emit('task.upserted', view); },

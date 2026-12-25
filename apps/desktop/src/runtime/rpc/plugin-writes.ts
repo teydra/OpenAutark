@@ -13,11 +13,12 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { externalName, isPluginAuthor, pluginAuthor, pluginOf } from '../../shared/model/external-contacts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Origin } from '../../shared/model/origin.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { newTaskFields, taskFields } from '../tasks/fields.ts';
-import { TaskRepo } from '../tasks/repo.ts';
+import { TaskRepo, type DeletedTask } from '../tasks/repo.ts';
 import { threadOf } from '../tasks/thread.ts';
 import { bad, notFound, optText, type Obj } from './params.ts';
 import { costOf, endCost, isAgentWork, onAccount } from './plugin-wakes.ts';
@@ -142,16 +143,34 @@ function plainFields(o: Obj): Obj {
 /** Where its tasks come from, as the person reads it. */
 const originOf = (plugin: PluginWriter): Origin => ({ source: `plugin:${plugin.id}`, label: `Plugin "${externalName(plugin.author)}"` });
 
+/**
+ * What a plugin gets for a task a person deleted: nothing is made, and nothing fails either. A plugin that asks for its to-do on
+ * a timer has seldom thought of this case, and an error nobody catches would end its code. The task reads as it was asked for
+ * now, dropped at the time it was deleted; none of its old words are kept (tasks/repo.ts).
+ */
+function deletedView(plugin: PluginWriter, fields: ReturnType<typeof newTaskFields>, to: string, gone: DeletedTask): TaskView & { deleted: true } {
+  const owner = isHumanActor(to) ? { assigneeKind: 'human' as const } : to === 'team' ? { assigneeKind: 'team' as const } : { assigneeKind: 'agent' as const, assigneeId: to };
+  return {
+    id: gone.id, kind: fields.kind ?? 'todo', title: fields.title, notes: fields.notes ?? '', status: 'dropped', ...owner, createdBy: plugin.author,
+    priority: fields.priority ?? 0, ledger: { movedAt: gone.at }, sort: gone.at, rev: 0, createdAt: gone.at, updatedAt: gone.at, completedAt: gone.at,
+    steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false, deleted: true,
+  };
+}
+
 export function createAsPlugin(ctx: Ctx, plugin: PluginWriter, o: Obj): Promise<TaskView> {
   without(o, NOT_ON_A_TASK, TASK_HAS);
   const s = ctx.services;
   const to = receiver(o, 'human');
   const fields = newTaskFields(plainFields(o));
   const cost = costOf(to);
-  ownQuest(s, plugin, fields.parentId, cost === 'work');
   const key = optText(o, 'clientId', { max: 100 });
   const clientId = key ? ownKey(plugin, key) : undefined;
-  const again = clientId !== undefined && new TaskRepo(s.db).byClientId(`cli:${clientId}`) !== undefined; // the same task once more (tasks/create.ts): nobody hears of it twice
+  const repo = new TaskRepo(s.db);
+  const again = clientId !== undefined && repo.byClientId(`cli:${clientId}`) !== undefined; // the same task once more (tasks/create.ts): nobody hears of it twice
+  const gone = again ? undefined : (clientId ? repo.deleted(`cli:${clientId}`) : undefined)
+    ?? (fields.parentId && !repo.get(fields.parentId) ? repo.deletedAs(fields.parentId, `cli:${ownKey(plugin, '')}`) : undefined); // nor does anything go into a quest they deleted
+  if (gone) return Promise.resolve(deletedView(plugin, fields, to, gone));
+  ownQuest(s, plugin, fields.parentId, cost === 'work');
   return onAccount(s, plugin.id, again ? 'nobody' : cost, fields.parentId, () => s.tasks.createTo({ ...fields, origin: originOf(plugin), ...(clientId ? { clientId } : {}), createdBy: plugin.author }, to));
 }
 

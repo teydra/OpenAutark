@@ -1,5 +1,6 @@
 // How often a plugin's lines may wake the agents of a chat (delivery-route.ts asks). A plugin is a program: one that answers
-// every line of an agent would keep it running, and paying, forever. Two limits, in memory only:
+// every line of an agent would keep it running, and paying, forever. Two limits, in memory only: a new start of Autark counts them
+// anew, and the account of a plugin over all its chats (plugin-account.ts), which is kept, holds above them.
 //  - back-and-forth: a plugin and the agents taking turns, 8 lines (4 each) with no work between them. An agent's line that
 //    carries work starts the count over. A plugin's line is an answer only within 2 minutes after the agent's: one that
 //    reports on a timer is not in a conversation, and its next line starts anew.

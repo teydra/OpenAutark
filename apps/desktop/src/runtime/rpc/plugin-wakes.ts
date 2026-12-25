@@ -2,6 +2,7 @@
 //  - the account, 60 wakes of agents an hour and 200 a day, its lines included. While it rests, a call that would wake an agent
 //    is refused; one that wakes nobody always goes, however many there are: a to-do for the person, a change to it, its end.
 //  - 100 times a day it hands agents work, or changes work they have.
+// Both counts are the account's, so both hold over a new start of Autark.
 // Refused before anything is written, because what a write sets off (events, lines, wakes) is not taken back. So this file says
 // beforehand whether an agent would hear of it, rather once too often, and what really woke is counted either way.
 // Owns: those two answers for tasks.create, update, give and finish of a plugin. Never: whose task it is (plugin-writes.ts), or
@@ -19,8 +20,6 @@ import { giversNearestFirst } from '../tasks/givers.ts';
 
 /** Work it hands agents in a day, a change to their work included. */
 export const PLUGIN_GIVES_A_DAY = 100;
-const DAY = 24 * 3_600_000;
-const given = new WeakMap<object, Map<string, number[]>>();
 
 /** `work`: it hands an agent work or changes it; `hears`: an agent hears of the end; `nobody`: no agent wakes. */
 export type Cost = 'work' | 'hears' | 'nobody';
@@ -49,13 +48,6 @@ function chatOf(s: RuntimeServices, taskId: string | null | undefined): string |
   return top;
 }
 
-const givesOf = (s: RuntimeServices, plugin: string): number[] => (given.get(s.db)?.get(plugin) ?? []).filter((at) => at > s.clock.now() - DAY);
-
-function setGives(s: RuntimeServices, plugin: string, times: number[]): void {
-  if (!given.has(s.db)) given.set(s.db, new Map());
-  given.get(s.db)!.set(plugin, times);
-}
-
 function limited(plugin: string, message: string): WorkforceError {
   return new WorkforceError('rate_limited', message, { details: { plugin } });
 }
@@ -68,7 +60,7 @@ function room(s: RuntimeServices, plugin: string, cost: Cost): void {
     const most = full === 'hour' ? `${PLUGIN_ACCOUNT.perHour} times in an hour` : `${PLUGIN_ACCOUNT.perDay} times in a day`;
     throw limited(plugin, `The lines and tasks of this plugin woke agents ${most}, and that is the most they can. It goes on by itself once half of that is left. What still goes: a task for the person ('human'), the end of a task no agent waits for, and a line, which stands in its chat and wakes nobody.`);
   }
-  if (cost === 'work' && givesOf(s, plugin).length >= PLUGIN_GIVES_A_DAY) {
+  if (cost === 'work' && pluginAccount(s).gives(plugin, s.clock.now()) >= PLUGIN_GIVES_A_DAY) {
     throw limited(plugin, `This plugin gave the agents work ${PLUGIN_GIVES_A_DAY} times in the last 24 hours, and that is the most it can. A task for the person ('human') still goes.`);
   }
 }
@@ -88,15 +80,13 @@ export function onAccount(s: RuntimeServices, plugin: string, cost: Cost, place:
   const woke = account.counting(s.wakes, plugin, now, chat, () => { result = write(); });
   if (cost !== 'work') return result;
   const later = woke.length ? undefined : account.add(plugin, now, chat); // its agent hears later: at the task's time, or once one is chosen
-  setGives(s, plugin, [...givesOf(s, plugin), now]);
+  account.give(plugin, now);
   if (!(result instanceof Promise)) return result;
   return result.then((task) => {
-    if (!chat) for (const wake of later ? [later] : woke) wake.chat = chatOf(s, task.id); // a new task: its chat is its own
+    if (!chat) account.place(plugin, later ? [later] : woke, chatOf(s, task.id), s.clock.now()); // a new task: its chat is its own
     return task;
   }, (error: unknown) => { // it failed, and calls that came meanwhile have counted too: only its own go
-    if (later) account.drop(plugin, later);
-    const gives = givesOf(s, plugin);
-    if (gives.includes(now)) setGives(s, plugin, gives.toSpliced(gives.indexOf(now), 1));
+    account.takeBack(plugin, now, later, s.clock.now());
     throw error;
   });
 }

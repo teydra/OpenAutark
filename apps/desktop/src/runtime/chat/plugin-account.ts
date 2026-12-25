@@ -5,12 +5,16 @@
 //  - What is counted is the wake itself (WakeQueue.onChange), one for each agent: what wakes nobody costs nothing, however much
 //    of it a plugin writes, and a new way to wake somebody is counted without being named here.
 //  - A person's line in a chat takes the wakes of that chat out: a plugin a person talks through never runs dry.
-// It counts by the plugin's id, so neither a new title nor a new start of its code is a way around. In memory only: a plugin
-// cannot start Autark again. What a full account means is said where the plugin writes: a line stands and wakes nobody
-// (delivery-route.ts), a task call that would wake an agent is refused (rpc/plugin-wakes.ts).
-// Owns: this count. Never: wakes, refuses, or writes lines.
+//  - Beside the wakes stands how often it gave agents work (rpc/plugin-wakes.ts has that limit).
+// It counts by the plugin's id, so neither a new title nor a new start of its code is a way around. Nor is a new start of
+// Autark: each count is written to the database as it changes (kv, one row for each plugin) and read once at the start. What is
+// older than a day falls out, so a row stays small. What a full account means is said where the plugin writes: a line stands and
+// wakes nobody (delivery-route.ts), a task call that would wake an agent is refused (rpc/plugin-wakes.ts).
+// Owns: these counts and their rows. Never: wakes, refuses, or writes lines.
 
 import type { WakeQueue } from '../contracts/wakes.ts';
+import type { Db } from '../db/database.ts';
+import { KvRepo } from '../store/kv.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -22,23 +26,61 @@ export type FullAccount = 'hour' | 'day';
 
 /** One agent that woke, and in which chat; without one no line of a person takes it out. */
 export interface Woke { at: number; chat?: string }
-/** `told`: the chats that say already that the account rests. */
-interface Book { wakes: Woke[]; full?: FullAccount; told: Set<string> }
+/** What is kept of a plugin. `gives`: when it gave agents work. */
+interface Kept { wakes: Woke[]; gives: number[]; full?: FullAccount }
+/** `told`: the chats that say already that the account rests. In memory only: after a restart a chat may say it once more. */
+interface Book extends Kept { told: Set<string> }
+
+const KEPT = 'plugin.account';
 
 export class PluginAccount {
   private readonly books = new Map<string, Book>();
+  private readonly kv: KvRepo;
+
+  constructor(db: Db) {
+    this.kv = new KvRepo(db);
+    for (const { key, value } of this.kv.list<Partial<Kept> | undefined>(KEPT)) {
+      this.books.set(key, { wakes: value?.wakes ?? [], gives: value?.gives ?? [], full: value?.full, told: new Set() });
+    }
+  }
+
+  private open(plugin: string): Book {
+    let book = this.books.get(plugin);
+    if (!book) this.books.set(plugin, book = { wakes: [], gives: [], told: new Set() });
+    return book;
+  }
+
+  /** Lets go what is older than a day. A time that is still to come, from a clock that ran ahead, is now: it locks for no longer. */
+  private tidy(plugin: string, book: Book, now: number): void {
+    const ahead = book.wakes.some(({ at }) => at > now) || book.gives.some((at) => at > now);
+    if (ahead) {
+      for (const woke of book.wakes) woke.at = Math.min(woke.at, now);
+      book.gives = book.gives.map((at) => Math.min(at, now));
+    }
+    book.wakes = book.wakes.filter(({ at }) => now - at < DAY);
+    book.gives = book.gives.filter((at) => now - at < DAY);
+    if (ahead) this.keep(plugin, book, now);
+  }
+
+  private keep(plugin: string, book: Book, now: number): void {
+    const { wakes, gives, full } = book;
+    if (wakes.length || gives.length || full) this.kv.set(KEPT, plugin, { wakes, gives, full } satisfies Kept, now);
+    else this.kv.delete(KEPT, plugin);
+  }
 
   /** The limit this plugin rests at now; undefined while there is room. */
   full(plugin: string, now: number): FullAccount | undefined {
     const book = this.books.get(plugin);
     if (!book) return undefined;
-    book.wakes = book.wakes.filter(({ at }) => now - at < DAY);
+    this.tidy(plugin, book, now);
+    const was = book.full;
     const inDay = book.wakes.length;
     const inHour = book.wakes.filter(({ at }) => now - at < HOUR).length;
     if (book.full === 'day' && inDay > PLUGIN_ACCOUNT.perDay / 2) return 'day';
     if (book.full === 'hour' && inHour > PLUGIN_ACCOUNT.perHour / 2) return 'hour';
     book.full = inDay >= PLUGIN_ACCOUNT.perDay ? 'day' : inHour >= PLUGIN_ACCOUNT.perHour ? 'hour' : undefined;
     if (!book.full) book.told.clear();
+    if (book.full !== was) this.keep(plugin, book, now);
     return book.full;
   }
 
@@ -56,17 +98,40 @@ export class PluginAccount {
 
   /** One wake that comes later: of work whose agent is chosen in a moment, or whose time is not here yet. */
   add(plugin: string, now: number, chat?: string): Woke {
-    let book = this.books.get(plugin);
-    if (!book) this.books.set(plugin, book = { wakes: [], told: new Set() });
+    const book = this.open(plugin);
+    this.tidy(plugin, book, now);
     const woke: Woke = { at: now, chat };
     book.wakes.push(woke);
+    this.keep(plugin, book, now);
     return woke;
   }
 
-  /** A wake that was counted for a write that then failed. */
-  drop(plugin: string, woke: Woke): void {
+  /** These wakes belong to `chat`: a new task's own, known only once the task is there. */
+  place(plugin: string, wakes: readonly Woke[], chat: string | undefined, now: number): void {
+    for (const woke of wakes) woke.chat = chat;
+    if (wakes.length) this.keep(plugin, this.open(plugin), now);
+  }
+
+  /** How often it gave agents work within a day. */
+  gives(plugin: string, now: number): number {
     const book = this.books.get(plugin);
-    if (book) book.wakes = book.wakes.filter((other) => other !== woke);
+    if (book) this.tidy(plugin, book, now);
+    return book?.gives.length ?? 0;
+  }
+
+  /** It gives agents work now. */
+  give(plugin: string, now: number): void {
+    const book = this.open(plugin);
+    book.gives.push(now);
+    this.keep(plugin, book, now);
+  }
+
+  /** The work it gave at `at` was not made after all, nor did `woke`, the wake counted for it, come. */
+  takeBack(plugin: string, at: number, woke: Woke | undefined, now: number): void {
+    const book = this.open(plugin);
+    if (woke) book.wakes = book.wakes.filter((other) => other !== woke);
+    if (book.gives.includes(at)) book.gives.splice(book.gives.indexOf(at), 1);
+    this.keep(plugin, book, now);
   }
 
   /** Whether this chat has yet to say that the account rests; true once in each rest. */
@@ -78,21 +143,22 @@ export class PluginAccount {
   }
 
   /** A person wrote in this chat: its wakes leave every account. */
-  release(chat: string): void {
-    for (const book of this.books.values()) {
+  release(chat: string, now: number): void {
+    for (const [plugin, book] of this.books) {
       const others = book.wakes.filter((woke) => woke.chat !== chat);
       if (others.length === book.wakes.length) continue;
       book.wakes = others;
       book.full = undefined; // counted anew: the rest ends unless the others fill it alone
+      this.keep(plugin, book, now);
     }
   }
 }
 
-const accounts = new WeakMap<object, PluginAccount>();
+const accounts = new WeakMap<Db, PluginAccount>();
 
 /** The one account book of this company, for the lines and the tasks alike. */
-export function pluginAccount(s: { db: object }): PluginAccount {
+export function pluginAccount(s: { db: Db }): PluginAccount {
   let account = accounts.get(s.db);
-  if (!account) accounts.set(s.db, account = new PluginAccount());
+  if (!account) accounts.set(s.db, account = new PluginAccount(s.db));
   return account;
 }

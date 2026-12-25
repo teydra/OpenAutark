@@ -317,7 +317,7 @@ export class TaskServiceImpl implements TaskService {
   remove(id: string, by: string): void {
     const task = this.require(id);
     const parts = this.repo.children(id); // its to-dos go with it (ON DELETE CASCADE)
-    this.repo.delete(id);
+    this.repo.delete(id, this.s.clock.now());
     this.life.removed(task, by, parts);
     for (const gone of [task, ...parts]) dropThread(this.s, gone.id); // its room goes with it, and each part's thread from before one log (P4)
     this.s.bus.emit('task.removed', { id, ...(task.conversationId ? { conversationId: task.conversationId } : {}) });

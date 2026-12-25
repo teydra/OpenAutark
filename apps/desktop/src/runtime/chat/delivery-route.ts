@@ -121,7 +121,7 @@ export class DeliveryRouter {
   }
 
   route(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
-    if (message.authorKind === 'human' && message.kind === 'text') pluginAccount(this.s).release(message.conversationId);
+    if (message.authorKind === 'human' && message.kind === 'text') pluginAccount(this.s).release(message.conversationId, this.s.clock.now());
     const spread = () => this.spread(message, members, important, evidence);
     if (!isPluginAuthor(message.authorId)) return spread();
     pluginAccount(this.s).counting(this.s.wakes, pluginKey(message.authorId), this.s.clock.now(), message.conversationId, spread);
