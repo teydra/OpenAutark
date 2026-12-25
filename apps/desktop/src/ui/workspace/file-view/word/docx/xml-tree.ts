@@ -1,6 +1,6 @@
 // A docx part as small trees: the reader asks an element for its children in any order, which a stream of tags cannot answer. The
 // body is handed out child by child (one paragraph, one table), so a long document never stands in memory twice.
-// Owns: the tree and how deep it may go, looking things up in it, and the way docx writes switches and lengths. Never: knows what an
+// Owns: the tree, how deep and how large it may go and how much is looked at in all, looking things up in it, and the way docx writes switches and lengths. Never: knows what an
 // element means, except where the words of too deep a place are kept.
 
 import { attr, xmlTokens } from '../../../../../shared/files/xml-scan.ts';
@@ -9,6 +9,30 @@ export interface Elem { name: string; attrs: string; kids: (Elem | string)[] }
 
 /** Deeper than any real document, so that no walk of the tree runs out of stack. What stands below it keeps its words (`Below`). */
 const DEPTH = 200;
+
+/** So many elements and texts one tree may hold: a table with about 26,000 cells as Word writes them. */
+const TREE = 450_000;
+/** So many children one document may have looked at. Every walk over a tree counts, so whatever a file holds, reading it ends. */
+const LOOKS = 40_000_000;
+/** Reading one tag or text out of a part takes as long as so many looks, and as so many when a tree begins with it. */
+const TOKEN = 6;
+const START = 24;
+
+let looks = LOOKS;
+let short = false;
+
+/** A reader calls it once for each document. Two that are read at the same time share what is left. */
+export function startLooking(most = LOOKS): void { looks = most; short = false; }
+
+/** Whether a limit ended a tree or a walk since then: the document is shown as far as it was read. */
+export const endedEarly = (): boolean => short;
+
+function spend(many: number): boolean {
+  looks -= many;
+  if (looks >= 0) return true;
+  short = true;
+  return false;
+}
 
 const make = (name: string, attrs: string): Elem => ({ name, attrs, kids: [] });
 
@@ -39,9 +63,12 @@ export function* treesIn(xml: string, container?: string): Generator<Elem> {
   const stack: Elem[] = [];
   let over = 0; // open elements past DEPTH
   let below: Below | undefined;
+  let size = 0; // of the tree being built
   for (const token of xmlTokens(xml)) {
+    if (!spend(stack.length ? TOKEN : START)) break;
     if (!inside) { if (token.kind === 'open' && token.name === container && !token.empty) inside = true; continue; }
     const parent = stack[stack.length - 1];
+    if (!parent) size = 0; else if (token.kind !== 'close' && ++size > TREE) { short = true; break; }
     if (token.kind === 'text') { if (below) below.text(token.text); else parent?.kids.push(token.text); continue; }
     if (token.kind === 'open') {
       if (stack.length === DEPTH && !token.empty) { over++; below ??= new Below(stack); below.open(token.name); continue; }
@@ -56,7 +83,7 @@ export function* treesIn(xml: string, container?: string): Generator<Elem> {
     if (parent.name !== token.name) { // a stray end tag: closes up to its start when there is one, else nothing
       let at = stack.length - 1;
       while (at >= 0 && stack[at].name !== token.name) at--;
-      if (at < 0) continue;
+      if (at < 0) { spend(stack.length); continue; }
       const [first] = stack.splice(at);
       if (at === 0) yield first;
       continue;
@@ -64,7 +91,7 @@ export function* treesIn(xml: string, container?: string): Generator<Elem> {
     stack.pop();
     if (stack.length === 0) yield parent;
   }
-  if (stack.length) yield stack[0]; // the part ends too early: what came is shown
+  if (stack.length) yield stack[0]; // the part ends too early, or a limit is reached: what came is shown
 }
 
 export function rootOf(xml: string | undefined): Elem {
@@ -73,7 +100,10 @@ export function rootOf(xml: string | undefined): Elem {
 }
 
 export function* elems(of: Elem | undefined, name?: string): Generator<Elem> {
-  if (of) for (const kid of of.kids) if (typeof kid !== 'string' && (name === undefined || kid.name === name)) yield kid;
+  if (of) for (const kid of of.kids) {
+    if (!spend(1)) return;
+    if (typeof kid !== 'string' && (name === undefined || kid.name === name)) yield kid;
+  }
 }
 
 export function kid(of: Elem | undefined, name: string): Elem | undefined {
@@ -81,9 +111,27 @@ export function kid(of: Elem | undefined, name: string): Elem | undefined {
   return undefined;
 }
 
+/** The elements of `all` in order, but in place of those that only wrap others what stands in them. The open ones are a list, so a
+ *  step costs the same however many stand around it. */
+export function* unwrapped(all: Iterator<Elem, unknown>, wraps: (one: Elem) => boolean): Generator<Elem> {
+  const open = [all];
+  while (open.length) {
+    const next = open[open.length - 1].next();
+    if (next.done) open.pop();
+    else if (wraps(next.value)) open.push(elems(next.value));
+    else yield next.value;
+  }
+}
+
 /** Every element called `name` anywhere below, in order. */
 export function* deep(of: Elem | undefined, name: string): Generator<Elem> {
-  for (const one of elems(of)) { if (one.name === name) yield one; yield* deep(one, name); }
+  const open = [elems(of)];
+  while (open.length) {
+    const next = open[open.length - 1].next();
+    if (next.done) { open.pop(); continue; }
+    if (next.value.name === name) yield next.value;
+    open.push(elems(next.value));
+  }
 }
 
 export const first = (of: Elem | undefined, name: string): Elem | undefined => deep(of, name).next().value ?? undefined;
@@ -95,7 +143,10 @@ export const val = (of: Elem | undefined, name: string): string | undefined => a
 
 export function textIn(of: Elem | undefined): string {
   let out = '';
-  for (const one of of?.kids ?? []) out += typeof one === 'string' ? one : textIn(one);
+  for (const one of of?.kids ?? []) {
+    if (!spend(1)) break;
+    out += typeof one === 'string' ? one : textIn(one);
+  }
   return out;
 }
 

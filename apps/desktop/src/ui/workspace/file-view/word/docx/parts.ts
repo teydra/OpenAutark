@@ -7,6 +7,9 @@ import type { Zip } from '../../unzip.ts';
 import type { Part } from './story.ts';
 import { usualPrefix } from './xml-tree.ts';
 
+/** So many letters of a list of relationships are read: tens of thousands of links. */
+const LIST = 4_000_000;
+
 /** A part with its text, and the files it names by what they are for ("styles", "numbering"). */
 export interface OpenPart extends Part { xml: string; byKind: Map<string, string> }
 
@@ -15,7 +18,7 @@ export async function openPart(zip: Zip, name: string): Promise<OpenPart | undef
   if (xml === undefined) return undefined;
   const cut = name.lastIndexOf('/');
   const folder = name.slice(0, Math.max(0, cut));
-  const list = await zip.text(`${folder ? `${folder}/` : ''}_rels/${name.slice(cut + 1)}.rels`).catch(() => undefined) ?? '';
+  const list = (await zip.text(`${folder ? `${folder}/` : ''}_rels/${name.slice(cut + 1)}.rels`).catch(() => undefined) ?? '').slice(0, LIST);
   const part: OpenPart = { name, xml: usualPrefix(xml), files: new Map(), links: new Map(), byKind: new Map() };
   for (const { id, type, target } of relationships(list, folder)) {
     part.files.set(id, target);

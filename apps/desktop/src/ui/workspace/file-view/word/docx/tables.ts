@@ -6,7 +6,7 @@ import { hexColour, paragraph, WORD_LIMITS, type Block, type Cell, type Edges, t
 import { allEdges, lay, shading, type AllEdges } from './props.ts';
 import type { Setting, Story } from './story.ts';
 import { layLayer, type TableLayer, type TableStyle } from './styles.ts';
-import { at, elems, isOn, kid, points, toggle, val, type Elem } from './xml-tree.ts';
+import { at, elems, isOn, kid, points, toggle, unwrapped, val, type Elem } from './xml-tree.ts';
 
 interface Place { tc: Elem; tcPr?: Elem; column: number; cell: Cell; /** The cell above it goes on here. */ under?: Place; /** Others were merged into it: its `tc` is a copy. */ joined?: boolean }
 
@@ -15,10 +15,7 @@ const LONG = 40;
 
 /** Rows and cells may be wrapped in content controls and tracked changes. */
 function* inside(of: Elem, name: string): Generator<Elem> {
-  for (const one of elems(of)) {
-    if (one.name === name) yield one;
-    else if (/^w:(?:sdt|sdtContent|customXml|ins|moveTo)$/.test(one.name)) yield* inside(one, name);
-  }
+  for (const one of unwrapped(elems(of), (one) => /^w:(?:sdt|sdtContent|customXml|ins|moveTo)$/.test(one.name))) if (one.name === name) yield one;
 }
 
 const count = (raw: string | undefined): number => { const n = Number(raw ?? 1); return Number.isInteger(n) && n > 0 ? Math.min(n, WORD_LIMITS.columns) : 1; };
@@ -85,7 +82,7 @@ export function tableBlocks(tbl: Elem, story: Story, setting: Setting): Block[] 
       const whole = layers.reduce(layLayer, style.whole);
       const blocks = trimmed(story.inner(place.tc, { run: whole.run, para: whole.para, depth: setting.depth + 1, margin: setting.margin }));
       if (place.under) { // a cell that is hidden under the one above: normally empty, but if there are words they are kept
-        if (blocks.some((block) => block.kind !== 'paragraph' || block.inlines.length > 0)) place.under.cell.blocks.push(...blocks);
+        if (blocks.some((block) => block.kind !== 'paragraph' || block.inlines.length > 0)) for (const one of blocks) place.under.cell.blocks.push(one);
         continue;
       }
       cell.blocks = blocks;

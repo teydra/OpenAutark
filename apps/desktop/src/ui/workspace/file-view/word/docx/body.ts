@@ -116,7 +116,7 @@ export class TextStory implements Story {
     open.pieces.forEach((inlines, index) => {
       if (index) this.push({ kind: 'page' }, flow);
       const first = index === 0;
-      if (!alone && !mark?.text && inlines.every((inline) => inline.kind === 'spot')) { this.spots.push(...inlines.flatMap((inline) => (inline.kind === 'spot' ? [inline.name] : []))); return; }
+      if (!alone && !mark?.text && inlines.every((inline) => inline.kind === 'spot')) { for (const inline of inlines) if (inline.kind === 'spot') this.spots.push(inline.name); return; }
       const next = paragraph(farTabs(inlines, para.far ?? 0), { ...shape });
       if (first && mark?.text) next.mark = { text: mark.text, look: markLook };
       const now = { paragraph: next, style: styleId, close: para.close === true, frame: next.edges ? JSON.stringify(next.edges) : undefined };

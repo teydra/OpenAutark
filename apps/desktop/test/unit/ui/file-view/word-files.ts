@@ -74,7 +74,7 @@ const PAGE = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="14
 type Rel = [id: string, type: string, target: string];
 const relations = (list: Rel[]): string => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id, type, target]) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${esc(target)}"${/^(?:https?|mailto|javascript|file):/.test(target) ? ' TargetMode="External"' : ''}/>`).join('')}</Relationships>`;
 
-/** A whole document out of its body; `parts`: more files in "word/", each with what it refers to. */
+/** A whole document out of its body; `parts`: more files in "word/", or others in place of the usual ones, each with what it refers to. */
 export function word(body: string, list: Rel[] = [], parts: { name: string; data: string | Buffer; rels?: Rel[] }[] = []): Uint8Array<ArrayBuffer> {
   const entries: FixtureEntry[] = [
     { name: '[Content_Types].xml', data: '<Types/>' }, { name: '_rels/.rels', data: relations([['rId1', 'officeDocument', 'word/document.xml']]) },
@@ -83,7 +83,8 @@ export function word(body: string, list: Rel[] = [], parts: { name: string; data
     { name: 'word/styles.xml', data: STYLES }, { name: 'word/numbering.xml', data: NUMBERING }, { name: 'word/theme/theme1.xml', data: THEME },
   ];
   for (const part of parts) {
-    entries.push({ name: `word/${part.name}`, data: part.data });
+    const usual = entries.find((entry) => entry.name === `word/${part.name}`);
+    if (usual) usual.data = part.data; else entries.push({ name: `word/${part.name}`, data: part.data });
     if (part.rels) entries.push({ name: `word/_rels/${part.name}.rels`, data: relations(part.rels) });
   }
   return own(zip(entries));

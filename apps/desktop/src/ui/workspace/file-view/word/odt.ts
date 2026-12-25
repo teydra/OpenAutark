@@ -6,7 +6,7 @@ import { localName, xmlTokens } from '../../../../shared/files/xml-scan.ts';
 import { CannotShow } from '../view-file.ts';
 import { Zip } from '../unzip.ts';
 import { pictures } from './docx/parts.ts';
-import { at, elems, kid, points, textIn, type Elem } from './docx/xml-tree.ts';
+import { at, elems, endedEarly, kid, points, startLooking, textIn, type Elem } from './docx/xml-tree.ts';
 import { addText, newDocument, paragraph, safeLink, WORD_LIMITS, type Block, type FlowDocument, type Inline, type Look, type Picture, type Row, type Table } from './model.ts';
 import { Lists, Styles, type ListContext } from './odt-styles.ts';
 
@@ -47,6 +47,7 @@ function* items(xml: string, content: boolean): Generator<{ body: boolean; node:
 }
 
 export async function readOdt(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocument> {
+  startLooking();
   const zip = new Zip(bytes);
   const manifest = await zip.text('META-INF/manifest.xml');
   if (manifest) for (const tag of xmlTokens(manifest)) {
@@ -76,6 +77,7 @@ export async function readOdt(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocum
   }
   const load = pictures(zip);
   for (const [image, name] of story.pending) image.blob = await load(name);
+  if (endedEarly()) story.doc.cut = true;
   return story.doc;
 }
 

@@ -18,6 +18,9 @@ export interface Styles {
   table(id: string | undefined): TableStyle;
 }
 
+/** The looks a table style can hold beside its own (tables.ts, `layersFor`). */
+const PARTS = new Set(['band1Vert', 'band2Vert', 'band1Horz', 'band2Horz', 'firstCol', 'lastCol', 'firstRow', 'lastRow', 'nwCell', 'neCell', 'swCell', 'seCell']);
+
 const emptyLayer = (): TableLayer => ({ run: {}, para: {}, edges: {} });
 
 function layer(of: Elem, theme: Theme): TableLayer {
@@ -47,81 +50,55 @@ export function readStyles(root: Elem, theme: Theme): Styles {
     if (standard !== undefined && isOn(standard)) usual.set(kind, id);
   }
 
-  /** The style and what it builds on, the ground first. A circle ends where it closes. */
-  const chain = (id: string | undefined, kind: string): Elem[] => {
-    const out: Elem[] = [];
-    let next = id !== undefined && all.has(id) ? id : usual.get(kind);
-    while (next !== undefined && out.length < 40) {
-      const style = all.get(next);
-      if (!style || out.includes(style)) break;
-      out.unshift(style);
-      next = val(style, 'w:basedOn');
-    }
-    return out;
+  /** What a style comes to: what it builds on, then its own on top. Each style is worked out once and kept, not once for every name
+   *  that leads to it; names nobody defined share the usual style. A circle ends where it closes. */
+  const finished = <T>(kind: string, ground: T, over: (under: T, style: Elem) => T): ((id: string | undefined) => T) => {
+    const known = new Map<string, T>();
+    return (id) => {
+      const open = new Map<string, Elem>();
+      let next = id !== undefined && all.has(id) ? id : usual.get(kind);
+      while (next !== undefined && !known.has(next) && !open.has(next)) {
+        const style = all.get(next);
+        if (!style) break;
+        open.set(next, style);
+        next = val(style, 'w:basedOn');
+      }
+      let so = (next === undefined ? undefined : known.get(next)) ?? ground;
+      for (const [name, style] of [...open].reverse()) { so = over(so, style); known.set(name, so); }
+      return so;
+    };
   };
 
-  const levelOf = (styles: Elem[], outline: number | undefined): number | undefined => {
-    for (let index = styles.length - 1; index >= 0; index--) {
-      const name = val(styles[index], 'w:name') ?? '';
-      const heading = /^heading ([1-9])$/i.exec(name)?.[1];
-      if (heading) return Number(heading);
-      if (/^title$/i.test(name)) return 1;
-    }
-    return outline !== undefined && outline < 9 ? outline + 1 : undefined;
+  const headingOf = (style: Elem): number | undefined => {
+    const name = val(style, 'w:name') ?? '';
+    return /^title$/i.test(name) ? 1 : Number(/^heading ([1-9])$/i.exec(name)?.[1] ?? 0) || undefined;
   };
 
-  const paragraphs = new Map<string, ParaStyle>();
-  const tables = new Map<string, TableStyle>();
-  const characters = new Map<string, RunProps>();
+  const paragraph = finished<ParaStyle & { heading?: number }>('paragraph', { run: {}, para: {} }, (under, style) => {
+    const own = paraProps(kid(style, 'w:pPr'), theme);
+    // a list's own indents go before those of the styles below it
+    const para = lay(own.list === undefined ? under.para : { ...under.para, start: undefined, first: undefined }, own);
+    const heading = headingOf(style) ?? under.heading;
+    return { run: lay(under.run, runProps(kid(style, 'w:rPr'), theme)), para, heading, level: heading ?? (para.outline !== undefined && para.outline < 9 ? para.outline + 1 : undefined) };
+  });
+
+  const character = finished<RunProps>('character', {}, (under, style) => lay(under, runProps(kid(style, 'w:rPr'), theme)));
+
+  const table = finished<TableStyle>('table', { whole: emptyLayer(), parts: new Map(), rowBand: 1, columnBand: 1 }, (under, style) => {
+    const size = (name: string) => { const n = Number(val(kid(style, 'w:tblPr'), name) ?? NaN); return n >= 1 && n <= 100 ? n : undefined; };
+    const parts = new Map(under.parts);
+    for (const part of elems(style, 'w:tblStylePr')) {
+      const kind = at(part, 'w:type') ?? '';
+      if (PARTS.has(kind)) parts.set(kind, layLayer(parts.get(kind) ?? emptyLayer(), layer(part, theme)));
+    }
+    return { whole: layLayer(under.whole, layer(style, theme)), parts, rowBand: size('w:tblStyleRowBandSize') ?? under.rowBand, columnBand: size('w:tblStyleColBandSize') ?? under.columnBand };
+  });
 
   return {
     base: { run: runProps(kid(kid(defaults, 'w:rPrDefault'), 'w:rPr'), theme), para: paraProps(kid(kid(defaults, 'w:pPrDefault'), 'w:pPr'), theme) },
-    paragraph(id) {
-      const key = id ?? '';
-      let known = paragraphs.get(key);
-      if (!known) {
-        const styles = chain(id, 'paragraph');
-        let run: RunProps = {};
-        let para: ParaProps = {};
-        for (const style of styles) {
-          run = lay(run, runProps(kid(style, 'w:rPr'), theme));
-          const own = paraProps(kid(style, 'w:pPr'), theme);
-          if (own.list !== undefined) para = { ...para, start: undefined, first: undefined }; // a list's own indents go before those of the styles below it
-          para = lay(para, own);
-        }
-        known = { run, para, level: levelOf(styles, para.outline) };
-        paragraphs.set(key, known);
-      }
-      return known;
-    },
-    character(id) {
-      if (id === undefined || !all.has(id)) return {};
-      let known = characters.get(id);
-      if (!known) {
-        known = chain(id, 'character').reduce<RunProps>((run, style) => lay(run, runProps(kid(style, 'w:rPr'), theme)), {});
-        characters.set(id, known);
-      }
-      return known;
-    },
-    table(id) {
-      const key = id ?? '';
-      let known = tables.get(key);
-      if (!known) {
-        known = { whole: emptyLayer(), parts: new Map(), rowBand: 1, columnBand: 1 };
-        for (const style of chain(id, 'table')) {
-          known.whole = layLayer(known.whole, layer(style, theme));
-          const size = (name: string) => { const n = Number(val(kid(style, 'w:tblPr'), name) ?? NaN); return n >= 1 && n <= 100 ? n : undefined; };
-          known.rowBand = size('w:tblStyleRowBandSize') ?? known.rowBand;
-          known.columnBand = size('w:tblStyleColBandSize') ?? known.columnBand;
-          for (const part of elems(style, 'w:tblStylePr')) {
-            const kind = at(part, 'w:type') ?? '';
-            known.parts.set(kind, layLayer(known.parts.get(kind) ?? emptyLayer(), layer(part, theme)));
-          }
-        }
-        tables.set(key, known);
-      }
-      return known;
-    },
+    paragraph,
+    character: (id) => (id === undefined || !all.has(id) ? {} : character(id)),
+    table,
   };
 }
 

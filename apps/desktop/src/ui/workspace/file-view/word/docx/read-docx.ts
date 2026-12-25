@@ -5,7 +5,7 @@
 
 import { CannotShow } from '../../view-file.ts';
 import { Zip } from '../../unzip.ts';
-import { addText, isEmpty, newDocument, paragraph, paragraphsOf, WORD_LIMITS, wordsOf, type Block, type FlowDocument, type Note } from '../model.ts';
+import { addText, isEmpty, newDocument, paragraph, paragraphsOf, WORD_LIMITS, wordsOf, type Block, type FlowDocument, type Inline, type Note } from '../model.ts';
 import { formatNumber } from '../numbers.ts';
 import { newFlow, PLAIN, TextStory } from './body.ts';
 import { numberStyle, readNumbering } from './numbering.ts';
@@ -13,14 +13,17 @@ import { openPart, pictures, sidePart, type OpenPart } from './parts.ts';
 import type { Shared } from './story.ts';
 import { readStyles } from './styles.ts';
 import { readTheme } from './theme.ts';
-import { at, elems, kid, points, rootOf, toggle, treesIn, val, type Elem } from './xml-tree.ts';
+import { at, elems, endedEarly, kid, points, rootOf, startLooking, toggle, treesIn, unwrapped, val, type Elem } from './xml-tree.ts';
 
 /** What headers, footers and notes may take besides the text itself. */
 const AROUND = { blocks: 10_000, cells: 20_000 };
+/** Where the text is cut, so many more of its paragraphs and tables are searched for the end of the section. */
+const SEARCH = 20_000;
 /** So long the reader works before the page may draw again. */
 const SLICE_MS = 80;
 
 export async function readDocx(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocument> {
+  startLooking();
   const zip = new Zip(bytes);
   const main = await openPart(zip, await zip.main('word/document.xml'));
   if (!main || !/<w:body[\s/>]/.test(main.xml)) throw new CannotShow('The file is damaged.');
@@ -49,6 +52,7 @@ export async function readDocx(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocu
   notes.number();
   if (cut) doc.cut = true;
   for (const task of shared.later) await task().catch(() => undefined);
+  if (endedEarly()) doc.cut = true;
   if (isEmpty(doc.header)) doc.header = [];
   if (isEmpty(doc.footer)) doc.footer = [];
   return doc;
@@ -56,15 +60,10 @@ export async function readDocx(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocu
 
 const pause = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
 
-/** What stands in the text, one after the other. What only wraps whole paragraphs is no place of its own: a section may end in it. */
-function* standing(all: Iterable<Elem>): Generator<Elem> {
-  for (const one of all) {
-    if (one.name === 'w:sdt' || one.name === 'w:sdtContent' || one.name === 'w:customXml') yield* standing(elems(one));
-    else yield one;
-  }
-}
+/** What only wraps whole paragraphs is no place of its own: a section may end in it. */
+const wrapsText = (one: Elem): boolean => one.name === 'w:sdt' || one.name === 'w:sdtContent' || one.name === 'w:customXml';
 
-/** The text itself. `sections` gets the properties of each, which stand at its end: also where the text is cut, they are looked for. */
+/** The text itself. `sections` gets the properties of each, which stand at its end: also where the text is cut, they are looked for (SEARCH). */
 async function readText(main: OpenPart, shared: Shared, sections: Elem[]): Promise<void> {
   const story = new TextStory(shared, main);
   const flow = newFlow();
@@ -75,9 +74,11 @@ async function readText(main: OpenPart, shared: Shared, sections: Elem[]): Promi
     end = undefined;
     sections.push(properties);
   };
+  let searched = 0;
   let since = performance.now();
-  for (const one of standing(treesIn(main.xml, 'w:body'))) {
+  for (const one of unwrapped(treesIn(main.xml, 'w:body'), wrapsText)) {
     if (!shared.doc.cut) story.block(one, flow, PLAIN);
+    else if (++searched > SEARCH) break;
     const properties = one.name === 'w:sectPr' ? one : one.name === 'w:p' ? kid(kid(one, 'w:pPr'), 'w:sectPr') : undefined;
     if (properties) section(properties);
     if (properties && shared.doc.cut) break;
@@ -127,7 +128,7 @@ async function readMargins(sections: Elem[], evenPages: boolean, main: OpenPart,
         targets.add(target);
         const blocks = await read(target);
         const text = words(blocks);
-        if (text && !known.has(text)) { known.add(text); doc.elsewhere.push(...blocks); }
+        if (text && !known.has(text)) { known.add(text); doc.elsewhere = doc.elsewhere.concat(blocks); }
       }
     }
   }
@@ -189,10 +190,9 @@ async function readNotes(kind: Note['kind'], part: OpenPart | undefined, places:
     if (author) {
       const start = blocks[0]?.kind === 'paragraph' ? blocks[0] : paragraph();
       if (start !== blocks[0]) blocks.unshift(start);
-      const inlines = start.inlines;
-      start.inlines = [];
-      addText(start.inlines, `${author}: `, { bold: true });
-      start.inlines.push(...inlines);
+      const named: Inline[] = [];
+      addText(named, `${author}: `, { bold: true });
+      start.inlines = named.concat(start.inlines);
     }
     shared.doc.notes[place].blocks = blocks;
   }

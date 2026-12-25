@@ -4,7 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { xmlTokens } from '../../../../src/shared/files/xml-scan.ts';
 import { CannotShow } from '../../../../src/ui/workspace/file-view/view-file.ts';
+import { deep, elems, endedEarly, at as said, startLooking, treesIn, unwrapped } from '../../../../src/ui/workspace/file-view/word/docx/xml-tree.ts';
 import { commonLook, fontOf, groundStyle, headRows, isLayout, paragraphStyle, readable, runStyle, usualOf } from '../../../../src/ui/workspace/file-view/word/looks.ts';
 import { WORD_LIMITS, addText, hexColour, newDocument, paragraph, paragraphsOf, safeLink, wordsOf, type Block, type FlowDocument, type Inline, type Paragraph, type Picture, type Table } from '../../../../src/ui/workspace/file-view/word/model.ts';
 import { formatNumber } from '../../../../src/ui/workspace/file-view/word/numbers.ts';
@@ -245,6 +247,67 @@ test('a limit reached inside a table keeps what was read before it', async () =>
   const cells = await body(`<w:tbl>${row(`<w:tc>${line('x')}</w:tc>`)}${row('<w:tc/>').repeat(WORD_LIMITS.cells / 60)}</w:tbl>`);
   const [grid] = tables(cells.blocks);
   assert.deepEqual([cells.cut, grid.rows.length, all(grid.rows[0].cells[59].blocks)], [true, WORD_LIMITS.cells / 60, ['x']], 'more cells than fit');
+});
+
+test('what is looked at in one document has an end, and the reader hears of it', async () => {
+  const xml = `<w:body>${'<w:p><w:r/></w:p>'.repeat(50)}</w:body>`;
+  startLooking();
+  const [one] = treesIn(xml);
+  const seen = (looks?: number) => { startLooking(looks); return [[...elems(one)].length, endedEarly()]; };
+  assert.deepEqual([seen(50), seen(20), seen()], [[50, false], [20, true], [50, false]]);
+  startLooking(500);
+  const some = [...treesIn(xml, 'w:body')].length;
+  assert(some > 0 && some < 50 && endedEarly(), 'reading the tags counts as well');
+  startLooking();
+  // one paragraph with more in it than a tree holds
+  const long = await body(`${line('above')}<w:p><w:r><w:t>it begins</w:t></w:r>${'<w:r/>'.repeat(450_000)}</w:p>${line('below')}`);
+  assert.deepEqual([all(long.blocks), long.cut], [['above', 'it begins'], true]);
+  const next = await body(line('the next document'));
+  assert.deepEqual([all(next.blocks), next.cut], [['the next document'], undefined]);
+});
+
+test('elements keep their order however many others stand around them', async () => {
+  startLooking();
+  const [one] = treesIn('<a><b n="1"><b n="2"/><c><b n="3"/></c></b><d/><b n="4"/></a>');
+  const numbers = (list: Iterable<Parameters<typeof said>[0]>) => [...list].map((of) => said(of, 'n')).join(' ');
+  assert.equal(numbers(deep(one, 'b')), '1 2 3 4');
+  assert.equal(numbers(unwrapped(elems(one, 'b'), (of) => of.name === 'c' || said(of, 'n') === '1')), '2 3 4');
+  const held = (levels: number, inside: string) => '<w:sdt><w:sdtContent>'.repeat(levels) + inside + '</w:sdtContent></w:sdt>'.repeat(levels);
+  const doc = await body(`${line('first')}${held(60, `${line('second')}${held(20, line('third'))}${line('fourth')}`)}${line('fifth')}`);
+  assert.deepEqual(all(doc.blocks), ['first', 'second', 'third', 'fourth', 'fifth']);
+  assert.deepEqual([...xmlTokens('<a>1 <<< 2 <<b/>')].map((token) => (token.kind === 'text' ? token.text : token.name)), ['a', '1 ', ' 2 ', 'b']);
+});
+
+test('behind the place where a text is cut, the end of its section is looked for only so far', async () => {
+  const notes = '<w:p><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>';
+  const doc = await body(`${notes}${line('x').repeat(WORD_LIMITS.blocks + 20_005)}<w:sectPr><w:footnotePr><w:numFmt w:val="upperRoman"/></w:footnotePr></w:sectPr>`);
+  assert.deepEqual([doc.cut, doc.blocks.length, doc.notes.map((note) => note.mark).join(' ')], [true, WORD_LIMITS.blocks, '1 2']);
+});
+
+test('a style has all it builds on, however long the way; a name nobody defined is the usual one', async () => {
+  const style = (kind: string, id: string, on: string, inside: string, more = '') => `<w:style w:type="${kind}"${more} w:styleId="${id}">${on && `<w:basedOn w:val="${on}"/>`}${inside}</w:style>`;
+  const size = (half: number) => `<w:rPr><w:sz w:val="${half}"/></w:rPr>`;
+  const colour = (value: string) => `<w:rPr><w:color w:val="${value}"/></w:rPr>`;
+  const row = (kind: string, value: string) => `<w:tblStylePr w:type="${kind}">${colour(value)}</w:tblStylePr>`;
+  const data = `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${style('paragraph', 'Usual', '', size(30), ' w:default="1"')}${style('paragraph', 's0', '', colour('00FF00'))}`
+    + Array.from({ length: 100 }, (_none, index) => style('paragraph', `s${index + 1}`, `s${index}`, index === 98 ? size(50) : '')).join('')
+    + style('paragraph', 'here', 'there', size(40)) + style('paragraph', 'there', 'here', colour('0000FF'))
+    + style('table', 'under', '', row('firstRow', 'FF0000') + row('lastRow', '00FF00') + row('of no kind', '123456')) + style('table', 'over', 'under', row('lastRow', '0000FF')) + '</w:styles>';
+  const styled = (id: string, text: string) => `<w:p><w:pPr><w:pStyle w:val="${id}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const table = `<w:tbl><w:tblPr><w:tblStyle w:val="over"/><w:tblLook w:val="0060"/></w:tblPr>${['top', 'middle', 'foot'].map((text) => `<w:tr><w:tc>${line(text)}</w:tc></w:tr>`).join('')}</w:tbl>`;
+  const doc = await body(styled('s100', 'far') + styled('nobody', 'unknown') + styled('there', 'circle') + table, [], [{ name: 'styles.xml', data }]);
+  const look = (text: string) => { const { colour: of, size: points } = runOf(doc.blocks, text).look; return [of, points]; };
+  assert.deepEqual(['far', 'unknown', 'circle'].map(look), [['#00ff00', 25], [undefined, 15], ['#0000ff', 20]]);
+  assert.deepEqual(['top', 'middle', 'foot'].map((text) => look(text)[0]), ['#ff0000', undefined, '#0000ff']);
+});
+
+test('a page break behind many places to jump to, and a long comment with its author', async () => {
+  const many = 150_000;
+  const doc = await body(`<w:p>${'<w:bookmarkStart w:name="a"/>'.repeat(many)}<w:r><w:br w:type="page"/></w:r><w:r><w:t>after</w:t></w:r></w:p><w:p><w:r><w:commentReference w:id="1"/></w:r></w:p>`, [['c1', 'comments', 'comments.xml']],
+    [{ name: 'comments.xml', data: `<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="1" w:author="Ada"><w:p><w:r>${'<w:br/>'.repeat(many)}<w:t>said</w:t></w:r></w:p></w:comment></w:comments>` }]);
+  assert(all(doc.blocks).includes('after'));
+  const [said] = all(doc.notes[0].blocks);
+  assert(said.startsWith('Ada: ') && said.endsWith('said'));
 });
 
 test('a line at the foot of the pages goes only when it is nothing but a page number', async () => {
