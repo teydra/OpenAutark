@@ -65,10 +65,11 @@ const PART_SCHEMA = {
 };
 
 const DESCRIPTION = 'Splits my work into parts of me that run side by side and come back into me. '
+  + 'One can also live on in a task or chat for days and answer there (agents.split_tell: stay). '
   + 'A part starts fresh and knows only its brief, so the brief carries my understanding: the goal and its reason, what is settled, an example, how the part checks its own result. '
   + 'Every piece that can move without the others is its own part: twelve pieces are twelve parts, not three with four each. '
   + 'The parts start when my turn ends, so I end it. Each comes back on its own when done: it wakes me or is there at my next step, and I hand on at once what it opens up. '
-  + 'One can also live on in a task or chat for days and answer there (agents.split_tell: stay). A note from one wakes me. '
+  + 'A note from one wakes me. '
   + `Up to ${SPLIT_LIMITS.partsPerCall} parts per call; up to ${PARTS_AT_ONCE} of mine run at a time across my groups – more wait for a free place, and a worktree part also while the disk is short of room.`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
