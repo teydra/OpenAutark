@@ -156,10 +156,10 @@ export class MessageRepo {
     return row?.at == null ? undefined : Number(row.at);
   }
 
-  /** When the oldest of the last `count` messages was written: those a person sees, and quiet ones only where there are fewer. */
+  /** When the oldest of the newest `count` messages was written, by when they were written (one can arrive long after): those a person sees, and quiet ones only where there are fewer. */
   oldestOfLast(conversationId: string, count: number): number | undefined {
     const row = this.db.get<{ at: number | null }>(
-      `SELECT MIN(created_at) AS at FROM (SELECT created_at FROM messages WHERE conversation_id = ? ORDER BY ${VISIBLE_SQL} DESC, seq DESC LIMIT ?)`, [conversationId, count]);
+      `SELECT MIN(created_at) AS at FROM (SELECT created_at FROM messages WHERE conversation_id = ? ORDER BY ${VISIBLE_SQL} DESC, created_at DESC LIMIT ?)`, [conversationId, count]);
     return row?.at == null ? undefined : Number(row.at);
   }
 
