@@ -4,6 +4,7 @@
 // tick shown for a moment is the fault itself.
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { h, options, render } from 'preact';
 import { signal } from '@preact/signals';
 import type { Member, Message } from '../../../src/shared/model/chat.ts';
@@ -18,8 +19,11 @@ let opens: Promise<void> = Promise.resolve();
 let full = false;
 type Range = { from: string; to: string };
 type Request = { result?: unknown; onsuccess?: () => void; onupgradeneeded?: () => void };
+/** The transactions that have not ended yet. */
+const busy = new Set<object>();
 function transaction() {
   const tx: { oncomplete?: () => void; onabort?: () => void; objectStore?: unknown } = {};
+  busy.add(tx);
   let running = 0;
   const ask = (run: (again: () => void) => unknown): Request => {
     const request: Request = {};
@@ -29,7 +33,7 @@ function transaction() {
         request.result = run(go);
         request.onsuccess?.();
         running -= 1;
-        setImmediate(() => { if (!running) { if (full) tx.onabort?.(); else tx.oncomplete?.(); } });
+        setImmediate(() => { if (!running && busy.delete(tx)) { if (full) tx.onabort?.(); else tx.oncomplete?.(); } });
       });
     };
     go();
@@ -69,7 +73,7 @@ const { idbCopyStore, restoreDeviceCopy } = await import('../../../src/ui/pwa/de
 // ---- the chat
 const line = (over: Partial<Message> = {}): Message => ({
   id: 'msg_1', conversationId: 'ch_1', authorId: 'human', authorKind: 'human', body: 'hello', kind: 'text',
-  state: 'final', priority: 'normal', silent: false, meta: {}, createdAt: 1, seq: 5, mentions: [], attachments: [], ...over,
+  state: 'final', priority: 'normal', silent: false, meta: {}, createdAt: 30, seq: 5, mentions: [], attachments: [], ...over,
 });
 const member = (memberId: string, over: Partial<Member> = {}): Member => ({ conversationId: 'ch_1', memberId, kind: 'agent', role: 'member', readSeq: 0, joinedAt: 0, ...over });
 type Answer = Record<string, { on: string[]; members: string[]; seen?: string[] }>;
@@ -84,7 +88,11 @@ Object.assign(rpc, {
   on: (_: string, listener: () => void) => { seenListeners.add(listener); return () => seenListeners.delete(listener); },
 });
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+/** Everything is drawn and written: 40 ms, and on a busy PC as long as the storage still works through its queue. */
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  for (let idle = 0; idle < 5; idle = busy.size ? 0 : idle + 1) await new Promise(setImmediate);
+};
 const openedPages: Array<() => void> = [];
 /** The page is gone and comes back: nothing of its memory is left, the device's storage is. */
 function pageAgain(): void { for (const close of openedPages.splice(0)) close(); useTickStore(); void readTicks(); }
@@ -214,7 +222,7 @@ test('an edited line has to be confirmed again: neither the kept tick nor an ans
   late(confirmed);
   await settle();
   assert.equal(chat.now(), 'delivered');
-  assert.deepEqual((disk.get('ticks:ch_1') as { ticks: unknown }).ticks, [['msg_1@7', 1]], 'only the newest version is kept');
+  assert.deepEqual((disk.get('ticks:ch_1') as { ticks: unknown }).ticks, [['msg_1@7', 1, 30]], 'only the newest version is kept, with the time of the line');
   chat.shown.value = { ...chat.shown.value, lines: [line({ editedAt: 7, body: 'hello', seq: 80 })] };
   await settle();
   assert.equal(chat.now(), 'delivered', 'any other change of the line keeps its tick');
@@ -250,7 +258,7 @@ test('storage that answers late: no tick is drawn until it is known, never one t
 });
 
 test('silent storage holds nothing up for longer than READ_WAIT_MS; what it brings later still counts', async (t) => {
-  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 1]] });
+  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 1, 30]] });
   let open: () => void = () => undefined;
   opens = new Promise((resolve) => { open = resolve; });
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -269,25 +277,25 @@ test('silent storage holds nothing up for longer than READ_WAIT_MS; what it brin
 });
 
 test('a tick that rose before the storage was read is written over it without losing what it held', async () => {
-  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 2], ['msg_2', 1], ['msg_3', 1]] });
+  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 2, 10], ['msg_2', 1, 20], ['msg_3', 1, 30]] });
   pageAgain();
   assert.equal(ticksRead.peek(), 0, 'not read yet');
-  keepTicks('ch_1', [['msg_1', 'delivered'], ['msg_2', 'seen'], ['msg_3@9', 'delivered']]);
+  keepTicks('ch_1', [['msg_1', 'delivered', 10], ['msg_2', 'seen', 20], ['msg_3@9', 'delivered', 30]]);
   await settle();
-  assert.deepEqual(new Map((disk.get('ticks:ch_1') as { ticks: Array<[string, number]> }).ticks), new Map([['msg_1', 2], ['msg_2', 2], ['msg_3@9', 1]]));
+  assert.deepEqual((disk.get('ticks:ch_1') as { ticks: Array<[string, number, number]> }).ticks.sort((a, b) => a[2] - b[2]), [['msg_1', 2, 10], ['msg_2', 2, 20], ['msg_3@9', 1, 30]]);
 });
 
 test('it stays small: the newest lines of a chat, the chats with the newest ticks, nothing older than TICK_AGE_MS', async () => {
   const id = (index: number) => `msg_${String(index).padStart(5, '0')}`;
   await readTicks();
-  keepTicks('ch_0', Array.from({ length: LINES_KEEP + 30 }, (_, index) => [id(index), 'delivered'] as const), 1_000);
+  keepTicks('ch_0', Array.from({ length: LINES_KEEP + 30 }, (_, index) => [id(index), 'delivered', index] as const), 1_000);
   assert.deepEqual([keptTick('ch_0', id(29)), keptTick('ch_0', id(30)), keptTick('ch_0', id(LINES_KEEP + 29))], [undefined, 'delivered', 'delivered']);
   await settle();
   const before = puts;
-  keepTicks('ch_0', [[id(3), 'delivered']], 1_001);
+  keepTicks('ch_0', [[id(3), 'delivered', 3]], 1_001);
   await settle();
   assert.equal(puts, before, 'a line older than all that is kept writes nothing');
-  for (let chat = 1; chat <= CHATS_KEEP; chat++) keepTicks(`ch_${chat}`, [[id(chat), 'seen']], 1_000 + chat);
+  for (let chat = 1; chat <= CHATS_KEEP; chat++) keepTicks(`ch_${chat}`, [[id(chat), 'seen', chat]], 1_000 + chat);
   await settle();
   assert.equal([...disk.keys()].filter((key) => key.startsWith('ticks:')).length, CHATS_KEEP);
   assert.equal(disk.has('ticks:ch_0'), false, 'the chat whose ticks rose longest ago went');
@@ -301,21 +309,44 @@ test('it stays small: the newest lines of a chat, the chats with the newest tick
   assert.deepEqual([disk.has('ticks:ch_9'), disk.has('ticks:broken'), disk.has('ticks:ch_10')], [false, false, true]);
 });
 
-test('at the very most it is under 1 MB', () => {
-  const row = { at: Date.now(), ticks: Array.from({ length: LINES_KEEP }, () => [newId('msg'), 2]) };
-  assert.ok(JSON.stringify(row).length * CHATS_KEEP < 1024 * 1024, `${JSON.stringify(row).length} bytes a full chat`);
+/** The id of a line the page did not send itself – a reply from a notification or a bubble (runtime/chat/message-repo.ts messageIdFor). */
+const hashedId = (from: string) => `msg_${createHash('sha256').update(from).digest('hex').slice(0, 32)}`;
+
+test('the newest lines are kept by their own time, not by their id: a reply from a notification has an id that says nothing about it', async () => {
+  const replies = Array.from({ length: LINES_KEEP }, (_, index) => hashedId(`reply ${index}`));
+  const kept = (...ids: string[]) => ids.map((id) => keptTick('ch_1', id));
+  await readTicks();
+  keepTicks('ch_1', replies.map((id, index) => [id, 'delivered', 1_000 + index] as const));
+  const sent = newId('msg');
+  keepTicks('ch_1', [[sent, 'delivered', 5_000]]);
+  assert.deepEqual(kept(sent, replies[0]!, replies[1]!), ['delivered', undefined, 'delivered'], 'a new line takes the place of the oldest');
+  const older = hashedId('an older page of the chat');
+  keepTicks('ch_1', [[older, 'delivered', 10]]);
+  assert.deepEqual(kept(older, replies[1]!, sent), [undefined, 'delivered', 'delivered'], 'an old line that is shown again pushes no newer one out');
+  await settle();
+  pageAgain();
+  await readTicks();
+  const next = newId('msg');
+  keepTicks('ch_1', [[next, 'seen', 6_000]]);
+  assert.deepEqual(kept(next, sent, replies[1]!, replies[2]!), ['seen', 'delivered', undefined, 'delivered'], 'the same after the page was loaded again');
+});
+
+test('at the very most it is under 2 MB', () => {
+  const now = Date.now(); // the longest there is: a hashed id, edited
+  const row = { at: now, ticks: Array.from({ length: LINES_KEEP }, (_, index) => [`${hashedId(String(index))}@${now}`, 2, now]) };
+  assert.ok(JSON.stringify(row).length * CHATS_KEEP < 2 * 1024 * 1024, `${JSON.stringify(row).length} bytes a full chat`);
 });
 
 test('a removed line and a chat that is gone leave nothing behind', async () => {
   await readTicks();
-  keepTicks('ch_1', [['msg_1', 'delivered'], ['msg_2@4', 'seen']]);
-  keepTicks('ch_2', [['msg_3', 'delivered']]);
+  keepTicks('ch_1', [['msg_1', 'delivered', 1], ['msg_2@4', 'seen', 2]]);
+  keepTicks('ch_2', [['msg_3', 'delivered', 3]]);
   await settle();
   dropMessage('ch_1', 'msg_2');
   forgetChat('ch_2');
   await settle();
   assert.deepEqual([...disk.keys()], ['ticks:ch_1']);
-  assert.deepEqual((disk.get('ticks:ch_1') as { ticks: unknown }).ticks, [['msg_1', 1]]);
+  assert.deepEqual((disk.get('ticks:ch_1') as { ticks: unknown }).ticks, [['msg_1', 1, 1]]);
   dropMessage('ch_1', 'msg_1');
   await settle();
   assert.deepEqual([...disk.keys()], []);
@@ -334,7 +365,7 @@ test('full storage breaks nothing: the page still knows it', async () => {
 test('4403: a removed device forgets the ticks with everything else and keeps none until a PC answers again', async () => {
   const chat = openChat();
   await settle();
-  disk.set('ticks:ch_9', { at: 1, ticks: [['msg_9', 1]] });
+  disk.set('ticks:ch_9', { at: 1, ticks: [['msg_9', 1, 1]] });
   rpc.refused.value = 4403;
   await idbCopyStore.forget(); // the one 4403 handler of device-copy.ts calls it
   assert.deepEqual([[...disk.keys()], keptTick('ch_1', 'msg_1')], [[], undefined]);
@@ -342,23 +373,23 @@ test('4403: a removed device forgets the ticks with everything else and keeps no
   await settle();
   assert.deepEqual([...disk.keys()], []);
   rpc.refused.value = null;
-  keepTicks('ch_1', [['msg_1', 'delivered']]);
+  keepTicks('ch_1', [['msg_1', 'delivered', 1]]);
   await settle();
   assert.deepEqual([...disk.keys()], ['ticks:ch_1']);
 });
 
 test('4403 while the storage is still being read, or a row waits to be written: neither comes back', async () => {
-  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 1]] });
+  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 1, 30]] });
   pageAgain();
   assert.equal(ticksRead.peek(), 0, 'not read yet');
-  keepTicks('ch_2', [['msg_2', 'delivered']]);
+  keepTicks('ch_2', [['msg_2', 'delivered', 2]]);
   await forgetTicks();
   await settle();
   assert.deepEqual([keptTick('ch_1', 'msg_1'), keptTick('ch_2', 'msg_2'), [...disk.keys()]], [undefined, undefined, []]);
 });
 
 test('at the start the kept ticks are read before the lines come back – in a phone app and in a browser', async () => {
-  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 1]] });
+  disk.set('ticks:ch_1', { at: Date.now(), ticks: [['msg_1', 1, 30]] });
   const store = { ...idbCopyStore, readApp: async () => null, readChats: async () => [] };
   let known: string | undefined;
   pageAgain();

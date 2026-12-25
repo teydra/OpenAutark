@@ -2,11 +2,13 @@
 // confirmed a line, that stays known. After a reload, or when the app was closed and opened again, the line has its two ticks
 // at once – also without a connection – instead of one tick until a PC answers again (25.12.2026).
 // Kept per line is the highest tick it reached ('delivered', 'seen'; one tick is never kept), under the line's version (tickKey):
-// an edited line is a new version that has to be confirmed again, any other change of the line keeps its tick.
+// an edited line is a new version that has to be confirmed again, any other change of the line keeps its tick. Beside it stands
+// the line's own time: which lines are the newest is read from that, never from the id (a reply from a notification or a bubble
+// has a hashed one, runtime/chat/message-repo.ts messageIdFor).
 // Drawing reads the memory only (keptTick, no waiting); the storage is read once at start (readTicks, main.tsx) and written
 // right after a tick rose, never before that read ended, so a row not read yet is not overwritten.
 // Bounded: LINES_KEEP newest lines per chat, CHATS_KEEP chats (the ones whose ticks rose last), TICK_AGE_MS without a new tick –
-// about 40 bytes a line, so under 1 MB at the very most and a few kB as a rule.
+// 40 to 70 bytes a line, so under 2 MB at the very most and a few kB as a rule.
 // Owns: those rows, their limits, forgetting a removed line or chat (chat-lines.ts) and everything when this device was removed
 // (4403, pwa/device-copy.ts). Never: decides a tick (chat/receipts.ts), guesses one, lowers one, or fails a caller – storage
 // that is blocked, full or silent keeps nothing.
@@ -29,8 +31,9 @@ export type KeptTick = 'delivered' | 'seen';
 type Level = 1 | 2;
 const LEVEL: Record<KeptTick, Level> = { delivered: 1, seen: 2 };
 
-/** One chat as it is stored: when a tick last rose, and each line's version with its level. */
-export interface TickRow { at: number; ticks: Array<[string, Level]> }
+/** One chat as it is stored: when a tick last rose, and each line's version with its level and the line's time (createdAt). */
+export interface TickRow { at: number; ticks: Array<[key: string, level: Level, sent: number]> }
+interface Held { level: Level; sent: number }
 /** The storage underneath (IndexedDB in the page, a map in tests). */
 export interface TickStore {
   all(): Promise<Array<[string, unknown]>>;
@@ -51,7 +54,7 @@ let serial = serialQueue();
 let reading: Promise<void> | undefined;
 /** Raised when everything is forgotten: what was read or queued before that no longer counts. */
 let life = 0;
-const chats = new Map<string, { at: number; ticks: Map<string, Level> }>();
+const chats = new Map<string, { at: number; ticks: Map<string, Held> }>();
 /** Chats whose row waits to be written. */
 const waiting = new Set<string>();
 
@@ -65,7 +68,7 @@ const lineOf = (key: string): string => key.split('@', 1)[0]!;
 const usable = (value: unknown): value is TickRow => {
   const row = value as Partial<TickRow> | null;
   return typeof row === 'object' && row !== null && typeof row.at === 'number' && Array.isArray(row.ticks)
-    && row.ticks.every((tick) => Array.isArray(tick) && typeof tick[0] === 'string' && (tick[1] === 1 || tick[1] === 2));
+    && row.ticks.every((tick) => Array.isArray(tick) && typeof tick[0] === 'string' && (tick[1] === 1 || tick[1] === 2) && typeof tick[2] === 'number');
 };
 
 /** The stored rows into the memory: a tick that rose meanwhile stays, rows that are too old, too many or broken go. */
@@ -74,9 +77,9 @@ function take(rows: Array<[string, unknown]>, now: number): void {
     .sort((a, b) => b[1].at - a[1].at).slice(0, CHATS_KEEP);
   for (const [id, row] of good) {
     const held = chats.get(id);
-    if (!held) { chats.set(id, { at: row.at, ticks: new Map(row.ticks) }); continue; }
+    if (!held) { chats.set(id, { at: row.at, ticks: new Map(row.ticks.map(([key, level, sent]) => [key, { level, sent }])) }); continue; }
     const lines = new Set([...held.ticks.keys()].map(lineOf));
-    for (const [key, level] of row.ticks) if (!lines.has(lineOf(key)) || (held.ticks.get(key) ?? 2) < level) held.ticks.set(key, level);
+    for (const [key, level, sent] of row.ticks) if (!lines.has(lineOf(key)) || (held.ticks.get(key)?.level ?? 2) < level) held.ticks.set(key, { level, sent });
     save(id);
   }
   for (const [id] of rows) if (!chats.has(id)) save(id);
@@ -100,22 +103,23 @@ export function readTicks(now = Date.now()): Promise<void> {
 
 /** The highest tick this version of the line reached on this device, or undefined. */
 export function keptTick(conversationId: string, key: string): KeptTick | undefined {
-  const level = chats.get(conversationId)?.ticks.get(key);
+  const level = chats.get(conversationId)?.ticks.get(key)?.level;
   return level && (level === 2 ? 'seen' : 'delivered');
 }
 
-/** Keeps the ticks that just rose. A device that was removed (4403) keeps nothing. */
-export function keepTicks(conversationId: string, risen: ReadonlyArray<readonly [key: string, tick: KeptTick]>, now = Date.now()): void {
+/** Keeps the ticks that just rose, each with its line's time (createdAt). A device that was removed (4403) keeps nothing. */
+export function keepTicks(conversationId: string, risen: ReadonlyArray<readonly [key: string, tick: KeptTick, sent: number]>, now = Date.now()): void {
   if (rpc.refused.peek() === 4403) return;
   void readTicks();
-  const row = chats.get(conversationId) ?? { at: now, ticks: new Map<string, Level>() };
-  const higher = risen.filter(([key, tick]) => (row.ticks.get(key) ?? 0) < LEVEL[tick]);
+  const row = chats.get(conversationId) ?? { at: now, ticks: new Map<string, Held>() };
+  const higher = risen.filter(([key, tick]) => (row.ticks.get(key)?.level ?? 0) < LEVEL[tick]);
   if (!higher.length) return;
-  for (const [key, tick] of higher) {
+  for (const [key, tick, sent] of higher) {
     if (!row.ticks.has(key)) dropLine(row.ticks, lineOf(key)); // an edit: the version before it goes
-    row.ticks.set(key, LEVEL[tick]);
+    row.ticks.set(key, { level: LEVEL[tick], sent });
   }
-  for (const key of [...row.ticks.keys()].sort().slice(0, -LINES_KEEP)) row.ticks.delete(key); // ids sort by their time
+  const byTime = [...row.ticks].sort(([a, one], [b, other]) => one.sent - other.sent || (a < b ? -1 : 1)); // one moment: always the same order
+  for (const [key] of byTime.slice(0, -LINES_KEEP)) row.ticks.delete(key);
   if (!higher.some(([key]) => row.ticks.has(key))) return; // older than all that is kept
   row.at = now;
   chats.set(conversationId, row);
@@ -127,7 +131,7 @@ export function keepTicks(conversationId: string, risen: ReadonlyArray<readonly 
   save(conversationId);
 }
 
-function dropLine(ticks: Map<string, Level>, id: string): boolean {
+function dropLine(ticks: Map<string, Held>, id: string): boolean {
   let dropped = false;
   for (const key of [...ticks.keys()]) if (lineOf(key) === id) dropped = ticks.delete(key) || dropped;
   return dropped;
@@ -142,7 +146,7 @@ function save(conversationId: string): void {
     waiting.delete(conversationId);
     if (mine !== life) return;
     const row = chats.get(conversationId);
-    await (row ? store.put(conversationId, { at: row.at, ticks: [...row.ticks] }) : store.drop(conversationId));
+    await (row ? store.put(conversationId, { at: row.at, ticks: [...row.ticks].map(([key, { level, sent }]) => [key, level, sent]) }) : store.drop(conversationId));
   }).catch(() => undefined);
 }
 

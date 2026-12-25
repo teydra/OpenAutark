@@ -53,7 +53,7 @@ export function useLineTicks(
 
   const known = ticksRead.value > 0;
   const ticks = new Map<string, Receipt>();
-  const risen: Array<[string, KeptTick]> = [];
+  const risen: Array<[string, KeptTick, number]> = [];
   for (const line of own) {
     const version = tickKey(line);
     const held = receipts[version];
@@ -63,7 +63,7 @@ export function useLineTicks(
     const tick = kept === 'seen' || fresh === 'sent' ? kept ?? fresh : fresh;
     if (tick !== 'sent') {
       ticks.set(line.id, tick);
-      if (tick !== kept) risen.push([version, tick]);
+      if (tick !== kept) risen.push([version, tick, line.createdAt]);
     } else if (known) ticks.set(line.id, tick); // before the kept ticks are read, one tick could be wrong: none yet
   }
   useLayoutEffect(() => { if (risen.length) keepTicks(conversationId, risen); });
