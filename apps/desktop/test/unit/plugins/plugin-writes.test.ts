@@ -79,6 +79,7 @@ test('writing: no row that comes from a plugin names the person as the one who d
   const rows = changed(f.db, before);
   assert.ok(rows.some(({ table }) => table === 'messages') && rows.some(({ table }) => table === 'tasks'));
   // The chat is the person's own from before and only counts one line more; a member is who reads it.
+  assert.deepEqual(f.db.all(`SELECT member_id FROM members WHERE member_id LIKE 'ext:%'`), [], 'a plugin that writes in a chat does not become a member of it');
   const doers = rows.filter(({ table, row }) => table !== 'members' && !(table === 'conversations' && row.id === f.chat.id));
   const named = doers.map(({ table, row }) => `${table} ${JSON.stringify(row).replaceAll('\\"', '"').replace(RECEIVES, '')}`).filter((row) => /"human"/.test(row));
   t.diagnostic(`rows: ${JSON.stringify(Object.groupBy(rows.map(({ table }) => table), (table) => table), (_key, value: unknown) => Array.isArray(value) ? value.length : value)}`);
