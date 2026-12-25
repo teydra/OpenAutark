@@ -42,7 +42,7 @@ import { COMMAND_WAIT } from './commands.ts';
 import { NOTHING_BACK, turnsOf, waitsForCommand, wakesOrigin } from './ended.ts';
 import { groupEnded, returned, settle } from './gather.ts';
 import { MOVED_TEXT } from './handover.ts';
-import { freeEnded, letGo, placeOf, quiet, stayTurn, type StopHow, type StopQuery } from './stay-life.ts';
+import { freeEnded, hush, letGo, placeOf, quiet, stayTurn, type StopHow, type StopQuery } from './stay-life.ts';
 import { awaited, due, resting, stays } from './stays.ts';
 import { PERSON_STOPPED, stopParts } from './stop.ts';
 import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
@@ -283,7 +283,8 @@ export class SplitRunner {
   /** A split run ended (turn-finish of a split turn). */
   onRunEnd(splitId: string, end: SplitRunEnd): void {
     const split = this.core.repo.getSplit(splitId);
-    const paused = this.core.paused.delete(splitId); // the pause that cut it, if one did (stop.ts cutPart)
+    const paused = this.core.paused.get(splitId); // why, when a pause cut it (stop.ts cutPart)
+    this.core.paused.delete(splitId);
     if (!split) return;
     if (split.status !== 'running' || this.finishing.has(splitId)) {
       // Already ended (stopped while it ran) or a second report: its lane is done now – a worktree part's work is kept.
@@ -304,7 +305,8 @@ export class SplitRunner {
     if (stayed === 'rests') {
       this.holds.clear(splitId);
       this.restarts.delete(splitId);
-      if (end.status === 'stopped' && end.error === undefined) this.core.commands.drop(splitId, PERSON_STOPPED);
+      if (paused !== undefined) hush(this.core, split, paused); // also after a turn that came to its end just before
+      else if (end.status === 'stopped' && end.error === undefined) this.core.commands.drop(splitId, PERSON_STOPPED);
       this.after(split.groupId);
       return;
     }

@@ -22,7 +22,7 @@ export const LINES = 500;
 const NOTES = 100;
 const NOTE_CHARS = 20_000;
 
-type Place = Pick<Stay, 'splitId' | 'conversationId' | 'taskId' | 'since' | 'rests' | 'restedAt' | 'notes' | 'called' | 'owner'>;
+type Place = Pick<Stay, 'splitId' | 'conversationId' | 'taskId' | 'since' | 'rests' | 'goesOn' | 'restedAt' | 'notes' | 'called' | 'owner'>;
 export interface StayWire extends Place { main: string[]; owed: string[]; read: string[]; open: string[] }
 
 /** The agent's read mark in this chat here; undefined while it is no member. */
@@ -31,13 +31,13 @@ const markOf = (db: Db, agentId: string, conversationId: string): number | undef
 
 /** This place as it leaves with its agent. */
 export function placeOut(db: Db, stay: Stay): StayWire {
-  const { splitId, agentId, conversationId, taskId, since, from, seen, rung, rests, restedAt, notes, called, owner, came = [] } = stay;
+  const { splitId, agentId, conversationId, taskId, since, from, seen, rung, rests, goesOn, restedAt, notes, called, owner, came = [] } = stay;
   const lines = (after: number, upTo: number) => db.all<{ id: string }>(
     `SELECT id FROM messages WHERE conversation_id = ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming' AND seq > ? AND seq <= ?
      ORDER BY seq DESC LIMIT ?`, [conversationId, agentId, after, upTo, LINES]).map((line) => line.id);
   return {
     splitId, conversationId, since, rests, notes: notes.slice(-NOTES),
-    ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), ...(restedAt !== undefined ? { restedAt } : {}), ...(called !== undefined ? { called } : {}),
+    ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), ...(goesOn ? { goesOn } : {}), ...(restedAt !== undefined ? { restedAt } : {}), ...(called !== undefined ? { called } : {}),
     main: lines(0, from), owed: lines(Math.min(markOf(db, agentId, conversationId) ?? from, from), from),
     read: [...came, ...lines(from, seen)].slice(0, LINES), open: lines(seen, rung).filter((id) => !came.includes(id)),
   };
@@ -58,6 +58,7 @@ export function placesIn(wire: unknown): Map<string, StayWire> | undefined {
     found.set(row.splitId, {
       splitId: row.splitId, conversationId: row.conversationId, since: row.since, rests: row.rests, notes,
       ...(isText(row.taskId) ? { taskId: row.taskId } : {}), ...(isText(row.owner) ? { owner: row.owner } : {}),
+      ...(row.goesOn === true ? { goesOn: true as const } : {}),
       ...(isTime(row.restedAt) ? { restedAt: row.restedAt } : {}), ...(typeof row.called === 'boolean' ? { called: row.called } : {}),
       main: ids(row.main), owed: ids(row.owed), read: ids(row.read), open: ids(row.open),
     });

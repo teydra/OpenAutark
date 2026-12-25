@@ -36,7 +36,7 @@ async function launch(kind: Kind) {
     ring(h.services, h.agentId, h.chat.id);
     startStay(h.services, 'sp_1');
     h.chats.send({ conversationId: h.chat.id, authorId: h.agentId, body: answer });
-    readAlong(h.services, turnRead(h.services, 'sp_1', seq, true)!);
+    readAlong(h.services, turnRead(h.services, 'sp_1', seq, 'rests')!);
   };
   /** The block the running plan gets with its next tool result after its engine compacted. */
   const again = (plan: Partial<TurnPlan>, lastSeq: number) => {

@@ -18,7 +18,7 @@ import type { Split, SplitGroup } from '../../shared/model/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
 import { SELF_STOPPED } from './ended.ts';
 import { cancelSplitWakes, groupEnded, outlivesChat, returned } from './gather.ts';
-import { stopFor, stopsAt, toPause, toRest, type StopHow, type StopQuery } from './stay-life.ts';
+import { hush, stopFor, stopsAt, toPause, toRest, type StopHow, type StopQuery } from './stay-life.ts';
 import { resting, stayOf, stays } from './stays.ts';
 
 export const PERSON_STOPPED = 'Stopped by the person.';
@@ -64,15 +64,18 @@ function targetsOf(core: SplitCore, q: StopQuery): Target[] {
  */
 function cutPart(core: SplitCore, act: StopActs, split: Split, why: string, { later, closed }: { later: boolean; closed: boolean }): 'cut' | 'left' | 'ends' {
   if (split.status === 'running') {
-    if (later) core.paused.add(split.id); else core.paused.delete(split.id);
+    if (later) core.paused.set(split.id, why); else core.paused.delete(split.id);
     if (act.cut(split)) return 'cut'; // its lane reports the end (runner.ts onRunEnd)
-    if (core.paused.delete(split.id)) toPause(core, split); else toRest(core, split);
+    core.paused.delete(split.id);
+    if (later) toPause(core, split, why); else { core.commands.drop(split.id, why); toRest(core, split); }
     return 'cut';
   }
   if (closed) return stayOf(core.deps.db, split.id)?.restedAt === undefined ? 'ends' : 'left'; // one that had rested is done with its last words
-  if (resting(core.deps.db, split)) core.commands.drop(split.id, why);
-  else if (!later && split.startedAt === undefined) return 'ends';
-  else if (!later) toRest(core, split); // a retry that waited for its place
+  if (later) { hush(core, split, why); return 'left'; }
+  const rests = resting(core.deps.db, split);
+  if (!rests && split.startedAt === undefined) return 'ends';
+  core.commands.drop(split.id, why);
+  if (!rests) toRest(core, split); // a retry that waited for its place
   return 'left';
 }
 

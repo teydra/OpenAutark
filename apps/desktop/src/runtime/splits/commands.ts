@@ -9,7 +9,8 @@
 //                    after its origin read that result is one quiet line at the origin's next step or in its next turn.
 // Word of a command that runs on (2.1.204: it shows no sign of work, say) goes to the part the same way; once the part has
 // read it, it can wait for that command again. Of a part that ended for good nobody is woken: its line says it.
-// A stopped part's commands end with it. One kv row per command holds all of this from its start until its end was read,
+// A stopped part's commands end with it. A pause ends them too, but there the part goes on later: its next turn reads that they
+// did not run to their end (pause). One kv row per command holds all of this from its start until its end was read,
 // so a restart loses none: a command that Autark did not see end is told as "outcome unknown".
 // 6.1.6 (23.12.2026: of 20 parts that came back together, the ends of 8 were cut off and still taken as read): an end counts
 // as shown only when its own line (which command, how it ended) stands whole in the finished text its origin reads (seen).
@@ -219,6 +220,17 @@ export class PartCommands {
     for (const row of this.rows(splitId)) {
       if (row.cloud && row.note === undefined) this.jobs()?.stop(row.id); // before its row goes: a crash in between leaves the row to tell it by
       this.remove(row);
+    }
+  }
+
+  /** A pause, or all work stopped, reached a part that goes on later: its commands end, and as nobody said no to that work, its
+   *  next turn hears what became of them. What it had not read before stays. Its row no longer says 'running' here. */
+  pause(splitId: string, why: string): void {
+    for (const [id, live] of [...this.live]) if (live.splitId === splitId) { this.live.delete(id); live.stop(why); }
+    for (const row of this.rows(splitId)) {
+      if (row.note !== undefined) continue;
+      if (row.cloud) this.jobs()?.stop(row.id); // before its row says so: after a crash in between its job tells it (settle)
+      this.ended(splitId, row.id, `My ${row.cloud ? 'cloud job' : 'background command'} "${row.command}" (${row.id}) did not run to its end. ${why}${row.log ? ` What it wrote until then: ${row.log}` : ''}`);
     }
   }
 

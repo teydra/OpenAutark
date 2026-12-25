@@ -28,7 +28,7 @@ export interface Stay {
   splitId: string;
   agentId: string;
   conversationId: string;
-  /** The task whose room the chat is; its limit and its pause hold for the part. */
+  /** The task it stays with: the one whose room the chat is, or a to-do of that quest, which has no room of its own (tasks/thread.ts roomOf). Its limit, its pause and its end hold for the part. */
   taskId?: string;
   /** When it began. */
   since: number;
@@ -42,6 +42,8 @@ export interface Stay {
   rung: number;
   /** Between a turn that ended well and the next start: a part that has not started, or whose turn failed, does not rest. */
   rests: boolean;
+  /** Its last turn ended with a compaction and its work goes on from there: also when the next turn is cut, it does not rest. */
+  goesOn?: true;
   /** When it last came to rest; its turns since then are counted (GOES_ON), not those of its whole life. */
   restedAt?: number;
   notes: StayNote[];
@@ -55,8 +57,8 @@ export interface Stay {
   owner?: string;
 }
 
-/** What a part takes along to its next place: whether it rests, the notes it has not had, a call back. */
-export type Carried = Pick<Stay, 'rests' | 'restedAt' | 'notes' | 'given' | 'called'>;
+/** What a part takes along to its next place: whether it rests or goes on, the notes it has not had, a call back. */
+export type Carried = Pick<Stay, 'rests' | 'goesOn' | 'restedAt' | 'notes' | 'given' | 'called'>;
 
 type Store = { db: Db } & Pick<RuntimeServices, 'clock'>;
 
@@ -131,6 +133,9 @@ export function beginStay(s: Store, input: { splitId: string; agentId: string; c
   });
 }
 
+/** The same chat, another task of its room: a quest and its to-dos share the one. What it has read and still has to do stays as it is. */
+export const retask = (s: Store, { owner: _, ...stay }: Stay, taskId: string, owner?: string): Stay => save(s, { ...stay, taskId, ...(owner ? { owner } : {}) });
+
 /** A wake about lines in this chat came for the agent: it is the holder's. The stay as it is now; undefined when nobody stays there. */
 export function ring(s: Store, agentId: string, conversationId: string): Stay | undefined {
   return s.db.tx(() => {
@@ -169,20 +174,21 @@ export function startStay(s: Store, splitId: string): StayNote[] {
 }
 
 /**
- * A turn of the part ended well or a person stopped it, having read its chat up to `reached` (at least up to `had`); `rests`:
- * nothing is left for it to go on with at once (it does so after compacting). For a turn that failed this is not called: its
- * lines and notes stay unread.
+ * A turn of the part ended well or a person stopped it, having read its chat up to `reached` (at least up to `had`). `then`:
+ * it rests, it goes on at once (after compacting), or it ends. For a turn that failed this is not called: its lines and
+ * notes stay unread.
  */
-export function turnRead(s: Store, splitId: string, reached: number | undefined, rests: boolean): Stay | undefined {
+export function turnRead(s: Store, splitId: string, reached: number | undefined, then: 'rests' | 'goesOn' | 'ends'): Stay | undefined {
   return s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return undefined;
-    const { given = 0, had = 0, came: before = [], ...rest } = stay;
+    const { given = 0, had = 0, came: before = [], goesOn: _goesOn, ...rest } = stay;
+    const rests = then === 'rests';
     const seen = Math.max(stay.seen, Math.min(reached ?? had, lastSeq(s.db, stay.conversationId)));
     const came = !before.length ? [] : s.db.all<{ id: string }>(
       'SELECT id FROM messages WHERE conversation_id = ? AND seq > ? AND id IN (SELECT value FROM json_each(?))', [stay.conversationId, seen, JSON.stringify(before)]).map((line) => line.id);
     return save(s, {
-      ...rest, seen, ...(came.length ? { came } : {}), notes: stay.notes.slice(given), rests, ...(rests ? { restedAt: s.clock.now() } : {}),
+      ...rest, seen, ...(came.length ? { came } : {}), notes: stay.notes.slice(given), rests, ...(rests ? { restedAt: s.clock.now() } : {}), ...(then === 'goesOn' ? { goesOn: true } : {}),
     });
   });
 }
@@ -195,13 +201,13 @@ export function hadRead(s: Store, splitId: string): void {
   });
 }
 
-/** A start that came to no turn (its agent was paused meanwhile): it rests as before, with all it had. One that never had a turn still has its first one to come. */
+/** Its turn came to nothing (its agent was paused, say): it rests as before, with all it had. One whose first turn is still to come, or whose work goes on from its handover, does not rest. */
 export function fellBack(s: Store, splitId: string): void {
   s.db.tx(() => {
     const stay = stayOf(s.db, splitId);
     if (!stay) return;
     const { given: _given, had: _had, ...rest } = stay;
-    save(s, { ...rest, rests: stay.restedAt !== undefined });
+    save(s, { ...rest, rests: stay.restedAt !== undefined && !stay.goesOn });
   });
 }
 

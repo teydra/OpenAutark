@@ -135,9 +135,9 @@ export function worksHere(services: RuntimeServices, agentId: string): boolean {
     && !homeElsewhere(services, agentId) && !isArriving(services, agentId) && !commOnlyHere(services.db);
 }
 
-/** The held chat a wake is about; news of a task often names the task alone. */
+/** The held chat a wake is about; news of a task often names the task alone: the one the part stays with, or the quest whose room it is. */
 const placeOf = (held: Stay[], wake: Wake): Stay | undefined => held.find((stay) =>
-  wake.conversationId ? stay.conversationId === wake.conversationId : wake.taskId !== undefined && stay.taskId === wake.taskId);
+  wake.conversationId ? stay.conversationId === wake.conversationId : wake.taskId !== undefined && [stay.taskId, stay.conversationId].includes(wake.taskId));
 
 /** How many calls of a chat are asked for the wake they wrote; the newest ones. */
 const CALLS = 20;

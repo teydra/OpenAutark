@@ -44,15 +44,20 @@ export function chatTitle(services: Omit<StayServices, 'splits'>, agentId: strin
   }
 }
 
-/** The place of a part: “Backups” (3.1.2). */
-export const placeText = (services: StayServices, agentId: string, conversationId: string): string =>
-  `“${excerpt(chatTitle(services, agentId, conversationId), 80)}” (${conversationId})`;
+/**
+ * The place of a part: “Backups” (3.1.2). A to-do has its quest's room, so whoever stays with one gets the lines about the
+ * others too, and reads that here: “Write the report” (3.1.4) in the one room of its quest “Reports” (3.1.2).
+ */
+export function placeText(services: StayServices, agentId: string, conversationId: string, taskId = conversationId): string {
+  const named = (id: string) => `“${excerpt(chatTitle(services, agentId, id), 80)}” (${id})`;
+  return taskId === conversationId ? named(conversationId) : `${named(taskId)} in the one room of its quest ${named(conversationId)}`;
+}
 
 /** Where a part stays and since when: “Backups” (3.1.2) since Fri 25 Dec. */
 export function staysSince(services: StayServices, stay: Stay): string {
   let zone: string | undefined;
   try { zone = services.settings && profileZone({ settings: services.settings }); } catch { zone = undefined; }
-  return `${placeText(services, stay.agentId, stay.conversationId)} since ${dayName(stay.since, zone, services.clock?.now() ?? stay.since)}`;
+  return `${placeText(services, stay.agentId, stay.conversationId, stay.taskId)} since ${dayName(stay.since, zone, services.clock?.now() ?? stay.since)}`;
 }
 
 /** "part #2 “Backups” (group spg_1)" – the group too, because agents.split_tell takes this thread's newest without it. */

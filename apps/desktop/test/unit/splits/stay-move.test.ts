@@ -140,6 +140,43 @@ test('hundreds of long results: its place travels with the newest of them, and t
   assert.ok(wire.items.some((item) => JSON.stringify(item).includes('Two disks.')));
 });
 
+test('another part of its group ended on day one: its result travels too, however long the life of the one that stays', async () => {
+  const old = stayWorld();
+  twoPcs(old);
+  const { groupId, id } = resting(old, [{ title: 'Backups', brief: 'Look after the backups.' }, { title: 'Look', brief: 'Look at the disks.' }]);
+  const look = old.row(groupId, 2).id;
+  old.lanes.end(look, 'done', { answer: 'Two disks.' });
+  for (let turn = 1; turn <= 200; turn++) {
+    old.clock.advance(60_000);
+    old.says('Did last night work?');
+    old.lanes.end(id, 'done', { answer: `${turn}: ${'All is well. '.repeat(1_600)}` });
+  }
+  const wire = await leaves(old);
+  assert.ok(Buffer.byteLength(JSON.stringify(wire)) <= 3 * 1024 * 1024);
+  assert.ok(wire.splits.some((split) => split.id === look && split.status === 'done'));
+  assert.equal(wire.runs.filter((run) => run.split_id === look).length, 1);
+  assert.ok(wire.items.some((item) => JSON.stringify(item).includes('Two disks.')));
+  const started = wire.runs.map((run) => Number(run.started_at ?? 0));
+  assert.deepEqual(started, [...started].sort((a, b) => a - b), 'in the order they ran');
+});
+
+test('it moves in the middle of work that goes on from its own handover: on the new PC that work goes on without a line', async () => {
+  const old = stayWorld();
+  twoPcs(old);
+  const { id } = resting(old);
+  old.says('Restore the whole archive.');
+  old.lanes.end(id, 'failed', { retryable: true, goesOn: true, error: 'It goes on from its own handover.' });
+  assert.equal(old.starts(id), 3);
+  const wire = await leaves(old);
+  assert.deepEqual(wire.stays?.map((stay) => [stay.rests, stay.goesOn]), [[false, true]]);
+
+  const next = stayWorld();
+  const stays = wire.stays!.map((stay) => ({ ...stay, conversationId: next.task, taskId: next.task }));
+  assert.equal(takeSplits(next.s, AVA, 'dev_old', { ...wire, stays }), 1);
+  next.splits.pump();
+  assert.equal(next.starts(id), 1);
+});
+
 test('its own row is gone, as after its group was cleared away: it keeps no place, and the line is the main part\'s', () => {
   const w = stayWorld();
   const { groupId, id } = resting(w);

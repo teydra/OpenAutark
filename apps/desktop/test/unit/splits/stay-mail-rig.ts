@@ -103,7 +103,7 @@ export function mail(brain: Brain, options: { last?: World; agents?: Agent[]; li
     onSplitRunEnd: (splitId, end) => {
       w.ends.push(end);
       if (end.status === 'failed' && end.retryable) return; // its bookmark stays: the same lines again
-      const stay = turnRead(services, splitId, end.read, true);
+      const stay = turnRead(services, splitId, end.read, 'rests');
       if (stay) readAlong(services, stay);
     },
     pump, reconcile: pump,

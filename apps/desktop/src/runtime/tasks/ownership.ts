@@ -170,14 +170,15 @@ export class TaskOwnership implements OwnershipService {
   }
 
   /** Something will wake the owner of an agent's task: a wait, a time ahead, a watch, a wake (as `wake` takes it), an open to-do, a run (as `run` takes it), a background
-   *  command, or a part of it stays there (splits/stays.ts): it rests until a line comes, and a reminder would bring the main turn into its place. */
+   *  command, or a part of it stays with this task or its whole quest (splits/stays.ts): it rests until a line comes, and a reminder would bring the main turn into its place. */
   private willWake(task: Task, now: number, wake: (w: Wake) => boolean, run: (activity: AgentActivity) => boolean): boolean {
     const agentId = task.assigneeId!;
+    const stays = stayIn(this.s.db, agentId, roomOf(task))?.taskId;
     return task.status !== 'open' || task.ledger.watch !== undefined || (task.at !== undefined && task.at > now)
       || this.s.wakes.list(agentId).some((w) => w.taskId === task.id && w.dueAt < HELD_AT && wake(w))
       || this.t.repo.children(task.id).some((step) => !isFinished(step.status))
       || (this.s.dispatcher?.activity() ?? []).some((activity) => activity.agentId === agentId && run(activity))
-      || backgroundRunning(agentId, task.id) || this.s.cloud?.jobs.openFor(agentId, task.id) === true || stayIn(this.s.db, agentId, task.id) !== undefined;
+      || backgroundRunning(agentId, task.id) || this.s.cloud?.jobs.openFor(agentId, task.id) === true || stays === task.id || stays === roomOf(task);
   }
 
   /**

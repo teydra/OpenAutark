@@ -103,16 +103,19 @@ function settle(ctx: ToolContext, splitId: string, stay: string): { place?: stri
   if (!('conversationId' in where)) return { error: 'refused' in where ? where.refused : `I am no member of a chat ${stay} (chat.list shows mine).` };
   const { conversationId, taskRoom } = where;
   const read = seenOf(ctx.runId)?.(conversationId);
+  const { tasks } = ctx.services;
+  // A to-do of a quest is written to in its quest's room: the place is that room, the task the one that was named.
+  const taskId = taskRoom ? (tasks.get(stay) ?? tasks.get(stay.replace(/^ch_/, '')))?.id ?? conversationId : undefined;
   try {
-    splits.stayWith(splitId, { conversationId, ...(taskRoom ? { taskId: conversationId } : {}), ...(read !== undefined ? { read } : {}) });
+    splits.stayWith(splitId, { conversationId, ...(taskId ? { taskId } : {}), ...(read !== undefined ? { read } : {}) });
   } catch (error) {
     if (!(error instanceof WorkforceError)) throw error;
     const other = error.code === 'conflict' ? partIn(ctx.services, ctx.agent.id, conversationId) : undefined;
     return { error: other
-      ? `My ${partName(other)} stays there already. What it should know I tell it: agents.split_tell {to: ${other.split.idx}, group: "${other.group.id}", text}. Its place gets free with stay: "" from its origin or itself.`
+      ? `My ${partName(other)} stays there already${taskId !== conversationId && taskId ? ' (a quest and its to-dos share one room)' : ''}. What it should know I tell it: agents.split_tell {to: ${other.split.idx}, group: "${other.group.id}", text}. Its place gets free with stay: "" from its origin or itself.`
       : error.message };
   }
-  return { place: placeText(ctx.services, ctx.agent.id, conversationId) };
+  return { place: placeText(ctx.services, ctx.agent.id, conversationId, taskId) };
 }
 
 /** What a part reads of its new place, or that it has none any more. */

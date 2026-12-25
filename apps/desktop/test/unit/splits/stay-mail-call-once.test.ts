@@ -56,7 +56,7 @@ function over(s: Held, call = s.part, status: RunStatus = 'done'): void {
 /** A turn of the part ends well, and the part rests. */
 async function rest(s: Held, call = s.part): Promise<void> {
   over(s, call);
-  turnRead(s.services, PART, had(s, call), true);
+  turnRead(s.services, PART, had(s, call), 'rests');
   call.finish();
   await s.flush();
 }

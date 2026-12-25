@@ -26,14 +26,14 @@ test('a part stays with a task it names: that task\'s room, and the answer says 
   assert.deepEqual(w.wakeNotes('split'), []);
 });
 
-test('a to-do of a quest means the quest\'s room, and a chat id means that chat, without a task', async () => {
+test('a to-do of a quest means the quest\'s room and this to-do, and a chat id means that chat, without a task', async () => {
   const w = stayWorld();
   const r = wordsRig(w);
   const todo = w.s.tasks.create({ title: 'Daily check', parentId: w.task, assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' }).id;
   const groupId = w.split(two);
   const [a, b] = [w.row(groupId, 1).id, w.row(groupId, 2).id];
   assert.equal((await r.tell({ to: 'origin', stay: todo }, { split: r.turnOf(a) })).failed, false);
-  assert.deepEqual([w.stay(a)!.conversationId, w.stay(a)!.taskId], [w.task, w.task]);
+  assert.deepEqual([w.stay(a)!.conversationId, w.stay(a)!.taskId], [w.task, todo]);
   assert.equal((await r.tell({ to: 'origin', stay: w.home }, { split: r.turnOf(b) })).failed, false);
   assert.deepEqual([w.stay(b)!.conversationId, w.stay(b)!.taskId], [w.home, undefined]);
 });

@@ -33,7 +33,7 @@ function setup() {
 /** The part's turn ended well having read up to `reached`, and it rests. */
 function turn(w: ReturnType<typeof setup>, reached: number, splitId = 'sp_1') {
   startStay(w.s, splitId);
-  const stay = turnRead(w.s, splitId, reached, true)!;
+  const stay = turnRead(w.s, splitId, reached, 'rests')!;
   readAlong(w.s, stay);
   return stay;
 }
@@ -111,7 +111,7 @@ test('a note stays until a turn that was given it ended well; one that comes mea
   assert.deepEqual(startStay(w.s, 'sp_1').map((note) => note.text), ['Use the new disk.']);
   assert.deepEqual(startStay(w.s, 'sp_1').map((note) => note.text), ['Use the new disk.'], 'that turn failed: once more');
   noteStay(w.s, 'sp_1', 'And tell Ben.');
-  assert.deepEqual(turnRead(w.s, 'sp_1', undefined, true)!.notes.map((note) => note.text), ['And tell Ben.']);
+  assert.deepEqual(turnRead(w.s, 'sp_1', undefined, 'rests')!.notes.map((note) => note.text), ['And tell Ben.']);
   assert.deepEqual(startStay(w.s, 'sp_9'), []);
 });
 
@@ -128,7 +128,7 @@ test('it rests only between a turn that ended well and the next start; without a
   assert.equal(resting(w.db, { id: 'sp_1', status: 'running' }), false);
   startStay(w.s, 'sp_1');
   assert.equal(resting(w.db, row()), false);
-  assert.equal(turnRead(w.s, 'sp_1', undefined, false)!.rests, false, 'it goes on after compacting');
+  assert.equal(turnRead(w.s, 'sp_1', undefined, 'goesOn')!.rests, false, 'it goes on after compacting');
 });
 
 test('the end settles what the part answered, also a line he edited since, and hands the unread one back once', () => {

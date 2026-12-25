@@ -89,9 +89,9 @@ test('a turn that did not get as far keeps it by name, one that did lets it go',
   two.think(async () => ({ hang: true }));
   await beats(200);
   const answered = line(b, chat, ANSWERED);
-  turnRead(b.w.services, part, line(b, chat, UNREAD).seq, true);
+  turnRead(b.w.services, part, line(b, chat, UNREAD).seq, 'rests');
   assert.deepEqual([stayOf(b.w.db, part)?.came, due(b.w.db, stayOf(b.w.db, part)!)], [[answered.id], false], 'still above the bookmark, so its name still says that it is read');
-  turnRead(b.w.services, part, answered.seq, true);
+  turnRead(b.w.services, part, answered.seq, 'rests');
   assert.deepEqual([stayOf(b.w.db, part)?.came, stayOf(b.w.db, part)?.seen], [undefined, answered.seq]);
 });
 

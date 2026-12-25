@@ -15,7 +15,8 @@
 //   stops        – stopFor: for a pause and for a stop by task or chat a part belongs to the place where it stays, not to
 //                  the one it was split in. A stop there cuts its turn, the part rests, and what that turn was given counts as
 //                  read: the person saw it and said stop. A pause, or all work stopped, cuts it too, but there nobody said no
-//                  to that work: its lines and notes stay unread, and the next start has them again (toPause).
+//                  to that work: its lines and notes stay unread, work that goes on from a handover still does, its commands
+//                  end, and the next start has all of that (toPause).
 // Owns: those rules and the kv rows 'split.left' (what its ended stays add to a part's result). Never: starts, stops or
 // ends a part (runner.ts and reconcile.ts act on the answers).
 
@@ -31,7 +32,7 @@ import { NOTHING_BACK } from './ended.ts';
 import { MOVED_TEXT } from './handover.ts';
 import { endedItself } from './results.ts';
 import { endStay, readAlong, type StayEnd } from './stay-end.ts';
-import { STAY_WAIT, beginStay, dropStay, fellBack, hadRead, quietAt, stayOf, stays, turnRead, type Stay, type StayNote } from './stays.ts';
+import { STAY_WAIT, beginStay, dropStay, fellBack, hadRead, quietAt, retask, stayOf, stays, turnRead, type Stay, type StayNote } from './stays.ts';
 
 const LEFT = 'split.left';
 /** One place the part has left. */
@@ -88,7 +89,7 @@ export function freeEnded(core: SplitCore): void {
 
 /**
  * The part stays at `at` from now on, or nowhere (SplitService.stayWith); `split`: its row as it is. A chat another part of
- * the agent holds is refused, and then the part keeps the place it has. Resting or at work it stays so. Without a new
+ * the agent holds is refused, and then the part keeps the place it has; of another to-do in the room it has, only the to-do changes. Resting or at work it stays so. Without a new
  * place the notes it has not had come back, and a part that rested is a part like any other again: it has one more turn, or
  * waits on for the command it left running.
  */
@@ -96,15 +97,17 @@ export function moveStay(core: SplitCore, split: Split, at?: { conversationId: s
   const { deps } = core;
   return deps.db.tx(() => {
     const held = stayOf(deps.db, split.id);
-    if (at ? held?.conversationId === at.conversationId : !held) return { ...(held ? { stay: held } : {}), notes: [] };
+    if (!at && !held) return { notes: [] };
+    const task = at?.taskId === undefined ? undefined : core.services()?.tasks?.get(at.taskId);
+    const owner = task && ownerOf(task);
+    if (at && held?.conversationId === at.conversationId) return { stay: at.taskId === undefined || at.taskId === held.taskId ? held : retask(deps, held, at.taskId, owner), notes: [] };
     if (split.status === 'running') hadRead(deps, split.id);
     if (held) letGo(core, split, 'open', true);
     const waits = split.status === 'queued' && split.error === COMMAND_WAIT; // its turn is over: with a place it rests there
-    const { rests = waits, restedAt = waits ? core.now() : undefined, notes = [], given, called } = held ?? {};
+    const { rests = waits, restedAt = waits ? core.now() : undefined, notes = [], given, called, goesOn } = held ?? {};
     if (at) {
-      const task = at.taskId === undefined ? undefined : core.services()?.tasks?.get(at.taskId);
-      const stay = beginStay(deps, { ...at, splitId: split.id, agentId: split.agentId, owner: task && ownerOf(task) }, {
-        rests, notes, ...(restedAt !== undefined ? { restedAt } : {}), ...(given !== undefined ? { given } : {}), ...(called !== undefined ? { called } : {}),
+      const stay = beginStay(deps, { ...at, splitId: split.id, agentId: split.agentId, owner }, {
+        rests, notes, ...(restedAt !== undefined ? { restedAt } : {}), ...(given !== undefined ? { given } : {}), ...(called !== undefined ? { called } : {}), ...(goesOn ? { goesOn } : {}),
       });
       if (waits) core.repo.updateSplit(split.id, { error: STAY_WAIT });
       return { stay, notes: [] };
@@ -125,8 +128,8 @@ export function leftBy(core: SplitCore, splitId: string): CommandEnd[] {
   });
 }
 
-function readUp(core: SplitCore, splitId: string, read: number | undefined, rests: boolean): void {
-  const stay = turnRead(core.deps, splitId, read, rests);
+function readUp(core: SplitCore, splitId: string, read: number | undefined, then: 'rests' | 'goesOn' | 'ends'): void {
+  const stay = turnRead(core.deps, splitId, read, then);
   const s = core.services();
   if (stay && s?.chats) readAlong(s, stay);
 }
@@ -134,13 +137,13 @@ function readUp(core: SplitCore, splitId: string, read: number | undefined, rest
 /** Its turn is over and it stays: what that turn read is read, and the part rests. */
 export function toRest(core: SplitCore, split: Split, read?: number): void {
   core.deps.db.tx(() => {
-    readUp(core, split.id, read, true);
+    readUp(core, split.id, read, 'rests');
     core.repo.updateSplit(split.id, { status: 'queued', attempts: 0, error: STAY_WAIT });
   });
   if (!core.commands.open(split.id)) core.rest(split); // unloading a session ends what its engine still runs for it
 }
 
-/** Its turn came to nothing: it has all it had, and rests as before. One on its first piece of work has that still to do. */
+/** Its turn came to nothing: it has all it had, and rests as before. One on its first piece of work, or on the work of a handover, has that still to do. */
 function toBefore(core: SplitCore, split: Split): void {
   core.deps.db.tx(() => {
     fellBack(core.deps, split.id);
@@ -149,33 +152,39 @@ function toBefore(core: SplitCore, split: Split): void {
 }
 
 /** A pause, or all work stopped, cut its turn: that work goes on another time, with the same lines and notes. */
-export function toPause(core: SplitCore, split: Split): void {
+export function toPause(core: SplitCore, split: Split, why: string): void {
   toBefore(core, split);
-  if (!core.commands.open(split.id)) core.rest(split);
+  hush(core, split, why);
+}
+
+/** Nothing of a paused part runs on: its commands end, and its next turn hears of it. Its row waits already. */
+export function hush(core: SplitCore, split: Split, why: string): void {
+  core.commands.pause(split.id, why);
+  core.rest(split);
 }
 
 /**
  * A turn of the part is over. 'rests': it stays, and its row waits for the next start. 'done': it is done with its last
  * words, whatever its turn's end would say, because it had rested before and its place is gone, or its last turn had nothing
  * more to say. Undefined: it ends, is retried or goes on by the rules of every part. `over`: the turn came to its end
- * (runner.ts turnOver); `paused`: a pause or stopped work cut it.
+ * (runner.ts turnOver); `paused`: why a pause or stopped work cut it.
  */
-export function stayTurn(core: SplitCore, split: Split, end: SplitRunEnd, over: boolean, paused = false): 'rests' | 'done' | undefined {
+export function stayTurn(core: SplitCore, split: Split, end: SplitRunEnd, over: boolean, paused?: string): 'rests' | 'done' | undefined {
   const stay = stayOf(core.deps.db, split.id);
   if (!stay) return undefined;
   const cut = end.status === 'stopped' && end.error === undefined; // with a reason: it never ran (agents/split-turn.ts EARLY)
   const place = placeOf(core, stay);
   if (place !== 'open') {
-    if (over || cut) readUp(core, split.id, end.read, false);
+    if (over || cut) readUp(core, split.id, end.read, 'ends');
     letGo(core, split, place);
     return stay.restedAt === undefined ? undefined : 'done';
   }
-  if (end.goesOn) { readUp(core, split.id, end.read, false); return undefined; }
+  if (end.goesOn) { readUp(core, split.id, end.read, 'goesOn'); return undefined; }
   const ended = endedItself(core.deps.runs, { id: end.runId });
-  if (paused && cut && !ended) { toPause(core, split); return 'rests'; } // called back or not: its last turn is still to come then
+  if (paused !== undefined && cut && !ended) { toPause(core, split, paused); return 'rests'; } // called back or not: its last turn is still to come then
   if (core.calledBack.has(split.id) || ended) {
     if (!over && !cut) return undefined; // its last turn failed: it is retried with all it had
-    readUp(core, split.id, end.read, false);
+    readUp(core, split.id, end.read, 'ends');
     letGo(core, split);
     return stay.restedAt !== undefined && end.error === NOTHING_BACK ? 'done' : undefined;
   }

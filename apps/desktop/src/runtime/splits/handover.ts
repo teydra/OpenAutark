@@ -50,15 +50,25 @@ const isRow = (value: unknown): value is Row => Boolean(value) && typeof value =
 const text = (row: Row, column: string): string | undefined => (typeof row[column] === 'string' && row[column] ? row[column] as string : undefined);
 const sizeOf = (rows: unknown): number => Buffer.byteLength(JSON.stringify(rows)); // bytes, not characters: the answer frame counts bytes
 
-/** The newest of these runs that fit into `room` bytes together with their texts. */
+/**
+ * The newest of these runs that fit into `room` bytes together with their texts. The last run of every part goes first: it holds
+ * the part's result, and the long life of one that stays must not push out what another of its group brought on the first day.
+ */
 function newestRuns(runs: Row[], items: Row[], room: number): Row[] {
-  const kept: Row[] = [];
-  for (const run of [...runs].sort((a, b) => Number(b.started_at ?? 0) - Number(a.started_at ?? 0))) {
-    room -= sizeOf([run, items.filter((item) => item.run_id === run.id)]);
-    if (room < 0) break;
-    kept.push(run);
-  }
-  return kept.reverse();
+  const newest = [...runs].sort((a, b) => Number(b.started_at ?? 0) - Number(a.started_at ?? 0));
+  const last = new Map<unknown, Row>();
+  for (const run of newest) if (!last.has(run.split_id)) last.set(run.split_id, run);
+  const kept = new Set<Row>();
+  const fits = (run: Row): boolean => {
+    const size = sizeOf([run, items.filter((item) => item.run_id === run.id)]);
+    if (size > room) return false;
+    room -= size;
+    kept.add(run);
+    return true;
+  };
+  for (const run of last.values()) fits(run); // one too big alone leaves the others theirs
+  for (const run of newest) if (last.get(run.split_id) !== run && !fits(run)) break;
+  return newest.filter((run) => kept.has(run)).reverse();
 }
 
 /** The agent leaves this PC: its groups that have not ended stop now, as the system (the group ends 'stopped', its wake is dropped). */

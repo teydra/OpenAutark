@@ -293,7 +293,7 @@ test('a part that stays in a chat and rests there is not open; a new line, a not
   splits.saveSplit({ id: 'sp_1', groupId: 'sg_1', agentId: 'ag_a', idx: 1, of: 1, title: 'Part', brief: 'x', context: 'brief', after: [], worktree: false, status: 'queued', attempts: 0, createdAt: 0 } as Split);
   const chat = w.chats.create({ agentIds: ['ag_a'], createdBy: 'human', title: 'Backups' }).id;
   const open = async () => { w.bus.emit('agent.activity', { active: [] }); await w.later(); return (await w.read()).open; };
-  const reads = () => { startStay(w.services, 'sp_1'); return turnRead(w.services, 'sp_1', undefined, true); };
+  const reads = () => { startStay(w.services, 'sp_1'); return turnRead(w.services, 'sp_1', undefined, 'rests'); };
 
   beginStay(w.services, { splitId: 'sp_1', agentId: 'ag_a', conversationId: chat });
   await w.boot(false);

@@ -47,7 +47,7 @@ function setup() {
     ring(s, AVA, where);
     startStay(s, splitId);
     answers(answer, where);
-    readAlong(s, turnRead(s, splitId, seq, true)!);
+    readAlong(s, turnRead(s, splitId, seq, 'rests')!);
   };
   const bodies = (open: ReturnType<typeof openOrders>) => open.whole.map((line) => line.message.body);
   /** What the main part's turn has open; `reached`: how far that running turn has a chat. */
