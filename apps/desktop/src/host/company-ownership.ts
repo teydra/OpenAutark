@@ -35,6 +35,12 @@ export function privateFile(file: string): boolean {
   return !!stat;
 }
 
+/** SQLite's own number for what went wrong, without its finer half; undefined: another kind of error. */
+export const sqliteCode = (error: unknown): number | undefined => {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof code === 'number' ? code & 0xff : undefined;
+};
+
 function canonical(folder: string): string {
   const absolute = path.resolve(folder);
   return lstatSync(absolute, { throwIfNoEntry: false })

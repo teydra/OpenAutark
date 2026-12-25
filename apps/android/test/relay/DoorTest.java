@@ -84,7 +84,7 @@ public final class DoorTest {
     private static void noWallClock() throws Exception {
         String door = source("Door.java");
         check(door.contains("System.nanoTime()") && !door.contains("currentTimeMillis"), "Door measures its times on a clock nobody can set");
-        String loop = source("PhoneConnection.java").replace("directAgain.now()", "").replace("directAgain.reset()", ""); // these two take no time
+        String loop = source("PhoneConnection.java").replaceAll("directAgain\\.(now|reset|stood)\\(\\)", ""); // these three take no time
         int calls = loop.split("directAgain\\.", -1).length - 1, onDoors = loop.split("directAgain\\.\\w+\\(Door\\.nowMs\\(\\)\\)", -1).length - 1;
         check(calls > 0 && calls == onDoors, "the steps to the next direct try run on the same clock: " + onDoors + " of " + calls + " calls");
     }
@@ -291,6 +291,7 @@ public final class DoorTest {
             check("direct.open".equals(t.order.get(0)), "the question was the first call on it: " + t.order);
             check(t.connection.limitUntil() > 0 == "quota".equals(why), "the daily limit is shown for the spent total alone (held: " + why + "): " + t.connection.limitUntil());
             check(t.meeting.tunnels.get() == 1 && t.states.equals(Arrays.asList("false", "true")), "one tunnel, the page heard one start: " + t.states);
+            check(t.said.contains("a tunnel opens as a limited one, for small messages only (meeting server: " + why + ")"), "the log says that this tunnel is a limited one, and why: " + t.said);
         }
     }
 

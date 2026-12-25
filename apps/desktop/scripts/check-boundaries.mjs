@@ -44,6 +44,7 @@ const forbiddenPackages = {
 export const ENTRIES = [
   'src/main/index.ts',
   'src/preload/index.ts',
+  'src/preload/local-users.ts', // private user picker (app/local-users.cjs, main/local-users-window.ts)
   'src/preload/meeting.ts', // 19.12.2026: the preload of an agent's meeting window (app/meeting.cjs, main/meeting-window.ts)
   'src/preload/site.ts', // 23.12.2026: the preload of the person's website tabs (app/site.cjs, main/workspace-browser.ts)
   'src/runtime/entry-electron.ts',

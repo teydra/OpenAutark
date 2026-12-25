@@ -262,6 +262,7 @@ export function messageLevel(m: Pick<Message, 'priority' | 'silent'>): MessageLe
 export interface ConversationSettings {
   direct?: boolean; // K1: the default 1:1 of a pair (runtime/chat/direct.ts); runtime-only (clients never set it); held while both of the pair are active members
   directPair?: [string, string]; // K1: that pair, sorted ids (a mark without it: its two active members)
+  ownOf?: string; // several CEOs: the one whose own chat with an agent this is – `human` the first CEO, `per_…` a later one (runtime/chat/own-pair.ts); runtime-only, never changed
 }
 
 /** K1: the two members whose default 1:1 this is – the stored pair, else (an older mark) its two active members; undefined when unmarked. */

@@ -16,6 +16,7 @@
 
 import { LIMITS, specFor } from './catalog.ts';
 import type { UiBlock } from './catalog.ts';
+import { closesFence, FENCE_OPEN, isAppLang } from './fences.ts';
 import { LenientJsonError, parseLenientJson } from './lenient-json.ts';
 import { validateBlock } from './validate.ts';
 
@@ -44,8 +45,6 @@ export interface ParseOptions {
   streaming?: boolean;
 }
 
-const FENCE_OPEN = /^[ \t]*(`{3,}|~{3,})[ \t]*([^\n`]*)$/;
-
 /** `b_<messageId>_<index>` – the host's stable id for a block (the model never writes it). */
 export function blockKey(messageId: string, index: number): string {
   return `b_${messageId}_${index}`;
@@ -73,8 +72,7 @@ export function parseMessage(body: string, opts: ParseOptions = {}): Part[] {
     // Find the closing fence: same char, at least as long, nothing else on the line.
     let close = -1;
     for (let j = i + 1; j < lines.length; j++) {
-      const candidate = lines[j].trim();
-      if (candidate.length >= marker.length && candidate[0] === marker[0] && /^(`+|~+)$/.test(candidate)) { close = j; break; }
+      if (closesFence(lines[j], marker)) { close = j; break; }
     }
     const closed = close >= 0;
     const inner = lines.slice(i + 1, closed ? close : lines.length).join('\n');
@@ -107,7 +105,7 @@ export function parseMessage(body: string, opts: ParseOptions = {}): Part[] {
 function fenceKind(lang: string): 'ui' | 'mermaid' | 'app' | 'code' {
   if (lang === 'ui' || lang === 'wf-ui' || lang === 'ui-json' || lang === 'a2ui') return 'ui';
   if (lang === 'mermaid' || lang === 'mmd') return 'mermaid';
-  if (lang === 'app' || lang === 'wf-app') return 'app';
+  if (isAppLang(lang)) return 'app';
   return 'code';
 }
 

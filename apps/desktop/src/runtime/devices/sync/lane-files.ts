@@ -95,6 +95,8 @@ export class Lane {
   private toldAt = 0;
   private sweptAt = -Infinity;
   private turn = 0;
+  /** The moment the last look at what waits went by: what was not due then gets the next timer, also when it is due by now. */
+  private looked = { now: 0, clock: 0 };
   private busy = false;
   private stopped = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -121,7 +123,7 @@ export class Lane {
 
   get transferring(): boolean { return this.busy; }
 
-  filesAt(): number | undefined { return this.items.size ? visitFiles(this.s, this.visits()) : undefined; }
+  filesAt(): number | undefined { return this.items.size ? visitFiles(this.s, this.visits(), false, this.looked.clock) : undefined; }
 
   private *visits(): Iterable<Visit> {
     for (const item of this.items.values()) {
@@ -236,6 +238,7 @@ export class Lane {
   /** What comes next: one whose bytes are here; else sign-ins, then a straight way before the tunnel, there what the day's share allows. */
   private pick(): Next | undefined {
     const [now, clock] = [performance.now(), this.s.clock.now()];
+    this.looked = { now, clock };
     const devices = this.s.devices.list();
     const ways = new Map<string, 'near' | 'far' | undefined>();
     const wayTo = (id: string) => {
@@ -408,7 +411,7 @@ export class Lane {
     this.ways.set(id, way);
     if (!way) return;
     this.pauses.delete(id);
-    for (const item of this.items.values()) if (item.want.peers.includes(id)) Object.assign(item, { next: 0, tries: 0 });
+    for (const item of this.items.values()) if (item.tries < 3 && item.want.peers.includes(id)) item.next = 0; // one that keeps failing waits its time, however often the link comes back
     this.wake();
   }
 
@@ -418,11 +421,11 @@ export class Lane {
     if (this.stopped || !this.items.size) return;
     const [now, clock] = [performance.now(), this.s.clock.now()];
     let ms = LOOK_MS;
-    try { ms = Math.min(ms, (visitFiles(this.s, this.visits(), true) ?? Infinity) - clock); }
+    try { ms = Math.min(ms, (visitFiles(this.s, this.visits(), true, this.looked.clock) ?? Infinity) - clock); }
     catch (error) { this.s.log.info('file visit deferred', { error: errorText(error) }); } // keep normal retries
-    for (const { until } of this.pauses.values()) if (until > now) ms = Math.min(ms, until - now);
+    for (const { until } of this.pauses.values()) if (until > this.looked.now) ms = Math.min(ms, until - now);
     for (const { next, since } of this.items.values()) {
-      if (next > now) ms = Math.min(ms, next - now);
+      if (next > this.looked.now) ms = Math.min(ms, next - now);
       if (clock - since < SHOWN_MS) ms = Math.min(ms, SHOWN_MS);
     }
     this.timer = unref(setTimeout(() => this.wake(), Math.max(1000, ms)));

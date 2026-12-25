@@ -85,6 +85,8 @@ export interface ModelScores {
   taskCosts: Array<{ test: CostTest; effort?: Effort; dollars: number }>;
   /** USD per solved task, in the named test's own dollars: compare only inside one test. */
   solved: Array<{ test: ScoreSource; effort?: Effort; dollars: number }>;
+  /** What a test that has not measured the model would roughly cost, worked out from the others (scripts/model-priors/estimates.mts): shown only with "~". */
+  estimated?: Pick<ModelScores, 'taskCosts' | 'solved'>;
   /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard with style control). */
   votes?: number;
   /** Where Arena ranks it first of all models, board by board ("agent; text with style control: french"); one table cell. */

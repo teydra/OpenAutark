@@ -51,6 +51,7 @@ import { rpc } from './rpc.ts';
 import { unanswered } from './rpc-error.ts';
 import { supportsVoicedWindow } from './session.ts';
 import { accounts } from './store.ts';
+import { CompactTake } from './ogg-opus.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore, type HeldTake } from './take-store.ts';
@@ -168,6 +169,8 @@ export class Dictation {
   private take: Take | null = null;
   /** Bumped by every start and cancel: a start that is no longer the latest gives up. */
   private starts = 0;
+  /** Each take's sound as a compact file, encoded while it is spoken (ogg-opus.ts); none for the live words, which keep no sound. */
+  private readonly compact = new WeakMap<Take, CompactTake>();
   /** F23: the latest take's pieces as they are heard (a start empties it). */
   readonly heardPieces = signal<readonly HeardPiece[]>([]);
   private heardTake: Take | null = null;
@@ -192,6 +195,7 @@ export class Dictation {
     if (problem) throw new Error(problem);
     const take: Take = { mic: null, abort: new AbortController(), encoder: null, cutter: this.deps.cutter?.() ?? new PieceCutter(), pieces: [], chain: Promise.resolve(), options: { ...options }, cancelled: false, startedAt: this.deps.now(), onEnded };
     this.own(take);
+    if (!this.deps.cutter) this.compact.set(take, new CompactTake(PCM_RATE));
     this.heardTake = take;
     this.heardPieces.value = [];
     dictationLevels.clear();
@@ -243,11 +247,15 @@ export class Dictation {
 
   /** The take's voiced pieces as one file; none, and a notice, when it is larger than a file of a message may be (about eleven minutes). */
   private async soundOf(take: Take, quiet: boolean): Promise<TakeFile | undefined> {
-    const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob);
+    const spoken = take.pieces.filter((piece) => !piece.voiceless).map((piece) => piece.file.blob.slice(WAV_HEADER_BYTES));
     if (!spoken.length) return undefined;
-    if (spoken.reduce((bytes, blob) => bytes + blob.size, 0) > MAX_FILE_BYTES) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
-    const pcm = await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.slice(WAV_HEADER_BYTES).arrayBuffer())));
-    return this.fileOf(pcm, new Date(take.startedAt), 1);
+    const fits = spoken.reduce((bytes, blob) => bytes + blob.size, 0) <= MAX_FILE_BYTES;
+    // Over about four minutes as Ogg Opus (ogg-opus.ts): about 75 minutes of speech fit then, the eleven hold where this page cannot encode it.
+    // A phone that hears by itself hears a stopped take a second time (best-words.ts), and reads only WAVs.
+    const compact = quiet && fits && this.deps.direct?.ready() ? undefined : await this.compact.get(take)?.file(!fits);
+    if (compact && compact.size <= MAX_FILE_BYTES) return { blob: compact, name: takeName(compact.type, new Date(take.startedAt)) };
+    if (!fits) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
+    return this.fileOf(await Promise.all(spoken.map(async (blob) => new Uint8Array(await blob.arrayBuffer()))), new Date(take.startedAt), 1);
   }
 
   /** Stops the take and stores its pieces without hearing them (audio attachments): what saved, and how many voiced pieces did not (a piece without voice is no loss). */
@@ -273,6 +281,7 @@ export class Dictation {
   /** Discards the take (its held pieces too); a start still opening the microphone gives up, too. */
   cancel(): void {
     this.starts += 1;
+    if (this.take) this.compact.get(this.take)?.cancel();
     const take = this.take;
     this.own(null);
     if (!take) return;
@@ -311,6 +320,7 @@ export class Dictation {
     }
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
+    if (voiced) this.compact.get(take)?.add(file.blob.slice(WAV_HEADER_BYTES));
     if (hear) this.queue(take, entry);
   }
 
@@ -409,6 +419,7 @@ export class Dictation {
     if (tail) this.addPiece(take, tail, false);
     const last = take.cutter.flush();
     if (last) this.addPiece(take, last, false);
+    this.compact.get(take)?.end();
     return take.pieces.length ? take : null;
   }
 }

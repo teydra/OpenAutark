@@ -142,15 +142,10 @@
 /* the "…" stays beside its row on a phone too, where other controls drop below; a question's buttons still do */
 .device-person .device-row:has(> .set-row-control > .device-more) { flex-wrap: nowrap; }
 .device-person .device-row > .set-row-control:has(> .device-more) { flex: none; }
-/* "Other users" and "Companies" below, folded: the whole head is the switch */
+/* "Other users", folded: the whole head is the switch */
 .device-others { margin-top: 20px; }
 .fold-head { margin: 0 0 4px; }
 .fold-head > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border-radius: 8px; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; text-align: start; }
 .fold-head > button > svg { flex: none; color: var(--secondary); }
 .fold-head > button:hover > svg { color: var(--text); }
 .fold-count { margin-inline-start: auto; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
-.company-offer .set-row-label { flex-wrap: nowrap; align-items: center; gap: 8px; }
-.company-offer .set-row-hint { padding-left: 36px; }
-.company-offer-name { min-width: 0; overflow-wrap: anywhere; }
-@container (max-width: 460px) { .company-offer .set-row-control { padding-left: 36px; } } /* under its text, not under the icon */
-.companies-none { margin: 0; padding: 12px 0; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }

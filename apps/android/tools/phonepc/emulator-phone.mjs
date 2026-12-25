@@ -20,7 +20,7 @@ const MAIN = 'Agents may work on this phone'; // the phone's own switch, and wha
 const SCREEN = 'Use its screen and apps';
 export const TITLE = 'Run agents on this phone';
 const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
-const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
+export const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
 const SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
 
 export class EmulatorPhone {
@@ -144,6 +144,8 @@ export class EmulatorPhone {
   async killed(then = '') { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})${then && `; ${then}`}`); await sleep(3000); }
   /** How often this Android has drawn the app's own window, by its own count. Unchanged: nobody opened the app, and Android did not either. */
   async drawn() { return Number(await look("logcat -d -b events | grep -c 'on_create_called.*autark.android.MainActivity'")); }
+  /** Android's newest line that it closed the app because it gave no answer for 5 s; empty: it never did. */
+  frozen() { return look(`logcat -d -v epoch -s ActivityManager | grep -E 'ANR in ${APP}( |$)' | tail -n 1`); }
   /** The process numbers of the phone's Linux. */
   async linux() { return (await look("ps -A -o PID,ARGS | grep -E '[p]root|[r]untime-cli'")).split('\n').map((line) => /^\s*(\d+)/.exec(line)?.[1]).filter(Boolean); }
   /** Its runtime is on again, and the app was not opened for it: its window was not drawn since `drawn`, and is not in front. */

@@ -4,6 +4,7 @@
 // device and bound to the caller's scope; computer.activity/agentInput/stop/resume to every paired device;
 // B-084 (D6): devices.list/rename/revoke/commOnly also to the owner's phone on a secure transport (as remote.*) –
 // 23.12.2026: devices.list and devices.revoke to every person of the company there too, for this company's devices (devices/remove.ts);
+// 24.12.2026: devices.elsewhere and the `companies` of devices.revoke only for the PC's own person (rpc/own-word.ts);
 // the PC that answers has itself removed by another one (company/remove-self.ts), for a person alone, never for an agent;
 // Sicher-Runde 19.11.2026 devices.wake too (Start on a PC whose app is closed, wake.ts), devices.waiting asks before it; devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
@@ -21,6 +22,7 @@ import { computerActivityOf } from '../../computer/activity.ts';
 import { wasInjected } from '../../computer/injected.ts';
 import { callerDeviceName } from '../device-name.ts';
 import type { Handler, HandlerContext, HandlerTable } from '../table.ts';
+import { ownWord } from '../own-word.ts';
 import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
@@ -29,6 +31,7 @@ import { foldersOf } from '../../devices/folders/service.ts';
 import { ofCompany, removeDevice } from '../../devices/remove.ts';
 import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
+import { startOn } from '../../devices/sync/wake-near.ts';
 import { recordShutdownRuns } from '../../runs/journal.ts';
 import { fromMain } from './security.ts';
 import { atThisPc, isPersonScope } from '../../security/rpc-guard.ts';
@@ -122,10 +125,12 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.revoke', { agent: 'setup', secure: true, person: 'member', personSecure: true, params: {
     type: 'object',
-    description: 'Removes a device from the company everywhere, whoever it belongs to: signed, it reaches every linked device and the meeting server, and its links end at once. Every person of the company may. The PC that answers is removed by another PC of the company, which has to be online, and only when a person asks. A browser without a key: its token ends here.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
+    description: 'Removes a device from the company everywhere, whoever it belongs to: signed, it reaches every linked device and the meeting server, and its links end at once. Every person of the company may. The PC that answers is removed by another PC of the company, which has to be online, and only when a person asks. A browser without a key: its token ends here. companies: the folders of the person\'s other companies on this PC it leaves too (devices.elsewhere names them), only from the device\'s own person.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, companies: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 } },
   } }, async (params, ctx) => {
-    const deviceId = id(input(params));
+    const o = input(params);
+    const deviceId = id(o);
+    const companies = Array.isArray(o.companies) ? o.companies as string[] : [];
     const list = () => ctx.services.devices.list();
     const device = list().find((entry) => entry.id === deviceId);
     // a person removes what devices.list shows them: a PC of another company linked here is none of theirs
@@ -133,12 +138,25 @@ export function register(table: HandlerTable): void {
     const { company, pwa, mesh } = ctx.extras;
     if (device.self) {
       if (!isPersonScope(ctx.scope) && ctx.scope?.kind !== 'person') throw new WorkforceError('forbidden', 'Only a person removes the PC that answers, in Settings › Devices.');
+      if (companies.length) bad('companies', 'left out for the PC that answers');
       await company.removeSelf();
       return { ok: true };
     }
-    await removeDevice(device, { list, keyOf: (entry) => company.keyOf(entry), everywhere: (key) => company.remove(key), phone: (entry) => pwa.revoke(entry), pc: (entry) => mesh.revoke(entry) });
-    return { ok: true };
+    // both asked before it goes: a phone may be removing itself, and afterwards nobody here can say whose device it was
+    const own = ctx.scope !== undefined && ownWord(ctx);
+    if (companies.length && !own) throw new WorkforceError('forbidden', 'Only its own person removes a device from their other companies too.');
+    const others = companies.length ? ctx.extras.elsewhere.plan(deviceId, companies) : undefined;
+    await removeDevice(device, { list, keyOf: (entry) => company.keyOf(entry), everywhere: (key) => company.remove(key, { own }), phone: (entry) => pwa.revoke(entry), pc: (entry) => mesh.revoke(entry) });
+    const failed = await others?.();
+    return { ok: true, ...(failed?.length ? { failed } : {}) };
   });
+  table.add('devices.elsewhere', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Asked before a person removes a device of their own: which of their other companies on this PC have it too. null for another person\'s device, or when another person asks.',
+    properties: { id: { type: 'string', maxLength: 128 } },
+    required: ['id'],
+    additionalProperties: false,
+  } }, (params, ctx) => (ownWord(ctx) ? ctx.extras.elsewhere.of(id(input(params))) : null));
   table.add('devices.commOnly', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'The device switch "Agents may work on this device", the person\'s alone in every mode: it is their way to keep agents off a device. on: true switches agents off there – no agent runs anything on it (no commands, screen, files or phone control); the person still chats and adds things.',
@@ -210,16 +228,15 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => bye(params, ctx));
   table.add('devices.wake', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Wakes my own linked PC: a Wake-on-LAN packet by its learned MACs (asleep or off, runtime/devices/wol.ts) and a signed wake through the meeting server to its wake helper (app closed, runtime/devices/wake.ts).',
+    description: 'Wakes my own linked PC: a signed wake through the meeting server to its wake helper (app closed, runtime/devices/wake.ts); when no helper answers, a Wake-on-LAN packet by its learned MACs (asleep or off) from this PC and from every other PC of mine that is on, each into its own network (runtime/devices/sync/wake-near.ts). A packet proves nothing: only that PC coming online does.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const wake = meshOf(ctx).wake;
     if (!wake) throw new WorkforceError('unavailable', 'Starting Autark on another PC is not available on this PC.');
-    const answer: { packet?: boolean; helper?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
-    // packet: a Wake-on-LAN packet went too; helper: its wake helper took the start (wol.ts)
-    return { ok: true, ...(answer?.packet ? { packet: true } : {}), ...(answer?.helper ? { helper: true } : {}) };
+    const device = id(o);
+    return { ok: true, ...await startOn(ctx.services, device, () => wake.call(ctx.extras.mesh, device)) };
   });
   table.add('devices.waiting', { agent: 'setup', secure: true, params: {
     type: 'object',

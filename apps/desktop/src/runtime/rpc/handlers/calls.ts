@@ -44,6 +44,7 @@ import { voiceOffer, voiceReached } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
+import { actorOf } from '../actor.ts';
 import { liveForDevice } from '../ring-device.ts';
 import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
@@ -211,8 +212,8 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    const leave = [text(o, 'callId', { max: 64 }), callDevice(ctx).key, stayIn(o['stay']).stay] as const;
-    if (optBool(o, 'dropped')) callLog(ctx).dropStart(...leave); else callLog(ctx).hangUp(...leave);
+    const device = callDevice(ctx), leave = [text(o, 'callId', { max: 64 }), device.key, stayIn(o['stay']).stay] as const;
+    if (optBool(o, 'dropped')) callLog(ctx).dropStart(...leave); else callLog(ctx).hangUp(...leave, undefined, device);
     return { ok: true };
   });
   table.add('calls.showsRecording', { agent: 'person', params: {
@@ -298,7 +299,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     callDevice(ctx); // the owner's PCs and paired devices; a person's calls come after B-080
-    return { calls: liveForDevice(ctx.services, ctx.scope, ringsOf(ctx.services)?.live() ?? []) };
+    return { calls: liveForDevice(ctx.services, ctx.scope, ringsOf(ctx.services)?.live() ?? [], actorOf(ctx).others) };
   });
   table.add('calls.turn', { agent: 'open', params: {
     type: 'object',

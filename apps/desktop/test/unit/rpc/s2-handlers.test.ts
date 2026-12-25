@@ -144,7 +144,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'secrets.browserSources', 'secrets.browserImport', // 15.12.2026: browser login stores found on this PC, counted read-only, and their import, Trust AI mode only (secrets/browser-import.test.ts)
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'secrets.inputLog', // 06.12.2026: an input recording's log (phone/input-tools.test.ts)
-    'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'devices.waiting', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and the start of a closed Autark
+    'devices.list', 'devices.rename', 'devices.revoke', 'devices.elsewhere', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'devices.waiting', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and the start of a closed Autark
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
     'computer.agentInput', // 5.1.2: whose input a window got (ui/lib/at-device.ts)
@@ -276,7 +276,7 @@ test('devices: revoke routes phones to PWA revocation, PCs to the mesh, a device
   assert.deepEqual(named('mesh.revoke')[0], ['mesh.revoke', 'dev_laptop000001']);
   companyKeys.set('dev_laptop000001', 'key-laptop');
   await call('devices.revoke', { id: 'dev_laptop000001' });
-  assert.deepEqual(named('company.remove'), [['company.remove', 'key-laptop']]);
+  assert.deepEqual(named('company.remove'), [['company.remove', 'key-laptop', { own: true }]], 'the person at this PC pressed it');
   assert.equal(named('mesh.revoke').length, 1, 'the company removes it everywhere, the mesh is not asked again');
   await rejectsCode(call('devices.revoke', { id: 'dev_unknown00001' }), 'not_found');
   deviceRows.push({ id: 'dev_self00000001', kind: 'pc', self: true }); // 5.1.20: for a person's window or phone, never for an agent
@@ -285,6 +285,19 @@ test('devices: revoke routes phones to PWA revocation, PCs to the mesh, a device
   assert.deepEqual(['company.removeSelf', 'company.remove', 'mesh.revoke'].map((name) => named(name).length), [2, 1, 1]);
   await call('devices.rename', { id: 'dev_laptop000001', name: 'Studio' });
   assert.deepEqual(named('mesh.rename')[0], ['mesh.rename', 'dev_laptop000001', 'Studio']);
+});
+
+test('devices.revoke: an agent and a phone this PC has not proven remove a device here, not in the person\'s name, and never from their other companies', async () => {
+  const { call, named, companyKeys } = setup();
+  companyKeys.set('dev_laptop000001', 'key-laptop');
+  const agent = { ...OWNER, agentId: 'ag_01' } as ClientScope;
+  for (const scope of [agent, FULL_SECURE]) {
+    await call('devices.revoke', { id: 'dev_laptop000001' }, scope);
+    await rejectsCode(call('devices.revoke', { id: 'dev_laptop000001', companies: ['company-2'] }, scope), 'forbidden');
+  }
+  assert.equal(await call('devices.elsewhere', { id: 'dev_laptop000001' }, FULL_SECURE), null, 'the phone is told of no other company');
+  await rejectsCode(call('devices.elsewhere', { id: 'dev_laptop000001' }, agent), 'forbidden');
+  assert.deepEqual(named('company.remove'), [['company.remove', 'key-laptop', { own: false }], ['company.remove', 'key-laptop', { own: false }]]);
 });
 
 test('devices: removing a phone removes the PC inside its app too – of the same person only, and a claim removes nothing else', async () => {

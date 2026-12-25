@@ -271,6 +271,14 @@ export interface CompanyToolCall {
 export type ProfileCompanyInput = ({ company: string; start?: never; code?: never } | { start: 'join'; company?: never; code?: string })
   & { profileId?: string; name?: string; photo?: string };
 
+/** Main's local picker. No store, company folder, picture source or current-company state. */
+export type LocalUserCard = Pick<LocalProfile, 'id' | 'name' | 'photo'>;
+export interface LocalUserHome {
+  profile: LocalUserCard;
+  companies: Pick<CompanyEntry, 'id' | 'label' | 'created'>[];
+}
+export type LocalUserStart = { profileId: string; company: string } | { profileId: string; start: 'join'; code: string };
+
 declare module '../api/methods.ts' {
   interface Methods {
     /**
@@ -284,9 +292,15 @@ declare module '../api/methods.ts' {
     /** This company is the person's too: it goes to their other profile on this PC; its accounts stay where they are. */
     'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
+    /** Main's own port only. Each action names the selection again; no global current user. */
+    'localUsers.list': { params: Record<string, never>; result: { users: LocalUserCard[] } };
+    'localUsers.create': { params: { name: string; photo?: string }; result: LocalUserHome };
+    'localUsers.home': { params: { profileId: string }; result: LocalUserHome };
+    'localUsers.open': { params: { profileId: string; id: string | null }; result: { ok: true; id: string | null } };
+    'localUsers.start': { params: LocalUserStart; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
     /**
-     * 23.12.2026: the companies the person has on their other devices and not on this PC (Settings › Devices, "Companies", and the profile menu's tiles).
+     * 23.12.2026: the companies the person has on their other devices and not on this PC (the profile menu's tiles).
      * Nothing of a company but its name and picture is here before the tap (runtime/remote/company-offers.ts).
      */
     'companies.offers': { params: void; result: { offers: Offer[] } };

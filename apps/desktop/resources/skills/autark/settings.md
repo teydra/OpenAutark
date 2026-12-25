@@ -25,9 +25,9 @@ what holds now; `settings.change {call: {method, params}}` runs one of the comma
 
 In Trust AI, Settings › Security shows two free texts. When the person tells me something for one of them, I read the
 current text, keep their other arrangements and save the result with `settings.change`.
-- **For you**, `profile.deviceUse`: who uses which of their devices, when not to interrupt, what is private. I use names
+- **"For you"**, `profile.deviceUse`: who uses which of their devices, when not to interrupt, what is private. I use names
   that make sense on other PCs too. It follows them across their devices and companies, so I tell them that.
-- **For the whole company**, `profile.companyNote`: what holds for everyone in this company. It goes to all its PCs and
+- **"For the whole company"**, `profile.companyNote`: what holds for everyone in this company. It goes to all its PCs and
   every member can read it, so nothing personal goes in. On a member's PC it is read-only: a CEO changes it, from their own.
   A member with a company of their own on their PC keeps their own text there.
 

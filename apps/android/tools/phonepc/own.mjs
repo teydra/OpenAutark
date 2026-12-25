@@ -7,7 +7,8 @@
 //                 over stdin): the company without Android, for a quick look on any Linux; there the first questions go over its door,
 //                 all but the terms, which only a person accepts
 // What it goes through: the size is asked before anything is fetched, the phone's Linux, the first questions, the Manager works
-// (shell: a file, a git commit, read back), the app ended and opened again, the app's process ended by Android and nobody opening it,
+// (shell: a file, a git commit, read back), the app ended and opened again, the page's own process ended again and again at one place
+// (the app leaves that place and never opens it in a circle), the app's process ended by Android and nobody opening it,
 // a to-do that comes due while the phone sleeps and no agent works, the same as the first with no network at all, what must not be there (a key file, or a key or the company's keys in a log), and with
 // --apk the end of it: Delete and Cancel change nothing, Delete and yes leave nothing of the company on the phone.
 // A turn counts only when each of its steps gave what it should and its own file and commit lie on the phone.
@@ -15,12 +16,12 @@
 // key, a token or the company's keys – it compares them here and says where one stands.
 // Run: node own.mjs --out <empty folder> (--apk <apk> [--minutes <until that to-do is due, 3>] | --process --runtime <folder with app/>)
 
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { arg, proof, until } from './company.mjs';
+import { OwnHome } from './own-home.mjs';
 import { need, OnAndroid, seconds, WORDS, wrote } from './own-phone.mjs';
-import { clip, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
+import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
 const appRoot = arg('runtime') && path.resolve(arg('runtime'));
 const out = arg('out') && path.resolve(arg('out'));
@@ -34,14 +35,12 @@ const { log, fact, step, cleanup, run } = proof(out);
 
 // ---- the runtime without Android --------------------------------------------------------------------------------------------
 
-/** What the app does with the runtime, done by this script: see PhonePc.java for the same command and PcRun.java for the lines. */
+/** What the app does with the runtime, done by this script (own-home.mjs). */
 class OnProcess {
   constructor() {
-    this.home = path.join(out, 'phone'); this.data = path.join(this.home, '.autark'); this.dir = path.join(this.home, 'autark-proof'); this.starts = 0; this.errors = '';
-    mkdirSync(this.data, { recursive: true });
-    writeFileSync(path.join(this.data, 'settings.json'), JSON.stringify({ devices: { peerPort: 0 } })); // never the port of an Autark that runs here
-    this.key = randomBytes(32).toString('base64');
-    this.identity = { id: 'dev_testphoneapp', name: 'Test phone', pub: generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x };
+    // port 9 of this machine: a meeting server where nothing answers
+    this.runs = new OwnHome({ appRoot, home: path.join(out, 'phone'), relay: 'ws://127.0.0.1:9', says: (names) => log(`   the runtime says: ${names}`) });
+    this.home = this.runs.home; this.data = this.runs.data; this.dir = path.join(this.home, 'autark-proof');
   }
   async begin(part, model) {
     await part('the runtime starts as the app starts it, with no company and no PC', () => this.open(), true);
@@ -51,41 +50,20 @@ class OnProcess {
       this.chat = (await this.call('onboarding.start')).conversationId;
     }, true);
   }
-  async open() {
-    const said = [];
-    // port 9 of this machine: a meeting server where nothing answers
-    const running = startRuntime({ appRoot, data: this.data, cwd: this.home, stdin: 'pipe', env: { WORKFORCE_WORKSPACE: path.join(this.home, 'Workforce'), WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2' },
-      args: ['--peer', 'self', '--attended', '--key-in', '--name', 'Test phone (Linux)', '--own', '--phone', this.identity.id, '--relay', 'ws://127.0.0.1:9'],
-      says: (line) => { said.push(line); log(`   the runtime says: ${Object.keys(line).join(', ')}`); } }); // the names alone: a line may hold the company's keys
-    this.child = running.child; this.stderr = running.stderr; this.starts += 1;
-    this.child.stdin.on('error', () => undefined);
-    this.child.stdin.write(`${JSON.stringify({ key: this.key })}\n${JSON.stringify({ phone: this.identity })}\n`);
-    await running.ready;
-    const { grant, why } = await until(() => said.find((line) => 'grant' in line), Boolean, 'the phone’s place in the company', 60_000);
-    need(grant, `no place for the phone: ${why}`);
-    this.company = grant.company.key;
-    const { port, token } = JSON.parse(readFileSync(path.join(this.data, 'runtime.json'), 'utf8'));
-    this.token = token; this.rpc = rpcTo(port, token);
-  }
-  async end() {
-    const gone = new Promise((resolve) => this.child.once('exit', resolve));
-    this.child.stdin.end();
-    const code = await Promise.race([gone, sleep(30_000).then(() => 'nothing')]);
-    this.errors += this.stderr();
-    need(code === 0, `the runtime ended with ${code} after its pipe closed`);
-  }
-  async call(...asked) { return this.rpc(...asked); }
+  open() { return this.runs.open(); }
+  end() { return this.runs.end(); }
+  async call(...asked) { return this.runs.call(...asked); }
   say(text) { return this.call('messages.send', { conversationId: this.chat, body: text }); }
   readFile(name) { const file = path.join(this.dir, name); return existsSync(file) ? readFileSync(file, 'utf8') : undefined; }
   files() { return readdirSync(this.home, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)); }
   async logs() {
     // the runtime's door is described in runtime.json, for programs on this machine: its code belongs there
     const files = this.files().filter((file) => file.startsWith(this.data) && !/\.db(?:-wal|-shm)?$|runtime\.json$/.test(file));
-    return [['what the runtime printed', this.errors + this.stderr(), true], ...files.map((file) => [path.relative(this.home, file), readFileSync(file, 'latin1'), /\.log(?:\.|$)/.test(file)])];
+    return [['what the runtime printed', this.runs.printed(), true], ...files.map((file) => [path.relative(this.home, file), readFileSync(file, 'latin1'), /\.log(?:\.|$)/.test(file)])];
   }
-  async secrets() { return [this.key, this.token, ...Object.entries(this.company).filter(([name, value]) => name !== 'pub' && String(value).length >= 40).map(([, value]) => value)]; }
+  async secrets() { return this.runs.secrets(); }
   async keyFiles() { return this.files().filter((file) => path.basename(file) === 'runtime.key').join(', '); }
-  async close() { if (this.stderr) writeFileSync(path.join(out, 'phone.log'), this.errors + this.stderr()); if (this.child?.exitCode === null) this.child.kill('SIGKILL'); }
+  async close() { writeFileSync(path.join(out, 'phone.log'), this.runs.printed()); this.runs.kill(); }
 }
 
 // ---- the agent's work -------------------------------------------------------------------------------------------------------
@@ -161,6 +139,23 @@ async function main() {
     const took = seconds(began);
     await theSame('first');
     fact(`ended, then opened again: the same company and chat after ${took} s without a question; one more turn (${await turn('again')} s)`);
+  });
+
+  if (apk) await part('a page that stops again and again', async () => {
+    const chat = `#/chat/${encodeURIComponent(phone.chat)}`, ends = [];
+    const stops = () => { ends.push(Date.now()); return phone.pageStops(); };
+    await phone.page.go(chat);
+    const behind = await phone.pageStopsBehind(); // counts for no place: the first stop in front is still a first one
+    need(behind.rests || behind.apart > 60, `stopped twice within ${behind.apart} s behind the home screen, and the app opened it there once more`);
+    need(behind.at === chat, `stopped twice behind the home screen, and back in the app the page stands at ${behind.at || 'the start page'}, not at the chat`);
+    fact(`the page's process ended twice behind the home screen, ${behind.apart} s apart: ${behind.rests ? 'no page until the app was opened' : 'a new page at once'}, and then the chat again`);
+    need(await stops() === chat, 'after its first stop the page does not stand at the chat again');
+    let at = await stops();
+    while (at === chat && ends.at(-1) - ends.at(-2) > 60_000 && ends.length < 5) at = await stops(); // a slow emulator: only stops within a minute belong together
+    need(at !== chat, `stopped ${ends.length} times at the chat, and the app opened it there once more`);
+    const left = at || 'the start page', apart = Math.round((ends.at(-1) - ends.at(-2)) / 1000), waits = [];
+    for (let end = 0; end < 3; end += 1) { const began = Date.now(); need(await stops() !== chat, 'the start page stopped, and the app went back to the chat'); waits.push(seconds(began)); }
+    fact(`the page's process ended at the chat: open there again; ended there once more ${apart} s later: ${left} instead; three more ends there: a new page each time, after ${waits.join(', ')} s; the Manager works on (${await turn('page')} s)`);
   });
 
   if (apk) await part('ended by Android, and nobody opens the app', async () => {

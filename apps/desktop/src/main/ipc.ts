@@ -32,6 +32,7 @@ export interface IpcMainLike {
 export interface IpcDeps {
   /** webContents id of our window, null when it is closed. */
   windowContentsId(): number | null;
+  showLocalUsers?(): Promise<void>;
   runtime: { desktopPort(): Promise<unknown | null>; status(): RuntimeStatus };
   updates: {
     state(): UpdateState;
@@ -198,6 +199,13 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   handle(IPC.brokerSetUp, async () => deps.broker?.setUp() ?? { state: 'unavailable' });
   handle(IPC.macRightsGet, async () => deps.macRights?.status() ?? null);
   handle(IPC.macRightsShow, async () => { deps.macRights?.show(); });
+  handle(IPC.showLocalUsers, async (...values) => {
+    if (values.length) throw new args.IpcArgError('request');
+    try {
+      if (!deps.showLocalUsers) throw new Error();
+      await deps.showLocalUsers();
+    } catch { throw new Error('The user picker is unavailable.'); }
+  });
 
   // B-044: network back. A hidden window that shares the preload sends it too – dropped without a refusal line.
   ipc.on(IPC.online, event => {

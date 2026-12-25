@@ -166,3 +166,23 @@ test('a sync that was switched off while a look stands says nothing more', async
   t.mock.timers.tick(3_600_000);
   assert.deepEqual(said, []);
 });
+
+test('a look that fails in its first step says so in the log; whoever waited goes on, and the next one runs', async () => {
+  const said: string[] = [];
+  const saved = ['one'];
+  const pc = makePc(new Net(), 'dev_a', { more: [slow('quick-files', { keys: () => [...saved] })] });
+  const { core } = pc.sync;
+  knows(pc, 'dev_app', 'phone');
+  await core.ready;
+  pc.h.services.log.warn = (text: string) => { said.push(text); };
+  const names = core.feed.names.bind(core.feed);
+  core.feed.names = () => { core.feed.names = names; throw new Error('database is locked'); };
+  core.online('dev_app');
+  await core.ready;
+  assert.deepEqual(said, ['sync: the look did not end']);
+  saved.push('two');
+  core.online('dev_app');
+  await core.ready;
+  assert.ok(core.feed.get('quick-files', 'two'));
+  pc.detach();
+});

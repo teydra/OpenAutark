@@ -11,7 +11,7 @@
 // Owns: capture, playback and the two loops of one session; which kind of session runs. Never: provider protocol, keys,
 // or the chat.
 
-import { effect, signal } from '@preact/signals';
+import { batch, effect, signal } from '@preact/signals';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
 import { REALTIME_RATE, TAKEN_OVER } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
@@ -34,9 +34,9 @@ import { staying } from './stay.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegPeer } from './leg-peer.ts';
 import { VoiceSight } from './voice-sight.ts';
-import { heardSamples, setCallMuted } from './mute.ts';
+import { callMuted, heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
-import { cancelStart, sameTurn, startingChat, startsNow } from './start-turn.ts';
+import { cancelStart, conversationOpens, goesOnIn, sameTurn, startingChat, startsNow } from './start-turn.ts';
 import { silentTrack } from './quiet-line.ts';
 import { browserTurnFeed, feedTurns } from './turn-feed.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
@@ -61,9 +61,9 @@ export function legConnecting(conversationId: string): boolean {
   return realtimeChat.value === conversationId && realtimePhase.value === 'connecting';
 }
 
-/** Voice or realtime voice runs in this chat on this device. */
+/** Voice or realtime voice runs in this chat on this device, or the one goes on with the call after the other ended (7.1.30). */
 export function talking(conversationId: string): boolean {
-  return realtimeChat.value === conversationId || voiceSessions.value.some((chat) => chat.conversationId === conversationId);
+  return realtimeChat.value === conversationId || goesOnIn.value === conversationId || voiceSessions.value.some((chat) => chat.conversationId === conversationId);
 }
 
 export interface RealtimeDeps {
@@ -201,9 +201,10 @@ export class RealtimeCall {
   }
 }
 
-const browserDeps: RealtimeDeps = {
+export const browserDeps: RealtimeDeps = {
   call: rpc.call,
-  openMicrophone: (onSamples) => openMicrophone(onSamples),
+  // Without a loudspeaker behind it: the graph's worklet restarts its output right after it opened, Android may refuse that, and the whole call was deaf (25.12.2026).
+  openMicrophone: (onSamples) => openMicrophone(onSamples, { sinkless: true }),
   newOutput: () => new AudioContext({ sampleRate: REALTIME_RATE }),
 };
 
@@ -215,16 +216,27 @@ function enter(session: Session, conversationId: string): void {
   current = session;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   realtimeChat.value = conversationId;
-  setCallMuted(false);
 }
 
 /** `session` is over; a newer one is left alone. */
-function leave(session: Session): void {
-  if (current !== session) return;
-  current = null;
-  realtimeChat.value = null;
-  setCallMuted(false);
+function leave(session: Session): void { if (current === session) clear(); }
+
+/** Runs once a voice stopped by itself; true: its call goes on here in another voice. */
+export type VoiceEnd = (reason?: string) => boolean | void;
+
+/** `session` stopped by itself, or did not connect. When its call goes on here, nobody sees a moment without it, and a person who is muted stays muted (7.1.30). */
+function stopped(session: Session, onEnd: VoiceEnd, reason?: string): void {
+  const muted = callMuted.peek();
+  batch(() => { leave(session); if (onEnd(reason) === true) setCallMuted(muted); });
 }
+
+/** A voice here is over, and Mute with it – unless a conversation in another chat talks on or still opens its microphone: Mute is that one's too (7.1.30). */
+const endMute = (): void => { if (!voiceSessions.peek().length && !conversationOpens()) setCallMuted(false); };
+/** Mute ends with the last voice here, when no start is on its way either: left on, it would keep this device's own microphone out of a recording (7.1.30). */
+export function unmuteUnheld(): void { if (realtimeChat.peek() === null && startingChat.peek() === null) endMute(); }
+
+/** A new call takes the place of a live voice: Mute was that call's. */
+function replace(session: Session): void { session.stop(); endMute(); }
 
 /** The answer audio's output, made and resumed synchronously inside the tap; null where audio cannot play. */
 export function prepareRealtimeOutput(): AudioContext | null {
@@ -241,15 +253,15 @@ export function discardRealtimeOutput(output: unknown): void {
 }
 
 /** Starts realtime voice in `conversationId` on this device (from a tap); `onEnd` runs once it stops by itself; `callId`: the call it takes. */
-export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
-  current?.stop();
+export async function startRealtime(conversationId: string, onEnd: VoiceEnd, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
+  if (current) replace(current);
   const call = new RealtimeCall(conversationId, deps, output, callId, there);
   enter(call, conversationId);
   try {
-    await call.start((reason) => { leave(call); onEnd(reason); });
+    await call.start((reason) => stopped(call, onEnd, reason));
   } catch (error) {
     call.stop();
-    leave(call);
+    stopped(call, () => true);
     throw error;
   }
 }
@@ -360,18 +372,17 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  * the call (start-turn.ts): it opens nothing here and returns quietly. A short break of the link under calls.start: it is asked
  * again (a ring answered `there` is asked again by call-start.ts atTheRingingPc).
  */
-export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
+export async function startLive(conversationId: string, onEnd: VoiceEnd, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
   const before = current;
   const still = sameTurn();
-  before?.stop();
+  if (before) replace(before); // from here on Mute is the person's, also before this one answered
   current = null;
   const ask = () => deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
   const open = () => (callId && there ? ask() : startThroughBreak(ask, () => !still()));
   let started: Awaited<ReturnType<typeof open>>;
   const failed = (message: string) => new LiveFailed(message, started.callId);
   // the call before is over, and shown until the last start answered: a phone's app pauses a page without a voice.
-  // Hung up meanwhile: nothing is shown any more, and Mute may belong to another voice by now.
-  const clearBefore = () => { if (!current && !opening && realtimeChat.peek() !== null) clear(); };
+  const clearBefore = () => { if (!current && !opening) realtimeChat.value = null; };
   try {
     opening++;
     try { started = await open(); } finally { opening--; }
@@ -388,7 +399,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   const session = { stop: () => over(false) };
   const offLost = watchLostPc(() => { over(true); leave(session); onEnd(CALL_LOST); }); // nobody hung up: another person in the call talks on (7.1.19)
   enter(session, conversationId);
-  const release = () => { offLost(); relay?.close(); leave(session); };
+  const close = () => { offLost(); relay?.close(); };
   relay = openVoiceOut(conversationId, output ?? null, soundLog(deps.call, conversationId, started.callId));
   const mix = relay;
   try {
@@ -396,14 +407,17 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
       phase: (phase) => { if (current === session) realtimePhase.value = phase; },
       ended: (reason) => {
         ended = true;
-        release();
+        close();
         discardRealtimeOutput(output);
-        if (reason) onEnd(reason); else void whyGone(deps.call, started.callId).then(onEnd);
+        if (reason) { stopped(session, onEnd, reason); return; }
+        leave(session);
+        void whyGone(deps.call, started.callId).then(onEnd);
       },
     });
   } catch (error) {
     const elsewhere = !ended && await heldElsewhere(deps.call, started.callId, started.holder); // shown as connecting until the PC said so
-    release();
+    close();
+    stopped(session, () => !elsewhere);
     if (ended) return; // hung up while it connected, or its end is told already: no other voice opens the microphone again
     ended = true;
     if (elsewhere) { discardRealtimeOutput(output); onEnd(TAKEN_OVER); return; } // no other voice may take it back
@@ -415,7 +429,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
 function clear(): void {
   current = null;
   realtimeChat.value = null;
-  setCallMuted(false);
+  endMute();
 }
 
 /** The person hangs up: this device's live or realtime voice ends, and a start still on its way no longer counts. With `conversationId` only that chat's. */

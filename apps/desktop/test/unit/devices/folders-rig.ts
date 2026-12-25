@@ -2,8 +2,7 @@
 // its own database, data folder and real folder on disk. Throwaway folders only.
 
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,6 +12,7 @@ import { foldersOf, type FolderSync } from '../../../src/runtime/devices/folders
 import { OWN } from '../../../src/runtime/devices/folders/source.ts';
 import { FOLDER_METHOD } from '../../../src/runtime/devices/sync/kinds/folders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { bytesOf, shaOf } from './folders-engine-rig.ts';
 import { Net, link, makePc, relink, settle, type Pc } from './sync-net.ts';
 
 let tick = Date.UTC(2026, 0, 2);
@@ -50,8 +50,7 @@ export class Device {
     return this;
   }
   remove(rel: string): this { rmSync(this.file(rel)); return this; }
-  /** undefined while it is not there, also in the moment the sync puts a new version in its place. */
-  read(rel: string): string | undefined { try { return readFileSync(this.file(rel), 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; } }
+  read(rel: string): string | undefined { return bytesOf(this.file(rel))?.toString('utf8'); }
   tree(): Record<string, string> { return treeOf(this.root); }
   /** As its records say, straight from the store: usable between two steps of a test. */
   conflicts(): string[] {
@@ -65,7 +64,7 @@ export function treeOf(root: string): Record<string, string> {
   if (!existsSync(root)) return {};
   return Object.fromEntries(readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
-    .filter((rel) => !rel.startsWith(OWN)).sort().map((rel) => [rel, createHash('sha256').update(readFileSync(path.join(root, rel))).digest('hex')]));
+    .filter((rel) => !rel.startsWith(OWN)).sort().flatMap((rel) => { const bytes = bytesOf(path.join(root, rel)); return bytes ? [[rel, shaOf(bytes)]] : []; }));
 }
 
 /** Until nothing moves any more: every folder was looked at anew four times and all of it stayed the same. */
