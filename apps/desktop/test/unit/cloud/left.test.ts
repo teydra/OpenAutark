@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, realpathSync, symlinkSync, utimesSync, writeFile
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
+import { nodeFiles } from '../../../src/runtime/engines/claude/files.ts';
 import { projectFolder } from '../../../src/runtime/engines/claude/stale.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -94,15 +95,19 @@ test('each company of the PC has a cloud folder of its own: those of the others 
   assert.deepEqual(copies.map(there), copies.map(() => [false, false]));
 });
 
-test('a removed company is found by the real path when the companies folder is a link', async (t) => {
+test('a removed company is found by the real path when the companies folder, or one above the first company, is a link', async (t) => {
   const p = pc(t);
   const really = path.join(path.dirname(p.companies.dir), 'other drive');
   mkdirSync(really, { recursive: true });
   symlinkSync(really, p.companies.dir, 'junction');
-  const copy = p.session(p.login('acc_one'), p.cwdOf(path.join(realpathSync(really), 'company-4')));
+  const above = path.join(path.dirname(p.companies.dir), 'other place');
+  mkdirSync(above);
+  symlinkSync(above, path.join(path.dirname(p.companies.dir), 'roaming'), 'junction');
+  p.companies.first = path.join(path.dirname(p.companies.dir), 'roaming', 'Autark'); // removed: only the link above it is there
+  const copies = [path.join(realpathSync(really), 'company-4'), path.join(realpathSync(above), 'Autark')].map((data) => p.session(p.login('acc_one'), p.cwdOf(data)));
   p.start();
   await passed(p.clock);
-  assert.deepEqual(there(copy), [false, false]);
+  assert.deepEqual(copies.map(there), [[false, false], [false, false]]);
 });
 
 test('what the restart itself cut off is too young at first and goes 20 minutes later', async (t) => {
@@ -116,6 +121,17 @@ test('what the restart itself cut off is too young at first and goes 20 minutes 
   p.start();
   await passed(p.clock);
   assert.deepEqual([seen, there(copy)], [[[1, 2, [true, true]], [2, 22, [true, true]]], [false, false]]);
+});
+
+test('a copy that another program holds stands in the log and goes the next time', async (t) => {
+  const p = pc(t);
+  const copy = p.session(p.login('acc_one'), p.cwdOf(path.join(p.companies.dir, 'company-3')));
+  const hold = t.mock.method(nodeFiles, 'rm', async () => { throw new Error('EBUSY'); });
+  p.clock.during = () => { if (p.clock.naps === 2) { assert.equal(existsSync(copy), true); hold.mock.restore(); } };
+  p.start();
+  await passed(p.clock);
+  assert.deepEqual(there(copy), [false, false]);
+  assert.deepEqual(p.log.entries.map(({ level, data }) => [level, data]), [['warn', { sessions: 1 }], ['info', { sessions: 1 }]]);
 });
 
 test('a profile without companies (a test, a server) clears only its own', async (t) => {
@@ -151,14 +167,15 @@ test('everything else in a login stays: a look that may still run, other names, 
 test('an Autark that ends before that deletes nothing any more, and plans that cannot be read stop nothing', async (t) => {
   const p = pc(t);
   const copy = p.session(p.login('acc_one'), p.cwdOf(path.join(p.companies.dir, 'company-3')));
+  const meanwhile = () => new Promise((resolve) => { setTimeout(resolve, 200); }); // time enough to delete it, if it went on
   p.start();
   stopCloud(p.services);
-  for (let round = 0; round < 20; round++) await new Promise((resolve) => { setImmediate(resolve); });
+  await meanwhile();
   assert.deepEqual([there(copy), p.clock.naps], [[true, true], 1]);
 
   p.services.accounts.list = () => { stopCloud(p.services); return []; }; // it ends while the homes are gathered
   p.start();
-  for (let round = 0; round < 40; round++) await new Promise((resolve) => { setImmediate(resolve); });
+  await meanwhile();
   assert.deepEqual([there(copy), p.log.entries.length], [[true, true], 0]);
 
   p.services.accounts.list = () => { throw new Error('database is locked'); };

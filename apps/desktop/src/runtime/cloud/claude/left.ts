@@ -47,16 +47,24 @@ async function run(deps: LeftCopiesDeps, signal: AbortSignal): Promise<void> {
   for (let pass = 0; ; pass += 1) {
     try { await deps.clock.sleep(SOON_MS[pass] ?? AGAIN_MS, signal); } catch { return; }
     try {
-      let gone = 0;
+      let gone = 0, held = 0;
       for (const home of new Set(deps.homes())) {
         for (const data of await dataFolders(deps, home)) {
           if (signal.aborted) return;
-          gone += await clearLeft(home, cloudCwd(data));
+          const done = await clearLeft(home, cloudCwd(data));
+          gone += done.gone; held += done.held;
         }
       }
       if (gone) deps.log.info('copies of cloud sessions that earlier looks left behind deleted', { sessions: gone });
+      if (held) deps.log.warn('copies of cloud sessions could not be deleted', { sessions: held }); // else a disk fills without a trace
     } catch (error) { deps.log.warn('copies of cloud sessions not cleared', { error: String(error) }); }
   }
+}
+
+/** `dir` without links in it, also when it is gone: then by the part of it that is still there. */
+function realPlace(dir: string): string {
+  const at = real(dir), up = path.dirname(dir);
+  return at !== dir || up === dir ? at : path.join(realPlace(up), path.basename(dir));
 }
 
 /** Whose cloud calls may have left something in `home`: this company, the first one, and each whose folder name stands there.
@@ -64,5 +72,5 @@ async function run(deps: LeftCopiesDeps, signal: AbortSignal): Promise<void> {
 async function dataFolders({ data, companies }: LeftCopiesDeps, home: string): Promise<Set<string>> {
   if (!companies) return new Set([data]);
   const ids = (await nodeFiles.folders(path.join(home, 'projects'))).flatMap((name) => OTHERS.exec(name)?.[1].toLowerCase() ?? []);
-  return new Set([data, companies.first, ...[companies.dir, real(companies.dir)].flatMap((dir) => ids.map((id) => path.join(dir, id)))]);
+  return new Set([data, companies.first, realPlace(companies.first), ...[companies.dir, realPlace(companies.dir)].flatMap((dir) => ids.map((id) => path.join(dir, id)))]);
 }
