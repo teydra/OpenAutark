@@ -20,7 +20,8 @@ export function WaitingRows() {
               <span class="todo-title">{text.trim() || files}</span>
               <span class="todo-meta">
                 {text.trim() && files && <span class="todo-only"><Icon name="paperclip" size={12} />{files}</span>}
-                <span role={at ? undefined : 'status'}>{says}</span> {/* read out once, not for every row */}
+                {/* read out once, not for every row */}
+                <span role={at ? undefined : 'status'}>{says}</span>
               </span>
             </div>
           </li>

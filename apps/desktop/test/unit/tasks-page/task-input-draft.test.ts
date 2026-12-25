@@ -44,7 +44,7 @@ const stub: Record<string, unknown> = {
       saved.set(item.name, Promise.withResolvers());
       return item;
     },
-    holdChip: ({ fileId }: typeof upload, drop: () => boolean) => { drops.set(fileId, drop); return saved.get(fileId)!.promise; },
+    holdChip: ({ name }: typeof upload, drop: () => boolean) => { drops.set(name, drop); return saved.get(name)!.promise; },
   },
   '../lib/toasts.ts': { toastError: (e: unknown) => { throw e; } },
 };
@@ -72,7 +72,7 @@ const give = () => {
   if (!nodes(f).find((n) => n.props.label === 'Give')!.props.disabled) f.props.onSubmit({ preventDefault() {} });
 };
 const start = (text: string) => { state = []; page.clearLine(line); type(text); };
-const file = (name: string) => ({ name, fileId: name, mime: 'application/pdf', size: 1 });
+const file = (name: string) => ({ name, fileId: `picked/a/${name}`, mime: 'application/pdf', size: 1 });
 const names = () => line.files.peek().map((f) => f.name);
 
 test('a late success after a view switch leaves the draft typed since: "Next" stays', async () => {
