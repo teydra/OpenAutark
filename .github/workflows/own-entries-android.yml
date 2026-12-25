@@ -1,0 +1,31 @@
+name: Android tests of the Tasks field (throwaway)
+on:
+  push:
+    branches: ['ci/own-entries-android-1']
+permissions:
+  contents: read
+env:
+  AUTARK_NO_COUNT: '1'
+jobs:
+  android:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - name: JDK 17 and one Gradle home
+        shell: pwsh
+        run: |
+          "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
+          "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+      - name: Compile
+        shell: pwsh
+        run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
+      - name: Host tests
+        shell: pwsh
+        run: ./apps/android/test.ps1
