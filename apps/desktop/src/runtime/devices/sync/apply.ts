@@ -8,6 +8,7 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isStamp } from '../../../shared/stamp.ts';
+import { removalMark, removedBy, withWord } from '../../accounts/only-me.ts';
 import { DevicesRepo } from '../repo.ts';
 import { addTheirOwn, heldAs } from '../../company/rules.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
@@ -16,11 +17,12 @@ import { bringsBack, keepOne } from './keep-one.ts';
 import { hangAgain, letGo, waits } from './hangs.ts';
 import { areaKey } from './kinds/area.ts';
 import { ASSIGNED, deviceOf, noteLeftOut, personKey } from './kinds/assigned.ts';
-import { moveStatus, takeSetup } from './employee.ts';
+import { companyCounts, followed, moveStatus, takeSetup, withdrawnAt } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
+import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
@@ -89,15 +91,32 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         again = true;
         continue;
       }
-      if (line && !newer(wire, line, from, self)) {
+      if (took.back === 'mine') { // a plan its owner keeps to themselves (plan-owner.ts): it goes out again, above what came
+        if (line && !newer(wire, line, from, self)) continue;
+        sync.feed.put(took.wire.k, took.wire.id, { ...line, gone: false, l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id });
+        again = true;
+        continue;
+      }
+      // A member's PC now back with a CEO can take the row of the very version it heard without the row.
+      // Compare with the company's original version, not a local bump. Keep the version when the row returns.
+      const withdrawn = line && wire.k === 'accounts' && wire.s && self.user.role === 'ceo' && from.user.role === 'ceo'
+        ? withdrawnAt(s.db, line) : undefined;
+      if (line && withdrawn !== undefined) {
+        const equal = wire.l === withdrawn && wire.at === line.at && wire.by === line.by;
+        if (!equal && !newer(wire, { ...line, l: withdrawn }, from, self)) continue;
+      } else if (line && !newer(wire, line, from, self)) {
         // A member took their to-do back, or shares it again after that: it counts, whatever was changed here meanwhile. The
-        // version it got here for that did not go to their PC, so the next change made there counts by its time.
-        const counts = took.back === 'gone' ? !line.gone : took.back === 'theirs' && wire.at > line.at && (line.gone || wire.by === line.by);
+        // version it got here for that did not go to their PC, so the next change made there counts by its time. The same for
+        // the later choice of whose alone a plan is, and on a member's PC for the company's word on a plan of the company's.
+        const counts = took.back === 'choice' || (took.back === 'company' && companyCounts(s.db, wire, line)) || (took.back === 'gone' ? !line.gone : took.back === 'theirs' && wire.at > line.at && (line.gone || wire.by === line.by));
         if (!counts && (stands !== 'came' || from.user.role !== 'ceo')) {
           if (!line.gone) news.push(() => cameAgain(sync, took, from));
+          if (!line.gone) failed.push(...withPlan(sync.feed, wire, wires, true));
           continue;
         }
-        if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that member's change, so the company's other PCs know it as one
+        const here = took.back === 'choice' && took.wire.s ? sync.kinds.get(wire.k)!.read(took.wire.id) as State | undefined : undefined;
+        if (here) took.wire = { ...took.wire, s: withWord(here, took.wire.s!), l: line.l + 1, at: s.clock.now(), by: self.id }; // the plan as it was changed here, with that choice
+        else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
@@ -106,7 +125,9 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       } };
       if (took.back === 'gone') letGo(sync, took.wire.id, ctx);
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
-      const outcome = await write(sync, took, ctx, existed, line);
+      const outcome = await write(sync, took, ctx, existed, line, self.user.role === 'member' ? wire.l : undefined);
+      failed.push(...withPlan(sync.feed, took.wire, wires, existed));
+      if (took.back === 'company') followed(s.db, wire, from.id, s.clock.now());
       sync.stuck.clear('refused', wire.k, wire.id);
       if (wire.k === ASSIGNED) for (const ref of before) if (personKey(ref) === took.wire.id) own[sync.numbers.userOf(ref)?.role === 'ceo' ? 'add' : 'delete'](ref);
       if (took.person || companyPcs(self, from)) { // the company's other PC passes on what a member changed: that member's word, like from their own PC
@@ -162,12 +183,15 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */
-async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined): Promise<'applied' | 'partial' | 'same'> {
+async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
   if (kind.skips?.(id, ctx, state)) return 'same';
   const gone = (value: State | null | undefined) => !value || Boolean(kind.removal?.(value));
-  const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hashState(kind, value) : '' });
+  // Who removed a plan stays known, also under a later removal that names nobody (an older app's word of the same one).
+  const mark = k !== 'accounts' ? '' : removalMark(wire.who ?? (line?.gone ? removedBy(line.h) : undefined))
+    || (memberVersion === undefined ? '' : `member:${memberVersion}`);
+  const keep = (value: State | null | undefined) => sync.feed.put(k, id, { l, at, by, gone: gone(value), h: value ? hashState(kind, value) : mark });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */
   const readable = async () => {
     try { return await kind.read(id); } catch (error) { if (error instanceof Unreadable) return undefined; throw error; }

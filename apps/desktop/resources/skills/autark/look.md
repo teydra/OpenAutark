@@ -41,5 +41,5 @@ its dark block inside `@media (prefers-color-scheme: dark) { :root[data-theme=sy
 :root[data-theme=dark] { --chrome: #1e1412; --sidebar: #231715; --surface: #2a1c19; --elevated: #392723; --elevated-hover: #45302b; --elevated-selected: #4f3832; --elevated-line: #5e443c; --text: #f5e9e3; --secondary: #dcc5ba; --muted: #b59a8e; --line: #4a332d; --hover: #362521; --selected: #45302a; --field: #5a3f37; --focus: #f08a52; }
 ```
 
-A new view is a page: a file `<data>/pages/<name>.html` becomes a row on every tab area's "+" page (the global pane, each chat's area) and reaches the whole app (page
-`autark/building-on-autark`, with a small example). A tool for one conversation is a ```app mini-tool in the chat (tool `ui.help`, topic "app").
+A new view is a page: a file `<data>/pages/<name>.html` becomes a row on every tab area's "+" page (the global pane, each chat's area) and reads the app's tasks, chat lines, agents and
+files (page `autark/building-on-autark`, with a small example). A tool for one conversation is a ```app mini-tool in the chat (tool `ui.help`, topic "app").

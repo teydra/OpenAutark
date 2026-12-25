@@ -55,7 +55,7 @@ final class Relock {
     private volatile String holder;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_USER_PRESENT.equals(intent.getAction())) met(rule.unlocked(now()));
+            if (Intent.ACTION_USER_PRESENT.equals(intent.getAction())) { BubbleTyping.unlocked(); met(rule.unlocked(now())); }
             else wentOff();
             look();
         }
@@ -68,7 +68,9 @@ final class Relock {
         kept = service.getSharedPreferences("relock", Context.MODE_PRIVATE);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_USER_PRESENT);
-        if (Build.VERSION.SDK_INT >= 33) service.registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
+        // Exported, as in TodoButton: "unlocked" comes from Android's System UI, an app of its own, and never reaches a receiver that
+        // is not (Android 13 and newer). Only the system may send either of the two.
+        if (Build.VERSION.SDK_INT >= 33) service.registerReceiver(screen, filter, Context.RECEIVER_EXPORTED);
         else service.registerReceiver(screen, filter);
         if (kept.contains(OPENED) && kept.getInt(OPENED, 0) == boot() && !service.locked()) {
             boolean theirs = kept.getBoolean(GIVEN, false) && service.interactive();

@@ -98,11 +98,14 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     /** Connects and registers; returns once the server said ready. */
     public void connect(String url) throws IOException {
-        socket = WebSocketClient.connect(url, this);
+        WebSocketClient.connect(url, this);
         try { ready.get(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); close(); throw new IOException("Interrupted"); }
         catch (ExecutionException | TimeoutException error) { close(); throw new IOException("The meeting server did not register this phone."); }
     }
+
+    /** 24.12.2026: known before the first frame is read. The server's challenge comes at once; on a busy phone it was read before connect() had the socket, the hello was lost, and the registration ran out after 15 s. */
+    @Override public void opened(WebSocketClient ws) { socket = ws; }
 
     public boolean isUp() { return !down && ready.isDone(); }
 
@@ -296,7 +299,7 @@ public final class RelayLink implements WebSocketClient.Listener {
             case "closed": {
                 if ("quota".equals(frame.get("code"))) events.limit(System.currentTimeMillis());
                 Tunnel tunnel = tunnels.remove((int) Json.num(frame, "tid", -1));
-                if (tunnel != null) tunnel.ended();
+                if (tunnel != null) tunnel.ended(Ended.server(Json.str(frame, "code")));
                 return;
             }
             case "incoming": // this phone accepts no tunnels: only a pinned PC could open one, and it never does
@@ -353,7 +356,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         presence.clear();
         ready.completeExceptionally(new IOException(reason));
         for (CompletableFuture<Map<String, Object>> future : new ArrayList<>(pending.values())) future.completeExceptionally(new IOException(reason));
-        for (Tunnel tunnel : new ArrayList<>(tunnels.values())) tunnel.ended();
+        for (Tunnel tunnel : new ArrayList<>(tunnels.values())) tunnel.ended(Ended.link(reason));
         tunnels.clear();
         events.down(reason);
     }

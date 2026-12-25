@@ -24,6 +24,7 @@
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { CallVia } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { checkCall } from '../security/rpc-guard.ts';
 import type { RpcNeed } from '../security/rpc-needs.ts';
@@ -71,6 +72,8 @@ export interface HandlerContext {
   follow?(ask: ParamsOf<'agents.follow'>): ResultOf<'agents.follow'>;
   /** Set by the server: owner, or a device on a secure transport. Absent counts as not secure. */
   secure?: boolean;
+  /** Set by the server for a call that came in on a phone's link: which way, and the key that proved itself there. */
+  via?: CallVia;
 }
 
 export type Handler<M extends MethodName> = (params: ParamsOf<M>, ctx: HandlerContext) => Promise<ResultOf<M>> | ResultOf<M>;

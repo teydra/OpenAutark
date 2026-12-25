@@ -191,6 +191,7 @@ public final class DraftSyncTest {
             lostAnswer();
             sent();
             recordings();
+            picks();
             restart();
             longRecording();
             missing();
@@ -318,6 +319,69 @@ public final class DraftSyncTest {
         equal("and Dora", phone.text, "sent there, written on here: only the new words are unsent");
         equal("and Dora", pc.text, "on both sides");
         check(phone.files.isEmpty() && phone.went.contains(next), "the recording the PC sent leaves the phone");
+    }
+
+    private static void picks() throws Exception {
+        File folder = new File(root, "outbox");
+        Outbox box = new Outbox(folder);
+        File cached = new File(root, "copy");
+        Files.write(cached.toPath(), new byte[] { 1, 2, 3 });
+        File file = box.pick(cached);
+        Phone phone = Phone.start();
+        check(phone.sync.bindPick(A), "a pick pins the company before a connection");
+        phone.files.add(new TodoPost.Item(TodoPost.Item.FILE, file.getPath(), "image.png", "image/png", 3, 0, "private", true, "Review", null));
+        check(!phone.sync.bindPick(B), "a pick cannot switch companies");
+        box.keepDraft(new Outbox.Draft("", 0, null, null, phone.sync.state()));
+        check(!cached.exists() && file.isFile() && box.isEmpty(), "a pick leaves the cache, not a Send");
+        check(box.picked("../copy", 3) == null && box.picked(file.getName(), 2) == null, "paths and incomplete files cannot return");
+        Outbox restarted = new Outbox(folder);
+        Map<String, Object> state = restarted.draft().sync;
+        Phone next = Phone.start();
+        next.sync.restore(state);
+        check(next.sync.destination(B, false) == null && next.sync.destination(A, true) == null, "no target on lock or in B");
+        check(next.sync.offers(A, false) && !next.sync.offers(A, true) && !next.sync.offers(B, false),
+                "files behind Return to draft hold back only the words typed beside that button");
+        BubbleNow.Row row = next.sync.destination(A, false);
+        check(row.task && row.id.equals("private") && row.title.equals("Review") && row.people, "safe offline recipient");
+        check(next.sync.picks(restarted, B, row, false).isEmpty()
+                && next.sync.picks(restarted, A, row, true).isEmpty()
+                && next.sync.picks(restarted, A, null, false).isEmpty()
+                && next.sync.picks(restarted, A, BubbleNow.Row.chat("private", "other", "", 0), false).isEmpty(),
+                "another company, a lock, a new task and a chat with the same id cannot show it");
+        check(!next.sync.bindPick(B) && next.sync.parked(), "a hidden pick keeps its company");
+        next.meet(new Pc(), B);
+        restarted.keepDraft(new Outbox.Draft("", 0, null, null, next.sync.state()));
+        check(restarted.draft().sync.containsKey("picks") && file.isFile(), "other destinations preserve the copy");
+        next.files.addAll(next.sync.picks(restarted, A, row, false));
+        TodoPost.Item back = next.files.get(0);
+        check(back.name.equals("image.png") && back.pickChat.equals("private") && back.path.equals(file.getPath()), "a pick alone survives a restart");
+        Pc other = new Pc();
+        next.meet(other, B);
+        check(other.calls.isEmpty(), "nothing goes to another company");
+        Pc pc = new Pc();
+        pc.up = false;
+        check(next.meet(pc, A) && file.isFile(), "offline keeps the file for retry");
+        pc.up = true;
+        next.sync.round((method, params) -> {
+            if (method.equals("files.uploadChunk")) equal("private", params.get("conversationId"), "staged in its chat");
+            return pc.call(method, params);
+        }, A);
+        check(back.pc != null && pc.files.isEmpty(), "staged for Send only, never on the shared Tasks line");
+        restarted.keepDraft(new Outbox.Draft("", 0, null, null, next.sync.state()));
+        Map<String, Object> saved = restarted.draft().sync;
+        Phone again = Phone.start();
+        again.sync.restore(saved);
+        TodoPost.Item uploaded = again.sync.picks(restarted, A, row, false).get(0);
+        check(uploaded.fits("private", true, false, null) && !uploaded.fits("private", true, true, null)
+                && !uploaded.fits("other", true, false, null), "the same scope applies at Send");
+        Object session = new Object();
+        TodoPost.Item photo = new TodoPost.Item(TodoPost.Item.PHOTO, "path", "new", "image/jpeg", 2, 0, "", false, "", session);
+        check(photo.fits("", false, true, session) && !photo.fits("", false, true, new Object())
+                && !new TodoPost.Item(TodoPost.Item.PHOTO, "path", "old", "image/jpeg", 2, 0, "").fits("", false, true, session),
+                "only this lock session's new camera shot can go from the lock screen");
+        equal(DraftMerge.id(back.pc), DraftMerge.id(uploaded.pc), "no second upload after restart");
+        restarted.forget(A);
+        check(!file.exists() && restarted.draft() == null, "Forget also clears private copies");
     }
 
     private static void recordings() throws Exception {

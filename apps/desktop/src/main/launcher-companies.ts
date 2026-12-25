@@ -14,7 +14,7 @@ import path from 'node:path';
 import { stripJsonc } from '../shared/jsonc.ts';
 import { sharedValueFile } from '../shared/model/settings-files.ts';
 import { companyArgs, remainingCompanies, spawnApp } from './companies.ts';
-import { BACKGROUND_FLAG, LAUNCHER_FLAG, launchMode, readNeed, readRunState, readWorkState, sessionSince, type LaunchMode, type SessionStart } from './launcher.ts';
+import { BACKGROUND_FLAG, LAUNCHER_FLAG, REST_ONLY_FLAG, launchMode, readNeed, readRunState, readWorkState, sessionSince, type LaunchMode, type SessionStart } from './launcher.ts';
 import { alive } from './wake-cleanup.ts';
 
 export const LAUNCHER_PEER_FLAG = '--launcher-peer';
@@ -87,7 +87,7 @@ function launchSiblings(companies: Companies, current: string | null | undefined
     try {
       if (mode === 'login') { start([BACKGROUND_FLAG, LAUNCHER_FLAG, LAUNCHER_PEER_FLAG, ...companyArgs(id)]); continue; }
       const need = readNeed(dir, now, since);
-      if (need && need.at <= now) start([BACKGROUND_FLAG, ...companyArgs(id)]);
+      if (need && need.at <= now) start([BACKGROUND_FLAG, ...(need.why === 'files' ? [REST_ONLY_FLAG] : []), ...companyArgs(id)]);
       else helper(dir, companyArgs(id));
     } catch { /* a failed spawn does not stop the other companies */ }
   }
