@@ -5,12 +5,17 @@
 // itself never waits. What cannot be built in stays as it is written and becomes a note; the rest still shows.
 // The author's own Content-Security-Policy tag is dropped: 'self' means nothing in a document without an address, so it
 // would only switch off what was built in. The policy the document runs under is the app's (service.ts).
+// Building has a time limit, and nothing a page holds is an error here: that it could not be built is a note as well.
 // Owns: which tags name a file and what stands in their place. Never: the wf helper, the policy, or reading the disk
 // (files.ts).
 
 import { decodeText, folderOf, targetOf, type PluginFiles } from './files.ts';
 import { decodeEntities, encodeAttribute, tagsOf, type Tag } from './html.ts';
 import { builtIn, buildCss, buildScript, insideScript, Notes, short, textOf, type PageParts } from './parts.ts';
+import { withLimit } from './time-limit.ts';
+
+/** How long one page may take. Pages of 8 MB took 0.3 to 2 s on a busy PC. */
+const BUILD_MS = 5000;
 
 export interface PluginDocument {
   html: string;
@@ -30,11 +35,21 @@ const FILE_ATTRIBUTES: Record<string, readonly string[]> = {
   image: ['href', 'xlink:href'], body: ['background'], table: ['background'], td: ['background'],
 };
 
-/** Builds the page `page` (its path in the folder). Undefined: there is no such file, or it cannot be read. */
-export function buildDocument(files: PluginFiles, page: string, options: { internet: boolean }): PluginDocument | undefined {
+/**
+ * Builds the page `page` (its path in the folder). Undefined: there is no such file, or it cannot be read. An empty `html`:
+ * it could not be built, and the note says why.
+ */
+export function buildDocument(files: PluginFiles, page: string, options: { internet: boolean; limitMs?: number }): PluginDocument | undefined {
   const read = files.bytes(page);
   if ('why' in read || !files.take(read.bytes.length)) return undefined;
-  return new Page({ files, notes: new Notes(options.internet), root: folderOf(page) }, page).build(decodeText(read.bytes).replace(/^\ufeff/, ''));
+  let note = `${page} takes too long to put together, so it cannot be shown. Make its files smaller or simpler.`;
+  try {
+    const built = withLimit(options.limitMs ?? BUILD_MS, () => (
+      new Page({ files, notes: new Notes(options.internet), root: folderOf(page) }, page).build(decodeText(read.bytes).replace(/^\ufeff/, ''))
+    ));
+    if (built !== 'late') return built.value;
+  } catch (error) { note = `${page} cannot be put together: ${short(error instanceof Error ? error.message : String(error))}.`; }
+  return { html: '', notes: [note] };
 }
 
 class Page {
@@ -187,7 +202,9 @@ class Page {
       const match = next.exec(text);
       if (!match) return items.join(', ');
       at = next.lastIndex;
-      const ref = match[1].replace(/,+$/, '');
+      let length = match[1].length;
+      while (match[1][length - 1] === ',') length--;
+      const ref = match[1].slice(0, length);
       let size = '';
       if (ref === match[1]) {
         const comma = text.indexOf(',', at);

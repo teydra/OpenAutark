@@ -26,14 +26,21 @@ function inlineScript(source: string): string {
   return `<script>${source.replace(/<\/script/gi, '<\\/script')}</script>`;
 }
 
+/** The place behind the first `<name>` / `<name …>` (`head` is never `<header>`); undefined: there is none. */
+function behindTag(html: string, name: string): number | undefined {
+  const at = html.search(new RegExp(`<${name}[\\s>]`, 'i'));
+  const end = at === -1 ? -1 : html.indexOf('>', at);
+  return end === -1 ? undefined : end + 1;
+}
+
 /** Wraps app HTML into a document that runs the `wf` helper first (full documents keep their head). */
 export function sandboxDocument(html: string, helper: string | undefined): string {
   const script = helper ? inlineScript(helper) : '';
   if (/^\s*(<!doctype[^>]*>\s*)?<html[\s>]/i.test(html)) {
-    // `<head>` / `<head …>` only – never `<header>`.
-    const head = /<head(?:\s[^>]*)?>/i;
-    if (head.test(html)) return html.replace(head, (match) => `${match}${META}${script}`);
-    return html.replace(/<html(?:\s[^>]*)?>/i, (match) => `${match}<head>${META}${script}</head>`);
+    const head = behindTag(html, 'head');
+    if (head !== undefined) return `${html.slice(0, head)}${META}${script}${html.slice(head)}`;
+    const top = behindTag(html, 'html');
+    return top === undefined ? html : `${html.slice(0, top)}<head>${META}${script}</head>${html.slice(top)}`;
   }
   return `<!doctype html><html><head>${META}${script}</head><body>${html}</body></html>`;
 }

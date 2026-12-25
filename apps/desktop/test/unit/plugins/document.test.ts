@@ -1,5 +1,5 @@
 // A plugin's page as one document (plugins/document.ts): a page written by hand, a bundler's output, the texts such builders
-// break on, and that no address leads out of the plugin's folder.
+// break on, that no address leads out of the plugin's folder, and that no page keeps the runtime busy.
 // Owns: these assertions only. Never: a file outside its own temporary folder.
 
 import { test, type TestContext } from 'node:test';
@@ -9,6 +9,7 @@ import path from 'node:path';
 import { sandboxDocument } from '../../../src/runtime/http/sandbox.ts';
 import { buildDocument } from '../../../src/runtime/plugins/document.ts';
 import { PluginFiles } from '../../../src/runtime/plugins/files.ts';
+import { withLimit } from '../../../src/runtime/plugins/time-limit.ts';
 import { tempDir } from '../store/helpers.ts';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -95,6 +96,18 @@ test('srcset, blanks, umlauts in both spellings, encoded names and url() in a st
   assert.equal(html.split(PNG_URL).length - 1, 6);
 });
 
+test('a sheet as a minifier writes it, with conditions, and one behind a comment without an end', (t) => {
+  const dir = folder(t, {
+    'index.html': '<style>@import"a.css";@import url(b.css) screen;@import url( "a.css" );p{background:url( "cat.png" )}/* @import "gone.css"; url(gone.png)</style>',
+    'a.css': 'a{color:red}', 'b.css': 'b{color:blue}', 'cat.png': PNG,
+  });
+  const { html, notes } = build(dir);
+  assert.deepEqual(notes, []);
+  assert.equal(html.split('a{color:red}').length - 1, 2);
+  assert.match(html, /@media screen\s*\{\s*b\{color:blue\}/);
+  assert.ok(html.includes(`url("${PNG_URL}")`) && html.includes('url(gone.png)'));
+});
+
 test('nothing outside the folder is read: .., absolute, encoded, file: and a junction', (t) => {
   const refs = ['../secret.txt', '..%2fsecret.txt', '%2e%2e/secret.txt', '..\\secret.txt', 'sub/../../secret.txt', '/../secret.txt', 'link/secret.txt', 'link/ü.txt'];
   const dir = folder(t, { 'sub/x.txt': 'x' });
@@ -150,4 +163,57 @@ test('the author\'s own policy tag is dropped, and broken HTML does not stop the
   const dir = folder(t, { 'index.html': '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'"><p>a</p><img src=', 'half.html': '<div><script>let a = 1' });
   assert.equal(build(dir).html, '<p>a</p><img src=');
   assert.ok(build(dir, 'half.html').html.includes('let a = 1'));
+});
+
+test('no text keeps the runtime busy: a page four times as long takes about four times as long', (t) => {
+  const css = (text: string) => ({ 'index.html': `<style>${text}</style>` });
+  const code = (text: string) => ({ 'index.html': '<script type="module" src="a.js"></script>', 'a.js': text });
+  const odd: Record<string, (n: number) => Record<string, string>> = {
+    '@import without an end': (n) => css(`${'@import a '.repeat(n)}{`),
+    'a quoted @import without an end': (n) => css(`${'@import "a" '.repeat(n)}{`),
+    'one long word behind @import': (n) => css(`@import ${'a'.repeat(n * 10)} {`),
+    'open addresses': (n) => css('url('.repeat(n * 3)),
+    'an address of blanks': (n) => css(`url(${' '.repeat(n * 10)}x`),
+    'comments without an end': (n) => css('/* a'.repeat(n * 3)),
+    'a style attribute': (n) => ({ 'index.html': `<p style="${'url('.repeat(n * 3)}">x</p>` }),
+    'blank lines': (n) => code(`${'\n'.repeat(n * 10)}x()`),
+    'exports without a file': (n) => code('\nexport a'.repeat(n)),
+    'tags that never end': (n) => ({ 'index.html': '<!'.repeat(n * 5) }),
+    'heads that never end': (n) => ({ 'index.html': `<html>${'<head '.repeat(n * 2)}` }),
+    'commas in srcset': (n) => ({ 'index.html': `<img srcset="a${','.repeat(n * 10)}b">` }),
+    'a path as long as a book': (n) => ({ 'index.html': `<img src="${'a/'.repeat(n * 5)}">` }),
+    'many files that are missing': (n) => ({ 'index.html': Array.from({ length: n / 5 }, (_, i) => `<img src="${i}.png">`).join('') }),
+  };
+  for (const [name, files] of Object.entries(odd)) {
+    const took = [5_000, 20_000].map((n) => {
+      const dir = folder(t, files(n));
+      const from = performance.now();
+      const { html, notes } = build(dir);
+      sandboxDocument(html, 'HELPER');
+      assert.ok(!notes.some((note) => note.includes('too long')), name);
+      return performance.now() - from;
+    });
+    assert.ok(took[1] < took[0] * 8 + 700, `${name}: ${took.map(Math.round).join(' ms, then ')} ms`); // 16 times would be the square
+  }
+});
+
+test('building has an end: a page that takes too long, and one that breaks, are a note and no error', (t) => {
+  const from = performance.now();
+  assert.equal(withLimit(50, () => { for (;;); }), 'late');
+  assert.equal(withLimit(50, () => /^(a+)+$/.test(`${'a'.repeat(40)}!`)), 'late', 'also inside one search');
+  assert.ok(performance.now() - from < 5000);
+  assert.deepEqual(withLimit(5000, () => 7), { value: 7 });
+  assert.throws(() => withLimit(5000, () => { throw new TypeError('mine'); }), TypeError);
+
+  const dir = folder(t, { 'index.html': `<title>a</title>${'<p title="b">c</p>'.repeat(200_000)}` });
+  const late = buildDocument(new PluginFiles(dir), 'index.html', { internet: false, limitMs: 1 });
+  assert.equal(late?.html, '');
+  assert.match(late!.notes[0], /^index\.html takes too long to put together/);
+  const files = new PluginFiles(dir);
+  const take = files.take.bind(files);
+  let first = true;
+  files.take = (bytes) => { if (first) { first = false; return take(bytes); } throw new Error('the disk is gone'); };
+  writeFileSync(path.join(dir, 'index.html'), '<img src="a.png">');
+  writeFileSync(path.join(dir, 'a.png'), PNG);
+  assert.deepEqual(buildDocument(files, 'index.html', { internet: false }), { html: '', notes: ['index.html cannot be put together: the disk is gone.'] });
 });

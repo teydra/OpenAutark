@@ -30,7 +30,8 @@ const STUBS: Record<string, string> = {
   'Rail.tsx': 'export const destinations = { tasks: { open: () => globalThis.answer("open", "tasks") } };',
   'rail-order.ts': `export const navOrder = { value: ['tasks'] };`,
   'first-run.ts': 'export const firstRunActive = () => globalThis.settingUp;',
-  'PageFrame.tsx': 'export const PageFrame = (props) => { globalThis.frames.push(props); return null; };',
+  'PageFrame.tsx': `import { useState } from 'preact/hooks';
+    export const PageFrame = (props) => { useState(() => { globalThis.loads += 1; }); globalThis.frames.push(props); return null; };`,
   'page-links.ts': 'export const openFromPage = (url) => globalThis.answer("website", url);',
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
@@ -83,7 +84,7 @@ async function open(setup: Setup = {}) {
     console, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     navigator: {}, Image: class {},
     location: { hash: '', href: 'http://localhost/', origin: 'http://localhost' },
-    saved: { preferences: { pluginsIntroSeen: setup.seen }, plugins: setup.saved }, heard: {}, frames, settingUp: setup.settingUp === true,
+    saved: { preferences: { pluginsIntroSeen: setup.seen }, plugins: setup.saved }, heard: {}, frames, loads: 0, settingUp: setup.settingUp === true,
     may: (method: string) => !setup.not?.includes(method),
     shell: setup.phone ? undefined : { files: { pickFolder: async () => 'D:\\given' } },
     answer: async (method: string, params: unknown) => {
@@ -111,7 +112,7 @@ async function open(setup: Setup = {}) {
   await settle();
   const names = (root: Node) => root.all('button').map((button) => button.attributes['aria-label'] ?? button.textContent.trim());
   return {
-    calls: () => JSON.parse(JSON.stringify(calls)) as unknown, frames, barTabs, title: dashboardTitle,
+    calls: () => JSON.parse(JSON.stringify(calls)) as unknown, frames, loads: () => context.loads, barTabs, title: dashboardTitle,
     bar: () => ({ rail: names(rail), tab: names(tab) }), tabText: () => tab.textContent,
     text: () => view.textContent, buttons: () => names(view),
     async click(label: string) {
@@ -182,9 +183,13 @@ test('the dashboard: it opens at its address, a change loads it again, and witho
   first.onError('ReferenceError: x is not defined');
   await settle();
   assert.deepEqual(at.calls(), [['plugins.failed', { id: 'my garden', error: 'ReferenceError: x is not defined' }]]);
-  const before = at.frames.length;
-  await at.hear([plugin('my garden', { updatedAt: 2 })]);
-  assert.ok(at.frames.length > before);
+  assert.equal(at.loads(), 1);
+  await at.hear([plugin('my garden', { title: 'Garden' })]);
+  assert.equal(at.loads(), 1, 'a new name is no reason to load the page again');
+  await at.hear([plugin('my garden', { updatedAt: 2, internet: true })]);
+  assert.equal(at.loads(), 2);
+  await at.hear([plugin('my garden', { updatedAt: 2, internet: true, internetHeld: true })]);
+  assert.equal(at.loads(), 3, 'Secure mode was switched on: the page loads again, now without the internet');
   await at.hear([plugin('other', { createdAt: 3 })]);
   assert.equal(at.frames.at(-1)?.src, 'wf-sandbox://plugin/other', 'removed: the next one');
   await at.hear([]);

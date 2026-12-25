@@ -98,7 +98,8 @@ function Dashboard(props: { plugin: PluginInfo; again: () => void }) {
 
 function Shown(props: { plugin: PluginInfo }) {
   const [round, setRound] = useState(0);
-  return <Dashboard key={`${props.plugin.updatedAt}:${round}`} plugin={props.plugin} again={() => setRound((n) => n + 1)} />;
+  const { updatedAt, internet, internetHeld } = props.plugin; // a page keeps the policy it was loaded with, so a new one loads it again
+  return <Dashboard key={`${updatedAt}:${internet && !internetHeld}:${round}`} plugin={props.plugin} again={() => setRound((n) => n + 1)} />;
 }
 
 function Content() {
