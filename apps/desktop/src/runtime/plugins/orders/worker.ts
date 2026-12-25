@@ -53,12 +53,18 @@ export interface OrderWorkerDeps {
 class CountsNoMore extends Error {}
 /** What doing an order changed here; undefined: it was so already. */
 type Changed = 'installed' | 'updated' | 'paused' | 'resumed' | 'removed' | undefined;
-type Outcome = { is: 'done'; changed: Changed; folder?: string } | { is: 'ended' } | { is: 'later' } | { is: 'failed'; why: Why };
+/** `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store cannot be reached. `wait`: what it names is not here yet. */
+type Outcome = { is: 'done'; changed: Changed; folder?: string } | { is: 'ended' | 'again' | 'later' | 'wait' } | { is: 'failed'; why: Why };
 
 export class OrderWorker {
   private readonly deps: OrderWorkerDeps;
   private readonly offs: Array<() => void> = [];
+  /** Orders the store could not be reached for: how often, and when the next try is. */
   private readonly tries = new Map<string, { count: number; at: number }>();
+  /** The orders the person here said yes to. A restart forgets it, and the question stands in Settings again. */
+  private readonly agreed = new Set<string>();
+  /** The next try of any of them. */
+  private due?: number;
   private running?: Promise<void>;
   private again = false;
   private timer?: NodeJS.Timeout;
@@ -122,11 +128,23 @@ export class OrderWorker {
       const { plugin } = held.order;
       open.set(plugin, [...(open.get(plugin) ?? []), held]);
     }
+    const ids = new Set([...open.values()].flat().map(({ order }) => order.id));
+    for (const id of [...this.tries.keys(), ...this.agreed]) if (!ids.has(id)) { this.tries.delete(id); this.agreed.delete(id); }
+    clearTimeout(this.retry);
+    this.due = undefined;
     for (const orders of open.values()) {
       if (this.stopped) return;
-      await this.about(orders);
+      // one that cannot be looked at holds up none of the others
+      try { await this.about(orders); } catch (error) {
+        this.deps.log?.warn('the orders for a plugin could not be looked at', { plugin: orders[0].order.plugin, error: String(error) });
+      }
     }
-    if (!this.stopped) await this.report();
+    if (this.stopped) return;
+    if (this.due !== undefined) {
+      this.retry = setTimeout(() => this.poke(), Math.max(1000, this.due - this.deps.now()));
+      this.retry.unref?.();
+    }
+    await this.report();
   }
 
   private isOver({ id }: Order): boolean {
@@ -136,7 +154,8 @@ export class OrderWorker {
 
   private verdict({ order, passer }: HeldOrder): Verdict {
     const here = this.self();
-    return here ? decide(order, passer, { self: here.side, secure: this.deps.secure() }, here.numbers) : { do: 'wait' };
+    const verdict: Verdict = here ? decide(order, passer, { self: here.side, secure: this.deps.secure() }, here.numbers) : { do: 'wait' };
+    return verdict.do === 'ask' && this.agreed.has(order.id) ? { do: 'run', tell: false } : verdict;
   }
 
   /** The open orders about one plugin, or about one bar. */
@@ -150,12 +169,12 @@ export class OrderWorker {
       const verdict = this.verdict(held);
       if (verdict.do === 'wait') continue; // it names somebody who is not known here yet; the lists say when they are
       if (verdict.do === 'end') { this.note(order, 'ended'); continue; }
-      let outcome: Outcome | undefined = await this.isSo(order, verdict.do === 'ask') ? { is: 'done', changed: undefined } : undefined;
+      let outcome = await this.unasked(order, verdict.do === 'ask');
       if (!outcome && verdict.do === 'ask') { this.ask(held); return; }
       outcome ??= await this.carryOut(held);
-      if (this.stopped) return;
-      if (outcome.is === 'later') { this.again ||= !this.tries.has(order.id); return; }
-      this.tries.delete(order.id);
+      if (this.stopped || outcome.is === 'later') return;
+      if (outcome.is === 'again') { this.again = true; return; }
+      if (outcome.is === 'wait') continue;
       if (outcome.is === 'failed') { this.note(order, 'failed', outcome.why); continue; }
       if (outcome.is === 'ended') { this.note(order, 'ended'); continue; }
       this.note(order, 'done');
@@ -171,15 +190,21 @@ export class OrderWorker {
     this.deps.rows.setNote(order.id, { stage, ...(why ? { why } : {}), at: this.deps.now() });
   }
 
-  /** It is here as the order wants it, whoever did that: nothing to do and nothing to ask. */
-  private async isSo(order: Order, asks: boolean): Promise<boolean> {
-    if (order.want === 'bar') return false;
-    const here = await this.deps.store.folderOf(order.plugin);
+  /** What needs neither doing nor a question: it is so already, whoever did it, or the order does not reach the plugin here. */
+  private async unasked(order: Order, asks: boolean): Promise<Outcome | undefined> {
+    if (order.want === 'bar') return undefined;
+    const { store, rows } = this.deps;
+    const here = await store.folderOf(order.plugin);
+    const so: Outcome = { is: 'done', changed: undefined };
     // without a question the store does this part: it also keeps by whose order the plugin is here
-    if (order.want === 'install') return asks && here !== undefined && here.hash === order.pin?.hash && !this.deps.store.taken(here.name);
-    if (!here) return true;
-    if (order.want === 'remove') return false;
-    return this.isPaused(here.name) === (order.want === 'pause');
+    if (order.want === 'install') return asks && here && here.hash === order.pin?.hash && !store.taken(here.name) ? so : undefined;
+    if (!here) return so;
+    const me = this.self()?.side;
+    if (!me || !reaches(order, store.cameBy(here.name), me)) return { is: 'ended' };
+    if (order.want === 'remove') return undefined;
+    if (this.isPaused(here.name) === (order.want === 'pause')) return so;
+    // what the person here paused themselves stays paused until they, on any of their PCs, say otherwise
+    return order.want === 'resume' && order.orderer !== me.user.ref && !rows.paused(here.name) ? { is: 'ended' } : undefined;
   }
 
   // ---- doing it ----
@@ -189,9 +214,9 @@ export class OrderWorker {
     const wait = this.tries.get(order.id);
     if (wait && this.deps.now() < wait.at) { this.retryAt(wait.at); return { is: 'later' }; }
     try { return await this.do(held); } catch (error) {
-      if (error instanceof CountsNoMore) { this.tries.delete(order.id); return { is: 'later' }; } // the next pass says what holds now
+      if (error instanceof CountsNoMore) return { is: 'again' };
       const why = whyOf(error);
-      if (why === 'offline') { this.tryLater(order); return { is: 'later' }; }
+      if (why === 'offline') { this.tryLater(order, (wait?.count ?? 0) + 1); return { is: 'later' }; }
       if (why === 'other') this.deps.log?.warn('an order for a plugin could not be carried out', { plugin: order.plugin, want: order.want, error: String(error) });
       return { is: 'failed', why };
     }
@@ -219,15 +244,13 @@ export class OrderWorker {
       return { is: 'done', changed: !before ? 'installed' : before.hash === pin.hash ? undefined : 'updated', folder };
     }
     if (!before) return { is: 'done', changed: undefined };
-    const here = this.self();
-    if (!here || !reaches(order, store.cameBy(before.name), here.side)) return { is: 'ended' };
     this.still(held);
     if (order.want === 'remove') {
       const title = this.deps.plugins.title(before.name);
       await this.deps.plugins.remove(before.name);
       return { is: 'done', changed: 'removed', folder: title };
     }
-    return this.setPause(order, before.name, here.side);
+    return this.setPause(order, before.name);
   }
 
   private isPaused(folder: string): boolean { return this.deps.choice()?.paused.includes(folder) === true; }
