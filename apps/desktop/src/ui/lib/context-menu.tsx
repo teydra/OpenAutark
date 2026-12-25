@@ -71,8 +71,9 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
   useEffect(() => cancel, []);
   const native = (event: Event) => Boolean((event.target as Element | null)?.closest?.(NATIVE));
   const open = (x: number, y: number, at: HTMLElement | null) => {
-    if (touch.current) { dropTouchSelection(); endPressHere(); }
+    if (touch.current) dropTouchSelection();
     openContextMenu(x, y, build({ touch: touch.current, at }));
+    if (touch.current && current.peek()) endPressHere();
   };
   return {
     onContextMenu: (event: MouseEvent) => {

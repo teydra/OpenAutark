@@ -76,8 +76,9 @@ function endTapHere(): void {
 
 /**
  * A finger's long press opened a menu and still rests. On the phone that menu is a sheet at the bottom, so it may lie right under
- * the finger: the tap that lifting it can still send ends there, else it picks the row that came to lie beneath (25.12.2026: a long
- * press in the phone's bar took another dashboard out). A press the browser takes over, or the next one, ends the wait.
+ * the finger: a tap that lifting it still sends ends there, else it picks the row that came to lie beneath (25.12.2026, seen in a
+ * window test of the phone's bar). Chromium sends none after a long press it saw itself, but it may see one later than we do, and
+ * sees none in the touches that test injects. A press the browser takes over, or the next one, ends the wait.
  */
 export function endPressHere(): void {
   const lifted = () => { done(); endTapHere(); };

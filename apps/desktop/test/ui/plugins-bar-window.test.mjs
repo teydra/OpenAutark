@@ -102,8 +102,14 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       const at = entry.getBoundingClientRect();
       return sideways ? (edge.right - at.left) / at.width : (edge.bottom - at.top) / at.height;
     });
+    /** The same for the near edge. */
+    const left = [...element.children].map((entry) => {
+      const at = entry.getBoundingClientRect();
+      return sideways ? (at.right - edge.left) / at.width : (at.bottom - edge.top) / at.height;
+    });
+    const cutOne = (parts) => parts.find((part) => part > 0.02 && part < 0.98) ?? 0;
     return {
-      cut: shown.find((part) => part > 0.02 && part < 0.98) ?? 0,
+      cut: cutOne(shown), cutNear: cutOne(left),
       box: box(element), classes: element.className, x: element.scrollLeft, y: element.scrollTop,
       hiddenX: element.scrollWidth - element.clientWidth, hiddenY: element.scrollHeight - element.clientHeight,
       own: [...document.querySelectorAll(beside)].map(box), window: { width: innerWidth, height: innerHeight },
@@ -112,6 +118,8 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
   const whole = ({ own, window }) => own.length >= 2 && own.every((entry) => entry.top >= 0 && entry.left >= 0 && entry.bottom <= window.height && entry.right <= window.width);
   /** With more than fit, the edge cuts through one of them: whole ones up to the edge would look like all there are. */
   const goesOn = (now, where) => assert.ok(now.hiddenX + now.hiddenY <= 1 || (now.cut > 0.4 && now.cut < 0.9), `${where}, a part of the next one shows: ${JSON.stringify(now)}`);
+  /** One in the middle that is brought into view has a part of a neighbour at either edge. */
+  const between = (now, where) => assert.ok(now.cut > 0.2 && now.cutNear > 0.2, `${where}, a neighbour peeks out at both edges: ${JSON.stringify(now)}`);
   const toStart = () => page.locator('.rail-dashboards, .tab-dashboards').evaluate(async (element) => {
     Object.assign(element, { scrollTop: 0, scrollLeft: 0 });
     await new Promise((drawn) => { requestAnimationFrame(() => requestAnimationFrame(drawn)); });
@@ -187,9 +195,15 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       goesOn(now, `${height} high`);
       assert.ok(whole(now) && now.box.bottom - now.box.top > 60, `${height} high, the app's own entries and some dashboards: ${JSON.stringify(now)}`);
       const [plans, profile] = await page.evaluate(() => ['.usage-stack', '.profile-button'].map((part) => document.querySelector(`.rail ${part}`).getBoundingClientRect().toJSON()));
-      assert.ok(plans.height >= 50 && plans.bottom <= profile.top && profile.height === 44 && profile.bottom <= height, `${height} high, a plan and the profile are whole: ${JSON.stringify([plans, profile])}`);
+      assert.ok(plans.height > 103 && plans.bottom <= profile.top && profile.height === 44 && profile.bottom <= height, `${height} high, both plans and the profile are whole: ${JSON.stringify([plans, profile])}`); // 104, two badges and their gap, less a rounding step
     }
     await both('pc-lowest');
+    const [was, middle] = [await hash(), (await ids())[6]];
+    await go(`#/dashboard/${middle}`);
+    await until(async () => { const [{ box }, at] = [await rail(), await onRail(middle).boundingBox()]; return at.y >= box.top && at.y + at.height <= box.bottom; }, (seen) => seen, 'the open one comes into view');
+    between(await rail(), 'the lowest window, where one is whole');
+    await shot('pc-lowest-open');
+    await go(was);
   });
   await wide();
 
@@ -244,6 +258,8 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     }
     const [{ box }, at] = [await rail(), await onRail(id).boundingBox()];
     assert.ok(at.y >= box.top && at.y + at.height <= box.bottom, `in view: ${JSON.stringify([box, at])}`);
+    goesOn(await rail(), 'after a move into the middle');
+    between(await rail(), 'after a move into the middle');
     await shot('pc-moved');
     await wide();
   });
@@ -308,6 +324,8 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       const at = await icon.boundingBox();
       await touch('touchStart', at.x + at.width / 2, at.y + at.height / 2);
       await page.waitForTimeout(900);
+      const beneath = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[role^=menuitem]')?.textContent, [at.x + at.width / 2, at.y + at.height / 2]);
+      assert.ok(beneath, `a row of the sheet lies under the finger on ${id}, else this proves nothing`);
       await touch('touchEnd');
       await tick('Goals').waitFor({ timeout: 5_000 }).catch(async () => assert.fail(`no ticks after a long press on ${id}; in the bar: ${await names()}`));
       assert.deepEqual(await names(), before, 'lifting the finger took none out');
