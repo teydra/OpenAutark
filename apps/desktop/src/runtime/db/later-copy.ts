@@ -116,6 +116,8 @@ export function finishPending(options: LaterOptions): void {
 class LaterCopy {
   /** Hears of every failed try beside the app but the first. */
   onFailing?: (copy: FailingCopy) => void;
+  /** Hears that the copy was finished beside the app; one finished at a quit or a start is seen by the next start's data tasks. */
+  onKept?: () => void;
   private readonly db: Db;
   private readonly options: LaterOptions;
   private readonly held: HeldFile;
@@ -150,7 +152,7 @@ class LaterCopy {
       const failing: FailingCopy = { id: this.pending.info.id, folder: backupDir(this.options.dataDir), needMb: roomForMb(this.held.old.size), error: message(error) };
       this.options.log?.warn('pre-update copy not finished; the old data stays held and it is tried again', { id: failing.id, error: failing.error, againMs: again });
       this.flushEachCommit(true);
-      if (attempt > 0) try { this.onFailing?.(failing); } catch (problem) { this.options.log?.warn('pre-update copy: nobody could be told', { error: message(problem) }); }
+      if (attempt > 0) this.tell(() => this.onFailing?.(failing));
       this.timer = setTimeout(() => { void this.start(attempt + 1); }, again);
       this.timer.unref();
     }).finally(() => { this.running = undefined; });
@@ -166,6 +168,11 @@ class LaterCopy {
       this.keep(part);
     } finally { dropPart(part); } // kept, it has its own name by now
     this.log('beside the app', started);
+    this.tell(() => this.onKept?.());
+  }
+
+  private tell(told: () => void): void {
+    try { told(); } catch (problem) { this.options.log?.warn('pre-update copy: nobody could be told', { error: message(problem) }); }
   }
 
   /** Before the connection closes (quit, a failed migration): finished now. Not possible: the next start does it. */
@@ -207,7 +214,7 @@ class LaterCopy {
    * commit); held on after a failure, every commit is flushed.
    */
   private flushEachCommit(on: boolean): void {
-    try { this.db.exec(`PRAGMA synchronous = ${on ? 'FULL' : 'NORMAL'}`); } catch { /* only how soon a commit is on the disk */ }
+    try { this.db.exec(`PRAGMA synchronous = ${on ? 'FULL' : 'NORMAL'}`); } catch (error) { this.options.log?.debug('pre-update copy: how soon a commit is on the disk stays as it was', { on, error: message(error) }); }
   }
 
   private log(how: string, started: number): void {
@@ -249,12 +256,13 @@ export function copyLater(db: Db, options: LaterOptions, info: UpgradeBackupInfo
 
 /**
  * After 'runtime ready': makes the copy this start still owes, beside the running app. Nothing to do: resolves at once.
- * `onFailing` hears of every try that fails but the first.
+ * `onFailing` hears of every try that fails but the first, `onKept` that the copy is there.
  */
-export function finishPreUpdateCopy(db: Db, onFailing?: (copy: FailingCopy) => void): Promise<void> {
+export function finishPreUpdateCopy(db: Db, onFailing?: (copy: FailingCopy) => void, onKept?: () => void): Promise<void> {
   const later = laterCopies.get(db);
   if (!later) return Promise.resolve();
   later.onFailing = onFailing;
+  later.onKept = onKept;
   return later.start();
 }
 

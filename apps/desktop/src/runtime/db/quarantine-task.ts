@@ -4,11 +4,13 @@
 // the tables kept there and the rules for going carefully; an update from data older than CLEANUP_SINCE_SCHEMA gives it ONE
 // task to suggest a new company or a cleanup of the old history to the person. No question to the person from the app, no
 // buttons: the Manager talks with them. Given once there is a Manager (onboarding first), each exactly once (clientId).
-// 25.12.2026 (3.1.8): a pre-update copy that keeps failing beside the running app (later-copy.ts) gives it ONE task too.
+// 25.12.2026 (3.1.8): a pre-update copy that keeps failing beside the running app (later-copy.ts) gives it ONE task too, which
+// ends by itself once the copy is there.
 // Owns: these tasks and the report's taskId. Never: reads, moves or deletes a quarantined file, or gives a task twice.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
+import { UNFINISHED } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { SCHEMA_VERSION } from './migrate.ts';
 import { listQuarantine, writeReport, type QuarantineReport } from './quarantine.ts';
@@ -22,6 +24,7 @@ export const COPY_ORIGIN = { source: 'autark', label: 'Safety copy' } as const;
 /** Data from before this schema (Autark 0.3.71) meets a changed system: the Manager suggests a fresh company or a cleanup once. */
 export const CLEANUP_SINCE_SCHEMA = 149;
 const START_DELAY_MS = 3000;
+const COPY_KEY = 'upgrade:copy:';
 
 const REASON: Record<QuarantineReport['reason'], string> = {
   migration_failed: 'updating it to this version failed',
@@ -68,9 +71,10 @@ export function copyBrief(copy: FailingCopy): string {
     `Autark updated its data, but the copy of the data as it was before the update is still missing: making it beside the running app failed more than once (last: ${copy.error}). It needs about ${copy.needMb} MB free on the disk of ${copy.folder}.`,
     'Nothing is lost and the app works on. But until the copy is there, workforce.db stays as it was and every change collects beside it in workforce.db-wal: that file grows, and the app gets slower with it.',
     'How I go:',
-    `1. I look at the free space on that disk and at the lines "pre-update copy" in logs/runtime.log. Autark tries again by itself every 10 to 15 minutes; as soon as ${copy.id}.json stands in that folder, the copy is there and I close this task.`,
+    `1. I look at the free space on that disk and at the lines "pre-update copy" in logs/runtime.log. Autark tries again by itself every 10 to 15 minutes; as soon as ${copy.id}.json stands in that folder, the copy is there and this task closes by itself.`,
     '2. If room is missing, I tell the person in one short message how much and what could go. I delete nothing of theirs without their word.',
-    '3. I never open, move or delete workforce.db, its -wal and -shm, or the .pending file: until the copy is there they are the only old state.',
+    '3. I do not restart Autark to fix this, and I say so to the person: the next start makes the copy before it opens the data, and without the room it stops there.',
+    '4. I never open, move or delete workforce.db, its -wal and -shm, or the .pending file: until the copy is there they are the only old state.',
   ].join('\n\n');
 }
 
@@ -119,8 +123,17 @@ export function giveCopyTask(s: Services, copy: FailingCopy): boolean {
     title: 'Get the safety copy of the last update finished', notes: copyBrief(copy), assigneeKind: 'agent', assigneeId: to.id,
     createdBy: SYSTEM_ID, origin: { ...COPY_ORIGIN },
     doneWhen: `${copy.id}.json stands in ${copy.folder}.`,
-  }, { clientId: `upgrade:copy:${copy.id}` });
+  }, { clientId: `${COPY_KEY}${copy.id}` });
   return true;
+}
+
+/** Ends that task once its copy is there, however it was finished – or once none can be made any more. */
+export function endCopyTasks(s: Services): void {
+  const end = (id: string, status: 'done' | 'dropped', summary: string): void => {
+    for (const task of s.tasks.list({ clientIdPrefix: `${COPY_KEY}${id}`, status: [...UNFINISHED] })) s.tasks.finish(task.id, { status, summary, quiet: true }, SYSTEM_ID);
+  };
+  for (const { id } of listUpgradeBackups(s.paths.data)) end(id, 'done', `The copy is there: ${id}.json.`);
+  if (!pendingCopies(s.paths.data).length) end('', 'dropped', 'This copy can no longer be made: the old state is gone. logs/runtime.log says why ("pre-update copy").');
 }
 
 /** main.ts: after the start steps (and again when a Manager appears) – the tasks above. Returns the stop. */
@@ -133,6 +146,7 @@ export function startDataTasks(s: Services, version: string): () => void {
       giveQuarantineTasks(s);
       pending = listQuarantine(s.paths.data).some((report) => !report.taskId);
       cleanupDone ||= giveCleanupTask(s, version) || !!manager(s);
+      endCopyTasks(s); // finished at the last quit or by this start
     } catch (error) { s.log.warn('data tasks failed', { error: error instanceof Error ? error.message : String(error) }); }
   };
   const timer = setTimeout(run, START_DELAY_MS);

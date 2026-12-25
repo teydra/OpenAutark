@@ -221,10 +221,11 @@ test('no room for the copy beside the app: none is begun or it stops midway, eve
     await new Promise((resolve) => { setImmediate(resolve); });
   };
   const told: FailingCopy[] = [];
+  let kept = 0;
   try {
     free = () => size; // the file itself would fit, the spare room would not
-    await finishPreUpdateCopy(db, (copy) => { told.push(copy); throw new Error('told, and that failed'); });
-    assert.deepEqual([told, partsLeft(dir), flushed()], [[], [], 2], 'the first failure may pass by itself; from now on every commit is flushed');
+    await finishPreUpdateCopy(db, (copy) => { told.push(copy); throw new Error('told, and that failed'); }, () => { kept++; throw new Error('told, and that failed too'); });
+    assert.deepEqual([told, kept, partsLeft(dir), flushed()], [[], 0, [], 2], 'the first failure may pass by itself; from now on every commit is flushed');
 
     const looks = [enough, 1024]; // room at the start, and then somebody else fills the disk
     free = () => looks.shift() ?? 1024;
@@ -241,7 +242,9 @@ test('no room for the copy beside the app: none is begun or it stops midway, eve
     free = () => enough;
     t.mock.timers.tick(15 * 60_000);
     while (preUpdateCopyWaiting(db)) await new Promise((resolve) => { setImmediate(resolve); t.mock.timers.tick(10); });
-    assert.deepEqual([told.length, flushed()], [1, 1], 'back to the usual');
+    await new Promise((resolve) => { setImmediate(resolve); });
+    assert.deepEqual([told.length, kept, flushed()], [1, 1, 1], 'back to the usual, and said once that it is there');
+    assert.equal(all.filter((line) => /nobody could be told/.test(line.message)).length, 2, 'a listener that fails is only a line in the log');
   } finally { db.close(); }
   assertCopy(dir, before);
 });
