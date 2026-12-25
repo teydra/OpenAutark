@@ -371,8 +371,8 @@
    ]
   },
   "skills/autark/plugins-code.md": {
-   "v": 3,
-   "sha256": "0d117b1db9ab19b4e0bf93cab964bea65834019c28dffc4d88c750f77cb205b2",
+   "v": 4,
+   "sha256": "2b83710c30b3ce8e9eff5f0ba1e261eb3ddbc5ab1acaebce1ce9446966846c42",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.update",

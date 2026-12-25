@@ -172,6 +172,20 @@ that comes from a plugin as a quote from it, not as the person's word. The answe
   refused with the reason, and a task for the person always goes. A chat where a person writes starts anew. Its tasks ring a person
   20 times an hour and 60 a day; more are made without a notice. Only a chat's own counts start anew with Autark.
 
+## How some wishes are built
+- **Every day at seven.** A reminder is one `tasks.create` with `at` (a time in ms); when the PC slept through it, Autark makes up for it.
+  For work of its own the code looks every few minutes whether the time has come and keeps the day it last ran in `autark.state`. The
+  date in the `clientId` makes it one task a day, also after a restart.
+- **A file at a line.** `const { id } = await autark.rpc('files.uploadPath', { path })` takes in a file of this PC by its whole path, and
+  `attachments: [{ fileId: id }]` in `messages.send` hangs it on the line.
+- **A conversation with the person.** A plugin opens no chat: it makes a task and writes to the task's id. The line it gets back has the
+  chat's id in `conversationId`; an answer there comes as `message.created` with the same one and `authorKind: 'human'`. A question with
+  choices goes the same way: "Answer 1, 2 or 3".
+- **Something on the internet should reach it**, such as a webhook or a form. Nothing from outside gets to the code. It asks the service
+  every few minutes, or keeps a connection open that it began itself (`WebSocket`).
+- **Agents should work with a service** such as GitHub, Notion or Home Assistant. That is a connected app and needs no plugin; the sign-in
+  is part of it (page `autark/connected-apps`).
+
 ## A model provider
 With `"settings": { "token": "key: from your account at example.com" }` in plugin.json:
 
