@@ -229,3 +229,14 @@ test('a hard link into the side folder cannot change what is installed afterward
   writeFileSync(other, '<h1>Ha</h1>\n');
   assert.equal(String(read(w, 'hi', 'index.html')), '<h1>Hi</h1>\n');
 });
+
+test('a file GitHub fails to give for a moment is asked for again, and the question comes', async (t) => {
+  const { s, w } = await market(t);
+  const file = s.fileAt(s.put('ada.one', { 'index.html': 'hi', 'art/sun.txt': 'sun' }), 'art/sun.txt');
+  s.served.set(file, 503);
+  const answer = look(w, 'ada.one');
+  await until('it was asked for', () => s.asked.includes(file));
+  s.served.set(file, 'sun');
+  assert.equal((await answer).files, 2);
+  assert.equal(s.asked.filter((one) => one === file).length, 2);
+});

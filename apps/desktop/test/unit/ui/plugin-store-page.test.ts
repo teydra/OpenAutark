@@ -93,7 +93,7 @@ test('nothing found, more than is shown, and a list older than three days are sa
 });
 
 test('a store that does not answer says what to do, keeps the rest of the page and can be asked again', async () => {
-  const fails: Record<string, { code: string; message: string }> = { 'plugins.find': { code: 'unavailable', message: 'fetch failed' } };
+  const fails: Record<string, { code: string; message: string; details?: Record<string, unknown> }> = { 'plugins.find': { code: 'unavailable', message: 'fetch failed' } };
   const at = await page({ list: [plugin('garden')], store: () => answer([offered('tides')]), fails });
   assert.match(at.text(), /The store could not be openedThe store can't be reached\. Check that this PC is online, then try again\./);
   assert.match(at.text(), /Garden/);
@@ -101,6 +101,10 @@ test('a store that does not answer says what to do, keeps the rest of the page a
   fails['plugins.find'] = { code: 'rate_limited', message: '429' };
   await at.click('Try the store again');
   assert.match(at.text(), /GitHub is limiting downloads from this network\. Try again in an hour\./);
+  fails['plugins.find'] = { code: 'unavailable', message: '503', details: { answered: 503 } };
+  await at.click('Try the store again');
+  assert.match(at.text(), /GitHub has a problem just now, so the store can't be read\. Try again in a few minutes\./);
+  assert.doesNotMatch(at.text(), /is online/, 'the PC is not at fault');
   delete fails['plugins.find'];
   await at.click('Try the store again');
   assert.match(at.text(), /Tides/);

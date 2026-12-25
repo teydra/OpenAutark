@@ -60,7 +60,7 @@ export const settle = async (ms = 40) => { for (let turn = 0; turn < 10; turn +=
 const plain = (calls: [string, unknown][]) => JSON.parse(JSON.stringify(calls)) as [string, unknown][];
 
 /** What the runtime refuses a call with: its code, and its words. */
-export interface Refusal { code: string; message: string }
+export interface Refusal { code: string; message: string; details?: Record<string, unknown> }
 type Found = ResultOf<'plugins.find'>;
 
 export interface Setup {

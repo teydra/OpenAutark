@@ -164,7 +164,7 @@ class Published<T> {
     const before = this.value();
     const etag = this.good?.etag;
     const got: Fetched = await fetchRaw(this.source.url(), this.source.max, etag ? { etag } : {});
-    if (got.status === 'missing') throw new WorkforceError('unavailable', 'The plugin store cannot be found just now. Try again later.');
+    if (got.status === 'missing') throw new WorkforceError('unavailable', 'The plugin store cannot be found just now. Try again later.', { details: { answered: 404 } });
     this.asked = this.now();
     if (got.status !== 'new') return;
     const text = Buffer.from(got.bytes).toString('utf8').replace(/^\ufeff/, '');

@@ -46,6 +46,9 @@ test('without any list the reason is said', async (t) => {
     s.served.set(LIST, body);
     await assert.rejects(w.store.find(), refused(code), String(body));
   }
+  const { s, w } = await market(t);
+  s.served.set(LIST, 503);
+  await assert.rejects(w.store.find(), { code: 'unavailable', details: { answered: 503 } }, 'the window can say that it is GitHub');
 });
 
 test('a list that did not change is not sent again', async (t) => {
