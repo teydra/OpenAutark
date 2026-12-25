@@ -154,6 +154,8 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   // CEO 20.12.2026: "New company" by a known user asks only the company's name – it is theirs, no user to pick or type again
   const known = join ? undefined : knownUser(entries);
   const existing = known ?? profiles.get(selected);
+  // this company knows no name and no user was offered to pick: it is for the person who is here, not one more user (profiles.ts own)
+  const here = !own?.name && (!!known || !profiles.size);
   const code = readCode(typed);
   const ready = (join ? code.digits : company.trim()) && (existing || name.trim());
   const save = async () => {
@@ -161,7 +163,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
     setFailure('');
     setBusy(true);
     try {
-      const identity = existing ? { profileId: existing.id } : { name, photo };
+      const identity = { ...(existing ? { profileId: existing.id } : { name, photo }), ...(here ? { own: true } : {}) };
       if (join) {
         await rpc.call('remote.find', { code: code.digits! });
         if (gone.current) return; // cancelled while looking

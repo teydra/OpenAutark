@@ -160,6 +160,18 @@ test('own: for the user who is here, however the window knows them, and never a 
   assert.deepEqual(registered(), before);
 });
 
+test('own where nobody was added yet: the name registers nobody, and the companies stay together once somebody is', async (t) => {
+  const { at, call, together } = pc(t);
+  const registry = path.join(at(null).companies.dir, '.profiles', 'local');
+  rmSync(registry, { recursive: true });
+  assert.equal((await call(null, 'profiles.createCompany', { company: 'New Place', own: true, name: 'Kim Reed' })).id, 'company-4');
+  assert.equal(existsSync(registry), false);
+  assert.equal(bound(at('company-4'))!.company, 'New Place');
+  createLocalUser(at(null), 'Ada Fern');
+  assert.deepEqual(together(null), [null, 'company-2', 'company-3', 'company-4']);
+  assert.deepEqual(together('company-4'), together(null));
+});
+
 test('with the switch off, own changes nothing: the picked profile, or the name', async (t) => {
   const { sam, call, owner, registered, at } = pc(t, false);
   const before = registered();

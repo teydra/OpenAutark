@@ -141,7 +141,7 @@ test('Companies: folded at the bottom of Devices, one tap adds one, on the PC an
     await row(LONG).getByRole('button', { name: 'Add to this device' }).click();
     await row(LONG).getByText('Go on in the window that just opened.').waitFor({ timeout: 5000 });
     assert.equal(await row(LONG).getByRole('button', { name: 'Add to this device' }).isEnabled(), true, 'the window may be closed without asking: the tap stays');
-    assert.deepEqual(await calls('profiles.createCompany'), [{ start: 'join', code: '123456789', profileId: 'p1' }], 'the join as the same user, the code filled in');
+    assert.deepEqual(await calls('profiles.createCompany'), [{ start: 'join', code: '123456789', own: true, profileId: 'p1' }], 'the join as the same user, the code filled in');
     await shoot('pc-3-added');
     await row('Northlight Studio').getByRole('button', { name: 'Open' }).click();
     assert.deepEqual(await calls('companies.open'), [{ id: 'company-9' }]);

@@ -651,7 +651,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await add.click();
     await strip.getByText('Go on in the window that just opened.').waitFor({ timeout: 5000 });
     assert.equal(await add.isEnabled(), true, 'that window may be closed: the button stays');
-    assert.deepEqual((await calls('companies.addHere', 'profiles.createCompany')).map(({ params }) => params), [{ key: 'wine' }, { start: 'join', code: '000000000', profileId: 'p-me' }], 'the join as the same user, with the code');
+    assert.deepEqual((await calls('companies.addHere', 'profiles.createCompany')).map(({ params }) => params), [{ key: 'wine' }, { start: 'join', code: '000000000', own: true, profileId: 'p-me' }], 'the join as the same user, with the code');
     assert.doesNotMatch(await menu.innerText(), /000000000/, 'which is shown nowhere');
 
     // The same tile again closes its strip.
