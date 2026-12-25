@@ -1,6 +1,8 @@
 // Two CEOs in one company: what the open window or phone of one of them hears of the other's own chat with an agent
 // (chat/own-pair.ts). Its list row goes to nobody but its CEO, and neither does what the agent's page shows of the work in it:
 // its runs (a part's counts to the chat its split was made in too), their items, their parts, and in the running work the step, the note and the chat – there the agent only works.
+// The notice of an answer in it (person.notice) carries the answer's words, so it stays away too; that CEO's phone gets it from
+// the bus (pwa/person-push.ts).
 // Its lines go to the first CEO too, who may read a chat of the company by its id (rpc/actor.ts), never to a later one. A
 // removal passes: it names an id and nothing else. Whose a chat is is asked once and kept until that chat, a task (its room
 // has the task's id), a person or a device changes, because every line of a running turn comes by here; where nothing is told
@@ -22,7 +24,7 @@ const CHAT = 'chat:';
 const WHOSE: ReadonlySet<EventName> = new Set<EventName>(['numbers.changed', 'person.upserted', 'device.upserted']);
 const ITS_OWN: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'conversation.removed', 'task.upserted', 'task.removed']);
 /** Outside a chat's own topic: the events that tell of one chat. */
-const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted']);
+const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice']);
 /** Runs whose chat is kept: their items stream, and each names only its run, which never changes its chat. */
 const RUNS_MAX = 512;
 

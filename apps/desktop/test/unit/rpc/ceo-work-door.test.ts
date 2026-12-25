@@ -12,13 +12,14 @@ import { recordModelRequest } from '../../../src/runtime/context/model-request.t
 import type { SplitService } from '../../../src/runtime/contracts/splits.ts';
 import { phoneStep } from '../../../src/runtime/phone/step.ts';
 import { withoutTheirs } from '../../../src/runtime/rpc/own-events.ts';
+import { PAGE_SCOPE } from '../../../src/runtime/rpc/page-client.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { ContextPart } from '../../../src/shared/api/methods.ts';
 import type { AgentActivity, Run } from '../../../src/shared/model/runs.ts';
 import type { SplitGroupView } from '../../../src/shared/model/splits.ts';
 import type { FakeNumbers } from '../devices/sync-net.ts';
 import { type At, code, LENA, MARA, OTTO, pc, SECOND } from './ceo-pc.ts';
-import { OWNER, settle, TestClient } from './s1-helpers.ts';
+import { OWNER, PHONE, settle, TestClient } from './s1-helpers.ts';
 
 /** Otto's turns: one in each CEO's chat and one outside any chat, each with one step. */
 function works(at: At): void {
@@ -116,6 +117,23 @@ for (const user of [1, 2] as const) {
     const ids = async (client: TestClient, limit: number) => (await client.call<Run[]>('agents.runs', { id: OTTO, limit })).map((run) => run.id);
     for (const client of [at.window, at.phone]) assert.deepEqual([await ids(client, 1), await ids(client, 2)], [['run_free'], ['run_free', 'run_mine']]);
     assert.deepEqual(await ids(session(at), 2), ['run_c', 'run_b']);
+  });
+
+  test(`CEO ${user}: the notice of an answer in the other CEO's chat, which holds its words, reaches no window, phone or page here`, async (t) => {
+    const at = pc(t, user);
+    const group = at.chats.create({ agentIds: [OTTO, MARA], createdBy: 'human' });
+    const phone = new TestClient(at.server, { ...PHONE, secure: true }); // over plain http a phone hears no notice at all (rpc/scopes.ts)
+    const page = new TestClient(at.server, PAGE_SCOPE);
+    const agents = session(at);
+    for (const client of [at.window, phone, page, agents]) await client.call('events.subscribe', { topics: ['system'] });
+    const told = { personId: LENA, kind: 'reply', title: 'Otto' } as const;
+    at.bus.emit('person.notice', { ...told, body: 'in theirs', conversationId: at.theirs.id });
+    at.bus.emit('person.notice', { ...told, body: 'in a group', conversationId: group.id });
+    at.bus.emit('person.notice', { ...told, body: 'of a task' }); // a task's own notice names no chat (tasks/tell.ts)
+    await settle();
+    const bodies = (client: TestClient) => client.events('person.notice').map((event) => (event.data as { body: string }).body);
+    assert.deepEqual([at.window, phone, page].map(bodies), Array(3).fill(['in a group', 'of a task']));
+    assert.deepEqual(bodies(agents), ['in theirs', 'in a group', 'of a task'], 'an agent\'s own session hears what it did before');
   });
 
   test(`CEO ${user}: a phone step in the other CEO's chat makes no 1:1 for the CEO of this PC, and names one that is there`, (t) => {
