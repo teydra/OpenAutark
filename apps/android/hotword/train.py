@@ -28,7 +28,11 @@ import torch.nn.functional as F
 ROWS, MELS = 160, 40
 BEFORE, AFTER, QUIET = 3, 14, 9  # the score rises from 60 ms before to 280 ms after the words; earlier than 180 ms before them it must not
 YES, NO, REAL = 48, 40, 72  # clips of each kind per step: the words, other made-up speech, real talk
-WORDS = {"from": "", "teach": "", "rate": 4e-3, "wrong": 1.5, "look": 40000, "every": 2500, "floor": .05, "holes": 1, "warp": 0., "seed": 1, "keep": 300, "on": ""}
+WORDS = {"from": "", "teach": "", "rate": 4e-3, "wrong": 1.5, "look": 40000, "every": 2500, "floor": .05, "near": 0, "easy": 0., "fair": 0, "holes": 1, "warp": 0., "seed": 1, "keep": 300, "on": ""}
+
+
+# near: how many of the look-alikes are listened to again (0: a quarter of look), easy: their floor (0: the same as floor), fair: 1 = clips nobody listened to yet
+# count like the average of those listened to. Without it they keep the full share, and beside a small floor nearly all draws are theirs, not the mistaken ones'
 
 
 class Block(nn.Module):
@@ -183,11 +187,15 @@ class Draw:
         return (np.stack([self.rows[w][i - self.first[w]] for w, i in zip(which, at)]),
                 np.array([self.about[w][i - self.first[w], 0] for w, i in zip(which, at)]))
 
-    def look(self, rng, net, count, floor):
+    def look(self, rng, net, count, floor, fair=0):
         """Listens to some clips again; those it mistakes for the words come up to 1 / floor times as often as the easy ones."""
-        began, at = time.time(), np.sort(rng.choice(len(self.hard), min(count, len(self.hard)), replace=False))
+        began, at, new = time.time(), np.sort(rng.choice(len(self.hard), min(count, len(self.hard)), replace=False)), fair and (self.hard == 1).all()
         for i in range(0, len(at), 512):
             self.hard[at[i:i + 512]] = floor + scores(net, self.get(at[i:i + 512])[0]).max(1)
+        if new:
+            rest = np.ones(len(self.hard), bool)
+            rest[at] = False
+            self.hard[rest] = self.hard[at].mean()
         self.sum()
         bad, odds = at[self.hard[at] > floor + .3], np.diff(self.odds, prepend=0)
         print(f"  listened to {len(at)} of {len(self.hard)} in {time.time() - began:.0f} s: {len(bad)} of them over .3, from now {100 * odds[bad].sum():.1f}% of the draws", flush=True)
@@ -296,7 +304,7 @@ def main(folder, choose, steps, path, wide=128, back="1,2,4,8,4,2", *words):
     kept = time.time()
     for step in range(first, steps):
         if step % say["every"] == 0 and (step or old):
-            real.look(rng, mean, say["look"], say["floor"]), no.look(rng, mean, say["look"] // 4, say["floor"])
+            real.look(rng, mean, say["look"], say["floor"], say["fair"]), no.look(rng, mean, say["near"] or say["look"] // 4, say["easy"] or say["floor"], say["fair"])
         start = time.time()
         (a, end), (b, _), (c, _) = yes.get(yes.pick(rng, YES)), no.get(no.pick(rng, NO)), real.get(real.pick(rng, REAL))
         rows = np.concatenate([a, b, c]).astype(np.float32) / 64

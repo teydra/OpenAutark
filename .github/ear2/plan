@@ -1,4 +1,2 @@
-# The fourth training: as wide as the net in the app (192). The nets of the third, 128 wide, hear soft calls in a room as loud as the voice half as often;
-# mid1 (128 wide, the sounds of the net in the app) does so too, so the width is what they lack, not the sounds. Sounds and recipes are those of three-short and three-lost.
-1 train 20000 192 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-loud-a rows-loud-b rows-loud-c voices-alter as:four-short
-1 train 20000 192 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-still-train rows-still-choose rows-loud-a rows-loud-b rows-loud-c voices-alter as:four-lost
+1 train 300 192 1,2,4,8,4,2 2 talk-train-3-10 talk-choose-2-10 rows-short-2 rows-still-train rows-still-choose voices-alter from=four-short rate=2e-3 look=60000 near=30000 every=100 floor=.01 easy=.1 fair=1 warp=.1 keep=60 as:five-try-from
+1 train 300 64 1,2,4,8,4,2 2 talk-train-3-10 talk-choose-2-10 rows-short-2 voices-alter look=60000 near=30000 every=100 floor=.01 easy=.1 fair=1 keep=60 as:five-try-new
