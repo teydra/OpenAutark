@@ -13,11 +13,13 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import type { CallInviteResult, CallLiveHub, CallLiveState } from '../../../shared/model/call-live.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
+import { ownChats } from '../../chat/own-pair.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague, ringPerson } from '../../calls/live/ring-person.ts';
 import { ringsOf } from '../../calls/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { namedOne } from './chat-joins.ts';
+import { ceoMeant } from './chat-rooms.ts';
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
 
@@ -83,24 +85,30 @@ const invite = defineTool<{ call?: string; agents?: string[]; people?: string[];
       hub.setRole(call.callId, agent.id, 'in', `agent:${me}`, why);
       result.added.push(agent.name);
     }
-    const rings = ringsOf(ctx.services);
+    const rings = ringsOf(ctx.services), own = ownChats(ctx.services);
     for (const wanted of (args.people ?? []).slice(0, 5)) {
       // a person by id or by name, as chat.open names them (chat-joins.ts namedOne): an agent knows the name, not the per_… id
       const key = wanted.trim().toLowerCase();
       const id = key === 'the person' || key === 'person' ? HUMAN_ID : namedOne(ctx, wanted);
       if (typeof id !== 'string') { result.refused.push({ name: wanted, why: id.refused }); continue; }
       if (!isHumanActor(id)) { result.refused.push({ name: wanted, why: 'an agent, not a person – name it under agents' }); continue; }
-      if (!isPersonId(id)) {
-        if (call.people.some((person) => person.id === HUMAN_ID && person.state === 'in')) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
+      // With several CEOs `human` is the one whose own chat I am in, else the one whose own chat the call runs in, else this PC's.
+      const ceo = ceoMeant(ctx, id) ?? (id === HUMAN_ID ? own?.inChat(call.conversationId) : undefined);
+      const away = ceo !== undefined && ceo !== own?.me ? ceo : undefined;
+      if (away === undefined ? ceo !== undefined || !isPersonId(id) : own?.inChat(call.conversationId) === away) {
+        // In the call `human` is this PC's CEO, so the first CEO cannot be told apart there on the second one's PC.
+        if (away !== HUMAN_ID && call.people.some((person) => person.id === (away ?? HUMAN_ID) && person.state === 'in')) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
         if (!rings) { result.refused.push({ name: wanted, why: 'calls are not available in this runtime' }); continue; }
+        const user = away === undefined ? undefined : ctx.services.numbers?.userOf(away)?.n;
         const rung = await ringPerson(ctx.services, rings, {
+          ...(user !== undefined ? { person: HUMAN_ID, ceo: user } : {}),
           conversationId: call.conversationId, agentId: me, why, devices: Array.isArray(args.devices) && args.devices.length ? args.devices : 'auto', alert: args.alert === 'display' ? 'display' : 'sound',
         });
         if (rung.state === 'refused') result.refused.push({ name: wanted, why: rung.note });
-        else result.ringing.push({ person: HUMAN_ID, devices: rung.ringing.map((one) => one.name) });
+        else result.ringing.push({ person: away ?? HUMAN_ID, devices: rung.ringing.map((one) => one.name) });
         continue;
       }
-      const rang = await ringColleague(ctx.services, hub.state(call.callId) ?? call, me, id, why, { alert: args.alert === 'display' ? 'display' : 'sound' });
+      const rang = await ringColleague(ctx.services, hub.state(call.callId) ?? call, me, away ?? id, why, { alert: args.alert === 'display' ? 'display' : 'sound' });
       if ('why' in rang) result.refused.push({ name: wanted, why: rang.why });
       else result.ringing.push({ person: rang.person, devices: rang.devices });
     }

@@ -1,6 +1,8 @@
 // Owns: call.ring (until 19.12.2026 chat.call), its private chat and explicit room join. Never: the media leg.
 // One person, one direct chat, only their chosen devices. A room is an explicit, silent join.
 import { namedOne, scopeRefusal } from './chat-joins.ts';
+import { ceoMeant } from './chat-rooms.ts';
+import { ownChats } from '../../chat/own-pair.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
@@ -81,7 +83,9 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
     const user = /^\d+$/.test(raw) ? ctx.services.numbers?.user(Number(raw)) : undefined;
     if (user && (user.kind !== 'human' || user.status !== 'active')) return failure('Choose an active person.');
     const local = ctx.services.numbers?.self?.()?.user;
-    if (user?.ref === HUMAN_ID && local && user.n !== local) return failure('Call the company owner from a company PC.');
+    const own = ownChats(ctx.services);
+    const numbered = user && own?.several && own.isCeo(user.ref) ? user : undefined; // with several CEOs a number says which one
+    if (!numbered && user?.ref === HUMAN_ID && local && user.n !== local) return failure('Call the company owner from a company PC.');
     const who = user && user.n === local ? HUMAN_ID : user?.ref ?? namedOne(ctx, raw);
     if (typeof who !== 'string') return failure(who.refused);
     if (who !== HUMAN_ID && !isPersonId(who)) return failure('Call agents into a running call with call.invite.');
@@ -91,11 +95,16 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
     if (!rings) return failure('Calls are not available in this runtime.');
     const devices = args.devices ?? 'all';
     if (devices !== 'all' && (!Array.isArray(devices) || !devices.length)) return failure('Choose all or one or more devices.');
-    let conversationId = findDirect(ctx.services, ctx.agent.id, who, true);
+    // The ring stands in that CEO's own 1:1 (both CEOs' rows say `human`), else in one that names them by their record, from before.
+    const ceo = numbered?.ref ?? ceoMeant(ctx, who);
+    const person = ceo === undefined ? who : HUMAN_ID;
+    const away = ceo === undefined || ceo === own?.me ? undefined : ctx.services.numbers?.userOf(ceo)?.n;
+    let conversationId = findDirect(ctx.services, ctx.agent.id, person, true, ceo)
+      ?? (ceo !== undefined && isPersonId(ceo) ? findDirect(ctx.services, ctx.agent.id, ceo, true) : undefined);
     if (!conversationId) {
       const refused = scopeRefusal(ctx, [], [ctx.agent.id, who]);
       if (refused) return failure(refused);
-      try { conversationId = findOrCreateDirect(ctx.services, ctx.agent.id, who, { createdBy: ctx.agent.id, pairOnly: true }); }
+      try { conversationId = findOrCreateDirect(ctx.services, ctx.agent.id, person, { createdBy: ctx.agent.id, pairOnly: true, whose: ceo }); }
       catch (error) { return failure((error as Error).message); }
     }
     const running = rings.current(conversationId);
@@ -106,7 +115,7 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
     const say = args.say?.replace(/\s+/g, ' ').trim();
     const feel = ringFeel(args);
     const result = await ringPerson(ctx.services, rings, {
-      conversationId, agentId: ctx.agent.id, why: why.slice(0, WHY_MAX), ...(say ? { say: say.slice(0, SAY_MAX) } : {}), person: who,
+      conversationId, agentId: ctx.agent.id, why: why.slice(0, WHY_MAX), ...(say ? { say: say.slice(0, SAY_MAX) } : {}), person, ...(away !== undefined ? { ceo: away } : {}),
       devices: devices === 'all' ? 'all' : devices.map(String), alert: args.alert === 'display' ? 'display' : 'sound', ...feel,
     });
     if (result.state === 'refused') return json({ ok: false, ...result, chatId: conversationId });
