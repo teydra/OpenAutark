@@ -1,14 +1,16 @@
 // A company of one person whose PCs all list each other, and devices from outside it with a key of their own: for the tests about
-// what goes with a device that is taken out (heard-brought.test.ts, heard-lists.test.ts).
+// what goes with a device that is taken out (heard-brought.test.ts, heard-lists.test.ts, held*.test.ts).
 // Owns: these helpers only.
 
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { removalText, rowText, type Removal, type RowBody, type SignedRow } from '../../../src/shared/company/index.ts';
 import { noteBrought } from '../../../src/runtime/company/heard.ts';
+import { deviceEntryOf } from '../../../src/runtime/company/rows.ts';
 import { liveDevice } from '../../../src/runtime/company/rules.ts';
 import type { StateMessage } from '../../../src/runtime/company/state.ts';
 import { admitByRow } from '../../../src/runtime/company/trust.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { World, settle, type Dev } from './rig.ts';
 
@@ -89,6 +91,32 @@ export class Fresh {
   }
 
   signs(text: string): string { return sign(null, Buffer.from(text, 'utf8'), this.pair.privateKey as KeyObject).toString('base64url'); }
+}
+
+/** Gamma (the third) holds a device that Beta let in after Delta had taken Beta out. */
+export async function holding(devs: Dev[], ref: string): Promise<Fresh> {
+  const [, b, c, d] = devs;
+  if (live(d, keyOf(b))) await hears(d, saysOut(d, keyOf(b)));
+  later(HOUR, ...devs);
+  const evil = new Fresh(ref);
+  passesRow(c, evil, b);
+  later(HOUR, ...devs);
+  await tells(d, c);
+  assert.equal(how(c, evil.key), 'held');
+  return evil;
+}
+
+/** `on` has `one` in its list by the word of `by`, as a line of the lists brings it, whether or not `by` is out by now. */
+export function passesRow(on: Dev, one: Fresh, by: Dev): void {
+  on.numbers.take({ users: on.numbers.users(), devices: [deviceEntryOf(one.row(by, by).device)] });
+  assert.ok(on.numbers.deviceByKey(one.key), `${on.name} lists it`);
+  noteBrought(on.db, on.numbers, one.key, [keyOf(by)], on.clock.now());
+}
+
+/** `on` has the device with key `key` by the word of `by` alone: no device has told it of that one yet, also not one that was here before. */
+export function knowsBy(on: Dev, key: string, by: string): void {
+  new KvRepo(on.db).set('company', 'accounts', {}, on.clock.now());
+  noteBrought(on.db, on.numbers, key, [by], on.clock.now());
 }
 
 /** `on` meets the device that shows `row`. */

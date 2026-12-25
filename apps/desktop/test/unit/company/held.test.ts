@@ -4,16 +4,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { noteBrought } from '../../../src/runtime/company/heard.ts';
 import { setHolds } from '../../../src/runtime/company/rules.ts';
 import type { StateMessage } from '../../../src/runtime/company/state.ts';
+import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { all, companyOf, Fresh, hears, HOUR, how, keyOf, later, live, meets, passes, says, saysOut, tells, toldOn } from './outsiders.ts';
 import type { Dev } from './rig.ts';
 
 const DAY = 24 * HOUR;
 const five = () => companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
 const hows = (key: string, ...devs: Dev[]) => devs.map((on) => how(on, key));
-const print = (key: string) => createHash('sha256').update(Buffer.from(key, 'base64url')).digest('base64url');
+const print = (key: string) => fingerprintOf(Buffer.from(key, 'base64url'));
 
 for (const claim of ['a key nobody knows', 'a circle of two', 'an older app, which says nothing of it'] as const) {
   test(`a way that cannot be followed holds a device, and a yes by hand settles it: ${claim}`, async () => {
@@ -273,7 +274,8 @@ test('what a phone brought in while it was out stays held after it is paired aga
   later(HOUR, ...devs);
   await tells(a, c);
   assert.equal(how(c, evil.key), 'held');
-  passes(a, c, phone.key);
+  c.numbers.put({ list: 'devices', entry: a.numbers.deviceByKey(phone.key)! }); // as the sync brings a new row under a known key
+  noteBrought(c.db, c.numbers, phone.key, [keyOf(a)], c.clock.now());
   await tells(a, c);
   assert.deepEqual([how(c, phone.key), how(c, evil.key)], ['in', 'held']);
 });

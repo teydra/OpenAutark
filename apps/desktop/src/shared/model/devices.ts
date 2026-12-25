@@ -79,6 +79,13 @@ export function compareAppVersions(a: string, b: string): number {
   return x.pre.localeCompare(y.pre, 'en', { numeric: true });
 }
 
+/**
+ * Why a device waits here (runtime/company/heard.ts): it came into the company after another one was removed, maybe through it. Nothing
+ * runs on it from here and nothing is sent to it. `of`: that removed device. `waits`: the PCs whose word is still missing – theirs lets
+ * it go by itself. `keep`: a person may let it go on this PC (devices.keep).
+ */
+export interface DeviceHold { of?: string; waits: string[]; keep: boolean }
+
 export interface Device {
   id: string;
   /**
@@ -135,6 +142,8 @@ export interface Device {
   behindSince?: number;
   /** 7-2.4: the route of the live link – straight (direct, WebRTC) or through the meeting server (tunnel). Read with the view, never stored. */
   via?: 'direct' | 'rtc' | 'tunnel';
+  /** It is on hold here (company/held-view.ts). Read with the view, never stored. */
+  held?: DeviceHold;
 }
 
 export interface PwaState {

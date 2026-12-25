@@ -179,6 +179,7 @@ export function createNetwork(options: NetworkOptions): Network {
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key) => devices.company.remove(key),
       removeSelf: () => devices.company.removeSelf(),
+      keep: (deviceId) => devices.company.keep(deviceId),
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
       give: (input) => devices.company.give(input),
       giveBack: (deviceId) => devices.company.giveBack(deviceId),

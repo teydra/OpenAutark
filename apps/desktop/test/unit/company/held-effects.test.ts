@@ -9,38 +9,17 @@ import { broughtOf, noteBrought, type Heard } from '../../../src/runtime/company
 import { followHolds, type HeldLinksDeps } from '../../../src/runtime/company/held-links.ts';
 import { beginNotes } from '../../../src/runtime/company/origin.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
-import { deviceEntryOf } from '../../../src/runtime/company/rows.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { companyOf, Fresh, hears, HOUR, how, keyOf, later, live, meets, passes, says, saysOut, tells, toldOn } from './outsiders.ts';
+import { companyOf, Fresh, hears, holding, HOUR, how, keyOf, knowsBy, later, meets, passes, says, saysOut, tells, toldOn } from './outsiders.ts';
 import { company, join, level, makePc, pair, type Pc } from './pcs.ts';
 import { phoneKeys, type PhoneKeys } from './phone.ts';
-import { settle, World, type Dev } from './rig.ts';
+import { settle, World } from './rig.ts';
 
 const five = () => companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
 const id = (pc: Pc) => pc.dev.identity.deviceId;
 const key = (pc: Pc) => pc.dev.company.selfKey;
 const pubOf = (keys: PhoneKeys) => keys.publicKey.export({ format: 'jwk' }).x!;
 const refusal = (by: Pc, of: Pc) => (by.dev.company as typeof by.dev.company & { removed: Pick<Removed, 'refusal'> }).removed.refusal(key(of), READS_REFUSAL);
-
-/** Gamma (the third) holds a device that Beta let in after Delta had taken Beta out. */
-async function holding(devs: Dev[], ref: string): Promise<Fresh> {
-  const [, b, c, d] = devs;
-  if (live(d, keyOf(b))) await hears(d, saysOut(d, keyOf(b)));
-  later(HOUR, ...devs);
-  const evil = new Fresh(ref);
-  passesRow(c, evil, b);
-  later(HOUR, ...devs);
-  await tells(d, c);
-  assert.equal(how(c, evil.key), 'held');
-  return evil;
-}
-
-/** `on` has `one` in its list by the word of `by`, as a line of the lists brings it, whether or not `by` is out by now. */
-function passesRow(on: Dev, one: Fresh, by: Dev): void {
-  on.numbers.take({ users: on.numbers.users(), devices: [deviceEntryOf(one.row(by, by).device)] });
-  assert.ok(on.numbers.deviceByKey(one.key), `${on.name} lists it`);
-  noteBrought(on.db, on.numbers, one.key, [keyOf(by)], on.clock.now());
-}
 
 /** The CEO's PC, with two more PCs of the same person. */
 async function three(): Promise<{ world: World; a: Pc; c: Pc; t: Pc }> {
@@ -133,17 +112,17 @@ test('the link of a held PC ends once, and is dialed once when it is let go; one
   const end = followHolds({
     bus: { on: (_: string, hear: typeof changed) => { changed = hear; return () => { changed = () => {}; }; } } as unknown as HeldLinksDeps['bus'],
     numbers: () => c.numbers,
-    mesh: { unlink: (one: string) => { steps.push(`ends ${one}`); }, linked: (one: string, role: string) => { steps.push(`${role} ${one}`); } } as unknown as HeldLinksDeps['mesh'],
+    mesh: { unlink: (one: string) => { steps.push(`ends ${one}`); }, linked: (one: string, role: string) => { steps.push(`${role} ${one}`); }, emit: (one: string) => { steps.push(`shows ${one}`); } } as unknown as HeldLinksDeps['mesh'],
   });
   const told = (list: 'users' | 'devices' = 'devices'): string[] => { changed({ list, n: 1 }); return steps.splice(0); };
   assert.deepEqual(told(), [], 'nobody is held');
   const kept = await holding(devs, 'dev_kept0000001');
   assert.deepEqual(told('users'), [], 'a change of the people is not about devices');
-  assert.deepEqual([told(), told()], [[`ends ${kept.ref}`], []]);
+  assert.deepEqual([told(), told()], [[`ends ${kept.ref}`, `shows ${kept.ref}`], []]);
   c.company.letIn(kept.key);
-  assert.deepEqual([told(), told()], [[`joiner ${kept.ref}`], []]);
+  assert.deepEqual([told(), told()], [[`joiner ${kept.ref}`, `shows ${kept.ref}`], []]);
   const gone = await holding(devs, 'dev_gone0000001');
-  assert.deepEqual(told(), [`ends ${gone.ref}`]);
+  assert.deepEqual(told(), [`ends ${gone.ref}`, `shows ${gone.ref}`]);
   c.company.remove(gone.key);
   assert.equal(how(c, gone.key), 'out');
   assert.deepEqual(told(), [], 'it is out: no link is asked for');
@@ -155,7 +134,7 @@ test('a real PC that is held has no link here and hears nothing of a removal; on
   assert.ok(a.dev.mesh.online(id(c)), 'linked before');
   await takesOut(a, t, a, c);
   assert.ok(a.dev.mesh.online(id(c)), 'the removal of another PC does not touch this link');
-  noteBrought(a.dev.db, a.dev.numbers, key(c), [key(t)], a.clock.now());
+  knowsBy(a.dev, key(c), key(t));
   await settle(20);
   assert.equal(how(a.dev, key(c)), 'held');
   assert.ok(!a.dev.mesh.online(id(c)) && !c.dev.mesh.online(id(a)), 'the link ended');
@@ -198,7 +177,7 @@ test('who accepted a device is noted as sure, and a phone paired again gets a ne
   await level(a, c);
   const first = note(c, pubOf(keys))!;
   await takesOut(a, t, a, c);
-  for (const on of [a, c]) noteBrought(on.dev.db, on.dev.numbers, pubOf(keys), [key(t)], on.clock.now());
+  for (const on of [a, c]) knowsBy(on.dev, pubOf(keys), key(t));
   assert.deepEqual([a, c].map((on) => how(on.dev, pubOf(keys))), ['held', 'held']);
   for (const on of [a, c]) on.clock.advance(HOUR);
   await pair(a, { keys });

@@ -111,6 +111,21 @@ export function mayAccept(numbers: Numbers, decider: string, forUser: number | '
 }
 
 /**
+ * A refusal, or undefined: the device with key `decider` may let go of `device`, which is held here (heard.ts). As mayAccept for an
+ * existing person, except that what is held does not count as a device its person has: a CEO whose only PC waits here could never
+ * be kept otherwise, only removed.
+ */
+export function mayKeep(numbers: Numbers, decider: string, device: Pick<DeviceEntry, 'user'>): string | undefined {
+  const user = userOfKey(numbers, decider);
+  if (!user) return 'This device is not in the company\'s devices list.';
+  if (device.user === user.n) return undefined;
+  if (!isCeo(user)) return 'Only a device of that person or of a CEO keeps it.';
+  const owner = numbers.user(device.user);
+  if (!isCeo(owner) || !numbers.devices().some((one) => one.user === device.user && one.kind !== 'web')) return undefined;
+  return `${owner!.name} is a CEO and keeps their own devices: press Keep in Settings › Devices on one of them.`;
+}
+
+/**
  * Whether the entry of a device not held here is taken from a device of user `by`; `forUser`: whose it is by that entry,
  * as this device knows them (undefined: nobody it knows – taken from no one). A person's own devices bring theirs. A CEO's
  * device brings the members' and passes on another CEO's, but none for the CEO this device belongs to: they add their own

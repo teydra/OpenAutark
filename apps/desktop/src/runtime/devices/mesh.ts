@@ -429,8 +429,8 @@ export class DeviceMesh implements DeviceService {
   emit(deviceId: string): void { const record = this.repo.get(deviceId); if (record) this.deps.bus.emit('device.upserted', this.view(record)); } // as clients see it – a phone's link change too (connect.ts)
 
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
-    const user = record.user, userName = user === undefined ? undefined : this.deps.userName?.(user), member = user !== undefined && this.deps.userRole?.(user) === 'member'; // 2.1.83: a member's security is the CEO's word
-    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
+    const user = record.user, userName = user === undefined ? undefined : this.deps.userName?.(user), member = user !== undefined && this.deps.userRole?.(user) === 'member', held = record.publicKey && !record.revokedAt ? this.company?.hold?.(record.publicKey) : undefined; // 2.1.83: a member's security is the CEO's word
+    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(held ? { held, status: 'offline' as const } : {}), ...(userName ? { userName } : {}), ...(member ? { member: true as const } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
     const link = this.links.get(record.id), shown = link?.via && !link.peer.channel.closed ? { ...device, via: link.via } : device; // 7-2.4: direct, WebRTC or the meeting tunnel
     return this.updateOnly(record.id) ? { ...shown, outdated: record.caps.version ? { version: record.caps.version } : {} } : shown;
   }

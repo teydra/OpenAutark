@@ -1,6 +1,6 @@
 // STATUS.md's Devices part (identity-sync P9, 30.11.2026): one line per other device of the company, by its number – its
 // link state and since when: linked, waiting (off or out of reach – what is for it waits), outdated (below the version
-// floor, it links only for its update – devices/floor.ts) or removed (shown for REMOVED_SHOWN_MS after the removal) – so
+// floor, it links only for its update – devices/floor.ts), on hold (company/held-view.ts) or removed (shown for REMOVED_SHOWN_MS after the removal) – so
 // the AI knows from the page which device is there (devices.list pings now). And one line per device with agents off that an
 // agent still runs on: no turn starts for it there (agents/dispatcher.ts), so a person or an agent gives it another home.
 // A PC's "since" is its link's: devices/mesh.ts writes lastSeenAt when the link comes up and when it closes. A phone's
@@ -27,7 +27,10 @@ export interface DeviceFact {
   n?: number;
   name: string;
   kind: 'pc' | 'phone';
-  state: 'linked' | 'waiting' | 'outdated' | 'removed';
+  state: 'linked' | 'waiting' | 'outdated' | 'held' | 'removed';
+  /** held: the removed device it came after, and who can still settle it – none: a person has to. */
+  of?: string;
+  waits?: string[];
   /** Since when it is in that state: a PC's link came up or closed, a phone was last seen, the removal. */
   since?: number;
   /** A linked PC's round trip now, and whether that is slow. */
@@ -66,6 +69,10 @@ export function deviceLines(devices: readonly DeviceFact[], homes: readonly Comm
     if (fact.state === 'waiting') return line('waits', `${name}: waiting${since(fact)} – ${fact.kind === 'pc' ? 'work for it waits until it is back' : 'it links again when it is on'}`);
     if (fact.state === 'outdated') {
       return line('needs you', `${name}: outdated${since(fact)} – runs ${fact.version ? `Autark ${fact.version}` : 'an older Autark'}, below the version floor, and links only for its update; update it on that PC (Settings › About)`);
+    }
+    if (fact.state === 'held') {
+      const why = `${name}: on hold since ${fact.of ?? 'another device'} was removed`;
+      return fact.waits?.length ? line('waits', `${why} – it links again once ${fact.waits.join(' or ')} confirms it, or a person presses Keep in Settings › Devices`) : line('needs you', `${why} – press Keep or Remove in Settings › Devices`);
     }
     return line('ok', `${name}: removed${since(fact)}`);
   });
@@ -110,6 +117,11 @@ export function deviceFacts(s: RuntimeServices, now: number): DeviceFact[] {
     if (record.self || (record.kind !== 'pc' && record.kind !== 'phone')) continue;
     if (record.revokedAt !== undefined || record.status === 'revoked') {
       if (record.n !== undefined && record.revokedAt !== undefined && now - record.revokedAt < REMOVED_SHOWN_MS) out.push({ ...base(record), state: 'removed', since: record.revokedAt });
+      continue;
+    }
+    const held = live.get(record.id)?.held;
+    if (held) {
+      out.push({ ...base(record), state: 'held', ...(held.of ? { of: cleanLabel(held.of) } : {}), waits: held.waits.map(cleanLabel) });
       continue;
     }
     const seen = record.lastSeenAt !== undefined ? { since: record.lastSeenAt } : {};

@@ -235,6 +235,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   const behind = device.behindSince ? ` · Not up to date since ${time(device.behindSince)}` : '';
   const connected: DeviceState = { dot: 'online', text: `Connected now${behind}` };
   if (device.self) return { dot: 'online', text: 'Connected now' };
+  if (device.held) return { dot: 'offline', text: `On hold since ${device.held.of ?? 'another device'} was removed` };
   if (page.here) return page.open === false ? { dot: 'offline', text: 'Not connected' } : connected;
   if (device.kind !== 'pc') {
     const seen = contactAt(device);
@@ -291,6 +292,18 @@ export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>
 }
 
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
+/** A device on hold (Device.held): whose word is still missing, else who may keep it where this PC may not. */
+export function heldHint(device: Pick<Device, 'held' | 'userName'>): string {
+  if (!device.held) return '';
+  const { waits, keep } = device.held;
+  if (waits.length) return `Waiting for ${waits.length < 2 ? waits[0] : `${waits.slice(0, -1).join(', ')} or ${waits.at(-1)}`} to confirm it`;
+  return keep ? '' : `${device.userName ?? 'Its person'} can keep it on one of their own devices`;
+}
+
+/** What Keep does, asked in the row. */
+export const keepBody = (device: Pick<Device, 'held'>): string =>
+  `It came into the company after ${device.held?.of ?? 'another device'} was removed, maybe through it. Keep it only if you know it: it then works like every other device of the company.`;
+
 export const COMM_ONLY = 'Agents off';
 export const COMM_ONLY_OFF = 'Let agents work here';
 

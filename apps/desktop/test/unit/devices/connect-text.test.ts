@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, codeDigits, deviceFacts, deviceState, folderHint, groupDigits, hereMark, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, versionsHint,
+  acceptDeviceLine, awayText, codeDigits, deviceFacts, deviceState, folderHint, groupDigits, heldHint, hereMark, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, keepBody, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, versionsHint,
   COMPANY_ID_HINT, ENTER_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import { dayMonth, listTime, seenTime } from '../../../src/ui/lib/format.ts';
@@ -138,6 +138,20 @@ test('a device row says connected now, else when it was last seen', () => {
   assert.deepEqual(state({ status: 'connecting' }), ['connecting', 'Connecting…']);
   assert.deepEqual(state({ status: 'offline', lastSeenAt: 1 }), ['offline', 'Last seen 14:02']);
   assert.deepEqual(state({ status: 'offline' }), ['offline', 'Not reachable']);
+});
+
+test('a device on hold: after whose removal it came, who can still settle it or keep it, and what Keep does', () => {
+  const held = (waits: string[] = [], keep = true, of: string | undefined = 'Notebook') => ({ held: { ...(of ? { of } : {}), waits, keep } });
+  assert.deepEqual(state(held()), ['offline', 'On hold since Notebook was removed'], 'whatever its link says');
+  assert.deepEqual(state({ ...held(), kind: 'phone', lastSeenAt: NOW }), ['offline', 'On hold since Notebook was removed']);
+  assert.deepEqual(state({ held: { waits: [], keep: true } }), ['offline', 'On hold since another device was removed']);
+  assert.equal(heldHint(row()), '');
+  assert.equal(heldHint(row(held())), '', 'Keep stands in the row: nothing more to say');
+  assert.equal(heldHint(row(held(['Tower']))), 'Waiting for Tower to confirm it');
+  assert.equal(heldHint(row(held(['Tower', 'Desk', 'Attic'], false))), 'Waiting for Tower, Desk or Attic to confirm it');
+  assert.equal(heldHint(row({ ...held([], false), userName: 'Jon' })), 'Jon can keep it on one of their own devices');
+  assert.equal(heldHint(row(held([], false))), 'Its person can keep it on one of their own devices');
+  assert.equal(keepBody(row(held())), 'It came into the company after Notebook was removed, maybe through it. Keep it only if you know it: it then works like every other device of the company.');
 });
 
 test('a phone is connected while it signs in or answers over its connection; one never in contact says so', () => {

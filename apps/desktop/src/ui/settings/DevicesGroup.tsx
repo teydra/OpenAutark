@@ -9,6 +9,7 @@
 // (COMM_ONLY), Belongs to (BelongsTo.tsx), Start, Remove; a PC that can be started from here has Start in its row too
 // (device-start.ts, 23.12.2026); a PC's row names its security mode, the same on every device, and a
 // member's PC's has Security… on a CEO's device (2.1.83).
+// One that is on hold (Device.held) has only Keep and Remove, in its row: it came in after another device was removed.
 // "Add a device" (above the devices while one asks to join): those asking, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
 // others to enter; another company's code goes into the "+" of the profile menu (ProfileMenu.tsx, CEO 18.12.2026).
@@ -44,7 +45,7 @@ import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { CompaniesField } from './CompaniesField.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, heldHint, hereMark, IDS_HELP, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
@@ -91,6 +92,12 @@ export const removeQuestion = (device: Device) => ({
   run: async () => { await rpc.call('devices.revoke', { id: device.id }); deviceList.reload(); }, // a colleague's phone hears no device events
 });
 
+/** Keep, for a device on hold: it lets it in, so it asks first; nothing is lost by it. */
+const keepQuestion = (device: Device) => ({
+  title: `Keep ${device.name}?`, body: keepBody(device), yes: 'Keep', calm: true,
+  run: async () => { await rpc.call('devices.keep', { id: device.id }); deviceList.reload(); },
+});
+
 /** One device, and below a phone the PC inside its app (`under`: it is that PC). */
 function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   const { device, here, twin } = props.node;
@@ -106,6 +113,9 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
     if (name.trim() && name.trim() !== device.name) void inline.run(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }));
   };
   const remove = () => inline.ask(removeQuestion(device));
+  const held = device.status === 'revoked' ? undefined : device.held; // on hold: nothing but Keep and Remove, both in the row
+  const keepable = held?.keep === true && can('devices.keep');
+  const keep = () => inline.ask(keepQuestion(device));
   // the runtime refuses while an agent has its home there – its words are the row's error
   const flipCommOnly = async () => {
     const on = !commOnly;
@@ -118,7 +128,10 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds
   const now = { ...device, commOnly };
   const onPhone = switchedOnPhone(now, deviceList.items.value); // 2.1.101: no second switch here that contradicts the phone's own
-  const sections = (): MenuSection[] => [{ items: [
+  const sections = (): MenuSection[] => [{ items: held ? [
+    ...(keepable ? [{ label: 'Keep', onSelect: () => void keep() }] : []),
+    ...(removable ? [{ label: 'Remove', danger: true, onSelect: () => void remove() }] : []),
+  ] : [
     ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
     ...(can('devices.commOnly') && device.status !== 'revoked' && !onPhone ? [{ label: commOnly ? COMM_ONLY_OFF : COMM_ONLY, onSelect: () => void flipCommOnly() }] : []),
     ...(givable ? [{ label: BELONGS_TO, onSelect: () => setGiving(true) }] : []),
@@ -135,10 +148,10 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   // "Agents off" counts now, so it stands with the state; the rest is quiet
   const off = !commOnly ? '' : !onPhone ? COMM_ONLY : device.kind === 'phone' ? phoneSwitchHint(now) : '';
   const facts = [
-    ...(props.under ? [INSIDE_THIS] : [...deviceFacts(device, { here, ...(twin && device.pairedAt ? { added: dayMonth(device.pairedAt) } : {}) }), insideHint(device, deviceList.items.value)]),
+    ...(props.under ? [INSIDE_THIS] : [...deviceFacts(device, { here, ...((twin || held) && device.pairedAt ? { added: dayMonth(device.pairedAt) } : {}) }), insideHint(device, deviceList.items.value)]),
     device.kind === 'pc' ? device.caps.version ?? '' : '',
     device.kind === 'pc' && device.security ? modeTitle(device.security.mode) : '', // the same on every device (2.1.83)
-    onPhone && !off ? phoneSwitchHint(now) : '', linkHint(device),
+    onPhone && !off ? phoneSwitchHint(now) : '', linkHint(device), heldHint(device),
   ].filter(Boolean).join(' · ');
   const hint = (
     <>
@@ -149,10 +162,12 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   return (<>
     <Row class={`device-row${props.under ? ' under' : ''}`} label={label} hint={hint} menu={sections}
       inline={start.error && !inline.asking && !inline.error ? { ...inline, error: start.error } : inline}>
-      {start.button && (
+      {keepable && <button type="button" class="button secondary small" aria-label={`Keep ${device.name}`} onClick={() => void keep()}>Keep</button>}
+      {held && removable && <button type="button" class="button ghost small" aria-label={`Remove ${device.name}`} onClick={() => void remove()}>Remove</button>}
+      {start.button && !held && (
         <button type="button" class="button secondary small device-start" aria-label={`${start.busy ? STARTING : START} ${device.name}`} disabled={start.busy} onClick={() => void startPc(device)}>{start.busy ? STARTING : START}</button>
       )}
-      {sections()[0]!.items.length > 0 && (
+      {!held && sections()[0]!.items.length > 0 && (
         <button type="button" class="button ghost small device-more" aria-label={`More for ${device.name}`} aria-haspopup="menu" title="More"
           onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
       )}

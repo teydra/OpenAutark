@@ -8,6 +8,7 @@
 // Sicher-Runde 19.11.2026 devices.wake too (Start on a PC whose app is closed, wake.ts), devices.waiting asks before it; devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
+// devices.keep (company/held-view.ts): a person lets a device go that is on hold; no agent does, in no mode, as it lets a device in.
 // devices.give/giveBack/given (18.12.2026, company/give.ts) answer the owner's own window, and a local agent in Trust AI mode; no phone of theirs (atThisDevice).
 // folders.list/settle/end (19.12.2026): the synced folders as the person sees and decides them; setting one up is the AI's tool.
 // Everything else (pwa.state/enable, computer.preview) is owner-only; a phone or browser is removed with devices.revoke.
@@ -23,6 +24,7 @@ import { callerDeviceName } from '../device-name.ts';
 import type { Handler, HandlerContext, HandlerTable } from '../table.ts';
 import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
+import { seesJoinCodes } from '../join-codes.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { foldersOf } from '../../devices/folders/service.ts';
@@ -137,6 +139,17 @@ export function register(table: HandlerTable): void {
     }
     await removeDevice(device, { list, keyOf: (entry) => company.keyOf(entry), everywhere: (key) => company.remove(key), phone: (entry) => pwa.revoke(entry), pc: (entry) => mesh.revoke(entry) });
     return { ok: true };
+  });
+  table.add('devices.keep', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Lets a device go that is on hold here: it came into the company after another one was removed, maybe through it, and waits until a person who knows it presses Keep in Settings › Devices. The person\'s alone in every mode, as it lets a device in.',
+    properties: { id: { type: 'string', maxLength: 128 } },
+    required: ['id'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    if (!seesJoinCodes(ctx.scope)) throw new WorkforceError('forbidden', 'Only a person keeps a device that is on hold, in Settings › Devices.');
+    ctx.extras.company.keep(id(input(params)));
+    return { ok: true as const };
   });
   table.add('devices.commOnly', { agent: 'person', secure: true, params: {
     type: 'object',

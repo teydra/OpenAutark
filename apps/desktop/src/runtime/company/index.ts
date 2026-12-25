@@ -24,6 +24,7 @@ import { endedLate, noteBrought, restoreHolds, tiesHere } from './heard.ts';
 import { CompanyKeys } from './keys.ts';
 import { CompanyState, STATE_METHOD, type PassedOn } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
+import { keepHeld } from './held-view.ts';
 import { isBack, isCeo, isCeoDevice, listedDevice, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
 import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts';
@@ -182,6 +183,9 @@ export class Company {
     this.listChanged();
     this.broadcast();
   }
+
+  /** Keep, pressed by a person for a device that is held here (held-view.ts). */
+  keep(deviceId: string): void { keepHeld(this.deps.numbers(), this.selfKey, this.keyOf(deviceId), (key) => this.letIn(key)); }
 
   /** Called for each leave this device takes in, and again when a device brings one it has (`fresh`: it is new here); leaving.ts decides what it does. */
   onLeft(listener: (leave: Leave, fresh: boolean) => Promise<void> | void): () => void {

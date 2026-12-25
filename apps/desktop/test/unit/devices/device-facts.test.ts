@@ -16,7 +16,7 @@ import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
 import { createNumbers, giveUser } from '../../../src/runtime/numbers/index.ts';
 import { commOnlyHomes, deviceFacts, deviceLines, REMOVED_SHOWN_MS } from '../../../src/runtime/root/status-devices.ts';
 import { statusLines, statusText, systemLine } from '../../../src/runtime/root/status.ts';
-import type { Device } from '../../../src/shared/model/devices.ts';
+import type { Device, DeviceHold } from '../../../src/shared/model/devices.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
@@ -73,6 +73,35 @@ test('STATUS.md: one line per device by number – linked, waiting, outdated, re
   // A phone held by another PC is linked through it; one connected here is linked.
   const held = { ...services, phones: { here: () => ({ app: ['dev_p'], adb: [] }), useOf: () => 'on' } } as unknown as RuntimeServices;
   assert.deepEqual(deviceFacts(held, T).find((fact) => fact.name === 'Pixel'), { n: 5, name: 'Pixel', kind: 'phone', state: 'linked' });
+});
+
+/** The same services with these devices on hold (company/held-view.ts), and whom a ping went to. */
+function holding(services: RuntimeServices, holds: Record<string, DeviceHold>): { services: RuntimeServices; pinged: string[] } {
+  const pinged: string[] = [];
+  const devices = services.devices!;
+  const list = () => devices.list().map((device) => (holds[device.id] ? { ...device, status: 'offline' as const, held: holds[device.id] } : device));
+  const call = async (id: string) => { pinged.push(id); return { ok: true, at: T }; };
+  return { services: { ...services, devices: { self: () => devices.self(), online: (id: string) => devices.online(id), list, call } } as unknown as RuntimeServices, pinged };
+}
+
+test('STATUS.md: a device on hold waits for a PC that can still settle it; with none left it needs a person', () => {
+  const { services } = rig();
+  const facts = deviceFacts(holding(services, { dev_n: { of: 'Attic', waits: ['Old', 'Tower'], keep: true }, dev_p: { waits: [], keep: true } }).services, T);
+  assert.deepEqual(facts.filter((fact) => fact.state === 'held').map((fact) => fact.name), ['Notebook', 'Pixel']);
+  assert.deepEqual(deviceLines(facts).filter((entry) => /on hold/.test(entry.reason)).map((entry) => `${entry.word} – ${entry.reason}`), [
+    'waits – 2 Notebook: on hold since Attic was removed – it links again once Old or Tower confirms it, or a person presses Keep in Settings › Devices',
+    'needs you – 5 Pixel (phone): on hold since another device was removed – press Keep or Remove in Settings › Devices',
+  ]);
+});
+
+test('devices.list: a device on hold is not pinged and says what it waits for; the others are as before', async () => {
+  const { services, manager } = rig();
+  const { services: held, pinged } = holding(services, { dev_n: { of: 'Attic', waits: [], keep: true }, dev_p: { waits: [], keep: true } });
+  const out = (await devicesList().run({}, ctxOf(held, manager.id))).structured as { devices: Array<{ name: string; onHold?: string }>; phones?: Array<{ n?: number; onHold?: string }> };
+  const words = (of: string) => `It came in after ${of} was removed. Nothing runs there and nothing is sent to it until a person presses Keep in Settings › Devices.`;
+  assert.deepEqual(out.devices.filter((device) => device.onHold).map((device) => [device.name, device.onHold]), [['Notebook', words('Attic')]]);
+  assert.deepEqual(out.phones?.map((phone) => [phone.n, phone.onHold]), [[5, words('another device')]]);
+  assert.equal(pinged.includes('dev_n'), false);
 });
 
 test('STATUS.md: a device with agents off an agent still runs on needs a person or an agent; the prompt line names it', () => {

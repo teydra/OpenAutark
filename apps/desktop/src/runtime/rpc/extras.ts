@@ -50,6 +50,8 @@ export interface CompanyApi {
   remove(key: string): void;
   /** 23.12.2026: has this very PC removed: a linked PC of the company does it (company/remove-self.ts). Throws, and nothing changed, when none can. */
   removeSelf(): Promise<void>;
+  /** A person lets a device go that is on hold here (company/held-view.ts); throws forbidden where this PC may not. */
+  keep(deviceId: string): void;
   setCommOnly(deviceId: string, on: boolean): void;
   /** Devices to another person of the company, the reverse, and what the reverse would do (runtime/company/give.ts). */
   give(input: DeviceGiveInput): void;

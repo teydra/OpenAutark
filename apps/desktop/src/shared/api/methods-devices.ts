@@ -27,6 +27,8 @@ declare module '../api/methods.ts' {
      * linked device and the meeting server; its links end at once). A browser without a key: its token ends here.
      */
     'devices.revoke': { params: { id: string }; result: { ok: true } };
+    /** A person lets a device go that is on hold here (Device.held). */
+    'devices.keep': { params: { id: string }; result: { ok: true } };
     /** The device switch "Agents may work on this device" (17.12.2026): `on` true switches agents off there – nothing runs there for an agent. */
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
     /** 2.1.83: a CEO sets a member's PC's mode and switches (the whole section, without pcUse) – that PC takes them from the devices list. */
