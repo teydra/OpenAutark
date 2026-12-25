@@ -90,7 +90,7 @@ public final class WakeWordTest {
                 "event: a call begins or ends");
         // the way to the PC: it stands, and it is gone
         String link = source(at + "phoneuse/UseLink.java");
-        check(begins.contains("UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); });") && ends.contains("UseLink.onReach(null);") && link.contains("        link.onLinked(UseLink::tellReach);")
+        check(begins.contains("UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); main.post(this::cameBack); });") && ends.contains("UseLink.onReach(null);") && link.contains("        link.onLinked(UseLink::tellReach);")
                 && link.contains("        link.onUnlinked(UseLink::tellReach);"), "event: the PC can be reached, or no longer");
         // the app's own voices: a call, the page's microphone, its take, the dot's call
         String keep = source(at + "KeepAlive.java"), service = source(at + "phoneuse/UseService.java");

@@ -282,7 +282,7 @@ final class TodoButton {
     private boolean callShown;
     private final Runnable callCheck = this::checkCall;
     private final Runnable onCall = () -> main.post(this::callChanged);
-    private final Runnable onLink = () -> main.post(this::sync);
+    private final Runnable onLink = () -> { main.post(this::sync); main.post(this::cameBack); };
     private final List<ImageView> buttons = new ArrayList<>();
     /** The finger drags the dot now: nothing else moves or hides it. */
     private boolean dotDragged;
@@ -642,7 +642,7 @@ final class TodoButton {
             audio.addOnModeChangedListener(main::post, mode);
             modeOver = () -> audio.removeOnModeChangedListener(mode);
         }
-        UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); });
+        UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); main.post(this::cameBack); });
         BubbleTasks.open(tasks);
         sync();
     }
@@ -2513,6 +2513,13 @@ final class TodoButton {
     }
 
     private void reload() { if (listing == NOW) loadRows(); else loadAll(); }
+
+    /** The way to the PC changed: a list that could not be read is read once more. Only the way asks for it, never a failed look. */
+    private void cameBack() {
+        UseLink link = UseLink.linked();
+        boolean open = !closed && quick != null && quick.getVisibility() == View.VISIBLE && !showingSettings && BubbleLock.readable(locked());
+        if (BubbleNow.again(quickProblem, link != null && link.reachable(), open, openRow != null)) reload();
+    }
 
     private void loadAll() {
         if (quick == null) return;
