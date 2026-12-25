@@ -158,6 +158,34 @@ test('lanes go side by side, each in its order; a waiting one ends its own lane 
   assert.deepEqual(await box.list(), []);
 });
 
+test('something new in one lane gives the lanes at rest a go too: no second try of its own, none beside a running round', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const box = await filled([['a1', 1], ['b1', 2], ['c1', 3]]);
+  const seen: string[] = [];
+  let release!: () => void;
+  let down = true;
+  const delivery = box.delivery(async (entry) => {
+    seen.push(entry.id);
+    if (entry.id === 'c1') { await new Promise<void>((resolve) => { release = resolve; }); return 'sent'; }
+    return down ? 'waiting' : 'sent';
+  }, { lane: (entry) => entry.id[0]!, connected: () => true });
+  const all = delivery.run();
+  await settle();
+  assert.deepEqual(seen, ['a1', 'b1', 'c1']);
+  await delivery.run('b');
+  await settle();
+  assert.deepEqual(seen.slice(3).sort(), ['a1', 'b1'], 'each waiting lane once; c1 is still on its way');
+  down = false;
+  await box.put({ id: 'd1', at: 4 });
+  await delivery.run('d');
+  await settle();
+  assert.deepEqual(seen.slice(5).sort(), ['a1', 'b1', 'd1'], 'what waited goes with the new one, before its timer');
+  release();
+  await all;
+  assert.deepEqual(await box.list(), []);
+  assert.equal(seen.filter((id) => id === 'c1').length, 1);
+});
+
 test('start runs a round after every (re)connect and every online; once', async () => {
   const box = await filled([['a', 1]]);
   const opens: Array<() => void> = [];

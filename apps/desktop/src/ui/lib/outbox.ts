@@ -77,7 +77,8 @@ export interface DeliveryOptions<T> {
 export interface Delivery {
   /**
    * A round now: one at a time in each lane – a call during a round runs one more round after it and, for one lane, gets the
-   * same promise. With `lane` that lane only; without it every lane that has entries.
+   * same promise. With `lane` it ends with that lane's round (something new was written there); the other lanes at rest get a go
+   * too, which nobody waits for. Without it every lane that has entries.
    */
   run(lane?: string): Promise<void>;
   /** Arms the reruns (after every (re)connect and `online`); once. */
@@ -196,14 +197,15 @@ export class Outbox<T> {
       rounds.set(lane, round);
       return round;
     };
-    const everyLane = async (lane: (entry: T) => string): Promise<void> => {
-      await Promise.all([...new Set((await list()).map(lane))].map(drain));
+    const everyLane = async (laneOf: (entry: T) => string, pick: (lane: string) => boolean = () => true): Promise<void> => {
+      await Promise.all([...new Set((await list()).map(laneOf))].filter(pick).map(drain));
     };
     const run = (lane?: string): Promise<void> => {
       if (!options.lane) { if (!rounds.size) rest(); return drain(''); }
-      if (lane !== undefined) return drain(lane); // the others' timer stays
-      rest();
-      return everyLane(options.lane);
+      if (lane === undefined) { rest(); return everyLane(options.lane); }
+      const own = drain(lane);
+      void everyLane(options.lane, (other) => other !== lane && !rounds.has(other)).catch(() => undefined); // their timer stays: a lane that still waits keeps its pace
+      return own;
     };
     const trigger = () => { void run().catch(() => undefined); };
 
