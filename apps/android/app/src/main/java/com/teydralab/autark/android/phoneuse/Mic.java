@@ -106,10 +106,30 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
             return null;
         }
         AudioRecord mine = record;
+        if (android.os.Build.VERSION.SDK_INT >= 29) mine.registerAudioRecordingCallback(Runnable::run, new android.media.AudioManager.AudioRecordingCallback() { // THROWAWAY
+            @Override public void onRecordingConfigChanged(java.util.List<android.media.AudioRecordingConfiguration> all) {
+                for (android.media.AudioRecordingConfiguration one : all) if (one.isClientSilenced()) Log.i("autark", "TestSilenced: session=" + one.getClientAudioSessionId());
+            }
+        });
         return new LiveMic.Recorder() {
+            // THROWAWAY: what this recorder really got, second by second, and whether Android silences it.
+            private long since = android.os.SystemClock.elapsedRealtime(), samples, zeros;
+            private double power;
+            private int turn;
+            private void level(short[] into, int from, int got) {
+                for (int i = from; i < from + got; i++) { samples++; if (into[i] == 0) zeros++; power += (double) into[i] * into[i]; }
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - since < 1000 || turn >= 90) return;
+                android.media.AudioRecordingConfiguration has = android.os.Build.VERSION.SDK_INT >= 29 ? mine.getActiveRecordingConfiguration() : null;
+                Log.i("autark", String.format(java.util.Locale.ROOT, "TestLevel: session=%d second=%d n=%d zero=%.2f rms=%.1f silenced=%s", mine.getAudioSessionId(), ++turn, samples,
+                        samples == 0 ? 1.0 : (double) zeros / samples, samples == 0 ? 0.0 : Math.sqrt(power / samples), has == null ? "unknown" : String.valueOf(has.isClientSilenced())));
+                since = now; samples = zeros = 0; power = 0;
+            }
             /** Never waits: a read that hangs would hide a dead microphone from LiveMic. */
             @Override public int read(short[] into, int from, int count) {
-                return mine.read(into, from, count, AudioRecord.READ_NON_BLOCKING);
+                int got = mine.read(into, from, count, AudioRecord.READ_NON_BLOCKING);
+                level(into, from, got);
+                return got;
             }
             @Override public void close() {
                 try { mine.stop(); } catch (RuntimeException ignored) { /* already stopped */ }

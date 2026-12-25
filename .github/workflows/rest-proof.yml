@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [R7]
+        job: [R8, R9]
     env:
       API: '36'
     steps:
@@ -86,7 +86,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 60 adb logcat -d -v epoch > out/logcat.txt || true
           cp emulator.log nap.log out/ || true
-          cat out/table.md >> "$GITHUB_STEP_SUMMARY" || true; cat out/table.md || true
+          cat out/control.md out/table.md >> "$GITHUB_STEP_SUMMARY" || true; cat out/table.md || true
           grep -E 'autark|AndroidRuntime' out/logcat.txt | tail -60 || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
