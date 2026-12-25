@@ -1047,7 +1047,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
   text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
   the provider request as sent for the HTTP engines, Claude Code (its own request bodies, `engines/claude/bodies.ts`; they go
-  with the turn) and Codex (each app-server process records its threads in the company's temp folder,
+  with the turn; Claude Code writes no thoughts down there, so the summary it hands out for each stands in its place, found by the
+  thought's signature and named `thinking_summary`) and Codex (each app-server process records its threads in the company's temp folder,
   `engines/codex/recording.ts`; a thread's folder goes when the thread leaves the process, all of it with the process) – what a
   crash left of either goes at the next start –, the app's own record for ACP agents, which don't hand theirs out, and where
   nothing was recorded – the row says so and what is missing, and its parts have plain names, no provider's.
