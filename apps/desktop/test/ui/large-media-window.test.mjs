@@ -1,8 +1,8 @@
 // Electron window check of large pictures and recordings in a chat (the owner, 25.12.2026: no more "too large to show here"),
 // in an isolated profile with the demo engine:
 //   * a voice message of 22 MB stands there as its player, knows its length, plays, and a tap on its bars seeks (Range);
-//   * another recording of 13 MB plays in the plain player and seeks near its end;
-//   * a picture of 9 MB shows in its message and, pasted, in the composer;
+//   * another recording of 13 MB plays in the plain player, wide enough for its buttons, and seeks near its end;
+//   * a picture of 9 MB shows in its message and, pasted or picked, in the composer;
 //   * each comes from its own address, none is loaded whole into the page, no chip says "too large";
 //   * a recording and a voice message without any sound in them, small ones, say on their chip that they cannot be played;
 //   * light, dark and phone width, no horizontal page scroll, no renderer errors.
@@ -12,7 +12,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -141,6 +141,12 @@ test('a long voice message, a long recording and a large picture show in the cha
   // The other recording: the plain player, near its end
   const plain = inChat('audio.attachment-audio').first();
   await plain.scrollIntoViewIfNeeded();
+  // Under a short line it keeps its own width, so its play button and its time have room, and it stays inside its bubble
+  const roomy = async (least) => {
+    const [sound, bubble] = await plain.evaluate((el) => [el, el.closest('.message-content')].map((part) => { const { left, right, width } = part.getBoundingClientRect(); return { left, right, width }; }));
+    assert.ok(sound.width >= least && sound.left >= bubble.left && sound.right <= bubble.right, `the plain player: ${JSON.stringify({ sound, bubble })}`);
+  };
+  await roomy(355);
   const far = await plain.evaluate(async (el, to) => {
     const once = (name) => new Promise((done, fail) => { el.addEventListener(name, done, { once: true }); setTimeout(() => fail(new Error(`no ${name}: ${el.error?.message ?? el.readyState}`)), 15_000); });
     if (el.readyState < 1) await once('loadedmetadata');
@@ -168,9 +174,9 @@ test('a long voice message, a long recording and a large picture show in the cha
   assert.deepEqual([seenPicture.width, seenPicture.high, seenPicture.src], [WIDE, HIGH, own(photo.fileId)]);
   await shot('2-picture-light');
 
-  // The same picture pasted into the field: its small picture, not a chip
+  // A picture as large, pasted into the field: its small picture, not a chip. It is this window's own file until it is sent
   await page.locator('.composer textarea, .composer [contenteditable="true"]').first().evaluate(async (field, id) => {
-    const bytes = new Uint8Array(54 + id.wide * id.high * 3).fill(120);
+    const bytes = new Uint8Array(54 + id.wide * id.high * 3).fill(120, 54);
     const view = new DataView(bytes.buffer);
     bytes.set([0x42, 0x4d]);
     for (const [at, value] of [[2, bytes.length], [10, 54], [14, 40], [18, id.wide], [22, id.high], [26, 1 + (24 << 16)]]) view.setUint32(at, value, true);
@@ -178,11 +184,24 @@ test('a long voice message, a long recording and a large picture show in the cha
     data.items.add(new File([bytes], 'door.bmp', { type: 'image/bmp' }));
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   }, { wide: WIDE, high: HIGH });
-  const thumb = page.locator('.composer .composer-thumb img');
-  await thumb.waitFor();
-  const pasted = await drawn(thumb, 'the picture in the composer');
+  const thumbs = page.locator('.composer .composer-thumb img');
+  await thumbs.first().waitFor();
+  const pasted = await drawn(thumbs.first(), 'the pasted picture in the composer');
   assert.equal(pasted.width, WIDE);
-  assert.match(pasted.src, /^wf-file:\/\/[0-9a-f]{64}\/$/, 'stored, and shown from its address');
+  assert.match(pasted.src, /^blob:/, 'the window has it already');
+
+  // Another one picked with "Photos & videos" is stored at once: it shows from its own address
+  bmp.fill(60, 54);
+  const picked = path.join(profile, 'yard.bmp');
+  await writeFile(picked, bmp);
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, picked);
+  await page.locator('.composer-plus[aria-label="Add"]').click();
+  await page.getByRole('menuitem', { name: 'Photos & videos' }).click();
+  await thumbs.nth(1).waitFor();
+  const stored = await drawn(thumbs.nth(1), 'the picked picture in the composer');
+  assert.equal(stored.width, WIDE);
+  assert.match(stored.src, /^wf-file:\/\/[0-9a-f]{64}\/$/, 'stored, and shown from its address');
+  assert.equal(await page.locator('.composer .file-chip').count(), 0, 'no chip in the composer');
   await shot('3-composer-light');
 
   // No chip stands in for any of them, and none says "too large"
@@ -200,6 +219,7 @@ test('a long voice message, a long recording and a large picture show in the cha
   await page.locator('.mobile-shell .composer').waitFor({ timeout: 10_000 });
   await inChat('.voice-player').first().waitFor();
   await toEnd();
+  await roomy(250);
   await noChips();
   await shot('5-narrow-dark');
   await page.emulateMedia({ colorScheme: 'light' });
