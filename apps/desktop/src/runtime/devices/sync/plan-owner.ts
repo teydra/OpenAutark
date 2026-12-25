@@ -51,7 +51,7 @@ export function planBack(s: RuntimeServices, wire: Wire, self: Self, from: Peer,
 }
 
 /** Whose plan it is, by the word of its row: whom it is kept to, or was until they opened it. */
-const whose = (value: unknown): string | undefined => {
+export const whose = (value: unknown): string | undefined => {
   const word = wordOf(value);
   return word?.ref ?? word?.was;
 };

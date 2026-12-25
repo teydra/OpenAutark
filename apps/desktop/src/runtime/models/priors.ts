@@ -323,21 +323,21 @@ function scoresRow(value: unknown): ModelScores | undefined {
     if (score !== undefined) by[id] = score;
   }
   const list = (items: unknown) => (Array.isArray(items) ? items : []).filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
+  const costsOf = <Test extends string>(items: unknown, tests: readonly Test[]) => list(items).flatMap((item) => {
+    const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = tests.find((id) => id === item.test);
+    return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
+  });
   // each test's own dollars; a row from before 21.12.2026 has only `costs`, Arena's – its items marked derived were worked
   // out from DeepSWE and are another scheme, so they are dropped (one column, one scheme)
   const taskCosts = Array.isArray(row.taskCosts)
-    ? list(row.taskCosts).flatMap((item): ModelScores['taskCosts'] => {
-      const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = COST_TESTS.find((id) => id === item.test);
-      return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
-    })
+    ? costsOf(row.taskCosts, COST_TESTS)
     : list(row.costs).flatMap((item): ModelScores['taskCosts'] => {
       const dollars = price(item.dollars), at = normalizeEffort(item.effort);
       return dollars === undefined || item.derived === true ? [] : [{ test: 'arena', ...(at ? { effort: at } : {}), dollars }];
     });
-  const solved = list(row.solved).flatMap((item): ModelScores['solved'] => {
-    const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = SCORE_SOURCES.find((id) => id === item.test);
-    return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
-  });
+  const solved = costsOf(row.solved, SCORE_SOURCES);
+  const guess = (row.estimated ?? {}) as Record<string, unknown>;
+  const estimated = { taskCosts: costsOf(guess.taskCosts, COST_TESTS), solved: costsOf(guess.solved, SCORE_SOURCES) };
   const votes = typeof row.votes === 'number' && Number.isFinite(row.votes) && row.votes > 0 && row.votes < 10_000 ? Math.round(row.votes) : undefined;
   const efforts = list(row.efforts).flatMap((item): NonNullable<ModelScores['efforts']> => {
     const at = normalizeEffort(item.effort), score = scoreValue(item.overall), smart = scoreValue(item.intelligence);
@@ -346,7 +346,7 @@ function scoresRow(value: unknown): ModelScores | undefined {
   const note = noteText(row.note), firsts = noteText(row.firsts);
   return {
     overall, ...(intelligence !== undefined ? { intelligence } : {}), ...(effort ? { effort } : {}), ...(efforts.length ? { efforts } : {}), ...(note ? { note } : {}),
-    by, taskCosts, solved, ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
+    by, taskCosts, solved, ...(estimated.taskCosts.length || estimated.solved.length ? { estimated } : {}), ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
   };
 }
 

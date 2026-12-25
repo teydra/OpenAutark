@@ -28,6 +28,7 @@
 // Cost per task and cost per solved task: each test apart, in its own dollars (taskCosts, solved), a gap stays a gap:
 // one column is one scheme – the same tasks, the same provider, the same method – or its numbers cannot be compared
 // (21.12.2026, Stanislaus). Two tests agree too little for one scale anyway (cost per solved task: r 0.41 on 21 models).
+// What a gap in SWE-rebench would roughly be stands apart from them (estimated, estimates.mts, 25.12.2026).
 // Other efforts: the rated effort's scores, moved by what the sources that measured exactly both efforts found.
 // Effort note: points per doubling of the cost between two measured efforts of one model, against the median of all such
 // steps of the same test, each test with its own cost (AA via OpenRouter names neither effort nor cost, so it has no
@@ -47,6 +48,7 @@ import { parseArgs } from 'node:util';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { EFFORT_ORDER, effortRank } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { aboutTexts } from './about.mts';
+import { estimatesOf } from './estimates.mts';
 import { ARENA_BOARDS, fetchText, FIRSTS, keyOf, later, latestFirst, lineOf, LISTED, LISTED_CREDIT, matchModels, RECORDS, SOURCE_IDS, SOURCES } from './sources.mts';
 import type { Answer, Answers, ArenaBoard, Env, Figure, First, Listed, Matched, SourceId } from './sources.mts';
 
@@ -329,6 +331,8 @@ export interface Row {
   taskCosts: Array<{ test: (typeof COST_TESTS)[number]; effort?: Effort; dollars: number }>;
   /** Per solved task, in each test's own dollars: compare only inside one test. */
   solved: Array<{ test: SourceId; effort?: Effort; dollars: number }>;
+  /** What SWE-rebench would roughly cost where it has not measured the model (estimates.mts): never among the measured figures. */
+  estimated?: Pick<Row, 'taskCosts' | 'solved'>;
   votes?: { rating: number; effort?: Effort };
   note?: string;
   /** Where Arena ranks it first of all models (firstsText): "agent; text with style control: french". */
@@ -493,6 +497,7 @@ export function buildTable(answers: Answers, arenaFirsts: readonly First[] = [],
   const stepped = new Set(models.filter(({ figures }) => COST_TESTS.some((test) => new Set(figures[test]?.flatMap(({ effort, cost }) => (effort && cost ? [effort] : []))).size > 1)).map(({ key }) => key));
   const inherited = rows.map((row) => notesBefore(row, rows, stepped)); // all read before one is written: never a note handed on twice
   for (const [index, note] of inherited.entries()) if (note) rows[index].note = note;
+  for (const [index, estimated] of estimatesOf(rows).entries()) if (estimated) rows[index].estimated = estimated;
   if (left.low.length) report.push(`at or below 0 on AA's scale, left out: ${left.low.join(', ')}`);
   if (aaAlone.rows.length) report.push(`rated by AA alone, left out (no value rests on AA alone): ${aaAlone.rows.length} models – ${aaAlone.rows.join(', ')}`);
   if (aaAlone.intelligence.length) report.push(`intelligence from AA alone, left out: ${aaAlone.intelligence.length} models – ${aaAlone.intelligence.join(', ')}`);

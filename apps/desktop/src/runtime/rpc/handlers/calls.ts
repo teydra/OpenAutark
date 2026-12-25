@@ -45,7 +45,7 @@ import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { actorOf } from '../actor.ts';
-import { liveForDevice } from '../ring-device.ts';
+import { liveForDevice, mayCall } from '../ring-device.ts';
 import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
@@ -149,6 +149,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const device = { ...callDevice(ctx), ...stayIn(o['stay']) };
     const requested = id(o, 'conversationId');
+    mayCall(ctx, requested);
     let take = optText(o, 'callId', { max: 64 });
     const there = optBool(o, 'there') === true;
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
@@ -162,6 +163,7 @@ export function register(table: HandlerTable): void {
     // hub, which tells the device where (live.conversationId); without it every call is today's call in this chat.
     const place = !take && hub ? startPlace(ctx.services, requested, scope) : { conversationId: requested, scope: 'chat' as const, people: [] as string[] };
     const conversationId = place.conversationId;
+    if (conversationId !== requested) mayCall(ctx, conversationId);
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
@@ -236,6 +238,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const { device, found } = recordings(ctx), log = callLogOf(ctx.services);
     const conversationId = id(o, 'conversationId'), callId = text(o, 'callId', { max: 64 }), wish = optText(o, 'wish', { max: 2000, multiline: true });
+    mayCall(ctx, conversationId);
     if (log) comesHere(ctx.services, log, conversationId, callId, device, ctx.signal);
     return found.start(conversationId, callId, device, wish);
   });
@@ -288,8 +291,9 @@ export function register(table: HandlerTable): void {
     properties: { callId: { type: ['string', 'null'], maxLength: 64 } },
     additionalProperties: false,
   } }, (params, ctx) => {
-    const o = input(params);
-    rings(ctx).decline(text(o, 'callId', { max: 64 }), callDevice(ctx));
+    const callId = text(input(params), 'callId', { max: 64 }), device = callDevice(ctx), chat = rings(ctx).chatOf(callId);
+    if (chat !== undefined) mayCall(ctx, chat); // another CEO's ring goes on, unless it rings here by name
+    rings(ctx).decline(callId, device);
     return { ok: true };
   });
   table.add('calls.live', { agent: 'open', params: {
@@ -333,7 +337,9 @@ export function register(table: HandlerTable): void {
     const device = callDevice(ctx);
     const o = input(params);
     optBool(o, 'takeover'); // an older page's flag (3.1.182): checked, no meaning
-    return realtimeOf(ctx.services).open(id(o, 'conversationId'), device, ctx.signal, optText(o, 'callId', { max: 64 }), optBool(o, 'there') === true);
+    const conversationId = id(o, 'conversationId');
+    mayCall(ctx, conversationId);
+    return realtimeOf(ctx.services).open(conversationId, device, ctx.signal, optText(o, 'callId', { max: 64 }), optBool(o, 'there') === true);
   });
   table.add('calls.realtimeSend', { agent: 'open', params: {
     type: 'object',
@@ -377,7 +383,9 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
+    const conversationId = id(o, 'conversationId');
+    mayCall(ctx, conversationId);
+    return callPeers(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
   table.add('calls.relay', { agent: 'person', secure: true, params: {
     type: 'object',
@@ -402,7 +410,9 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const data = callSignal(o.data);
     if (!data) bad('data', 'a call signal (hello, bye, or an offer/answer with its SDP)');
-    return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
+    const conversationId = id(o, 'conversationId');
+    mayCall(ctx, conversationId);
+    return { sent: await sendSignal(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
   });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
 }
