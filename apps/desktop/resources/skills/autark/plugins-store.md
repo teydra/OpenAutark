@@ -159,8 +159,8 @@ version, so I can. What I then say about it is my reading, not a proof.
   `plugins.order` pauses, continues or removes on other PCs. A PC that was off during the install and the pause after it gets the plugin
   paused. `plugins.cancel` takes back an order; what it did already stays. `plugins.bar` sets which dashboards stand on one device.
   Other people's PCs and the whole company are a CEO's own click in Settings › Plugins, and so is every yes to a waiting order; for me
-  those calls are refused. What a member installed themselves stays when a CEO pauses or removes that plugin. The CEO reads that it
-  stays, but not its version nor whether it runs.
+  those calls are refused. What a member installed themselves stays theirs, also when a CEO installs, pauses or
+  removes that plugin. The CEO reads only that it was there already or stays, not its version nor whether it runs.
 - **"No longer in the store"** (`ended`): it keeps working and gets no updates. **`out`** means it was taken out of the store as `harmful`,
   `broken` or for its `name`, and Autark switched it off. Only the person can switch it on again. With `harmful` they should know that this does not undo what it did
   before: we look at what it could reach, sign-ins first.
