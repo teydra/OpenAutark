@@ -3151,13 +3151,14 @@ Remote-PC", "auch am Handy"):
   from a later file or window layout. The window's layout only orders websites and remote panels: it never adds or
   drops one. Quitting the app and a PC going offline close nothing.
 * **Files live where they came from** (`devices/sync/paths.ts`, mesh `files.path`, CEO only): `files.readPath`,
-  `writePath`, `listPath` and `uploadPath` take `device` and run on that PC (stamp conflicts unchanged; an offline PC
-  answers at once "<pc> is offline."); a media file is stored on its PC and its `files` row comes back, the bytes are
-  pulled on first view (`needBlob`). The four methods are open to the owner's paired phones on a secure transport
+  `piecePath`, `writePath`, `listPath` and `uploadPath` take `device` and run on that PC (stamp conflicts unchanged; an
+  offline PC answers at once "<pc> is offline."); a media file is stored on its PC and its `files` row comes back, the
+  bytes are pulled on first view (`needBlob`). The five methods are open to the owner's paired phones on a secure transport
   (`manage` + `secure`; `side.*` need `todo` + `secure`; `tabs.get`/`tabs.set`/`tabs.position(s)` and the events
   `tabs.changed`/`tabs.position` need only `manage`, so over plain LAN http a phone sees and changes the pane but gets no
   file content and no live picture – the file tab says "Open the HTTPS address to do this."); a save over
-  7 MiB to another PC is refused before sending, a larger read answers `large` (one mesh frame is 8 MiB). A path that
+  7 MiB to another PC is refused before sending, a larger read answers `large` (one mesh frame is 8 MiB), and
+  `piecePath` reads such a file from any place in it, 1 MiB at a time. A path that
   holds nothing answers `near` (B-081, `runtime/files/near-paths.ts`: up to 5 similar existing paths, best first, the
   nearest existing folder last), found on the PC that holds the path – a linked PC's answer travels unchanged – for
   the tabs' not-found page (Tab kinds, below). Op `root` gives a linked CEO PC's `<data>`, workspace and map
@@ -3280,10 +3281,12 @@ pointer line (§8).
 **Tab kinds**: a blank tab (the new-tab page lists the panels it can become, `NewTabPage.tsx`), a website tab (lives in
 main), and the app's own panels: **Tasks** (the one Tasks page, §4.7), **Activity**, **Notes** (a chat's shared notes,
 `NotesView.tsx`/`notes-sync.ts`), **Media** (one stored file or a file on the PC: image, player, PDF head –
-`MediaView.tsx`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
+`MediaView.tsx`; a text over 2 MB, also one inside a zip or one whose type nothing names, is read piece by piece where the person
+looks, `long-text/LongText.tsx`, chosen in `file-view/long-text.ts`, and a web page over 2 MB is drawn as a page up to what one frame holds, `long-text/LongPage.tsx`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
 versions v1…vN, `VideoView.tsx`, `video-versions.ts`), **Screen** (this PC's live picture while agents use it,
 `ScreenView.tsx`), an agent's own browser, **a file or folder** by its path (`FileView.tsx`, `FolderView.tsx` over
-`files.readPath/writePath/listPath`; Skills & memory and every settings page open their files here; B-081: a path that
+`files.readPath/piecePath/writePath/listPath`; a text over 2 MB opens for reading only, `long-text/LongFile.tsx`: just the
+part in view is read, whatever its size (a web page: `LongPage.tsx`), and a log that grew meanwhile offers Reload; Skills & memory and every settings page open their files here; B-081: a path that
 holds nothing shows the not-found page – `PathMissing.tsx`: "<name> was not found[ on <PC>].", the similar paths as
 rows that open as what they are in the tab's place, on a file tab "Create <name>" (Ctrl+S makes the file), in a
 media-by-path tab without Create – while app-own files meant to be made, Settings and an agent's SYSTEM.md, open

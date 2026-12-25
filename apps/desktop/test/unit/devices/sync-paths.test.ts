@@ -4,7 +4,7 @@
 // nothing unless shared (21.11.2026: an employee's or the company's PC gets a path only inside one shared with its
 // person, a colleague's PC through the company's PC with `for`); a media file stored there comes back with its `files`
 // row taken here like a synced row; a save too large for one mesh frame is refused before it goes, a read too large for
-// one answers 'large'; B-081: a missing path answers with that PC's similar paths, and 'root' names that PC's folders
+// one answers 'large' and comes in pieces, which a PC with an older Autark cannot send; B-081: a missing path answers with that PC's similar paths, and 'root' names that PC's folders
 // (CEO links only). Where a tab is
 // scrolled to (positions.ts) goes to the CEO PCs under the tab's shared id and arrives under the local one; a bad value
 // is refused, the oldest of too many go.
@@ -69,6 +69,28 @@ test('a file of A, opened on B, is read, saved and listed on A – with A\'s sta
   await onDevice(ctxOf(b), { path: note, device: b.id }, 'read', PATH_OPS.read);
   await onDevice(ctxOf(b), { path: note }, 'read', PATH_OPS.read);
   assert.equal(net.calls.length, calls, 'this PC\'s own id, or none: read here');
+});
+
+test('25.12.2026: a file of A too large to edit comes in pieces, for an employee only when shared; an older Autark says what it needs', async (t) => {
+  const { a, b, dir, net, done } = pair();
+  t.after(done);
+  const log = path.join(dir, 'on-a.log');
+  writeFileSync(log, 'first line\nlast line\n');
+  const piece = async (asker: Pc, device: string, offset: number) => {
+    const { data, size } = await onDevice(ctxOf(asker), { path: log, offset, device }, 'piece', PATH_OPS.piece) as { data: string; size: number };
+    return { text: Buffer.from(data, 'base64').toString(), size };
+  };
+  assert.deepEqual(await piece(b, a.id, 11), { text: 'last line\n', size: 21 });
+  assert.ok(net.calls.some((call) => call.method === 'files.path' && call.to === a.id && (call.params as { op?: string }).op === 'piece'), 'the call went to A');
+
+  a.handlers.set('files.path', async () => { throw new WorkforceError('bad_request', 'Unknown file request.'); }); // as before 25.12.2026
+  await assert.rejects(piece(b, a.id, 0), (error: unknown) => code('bad_request')(error) && (error as Error).message === 'dev_a needs a newer Autark to show a file this large.');
+
+  const employee = pair('pe_1');
+  t.after(employee.done);
+  await assert.rejects(piece(employee.b, employee.a.id, 0), code('forbidden'), 'not shared');
+  addShare(employee.a.h.services, `path:${dir}`, ['pe_1']);
+  assert.equal((await piece(employee.b, employee.a.id, 0)).size, 21);
 });
 
 test('an offline PC says so at once; a PC that is no CEO link gets no path that is not shared with its person, both ways', async (t) => {
