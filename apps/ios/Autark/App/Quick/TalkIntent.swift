@@ -30,9 +30,9 @@ struct TalkIntent: LiveActivityIntent {
             throw AutarkError(TalkWords.german ? "„Talk to Autark“ braucht iOS 18 oder neuer." : "“Talk to Autark” needs iOS 18 or later.")
         }
         var ways = TalkCenter.Ways()
-        if #available(iOS 26.0, *) { ways.front = { try await self.continueInForeground(nil, alwaysConfirm: false) } }
-        ways.ask = { try await self.$request.requestValue("\(TalkWords.question())") }
-        try await TalkCenter.shared.talk(ways)
+        if #available(iOS 26.0, *) { ways.front = { try await Lab.step("FRONT") { try await self.continueInForeground(nil, alwaysConfirm: false) } } }
+        ways.ask = { try await Lab.step("ASK") { try await self.$request.requestValue("\(TalkWords.question())") } }
+        try await Lab.step("RUN") { try await TalkCenter.shared.talk(ways) }
         return .result()
     }
 }
