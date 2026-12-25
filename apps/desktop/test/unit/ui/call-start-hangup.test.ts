@@ -5,12 +5,14 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { startCall, joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
 import { realtimeChat, startLive, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
-import { startOnce } from '../../../src/ui/chat/call/start-turn.ts';
+import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
+import { inTurn, startingChat, startOnce } from '../../../src/ui/chat/call/start-turn.ts';
 import { LOST_TEXT, RpcError } from '../../../src/ui/lib/rpc-error.ts';
 
 const CHAT = 'ch_hangup0001';
@@ -71,6 +73,47 @@ function device(over: Partial<TalkDeps> = {}, now = false) {
   };
   return { deps, done, starts };
 }
+
+test('2.1.255: a pending End on the page or from the notice tells the phone which call was cancelled before it goes off', async (t) => {
+  const events: string[] = [];
+  adoptPort({ postMessage: (data: string) => {
+    const message = JSON.parse(data);
+    if (message.t === 'call.hungUp') events.push(startingChat.peek() === message.chat ? message.chat : 'too late');
+  }, close: () => undefined } as unknown as MessagePort);
+  t.after(resetNativePort);
+  for (const where of [CHAT, undefined]) {
+    const d = device();
+    const talk = startCall(CHAT, undefined, d.deps);
+    await flush();
+    stopRealtime(NEXT);
+    assert.deepEqual(events, [], 'not the chat this start belongs to');
+    stopRealtime(where);
+    d.starts[0]!.answer('call_1');
+    await talk;
+    assert.deepEqual(events.splice(0), [CHAT], 'the bubble must not try this one again');
+    assert.deepEqual(events, []);
+  }
+  stopRealtime();
+  assert.deepEqual(events, [], 'not a hang-up without a call');
+});
+
+test('2.1.255: End in the notice names every pending voice once, even when a newer chat is starting', async (t) => {
+  const events: string[] = [];
+  adoptPort({ postMessage: (data: string) => {
+    const message = JSON.parse(data);
+    if (message.t === 'call.hungUp') events.push(startingChat.peek() === NEXT ? message.chat : 'too late');
+  }, close: () => undefined } as unknown as MessagePort);
+  t.after(() => { resetNativePort(); voiceSessions.value = []; });
+  voiceSessions.value = [{ id: 'a', conversationId: CHAT, phase: 'starting' }, { id: 'b', conversationId: NEXT, phase: 'starting' }];
+  await inTurn(NEXT, async (still) => {
+    stopRealtime(CHAT);
+    assert.deepEqual(events.splice(0), [CHAT], 'End on just one chat');
+    assert.ok(still());
+    stopRealtime();
+    assert.deepEqual(events.sort(), [CHAT, NEXT]);
+    assert.ok(!still());
+  });
+});
 
 test('hung up while the PC still opens the call: its late answer opens no voice and no microphone, and the call ends on the PC', async () => {
   const d = device();
