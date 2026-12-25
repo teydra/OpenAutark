@@ -195,14 +195,15 @@
 .rail-top { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
 .rail-item { position: relative; display: grid; }
 /* the plugins' dashboards above the destinations (plugins/BarIcon.tsx): as tall as they need, and once the rail has no more
-   room they scroll here, at least one and a half of them in view, so the destinations and the profile keep their place.
-   The padding is room for the drop marker and the focus ring, which a scrolling box cuts off. */
+   room they scroll here, one and a part of the next in view at least, so the destinations and the profile keep their place.
+   Each entry brings the room around its button: 42px, or --entry while more exist than fit. The stretch's own height comes
+   from their number alone, so it stands still when --entry follows it. */
 .rail-dashboards {
-  display: flex; flex-direction: column; align-items: center; align-self: stretch; gap: 6px; flex: 0 1 auto;
-  min-height: calc(min(var(--dashboards), 1.6) * 42px); margin: -4px 0 2px; padding: 4px 0;
+  display: flex; flex-direction: column; align-items: center; align-self: stretch; flex: 0 1 calc(var(--dashboards) * 42px + 2px);
+  min-height: calc(min(var(--dashboards), 1.7) * 42px + 2px); margin: -4px 0 2px; padding: 1px 0;
   overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain;
 }
-.rail-dashboards > .rail-item { flex: none; }
+.rail-dashboards > .rail-item { flex: 0 0 var(--entry, 42px); min-height: 42px; place-content: center; }
 .rail-dashboards.more-below { mask-image: var(--mask-fade-stack-below); }
 .rail-dashboards.more-above { mask-image: var(--mask-fade-stack-above); }
 .rail-dashboards.more-above.more-below { mask-image: var(--mask-fade-stack-both); }
@@ -214,6 +215,8 @@
 }
 .rail-item.drop-before::before { top: -4px; }
 .rail-item.drop-after::after { bottom: -4px; }
+.rail-dashboards > .rail-item.drop-before::before { top: -1px; }
+.rail-dashboards > .rail-item.drop-after::after { bottom: -1px; }
 .rail-badge {
   position: absolute; top: 1px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--badge-bg); color: var(--badge-fg); box-shadow: 0 0 0 2px var(--chrome);

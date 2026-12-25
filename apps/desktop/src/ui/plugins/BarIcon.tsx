@@ -1,7 +1,8 @@
 // The dashboards in the bar: on the PC above the app's own destinations, on the phone left of them, each with its own icon.
 // With more than fit, they scroll (PC) or swipe (phone) in a stretch of their own, so Tasks, Chats and Calls never move
-// away; a soft edge shows that there are more. A right click or a long press, and the name above an open dashboard, open the list of all with ticks:
-// a tick puts one into this device's bar, no tick takes it out. While there is none, a plus explains the idea once.
+// away; a soft edge that cuts through the next one shows that there are more. A right click or a long press, and the name
+// above an open dashboard, open the list of all with ticks: a tick puts one into this device's bar, no tick takes it out.
+// While there is none, a plus explains the idea once.
 // Owns: these buttons, their stretch and their menu. Never: decides what stands in the bar (plugins.ts,
 // shared/model/plugins.ts), how entries are moved (shell/arrange.ts) or draws the page (DashboardView.tsx).
 
@@ -16,7 +17,7 @@ import { route } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { arrange } from '../shell/arrange.ts';
-import { hiddenEdges } from '../shell/quota-stack.ts';
+import { entrySize, hiddenEdges, PEEK } from '../shell/quota-stack.ts';
 import { navOrder } from '../shell/rail-order.ts';
 import { PluginIcon } from './PluginIcon.tsx';
 import { bar, choicesOf, mayChange, moveDashboard, opened, plus, pluginsLoad, tickDashboard } from './plugins.ts';
@@ -61,7 +62,8 @@ export function barMenu(id: string, sideways: boolean): MenuSection[] {
   ];
 }
 
-/** A stretch that scrolls by itself: which of its edges hide entries, and the open entry and one that is moved kept in view. */
+/** A stretch that scrolls by itself: how big its entries are, which of its edges hide some, and the open entry and one that is
+ *  moved kept in view. The entries' least size is the stylesheet's; the stretch's own size never depends on theirs. */
 function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
   const count = list.length;
   const open = list.find(({ id }) => isOpen(id))?.id;
@@ -74,9 +76,18 @@ function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
       const next = sideways ? hiddenEdges(element.scrollLeft, element.clientWidth, element.scrollWidth) : hiddenEdges(element.scrollTop, element.clientHeight, element.scrollHeight);
       setEdges((last) => (last.above === next.above && last.below === next.below ? last : next));
     };
-    measure();
+    const fit = () => {
+      const entry = element.firstElementChild;
+      if (entry) {
+        const least = parseFloat(getComputedStyle(entry)[sideways ? 'minWidth' : 'minHeight']);
+        const size = entrySize(sideways ? element.clientWidth : element.clientHeight - 2, count, least); // 2: the rail's padding
+        element.style.setProperty('--entry', size === undefined ? '' : `${size}px`); // at once: `show` below measures with it
+      }
+      measure();
+    };
+    fit();
     element.addEventListener('scroll', measure, { passive: true });
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : undefined;
     observer?.observe(element);
     return () => { element.removeEventListener('scroll', measure); observer?.disconnect(); };
   }, [sideways, count]);
@@ -89,7 +100,8 @@ function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
     const [start, end, size] = sideways
       ? [inner.left - outer.left, inner.right - outer.right, inner.width]
       : [inner.top - outer.top, inner.bottom - outer.bottom, inner.height];
-    const shift = start < size / 2 ? start - size / 2 : end > -size / 2 ? end + size / 2 : 0;
+    const peek = size * PEEK;
+    const shift = start < peek ? start - peek : end > -peek ? end + peek : 0;
     if (shift) element[sideways ? 'scrollLeft' : 'scrollTop'] += shift;
   };
   useLayoutEffect(() => show(open), [sideways, count, open]);

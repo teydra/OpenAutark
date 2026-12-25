@@ -103,7 +103,8 @@
 .mobile-shell.pushed .mobile-main:not(:has(> .chat-view)) { padding-bottom: env(safe-area-inset-bottom); }
 
 /* bottom tabs: the plugins' dashboards, then Tasks · Chats · Calls – all equally wide while they fit. With more, the
-   dashboards swipe in their own stretch (plugins/BarIcon.tsx) and the app's own tabs stay where they are */
+   dashboards swipe in their own stretch (plugins/BarIcon.tsx), each --entry wide so that a part of the next one shows at the
+   edge, and the app's own tabs stay where they are */
 .tab-bar {
   display: flex; flex: none;
   padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--line); background: var(--sidebar);
@@ -115,7 +116,7 @@
   display: flex; flex: var(--dashboards) 1 0; min-width: 0;
   overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain;
 }
-.tab-bar .tab-dashboards > .tab { flex: 1 0 60px; padding: 0 4px; }
+.tab-bar .tab-dashboards > .tab { flex: 1 0 var(--entry, 0px); padding: 0 4px; }
 .tab-dashboards.more-below { mask-image: var(--mask-fade-row-after); }
 .tab-dashboards.more-above { mask-image: var(--mask-fade-row-before); }
 .tab-dashboards.more-above.more-below { mask-image: var(--mask-fade-row-both); }
@@ -213,6 +214,6 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
   /* one gap for every tab, badge or not: the count lies over the icon's top-right corner and the room it
      reaches into is reserved in the gap, so a badge that comes or goes never moves the icon or the label */
   .tab-bar .tab { min-height: 48px; flex-direction: row; gap: 12px; }
-  .tab-bar .tab-dashboards > .tab { flex-basis: 112px; }
+  .tab-bar .tab-dashboards > .tab { min-width: 112px; }
   .tab-bar .tab .tab-badge { left: auto; right: -9px; }
 }
