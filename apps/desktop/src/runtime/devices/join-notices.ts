@@ -4,7 +4,8 @@
 // One request rings once here: its id is remembered past its end, so a changed list, a second send or a link that comes
 // back is silent. The notice stands under the request's own tag as long as the request can be answered and is taken back
 // when the row leaves: answered here, on another device, or ended. A row that leaves because the link to its PC went is no
-// answer: that notice stays until its time is over.
+// answer: that notice stays, in the windows and on the phones until its time is over; the PC's own has no end time and
+// stays until the answer is heard here or someone closes it.
 // Browser phones: the PC that holds the request pushes to those of its person's other PCs too (devices/sync/notify.ts), so
 // a PC that got the row pushes only where that one does not reach.
 // Owns: when a shown request rings here and when its notice goes. Never: decides who sees a request (company/rules.ts

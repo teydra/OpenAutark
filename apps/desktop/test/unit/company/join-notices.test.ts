@@ -1,21 +1,26 @@
 // 11.1.30: a request to join tells the person on every device that shows it (devices/join-notices.ts), over the real pairing
 // flow between simulated PCs (rig.ts). Each PC has a notification service of its own and a phone on it: what its windows,
 // its phones, the PC itself and the push services were told is written down here. One ring each, however often the list
-// changes; the notice goes wherever the request is answered; a device that may not show a request hears nothing of it.
+// changes; the notice goes wherever the request is answered or its time is over; a device that may not show a request
+// hears nothing of it.
 // Owns: these assertions only. Never: a real notice, a push service or a phone.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createECDH, randomBytes } from 'node:crypto';
 import type { EventMap } from '../../../src/shared/api/events.ts';
 import type { RemoteIncoming } from '../../../src/shared/model/remote.ts';
 import { joinTag, startJoinNotices } from '../../../src/runtime/devices/join-notices.ts';
+import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { ownDevice } from '../../../src/runtime/devices/phones/whose.ts';
 import { Notifications } from '../../../src/runtime/notify/service.ts';
+import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
+import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
 import { DELIVERY_GRACE_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/request-limits.ts';
 import { joinEventFor } from '../../../src/runtime/rpc/join-codes.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
-import { World, settle, type Dev } from './rig.ts';
+import { World, settle, type Dev, type HandTimers } from './rig.ts';
 
 type Note = EventMap['notify'];
 
@@ -85,6 +90,24 @@ async function newcomer(world: World, holder: Dev, code: string, name?: string):
   return { dev, row };
 }
 
+/** A request's whole time passes at this PC: its clock moves on, then the timers set for that long fire. */
+function runOut(dev: Dev): void {
+  const { pending } = (dev.remote as unknown as { deps: { timers: HandTimers } }).deps.timers;
+  dev.clock.advance(REQUEST_TTL_MS);
+  for (const [id, { fn, ms }] of [...pending]) if (ms === REQUEST_TTL_MS && pending.delete(id)) fn();
+}
+
+/** A browser of this PC's person that takes its web push: the PC's push key and the subscription; `read` opens what came. */
+async function browser(dev: Dev) {
+  await VapidKeys.load({ db: dev.db, host: fakeHost(), clock: dev.clock });
+  const keys = createECDH('prime256v1'), auth = randomBytes(16);
+  keys.generateKeys();
+  const endpoint = `https://fcm.googleapis.com/fcm/send/${dev.name}`;
+  const data = { endpoint, keys: { p256dh: b64url(keys.getPublicKey()), auth: b64url(auth) } };
+  dev.db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, NULL, ?, ?, 1)', [`ps_${dev.name}`, endpoint, JSON.stringify(data)]);
+  return { name: dev.name, endpoint, read: (body: Uint8Array): unknown => JSON.parse(decryptPayload(body, keys.getPrivateKey(), auth).toString()) };
+}
+
 test('a request at one PC rings once on it, on the other PC and on the phone of each – at once, with the person at both', async () => {
   const { world, a, b, onA, onB } = await pair('own', 'Alpha');
   const { dev, row } = await newcomer(world, a, a.company.ids().companyId!, 'Cid');
@@ -143,6 +166,70 @@ test('a device that may not show a request gets neither its row nor its notice',
   const tag = joinTag(joins.row.id);
   assert.deepEqual(rung(onA), thrice(tag), 'a request every device of the company shows does ring there');
   assert.deepEqual([onA.web, onA.relayed], [[tag], []], 'also in the browsers of that PC: Bea\'s PC does not reach them');
+});
+
+test('two PCs of a member: each pushes to its own browsers itself', async () => {
+  const { world, a, b, onB } = await pair('member', 'Beta');
+  const { dev: c, row } = await newcomer(world, b, b.company.ids().myId!);
+  await b.remote.decide(row.id, true);
+  await settle(20);
+  assert.ok(c.mesh.online(b.identity.deviceId), 'Bea\'s second PC is linked');
+  assert.equal(c.numbers.self()!.user, b.numbers.self()!.user, 'as hers');
+  assert.ok(ownDevice({ db: c.db, numbers: () => c.numbers }, b.identity.deviceId), 'and knows her first one as hers');
+  c.findable = false;
+  c.remote.refresh();
+  const onC = earsOf(c);
+
+  const joins = await newcomer(world, b, a.company.ids().companyId!, 'Cid');
+  const tag = joinTag(joins.row.id);
+  assert.deepEqual(rung(onC), thrice(tag), 'it rings at the second PC too');
+  assert.deepEqual(onB.web.filter((entry) => entry === tag), [tag], 'the holder pushes to its own browsers');
+  assert.deepEqual([onC.web, onC.relayed], [[tag], []], 'and the second PC to its own: the holder does not reach a member\'s');
+});
+
+test('answered, the web push is taken back once, by the PC that sent it; past the request\'s time there is nothing to take back', async () => {
+  const { world, a, b, onA, onB } = await pair('own', 'Alpha');
+  const browsers = [await browser(a), await browser(b)];
+  const sent: unknown[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: { body: Uint8Array }) => {
+    const to = browsers.find((entry) => entry.endpoint === url)!;
+    sent.push([to.name, to.read(init.body)]);
+    return { ok: true, status: 201 };
+  }) as unknown as typeof fetch;
+  try {
+    const answered = await newcomer(world, a, a.company.ids().companyId!, 'Cid');
+    const one = joinTag(answered.row.id);
+    assert.deepEqual([onA.web, onB.web], [[one], []], 'the holder pushed, the other PC did not');
+    assert.deepEqual(sent, [], 'nothing taken back while it is open');
+    a.remote.decide(answered.row.id, false);
+    await settle(20);
+    assert.deepEqual(sent, [['Alpha', { clear: one }]], 'one push takes it back, from the PC that pushed');
+
+    const late = await newcomer(world, a, a.company.ids().companyId!, 'Dora');
+    const two = joinTag(late.row.id);
+    assert.deepEqual([onA.web, onB.web], [[one, two], []]);
+    runOut(a);
+    await settle(20);
+    assert.deepEqual(gone(onA), thrice(one, two), 'its time is over and the notice is gone');
+    assert.deepEqual(sent.slice(1), [], 'a push closes by itself then: no second one');
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('a request nobody answers takes its notice back when its time is over, once on each PC', async () => {
+  const { world, a, b, onA, onB } = await pair('own', 'Alpha');
+  const { row } = await newcomer(world, a, a.company.ids().companyId!, 'Cid');
+  const tag = joinTag(row.id);
+  runOut(b);
+  assert.deepEqual(gone(onB), thrice(tag), 'the other PC goes by its own clock');
+  assert.deepEqual(gone(onA), thrice(), 'which says nothing about the holder\'s');
+  runOut(a);
+  assert.deepEqual(gone(onA), thrice(tag), 'the holder');
+  await settle(20);
+  assert.deepEqual([gone(onA), gone(onB)], [thrice(tag), thrice(tag)], 'once each, also when the holder\'s list has gone out');
+  assert.deepEqual([rung(onA), rung(onB)], [thrice(tag), thrice(tag)], 'and no second ring');
 });
 
 test('a link that goes is no answer: the notice stays, does not ring again when the link is back, and goes with the answer', async () => {
