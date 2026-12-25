@@ -28,6 +28,8 @@ const tick = async (rounds = 6) => { for (let i = 0; i < rounds; i++) await new 
 // B-082: a voice (125 Hz and its harmonics: exactly 4 periods per 32 ms block at 16 kHz, so blocks join seamlessly)
 const loud = Float32Array.from({ length: 512 }, (_, i) => { let v = 0; for (let h = 1; h <= 12; h++) v += Math.sin((2 * Math.PI * 125 * h * i) / 16_000) / h; return 0.15 * v; });
 const silent = new Float32Array(512);
+/** The calls this page left, each with whether nobody hung up. */
+const ends = (f: ReturnType<typeof setup>) => f.calls.filter((call) => call.method === 'calls.end').map(({ params }) => [params.callId, params.dropped]);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
 function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[] } = {}) {
@@ -496,7 +498,7 @@ test('7.1.13: hung up while the link is away under its start: no session when it
   await tick();
   assert.equal(f.conversation.active, false);
   assert.equal(f.log.filter((entry) => entry === 'calls.start').length, 1);
-  assert.deepEqual(f.calls.filter((call) => call.method === 'calls.end').map((call) => call.params.callId), ['call_ch_1']);
+  assert.deepEqual(ends(f), [['call_ch_1', undefined]], '7.1.19: as a hang-up');
 });
 
 test('ending while the chat is looked up starts nothing: no session, held topic or listening view is left behind', async () => {
@@ -670,5 +672,52 @@ test('7.1.13: hung up while the voice that takes a call over waits for the link:
   rpc.status.value = 'open';
   await started;
   await tick(12);
-  assert.deepEqual(f.calls.filter((call) => call.method === 'calls.end').map((call) => call.params.callId), ['call_ch_1']);
+  assert.deepEqual(ends(f), [['call_ch_1', undefined]], '7.1.19: as a hang-up');
+});
+
+/** The link breaks under every ask of a start without a call id: the chat talks on without its call. */
+async function withoutCall() {
+  rpc.status.value = 'open';
+  const lost = ['calls.start', 'calls.start', 'calls.start'];
+  const f = setup({ lost, live: ['ch_1'] });
+  const started = f.conversation.start('ch_1');
+  for (let again = 0; again < 2; again++) { await tick(); rpc.status.value = 'open'; }
+  await started;
+  assert.deepEqual([lost, rpc.status.peek()], [[], 'closed']);
+  assert.deepEqual(f.conversation.chats().map((chat) => chat.status), ['listening']);
+  return f;
+}
+
+test('7.1.19: a chat that talks although its start was given up knows its call once the link is back: End before the first word reaches the PC', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  const f = await withoutCall();
+  rpc.status.value = 'open';
+  await tick(12);
+  assert.deepEqual(ends(f), [], 'it talks on');
+  f.conversation.stop('ch_1');
+  await tick();
+  assert.deepEqual(ends(f), [['call_ch_1', undefined]]);
+});
+
+test('7.1.19: such a chat, hung up before the link is back: its call is left then, as a hang-up, and not asked for again', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  const f = await withoutCall();
+  const asked = () => f.calls.filter((call) => call.method === 'calls.start').length;
+  const before = asked();
+  f.conversation.stop('ch_1');
+  rpc.status.value = 'open';
+  await tick(12);
+  assert.deepEqual(ends(f), [['call_ch_1', undefined]]);
+  assert.equal(asked(), before);
+});
+
+test('7.1.19: such a chat that the PC stayed away from: its call is left as one nobody hung up', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await withoutCall();
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.equal(f.conversation.active, false);
+  rpc.status.value = 'open';
+  await tick(12);
+  assert.deepEqual(ends(f), [['call_ch_1', true]]);
 });

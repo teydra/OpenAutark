@@ -311,15 +311,21 @@ export function leaveUnheld(call: typeof rpc.call, conversationId: string, callI
   if (!talks && !startsNow(conversationId)) void leaveCall(call, callId, dropped).catch(() => undefined);
 }
 
+/** How long the chat's running call may take to be known on another PC of the company, the page having moved there with the link. */
+export const LATE_ROW_MS = 3000;
+
 /**
  * 7.1.13: the link went away under a start that is given up now, so the PC may have opened or taken a call for it. This device
  * leaves it once the link is back, when it still runs: `callId`, else the chat's calls (one it is not in stays as it is: the PC
- * refuses the leave). As one whose connection closed: another person in it talks on.
+ * refuses the leave). As one whose connection closed: another person in it talks on – unless the person `hungUp`, then a call of
+ * two is over for both. 7.1.19: the link may come back to another PC, which hears of the call a moment later: it is asked twice.
  */
-export async function leaveLost(call: typeof rpc.call, conversationId: string, callId?: string): Promise<void> {
+export async function leaveLost(call: typeof rpc.call, conversationId: string, callId?: string, hungUp = false): Promise<void> {
   const mine = (one: { callId: string; conversationId: string; state: string }) => one.state === 'running' && (callId ? one.callId === callId : one.conversationId === conversationId);
-  const left = await throughBreak(() => call('calls.live'), () => false).then(({ calls }) => calls.filter(mine).map((one) => one.callId)).catch(() => (callId ? [callId] : []));
-  for (const id of left) leaveUnheld(call, conversationId, id, true);
+  const running = () => throughBreak(() => call('calls.live'), () => false).then(({ calls }) => calls.filter(mine).map((one) => one.callId));
+  const later = () => new Promise((resolve) => setTimeout(resolve, LATE_ROW_MS)).then(running);
+  const left = await running().then((calls) => (calls.length ? calls : later())).catch(() => (callId ? [callId] : []));
+  for (const id of left) leaveUnheld(call, conversationId, id, !hungUp);
 }
 
 /** Live starts whose call the PC still opens. */

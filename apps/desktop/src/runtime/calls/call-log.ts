@@ -44,7 +44,7 @@ export class CallLog {
   private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();
   /** Calls another PC holds that devices of this PC joined. */
   private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers;
-  private readonly gone = new Gone();
+  private readonly gone = new Gone(); private readonly lost = new Gone(); // `lost`: their connection closed while another PC held the call (call-leave.ts handedLate)
   /** The stays that hung up as this PC heard it ('<callId> <stay>', stay.ts). */
   private readonly over = new OverStays();
   /** Who is told that a call of this PC ended (the call voice's hand-over; `handOver` false: it left this PC another way). */
@@ -63,7 +63,7 @@ export class CallLog {
       write: (rowId, change) => this.write(rowId, change),
       record: (conversationId, callId) => this.record(conversationId, callId),
       left: (conversationId, callId, device, hungUp, says) => this.note(conversationId, callId, device, true, hungUp, undefined, says),
-      out: (callId, device) => this.out(callId, device.key, device.stay),
+      out: (callId, device) => this.out(callId, device.key, device.stay), lost: (callId, deviceKey) => this.lost.add(callId, deviceKey),
       who: (deviceKey) => this.who(deviceKey),
       stay: (callId, deviceKey) => legsOfKey(deviceKey, [this.calls.get(callId), this.guests.get(callId)])[0]?.device.stay,
     };
@@ -246,12 +246,12 @@ export class CallLog {
   /** This stay hung up, here or on another PC. */
   private ended(callId: string, record: CallRecord | undefined, stay?: string): boolean { return stay !== undefined && (this.over.has(callId, stay) || isOver(record, stay)); }
 
-  /** A row that comes here late (lateRow). A call it hands to a device of this PC that hung up is taken up and left at once: the next device holds it, or it ends. */
+  /** A row that comes here late (lateRow). A call it hands to a device of this PC that is out by now is taken up and left at once: the next device holds it, or it ends. */
   private late(message: Message): void {
-    lateRow(this.leave, message, this.over, (id) => this.calls.has(id), (id, device) => {
+    lateRow(this.leave, message, this.over, this.lost, (id) => this.calls.has(id), (id, device, lost) => {
       const joined = this.guests.get(id)?.members ?? [];
       this.guests.delete(id);
-      this.open({ id, rowId: message.id, conversationId: message.conversationId, seq: message.seq, holder: this.member(id, device), joined }, AbortSignal.abort());
+      this.open({ id, rowId: message.id, conversationId: message.conversationId, seq: message.seq, holder: this.member(id, device), joined }, AbortSignal.abort(), lost);
     });
   }
 
@@ -305,7 +305,7 @@ export class CallLog {
 
   /** Start-up: the calls this PC left open (a stop or a crash) end at their last line; its devices leave the others (open-rows.ts). */
   endLeftOpen(): number {
-    return endLeftOpen(this.s, (rowId, change) => this.write(rowId, change), (conversationId, callId, device) => this.note(conversationId, callId, device, true));
+    return endLeftOpen(this.s, (rowId, change) => this.write(rowId, change), (conversationId, callId, device) => { this.lost.add(callId, device.participant.slice('device:'.length)); this.note(conversationId, callId, device, true); });
   }
 
   /** The call row of `callId` in the chat, its record and state; not_found without one. */
@@ -411,10 +411,10 @@ export class CallLog {
   }
 
   /** A call this PC writes from now: lines join it, the next start knows it, its voice hears it opened (a closed connection: its holder is out at once, and the voice hears of a call that others go on with here). */
-  private open(call: OpenCall, signal?: AbortSignal): void {
+  private open(call: OpenCall, signal?: AbortSignal, lost = false): void {
     call.notes ??= new HeardNotes(this.s, call); this.calls.set(call.id, call);
     keepOpenRow(this.s, call.rowId, true);
-    if (signal?.aborted) this.end(call.id, call.holder.device.key);
+    if (signal?.aborted) this.end(call.id, call.holder.device.key, lost);
     if (this.calls.get(call.id) !== call) return;
     this.starting.tell((error) => this.s.log.warn('call start listener failed', { callId: call.id, error: String(error) }), call.conversationId, call.id);
   }

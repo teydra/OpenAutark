@@ -95,8 +95,8 @@ export async function throughBreak<T>(send: () => Promise<T>, over: () => boolea
 /** throughBreak for what a start asks: while that start has time (start-turn.ts startLeft). */
 export const startThroughBreak = <T>(send: () => Promise<T>, over: () => boolean): Promise<T> => throughBreak(send, over, startLeft);
 
-/** Whether the link that broke with `error` came back, within `longest` ms. */
-function linkedAgain(error: unknown, longest?: number): Promise<boolean> {
+/** Whether the link that broke with `error` came back, within `longest` ms (without: whenever it does). */
+export function linkedAgain(error: unknown, longest?: number): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = longest === undefined ? undefined : setTimeout(() => { stop(); resolve(false); }, longest);
     const stop = onceLinked(error, () => { clearTimeout(timer); resolve(true); });

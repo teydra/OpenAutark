@@ -24,7 +24,7 @@ import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { agentMap } from '../../lib/store.ts';
-import { leaveCall, START_LOST, startError, startThroughBreak, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { leaveCall, linkedAgain, START_LOST, startError, startThroughBreak, throughBreak, watchLostPc } from '../call/lost-pc.ts';
 import { leaveLost } from '../call/realtime-call.ts';
 import { staying } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
@@ -33,6 +33,7 @@ import type { CaptureDeps } from './conversation-audio.ts';
 import { browserSpeech, type SpeechOutput } from './device-speech.ts';
 import { peerVoiced } from '../call/voice-out.ts';
 import { shownWith } from '../call/call-view.ts';
+import type { ResultOf } from '../../../shared/api/methods.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 
 /** What the page conversation needs (browser defaults: createBrowserConversation). */
@@ -80,6 +81,7 @@ export class PageConversation {
   private capture: ConversationCapture | null = null;
   private opening: Promise<void> | null = null; // the microphone opening (a second tap meanwhile waits for it)
   private readonly starts = new Set<Start>(); // on their way: a start that a stop of its chat overtook gives up quietly
+  private readonly callless = new Set<Start>(); // given up while their chat talks on: its call is asked for once the link is back
   private releases: Array<() => void> = [];
 
   constructor(deps: PageConversationDeps) {
@@ -118,12 +120,25 @@ export class PageConversation {
     deps.rpc.onOpen?.(() => { void this.sessions.resync(); }); // a call the PC ended while the connection was away
   }
 
-  /** The call of a start without a call's id: a page talks without a call too, so this start goes on; what the PC may have opened is left once the link is back, unless the chat talks by then. With an id the start fails (start()). */
-  private async opened(send: () => Promise<unknown>, start: { conversationId: string; callId?: string }): Promise<unknown> {
-    try { return await startThroughBreak(send, this.overSince(start.conversationId)); } catch (error) {
-      if (connectionFailure(error) && start.callId === undefined) void leaveLost(this.call, start.conversationId);
+  /** The call of a start: with a call's id the start fails when the link stays away (start()). Without one a page talks without a call too, so it goes on (calledLate). */
+  private async opened(send: () => Promise<unknown>, { conversationId, callId }: { conversationId: string; callId?: string }): Promise<unknown> {
+    const over = this.overSince(conversationId);
+    try { return await startThroughBreak(send, over); } catch (error) {
+      if (connectionFailure(error) && callId === undefined) void this.calledLate(error, send as () => Promise<ResultOf<'calls.start'>>, conversationId, over);
       throw error;
     }
+  }
+
+  /** 7.1.19: once the link is back, a chat that talks since such a start asks for its call again – the PC gives the one it opened –, so that its End is one there too. When the chat is over by then, that call is left. */
+  private async calledLate(error: unknown, send: () => Promise<ResultOf<'calls.start'>>, conversationId: string, over: () => boolean): Promise<void> {
+    const start = [...this.starts].find((one) => one.conversationId === conversationId) ?? { conversationId };
+    const session = this.sessions.sessions().find((chat) => chat.conversationId === conversationId)?.id;
+    this.callless.add(start);
+    try {
+      if (!over()) await linkedAgain(error);
+      const call = over() ? undefined : await throughBreak(send, over).catch(() => undefined);
+      if (!call || !this.sessions.called(session, call)) void leaveLost(this.call, conversationId, call?.callId, start.over === 'ended');
+    } finally { this.callless.delete(start); }
   }
 
   get active(): boolean { return this.capture !== null || this.sessions.active; }
@@ -142,7 +157,7 @@ export class PageConversation {
       return await this.sessions.start(conversationId, callId);
     } catch (error) {
       // The link stayed away: the start this one took over from may have a call on the PC that no voice is in (call-start.ts free)
-      if (connectionFailure(error)) void leaveLost(this.call, conversationId, callId);
+      if (connectionFailure(error)) void leaveLost(this.call, conversationId, callId, start.over === 'ended');
       throw start.over === 'lost' ? new Error(START_LOST) : start.over ? new ConversationCancelled() : startError(error);
     } finally {
       this.starts.delete(start);
@@ -169,7 +184,7 @@ export class PageConversation {
 
   /** The starts still on their way in this chat (without one: in every chat) are over. */
   private overtake(conversationId?: string, why: Start['over'] = 'ended'): void {
-    for (const start of this.starts) if (conversationId === undefined || start.conversationId === conversationId) start.over ??= why;
+    for (const start of [...this.starts, ...this.callless]) if (conversationId === undefined || start.conversationId === conversationId) start.over ??= why;
   }
 
   /** Closes the microphone once no chat talks and none is about to: ending one chat never takes it from another's start. */

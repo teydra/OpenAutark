@@ -30,8 +30,8 @@ for (const held of HELD) test(`${held}: a Join that arrives after its hang-up is
 for (const order of ORDERS) {
   const how = `the notes of ${order[0]} arrive first`;
 
-  /** The phone holds the call on A; it and the window on B hang up while neither PC hears the other: A hands the call to the window. */
-  const bothLeave = async (t: TestContext, tablet = false) => {
+  /** The phone holds the call on A; it and the window on B hang up (`lost`: the window's connection closed) while neither PC hears the other: A hands the call to the window. */
+  const bothLeave = async (t: TestContext, tablet = false, lost = false) => {
     const p = await at(t, 'window on B');
     p.b.log.start(p.chat.id, { ...WINDOW, stay: 'window' });
     if (tablet) p.b.log.joinDevice(p.chat.id, p.callId, TABLET);
@@ -40,11 +40,26 @@ for (const order of ORDERS) {
     await p.move(p.a);
     const land = underway(p);
     await p.hangUp();
-    p.b.log.hangUp(p.callId, WINDOW.key, 'window');
+    if (lost) p.b.log.end(p.callId, WINDOW.key, true); else p.b.log.hangUp(p.callId, WINDOW.key, 'window');
     await settle();
     await land(order);
     return p;
   };
+
+  test(`7.1.19: the call is handed to a window whose connection has just closed for good, ${how}: it ends, on both PCs`, async (t) => {
+    const p = await bothLeave(t, false, true);
+    for (const on of [p.a, p.b]) assert.ok(p.record(on, p.callId).endedAt, `ended, as ${on.id} has it`);
+    assert.deepEqual([p.running(p.a), p.running(p.b)], [[], []]);
+  });
+
+  test(`7.1.19: the same with a tablet still in on that PC, ${how}: the tablet goes on with the call, and the window may come back`, async (t) => {
+    const p = await bothLeave(t, true, true);
+    for (const on of [p.a, p.b]) assert.deepEqual([p.devices(on, p.callId), p.running(on)], [['dev_b/device:dev_tab'], [p.callId]], `as ${on.id} shows it`);
+    assert.equal(p.b.log.holder(p.callId), 'dev_b/device:dev_tab', 'B holds it now');
+    p.b.log.joinDevice(p.chat.id, p.callId, { ...WINDOW, stay: 'window' });
+    await settle();
+    assert.deepEqual(p.devices(p.b, p.callId), ['dev_b/device:dev_tab', 'dev_b/device:pc'], 'nobody hung up on the window');
+  });
 
   test(`the call is handed to a window that has just hung up, ${how}: it ends, on both PCs`, async (t) => {
     const p = await bothLeave(t);

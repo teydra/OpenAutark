@@ -140,7 +140,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     // refused when it rings no more: then somebody took it, or it is over
     if (!opened && callId && !startsNow(conversationId)) void deps.call('calls.decline', { callId }).catch(() => undefined);
     if (opened) leaveUnheld(deps.call, conversationId, opened);
-    else if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId); // the last ask may not have gone out, but one before it
+    else if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId, true); // hung up; the last ask may not have gone out, but one before it
   };
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
   const askRing = async () => {
@@ -224,7 +224,7 @@ async function join(conversationId: string, callId: string, deps: TalkDeps, outp
   try { started = await startThroughBreak(() => deps.call('calls.start', { conversationId, callId }), () => !still()); } catch (error) {
     deps.discard(output);
     if (still()) throw error;
-    if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId);
+    if (connectionFailure(error)) void leaveLost(deps.call, conversationId, callId, true);
     return;
   } finally { microphone.close(); } // the voice opens its own: an old Android gives an app one at a time
   if (!still()) { deps.discard(output); leaveUnheld(deps.call, conversationId, callId); return; }

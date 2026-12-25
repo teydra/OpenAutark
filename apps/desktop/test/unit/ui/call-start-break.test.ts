@@ -16,7 +16,7 @@ import { startCall, joinCall, type TalkDeps } from '../../../src/ui/chat/call/ca
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { throughBreak } from '../../../src/ui/chat/call/lost-pc.ts';
-import { leaveLost, liveEngine, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { LATE_ROW_MS, leaveLost, liveEngine, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { START_ASK_MS, startingChat } from '../../../src/ui/chat/call/start-turn.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { connectionFailure, LOST_TEXT, NOT_SENT_PHONE, RpcError } from '../../../src/ui/lib/rpc-error.ts';
@@ -32,17 +32,18 @@ function phone(breaks: string[], arrives: boolean, running?: string) {
   const asked: string[] = [];
   const opened: string[] = []; // the calls the PC opened
   const left: string[] = [];
+  const dropped: string[] = []; // of those, the ones nobody hung up: another person in the call talks on
   const voices: string[] = [];
   let mics = 0;
   let inCall: string | undefined; // this device's call on the PC
-  const pc = (method: string, params: { callId?: string } = {}): unknown => {
+  const pc = (method: string, params: { callId?: string; dropped?: true } = {}): unknown => {
     if (method === 'calls.engines') return { engines: [{ id: 'codex-live', available: true }], expected: 'codex-live' };
     if (method === 'calls.start') {
       if (!inCall) { inCall = params.callId ?? running; if (!inCall) opened.push(inCall = `call_${opened.length + 1}`); }
       return { callId: inCall, holder: 'device:dev_phone', voice: { engine: 'codex-live', transport: 'webrtc' } };
     }
     if (method === 'calls.live') return { calls: inCall ? [{ callId: inCall, conversationId: CHAT, state: 'running', holder: 'device:dev_phone' }] : [] };
-    if (method === 'calls.end') { left.push(params.callId!); inCall = undefined; return { ok: true }; }
+    if (method === 'calls.end') { left.push(params.callId!); if (params.dropped) dropped.push(params.callId!); inCall = undefined; return { ok: true }; }
     return { sdp: 'v=0', line: '' };
   };
   const call = (async (method: string, params?: { callId?: string }) => {
@@ -86,7 +87,7 @@ function phone(breaks: string[], arrives: boolean, running?: string) {
     move: async () => true,
     pause: async () => undefined,
   };
-  return { deps, asked, opened, left, voices, mics: () => mics, times: (method: string) => asked.filter((one) => one === method).length };
+  return { deps, asked, opened, left, dropped, voices, mics: () => mics, times: (method: string) => asked.filter((one) => one === method).length };
 }
 
 const settled = (work: Promise<void>) => { const state = { done: false, error: undefined as unknown }; void work.then(() => { state.done = true; }, (error) => { state.done = true; state.error = error; }); return state; };
@@ -141,6 +142,7 @@ for (const [name, start, longest] of [
     rpc.status.value = 'open';
     await flush();
     assert.deepEqual(p.left, [name === 'a join' ? 'call_run' : 'call_1']);
+    assert.deepEqual(p.dropped, p.left, 'nobody hung up');
     assert.equal(p.times('calls.start'), 1, 'nothing starts late');
   });
 }
@@ -194,6 +196,7 @@ for (const [name, start] of [
     await flush();
     assert.deepEqual([work.done, work.error], [true, undefined]);
     assert.deepEqual([p.left, p.voices, p.mics()], [['call_run'], [], 0]);
+    assert.deepEqual(p.dropped, [], '7.1.19: a hang-up, so a call of two ends for the other person too');
   });
 }
 
@@ -243,7 +246,7 @@ test('the phone app hears of the call from its tap on, and hung up there while t
   assert.deepEqual(phoneApp.heard, [{ on: true, starting: true }, { on: false }]);
   rpc.status.value = 'open';
   await flush();
-  assert.deepEqual([work.done, p.voices, p.mics(), p.left], [true, [], 0, ['call_1']]);
+  assert.deepEqual([work.done, p.voices, p.mics(), p.left, p.dropped], [true, [], 0, ['call_1'], []]);
   assert.equal(phoneApp.heard.length, 2, 'and the app hears of no call after it');
   phoneApp.stop();
 });
@@ -283,6 +286,26 @@ test('hung up while the link is away: nothing starts when it is back, and the ca
   assert.deepEqual([start.done, start.error], [true, undefined], 'the person ended it: no error');
   assert.equal(p.times('calls.start'), 1);
   assert.deepEqual([p.left, p.voices, p.mics()], [['call_1'], [], 0]);
+  assert.deepEqual(p.dropped, [], '7.1.19: a hang-up, not a start that failed');
+});
+
+test('7.1.19: the link is back on another PC that does not know the call yet: this device leaves it all the same', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const p = phone(['calls.start'], true);
+  let lists = 0;
+  const call = (async (method: string, params?: object) => {
+    const answer = await (p.deps.call as (method: string, params?: object) => Promise<object>)(method, params);
+    return method === 'calls.live' && ++lists === 1 ? { calls: [] } : answer;
+  }) as unknown as TalkDeps['call'];
+  const start = settled(startCall(CHAT, undefined, { ...p.deps, call }));
+  await flush();
+  stopRealtime(CHAT);
+  rpc.status.value = 'open';
+  await flush();
+  assert.deepEqual([start.done, lists, p.left], [true, 1, []], 'its list is still without the call');
+  t.mock.timers.tick(LATE_ROW_MS);
+  await flush();
+  assert.deepEqual([lists, p.left, p.dropped], [2, ['call_1'], []]);
 });
 
 test('called again while the first start still waits for the link: one call, and the first start takes nothing from it', async () => {
