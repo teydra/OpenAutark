@@ -9,13 +9,15 @@
 // newest chats); bounded only by the newest OPEN lines and ORDERS_CHARS. While a part of me stays in a chat (splits/stays.ts), the
 // lines there since its begin are its to answer: they stand in its list and in none of my other turns.
 // What I took out stays out when I move to another PC: kv does not sync, so the ids go along with the hand-over (settledOut,
-// takeSettled; agents/move.ts) – else every finished line would stand open again there.
+// takeSettled; agents/move.ts) – else every finished line would stand open again there. Each PC removes a chat's old messages by
+// itself (chat/old-lines.ts) and forgets their ids: up to which time they went goes along too, for the PC that still has them.
 // Owns: which lines, their rendering and kv 'orders' (per agent: the ids taken out, which replaced which). Never: a copy of a line.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Row } from '../db/database.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
+import { oldRemoved } from '../chat/old-lines.ts';
 import { KvRepo } from '../store/kv.ts';
 import { heldFrom, stayOf } from '../splits/stays.ts';
 import { renderContext } from './delta.ts';
@@ -153,23 +155,31 @@ export function ordersText(open: OpenOrders): string {
 /** At most this many finished lines travel, the newest. */
 const TRAVEL = 20_000;
 
+/** gone: per chat of the agent, the time before which every message went from this PC as old. */
+export interface SettledWire extends Settled { gone?: Array<{ conversationId: string; before: number }> }
+
 /** What of the agent's lines is finished, for the PC it moves to (agents/move.ts); undefined when nothing is. */
-export function settledOut(s: RuntimeServices, agentId: string): Settled | undefined {
+export function settledOut(s: RuntimeServices, agentId: string): SettledWire | undefined {
   const { done, replaced } = settled(s, agentId);
   const pairs = Object.entries(replaced);
-  return done.length || pairs.length ? { done: done.slice(-TRAVEL), replaced: Object.fromEntries(pairs.slice(-TRAVEL)) } : undefined;
+  const gone = oldRemoved(s.db).filter((chat) => s.chats.members(chat.conversationId).some((member) => member.memberId === agentId));
+  return done.length || pairs.length || gone.length ? { done: done.slice(-TRAVEL), replaced: Object.fromEntries(pairs.slice(-TRAVEL)), ...(gone.length ? { gone } : {}) } : undefined;
 }
 
 /** What was finished on the PC the agent came from is finished here too, beside what this PC knows; each entry is checked. */
 export function takeSettled(s: RuntimeServices, agentId: string, wire: unknown): void {
-  const { done, replaced } = (wire ?? {}) as { done?: unknown; replaced?: unknown };
+  const { done, replaced, gone } = (wire ?? {}) as { done?: unknown; replaced?: unknown; gone?: unknown };
   const isKey = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 200;
   const theirs = Array.isArray(done) ? done.filter(isKey).slice(-TRAVEL) : [];
   const pairs = replaced && typeof replaced === 'object' ? Object.entries(replaced).filter((pair): pair is [string, string] => pair.every(isKey)).slice(-TRAVEL) : [];
-  if (!theirs.length && !pairs.length) return;
+  const old = (Array.isArray(gone) ? gone as Array<{ conversationId?: unknown; before?: unknown } | null> : []).flatMap((chat) => (
+    isKey(chat?.conversationId) && typeof chat.before === 'number' ? s.db.all<{ key: string }>(
+      `SELECT id || ifnull('@' || edited_at, '') AS key FROM messages WHERE conversation_id = ? AND author_kind = 'human' AND created_at < ?`,
+      [chat.conversationId, chat.before]).map((line) => line.key) : []));
+  if (!theirs.length && !pairs.length && !old.length) return;
   s.db.tx(() => {
     const mine = settled(s, agentId);
-    new KvRepo(s.db).set(NS, agentId, { done: [...new Set([...theirs, ...mine.done])], replaced: { ...Object.fromEntries(pairs), ...mine.replaced } }, s.clock.now());
+    new KvRepo(s.db).set(NS, agentId, { done: [...new Set([...theirs, ...old, ...mine.done])], replaced: { ...Object.fromEntries(pairs), ...mine.replaced } }, s.clock.now());
   });
 }
 

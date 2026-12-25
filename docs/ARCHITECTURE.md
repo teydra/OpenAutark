@@ -2563,8 +2563,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     (`splits/stay-move.ts`). Both name lines by id, because each PC numbers a chat's lines as they come to it; so the new
     PC first pulls what the old one has new (30 s at most) and then writes the part and its place in one transaction,
     with the place's numbers worked out from its own order. A line read there that stands here after an unread one is kept by
-    id (`came`) and passed. Without an answer or without those lines the hand-over stays owed (`askOwed`: that PC is
-    online, its lines have come, a start). An older release sends neither and ignores both.
+    id (`came`) and passed. Both also carry the time before which a chat's old messages went there (`chat/old-lines.ts`): the
+    new PC may still have them, and none of them is new or open again. Without an answer or without those lines the hand-over
+    stays owed (`askOwed`: that PC is online, its lines have come, a start). An older release sends neither and ignores both.
     A move to an own PC that is offline is refused – tool and app (`moveRefused`). From inside a split part an agent
     does not move itself. Before this PC stops for the person or the system, what runs here moves to its next home at once
     (`handOverAtQuit`, from `devices.bye` – main's goodbye at a quit, and at a session's end also where Windows sends no

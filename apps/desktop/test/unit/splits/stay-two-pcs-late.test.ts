@@ -8,7 +8,9 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
+import { openOrders } from '../../../src/runtime/context/orders.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
+import { endStay } from '../../../src/runtime/splits/stay-end.ts';
 import { stayOf, stays } from '../../../src/runtime/splits/stays.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
@@ -134,6 +136,8 @@ async function weeks(two: Two, chat: string): Promise<string[]> {
   assert.deepEqual(asked.map((words) => by(two, words)), asked.map(() => ['a part']));
   return asked.filter((words) => holds(b, chat, words));
 }
+/** The person's lines that stand open for the main part. */
+const open = (pc: TwoPc) => openOrders(pc.w.services, TOM).whole.map((line) => line.message.body);
 const holds = (pc: TwoPc, chat: string, body: string) => pc.w.chats.messages(chat, { limit: 200 }).some((line) => line.body === body);
 
 test('old messages went on the old PC and not yet on the new one: the part is given none of them as new', async (t) => {
@@ -147,6 +151,19 @@ test('old messages went on the old PC and not yet on the new one: the part is gi
   assert.deepEqual([by(two, 'And one more.'), asked.filter((words) => two.got(words).length)], [['b part'], []]);
   assert.equal(stayOf(b.w.db, part)?.came, undefined, 'and it keeps no names of them');
   assert.equal(b.w.answers('main'), 0);
+  assert.deepEqual(open(b), [], 'nor does one stand open for the main part');
+});
+
+test('old messages went on the old PC and the stay ended there: at the new PC none of them is open for the main part', async (t) => {
+  const { two, a, b, chat, part } = await staying(t);
+  await weeks(two, chat);
+  endStay(a.w.services, part, 'Reports', { wake: false });
+  await two.settle();
+  assert.deepEqual(open(a), []);
+  two.move(b);
+  await two.settle();
+  await says(two, b, chat, 'And one more.');
+  assert.deepEqual(open(b), ['And one more.']);
 });
 
 test('a line from before that time came late, and the move cut its turn: the part reads it at the new PC', async (t) => {

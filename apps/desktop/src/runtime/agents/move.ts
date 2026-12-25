@@ -44,7 +44,7 @@ import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
 import { splitsOf, stopForMove, takeSplits, type SplitsWire } from '../splits/handover.ts';
-import { settledOut, takeSettled, type Settled } from '../context/orders.ts';
+import { settledOut, takeSettled, type SettledWire } from '../context/orders.ts';
 
 declare module '../contracts.ts' {
   interface Dispatcher {
@@ -265,7 +265,7 @@ const wentTo = (s: RuntimeServices, agentId: string, to: string | undefined): bo
  * the agent runs on now gets them; any other hears no, and asks again while it is owed one. So does one that no longer
  * listens (too late, given up or gone): nothing leaves this PC then.
  */
-export async function serveHandover(s: RuntimeServices, params: unknown, from?: string, signal?: AbortSignal): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire; orders?: Settled }> {
+export async function serveHandover(s: RuntimeServices, params: unknown, from?: string, signal?: AbortSignal): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire; orders?: SettledWire }> {
   const agentId = (params as { agentId?: unknown } | undefined)?.agentId;
   if (typeof agentId !== 'string' || !s.org.get(agentId)) return { ok: false };
   // Konrad 26.11.2026: an employee's PC asks only for an agent this company moved there
