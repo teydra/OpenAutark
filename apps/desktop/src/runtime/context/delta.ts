@@ -92,8 +92,8 @@ function owedLines(services: RuntimeServices, agentId: string, conversationId: s
 }
 
 /** The newest unseen lines within the window and the reach. */
-function windowOf(services: RuntimeServices, conversationId: string, sinceSeq: number): { newest: Message[]; unseen: Message[]; fresh: Message[] } {
-  const newest = services.chats.messages(conversationId, { limit: DELTA_LIMIT });
+function windowOf(services: RuntimeServices, conversationId: string, sinceSeq: number, until?: number): { newest: Message[]; unseen: Message[]; fresh: Message[] } {
+  const newest = services.chats.messages(conversationId, { limit: DELTA_LIMIT, ...(until === undefined ? {} : { beforeSeq: until + 1 }) });
   const unseen = newest.filter((message) => message.seq > sinceSeq);
   // The reach: lines older than CHAT_DAYS before the newest unseen one stay out (named below, read by date when they matter).
   const reach = (unseen.at(-1)?.createdAt ?? 0) - CHAT_DAYS * DAY_MS;
@@ -104,6 +104,8 @@ export interface DeltaInput {
   agent: Agent;
   conversationId: string;
   sinceSeq: number;
+  /** 25.12.2026: the last line it may show; those after it are for the part of the agent that stays in this chat (agents/held-chat.ts). */
+  until?: number;
   /**
    * 2.1.84 (owner 21.12.2026): the turn's model hears audio (models/hears.ts hearsInTurn) – a recording that goes along
    * as audio shows only its first and last words around "[recording N, m:ss, audio attached]" (render.ts heardBody).
@@ -114,7 +116,7 @@ export interface DeltaInput {
 export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, input: DeltaInput): DeltaResult {
   const { agent, conversationId, sinceSeq } = input;
   const base = renderContext(services, agent.id);
-  const { newest, unseen, fresh } = windowOf(services, conversationId, sinceSeq);
+  const { newest, unseen, fresh } = windowOf(services, conversationId, sinceSeq, input.until);
   const owed = owedLines(services, agent.id, conversationId, sinceSeq, fresh);
   let lastSeq = sinceSeq;
   for (const message of fresh) lastSeq = Math.max(lastSeq, message.seq);
@@ -184,8 +186,8 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
 }
 
 /** Attachments of the new lines delta() would render: the window and people's lines it leaves out (for AttachmentTexts.prepare, and whether the turn needs vision). */
-export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number }): Message['attachments'] {
-  const { fresh } = windowOf(services, input.conversationId, input.sinceSeq);
+export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number; until?: number }): Message['attachments'] {
+  const { fresh } = windowOf(services, input.conversationId, input.sinceSeq, input.until);
   return [...owedLines(services, input.agentId, input.conversationId, input.sinceSeq, fresh), ...fresh.filter((message) => message.authorId !== input.agentId)]
     .flatMap((message) => message.attachments);
 }

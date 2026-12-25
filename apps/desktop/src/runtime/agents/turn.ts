@@ -193,6 +193,7 @@ export class TurnExecutor {
     const chatRun = chatToolOn(services) ? noteChatRun(request.runId, call) : undefined;
     const out = chatRun ? undefined : new ChatOutbox(services, {
       agentId: plan.agent.id, runId: request.runId, seenSeq, wakeOnHold: !plan.split,
+      ...(plan.split ? { splitId: plan.split.splitId } : {}),
       ...(plan.callId && plan.conversationId ? { skip: plan.conversationId } : {}),
     });
     // ★2 (agents/declined.ts): `words` is the attempt as it stood when it only refused in words – it stands when no other model may take the turn.
@@ -429,7 +430,7 @@ export class TurnExecutor {
     const paused = wait !== undefined && accountOutage(error);
     services.runs.finish(request.runId, { status: paused ? 'interrupted' : 'failed', endedAt: services.clock.now(), error: message });
     let messageId: string | undefined;
-    const member = plan.conversationId !== undefined && isMember(services, plan.conversationId, plan.agent.id);
+    const member = !plan.split && plan.conversationId !== undefined && isMember(services, plan.conversationId, plan.agent.id); // a part's failed start is tried again by its own service; Retry on a bubble would run the agent's own turn
     if (!paused && plan.conversationId && member) {
       messageId = services.chats.postAgentMessage(plan.conversationId, plan.agent.id, request.runId, { body: '', state: 'failed', meta: { error: message } }).id;
     }

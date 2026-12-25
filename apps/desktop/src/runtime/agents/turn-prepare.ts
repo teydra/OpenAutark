@@ -34,10 +34,11 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { DELTA_LIMIT, unseenAttachments, type DeltaInput, type DeltaResult } from '../context/delta.ts';
+import { unseenAttachments, type DeltaInput, type DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
 import { isRestartNote } from './restart-note.ts';
+import { mainSees, newestAsk } from './held-chat.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute } from './next-route.ts';
 import { offeredTools, promptKey } from './session-key.ts';
@@ -89,7 +90,12 @@ export function resolveMode(services: RuntimeServices, keys: Array<string | unde
 
 /** Loads agent, task, chat and mode, and reads the effort and temperature asked for this turn (turn.ts takes what the turn used up). */
 export async function planTurn(services: RuntimeServices, request: TurnRequest): Promise<TurnPlan | undefined> {
-  if (request.split) return planSplit(services, request, resolveMode); // B-057: a split's own plan (agents/split-turn.ts)
+  if (request.split) { // B-057: a split's own plan (agents/split-turn.ts); one that stays in a chat gets the pointers for a line there like my own turn
+    const plan = planSplit(services, request, resolveMode);
+    const line = plan?.conversationId ? newestAsk(services, plan.conversationId, plan.memberCursor) : undefined;
+    const hint = plan && line && !line.meta.call ? await hintFor(services, request, plan.agent.id, line.conversationId, line.body) : undefined;
+    return plan && hint ? { ...plan, hint } : plan;
+  }
   const agent = services.org.get(request.agentId);
   if (!agent || agent.archivedAt || agent.status === 'paused') return undefined;
   let task = request.taskId ? services.tasks.get(request.taskId) : undefined;
@@ -118,8 +124,8 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const room = conversationId ? services.chats.members(conversationId) : [];
   const member = room.find((item) => item.memberId === agent.id && !item.leftAt);
   const memberCursor = member?.readSeq ?? 0;
-  const unseen = conversationId ? services.chats.messages(conversationId, { limit: DELTA_LIMIT }).filter((message) => message.seq > memberCursor) : []; // delta()'s window: the newest lines
-  const lastInput = unseen.filter(message => message.authorKind === 'human' && message.kind !== 'status').at(-1);
+  const until = conversationId ? mainSees(services, agent.id, conversationId) : undefined; // a part of mine stays in this chat: what came after that is for it
+  const lastInput = conversationId ? newestAsk(services, conversationId, memberCursor, until) : undefined;
   // KI-Runde 17.11.2026 (decision 8.3): a turn is a call turn only while that call still runs; the lines of an ended call
   // read as said in a call that has ended (context/render.ts) and the turn posts only what it addresses.
   // FIXES-3 D2 (review R2): a call turn also when it resumes my task (onCall); its answer is spoken only from a turn without a task (callId).
@@ -131,12 +137,8 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // (the card of my own task reads as the whole task).
   const asked = lastInput && !(lastInput.kind === 'task' && lastInput.taskId === task?.id) ? lastInput.body : undefined;
   const focus = asked ?? (task ? `${task.title}\n${task.notes}` : undefined);
-  const needsVision = conversationId !== undefined && unseenAttachments(services, { agentId: agent.id, conversationId, sinceSeq: memberCursor }).some((file) => file.mime.startsWith('image/')); // the delta's own lines
-  // WS7 C: a new human line (not said in a call, running or ended, nor delivered again) gets up to two local pointers, found once for this plan.
-  let hint: string | undefined;
-  if (request.reason === 'message' && asked && conversationId && !lineCall && !request.redelivered && !request.interruption && !request.notes.some((wake) => isRestartNote(wake.text))) {
-    try { hint = await services.knowledge.hint?.(asked, { agentId: agent.id, conversationId }); } catch { hint = undefined; } // no pointers, the turn goes on
-  }
+  const needsVision = conversationId !== undefined && unseenAttachments(services, { agentId: agent.id, conversationId, sinceSeq: memberCursor, until }).some((file) => file.mime.startsWith('image/')); // the delta's own lines
+  const hint = request.reason === 'message' && asked && conversationId && !lineCall ? await hintFor(services, request, agent.id, conversationId, asked) : undefined;
 
   const thread = MAIN_THREAD; // one context per agent
   const origin = request.origin;
@@ -149,6 +151,12 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
     memberCursor, callId, focus, ...(hint ? { hint } : {}), ...(live?.model && !onCall ? { on: live.model } : {}), ...(requested?.effort ? { effort: requested.effort } : {}),
     ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}), ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}), needsVision,
   };
+}
+
+/** WS7 C: a new human line (not said in a call, running or ended, nor delivered again) gets up to two local pointers, found once for this plan. */
+async function hintFor(services: RuntimeServices, request: TurnRequest, agentId: string, conversationId: string, asked: string): Promise<string | undefined> {
+  if (request.redelivered || request.interruption || request.notes.some((wake) => isRestartNote(wake.text))) return undefined;
+  try { return await services.knowledge.hint?.(asked, { agentId, conversationId }); } catch { return undefined; } // no pointers, the turn goes on
 }
 
 /** RT2: a task's model.set request ends with the task (done, cancelled or gone). */
@@ -269,12 +277,14 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const prompt = !session && built.sections ? freshPrompt(built) : built;
   let delta: DeltaResult = { text: '', images: [], lastSeq: 0 };
   if (plan.conversationId) {
+    // Read again: the stay can have begun since this turn was planned. The part's own turn has all from its bookmark on.
+    const until = plan.split ? undefined : mainSees(services, plan.agent.id, plan.conversationId);
     // Freshly attached PDFs/text files are extracted first, so the delta carries their text (a model that cannot hear: a recording's tagged one; not on a call).
-    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, ...(info && !plan.callId ? { model: info } : {}) }); } catch (error) {
+    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, until, ...(info && !plan.callId ? { model: info } : {}) }); } catch (error) {
       services.log.warn('attachment extraction failed; the delta only names the files', { agentId: plan.agent.id, error: String(error) });
     }
     // 2.1.84: a model that hears reads a recording's first and last words and gets the sound (voiceInputs below)
-    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, ...(info && hearsInTurn(info) ? { hears: true } : {}) };
+    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor, until, ...(info && hearsInTurn(info) ? { hears: true } : {}) };
     delta = services.context.delta(query);
   }
   const timezone = services.settings.get().profile.timezone;
@@ -296,9 +306,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const news = standingNews(standing, began, sent?.told);
   const told = began ? standingHash(standing) : undefined; // kept whether or not this prompt has live sections
   // The person's open lines, read once: a resumed session of my main lane gets those it was not given (its mark), a fresh
-  // one has them among its turns. Given then: all of them (none when unreadable), and those the new lines show.
-  const lane = !plan.split && plan.thread === MAIN_THREAD;
-  const open = lane ? readOrders(services, { agentId: plan.agent.id, given: delta.shown }, session ? sent?.orders : undefined) : undefined;
+  // one has them among its turns. Given then: all of them (none when unreadable), and those the new lines show. A part that
+  // stays in a chat has the open lines there, any other part none.
+  const lane = plan.split ? plan.conversationId !== undefined : plan.thread === MAIN_THREAD;
+  const open = lane ? readOrders(services, { agentId: plan.agent.id, given: delta.shown, ...(plan.split ? { forPart: plan.split.splitId } : {}) }, session ? sent?.orders : undefined) : undefined;
   const block = session && open ? ordersText(open) : '';
   const given = lane && engine.caps.sessions
     ? [...new Set([...revisionsOf(services, delta.shown ?? []), ...(open ? open.all ?? [] : session ? sent?.orders ?? [] : [])])] : undefined;
