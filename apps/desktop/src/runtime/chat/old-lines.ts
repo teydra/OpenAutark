@@ -95,12 +95,13 @@ export function startOldLines(s: Services): () => void {
  * from another PC, a question can open or the time can change, and what went once never comes back.
  */
 export async function removeOldLines(s: Services, stopped: () => boolean = () => false): Promise<void> {
-  const chats = s.db.all<{ id: string }>(`SELECT id FROM conversations WHERE json_extract(settings, '$.keep') IN ('week', 'month', 'year')`);
-  for (const { id } of chats) {
+  const chats = s.db.all<{ id: string; settings: string }>(`SELECT id, settings FROM conversations WHERE json_extract(settings, '$.keep') IN ('week', 'month', 'year')`);
+  for (const { id, settings } of chats) {
     try {
+      const before = oldBefore(s.db, id, json<ConversationSettings>(settings, {}), s.clock.now());
       let removed = 0;
       for (let portion = PORTION; portion === PORTION && !stopped(); removed += portion) {
-        portion = removePortion(s, id);
+        portion = removePortion(s, id, before);
         await new Promise((next) => setImmediate(next)); // calls and messages get their turn between two portions
       }
       if (removed) s.log.info('old messages removed', { conversationId: id, removed });
@@ -111,9 +112,7 @@ export async function removeOldLines(s: Services, stopped: () => boolean = () =>
 }
 
 /** The oldest ones, as things stand now. A page drops only what one portion took: the next one may have another border. */
-function removePortion(s: Services, conversationId: string): number {
-  const chat = s.db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [conversationId]);
-  const before = chat && oldBefore(s.db, conversationId, json<ConversationSettings>(chat.settings, {}), s.clock.now());
+function removePortion(s: Services, conversationId: string, before: number | undefined): number {
   if (before === undefined) return 0;
   const rows = s.db.all<{ id: string; kind: Message['kind']; body: string; attachments: string; created_at: number }>(
     'SELECT id, kind, body, attachments, created_at FROM messages WHERE conversation_id = ? AND created_at < ? ORDER BY created_at LIMIT ?', [conversationId, before, PORTION]);
