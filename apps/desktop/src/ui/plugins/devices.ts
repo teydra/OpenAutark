@@ -1,14 +1,17 @@
 // The devices a plugin can be set for, as this window knows them (plugins.devices): read when something shows them, again after
 // a reconnect, when a device goes on or offline and when 'plugins.devices' says that an order or a report changed (a sharedLoad,
-// lib/use-load.ts). Which of them Settings › Plugins is set to stands here too, and so do the calls for another device.
+// lib/use-load.ts). Which of them Settings › Plugins is set to stands here too, and so do the calls for another device. That page
+// begins with this device each time one goes there, and when a link names a plugin; a window that gets narrow draws it anew and
+// stays at the chosen one.
 // Owns: that list, the device chosen on the page, and those calls. Never: words (settings/device-words.ts), draws, or decides
 // who may do what where (runtime/plugins/orders/rules.ts).
 
-import { computed, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import '../../shared/api/methods-plugin-devices.ts';
 import '../../shared/api/methods-plugin-store.ts';
 import type { PluginDevice, PluginDeviceList, PluginTargets } from '../../shared/api/methods-plugin-devices.ts';
 import type { StoreLook } from '../../shared/api/methods-plugin-store.ts';
+import { route } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { runOnOpen, sharedLoad } from '../lib/use-load.ts';
@@ -54,6 +57,11 @@ export const otherDevice = computed(() => {
 });
 
 export const setDevice = (key: string | undefined): void => { chosen.value = key; };
+
+effect(() => {
+  const at = route.value;
+  if (at.view !== 'settings' || at.section !== 'plugins' || at.entry !== undefined) chosen.value = undefined;
+});
 
 /** What the store lists now, for exactly the files that would be installed. It asks for nothing yet and changes nothing. */
 export async function lookFor(id: string): Promise<StoreLook> {

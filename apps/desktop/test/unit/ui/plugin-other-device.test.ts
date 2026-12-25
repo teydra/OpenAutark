@@ -12,6 +12,8 @@ import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 const attic = device('attic', { plugins: [there('tides'), ownFolder('notes')], bars: [{ key: 'attic', off: ['notes'], order: ['notes'] }] });
 const at_ = async (setup: Setup, chosen?: string) => { const at = await page(Object.assign(setup, { list: [], store, ...setup })); if (chosen) await at.pick(chosen); return at; };
 const BAR = 'settings-device-bar', PLUGINS = 'settings-device-plugins', ASKS = 'settings-plugin-asks', ORDERS = 'settings-plugin-orders';
+/** What can be done with Tides in the list of the chosen device; the store below has buttons for it too. */
+const steps = (at: Awaited<ReturnType<typeof page>>): string[] => at.buttons(PLUGINS).filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
 
 test('with one device there is no choice; with several another one stands in place of this one, and nothing of it is changed here', async () => {
   const one = await at_({ list: [plugin('garden')], devices: having([desk]) });
@@ -27,6 +29,23 @@ test('with one device there is no choice; with several another one stands in pla
   assert.deepEqual(at.switches(), ['Garden in the bar']);
   assert.deepEqual(at.calls().filter(([method]) => method !== 'plugins.find'), []);
   assert.deepEqual((await at_({ entry: 'garden', list: [plugin('garden')], devices: having([desk, attic]) })).devices()[0], '> Desk (this device)');
+});
+
+test('the chosen device stays when the window draws the page anew; going there again, or to one plugin, begins with this one', async () => {
+  const at = await at_({ list: [plugin('garden')], devices: having([desk, attic]) }, 'Attic');
+  const chosen = () => at.devices().find((name) => name.startsWith('> '));
+  await at.redraw();
+  assert.equal(chosen(), '> Attic');
+  assert.match(at.group(PLUGINS), /Tides/);
+  await at.goTo({});
+  assert.equal(chosen(), '> Attic', 'the same page');
+  await at.goTo({ past: 'tasks' });
+  assert.equal(chosen(), '> Desk (this device)');
+  await at.pick('Attic');
+  await at.goTo({ entry: 'garden' });
+  assert.equal(chosen(), '> Desk (this device)');
+  await at.pick('Attic');
+  assert.equal(chosen(), '> Attic', 'and from there another one can be chosen');
 });
 
 test('the bar of another PC: a tick and a move send the whole bar, and two quick ticks both count', async () => {
@@ -77,6 +96,14 @@ test('its plugins: pause and resume at once, Remove asks first, and one from an 
   assert.match(refused.group(PLUGINS), /This device is not linked any more/);
 });
 
+test('a dashboard that is for one kind of device only says so, because the others look for it in vain', async () => {
+  const says = async (more: Parameters<typeof there>[1]) => (await at_({ devices: having([desk, { ...attic, plugins: [there('tides', more)] }]) }, 'Attic')).group(PLUGINS);
+  assert.match(await says({ devices: 'phone' }), /Runs there; its dashboard shows on phones only/);
+  assert.match(await says({ devices: 'pc' }), /Runs there; its dashboard shows on PCs only/);
+  assert.doesNotMatch(await says({ devices: 'pc', dashboard: undefined }), /dashboard/);
+  assert.match(await says({ devices: 'phone', is: 'paused' }), /Paused there/);
+});
+
 test('what is on its way there stands in its list and can be taken back; nothing said yet is not the same as nothing there', async () => {
   const at = await at_({ devices: having([desk, ordered(laptop, 'waits')], { orders: [standing('device', { device: 'laptop' })] }), store }, 'Laptop');
   assert.match(at.group(PLUGINS), /Tides.*Your order: installs it when it is back online/);
@@ -112,7 +139,7 @@ test('an install that waits for my yes shows what the store\'s own question show
 });
 
 test('my yes is for the version that was ordered; a no needs no look, and a removal says what goes', async () => {
-  const at = await at_({ devices: having([desk], { asks: [waiting(), waiting({ mark: 'm2', plugin: 'ben.day', name: 'Day', want: 'remove', by: 'Ben', over: 'Cleo', on: 'device' })] }), install: [look({ shown: 'second' })] });
+  const at = await at_({ devices: having([desk], { asks: [waiting(), waiting({ mark: 'm2', plugin: 'ben.day', name: 'Day', want: 'remove', shown: undefined, by: 'Ben', over: 'Cleo', on: 'device' })] }), install: [look({ shown: 'second' })] });
   await at.click('Look at Tides by maria-k');
   assert.match(at.group(ASKS), /The store has another version by now\. Say no here, and ask Ada to order it again\./);
   assert.doesNotMatch(at.group(ASKS), /Install Tides by maria-k\?/);
@@ -145,7 +172,6 @@ test('what failed on the chosen device can be ordered again there, and nothing i
   const failed = ordered({ ...laptop, online: true }, 'failed', 'newer');
   const orders = [standing('device', { device: 'laptop' })];
   const at = await at_({ devices: having([desk, failed], { orders }), install: [look(), { step: 'ordered' }] }, 'Laptop');
-  const steps = (one: typeof at) => one.buttons().filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
   assert.match(at.group(PLUGINS), /Your order: not installed: the store has a newer version by now\. Install that one/);
   assert.deepEqual(steps(at), ['Order again', 'Take back']);
   await at.click('Order again Tides');
@@ -158,7 +184,6 @@ test('what failed on the chosen device can be ordered again there, and nothing i
 test('a new version goes to the chosen device from its own row, one order at a time', async () => {
   const old = { ...attic, plugins: [there('tides', { hash: 'old', newer: true })] };
   const at = await at_({ devices: having([desk, old]), install: [look(), { step: 'ordered' }] }, 'Attic');
-  const steps = (one: typeof at) => one.buttons().filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
   assert.match(at.group(PLUGINS), /The store has a new version of it/);
   assert.deepEqual(steps(at), ['New version', 'Pause', 'Remove']);
   await at.click('New version Tides');

@@ -46,7 +46,7 @@ const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact';
-    export { PluginsPage } from './settings/PluginsPage.tsx'; export { RpcError } from './lib/rpc-error.ts';` },
+    export { PluginsPage } from './settings/PluginsPage.tsx'; export { RpcError } from './lib/rpc-error.ts'; export { route } from './lib/router.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -148,7 +148,9 @@ export async function page(setup: Setup = {}) {
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
-  const { h, render, PluginsPage } = context.page as { h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; PluginsPage: unknown };
+  const { h, render, PluginsPage, route } = context.page as {
+    h: (type: unknown, props: null) => unknown; render: (what: unknown, into: Node) => void; PluginsPage: unknown; route: { value: { view: string; section?: string; entry?: string } };
+  };
   render(h(PluginsPage, null), root);
   await settle();
   const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
@@ -158,7 +160,9 @@ export async function page(setup: Setup = {}) {
   const answered = async () => { for (let tries = 0; setup.store && root.textContent.includes('Looking…') && tries < 50; tries += 1) await settle(); };
   await answered();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
-  const buttons = () => root.all('button').map(nameOf);
+  const groupOf = (id: string) => everything(root).find((node) => node.attributes.id === id);
+  /** Their names: those of the page, or of one of its groups. */
+  const buttons = (group?: string) => (group === undefined ? root : groupOf(group))?.all('button').map(nameOf) ?? [];
   const find = (label: string) => {
     const button = root.all('button').find((one) => nameOf(one) === label);
     assert.ok(button, `a button "${label}" among: ${buttons().join(', ')}`);
@@ -205,7 +209,15 @@ export async function page(setup: Setup = {}) {
     sent: (method: string) => plain(calls).filter(([name]) => name === method).map(([, params]) => params),
     text: () => root.textContent,
     /** The text of one group of the page, by its id; empty when it is not there. */
-    group: (id: string) => everything(root).find((node) => node.attributes.id === id)?.textContent ?? '',
+    group: (id: string) => groupOf(id)?.textContent ?? '',
+    /** The window gets narrow or wide: another frame around the page, which is drawn anew. */
+    async redraw() { render(null, root); render(h(PluginsPage, null), root); await settle(); },
+    /** The address changes: to this plugin's own, to the page, or to another place and back to the page. */
+    async goTo(where: { entry?: string; past?: string }) {
+      if (where.past !== undefined) route.value = { view: where.past };
+      route.value = { view: 'settings', section: 'plugins', ...(where.entry === undefined ? {} : { entry: where.entry }) };
+      await settle();
+    },
     /** The switches, as their names. */
     switches: () => everything(root).filter((node) => node.attributes.role === 'switch').map((node) => node.attributes['aria-label']),
     /** Those that are on. */

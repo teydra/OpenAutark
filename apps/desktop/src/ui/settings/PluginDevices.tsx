@@ -4,7 +4,6 @@
 // Owns: the choice of the device, and these two groups. Never: what stands in a bar (plugins/device-bar.ts), the calls
 // (plugins/devices.ts), or the sentences (device-words.ts).
 
-import { useEffect } from 'preact/hooks';
 import type { PluginDevice, PluginThere } from '../../shared/api/methods-plugin-devices.ts';
 import type { IconName } from '../lib/icons.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
@@ -13,14 +12,12 @@ import { barThere, moved, ticked, titleThere, type BarSaid, type DeviceBar } fro
 import { cancelOrder, changeBarOf, deviceList, hereDevice, isHere, orderOn, otherDevice, setDevice, several } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { Group, Row, Select, Toggle, useInline } from './controls.tsx';
-import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, stands, STAYS_WIDE, THEIR_BAR, WHICH_HINT } from './device-words.ts';
+import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, runsThere, stands, STAYS_WIDE, THEIR_BAR, WHICH_HINT } from './device-words.ts';
 import { Acts, askToRemove, menuOf, orderAgain, type Act } from './PluginOrders.tsx';
 import { askForOthers } from './store-question.tsx';
 
-/** Which device the page is about. It begins with this one again each time the page opens, and when a link names a plugin. */
-export function WhichDevice({ entry }: { entry: string | undefined }) {
-  useEffect(() => () => setDevice(undefined), []);
-  useEffect(() => { if (entry !== undefined) setDevice(undefined); }, [entry]);
+/** Which device the page is about. */
+export function WhichDevice() {
   const here = hereDevice.value;
   const devices = deviceList.value?.devices ?? [];
   if (!several.value || !here) return null;
@@ -81,7 +78,7 @@ function ThereRow({ device, id, there }: { device: PluginDevice; id: string | un
   return (
     <Row menu={menuOf(acts)} inline={inline} label={<><PluginIcon plugin={{ title }} /><span>{title}</span></>}
       hint={<>
-        {there && <div>{there.is === 'paused' ? 'Paused there' : there.dashboard ? 'Runs there, and has a dashboard' : 'Runs there'}</div>}
+        {there && <div>{runsThere(there)}</div>}
         {newer && <div>The store has a new version of it</div>}
         {id === undefined && <div>{OWN_FOLDER}</div>}
         {order && order.stage !== 'done' && <div>Your order: {stands(order, device)}</div>}

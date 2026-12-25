@@ -218,7 +218,8 @@ export class OrderDesk {
       if (first) orders.push({ scope: order.scope, plugin, orderer: me.ref, id: newId(), want, device: device.key, ...(order.whose === undefined ? {} : { whose: order.whose }), first });
       else if (!goesOn || order.want !== 'remove') rows.drop(key, 'here'); // what is removed on one PC is not paused there
     }
-    for (const order of orders) rows.place(order, now());
+    const at = Math.max(now(), ...mine.map((held) => held.at + 1)); // later than this person's earlier word, also when the clock here is behind
+    for (const order of orders) rows.place(order, at);
   }
 
   private pause(folder: string, on: boolean): void {

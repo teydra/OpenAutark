@@ -142,7 +142,7 @@ export function PluginsPage() {
   return (
     <>
       <PluginAsks />
-      <WhichDevice entry={entry.id} />
+      <WhichDevice />
       {otherDevice.value ? <OtherDevice device={otherDevice.value} /> : (
         <>
           <Group title="Dashboards in the bar" id="settings-dashboard" hint={mayChange() ? `${WHAT} ${BAR}` : WHAT}>

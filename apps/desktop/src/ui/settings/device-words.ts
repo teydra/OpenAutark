@@ -3,7 +3,7 @@
 // Owns: these sentences, and which device a plugin cannot be chosen for. Never: decides what a PC does with an order
 // (runtime/plugins/orders/rules.ts), or draws (InstallOn.tsx, PluginDevices.tsx, PluginOrders.tsx).
 
-import type { PluginAsk, PluginDevice, PluginOrderWhy, PluginStanding, PluginWant } from '../../shared/api/methods-plugin-devices.ts';
+import type { PluginAsk, PluginDevice, PluginOrderWhy, PluginStanding, PluginThere, PluginWant } from '../../shared/api/methods-plugin-devices.ts';
 import type { StoreLook } from '../../shared/api/methods-plugin-store.ts';
 import { showsOn } from '../../shared/model/plugins.ts';
 import { thePc } from './place.ts';
@@ -28,9 +28,9 @@ export function notFor(device: PluginDevice, look: Fits): string | undefined {
   return undefined;
 }
 
+const only = (devices: NonNullable<Fits['devices']>): string => `shows on ${devices === 'pc' ? 'PCs' : 'phones'} only`;
 /** Said before the yes when its dashboard is not for every kind of device: installed on a PC, one for phones shows on the phones. */
-export const showsWhere = ({ devices, dashboard }: Fits): string[] =>
-  (dashboard && devices !== undefined ? [`Its dashboard shows on ${devices === 'pc' ? 'PCs' : 'phones'} only.`] : []);
+export const showsWhere = ({ devices, dashboard }: Fits): string[] => (dashboard && devices !== undefined ? [`Its dashboard ${only(devices)}.`] : []);
 
 /** What the yes comes to on a device. */
 export function comesTo(device: PluginDevice, look: Pick<StoreLook, 'id' | 'shown'> & Fits): string {
@@ -75,6 +75,9 @@ export const THEIR_BAR = 'Switch off what you do not want to see on that device;
 export const OWN_FOLDER = 'Not from the store, so it can be paused or removed only on that PC';
 export const GOES_THERE = 'Its folder goes to the trash there, and what it saved there is deleted. What it wrote in chats and tasks stays.';
 export const GOES_HERE = `Its folder goes to ${BIN}, and what it saved is deleted. What it wrote in chats and tasks stays.`;
+/** How a plugin is there now; a dashboard that is not for every kind of device is looked for in vain on the others, so it is said. */
+export const runsThere = ({ is, dashboard, devices }: Pick<PluginThere, 'is' | 'dashboard' | 'devices'>): string =>
+  is === 'paused' ? 'Paused there' : !dashboard ? 'Runs there' : devices === undefined ? 'Runs there, and has a dashboard' : `Runs there; its dashboard ${only(devices)}`;
 /** For a plugin that an order for several devices would still bring there. */
 export const NOT_THERE = 'Do not install there';
 export const STAYS_WIDE = 'Your order goes on counting for the other devices.';

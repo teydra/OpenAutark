@@ -324,6 +324,21 @@ test('the list says when what I ordered was changed there since, and of two orde
   assert.deepEqual(orders(), [{ plugin: CLOCK, want: 'pause', stage: 'done', now: 'on' }], 'switched on again there');
 });
 
+test('my later word is the newer one, also when this PC\'s clock stands still or was set back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  for (const back of [0, 60_000]) {
+    const one = await pc(t, 'ada-1');
+    one.s.put(CLOCK, PAGE);
+    one.w.state.ahead = back;
+    await both(one, 'mine');
+    one.w.state.ahead = 0;
+    await one.desk.order(CLOCK, 'pause', ['ada-2'], ME);
+    const wide = one.rows.one(orderKey({ scope: of('human'), plugin: CLOCK, orderer: 'human' }))!.order.id;
+    one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [{ folder: 'clock', store: CLOCK, is: 'on', order: { id: wide, stage: 'done' } }] }, 5, 'came');
+    assert.deepEqual(one.desk.list(true).devices.find(({ key }) => key === 'ada-2')!.orders, [{ plugin: CLOCK, want: 'pause', stage: 'waits' }], `${back} ms back`);
+  }
+});
+
 test('a dashboard for phones that is installed on a PC shows on the phones, whatever was clicked or chosen', async (t) => {
   const one = await pc(t, 'ada-1');
   one.s.put(CLOCK, { ...PAGE, 'plugin.json': JSON.stringify({ title: 'Clock', devices: 'phone' }) });
