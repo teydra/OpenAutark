@@ -5,6 +5,7 @@
 // options, ranges and patterns from here.
 // Owns: the definitions and how the text is read. Never: reads or writes files, decides what applies.
 
+import { COMPANY_NOTE_MAX, DEVICE_USE_MAX } from '../../shared/model/settings-scope.ts';
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
 import { ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
@@ -117,6 +118,8 @@ export const SECTIONS: readonly SectionDef[] = [
     // writes in and keep anything special in notes. An older settings.json's profile.language is left out (read.ts).
     text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: (pc: PcDefaults) => pc.timezone }),
     text('notes', 'How you want to be spoken to, kept by the AI (a language, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
+    text('deviceUse', 'Trust AI only: who uses each of your devices and what stays private, across your companies. Preferences, not permissions. Never include secrets.', `text up to ${DEVICE_USE_MAX} characters`, { maxLength: DEVICE_USE_MAX, default: '' }),
+    text('companyNote', 'Trust AI only: what holds for everyone in the company, on all its PCs. Members read it, only a CEO changes it; a member with a company of their own on their PC keeps their own there. Preferences, not permissions; where a personal note differs, the more careful one holds. Never include secrets.', `text up to ${COMPANY_NOTE_MAX} characters`, { maxLength: COMPANY_NOTE_MAX, default: '' }),
   ] },
   { key: 'apps', title: 'Apps – connected tools', keys: [
     flag('resultProjection', 'Keep only the locally approved fields from MCP connectors that declare a result projection', false),
@@ -227,6 +230,7 @@ export const SECTIONS: readonly SectionDef[] = [
   ] },
   { key: 'onboarding', title: 'First run', keys: [
     flag('completed', 'Whether the first run is finished', false),
+    { key: 'deviceSetup', about: 'This company started with the Trust AI device question; show it until there is a personal device note', type: 'boolean', options: [true, false] },
     choice('step', 'The first-run card on screen (done = finished)', ONBOARDING_STEPS, 'tour'),
   ] },
 ];

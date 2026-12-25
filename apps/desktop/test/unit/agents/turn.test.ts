@@ -182,6 +182,16 @@ test('no model can read images: the turn runs without them and the agent is told
   assert.equal(blocked.error, 'No connected model fits the model policy of Tom.');
 });
 
+test('a private onboarding brief reaches the model in live context, not in the chat input', async () => {
+  const h = setup();
+  const plan = (await planTurn(h.services, h.request()))!;
+  Object.assign(h.context, { delta: () => ({ text: 'My first job', setupBrief: 'Private setup instructions', images: [], lastSeq: 1 }) });
+  const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
+  assert.match(turn.prompt.volatile, /Private setup instructions/);
+  assert.match((turn.input[0] as { text: string }).text, /My first job/);
+  assert.doesNotMatch(JSON.stringify(turn.input), /Private setup instructions/);
+});
+
 test('attachments are extracted before the delta; a failed extraction does not stop the turn', async () => {
   const h = setup();
   const plan = (await planTurn(h.services, h.request()))!;

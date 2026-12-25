@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Priors, relCostOfPrices } from '../../../src/runtime/models/priors.ts';
-import { buildModel, noteFor, ownNote, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
+import { buildModel, noteFor, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
 import { aboutText, feedDue, feedKey, parseFeed, PRICE_FEED_MS, refreshFeed, storedFeed } from '../../../src/runtime/models/price-feed.ts';
 import { listPrice } from '../../../src/runtime/models/pricing.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -108,14 +108,13 @@ test('13.1.5: a description is one plain line, its first sentence, never cut ins
 
 test('13.1.5: every model has a description from the day it appears: our note, else the list\'s sentence, for a new version with our note on its predecessor', () => {
   const ours = { match: 'nova-4*', tier: 'frontier', caps: {}, strengths: {}, note: 'leading' } as const;
-  assert.equal(noteFor(ours as never, 'A flagship.'), 'leading', 'our own practice wins');
+  assert.equal(noteFor(ours as never, 'A flagship.'), 'leading', "the entry's own note first");
   assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, 'A flagship.'), 'New, not tried by us yet. OpenRouter says: "A flagship." Nova 4 before it: leading');
   assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, undefined), 'New, not tried by us yet. Nova 4 before it: leading');
   assert.equal(noteFor({ ...ours, newer: true, note: undefined } as never, undefined), undefined);
   assert.equal(noteFor(undefined, 'A model for long documents.'), 'OpenRouter says: "A model for long documents."');
   const local = { match: 'qwen3.8*', tier: 'local', caps: {}, strengths: {}, note: 'Local on this PC, free' } as const;
   assert.deepEqual([noteFor(local as never, 'A hosted model.', true), noteFor(local as never, undefined, true), noteFor(local as never, undefined)], ['OpenRouter says: "A hosted model."', undefined, 'Local on this PC, free'], 'a note on a model of this PC says nothing about a hosted one');
-  assert.deepEqual(['leading', 'OpenRouter says: "A flagship."', 'New, not tried by us yet. Nova 4 before it: leading'].map(ownNote), [true, false, false]);
   const listed = buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model: 'mistralai/mistral-large-3', name: 'Mistral Large 3', efforts: [] }, priors: shipped, feed: parseFeed(FEED) });
   assert.deepEqual([listed.released, listed.note], ['2026-12-23', 'OpenRouter says: "Mistral Large 3 is a model for long documents."']);
 });
@@ -129,7 +128,7 @@ test('13.1.5: a Claude model has our note, tier and score also under a gateway\'
   assert.equal(shipped.forModel('qwen3-8b'), undefined);
 });
 
-test('refreshFeed: every six hours at most, a failure is logged and skipped (the stored list stays), retried after 6 h', async () => {
+test('refreshFeed: every six hours at most, a failure is logged and skipped (the stored list stays), retried after 1 h', async () => {
   const db = memoryDb();
   const time = clock();
   const log = new MemoryLogger();
@@ -148,10 +147,17 @@ test('refreshFeed: every six hours at most, a failure is logged and skipped (the
   assert.equal(storedFeed(db).size, 3, 'the stored list stays');
   assert.equal(storedFeed(db).get('mistral-large-3')?.released, '2026-12-23', 'with its days and descriptions');
   assert.equal(feedDue(db, time.now()), false, 'a failure waits');
-  time.advance(6 * 60 * 60_000);
+  time.advance(60 * 60_000);
   assert.equal(feedDue(db, time.now()), true);
   answer = async () => { throw new Error('offline'); };
   assert.equal(await refreshFeed(deps), false, 'a thrown fetch never throws on');
+});
+
+test('13.1.5: the list may take two minutes: a busy runtime reads it slowly, and nobody waits for it', async (t) => {
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => { limits.push(ms); return new AbortController().signal; });
+  await refreshFeed({ db: memoryDb(), clock: clock(), log: new MemoryLogger(), fetch: async () => ({ ok: true, status: 200, json: async () => FEED }) });
+  assert.deepEqual(limits, [120_000]);
 });
 
 test('13.1.5: a list an older app stored has prices alone: it still prices, and is fetched again at once', () => {

@@ -32,7 +32,14 @@ type Way = 'live' | 'realtime' | 'none' | 'missed';
 
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
-function stage(t: { after: (fn: () => void) => void }) {
+type T = { after: (fn: () => void) => void };
+/** Every case twice: with pages that say their stay in what they tell the PC of a call, as today's do (stay.ts), and with those of an app from before that. */
+const each = (name: string, run: (t: T, stays: boolean) => Promise<void>) => { for (const stays of [true, false]) test(stays ? name : `${name} (pages that name no stay)`, (t) => run(t, stays)); };
+let pages = 0;
+/** A page's own memory of its stays: a module of its own for each, as on its own device. */
+const ownStays = async () => (await import(`../../../src/ui/chat/call/stay.ts?page=${++pages}`) as typeof import('../../../src/ui/chat/call/stay.ts')).staying;
+
+function stage(t: T, stays: boolean) {
   const table = s1Table();
   calls(table);
   voiceRpc(table);
@@ -48,11 +55,12 @@ function stage(t: { after: (fn: () => void) => void }) {
   const page = async (scope: typeof OWNER | typeof PHONE, way: Way = 'none', noMic = false) => {
     const client = new TestClient(f.server, scope);
     const heard: string[] = [], read: string[] = [], told: string[] = [], missed: string[] = [];
-    const call = async (method: string, params?: unknown): Promise<unknown> => {
+    const plain = async (method: string, params?: unknown): Promise<unknown> => {
       if (method === 'agents.activity') return [];
       if (method === 'voice.transcribe') return { text: heard.shift() ?? '' };
       try { return await client.call(method, params); } catch (error) { throw new RpcError(error as never); }
     };
+    const call = (stays ? (await ownStays())(plain as never) : plain) as typeof plain;
     const on = (event: string, fn: (data: never) => void) => client.raw.onFrame((frame) => { const one = frame as { event?: string; data?: unknown }; if (one.event === event) fn(one.data as never); });
     await call('events.subscribe', { topics: ['chats', `chat:${chat.id}`] });
     let ids = 0;
@@ -103,8 +111,8 @@ function stage(t: { after: (fn: () => void) => void }) {
   };
 }
 
-test('Call in a window that does not know the call on the person\'s phone: the call comes here, and only the window listens', async (t) => {
-  const s = stage(t);
+each('Call in a window that does not know the call on the person\'s phone: the call comes here, and only the window listens', async (t, stays) => {
+  const s = stage(t, stays);
   const phone = await s.page(PHONE), window = await s.page(OWNER);
   await phone.tap();
   assert.deepEqual([phone.talks(), s.legs()], [true, ['device:dev_phone']]);
@@ -114,8 +122,8 @@ test('Call in a window that does not know the call on the person\'s phone: the c
 });
 
 for (const way of ['live', 'realtime', 'none'] as const) {
-  test(`Call in the window after the person took its call to the phone (first voice: ${way}): the phone alone listens, the window says where the call is and stays in, quiet`, async (t) => {
-    const s = stage(t);
+  each(`Call in the window after the person took its call to the phone (first voice: ${way}): the phone alone listens, the window says where the call is and stays in, quiet`, async (t, stays) => {
+    const s = stage(t, stays);
     const window = await s.page(OWNER), phone = await s.page(PHONE);
     await window.tap();
     const again = await s.page(OWNER, way);
@@ -130,8 +138,8 @@ for (const way of ['live', 'realtime', 'none'] as const) {
   });
 }
 
-test('its Join then brings the call to the window', async (t) => {
-  const s = stage(t);
+each('its Join then brings the call to the window', async (t, stays) => {
+  const s = stage(t, stays);
   const window = await s.page(OWNER), phone = await s.page(PHONE);
   await window.tap();
   await phone.join(s.record().id);
@@ -141,8 +149,8 @@ test('its Join then brings the call to the window', async (t) => {
 });
 
 for (const way of ['realtime', 'none'] as const) {
-  test(`a call taken by its id that another person's device holds by then (first voice: ${way}): what that device reads out is not read here too, the answer to a line heard here is`, async (t) => {
-    const s = stage(t);
+  each(`a call taken by its id that another person's device holds by then (first voice: ${way}): what that device reads out is not read here too, the answer to a line heard here is`, async (t, stays) => {
+    const s = stage(t, stays);
     const window = await s.page(OWNER), phone = await s.page(PHONE, way);
     await window.tap();
     s.someoneElse();
@@ -158,8 +166,8 @@ for (const way of ['realtime', 'none'] as const) {
 }
 
 /** Another person's window holds the call; the person of the phone and the tablet is in it with the phone, which talks. */
-async function inTheirCall(t: Parameters<typeof stage>[0]) {
-  const s = stage(t);
+async function inTheirCall(t: T, stays: boolean) {
+  const s = stage(t, stays);
   const theirs = await s.page(OWNER), phone = await s.page(PHONE), tablet = await s.page(TABLET);
   await theirs.tap();
   s.someoneElse();
@@ -168,8 +176,8 @@ async function inTheirCall(t: Parameters<typeof stage>[0]) {
   return { ...s, theirs, phone, tablet };
 }
 
-test('7.1.16: in another person\'s call, Join on the tablet brings the person\'s sound there: the phone goes quiet and stays in, the other person talks on', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: in another person\'s call, Join on the tablet brings the person\'s sound there: the phone goes quiet and stays in, the other person talks on', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   await s.tablet.join(s.record().id);
   assert.deepEqual([s.tablet.talks(), s.phone.talks(), s.theirs.talks()], [true, false, true], 'one microphone per person');
   assert.equal(s.sound(), 'device:dev_tablet');
@@ -180,22 +188,22 @@ test('7.1.16: in another person\'s call, Join on the tablet brings the person\'s
   assert.deepEqual([...s.tablet.told, ...s.phone.told], [], 'nothing to say about it');
 });
 
-test('7.1.16: Join on a tablet whose microphone does not open: the phone keeps the person\'s sound and talks on, and the tablet does not come in', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: Join on a tablet whose microphone does not open: the phone keeps the person\'s sound and talks on, and the tablet does not come in', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   const legs = s.legs(), mute = await s.page(TABLET, 'none', true);
   await assert.rejects(mute.join(s.record().id), /No microphone here/);
   assert.deepEqual([mute.talks(), s.phone.talks(), s.theirs.talks(), s.sound(), s.legs()], [false, true, true, 'device:dev_phone', legs]);
 });
 
-test('7.1.16: Call on the tablet that does not know the call: it comes there, and only the tablet listens for this person', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: Call on the tablet that does not know the call: it comes there, and only the tablet listens for this person', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   await s.tablet.tap();
   assert.deepEqual([s.tablet.talks(), s.phone.talks(), s.theirs.talks(), s.sound()], [true, false, true, 'device:dev_tablet']);
 });
 
 for (const way of ['live', 'realtime', 'none'] as const) {
-  test(`7.1.16: Call on the quiet tablet in another person's call (first voice: ${way}): no second microphone beside the phone's, said once, and it stays in`, async (t) => {
-    const s = await inTheirCall(t);
+  each(`7.1.16: Call on the quiet tablet in another person's call (first voice: ${way}): no second microphone beside the phone's, said once, and it stays in`, async (t, stays) => {
+    const s = await inTheirCall(t, stays);
     await s.tablet.join(s.record().id);
     await s.phone.join(s.record().id);
     const again = await s.page(TABLET, way);
@@ -207,8 +215,8 @@ for (const way of ['live', 'realtime', 'none'] as const) {
   });
 }
 
-test('7.1.16: the phone with the person\'s sound drops out: the quiet tablet has the sound, and Call there talks and keeps talking', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: the phone with the person\'s sound drops out: the quiet tablet has the sound, and Call there talks and keeps talking', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   await s.tablet.join(s.record().id);
   await s.phone.join(s.record().id);
   await s.phone.drop();
@@ -219,8 +227,8 @@ test('7.1.16: the phone with the person\'s sound drops out: the quiet tablet has
   assert.deepEqual([s.tablet.talks(), s.theirs.talks()], [true, true], 'the next word of the call does not make it quiet');
 });
 
-test('7.1.16: the person hangs up on the phone with their sound: the quiet tablet is out too and stays silent, the other person talks on, and Call on the tablet comes in again', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: the person hangs up on the phone with their sound: the quiet tablet is out too and stays silent, the other person talks on, and Call on the tablet comes in again', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   await s.tablet.join(s.record().id);
   await s.phone.join(s.record().id);
   await s.phone.hangUp();
@@ -231,16 +239,16 @@ test('7.1.16: the person hangs up on the phone with their sound: the quiet table
   assert.deepEqual([s.legs(), s.sound(), s.tablet.talks(), s.theirs.talks()], [['device:pc', 'device:dev_tablet'], 'device:dev_tablet', true, true]);
 });
 
-test('7.1.16: the person hangs up on the quiet tablet: only the tablet leaves, the phone talks on', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: the person hangs up on the quiet tablet: only the tablet leaves, the phone talks on', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   await s.tablet.join(s.record().id);
   await s.phone.join(s.record().id);
   await s.tablet.hangUp();
   assert.deepEqual([s.legs(), s.sound(), s.phone.talks(), s.theirs.talks()], [['device:pc', 'device:dev_phone'], 'device:dev_phone', true, true]);
 });
 
-test('7.1.16: both devices of the person drop out, one after the other: nobody has their sound then, the other person talks on, and Call brings a device back with it', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: both devices of the person drop out, one after the other: nobody has their sound then, the other person talks on, and Call brings a device back with it', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   const person = s.record().joined![0]!.personId!;
   await s.tablet.join(s.record().id);
   await s.tablet.drop();
@@ -252,8 +260,8 @@ test('7.1.16: both devices of the person drop out, one after the other: nobody h
   assert.deepEqual([again.talks(), s.sound(), s.theirs.talks()], [true, 'device:dev_phone', true]);
 });
 
-test('7.1.16: Call on the quiet tablet where no live voice can run: it says where the call is, not that a live voice failed', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: Call on the quiet tablet where no live voice can run: it says where the call is, not that a live voice failed', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   await s.tablet.join(s.record().id);
   await s.phone.join(s.record().id);
   const again = await s.page(TABLET, 'missed');
@@ -261,15 +269,15 @@ test('7.1.16: Call on the quiet tablet where no live voice can run: it says wher
   assert.deepEqual([again.talks(), again.missed, again.told.length], [false, [], 1]);
 });
 
-test('a Call that talks where no live voice can run says so once', async (t) => {
-  const s = stage(t);
+each('a Call that talks where no live voice can run says so once', async (t, stays) => {
+  const s = stage(t, stays);
   const window = await s.page(OWNER, 'missed');
   await window.tap();
   assert.deepEqual([window.talks(), window.missed, window.told], [true, ['no live voice'], []]);
 });
 
-test('7.1.16: a line said on the tablet that has the sound does not wake the phone', async (t) => {
-  const s = await inTheirCall(t);
+each('7.1.16: a line said on the tablet that has the sound does not wake the phone', async (t, stays) => {
+  const s = await inTheirCall(t, stays);
   await s.tablet.join(s.record().id);
   await s.tablet.say('Can you hear me?');
   assert.deepEqual([s.tablet.talks(), s.phone.talks(), s.theirs.talks()], [true, false, true]);

@@ -46,6 +46,10 @@
 .phero { padding: calc(var(--hdr) + clamp(56px, 10vw, 140px)) 0 clamp(48px, 7vw, 96px); border-bottom: 1px solid var(--line); }
 .phero__crumbs { display: flex; gap: 8px; font: 500 11.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 28px; }
 .phero__crumbs a:hover { color: var(--ink); }
+/* /legal/…: the same text without the header, so without the room for it */
+.legal-plain .phero { padding-top: clamp(32px, 6vw, 72px); }
+.legal-plain .toc { top: 32px; }
+.legal-plain footer { padding-bottom: 40px; }
 .phero h1 { font-size: clamp(48px, 8vw, 132px); line-height: .9; letter-spacing: -.055em; max-width: 12em; }
 .phero .lead { margin-top: 28px; }
 .phero__actions { margin-top: 34px; }
@@ -88,6 +92,8 @@
 .dark .prose h2, .dark .prose h3, .dark .prose strong { color: var(--moon); }
 
 .callout { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 14px; padding: 18px 20px; border-radius: var(--r); background: var(--white); border: 1px solid var(--line-2); font-size: 15px; color: var(--ink-2); }
+/* Without an icon the text has the whole card, not the icon's 24px column. */
+.callout > :only-child { grid-column: 1 / -1; }
 .callout .ic { width: 20px; height: 20px; color: var(--signal); margin-top: 2px; }
 .callout strong { color: var(--ink); font-weight: 500; }
 

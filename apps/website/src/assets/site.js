@@ -95,6 +95,28 @@
     const ic = $('.ic', b); if (ic) ic.outerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
   });
 
+  /* ── /download/android/: which browser is this? '' not Android · 'chrome' · 'browser' another browser, where the download
+     works too · 'app' the small browser inside another app (Instagram, LinkedIn, Discord …), where downloads often fail.
+     Only the user agent tells them apart; no page can see whether a browser may already install apps. ── */
+  const androidBrowser = (agent) => {
+    if (!/Android/i.test(agent)) return '';
+    if (/SamsungBrowser|Firefox|Fennec|Focus\/|Klar\/|EdgA|OPR\/|OPT\/|Opera|DuckDuckGo|Ddg\/|Vivaldi|YaBrowser|UCBrowser|MiuiBrowser|HuaweiBrowser|HeyTapBrowser|VivoBrowser|Silk\/|Ecosia|Kiwi/i.test(agent)) return 'browser';
+    if (/; wv\)|Version\/[\d.]+ Chrome\/|FBAN|FBAV|FB_IAB|Instagram|LinkedInApp|Discord|\bLine\/|Snapchat|Pinterest|TikTok|musical_ly|Bytedance|Twitter|MicroMessenger|GSA\//i.test(agent)) return 'app';
+    return /Chrome\/\d/.test(agent) ? 'chrome' : 'browser';
+  };
+  const inBrowser = androidBrowser(ua);
+  const inApp = inBrowser === 'app' && !$('[data-play]'); // Google Play opens from there too, only the file fails
+  if (inBrowser === 'app' || inBrowser === 'browser') $$('[data-open-chrome]').forEach((box) => {
+    const link = $('[data-chrome-link]', box);
+    const back = link.href; // no Chrome on this phone: Android opens this page again
+    link.href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(back)};end`;
+    $(`[data-chrome-${inApp ? 'app' : 'browser'}]`, box).hidden = false;
+    if (inApp) link.classList.replace('btn--ghost', 'btn--ink');
+    else $('.android-id')?.after(box); // the main button works here too: only a quiet line below it
+    box.hidden = false;
+  });
+  if (os !== 'android' && os !== 'iphone') $$('[data-pc-hint]').forEach((el) => { el.hidden = false; });
+
   /* ── on a phone, the Windows, Mac and Linux pages say where the file belongs and offer the link to send over ── */
   if (os === 'android' || os === 'iphone') $$('[data-phone-hint]').forEach((el) => { el.hidden = false; });
   $$('[data-share]').forEach((b) => {
@@ -125,10 +147,11 @@
   }, true);
 
   /* ── /download/android/?start (the home button on an Android phone): start the APK once, the steps stay on screen.
-     Only on Android, only once: the address loses ?start, so a reload or a shared link on a PC downloads nothing. ── */
+     Only on Android, only once: the address loses ?start, so a reload or a shared link on a PC downloads nothing.
+     Not inside another app (Chrome first) and not when Google Play is the main button. ── */
   if (/[?&]start\b/.test(location.search)) {
     history.replaceState(null, '', location.pathname + location.hash);
-    const dl = os === 'android' && $('a[data-dl="android"]');
+    const dl = os === 'android' && inBrowser !== 'app' && !$('[data-play]') && $('a[data-dl="android"]');
     if (dl) setTimeout(() => dl.click(), 300);
   }
 

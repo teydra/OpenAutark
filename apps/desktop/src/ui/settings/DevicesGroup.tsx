@@ -1,7 +1,7 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
 // "Agents on this phone" (the full Android app only): the phone's own switch for agents (PhoneAgentsGroup.tsx).
 // "This phone" (a phone or browser only): install, notifications, delete from this phone; where the app has no such switch also shared files and
-// "Run agents on this phone" (PhonePcRow.tsx).
+// "Run agents on this phone" (PhonePcRow.tsx); first, in the website's Lite app only, "Whole version" (FullVersionRow, 24.12.2026).
 // "Devices" (2.1.163): each person with their picture, the one using this page first, and below them their devices
 // (device-people.ts), this one first and marked; a PC inside a phone's app stands under its phone. The company's other users with their
 // devices stand in one closed list below the person's own (OtherUsers, 23.12.2026): every user removes any device there, a CEO's too. A row says whether the device
@@ -39,12 +39,13 @@ import { can, session } from '../lib/session.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { forgetThisPhone, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
+import { phoneStatus } from '../pwa/phone-companies.ts';
 import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { CompaniesField } from './CompaniesField.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, hereMark, IDS_HELP, INSIDE_THIS, insideHint, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
@@ -197,6 +198,21 @@ function OtherUsers(props: { persons: DevicePerson[]; ceo: boolean }) {
   );
 }
 
+/** The website's Lite app becomes the whole version by itself; the app alone says whether it can (never the one from Google Play). */
+function FullVersionRow() {
+  const inline = useInline();
+  if (phoneStatus.value === null || !nativeCan('fullVersion')) return null;
+  const get = () => void inline.run(() => {
+    if (!sendNative({ t: 'fullVersion' })) throw new Error('The app did not answer. Close Autark and open it again.');
+    return Promise.resolve();
+  });
+  return (
+    <Row label="Whole version" hint={FULL_VERSION_HINT} inline={inline}>
+      <button type="button" class="button small" disabled={inline.busy} onClick={get}>Get</button>
+    </Row>
+  );
+}
+
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
 function BrowserRows() {
   const inline = useInline();
@@ -214,6 +230,7 @@ function BrowserRows() {
   const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp, nativeApp });
   return (
     <Group title={hereTitle()} id="settings-this-phone">
+      <FullVersionRow />
       {!isStandalone() && !isPhoneApp() && (
         <Row label="Install app" hint={installAvailable.value ? undefined : 'Use “Add to Home Screen” in the browser menu'}>
           {installAvailable.value && <button type="button" class="button ghost small" onClick={() => void promptInstall()}>Install</button>}

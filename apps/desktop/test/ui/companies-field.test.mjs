@@ -126,7 +126,7 @@ test('Companies: folded at the bottom of Devices, one tap adds one, on the PC an
     await row('Northlight Studio').waitFor({ timeout: 5000 });
     assert.equal(await row('Northlight Studio').locator('img').count(), 1, 'its icon');
     assert.match(await row('Northlight Studio').textContent(), /On Laptop/);
-    assert.match(await row('Side Shop').textContent(), /teydra-server is offline\. Turn it on to add Side Shop\./);
+    assert.match(await row('Side Shop').textContent(), /Offline now\. Turn on teydra-server to add Side Shop\./);
     assert.equal(await row('Side Shop').getByRole('button').count(), 0, 'nothing to press while its device is off');
     assert.match(await row(LONG).textContent(), /This device was removed from .+ Adding it again needs Accept on a device that is in it\./);
     assert.equal(await sideways(), false);

@@ -16,6 +16,10 @@ export interface Profile {
   timezone: string; // IANA, default OS zone
   /** B-078 (D17): the AI's own note on how the person wants to be spoken to (≤ 600 characters; it stands on the company page). */
   notes?: string;
+  /** Which devices are shared and what stays private. Trust AI guidance only, never permissions. */
+  deviceUse?: string;
+  /** What holds for everyone in the company, on every PC of it, a member's too (devices/company-card.ts). Trust AI guidance only. */
+  companyNote?: string;
 }
 
 /** B-078 (D13): the public skill library (runtime/knowledge, track T3). */
@@ -123,7 +127,7 @@ export interface Settings {
    * `step`: the first-run layer's card – 'done' once it is through (installs finished before it existed read
    * 'done', migration 69); `completed`: the Manager finished the setup interview.
    */
-  onboarding: { completed: boolean; step: OnboardingStep };
+  onboarding: { completed: boolean; step: OnboardingStep; deviceSetup?: boolean };
   /**
    * Where reports go is the team's receiver shipped with the build (resources/feedback/receiver.json, B-055), never a
    * setting: the old repo/privateRepo/endpoint values were removed (migration 55, 23.10.2026).

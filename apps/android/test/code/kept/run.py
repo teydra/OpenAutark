@@ -60,6 +60,11 @@ stubs = {
         }
     """,
     package + ".AgentsHere": "public static void tell() {}",
+    # The real recheck needs Android; CodeAttemptTest reads that it asks the same.
+    package + ".code.AgentCode": """
+        static String runs;
+        static void recheck(android.content.Context context) { if (runs != null && !CodeSwitch.on(context, runs)) runs = null; }
+    """,
 }
 
 with TemporaryDirectory() as out:

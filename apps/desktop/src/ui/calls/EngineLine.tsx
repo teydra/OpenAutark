@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CallVoiceState, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import { Menu, Popover } from '../lib/popover.tsx';
-import { Icon } from '../lib/ui.tsx';
+import { Icon, Spinner } from '../lib/ui.tsx';
 import { loadEngines, pickEngine, pickedEngine } from './call-live-store.ts';
 import { engineLabel } from './call-sheet-model.ts';
 import { engineBadge, engineDetails } from './in-call-model.ts';
@@ -61,7 +61,7 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
       </button>
       <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-end" label="Voice of this call" width={300} class="call-engine-details">
         <div class="call-voice-list" role="radiogroup" aria-label="Voice">
-          {!offers && <p class="muted">Loading voices…</p>}
+          {!offers && <p class="muted"><Spinner inline label="Loading voices" /></p>}
           {offers?.note && <p class="muted">{offers.note}</p>}
           {offers?.engines.map((offer) => (
             <button key={offer.id} type="button" role="radio" class="call-voice-option" aria-checked={offer.id === chosen} disabled={!offer.available}

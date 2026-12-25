@@ -47,6 +47,60 @@ test('a machine is ready once its runner\'s signed line was read, not when the w
   assert.deepEqual(w.keys, [w.only().key], 'the key of this machine went into its folder');
 });
 
+test('2.1.256: a first look that took the whole start time gets one retry in the same session, never another start or send', async () => {
+  for (const answers of [true, false]) {
+    const sessions: Array<string | undefined> = [];
+    const w = world({ look: async (machine) => {
+      sessions.push(machine.session);
+      if (answers && sessions.length > 1) return READY;
+      w.clock.at += sessions.length === 2 ? -60_000 : 120_000; // not even a clock set back buys a third look
+      throw new CloudError('offline', 'Claude Code did not answer in 2 minutes.');
+    } });
+    w.machines.start();
+    await w.settled();
+    assert.deepEqual(w.calls, ['start', 'look', 'look']);
+    assert.deepEqual(sessions, ['session_new', 'session_new']);
+    assert.equal(w.only().state, answers ? 'ready' : 'failed');
+    if (!answers) assert.equal(w.only().why, 'no_answer');
+  }
+});
+
+test('2.1.256: a start whose looks this PC was too slow for says so; a look that did come through and shows nothing says that instead', async () => {
+  const slow = () => new CloudError('offline', 'Claude Code did not answer in 2 minutes.', { why: 'slow' });
+  for (const [then, why, text] of [[() => { throw slow(); }, 'slow', /^Not reachable: Claude Code on this PC took longer than 2 minutes/], [() => NOTHING, 'no_answer', /^Not reachable: No answer after 2 minutes/]] as const) {
+    let looks = 0;
+    const w = world({ look: async () => { w.clock.at += 120_000; if ((looks += 1) === 1) throw slow(); return then(); } });
+    w.machines.start();
+    await w.settled();
+    assert.deepEqual([w.calls, w.only().state, w.only().why], [['start', 'look', 'look'], 'failed', why]);
+    assert.match(machineText(w.machines.views([])[0], clockText), text);
+  }
+});
+
+test('a session removed between the timeout and the next look is not read again', async () => {
+  const w = world({ look: async (machine) => {
+    w.clock.at += 120_000;
+    w.clock.during = () => w.machines.remove(machine.id);
+    throw offline();
+  } });
+  w.machines.start();
+  await w.settled();
+  assert.deepEqual(w.calls, ['start', 'look']);
+  assert.deepEqual(w.machines.list(), []);
+});
+
+test('a plan switched off during the first timeout gets no extra look', async () => {
+  const w = world({ look: async (machine) => {
+    w.clock.at += 120_000;
+    w.put({ ...machine, off: w.clock.at });
+    throw offline();
+  } });
+  w.machines.start();
+  await w.settled();
+  assert.deepEqual(w.calls, ['start', 'look']);
+  assert.equal(w.only().why, 'no_answer');
+});
+
 test('no signed line in two minutes: failed, and it says so; nothing is asked any more', async () => {
   const w = world({ look: async () => NOTHING });
   w.machines.start();
@@ -56,7 +110,7 @@ test('no signed line in two minutes: failed, and it says so; nothing is asked an
   const calls = w.calls.length;
   await w.settled();
   assert.equal(w.calls.length, calls);
-  assert.equal(machineText(w.machines.views([])[0], clockText), 'Not reachable: No answer after 2 minutes. Check again looks once more; Try again starts a new one.');
+  assert.equal(machineText(w.machines.views([])[0], clockText), 'Not reachable: No answer after 2 minutes. Autark asks again by itself while a job waits; Check again asks now. Try again starts a new one.');
 });
 
 test('a second start does not open a second window; a failed machine starts anew under its name with a new key', async () => {
@@ -167,6 +221,7 @@ test('signed out, used up, gone and offline are four states with four sentences'
     [new CloudError('limit', 'x', { freeAt: T0 - 60_000 }), 'limit', new RegExp(`next try at ${clockText(T0 + 30 * 60_000)}$`)], // a time that is over is none
     [new CloudError('gone', 'x'), 'failed', /no longer exists\. Try again starts a new one/],
     [offline(), 'failed', /Check the internet connection/],
+    [new CloudError('offline', 'Claude Code did not answer in 2 minutes.', { why: 'slow' }), 'failed', /^Not reachable: Claude Code on this PC took longer than 2 minutes to ask it\./],
     [new CloudError('other', 'Something\nnobody has seen'), 'failed', /Claude Code said: Something nobody has seen$/],
     [new Error('EACCES repo'), 'failed', /^Not reachable: Autark could not prepare it on this PC\. EACCES repo$/],
   ];

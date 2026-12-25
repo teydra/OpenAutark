@@ -88,6 +88,20 @@ test('settings.schema.json carries the same keys, options, ranges, defaults and 
   }
 });
 
+for (const key of ['deviceUse', 'companyNote'] as const) {
+  test(`profile.${key}: no initial advice, multiline text up to 4000 characters and explicit reset`, () => {
+    const s = store();
+    const set = (value: unknown) => s.update({ profile: { [key]: value } } as never).profile[key];
+    assert.equal(s.get().profile[key], '');
+    assert.equal(set('Phone: shared\r\nLaptop: mine'), 'Phone: shared\nLaptop: mine');
+    assert.equal(set('x'.repeat(4000))?.length, 4000);
+    for (const value of ['x'.repeat(4001), 'bell \u0007', 'lone\rreturn', 42]) {
+      assert.throws(() => set(value), new RegExp(`profile\\.${key}`));
+    }
+    assert.equal(set(null), '');
+  });
+}
+
 test('B-078: profile.notes (up to 600 characters, line breaks fine) and library.publish (default on)', () => {
   assert.equal(defaults.profile.notes, '');
   assert.equal(defaults.library?.publish, true);

@@ -14,7 +14,7 @@ export type IconName =
   | 'squares-four' | 'magic-wand' | 'chat-text' | 'megaphone' | 'gear-six' | 'chart-bar' | 'shield' | 'shield-check'
   | 'arrow-clockwise' | 'arrow-counter-clockwise' | 'download-simple' | 'push-pin' | 'bell' | 'bell-slash' | 'archive' | 'trash'
   | 'pencil-simple' | 'dots-three' | 'info' | 'warning-circle' | 'exclamation-mark' | 'folder' | 'file' | 'crown' | 'lightning'
-  | 'at' | 'smiley' | 'app-window' | 'sparkle' | 'clock' | 'camera' | 'monitor' | 'command' | 'circle-notch'
+  | 'at' | 'smiley' | 'app-window' | 'sparkle' | 'clock' | 'camera' | 'monitor' | 'command'
   | 'paperclip' | 'plugs' | 'speaker-high' | 'sun' | 'arrow-bend-up-left'
   | 'git-branch' | 'git-merge' | 'arrow-right' | 'globe' | 'key'
   | 'lightbulb'

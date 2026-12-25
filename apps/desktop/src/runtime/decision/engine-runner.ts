@@ -89,6 +89,11 @@ export interface EngineRunnerDeps {
   questionFiles?: (ids: readonly string[], totalMs: number, sees: boolean) => Promise<TurnInputItem[]>;
 }
 
+/** The accounts that would cost money now: a call that may never pay (`allowPaid` false) leaves them out. */
+function payingNow(deps: Pick<EngineRunnerDeps, 'accounts' | 'clock'>): string[] {
+  return (deps.accounts.list?.() ?? []).filter((one) => paidCause(one, deps.clock.now()) !== undefined).map((one) => one.id);
+}
+
 /** B-089: the connections that are the same account at the provider as `account` (same key and address), itself excluded. */
 function sameKey(deps: Pick<EngineRunnerDeps, 'accounts'>, account: Account): Account[] {
   if (!account.secretId) return [];
@@ -177,7 +182,7 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
     // reads the setting, is told to leave those accounts out so a plan or local one answers instead.
     const lock = allowPaid === false ? { ...deps, settings: undefined } : deps;
     const paid = [
-      ...(allowPaid === false ? (deps.accounts.list?.() ?? []).filter((one) => paidCause(one, deps.clock.now()) !== undefined).map((one) => one.id) : []),
+      ...(allowPaid === false ? payingNow(deps) : []),
       ...(exclude ?? []), // 4F2: the models that just failed this question
     ];
     const cut = callSignal(deps, signal, deadlineMs); // one time limit for both attempts
@@ -248,8 +253,10 @@ export interface ChatSaid { text: string; by: string; kept: boolean; structured?
 
 /** A small model's conversation that lives as long as a call (calls/talker.ts): opened once with its stable part, one input per spoken line. */
 export interface KeptChat {
-  /** The call started: the lane is routed and, where the engine can, the session opens before the first line. Never throws. */
+  /** The call started: the lane is routed and, where the engine can, the session opens before the first line. Said again, it replaces a session whose process has ended since. Never throws. */
   open(): void;
+  /** For how long its session has been open, in ms; none while it has none, or when its process has ended. */
+  openFor?(): number | undefined;
   /** One line; lines run one after the other, so a stopped line has ended before the next one runs on its session. */
   say(line: ChatLine): Promise<ChatSaid>;
   /** The model the conversation is routed to now, and whether it runs on the person's own machine (localRuntime: its account's engine or a loopback server, not the catalog tier); none before it is routed. */
@@ -262,9 +269,10 @@ export interface KeptChat {
  * Opens such a conversation: its purpose for the route, its stable part as the system prompt and the effort it runs at.
  * 03.12.2026 (the call's gate, calls/live/gate-wiring.ts): `schema` – the answer form of every line;
  * `history` – how much of it a line without a kept session brings along (default EARLIER_LINES / EARLIER_CHARS, the call's
- * voice); `label` – the log line's name ('call voice').
+ * voice); `label` – the log line's name ('call voice'); `allowPaid` false – it never costs money, whatever the setting says (as createEngineRunner);
+ * `needs` – only a model that can do this is taken: `schema` alone is a wish, for the call's gate also reads plain text.
  */
-export type ChatOpener = (open: { purpose: string; system: string; effort?: Effort; schema?: Record<string, unknown>; history?: { lines: number; chars: number }; label?: string }) => KeptChat;
+export type ChatOpener = (open: { purpose: string; system: string; effort?: Effort; schema?: Record<string, unknown>; history?: { lines: number; chars: number }; label?: string; allowPaid?: boolean; needs?: RouteRequest['needs'] }) => KeptChat;
 
 /**
  * How the conversation so far opens a line that has no kept session to carry it: the header, then each earlier line and my
@@ -278,7 +286,7 @@ const EARLIER_LINES = 24;
 const EARLIER_CHARS = 8000;
 
 /** The route and session one kept conversation runs on. */
-interface Held { route: RouteDecision; account: Account; model: string; session?: { ref: string; generation: number } }
+interface Held { route: RouteDecision; account: Account; model: string; session?: { ref: string; generation: number }; openedAt?: number }
 
 /** One line's run on a held route: whether a session carried it, and what the engine answered. */
 interface Ran { on: Held; kept: boolean; result: EngineTurnResult }
@@ -293,7 +301,9 @@ interface Ran { on: Held; kept: boolean; result: EngineTurnResult }
  * first, so its text starts anew. Nothing it opened outlives `close`.
  */
 export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
-  return ({ purpose, system, effort, schema, history, label = 'call voice' }) => {
+  return ({ purpose, system, effort, schema, history, label = 'call voice', allowPaid, needs }) => {
+    const lock = allowPaid === false ? { ...deps, settings: undefined } : deps; // no settings: nothing may cost, an entered key neither
+    const costs = allowPaid === false ? paidCause : workCause;
     let held: Held | undefined;
     let closed = false;
     const after = serialQueue();
@@ -304,13 +314,15 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       if (!ref) return;
       try { void deps.engines.get(on.route.engine).unload?.(on.account, ref)?.catch?.(() => undefined); } catch { /* the session idles out by itself */ }
     };
+    const ended = (on: Held) => on.session !== undefined && deps.engines.get(on.route.engine).keeps?.(on.session.ref) === false;
     const letGo = () => {
       const gone = held;
       held = undefined;
       if (gone) drop(gone, gone.session?.ref);
     };
     const lane = async (exclude?: string[]): Promise<Held> => {
-      const route = await routeHelper(deps, exclude ? { exclude } : {}, effort);
+      const without = [...(allowPaid === false ? payingNow(deps) : []), ...(exclude ?? [])];
+      const route = await routeHelper(deps, { ...(needs ? { needs } : {}), ...(without.length ? { exclude: without } : {}) }, effort);
       if (exclude?.includes(route.accountId)) throw new WorkforceError('unavailable', 'No other account can run the call voice now.');
       const account = deps.accounts.get(route.accountId);
       const model = deps.catalog.get(route.modelId);
@@ -319,7 +331,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
     };
     const attempt = async (line: ChatLine, cut: AbortSignal): Promise<Ran> => {
       // 30.11.2026: a lane the cost lock holds now (the setting or its quota changed) is left for one that costs nothing
-      if (held && !paidAllowed(deps.settings) && workCause(asNow(deps, held.account), deps.clock.now(), held.model)) letGo();
+      if (held && !paidAllowed(lock.settings) && costs(asNow(deps, held.account), deps.clock.now(), held.model)) letGo();
       held ??= await lane();
       const on = held;
       const kept = on.session !== undefined;
@@ -337,7 +349,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
         if (event.type !== 'limits') return;
         try { deps.accounts.updateLimits(on.account.id, event.limits); } catch { /* bookkeeping only */ }
       };
-      const result = await runOnce(deps, on.route.engine, { account: on.account, model: on.model, effort: on.route.effort },
+      const result = await runOnce(lock, on.route.engine, { account: on.account, model: on.model, effort: on.route.effort },
         { system, input: [...before, { type: 'text', text: line.input }], signal: cut, onEvent, keep: true, ...(schema ? { schema } : {}), ...(on.session ? { session: on.session } : {}) });
       if (result.usage) { try { deps.onUsage?.({ account: on.account, route: on.route, usage: result.usage }); } catch { /* bookkeeping only */ } }
       // Real run 18.11.2026: what each line of the voice used is seen nowhere else (no run, no transcript) – one line in the log.
@@ -354,6 +366,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
         letGo(); // the next line opens a new session
       } else {
         if (on.session && on.session.ref !== session?.ref) drop(on, on.session.ref);
+        if (on.session?.ref !== session?.ref) on.openedAt = deps.clock.now();
         on.session = session; // a stopped line keeps it: the next line runs on it
       }
       return { on, kept, result };
@@ -381,18 +394,19 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       return { text: result.text, by: on.route.modelId, kept, ...(result.structured !== undefined ? { structured: result.structured } : {}), ...(result.usage ? { usage: result.usage } : {}) };
     };
     const opening = async () => {
-      if (closed || held) return;
-      const on = await lane();
-      if (closed || held) return;
+      if (held && ended(held)) letGo(); // a new one opens now, and not inside the next line
+      if (closed || held?.session) return;
+      const on = held ?? await lane(); // a route whose session could not start is tried again
+      if (closed) return;
       held = on;
       const engine = deps.engines.get(on.route.engine);
-      assertChargeAllowed(deps.settings, asNow(deps, on.account), 'call voice', { now: deps.clock.now(), model: on.model, work: true });
+      assertChargeAllowed(lock.settings, asNow(deps, on.account), label, { now: deps.clock.now(), model: on.model, ...(lock.settings ? { work: true as const } : {}) });
       if (!engine.keepOpen) { await engine.prewarm?.(on.account); return; }
       const cwd = path.join(deps.paths.temp, HELPER_DIR);
       await mkdir(cwd, { recursive: true, mode: 0o700 });
       const session = await engine.keepOpen({ account: on.account, model: on.model, effort: on.route.effort, system: { stable: system, volatile: '' }, cwd, ...(schema ? { outputSchema: schema } : {}) });
       if (closed || held !== on || on.session) drop(on, session.ref);
-      else on.session = session;
+      else { on.session = session; on.openedAt = deps.clock.now(); }
     };
     return {
       open(): void {
@@ -401,6 +415,9 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       say(line: ChatLine): Promise<ChatSaid> {
         if (closed) return Promise.reject(new WorkforceError('unavailable', 'This call voice is closed.'));
         return after(() => speak(line));
+      },
+      openFor(): number | undefined {
+        return held?.session && held.openedAt !== undefined && !ended(held) ? deps.clock.now() - held.openedAt : undefined;
       },
       route(): { model: string; local: boolean } | undefined {
         const info = held ? deps.catalog.get(held.route.modelId) : undefined;

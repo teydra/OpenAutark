@@ -19,7 +19,7 @@
 // name; devices are the owner's) with their `text` – agents/model-ask.ts – and stays the agent's own until it switches. accounts.update takes `credits` (an
 // API key holding a plan's monthly credits; the account service refuses it where no plan credits exist) and `extraUsage`.
 // 17.11.2026 (Konrad task_bgykyzcx): what makes a plan login usable or lets a plan spend – accounts.useFound, accounts.declineFound,
-// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (whether the team gets the plan too) – is the person's click:
+// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` with `ceos` (who gets the plan too) – is the person's click:
 // the desktop window or the phone (secure, 'settings'); in Secure mode an agent's `wf`, a script with the launch token and a `wf` by hand are refused,
 // in Trust AI mode they do it (14.12.2026 for this company's agents, 20.12.2026 for a session that names none, e.g. `wf --data`).
 // 22.12.2026 (2.1.112): a key runs agents without paid use on only when the person entered it: their own accounts.add, new key or
@@ -45,6 +45,7 @@ import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
 import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { paidAllowed } from '../../accounts/paid-lock.ts';
+import { anothersPlan } from '../../accounts/switches.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
 import { modelUses } from '../../models/uses.ts';
@@ -230,13 +231,14 @@ export function register(table: HandlerTable): void {
       credits: { type: ['boolean', 'null'] },
       extraUsage: { type: ['boolean', 'null'] },
       thisPcOnly: { type: ['boolean', 'null'] },
+      ceos: { type: ['boolean', 'null'], description: 'with thisPcOnly: all CEOs keep the plan, not this person alone' },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const apiKey = optText(o, 'apiKey', { max: 4096 }); // 24.4.82: "Replace key"
-    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean } = {};
+    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
     const priority = optNum(o, 'priority', { min: -10_000, max: 10_000 });
@@ -250,7 +252,7 @@ export function register(table: HandlerTable): void {
     if (extraUsage === true) personOnly(ctx, 'Allowing a plan\'s extra usage');
     if (extraUsage !== undefined) patch.extraUsage = extraUsage;
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
-    if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; }
+    if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; patch.ceos = optBool(o, 'ceos'); } // ceos: only a word beside it
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     const saved = ctx.services.accounts.update(id(o), patch);
     if (!isPersonClick(ctx.scope) || (apiKey === undefined && enabled === undefined)) return saved;
@@ -293,6 +295,8 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     // 23.12.2026: a plan is its person's – only their own click takes it from all their companies and PCs, an agent's Remove from this one
     const everywhere = optBool(o, 'everywhere') === true && plansOwner(ctx);
+    const account = ctx.services.accounts.get(id(o));
+    if (account && anothersPlan(account, ctx.services.numbers)) throw new WorkforceError('forbidden', 'Only the person who signed in to this plan can remove it. To stop using it in this company, switch it off.');
     await ctx.services.accounts.remove(id(o), everywhere ? { everywhere } : {});
     return { ok: true };
   });

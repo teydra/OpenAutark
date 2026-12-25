@@ -15,6 +15,8 @@ export interface RpcMethodInfo {
   secure?: true;
   /** A person of the organisation reaches it too ('ceo': only a CEO). */
   person?: 'member' | 'ceo';
+  /** A page of <data>/pages has it (`wf.rpc`); it has no method without this mark. */
+  page?: true;
 }
 
 export interface RpcMethodList {

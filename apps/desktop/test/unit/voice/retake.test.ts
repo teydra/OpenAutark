@@ -209,6 +209,13 @@ test('2.1.114: a voice message over 10 MB is heard again in pieces, as one text;
     assert.equal(h.row(message.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel in Freilassing.');
     assert.equal(h.row(message.id).meta?.marks?.uncertain?.length, 1, 'the unsure place stays marked');
 
+    const stop = new AbortController();
+    h.setAnswer(() => { stop.abort(); return 'The first piece.'; });
+    const again = await h.retake.best('c'.repeat(64), { fast: FAST, signal: stop.signal });
+    assert.deepEqual(again, {});
+    assert.equal(h.heard.length, 3, 'one more piece but not a second after stop');
+    assert.equal(h.heard[2].signal, stop.signal);
+
     const sound = 'b'.repeat(64);
     const call = setup({});
     call.db.run('INSERT INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, 1)', [sound, 'Sales 2026-12-20.webm', 'video/webm', 5_000_000]);

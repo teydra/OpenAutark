@@ -38,9 +38,10 @@
 import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
 import { DROP_GRACE_MS } from '../model/call-share.ts';
+import type { ResultOf } from '../api/methods.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, clearTimer, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -117,6 +118,13 @@ export class VoiceSessions {
       if (this.chats.includes(chat)) this.end(chat);
       throw error;
     }
+  }
+
+  /** 7.1.19: the call of the chat `session`, which talks since a start the link went away under; false when it is over by now. */
+  called(session: string | undefined, call: ResultOf<'calls.start'>): boolean {
+    const chat = this.chats.find((one) => one.id === session);
+    if (chat) try { entered(chat, call); } catch (error) { chat.callId = undefined; this.end(chat, (error as Error).message); } // `own`: the call goes on, this device has no sound in it
+    return chat !== undefined;
   }
 
   /** Ends the chat's conversation – without one the listening chat's. */
@@ -201,7 +209,7 @@ export class VoiceSessions {
   /** B-082: a line this device could not hear goes out as its recording – the runtime hears it (with a retry beside it). */
   private async sendAudio(chat: Chat, fileId: string): Promise<void> {
     chat.awaiting = false;
-    this.clearTimer(chat);
+    clearTimer(chat);
     this.publish();
     chat.out = (chat.out ?? 0) + 1;
     try {
@@ -262,7 +270,7 @@ export class VoiceSessions {
     // New speech supersedes the reply still awaited and what of this chat waits to be read – but not the rest of the
     // reply already being heard (08.12.2026: "sag's kurz" cut the answer under way; talking over it still stops it, bargeIn).
     chat.awaiting = false;
-    this.clearTimer(chat);
+    clearTimer(chat);
     const under = this.reading?.chat === chat ? this.reading.row : undefined;
     this.queue = this.queue.filter((reading) => reading.chat !== chat || (under !== undefined && reading.row === under));
     void this.drain(chat);
@@ -290,7 +298,7 @@ export class VoiceSessions {
     } finally {
       chat.sending = false;
       chat.out = (chat.out ?? 1) - 1;
-      if (chat.pending) { chat.awaiting = false; this.clearTimer(chat); void this.drain(chat); } // said meanwhile: out at once
+      if (chat.pending) { chat.awaiting = false; clearTimer(chat); void this.drain(chat); } // said meanwhile: out at once
       else if (this.chats.includes(chat)) this.publish();
     }
   }
@@ -318,7 +326,7 @@ export class VoiceSessions {
     if (chat.spoken.size > 200) chat.spoken = new Set([...chat.spoken].slice(-100));
     const whole = message.state === 'final' ? speakable(message.body) : '';
     chat.awaiting = false;
-    this.clearTimer(chat);
+    clearTimer(chat);
     // 3.4.68: a failed answer (the model's HTTP 500 …) is a line of the chat with its Retry, not the call's end: nothing is
     // awaited any more, the person speaks again in the same call.
     if (message.state === 'failed') { this.publish(); return; }
@@ -335,7 +343,7 @@ export class VoiceSessions {
     remember(chat, message.id, message.body);
     this.queue = this.queue.filter((reading) => reading.chat !== chat);
     chat.awaiting = false;
-    this.clearTimer(chat);
+    clearTimer(chat);
     if (this.reading?.chat === chat) { this.reading = null; this.deps.silence(); this.readNext(); }
     this.publish();
     if (this.micId && !this.reading && !this.transcribing && this.held.length) void this.drainHeld(this.micId);
@@ -390,7 +398,7 @@ export class VoiceSessions {
 
   /** The wait ends after the reply time – unless an agent still works for the chat (a running run: agents.activity): then it goes on. */
   private armTimer(chat: Chat): void {
-    this.clearTimer(chat);
+    clearTimer(chat);
     chat.cancelTimer = this.deps.after(this.deps.replyTimeoutMs ?? REPLY_TIMEOUT_MS, () => {
       chat.cancelTimer = undefined;
       if (chat.awaiting) void this.waitOn(chat);
@@ -411,17 +419,11 @@ export class VoiceSessions {
     if (next) next.callId ??= callId; else if (callId) void this.deps.rpc.call('calls.end', { callId }).catch(() => undefined);
   }
 
-  private clearTimer(chat: Chat): void {
-    const cancel = chat.cancelTimer;
-    chat.cancelTimer = undefined;
-    cancel?.();
-  }
-
   private end(chat: Chat, error?: string, publish = true): void {
     this.chats = this.chats.filter((other) => other !== chat);
     this.queue = this.queue.filter((reading) => reading.chat !== chat);
     this.held = this.held.filter((take) => take.chat !== chat);
-    this.clearTimer(chat);
+    clearTimer(chat);
     this.endCall(chat.callId);
     try { chat.release?.(); } catch { /* already released */ }
     if (this.reading?.chat === chat) { this.reading = null; this.deps.silence(); }

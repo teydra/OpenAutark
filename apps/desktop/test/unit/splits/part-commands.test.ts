@@ -30,8 +30,8 @@ const settle = async () => {
   }
 };
 const wakesOf = (w: World) => w.wakes.list('ag_ava').length;
-const statusOf = (w: World, id: string) => w.splits.get(id)!.split.status;
-const errorOf = (w: World, id: string) => w.splits.get(id)!.split.error;
+const statusOf = (w: Pick<World, 'splits'>, id: string) => w.splits.get(id)!.split.status;
+const errorOf = (w: Pick<World, 'splits'>, id: string) => w.splits.get(id)!.split.error;
 /** What the last started attempt had in its input. */
 const inputOf = (w: World, lanes = w.lanes) => lanes.turns.at(-1)!.notes.map((note) => note.text).join('\n');
 
@@ -68,10 +68,10 @@ const waitsOf = (w: World, id: string) => w.splits.list({}).flatMap((group) => g
 
 /** What running lanes are told, read on demand; `main`: a main turn of the agent that runs. */
 function hears(w: World, main?: string) {
-  const offered: Array<{ runId: string; read: () => string; take: () => void }> = [];
+  const offered: Array<{ runId: string; read: () => string; take: () => void | (() => void) }> = [];
   Object.assign(w.lanes, {
     activity: (): AgentActivity[] => (main ? [{ agentId: 'ag_ava', runId: main, conversationId: CHAT, note: '', startedAt: 0 }] : []),
-    tell: async (_agentId: string, runId: string, text: string | (() => string), _onLost?: () => void, onTold?: () => void) => {
+    tell: async (_agentId: string, runId: string, text: string | (() => string), _onLost?: () => void, onTold?: () => void | (() => void)) => {
       offered.push({ runId, read: () => (typeof text === 'string' ? text : text()), take: () => onTold?.() });
       return 'all';
     },
@@ -183,6 +183,52 @@ test('a part that waits for its command inside its turn reads the end there, and
   assert.equal(wakesOf(w), 0);
 });
 
+test('6.1.39: an end read in an attempt that then fails is in the next one\'s input; read in one that ends, it is read', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A')]);
+  const [a] = w.lanes.started;
+  const offered = hears(w);
+  const bg = await shell(w).start(a);
+  await bg.end(0, 'built');
+  offered[0].take();
+  assert.equal(offered[0].read(), '', 'it has it');
+  w.lanes.end(a, 'failed', { error: 'overloaded', retryable: true });
+  assert.equal(w.lanes.started.length, 2, 'the retry');
+  assert.match(inputOf(w), /ended – exit 0\nbuilt/, 'what the failed attempt read may be lost');
+  w.lanes.end(a, 'done', { answer: 'Built.' });
+  assert.deepEqual([statusOf(w, a), w.lanes.started.length], ['done', 2]);
+});
+
+test('6.1.39: told an end, then the run goes on in a session that never had it: the part goes on with it, and its origin reads a late one again', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A')]);
+  const [a] = w.lanes.started;
+  const offered = hears(w);
+  const bg = await shell(w).start(a);
+  await bg.end(0, 'built');
+  const unread = offered[0].take() as () => void;
+  assert.equal(offered[0].read(), '');
+  unread(); // turn.ts bindTurn
+  assert.match(offered[0].read(), /ended – exit 0\nbuilt/);
+  w.lanes.end(a, 'done', { answer: 'It runs.' });
+  assert.equal(w.lanes.started.length, 2, 'its last words did not know the end');
+  assert.match(inputOf(w), /ended – exit 0\nbuilt/);
+  w.lanes.end(a, 'done', { answer: 'Built.' });
+  assert.deepEqual([statusOf(w, a), w.lanes.started.length], ['done', 2]);
+
+  const x = world();
+  splitAndEnd(x, [part('A'), part('B')]);
+  const [first] = x.lanes.started;
+  const late = await shell(x).start(first);
+  x.lanes.end(first, 'done', { answer: 'Finished.' });
+  x.splits.markGathered('run_next', x.splits.pendingResults('ag_ava', CHAT)!.splitIds);
+  const told = hears(x, 'run_later');
+  await late.end(0, 'fine');
+  (told[0].take() as () => void)();
+  x.splits.afterParentTurn('run_later', 'done');
+  assert.match(x.splits.pendingResults('ag_ava', CHAT)?.text ?? '', /ended – exit 0\nfine/);
+});
+
 test('an end the turn did not read is in the part\'s next input, also after a failed attempt', async () => {
   const w = world();
   splitAndEnd(w, [part('A')]);
@@ -224,6 +270,39 @@ test('a note to a waiting part, or its origin calling it back, starts it at once
   assert.equal(statusOf(w, a), 'done', 'called back: it waits no more');
   await bg.end(0);
   assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /Its background command: My background command "npm test" \(bg_\w+\) ended – exit 0/);
+});
+
+test('6.1.43: "Not finished yet" waits like any other words while a command runs, also over a restart; with nothing open it is a failure', async (t) => {
+  const words = "Not done yet: the new commit's checks are still running, and I go on when they end.";
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a, b] = w.lanes.started;
+  const { start } = shell(w);
+  const first = await start(a);
+  const other = await start(b, 'build b');
+  t.after(async () => { await first.end(0); await other.end(0); }); // one still open would keep a failed test's process alive
+  const says = (one: World, id: string, text: string) => one.runs.item(one.lanes.lanes.get(id)!.runId, { kind: 'note', name: 'Answer', effectStatus: 'none', data: { answer: true, text, visibility: 'internal' } });
+  says(w, a, words);
+  w.lanes.end(a, 'failed', { unfinished: true, error: words }); // how split-turn.ts reports such an end
+  assert.deepEqual([statusOf(w, a), errorOf(w, a)], ['queued', COMMAND_WAIT]);
+  assert.equal(w.splits.get(a)!.split.attempts, 0, 'no attempt used');
+  assert.equal(wakesOf(w), 0, 'no failure is told');
+  await first.end(0, 'all green');
+  assert.equal(w.lanes.started.at(-1), a, 'it goes on');
+  assert.match(inputOf(w), /ended – exit 0\nall green\nI had ended my turn to wait for this/);
+  w.lanes.end(a, 'failed', { unfinished: true, error: 'Not finished: the server refuses my key.' });
+  assert.deepEqual([statusOf(w, a), errorOf(w, a)], ['failed', 'Not finished: the server refuses my key.'], 'nothing is open any more');
+  assert.equal(wakesOf(w), 1, 'its origin hears of it at once');
+
+  says(w, b, words);
+  w.runs.finish(w.lanes.lanes.get(b)!.runId, { status: 'done', endedAt: w.clock.now() }); // B's turn ended, the app before it was told
+  const again = w.restart();
+  again.splits.reconcile();
+  again.splits.pump();
+  assert.deepEqual([statusOf(again, b), errorOf(again, b)], ['running', undefined], 'no failure: how its command ended is unknown now, so it goes on at once');
+  assert.ok(again.lanes.started.includes(b), 'in a new attempt');
+  const input = again.lanes.turns[again.lanes.started.indexOf(b)].notes.map((note) => note.text).join('\n');
+  assert.match(input, /Autark restarted while my background command "build b" \(bg_\w+\) ran; its outcome is unknown/);
 });
 
 test('"Finished" or its own end ends the part although its command runs: its origin reads that in one quiet line', async () => {
@@ -320,6 +399,25 @@ test('a restart loses no end: the waiting part goes on, an ended part leaves its
   assert.equal(wakesOf(w), 0);
   const known = again.lanes.turns.flatMap((turn) => turn.notes.map((note) => note.text)).join('\n');
   assert.equal(known.split('"build a"').length - 1, 1, 'told once');
+});
+
+test('6.1.35: a part checks even a command last recorded waiting for memory after restart', async (t) => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a, b] = w.lanes.started;
+  Object.assign(w.services, { heavyCommands: new HeavyQueue({ now: () => Date.now(), free: () => 1.5 * 1024 ** 3, commit: () => undefined, others: () => [], tell: () => undefined }) });
+  const { run, start, children } = shell(w);
+  const first = await start(b, 'npm run build');
+  await run({ command: 'npm test', background: true }, a);
+  t.after(async () => { await first.end(0); await children[1]?.end(0); });
+  w.lanes.end(a, 'done', { answer: 'I wait.' });
+  w.lanes.end(b, 'done', { answer: 'I wait.' });
+  const again = w.restart();
+  again.splits.reconcile();
+  again.splits.pump();
+  const inputs = again.lanes.turns.flatMap((turn) => turn.notes.map((note) => note.text)).join('\n');
+  assert.match(inputs, /Before Autark restarted, the last record of my background command "npm test" \(bg_\w+\) was that it waited for memory\. It may have started since – I check its result before running it again\./);
+  assert.match(inputs, /Autark restarted while my background command "npm run build" \(bg_\w+\) ran; its outcome is unknown/);
 });
 
 test('a stopped part takes its commands with it, and nobody hears of them', async () => {

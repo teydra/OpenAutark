@@ -198,6 +198,10 @@ export interface Account {
    *  runtime/devices/sync/tables.ts). What "Use" on a found login starts with ("Only on this PC"); the person's switch in the account row
    *  changes it either way. Absent: shared with the company's PCs, as every account was before. */
   thisPcOnly?: boolean;
+  /** 24.12.2026: whose alone a plan login is, and when that was chosen. `ref`: that person's record id. With thisPcOnly and a ref
+   *  it goes to that person's own PCs only; thisPcOnly without one keeps it from the members' PCs, not from another CEO's.
+   *  `was`: whose it was before it was opened to others (runtime/accounts/only-me.ts). */
+  onlyFor?: { ref?: string; was?: string; at: number };
   /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan (a payment problem, no
    *  valid licence). Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
   hold?: AccountHold;
@@ -278,7 +282,7 @@ export interface ModelInfo {
   scores?: ModelScores;
   /** 23.12.2026: its release day ("2026-12-21", from the public price list); undefined when that list does not know the model. */
   released?: string;
-  /** 08.12.2026: our own practice line for the model (the priors' note); for one we have not tried, what the public list says of it. */
+  /** What the model is good for: the feed's text, written by a rule from others' measurements (24.12.2026, scripts/model-priors/about.mts); for one it does not know, what the public list says of it. */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
   price?: ModelPrice;
