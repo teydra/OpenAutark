@@ -479,6 +479,7 @@ final class TodoButton {
     private final BroadcastReceiver lockChanged = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
+            wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the screen was on"); // also a press so short that it is dark again before wakeThere looks
             if (off) micDraft = null;
             if (off || Intent.ACTION_USER_PRESENT.equals(intent.getAction())) lockSession = new Object();
             if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
@@ -4008,7 +4009,8 @@ final class TodoButton {
      *  drawn just now), whatever is on the screen, and while the phone is locked or dark if the person switched that on too – also with no
      *  PC in reach: what is said then is kept and becomes words of the draft once one is there (hearLater; WakeWhen names what keeps it
      *  from listening). On a dark phone nobody is at it rests (WakeRest): none of the events that come by here opens a microphone or holds the
-     *  processor then, and wakeThere alone ends it. Each state it reads calls it when it changes; between those events WakeLook says when to look again: every 2 s while the phone is in use or something goes on, hardly
+     *  processor then, and only somebody at the phone ends it (wakeThere). Each state it reads calls it when it changes; between those
+     *  events WakeLook says when to look again: every 2 s while the phone is in use or something goes on, hardly
      *  ever on a dark phone where nothing happens. A state added here needs its event, or that phone stays deaf until the rare look. Each
      *  change is one line in the phone's log, and the notice says it too. */
     private void followWake() {
@@ -4086,7 +4088,8 @@ final class TodoButton {
     }
 
     /** Who is at the phone, a few words for its log; null: nobody. By the state itself, not by the event that told of it: a rest that missed
-     *  its event would be deaf for good. Beside these only WakeSense and the words end a rest. Another app's recording and what plays are
+     *  its event would be deaf for good. Beside these only WakeSense, the words and the
+     *  screen's broadcasts (lockChanged) end a rest. Another app's recording and what plays are
      *  nobody, and words kept without a PC need nobody either: what a sleeping phone leaves unheard of them is heard later (LaterTake). */
     private String wakeThere(boolean calling) {
         if (inUse()) return "the screen is on";
