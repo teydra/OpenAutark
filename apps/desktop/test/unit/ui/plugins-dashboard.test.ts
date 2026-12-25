@@ -217,12 +217,12 @@ test('several dashboards stand side by side, each with its own icon and never th
 test('the menu of an entry ticks each dashboard on and off; the one that is open makes room for the next', async () => {
   const at = await open({ list: THREE });
   await at.press('Garden');
-  assert.deepEqual(at.menu('Garden').lines, [['[x] Garden', '[x] Weather', '[x] Sales'], ['Move up (off)', 'Move down'], ['More dashboards…']]);
+  assert.deepEqual(at.menu('Garden').lines, [['Move up (off)', 'Move down'], ['[x] Garden', '[x] Weather', '[x] Sales'], ['More dashboards…']]);
   await at.menu('Garden').pick('Garden');
   assert.deepEqual(at.calls(), [saves({ off: ['garden'] })]);
   assert.deepEqual(at.bar(), { rail: ['Weather', 'Sales'], tab: ['Weather', 'Sales'] });
   assert.equal(at.address(), '#/dashboard/weather');
-  assert.deepEqual(at.menu('Sales', true).lines, [['[ ] Garden', '[x] Weather', '[x] Sales'], ['Move left', 'Move right (off)'], ['More dashboards…']]);
+  assert.deepEqual(at.menu('Sales', true).lines, [['Move left', 'Move right (off)'], ['[ ] Garden', '[x] Weather', '[x] Sales'], ['More dashboards…']]);
   await at.menu('Weather').pick('Garden');
   assert.deepEqual(at.bar().rail, ['Garden', 'Weather', 'Sales'], 'ticked again it is back at its place');
   assert.equal(at.address(), '#/dashboard/weather', 'a tick opens nothing');
@@ -238,8 +238,8 @@ test('the name above an open dashboard opens the same menu, so nobody has to fin
   const at = await open({ list: THREE, saved: { bars: { self: { off: ['weather'] } } } });
   await at.press('Garden');
   const ticks = ['[x] Garden', '[ ] Weather', '[x] Sales'];
-  assert.deepEqual(at.heading(), { name: 'Garden', lines: [ticks, ['Move up (off)', 'Move down'], ['More dashboards…']] });
-  assert.deepEqual(at.heading(true), { name: 'Garden', lines: [ticks, ['Move left (off)', 'Move right'], ['More dashboards…']] });
+  assert.deepEqual(at.heading(), { name: 'Garden', lines: [['Move up (off)', 'Move down'], ticks, ['More dashboards…']] });
+  assert.deepEqual(at.heading(true), { name: 'Garden', lines: [['Move left (off)', 'Move right'], ticks, ['More dashboards…']] });
   assert.equal((await open({ list: [] })).heading(), 'Dashboard', 'none is open: a title and no menu');
 });
 

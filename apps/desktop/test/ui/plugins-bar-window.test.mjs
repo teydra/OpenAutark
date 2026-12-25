@@ -187,7 +187,7 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       goesOn(now, `${height} high`);
       assert.ok(whole(now) && now.box.bottom - now.box.top > 60, `${height} high, the app's own entries and some dashboards: ${JSON.stringify(now)}`);
       const [plans, profile] = await page.evaluate(() => ['.usage-stack', '.profile-button'].map((part) => document.querySelector(`.rail ${part}`).getBoundingClientRect().toJSON()));
-      assert.ok(plans.height >= 50 && plans.bottom <= profile.top && profile.height === 44 && profile.bottom <= height, `${height} high, a plan and the profile are whole: ${JSON.stringify([plans, profile])}`);
+      assert.ok(plans.height >= 104 && plans.bottom <= profile.top && profile.height === 44 && profile.bottom <= height, `${height} high, both plans and the profile are whole: ${JSON.stringify([plans, profile])}`); // 104: two badges and their gap
     }
     await both('pc-lowest');
   });
@@ -244,6 +244,7 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     }
     const [{ box }, at] = [await rail(), await onRail(id).boundingBox()];
     assert.ok(at.y >= box.top && at.y + at.height <= box.bottom, `in view: ${JSON.stringify([box, at])}`);
+    goesOn(await rail(), 'after a move into the middle');
     await shot('pc-moved');
     await wide();
   });
@@ -308,6 +309,8 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       const at = await icon.boundingBox();
       await touch('touchStart', at.x + at.width / 2, at.y + at.height / 2);
       await page.waitForTimeout(900);
+      const beneath = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[role^=menuitem]')?.textContent, [at.x + at.width / 2, at.y + at.height / 2]);
+      assert.ok(beneath, `a row of the sheet lies under the finger on ${id}, else this proves nothing`);
       await touch('touchEnd');
       await tick('Goals').waitFor({ timeout: 5_000 }).catch(async () => assert.fail(`no ticks after a long press on ${id}; in the bar: ${await names()}`));
       assert.deepEqual(await names(), before, 'lifting the finger took none out');

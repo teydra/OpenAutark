@@ -1,7 +1,8 @@
 // The dashboards in the bar: on the PC above the app's own destinations, on the phone left of them, each with its own icon.
 // With more than fit, they scroll (PC) or swipe (phone) in a stretch of their own, so Tasks, Chats and Calls never move
 // away; a soft edge that cuts through the next one shows that there are more. A right click or a long press, and the name
-// above an open dashboard, open the list of all with ticks: a tick puts one into this device's bar, no tick takes it out.
+// above an open dashboard, open its menu: a step to either side, and the list of all with ticks – a tick puts one into this
+// device's bar, no tick takes it out.
 // While there is none, a plus explains the idea once.
 // Owns: these buttons, their stretch and their menu. Never: decides what stands in the bar (plugins.ts,
 // shared/model/plugins.ts), how entries are moved (shell/arrange.ts) or draws the page (DashboardView.tsx).
@@ -53,11 +54,13 @@ export function barMenu(id: string, sideways: boolean): MenuSection[] {
   const settings = () => go.settings('plugins');
   if (!mayChange()) return [{ items: [{ label: 'Plugins…', icon: 'gear-six', onSelect: settings }] }];
   const here = new Set(bar.peek().map((plugin) => plugin.id));
+  const own = bar.peek().find((plugin) => plugin.id === id);
   return [
-    { title: 'Dashboards in the bar', items: choicesOf().map((plugin) => ({
+    // Its own moves first, under its name: below many ticks nobody finds them on the phone, nor knows what they would move.
+    ...(own && here.size > 1 ? [{ title: own.title, items: by.moves(id, sideways) }] : []),
+    { title: 'Tick what you want in the bar', items: choicesOf().map((plugin) => ({
       label: plugin.title, lead: <PluginIcon plugin={plugin} size={18} />, checked: here.has(plugin.id), onSelect: () => tick(plugin.id, !here.has(plugin.id)),
     })) },
-    ...(here.size > 1 && here.has(id) ? [{ items: by.moves(id, sideways) }] : []),
     { items: [{ label: 'More dashboards…', icon: 'plus', onSelect: settings }] }, // the ways to one, where they are managed too
   ];
 }
@@ -91,16 +94,16 @@ function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
     observer?.observe(element);
     return () => { element.removeEventListener('scroll', measure); observer?.disconnect(); };
   }, [sideways, count]);
-  // Only this stretch scrolls (scrollIntoView would move the page too), and far enough that the next entry peeks out.
+  // Only this stretch scrolls (scrollIntoView would move the page too), and far enough that a neighbour peeks out at either edge.
   const show = (id: string | undefined): void => {
     const element = box.current;
     const entry = id === undefined ? null : element?.querySelector<HTMLElement>(`[data-dashboard="${CSS.escape(id)}"]`);
     if (!element || !entry) return;
     const [outer, inner] = [element.getBoundingClientRect(), entry.getBoundingClientRect()];
-    const [start, end, size] = sideways
-      ? [inner.left - outer.left, inner.right - outer.right, inner.width]
-      : [inner.top - outer.top, inner.bottom - outer.bottom, inner.height];
-    const peek = size * PEEK;
+    const [start, end, size, room] = sideways
+      ? [inner.left - outer.left, inner.right - outer.right, inner.width, outer.width]
+      : [inner.top - outer.top, inner.bottom - outer.bottom, inner.height, outer.height];
+    const peek = Math.min(size * (1 + PEEK) / 2, room - size); // the room is whole entries and PEEK: shared by the two edges
     const shift = start < peek ? start - peek : end > -peek ? end + peek : 0;
     if (shift) element[sideways ? 'scrollLeft' : 'scrollTop'] += shift;
   };

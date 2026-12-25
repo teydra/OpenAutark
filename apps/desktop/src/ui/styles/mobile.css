@@ -109,14 +109,15 @@
   display: flex; flex: none;
   padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--line); background: var(--sidebar);
 }
-.tab-bar .tab { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 60px; min-height: 56px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+.tab-bar .tab { position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 60px; min-height: 56px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 .tab-bar .tab.active { color: var(--text); }
 .tab-bar .tab:active { background: var(--hover); }
 .tab-dashboards {
   display: flex; flex: var(--dashboards) 1 0; min-width: 0;
   overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain;
 }
-.tab-bar .tab-dashboards > .tab { flex: 1 0 var(--entry, 0px); padding: 0 4px; }
+.tab-bar .tab-dashboards > .tab { flex: 1 0 var(--entry, 0px); padding: 0 2px; }
+.tab-dashboards + .tab::before { content: ''; position: absolute; top: 12px; bottom: 12px; left: 0; width: 1px; background: var(--line); } /* as on the rail */
 .tab-dashboards.more-below { mask-image: var(--mask-fade-row-after); }
 .tab-dashboards.more-above { mask-image: var(--mask-fade-row-before); }
 .tab-dashboards.more-above.more-below { mask-image: var(--mask-fade-row-both); }
