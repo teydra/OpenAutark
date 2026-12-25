@@ -233,14 +233,14 @@ function saveRef(ref: FileRef, onlyNew: boolean): void {
   }
 }
 
-/** What files.get or a chat line said of a file this phone holds, itself or as its light copy; `late` as with keptFile. */
-export async function keptRef(id: string, late?: (ref: FileRef) => void): Promise<FileRef | undefined> {
-  if (!onPhoneLink()) return undefined;
+/** What files.get or a chat line said of a file this phone holds, itself or as its light copy. When it returns nothing, `late`
+ *  hears the storage's own answer as soon as there is one: the file's facts, or undefined – nothing is kept of it. */
+export async function keptRef(id: string, late: (ref: FileRef | undefined) => void = () => undefined): Promise<FileRef | undefined> {
   const ready = await filesReady();
   const asked = findRef(id).catch(() => undefined);
   const found = ready ? await within(asked) : SILENT;
-  if (found !== SILENT) return found;
-  if (late) void asked.then((ref) => { if (ref) late(ref); });
+  if (found && found !== SILENT) return found;
+  void asked.then(late);
   return undefined;
 }
 

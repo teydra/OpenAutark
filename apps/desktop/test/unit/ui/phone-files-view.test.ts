@@ -96,10 +96,12 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     gone: new Set<string>(),
     /** Set: an answer waits for it. */
     hold: undefined as Promise<void> | undefined,
+    /** Set: an ask without a connection is given up once this comes, as the page's own queue does after a few seconds. */
+    givesUp: undefined as Promise<void> | undefined,
     call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string }) => {
       if (method === 'files.upload') return { id: `sent-${params.name}`, name: params.name, mime: params.mime, size: Buffer.from(params.dataBase64, 'base64').length, createdAt: 1 };
       const online = () => (lab.online ? undefined : new Promise<void>((go) => { queue.push(go); }));
-      if (method === 'files.get') { lab.facts.push(params.id); await online(); return { id: params.id, name: params.id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
+      if (method === 'files.get') { lab.facts.push(params.id); if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
       assert.equal(method, 'files.piece');
       lab.asked.push(params.id);
       await online();
@@ -270,6 +272,30 @@ test('the same for what a view asks of a file before it shows it (an opened file
   answer();
   await until('the phone’s own answer', () => told.length === 1);
   assert.deepEqual(told, ['picture-1']);
+});
+
+test('the phone’s late word counts also after the ask at the PC was given up for want of a connection; a file it does not hold is refused then', async (t) => {
+  const idb = memoryIdb();
+  start(t).block('picture-1');
+  await kept(idb, 'picture-1');
+  let answer = () => undefined as void;
+  const held = new Promise<void>((go) => { answer = go; });
+  idb.late = (key) => (key === 'file-facts:' ? held : undefined);
+  const { page, lab } = start(t, { online: false, offlineKnown: true });
+  let giveUp = () => undefined as void;
+  lab.givesUp = new Promise<void>((go) => { giveUp = go; });
+  const told: string[] = [];
+  for (const id of ['picture-1', 'picture-2']) {
+    void page.fileFacts(id).then((ref: { id: string }) => { told.push(`${ref.id} is here`); }, (error: { code: string }) => { told.push(`${id}: ${error.code}`); });
+  }
+  await until('the storage is silent, so the PC is asked for both', () => lab.facts.length === 2);
+  giveUp();
+  await wait(50);
+  assert.deepEqual(told, [], 'nobody has answered yet: no connection says nothing of the file');
+  answer();
+  await until('the phone’s own answers', () => told.length === 2);
+  assert.deepEqual(told.sort(), ['picture-1 is here', 'picture-2: unavailable']);
+  await assert.rejects(page.fileFacts('picture-2'), { code: 'unavailable' }, 'and at once when the storage is quick to say so');
 });
 
 test('a kept picture in an agent’s block is there without a connection, and no word says otherwise first', async (t) => {

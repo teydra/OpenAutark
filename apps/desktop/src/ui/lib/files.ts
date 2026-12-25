@@ -23,9 +23,10 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
 import { isPersonSession } from './people.ts';
-import { FileTooLarge, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
+import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
+import { SILENT, within } from '../pwa/kept-file-rows.ts';
 import { keepPicture, keptPicture } from '../pwa/kept-pictures.ts';
 import { dropFiles, filesReady, holdsLate, keepFile, KEPT_FILE_MAX, keptFile, keptFor, keptRef, rememberRef } from '../pwa/kept-files.ts';
 
@@ -207,19 +208,26 @@ export async function storedPieces(fileId: string, max: number, take: (bytes: Ui
 /**
  * What is known of a stored file (files.get). A phone that holds the file says it at once, also without a connection, and
  * asks the PC behind it: a file the PC no longer gives this person leaves the phone. While its storage is slow the first of
- * the two answers, as in readStored.
+ * the two answers, as in readStored; an ask that only found no connection is no answer, the storage's own still comes.
  */
 export async function fileFacts(fileId: string): Promise<FileRef> {
   const ask = () => rpc.call('files.get', { id: fileId }).then((ref) => { rememberRef(ref); return ref; }, (error: unknown) => {
     if (settled(error)) void dropFiles(keptFor(fileId));
     throw error;
   });
-  let came: (ref: FileRef) => void = () => undefined;
-  const late = new Promise<FileRef>((resolve) => { came = resolve; });
+  let came: (ref: FileRef | undefined) => void = () => undefined;
+  const late = new Promise<FileRef | undefined>((resolve) => { came = resolve; });
   const held = await keptRef(fileId, came);
-  if (!held) return Promise.race([late, ask()]);
-  if (rpc.status.peek() === 'open') ask().catch(() => undefined);
-  return held;
+  if (held) {
+    if (rpc.status.peek() === 'open') ask().catch(() => undefined);
+    return held;
+  }
+  const asked = ask().catch(async (error: unknown) => {
+    const found = settled(error) ? undefined : await within(late, GIVE_UP_MS);
+    if (found && found !== SILENT) return found;
+    throw error;
+  });
+  return Promise.race([late.then((ref) => ref ?? asked), asked]);
 }
 
 const loads = new Map<string, Promise<string>>();

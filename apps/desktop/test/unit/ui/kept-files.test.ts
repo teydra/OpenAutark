@@ -314,9 +314,9 @@ test('slow storage: what is known of a kept file comes after all, too', async (t
     await keepFile('a', voice(10), { ref: ref('a') });
     start();
     const answer = slowFor(slow);
-    const came: string[] = [];
+    const came: Array<string | undefined> = [];
     let now: unknown = 'not said';
-    void keptRef('a', (known) => came.push(known.name)).then((known) => { now = known; });
+    void keptRef('a', (known) => { came.push(known?.name); }).then((known) => { now = known; });
     await rest();
     t.mock.timers.tick(2_000);
     await rest();
@@ -324,6 +324,9 @@ test('slow storage: what is known of a kept file comes after all, too', async (t
     answer();
     await rest();
     assert.deepEqual(came, ['a.mp4'], slow);
+    await keptRef('b', (known) => { came.push(known?.name); });
+    await rest();
+    assert.deepEqual(came, ['a.mp4', undefined], 'that nothing is kept is an answer, too');
   }
   phone();
 });
