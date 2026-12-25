@@ -2,7 +2,8 @@
 // came up, for what was saved without an event. One look runs at a time and at most one waits behind it: that one begins
 // after all who asked for it, so it finds for each of them what a look of their own would have found.
 // A look that stays at one kind for long says which one in the log while it still stands there – the other PCs wait for it,
-// and one that never ends would leave no trace.
+// and one that never ends would leave no trace. One that fails, also in its first step, says so there and is over: the next
+// one runs, and nobody who waited for it is refused.
 // Owns: the order of the looks and that line. Never: what a look reads or notes (pull.ts), who waits for it (serve.ts).
 
 import { unref } from '../basics.ts';
@@ -11,16 +12,18 @@ import { unref } from '../basics.ts';
 const LONG_MS = 60_000;
 
 export class Looks {
-  /** Ends with the last look asked for. */
+  /** Ends with the last look asked for; it never rejects. */
   ready: Promise<void> = Promise.resolve();
   private queued = false;
   private timer?: ReturnType<typeof setTimeout>;
   private readonly look: () => Promise<void>;
   private readonly long: (kind: string, seconds: number) => void;
+  private readonly failed: (error: unknown) => void;
 
-  constructor(look: () => Promise<void>, long: (kind: string, seconds: number) => void) {
+  constructor(look: () => Promise<void>, long: (kind: string, seconds: number) => void, failed: (error: unknown) => void) {
     this.look = look;
     this.long = long;
+    this.failed = failed;
   }
 
   /** The first look: what it notes at once is noted when this returns. */
@@ -42,5 +45,7 @@ export class Looks {
 
   stop(): void { clearTimeout(this.timer); }
 
-  private run(): Promise<void> { return this.look().finally(() => this.stop()); }
+  private async run(): Promise<void> {
+    try { await this.look(); } catch (error) { this.failed(error); } finally { this.stop(); }
+  }
 }

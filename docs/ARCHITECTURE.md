@@ -2466,8 +2466,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `agents/**`, `memory/**`, `connectors/mcp.json` and `mail.json`, security topic texts and the workspace's `skills/**` – one
   unit per file (`data:<path>` → sha256 and size, removals as tombstones); the bytes come through the one file engine
   (pieces by `sync.file` get, from the sender first), a change goes within a second through the watcher's tap and the
-  owners' events, and every root is scanned again before each link-up; a file saved here later than an arriving change
-  stays and goes back, one saved while its pull ran too. An agent's `SYSTEM.md` travels only here. **Settings**
+  owners' events, and every root is scanned again before each link-up; one pass runs and at most one waits, however many are
+  asked for, as when Windows loses the names of what changed (`kinds/scans.ts`, 25.12.2026); a file saved here later than an
+  arriving change stays and goes back, one saved while its pull ran too. An agent's `SYSTEM.md` travels only here. **Settings**
   (`kinds/settings.ts`, `settings.ts`): one unit per section with its frozen keys, per other key and per free section – all
   but `devices`, `pwa`, `security` (per PC, §7.6), `usage` and the window layout; a winning unit becomes a `settings.update`
   patch, at the first sync the joiner merges (an empty text never clears one it has) and what it kept goes back; a unit of
