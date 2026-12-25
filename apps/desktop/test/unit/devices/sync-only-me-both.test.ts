@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { Pc } from './sync-net.ts';
-import { at, ceos, company, everyone, HOST, ID, LENA, onlyMe, repo, save, settled, version } from './only-me-rig.ts';
+import { at, ceos, company, everyone, HOST, ID, LENA, onlyMe, removeAt, repo, save, settled, version } from './only-me-rig.ts';
 
 type Company = ReturnType<typeof company>;
 const all = ({ host, host2, lena, lena2 }: Company): Pc[] => [host, host2, lena, lena2];
@@ -105,6 +105,36 @@ test('the host opens the plan on their second PC, which was off, while the first
   await c.meet(c.host, c.host2);
   await atRest(c, 'the host\'s second PC is back');
   assert.deepEqual(words(c), all(c).map(() => ({ was: HOST, at: 50 })));
+});
+
+test('a plan that came to rest raises no other one: what the second PC changed of a plan Lena had removed keeps its version, and her removal stands', async (t) => {
+  const OTHER = { id: 'acc_other', email: 'other@example.com' };
+  const line = (pc: Pc) => pc.sync.core.feed.get('accounts', OTHER.id)!;
+  const c = await apart(t);
+  save(c.host, { ...ceos(), ...OTHER, label: 'Other' });
+  await together(c);
+  for (const pc of all(c)) assert.ok(repo(pc).get(OTHER.id), `${pc.id} has the other plan first`);
+  for (const pc of [c.host, c.host2]) c.part(pc, c.lena, c.lena2);
+  c.part(c.host2, c.host);
+  save(c.host, onlyMe(20));
+  ahead(c.lena, onlyMe(30, LENA), 20);
+  await settled();
+  await c.meet(c.host, c.lena, c.lena2);
+  await atRest(c, 'the host\'s first PC and Lena\'s together again');
+  c.part(c.host, c.lena, c.lena2);
+
+  removeAt(c.lena, OTHER.id);
+  save(c.host2, { ...ceos(), ...OTHER, label: 'Other, new name' });
+  const [removed, changed] = [line(c.lena).l, line(c.host2).l];
+  assert.ok(changed < version(c.lena).l, 'the second PC\'s change is behind the version that came to rest');
+  await c.meet(c.host, c.host2);
+  assert.equal(repo(c.host).get(OTHER.id)?.label, 'Other, new name');
+  assert.equal(line(c.host).l, changed, 'it keeps the version it was made with');
+
+  await together(c);
+  await atRest(c, 'all together again');
+  for (const pc of all(c)) assert.equal(repo(pc).get(OTHER.id), undefined, `${pc.id} has the other plan no more`);
+  assert.equal(line(c.lena).l, removed, 'she did not have to say it again');
 });
 
 test('a removal that names nobody meets a plan the host keeps: it stays, nobody answers, and the plan arrives again once it is opened', async (t) => {
