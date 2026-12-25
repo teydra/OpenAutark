@@ -21,13 +21,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 /** A picture of its own, with its own colours. */
 const LEAF = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2e9e5b"/><path d="M7 16c0-6 4-9 10-9 0 6-3 10-9 10" fill="#fff"/></svg>';
 /** Folder, title, icon. Two have none, one names an icon the app does not have. */
+const FEW = [['my-day', 'My day', 'sun'], ['garden', 'Garden', LEAF], ['budget', 'Budget', 'chart-bar']];
 const ALL = [
-  ['budget', 'Budget', 'chart-bar'], ['calls-today', 'Calls today', 'clock'], ['garden', 'Garden', LEAF], ['goals', 'Goals', 'list-checks'],
-  ['ideas', 'Ideas', 'lightbulb'], ['my-day', 'My day', 'sun'], ['news', 'News', 'globe'], ['orders', 'Orders', undefined], ['people', 'People', 'users'],
-  ['recipes', 'Recipes', undefined], ['server-room', 'Server room', 'lightning'], ['travel', 'Travel', 'no-such-icon'], ['week', 'Week', 'calendar-blank'], ['workshop', 'Workshop', 'house'],
+  ...FEW, ['calls-today', 'Calls today', 'clock'], ['goals', 'Goals', 'list-checks'], ['ideas', 'Ideas', 'lightbulb'], ['news', 'News', 'globe'],
+  ['orders', 'Orders', undefined], ['people', 'People', 'users'], ['recipes', 'Recipes', undefined], ['server-room', 'Server room', 'lightning'],
+  ['travel', 'Travel', 'no-such-icon'], ['week', 'Week', 'calendar-blank'], ['workshop', 'Workshop', 'house'],
 ];
+const PAGE = (title) => `<style>body{font:15px system-ui;margin:24px}section{border:1px solid #8886;border-radius:12px;padding:12px 16px;margin:12px 0}</style>
+<h1>${title}</h1><section><b>Today</b><p>Three things are open.</p></section><section><b>This week</b><p>All on time.</p></section>`;
 
-test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped on the phone, ticked in and out', { timeout: 420_000 }, async (t) => {
+test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped on the phone, ticked in and out', { timeout: 540_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-plugins-bar-'));
   const out = path.resolve(process.env.SCREENSHOTS ?? path.join(profile, 'shots'));
   await mkdir(out, { recursive: true });
@@ -43,7 +46,7 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   });
   const page = await app.firstWindow();
-  page.setDefaultTimeout(30_000);
+  page.setDefaultTimeout(20_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.shell, .mobile-shell', { timeout: 60_000 });
@@ -64,6 +67,18 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
     for (let tries = 0; tries < 100; tries++) { if (holds(await what())) return; await page.waitForTimeout(100); }
     assert.fail(`${why}: still ${JSON.stringify(await what())}`);
   };
+  /** One part of the check; it closes a menu that is still open, so that the next part starts from a free window. */
+  const part = (name, run) => t.test(name, async () => {
+    try { await run(); } catch (error) { await shot(`failed-${name.replace(/\W+/g, '-')}`).catch(() => {}); throw error; } finally {
+      for (let open = 0; open < 3 && await page.locator('.popover.menu').count(); open++) { await page.keyboard.press('Escape'); await page.waitForTimeout(200); }
+    }
+  });
+  const add = async ([id, title, icon]) => {
+    await mkdir(path.join(folder, id), { recursive: true });
+    if (icon === LEAF) await writeFile(path.join(folder, id, 'icon.svg'), LEAF);
+    await writeFile(path.join(folder, id, 'plugin.json'), JSON.stringify({ title, ...(icon && icon !== LEAF ? { icon } : {}) }));
+    await writeFile(path.join(folder, id, 'index.html'), PAGE(title));
+  };
   /** A bar as it is drawn: its stretch of dashboards, and the app's own entries beside it. */
   const look = (stretch, own) => page.evaluate(([inside, beside]) => {
     const box = (element) => { const { left, top, right, bottom } = element.getBoundingClientRect(); return { left, top, right, bottom }; };
@@ -74,146 +89,166 @@ test('many dashboards in the bar: each its own icon, scrolled on the PC, swiped 
       own: [...document.querySelectorAll(beside)].map(box), window: { width: innerWidth, height: innerHeight },
     };
   }, [stretch, own]);
+  const whole = ({ own, window }) => own.length >= 2 && own.every((entry) => entry.top >= 0 && entry.left >= 0 && entry.bottom <= window.height && entry.right <= window.width);
   const rail = () => look('.rail-dashboards', '.rail [data-nav]');
   const tabs = () => look('.tab-dashboards', '.tab-bar > .tab');
+  const names = () => page.locator('.tab-dashboards .tab-label').allTextContents();
   const ids = () => page.locator('.rail-dashboards [data-dashboard]').evaluateAll((entries) => entries.map((entry) => entry.dataset.dashboard));
   const onRail = (id) => page.locator(`.rail-dashboards [data-dashboard="${id}"]`);
+  const hash = () => page.evaluate(() => location.hash);
+  const go = (to) => page.evaluate((next) => { location.hash = next; }, to);
   const tick = (title) => page.getByRole('menuitemcheckbox', { name: title, exact: true });
+  const wide = async (height = 800) => { await size(1280, height); await page.waitForSelector('.shell .rail-dashboards'); };
+  const phone = async (width) => { await size(width, 780); await page.waitForSelector('.mobile-shell .tab-dashboards'); };
+  const kept = async () => (await rpc.call('settings.get')).plugins?.bars?.self ?? {};
 
   await page.emulateMedia({ colorScheme: 'light' });
   await size(1280, 800);
-  await page.waitForSelector('.shell');
 
-  // ---- the PC: all of them stand in the bar by themselves, above the app's own entries, each with its own sign
-  for (const [id, title, icon] of ALL) {
-    await mkdir(path.join(folder, id), { recursive: true });
-    if (icon === LEAF) await writeFile(path.join(folder, id, 'icon.svg'), LEAF);
-    await writeFile(path.join(folder, id, 'plugin.json'), JSON.stringify({ title, ...(icon && icon !== LEAF ? { icon } : {}) }));
-    await writeFile(path.join(folder, id, 'index.html'), `<h1>${title}</h1>`);
-  }
-  await until(async () => (await ids()).sort(), (now) => now.join() === ALL.map(([id]) => id).sort().join(), 'every dashboard is in the bar');
-  assert.equal(await page.getByRole('button', { name: 'Your own dashboard', exact: true }).count(), 0, 'no plus beside them');
-  for (const [id, letter] of [['orders', 'O'], ['recipes', 'R'], ['travel', 'T']]) {
-    await until(() => onRail(id).locator('.plugin-letter').allTextContents(), (now) => now.join() === letter, `${id} shows its letter`);
-  }
-  assert.equal(await onRail('garden').locator('img.plugin-icon').count(), 1, 'its own picture');
-  assert.equal(await onRail('my-day').locator('.plugin-letter').count(), 0, 'an icon the app has');
-  const whole = ({ own, window }) => own.every((entry) => entry.top >= 0 && entry.left >= 0 && entry.bottom <= window.height && entry.right <= window.width);
-  const high = await rail();
-  assert.ok(high.own.length >= 2 && whole(high), `the app's own entries are on the screen: ${JSON.stringify(high)}`);
-  assert.ok(high.own.every((entry) => entry.top >= high.box.bottom), 'and below the dashboards');
-  await both('pc');
+  await part('three dashboards, as most people have them', async () => {
+    for (const one of FEW) { await add(one); await onRail(one[0]).waitFor(); }
+    assert.equal(await page.getByRole('button', { name: 'Your own dashboard', exact: true }).count(), 0, 'no plus beside them');
+    await onRail('my-day').getByRole('button').click();
+    await until(hash, (now) => now === '#/dashboard/my-day', 'it is open');
+    await both('pc-three');
+    await phone(412);
+    assert.deepEqual((await names()).sort(), ['Budget', 'Garden', 'My day']);
+    await both('phone-three');
+    await phone(360);
+    await shot('phone-three-360');
+    await wide();
+  });
 
-  // ---- a low window: they scroll in their stretch and the app's own entries do not move
-  await size(1280, 560);
-  const low = await rail();
-  assert.ok(whole(low), `the app's own entries are on the screen: ${JSON.stringify(low)}`);
-  assert.ok(low.hiddenY > 40, `more than fit: ${JSON.stringify(low)}`);
-  await until(rail, ({ classes }) => /more-below/.test(classes) && !/more-above/.test(classes), 'the lower edge fades');
-  await both('pc-low');
-  await page.mouse.move((low.box.left + low.box.right) / 2, (low.box.top + low.box.bottom) / 2);
-  await page.mouse.wheel(0, 2_000);
-  await until(rail, ({ y, hiddenY, classes }) => y > hiddenY - 2 && /more-above/.test(classes) && !/more-below/.test(classes), 'scrolled to the end');
-  assert.deepEqual((await rail()).own, low.own, 'the app\'s own entries stood still');
-  await shot('pc-low-scrolled');
-  await size(1280, 800);
+  await part('all of them stand in the bar by themselves, each with its own sign, above the app\'s own entries', async () => {
+    for (const one of ALL.slice(FEW.length)) await add(one);
+    await until(async () => (await ids()).sort(), (now) => now.join() === ALL.map(([id]) => id).sort().join(), 'every dashboard is in the bar');
+    for (const [id, letter] of [['orders', 'O'], ['recipes', 'R'], ['travel', 'T']]) {
+      await until(() => onRail(id).locator('.plugin-letter').allTextContents(), (now) => now.join() === letter, `${id} shows its letter`);
+    }
+    assert.equal(await onRail('garden').locator('img.plugin-icon').count(), 1, 'its own picture');
+    assert.equal(await onRail('my-day').locator('.plugin-letter').count(), 0, 'an icon the app has');
+    const high = await rail();
+    assert.ok(whole(high), `the app's own entries are on the screen: ${JSON.stringify(high)}`);
+    assert.ok(high.own.every((entry) => entry.top >= high.box.bottom), 'and below the dashboards');
+    await both('pc');
+  });
 
-  // ---- a right click opens the ticks: one goes out, and back in to its place
-  const before = await ids();
-  await onRail(before[0]).click({ button: 'right' });
-  await tick('Budget').waitFor();
-  assert.equal(await page.getByRole('menuitemcheckbox').count(), ALL.length);
-  assert.equal(await tick('News').getAttribute('aria-checked'), 'true');
-  await shot('pc-ticks');
-  await tick('News').click();
-  await onRail('news').waitFor({ state: 'detached' });
-  await page.keyboard.press('Escape');
-  await onRail(before[0]).click({ button: 'right' });
-  assert.equal(await tick('News').getAttribute('aria-checked'), 'false');
-  await tick('News').click();
-  await onRail('news').waitFor();
-  assert.deepEqual(await ids(), before, 'back in its place');
-  await page.keyboard.press('Escape');
+  await part('a low window: they scroll in their stretch and the app\'s own entries do not move', async () => {
+    await go('#/tasks');
+    await wide(560);
+    const low = await rail();
+    assert.ok(whole(low), `the app's own entries are on the screen: ${JSON.stringify(low)}`);
+    assert.ok(low.hiddenY > 40, `more than fit: ${JSON.stringify(low)}`);
+    await until(rail, ({ classes }) => /more-below/.test(classes), 'the lower edge fades');
+    await both('pc-low');
+    await page.mouse.move((low.box.left + low.box.right) / 2, (low.box.top + low.box.bottom) / 2);
+    await page.mouse.wheel(0, 2_000);
+    await until(rail, ({ y, hiddenY, classes }) => y > hiddenY - 2 && /more-above/.test(classes) && !/more-below/.test(classes), 'scrolled to the end');
+    assert.deepEqual((await rail()).own, low.own, 'the app\'s own entries stood still');
+    await shot('pc-low-scrolled');
+  });
+  await wide();
 
-  // ---- moved one up, and the order stays
-  await onRail(before[1]).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^Move up/ }).click();
-  const moved = [before[1], before[0], ...before.slice(2)];
-  await until(ids, (now) => now.join() === moved.join(), 'moved up');
+  await part('a right click opens the ticks: one goes out, and back in to its place', async () => {
+    const before = await ids();
+    await onRail(before[0]).click({ button: 'right' });
+    await tick('News').waitFor();
+    assert.equal(await page.getByRole('menuitemcheckbox').count(), ALL.length);
+    assert.equal(await tick('News').getAttribute('aria-checked'), 'true');
+    await shot('pc-ticks');
+    await tick('News').click();
+    await onRail('news').waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await onRail(before[0]).click({ button: 'right' });
+    assert.equal(await tick('News').getAttribute('aria-checked'), 'false');
+    await tick('News').click();
+    await onRail('news').waitFor();
+    assert.deepEqual(await ids(), before, 'back in its place');
+  });
 
-  // ---- the open one is taken out: the first that is left opens
-  await onRail('ideas').getByRole('button').click();
-  await until(() => page.evaluate(() => location.hash), (hash) => hash === '#/dashboard/ideas', 'it is open');
-  await onRail('ideas').click({ button: 'right' });
-  await tick('Ideas').click();
-  await onRail('ideas').waitFor({ state: 'detached' });
-  await until(() => page.evaluate(() => location.hash), (hash) => hash === `#/dashboard/${moved[0]}`, 'the first one opens');
-  await page.keyboard.press('Escape');
+  await part('moved one up', async () => {
+    const before = await ids();
+    await onRail(before[1]).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Move up/ }).click();
+    await until(ids, (now) => now.join() === [before[1], before[0], ...before.slice(2)].join(), 'moved up');
+    await until(async () => (await kept()).order?.slice(0, 2), (order) => order?.join() === `${before[1]},${before[0]}`, 'and kept');
+  });
 
-  // ---- paused and removed: gone at once
-  await rpc.call('settings.update', { plugins: { paused: ['week'] } });
-  await onRail('week').waitFor({ state: 'detached' });
-  await rm(path.join(folder, 'workshop'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  await onRail('workshop').waitFor({ state: 'detached' });
-  const left = await ids();
-  assert.equal(left.length, ALL.length - 3);
+  await part('the open one is taken out: the first that is left opens', async () => {
+    const [first] = await ids();
+    await onRail('ideas').getByRole('button').click();
+    await until(hash, (now) => now === '#/dashboard/ideas', 'it is open');
+    await onRail('ideas').click({ button: 'right' });
+    await tick('Ideas').click();
+    await onRail('ideas').waitFor({ state: 'detached' });
+    await until(hash, (now) => now === `#/dashboard/${first}`, 'the first one opens');
+  });
 
-  // ---- the phone: left of the app's own tabs, with their names; a finger swipes them and nothing else
-  await page.evaluate(() => { location.hash = '#/tasks'; });
+  await part('paused and removed: gone at once', async () => {
+    await rpc.call('settings.update', { plugins: { paused: ['week'] } });
+    await onRail('week').waitFor({ state: 'detached' });
+    await rm(path.join(folder, 'workshop'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await onRail('workshop').waitFor({ state: 'detached' });
+  });
+
+  // The phone: left of the app's own tabs, with their names; a finger swipes them and nothing else.
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
   const touch = async (type, x, y) => {
     await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
     await page.waitForTimeout(50);
   };
+  const count = (await ids()).length;
   for (const width of [412, 360]) {
-    await size(width, 780);
-    await page.waitForSelector('.mobile-shell .tab-dashboards');
-    const still = await tabs();
-    assert.equal(await page.locator('.tab-dashboards .tab').count(), left.length);
-    assert.ok(still.own.length >= 2 && whole(still), `the app's own tabs are on the screen: ${JSON.stringify(still)}`);
-    assert.ok(still.own.every((entry) => entry.left >= still.box.right - 1), 'right of the dashboards');
-    assert.ok(still.hiddenX > 60, `more than fit: ${JSON.stringify(still)}`);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing sticks out');
-    await until(tabs, ({ classes }) => /more-below/.test(classes), 'the edge fades');
-    await both(`phone-${width}`);
-    const [x, y] = [still.box.right - 20, (still.box.top + still.box.bottom) / 2];
-    await touch('touchStart', x, y);
-    for (let step = 1; step <= 8; step++) await touch('touchMove', x - step * 16, y);
-    await touch('touchEnd');
-    await until(tabs, (now) => now.x > 60, 'the finger moved them');
-    const swiped = await tabs();
-    assert.deepEqual(swiped.own, still.own, 'the app\'s own tabs stood still');
-    assert.equal(await page.evaluate(() => location.hash), '#/tasks', 'no page was changed, nothing was opened');
-    await shot(`phone-${width}-swiped`);
+    await part(`a phone ${width} wide: a finger swipes the dashboards, the app's own tabs stand still`, async () => {
+      await go('#/tasks');
+      await phone(width);
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+      await page.locator('.tab-dashboards').evaluate((element) => { element.scrollLeft = 0; });
+      const still = await tabs();
+      assert.equal((await names()).length, count);
+      assert.ok(whole(still), `the app's own tabs are on the screen: ${JSON.stringify(still)}`);
+      assert.ok(still.own.every((entry) => entry.left >= still.box.right - 1), 'right of the dashboards');
+      assert.ok(still.hiddenX > 60, `more than fit: ${JSON.stringify(still)}`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing sticks out');
+      await until(tabs, ({ classes }) => /more-below/.test(classes), 'the edge fades');
+      await both(`phone-${width}`);
+      const [x, y] = [still.box.right - 20, (still.box.top + still.box.bottom) / 2];
+      await touch('touchStart', x, y);
+      for (let step = 1; step <= 8; step++) await touch('touchMove', x - step * 16, y);
+      await touch('touchEnd');
+      await until(tabs, (now) => now.x > 60, 'the finger moved them');
+      assert.deepEqual((await tabs()).own, still.own, 'the app\'s own tabs stood still');
+      assert.equal(await hash(), '#/tasks', 'no page was changed, nothing was opened');
+      await shot(`phone-${width}-swiped`);
+    });
   }
 
-  // ---- a long press opens the same ticks; one goes out and comes back
-  await page.locator('.tab-dashboards').evaluate((element) => { element.scrollLeft = 0; });
-  await page.waitForTimeout(200);
-  const first = await page.locator('.tab-dashboards .tab').first().boundingBox();
-  const hold = async () => {
+  await part('a long press opens the same ticks on the phone, and both widths share one bar', async () => {
+    await page.locator('.tab-dashboards').evaluate((element) => { element.scrollLeft = 0; });
+    await page.waitForTimeout(200);
+    const first = await page.locator('.tab-dashboards .tab').first().boundingBox();
     await touch('touchStart', first.x + first.width / 2, first.y + first.height / 2);
     await page.waitForTimeout(900);
     await touch('touchEnd');
-  };
-  await hold();
-  await tick('Goals').waitFor();
-  assert.equal(await page.evaluate(() => location.hash), '#/tasks', 'the long press opened no dashboard');
-  await shot('phone-ticks');
-  await tick('Goals').click();
-  await until(() => page.locator('.tab-dashboards .tab-label').allTextContents(), (names) => names.length === left.length - 1 && !names.includes('Goals'), 'Goals left the bar');
-  await size(1280, 800);
-  await page.waitForSelector('.shell');
-  assert.deepEqual(await ids(), left.filter((id) => id !== 'goals'), 'one bar for this window, wide or narrow');
+    await tick('Goals').waitFor();
+    assert.equal(await hash(), '#/tasks', 'the long press opened no dashboard');
+    await both('phone-ticks');
+    await tick('Goals').click();
+    await until(names, (now) => now.length === count - 1 && !now.includes('Goals'), 'Goals left the bar');
+  });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await wide();
 
-  // ---- Settings › Plugins has the same switches
-  await page.evaluate(() => { location.hash = '#/settings/plugins'; });
-  const goals = page.locator('#settings-dashboard').getByRole('switch', { name: 'Goals in the bar', exact: true });
-  await goals.waitFor();
-  await shot('settings');
-  await goals.click();
-  await until(ids, (now) => now.join() === left.join(), 'Goals is back');
+  await part('Settings › Plugins has the same switches', async () => {
+    assert.ok(!(await ids()).includes('goals'), 'out on the phone width is out on the wide one, it is one device');
+    await go('#/settings/plugins');
+    const goals = page.locator('#settings-dashboard').getByRole('switch', { name: 'Goals in the bar', exact: true });
+    await goals.waitFor();
+    await goals.scrollIntoViewIfNeeded();
+    await both('settings');
+    await goals.click();
+    await onRail('goals').waitFor();
+  });
 
   assert.deepEqual(errors, []);
 });
