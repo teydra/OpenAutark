@@ -9,7 +9,9 @@ import { effect } from '@preact/signals';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { rowLine, rowPreview } from '../../../src/ui/chat/row-preview.ts';
-import { chatsLoading, conversationMap, conversations, dropMessage, loadingSign, messages, messagesFor, putMessage, upsertChat, upsertChats } from '../../../src/ui/lib/store.ts';
+import {
+  chatsLoading, conversationMap, conversations, dropMessage, loadAll, loadError, loadingSign, messages, messagesFor, putMessage, readWhileLoading, upsertChat, upsertChats,
+} from '../../../src/ui/lib/store.ts';
 
 const line = (conversationId: string, id: string, seq: number, extra: Partial<Message> = {}): Message => ({
   id, conversationId, seq, authorId: 'ag_mira', authorKind: 'agent', kind: 'text', body: id, attachments: [], mentions: [],
@@ -56,6 +58,31 @@ test('the chats a linked device brought change the list once, and the single eve
   upsertChat(summary('ch_a', line('ch_a', 'a9', 9), 0));
   assert.deepEqual([lists, row('ch_a').unread], [1, 0], 'a read chat still arrives');
   for (const stop of stops) stop();
+});
+
+test('what comes in while the window reads its lists stays: the list it gets was read before', async (t) => {
+  const before = [summary('ch_a', line('ch_a', 'a1', 1)), summary('ch_b', line('ch_b', 'b1', 2), 4), summary('ch_c', line('ch_c', 'c1', 3), 1)];
+  let arrive = (): void => {};
+  const timers = globalThis.setTimeout; // the clocks of the day must not hold this file open
+  t.after(() => { globalThis.setTimeout = timers; loadError.value = null; });
+  globalThis.setTimeout = ((fn: () => void, ms: number) => timers(fn, ms).unref()) as typeof setTimeout;
+  (rpc as unknown as { call: unknown }).call = async (method: string, params: { conversationId: string }) => {
+    if (method === 'messages.list') return messages.get(params.conversationId)?.peek() ?? [];
+    if (method === 'chats.list') return new Promise((resolve) => { arrive = () => resolve(before); });
+    return method === 'settings.get' ? { profile: { name: 'Alex' } } : method === 'ui.state' ? { drafts: {} } : method === 'system.info' ? {} : [];
+  };
+  upsertChats(before);
+  chatsLoading.value = true;
+  const loading = loadAll();
+  await new Promise((resolve) => timers(resolve, 5));
+  readWhileLoading('ch_b');
+  upsertChats([summary('ch_a', line('ch_a', 'a9', 9), 3), summary('ch_new', line('ch_new', 'n1', 8), 1)]);
+  upsertChat(summary('ch_c', line('ch_c', 'c1', 3), 0));
+  arrive();
+  await loading;
+  assert.equal(loadError.value, null);
+  assert.deepEqual(conversations.value.map((chat) => [chat.id, chat.unread]), [['ch_a', 3], ['ch_b', 0], ['ch_c', 0], ['ch_new', 1]]);
+  assert.deepEqual([row('ch_a').lastMessageAt, ids('ch_a').at(-1)], [1009, 'a9']);
 });
 
 test('lists that lack the newest line catch up, at most twenty of them, the newest first', async () => {

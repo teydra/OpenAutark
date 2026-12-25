@@ -35,13 +35,15 @@ const heard = new Map<string, Array<(payload: unknown) => void>>();
 const emit = (name: string, payload: unknown) => { for (const fn of heard.get(name) ?? []) fn(structuredClone(payload)); };
 let calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 let answer: (params: Record<string, unknown>) => Promise<unknown>;
+let reads: ((method: string) => unknown) | undefined; // what a load gets; without it the reload after a move stays on its way
 const lost = () => new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' });
 Object.assign(rpc, {
   on(name: string, fn: (payload: unknown) => void) { heard.set(name, [...heard.get(name) ?? [], fn]); return () => undefined; },
   onOpen: () => () => undefined, subscribe: () => undefined, unsubscribe: () => undefined,
   async call(method: string, params: Record<string, unknown>) {
     calls.push({ method, params });
-    if (method === 'session.info') return new Promise(() => undefined); // the reload after the move stays on its way
+    if (reads) return reads(method);
+    if (method === 'session.info') return new Promise(() => undefined);
     return method === 'messages.send' ? answer(params) : { ok: true };
   },
 });
@@ -108,6 +110,21 @@ test('the open page, the rows, the agents, the tasks and what a window keeps per
   assert.deepEqual([lines('1.1.1'), lines('1.2.1'), lines('ch_room')], [[], [], ['Hello']], 'read again under the new id');
   assert.deepEqual(calls.map((call) => call.method), ['session.info'], 'and everything is loaded anew');
   dropTask('1.2.7');
+});
+
+test('a list the PC read before the ids moved is not shown any more', async (t) => {
+  let arrive = (): void => {};
+  t.after(() => { reads = undefined; });
+  const old = store.conversations.value;
+  reads = (method) => method === 'chats.list' ? new Promise((resolve) => { arrive = () => resolve(old); }) : method === 'session.info' ? session.peek() : [];
+  const loading = store.loadAll();
+  await pause();
+  reads = undefined;
+  emit('ids.moved', { sources: SOURCES });
+  arrive();
+  await loading;
+  assert.deepEqual(store.conversations.value.map((chat) => [chat.id, chat.title]), [['1.2.1', 'My own notes'], ['1.3.1', 'From the phone'], ['ch_room', 'Company']]);
+  assert.equal(store.loadError.value, null);
 });
 
 test('the words in a field stay in the field of the same chat, and are saved there', async () => {

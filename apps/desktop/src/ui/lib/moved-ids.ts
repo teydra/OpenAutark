@@ -12,6 +12,9 @@ export type IdMover = (id: string) => string;
 
 const followers: Array<(to: IdMover) => void> = [];
 
+/** How often the ids moved here: a list the PC read before a move names other chats now (store.ts loadAll). */
+export let moves = 0;
+
 /** A module that keeps ids of its own follows here. */
 export const onIdsMoved = (follow: (to: IdMover) => void): void => { followers.push(follow); };
 
@@ -31,6 +34,7 @@ export function moveIds(sources: ReadonlyArray<readonly [from: string, to: strin
     const source = at && by.get(`${at.user}.${at.device}`);
     return source ? `${source}.${at.counter}` : id;
   };
+  moves += 1;
   batch(() => {
     first(to);
     for (const follow of followers) follow(to);
