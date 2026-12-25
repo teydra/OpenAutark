@@ -56,7 +56,7 @@ test('the list: every name is a method, stands on it once and declares what is e
   const declared = Object.fromEntries(LISTED.map((method) => [method, table.needOf(method)]).filter(([, need]) => need !== 'open'));
   t.diagnostic(`${LISTED.length} listed, not simply open: ${JSON.stringify(declared, (_key, value: unknown) => typeof value === 'function' ? 'by its params' : value)}`);
   for (const method of LISTED) assert.ok(table.get(method), `${method} is a method`);
-  assert.deepEqual(Object.keys(declared).sort(), SWITCHED);
+  assert.deepEqual(Object.keys(declared).sort(), [...SWITCHED, 'plugins.keep'].sort(), 'plugins.keep asks for a switch from an agent alone: below it is open to the plugin in both modes');
   for (const need of Object.values(declared)) assert.ok(need !== 'person' && need !== 'person-secure');
 });
 

@@ -18,6 +18,7 @@ import { PLUGIN_WEB_CSP, Plugins } from '../../../src/runtime/plugins/service.ts
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { register } from '../../../src/runtime/rpc/handlers/plugins.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
+import { pluginData, resolveNeed } from '../../../src/runtime/security/rpc-needs.ts';
 import { clock, memoryDb, recordingBus, tempDir } from '../store/helpers.ts';
 
 const PERSON = { kind: 'owner', person: true, desktop: true };
@@ -346,7 +347,10 @@ test('a folder with a program of its own is not copied before the person has rea
 test('who may call: a dashboard is open, removing is a setup step, adding is the person at this PC', async (t) => {
   const { table, call, temp } = setup(t);
   const rules = (method: string) => [table.needOf(method), table.get(method)?.rule.secure];
-  for (const method of ['plugins.list', 'plugins.open', 'plugins.link', 'plugins.state', 'plugins.keep', 'plugins.failed']) assert.deepEqual(rules(method), ['open', true], method);
+  for (const method of ['plugins.list', 'plugins.open', 'plugins.link', 'plugins.state', 'plugins.failed']) assert.deepEqual(rules(method), ['open', true], method);
+  assert.deepEqual(rules('plugins.keep'), [pluginData, true]);
+  assert.deepEqual(resolveNeed(pluginData, { id: 'a', state: 1 }), { kind: 'open' }, 'the plugin itself writes what it keeps');
+  assert.deepEqual(resolveNeed(pluginData, { id: 'a', state: 1 }, '2.1.1'), { kind: 'switch', capability: 'setup' }, 'an agent changes a plugin with it');
   assert.deepEqual(rules('plugins.remove'), ['setup', true]);
   assert.deepEqual(rules('plugins.add'), ['person', true]);
   for (const scope of [{ kind: 'device' }, { kind: 'owner', agentId: '2.1.1' }, { kind: 'owner', person: true }]) await assert.rejects(call('plugins.add', { path: temp.dir }, scope), code('forbidden'));

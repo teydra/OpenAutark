@@ -33,7 +33,7 @@ test('each row says what is true of its plugin now, and a change reaches the ope
     garden, plugin('weather', { internet: true, internetHeld: true, createdAt: 2 }), plugin('old', { paused: true, createdAt: 3 }),
     plugin('broken', { dashboard: undefined, problem: 'It has no index.html', createdAt: 4 }),
   ] });
-  assert.match(at.text(), /GardenIt says about itself: “Beds and watering”Its dashboard is in the bar · Can use the internet, perhaps also devices in your home network/);
+  assert.match(at.text(), /GardenIt says about itself: “Beds and watering”Its dashboard is in the bar · Can use the internet, perhaps also devices in your home network and other programs on the device it is open on/);
   assert.match(at.text(), /WeatherIts dashboard is in the bar · In Secure mode it loads nothing from the internet/);
   assert.match(at.text(), /OldPaused on this PC/);
   assert.match(at.text(), /BrokenNo dashboardAsk an agent to fix this: It has no index\.html/);
@@ -203,7 +203,7 @@ test('how the code stands: resting reads as running, and what it adds is only sa
   const paused = coded('dice', { status: 'off' }, { paused: true });
   assert.match((await page({ list: [paused], secure: true })).text(), /Resume starts it again once it has your yes\./);
   assert.doesNotMatch((await page({ list: [paused], not: ['settings.update'] })).text(), /Resume/, 'no word of a button that is not there');
-  assert.match((await page({ list: [coded('both', {}, { dashboard: 'index.html', internet: true })] })).text(), /Its dashboard can use the internet, perhaps also devices in your home network/);
+  assert.match((await page({ list: [coded('both', {}, { dashboard: 'index.html', internet: true })] })).text(), /Its dashboard can use the internet, perhaps also devices in your home network and other programs on the device it is open on/);
   assert.match((await page({ list: [coded('two', { providers: ['Night', 'Day'] })] })).text(), /Connects the AI services Night, Day\. Agents that use them send them what they read and write\./);
 });
 

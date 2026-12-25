@@ -7,6 +7,7 @@
 // Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or reads a plugin's file.
 
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import { NEARBY } from '../../shared/model/plugin-access.ts';
 import { bridge } from '../lib/platform.ts';
 import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
@@ -39,14 +40,14 @@ const GOES = `Its folder goes to ${BIN}, and what it saved is deleted. What it w
 const showsLine = (plugin: PluginInfo): string => `Its dashboard is ${bar.value.some(({ id }) => id === plugin.id) ? '' : 'not '}in the bar`;
 
 /**
- * What a dashboard may load. "Perhaps": Autark does not keep it out of the home network, but a browser may. Secure mode holds
+ * What a dashboard may load. "Perhaps": Autark does not keep it out of what is nearby, but a browser may. Secure mode holds
  * whole in the PC's own window; elsewhere it is up to the browser how much of it counts (shared/files/frame-headers.ts).
  */
 function webLine(plugin: PluginInfo): string {
   const program = plugin.code !== undefined;
   if (plugin.internetHeld && !bridge) return `In Secure mode Autark blocks the internet for ${program ? 'its dashboard' : 'it'}, but a phone or browser may let some through${program ? ', and its program can use the internet' : ''}`;
   if (plugin.internetHeld) return program ? 'In Secure mode its dashboard loads nothing from the internet, but its program can use it' : 'In Secure mode it loads nothing from the internet';
-  return plugin.internet ? `${program ? 'Its dashboard can' : 'Can'} use the internet, perhaps also devices in your home network` : '';
+  return plugin.internet ? `${program ? 'Its dashboard can' : 'Can'} use the internet, perhaps also ${NEARBY}` : '';
 }
 
 /** What is true of a plugin now, in one quiet line. With a program of its own, what is said of the web is said of its dashboard alone. */
