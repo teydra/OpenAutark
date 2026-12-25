@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import type { Wire } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
@@ -86,6 +87,18 @@ for (const [how, takeBack, left] of WAYS) {
     assert.doesNotMatch(JSON.stringify(net.calls.slice(mark).filter((call) => call.from === lena.id)), /slides|doctor/);
     await back(net);
     assert.deepEqual([titles(a), titles(lena)], [['Book the room'], ['Book the room', ...left]], 'on her PC it is as she left it');
+  });
+
+  test(`a to-do a plugin of her seat made for her, ${how} by her, goes from the company`, async () => {
+    const { a, lena } = await start();
+    const by = pluginAuthor('invoices', 'Invoices');
+    const hers = todo(lena, 'Pay invoice 12', { createdBy: by });
+    todo(a, 'Sign the contract', { createdBy: by });
+    await settled();
+    assert.deepEqual(titles(a), ['Pay invoice 12', 'Sign the contract']);
+    later(lena, () => takeBack(lena, hers.id));
+    await settled();
+    assert.deepEqual(titles(a), ['Sign the contract']);
   });
 
   test(`a to-do ${how} while her PC was offline goes at the next link-up, over a change made at the company meanwhile, and a second time does nothing`, async () => {

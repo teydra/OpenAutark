@@ -14,6 +14,7 @@
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { isPluginAuthor } from '../../../shared/model/external-contacts.ts';
 import { OWNER_ALIAS } from '../../../shared/model/people.ts';
 import { COMPANY_ROOM_ID } from '../../chat/company-room.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -275,11 +276,12 @@ export function takenFrom(item: Unit, personId: string, db: Db, from: string): b
 
 /**
  * On the CEO's PC: a new to-do from the person's PC whose maker this PC does not know (an agent of their PC) is theirs
- * here – the person stands in as its maker, so its follow-ups and wakes reach someone who is here.
+ * here – the person stands in as its maker, so its follow-ups and wakes reach someone who is here. A plugin of their PC stays
+ * its maker: its words are not the person's, and nobody wakes it.
  */
 export function theirMaker<T extends Unit>(db: Db, item: T, personId: string): T {
   if (item.t !== 'tasks' || !item.row || db.get('SELECT 1 FROM tasks WHERE id = ?', [item.id])) return item;
-  const known = (id: string) => id === HUMAN_ID || id === personId || Boolean(db.get('SELECT 1 FROM agents WHERE id = ?', [id]) ?? db.get('SELECT 1 FROM people WHERE id = ?', [id]));
+  const known = (id: string) => id === HUMAN_ID || id === personId || isPluginAuthor(id) || Boolean(db.get('SELECT 1 FROM agents WHERE id = ?', [id]) ?? db.get('SELECT 1 FROM people WHERE id = ?', [id]));
   const row: Wire = { ...item.row };
   for (const column of ['created_by', 'assigned_by']) if (typeof row[column] === 'string' && !known(row[column] as string)) row[column] = personId;
   return { ...item, row };

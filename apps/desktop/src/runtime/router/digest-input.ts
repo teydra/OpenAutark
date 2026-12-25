@@ -17,6 +17,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 
@@ -148,7 +149,7 @@ export function collectDigestInput(s: DigestInputDeps, since: number, now: numbe
   try { for (const row of db.all<{ id: string; name: string }>('SELECT id, name FROM people')) people.set(String(row.id), String(row.name)); } catch { /* no people yet */ }
   const nameOf = (id: string | null | undefined): string => {
     if (!id || id === HUMAN_ID) return `${person} (person)`;
-    return read.allAgents.get(id) ?? (people.has(id) ? `${people.get(id)} (person)` : 'someone');
+    return read.allAgents.get(id) ?? (people.has(id) ? `${people.get(id)} (person)` : externalMemberLabel(id) ?? 'someone');
   };
   const streaming = db.get<{ at: number | null }>(`SELECT MIN(created_at) AS at FROM messages WHERE state = 'streaming' AND created_at > ?`, [Math.max(since, now - STREAMING_MS)])?.at;
   const through = streaming ? Math.max(since, Number(streaming) - 1) : now;

@@ -18,6 +18,7 @@
 // On a member's PC the first meeting of the person's own company stays apart from the company's, both ways (own-room.ts).
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
+import { isPluginAuthor } from '../../../shared/model/external-contacts.ts';
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import { madeByOut } from '../../company/heard.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -126,14 +127,14 @@ function wentThere(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, self: Self,
 }
 
 /**
- * On a CEO's device: the member who may take this task off it – it was made on a PC of theirs, they are its maker here and it
- * is theirs to do. All three are what this device holds, never what the sender says: the company's own tasks stay, also
- * those an agent of the company made for them on that PC.
+ * On a CEO's device: the member who may take this task off it – it was made on a PC of theirs, they are its maker here, or a
+ * plugin of that PC is, and it is theirs to do. All three are what this device holds, never what the sender says: the company's
+ * own tasks stay, also those an agent of the company made for them on that PC.
  */
 function ownerOf(s: RuntimeServices, id: string, user: UserEntry | undefined): boolean {
   if (!user || ceo(user)) return false;
   const here = s.db.get<{ by: string; kind: string; to: string | null }>('SELECT created_by AS by, assignee_kind AS kind, assignee_id AS "to" FROM tasks WHERE id = ?', [id]);
-  return here?.by === user.ref && here.kind === 'human' && here.to === user.ref && madeOnPcOf(s, id, user);
+  return here !== undefined && (here.by === user.ref || isPluginAuthor(here.by)) && here.kind === 'human' && here.to === user.ref && madeOnPcOf(s, id, user);
 }
 
 /** Whether `to`'s user may have this unit as this device holds it. */
