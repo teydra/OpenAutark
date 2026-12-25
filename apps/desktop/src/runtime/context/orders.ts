@@ -6,7 +6,8 @@
 // lines as user turns from the chat store (fresh-start.ts), a resumed one gets as a block those it was not given (its mark:
 // agents/volatile-delta.ts; after the engine compacted itself, all of them – the turn it happened in too, agents/live-again.ts). Compaction loses how-to-work and must-not lines most (arxiv
 // 2610.31778). Read from every chat of mine, however old or busy (a standing order must not fall out of a window of my
-// newest chats); bounded only by the newest OPEN lines and ORDERS_CHARS.
+// newest chats); bounded only by the newest OPEN lines and ORDERS_CHARS. While a part of me stays in a chat (splits/stays.ts), the
+// lines there since its begin are its to answer: they stand in its list and in none of my other turns.
 // Owns: which lines, their rendering and kv 'orders' (per agent: the ids taken out, which replaced which). Never: a copy of a line.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -14,6 +15,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Row } from '../db/database.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import { KvRepo } from '../store/kv.ts';
+import { heldFrom, stayOf } from '../splits/stays.ts';
 import { renderContext } from './delta.ts';
 import { bodyText, lineLabel } from './render.ts';
 import { itemText } from './items.ts';
@@ -41,6 +43,7 @@ const revision = (m: Message) => (m.editedAt === undefined ? m.id : `${m.id}@${m
 /** The revision of a person's line as it stands, for a line a turn saw whole (chat.read seq); undefined for any other message. */
 export const personRevision = (m: Message): string | undefined => (isPersons(m) && m.state !== 'streaming' ? revision(m) : undefined);
 const idOf = (key: string) => key.split('@')[0]!;
+const asJson = (map?: ReadonlyMap<string, number>) => JSON.stringify(Object.fromEntries(map ?? []));
 
 /** The replaced lines that still say what they said then: id → the id of the newer line. */
 export function replacedLines(s: RuntimeServices, agentId: string): Map<string, string> {
@@ -51,16 +54,22 @@ export function replacedLines(s: RuntimeServices, agentId: string): Map<string, 
 }
 
 /** The person's lines I have read in the chats I am in, not taken out or replaced, newest first. `reached`: how far a running turn
- *  has a chat (chat id → seq), before its read cursor moves there at the turn's end. */
-function openLines(s: RuntimeServices, agentId: string, out: string[], reached?: ReadonlyMap<string, number>): Message[] {
+ *  has a chat (chat id → seq), before its read cursor moves there at the turn's end. Without `forPart` none that a staying part
+ *  answers; with it (a split's id) only those that part has read in its own chat since it began – none when it stays nowhere. */
+function openLines(s: RuntimeServices, agentId: string, out: string[], reached?: ReadonlyMap<string, number>, forPart?: string): Message[] {
+  const stay = forPart === undefined ? undefined : stayOf(s.db, forPart);
+  if (forPart !== undefined && stay?.agentId !== agentId) return [];
+  const [range, bounds] = stay
+    ? ['m.conversation_id = ? AND x.seq > ? AND x.seq <= ?', [stay.conversationId, stay.from, Math.max(stay.seen, reached?.get(stay.conversationId) ?? 0)]]
+    : [`x.seq <= min(max(m.read_seq, ifnull((SELECT value FROM json_each(?) WHERE key = m.conversation_id), 0)),
+           ifnull((SELECT value FROM json_each(?) WHERE key = m.conversation_id), ${Number.MAX_SAFE_INTEGER}))`, [asJson(reached), asJson(heldFrom(s.db, agentId))]];
   return s.db.all<Row>(
-    `SELECT x.* FROM members m JOIN messages x ON x.conversation_id = m.conversation_id
-         AND x.seq <= max(m.read_seq, ifnull((SELECT value FROM json_each(?) WHERE key = m.conversation_id), 0))
+    `SELECT x.* FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND ${range}
      WHERE m.member_id = ? AND m.left_at IS NULL AND x.author_kind = 'human' AND x.kind IN ('text', 'answer') AND x.state <> 'streaming'
        AND json_extract(x.meta, '$.recording') IS NULL
        AND x.id || ifnull('@' || x.edited_at, '') NOT IN (SELECT value FROM json_each(?))
      ORDER BY x.created_at DESC, x.conversation_id, x.seq DESC LIMIT ?`,
-    [JSON.stringify(Object.fromEntries(reached ?? [])), agentId, JSON.stringify(out), OPEN_LINES],
+    [...bounds, agentId, JSON.stringify(out), OPEN_LINES],
   ).map(toMessage);
 }
 
@@ -77,9 +86,9 @@ export interface OpenOrders {
 
 /**
  * Without those in `given` (ids) or `held` (revisions a session holds). Word for word while they fit ORDERS_CHARS, the newest
- * served first; the dictation marks are explained once by the reader (MARKS_LEGEND). `reached`: openLines.
+ * served first; the dictation marks are explained once by the reader (MARKS_LEGEND). `reached`, `forPart`: openLines.
  */
-export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlySet<string> = new Set(), held?: ReadonlySet<string>, reached?: ReadonlyMap<string, number>): OpenOrders {
+export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlySet<string> = new Set(), held?: ReadonlySet<string>, reached?: ReadonlyMap<string, number>, forPart?: string): OpenOrders {
   const { done, replaced } = settled(s, agentId);
   const replaces = new Map<string, string[]>();
   for (const [old, by] of replacedLines(s, agentId)) replaces.set(by, [...(replaces.get(by) ?? []), old]);
@@ -88,7 +97,7 @@ export function openOrders(s: RuntimeServices, agentId: string, given: ReadonlyS
   const refs: OpenOrders['refs'] = [];
   const all: string[] = [];
   let used = 0;
-  for (const m of openLines(s, agentId, [...done, ...Object.keys(replaced)], reached)) { // newest first: what fits comes whole
+  for (const m of openLines(s, agentId, [...done, ...Object.keys(replaced)], reached, forPart)) { // newest first: what fits comes whole
     all.push(revision(m));
     if (given.has(m.id) || held?.has(revision(m))) continue;
     let text = itemText(s, agentId, { id: m.id, at: m.createdAt, message: m }, true).replace(`\n${MARKS_LEGEND}`, '');
