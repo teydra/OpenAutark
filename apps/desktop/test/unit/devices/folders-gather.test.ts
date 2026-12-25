@@ -116,7 +116,8 @@ test('an exchange with a PC starts the copy here only when it misses files of a 
   await calm(a, b, c);
   const [engine] = b.engines, store = b.folders['store'], o = engine['o'], { fetch } = o;
   const why = () => engine.problems().get('new.md');
-  o.fetch = async () => { throw new WorkforceError('unavailable', 'It cannot be reached now.'); };
+  // Neither b nor c gets the new file: once c had it, b would miss c too.
+  for (const one of [...b.engines, ...c.engines]) one['o'].fetch = async () => { throw new WorkforceError('unavailable', 'It cannot be reached now.'); };
   a.write('new.md', 'new');
   for (const one of a.engines) one.look();
   await until(() => why() === SAID.away, 'b misses it');
