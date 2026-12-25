@@ -104,6 +104,8 @@ export class LocalPage {
   private readonly shownLines = new Map<string, { line: Message; stamp: string }>();
   /** … and the chats whose newest lines were asked for (true: the phone knew them). */
   private readonly brought = new Map<string, Promise<boolean>>();
+  /** The newest lines of the chats opened before the store is read: its next part waits for them. */
+  private opened: Promise<void> | undefined;
   private readonly title = (id: string) => chatTitleOf(this.chats.get(id));
 
   constructor(units: PhoneUnits) {
@@ -118,12 +120,12 @@ export class LocalPage {
     storeRead.value = false;
     this.stops.push(this.units.onChange((changes) => { if (this.ready) this.apply(changes); else this.early.push(...changes); }));
     this.stops.push(onRead((id, lineId) => this.readLocally(id, lineId)));
-    this.stops.push(onOpen(async (id) => { if (!(await this.bring(id))) await whenStoreRead(); }));
+    this.stops.push(onOpen(async (id) => { if (!(await this.open(id))) await whenStoreRead(); }));
     // Who works is live: the running task ids lie over the stored rows (lib/task-map.ts).
     this.stops.push(effect(() => { runningIds.value = new Set(activity.value.flatMap((entry) => (entry.taskId ? [entry.taskId] : []))); }));
     await this.firstScreen(run, along).catch((error: unknown) => console.warn('[local] the first screen could not be read', error));
     // Whatever chat comes on screen from here on. A task's room is on no list, so nothing could open it before its chat is here.
-    if (run === this.run) this.stops.push(effect(() => { const id = shownConversationId.value; if (id && !this.ready) void this.bring(id); }));
+    if (run === this.run) this.stops.push(effect(() => { const id = shownConversationId.value; if (id && !this.ready) void this.open(id); }));
     shown?.();
     let whole = { chats: 0, place: (): void => undefined };
     try {
@@ -228,6 +230,21 @@ export class LocalPage {
     return coming;
   }
 
+  /**
+   * A chat comes on screen: its lines are read before the next part of the whole store. Side by side with that long read, an
+   * older chat of a big company stood empty for a third of a second (25.12.2026, measured on an emulator with 45,000 lines).
+   */
+  private open(id: string): Promise<boolean> {
+    const coming = this.bring(id);
+    if (!this.ready) this.opened = Promise.all([this.opened, coming]).then(() => undefined);
+    return coming;
+  }
+
+  /** Awaited between two steps of reading the whole store: the chats being opened go first. */
+  private async giveWay(): Promise<void> {
+    for (let waited: Promise<void> | undefined; waited !== this.opened;) { waited = this.opened; await waited; }
+  }
+
   private async newestLines(id: string, run: number): Promise<boolean> {
     const [ids, tasks, chats] = await Promise.all([
       readFirstLines(this.units.backend, id),
@@ -265,6 +282,7 @@ export class LocalPage {
         for await (const part of this.units.parts(kind, PART)) {
           if (run !== this.run) return;
           for (const row of part) take(row);
+          await this.giveWay();
         }
       } catch (error) { failed.add(kind); console.warn(`[local] ${kind} could not be read`, error); }
     };
@@ -303,6 +321,7 @@ export class LocalPage {
       if (run !== this.run) break;
       ready.set(id, make(id));
       await turn();
+      await this.giveWay();
     }
     const place = (): void => {
       const next = new Map(conversations.peek().map((chat) => [chat.id, chat]));

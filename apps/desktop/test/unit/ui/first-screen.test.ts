@@ -178,6 +178,45 @@ test('a chat tapped while the history is still being read shows its newest lines
   assert.deepEqual(calls, []);
 });
 
+for (const broken of [false, true]) {
+  test(`a chat opened while the history is read goes before its next part${broken ? ', and the history goes on when that read breaks' : ''}`, async (t) => {
+    const store = new Store();
+    fill(store, { chats: 30 }); // 3000 lines: ten parts
+    const { open, usedBefore, calls } = phone(t, store);
+    await usedBefore();
+    let parts = 0;
+    const entries = store.entries.bind(store);
+    store.entries = async (prefix, after, count) => { if (prefix === 'unit:messages/') parts += 1; return entries(prefix, after, count); };
+    const older = `unit:messages/${lineId('ch_9', 99)}`;
+    let answer: () => void = () => undefined;
+    const asked = new Promise<void>((seen) => {
+      const pick = store.pick.bind(store);
+      store.pick = async (keys) => {
+        if (keys.includes(older)) { seen(); await new Promise<void>((resolve) => { answer = resolve; }); if (broken) throw new Error('read broke'); }
+        return pick(keys);
+      };
+    });
+
+    store.hold();
+    const { whole, stands } = open();
+    assert.equal(await stands(), true);
+    await pause(20);
+    assert.deepEqual(bodies('ch_9'), [], 'it stands below the chats fetched ahead');
+    const opening = loadMessages('ch_9');
+    await asked;
+    store.release();
+    await pause(50);
+    const before = parts;
+    assert.ok(before <= 1, `the long read stands while the chat is read: ${before} parts asked for`);
+    answer();
+    await whole;
+    await opening;
+    assert.ok(parts > 9, `then all of it is read: ${parts}`);
+    assert.equal(bodies('ch_9').length, 100);
+    assert.deepEqual(calls, []);
+  });
+}
+
 /** `id`, a task with a room of its own: its chat (the room has the id of its top task) and `lines` lines in it. */
 function room(store: Store, id: string, lines = 100): void {
   store.data.set(`unit:conversations/${id}`, { l: 1, at: START, by: 'dev_a', s: chatRow(id) });
