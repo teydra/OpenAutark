@@ -26,7 +26,7 @@ import { callCompany, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { heldKey, sameName, storedPerson } from './company-keys.ts';
 import { START_MS, startCompany } from './follow-lock.ts';
-import { FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
+import { BACK_MS, FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
@@ -51,8 +51,6 @@ const STANDING_MS = 5_000;
 const TAP_MS = 390_000;
 /** With less left than this nobody more is asked: a PC says what it has within ASK_MS, and its company needs a moment to let a phone in. */
 const LEAST_MS = 10_000;
-/** So much earlier ends a PC that is asked for another one's phone: its answer is back while that one still waits. */
-const BACK_MS = 5_000;
 /** A tap on this PC ends within what one PC alone may take, however many are asked: every wait gets what is left of it. */
 const ADD_MS = START_MS + FOLLOW_MS;
 /** With less left than this no further PC is asked: the company has to start there and here. */
@@ -294,12 +292,14 @@ export class AccountOffers {
     return { offers: device ? await this.local(device) : [] };
   }
 
-  /** account.grant: the person tapped a company of this PC on their other one, and its new folder asks for its place. */
+  /** account.grant: the person tapped a company of this PC on their other one, and its new folder asks for its place. `ms`: how long that PC still waits for it; an older one does not say so and waits GRANT_MS. */
   private async grant(params: unknown, from: string): Promise<PcGrant> {
-    const { company } = (params ?? {}) as { company?: unknown };
+    const { company, ms } = (params ?? {}) as { company?: unknown; ms?: unknown };
+    const end = this.deps.now() + (typeof ms === 'number' ? Math.min(ms, GRANT_MS - BACK_MS) : GRANT_MS - BACK_MS);
+    const left = () => end - this.deps.now();
     const entry = isKey(company) && provenPc(this.deps.here(), this.record(from)) ? this.siblingWith(company) : undefined;
-    if (entry) await this.started(entry);
-    return grantForPc(this.deps.here(), this.record(from), params, this.deps);
+    if (entry) await this.started(entry, left());
+    return grantForPc(this.deps.here(), this.record(from), params, { ...this.deps, left });
   }
 
   /** account.phone: a phone of this person linked to another of their PCs tapped a company of this one. `ms`: how long that PC still waits for it; an older one does not say so and waits GRANT_MS. */

@@ -341,6 +341,71 @@ test('a company folder that took nearly all the time to start here asks no PC to
   assert.deepEqual(grants, [30_000], 'and the answer has time to come back');
 });
 
+test('a PC asked for another PC\'s place ends with the time that one gives it, or before an older one stops waiting: no company keeps a PC whose tap is over', async () => {
+  for (const [label, given, passes, comes, link] of [
+    ['given-over', 85_000, 85_000, false, 60_000], ['given-left', 85_000, 84_000, true, 60_000], ['older-over', undefined, 365_000, false, 60_000],
+    ['older-left', undefined, 364_000, true, 60_000], ['too-much', 1e12, 365_000, false, 60_000], ['short', 40_000, 0, true, 40_000],
+  ] as const) {
+    const { two, a1, a2, b1, a2Dir, b } = await twoPcs(`grant-${label}`);
+    const told: unknown[] = [], waits: Record<string, number> = {};
+    asks(a2, (call, ms, params) => {
+      if (call !== 'Desk account.grant') return;
+      told.push([ms, params.ms]);
+      if (given === undefined) delete params.ms; else params.ms = given;
+    });
+    loopback.before = (method, _, ms) => { waits[method] = ms; if (method === 'profiles.takePc') a1.clock.advance(passes); };
+    const adding = two.offers(a2Dir).addHere(b);
+    if (comes) assert.ok('ok' in await adding, label); else await assert.rejects(adding, { message: NOT_NOW.error }, label);
+    assert.deepEqual(told, [[370_000, 365_000]], `${label}: Desk is told a little less than Laptop waits`);
+    assert.equal(waits['profiles.linkPc'], link, label);
+    assert.deepEqual(listed(b1, 'pc'), comes ? ['Desk', 'Laptop'] : ['Desk'], label);
+    loopback.before = undefined;
+  }
+});
+
+test('a new folder that asks for its place when the tap is nearly over gets none: the other PC is not asked without an end', async () => {
+  const { two, a2, b1, a2Dir, b } = await twoPcs('grant-back');
+  const told: unknown[] = [];
+  asks(a2, (call, ms, params) => { if (call === 'Desk account.grant') told.push([ms, params.ms]); });
+  let passes = 665_000;
+  loopback.before = (method) => { if (method === 'profiles.takeFollow') a2.clock.advance(passes); };
+  await assert.rejects(two.offers(a2Dir).addHere(b), { message: NOT_NOW.error });
+  assert.deepEqual(told, []);
+  assert.deepEqual(listed(b1, 'pc'), ['Desk']);
+  passes = 664_000;
+  assert.ok('ok' in await two.offers(a2Dir).addHere(b));
+  assert.deepEqual(told, [[6_000, 1_000]]);
+  assert.deepEqual(listed(b1, 'pc'), ['Desk', 'Laptop']);
+});
+
+test('a company on the other PC that takes the whole tap to start is not asked to let this PC in', async () => {
+  const { one, two, a1, a1Dir, a2Dir, b1Dir, b } = await twoPcs('grant-start');
+  const { open } = (one.offers(a1Dir) as unknown as { deps: OffersDeps }).deps;
+  let takes = 365_000;
+  starts(one, a1Dir, { open: async (input) => { const done = await open(input); a1.clock.advance(takes); return done; } });
+  one.quit(b1Dir);
+  const before = loopback.calls.length;
+  await assert.rejects(two.offers(a2Dir).addHere(b), { message: NOT_NOW.error });
+  assert.ok(one.devs.has(b1Dir), 'it did start');
+  assert.ok(!loopback.calls.slice(before).includes('profiles.linkPc'));
+  assert.deepEqual(listed(one.devs.get(b1Dir)!, 'pc'), ['Desk']);
+  one.quit(b1Dir);
+  takes = 364_000;
+  assert.ok('ok' in await two.offers(a2Dir).addHere(b));
+  assert.deepEqual(listed(one.devs.get(b1Dir)!, 'pc'), ['Desk', 'Laptop']);
+});
+
+test('a company on the other PC that does not start is waited for only as long as this PC waits', async () => {
+  const { one, two, a1, a2, a1Dir, a2Dir, b1Dir, b } = await twoPcs('grant-never');
+  one.quit(b1Dir);
+  starts(one, a1Dir, { startMs: undefined, open: async () => undefined, time: { now: () => a1.clock.now(), wait: async (ms) => { a1.clock.advance(ms); } } });
+  asks(a2, (call, _, params) => { if (call === 'Desk account.grant') params.ms = 60_000; });
+  const start = a1.clock.now();
+  await assert.rejects(two.offers(a2Dir).addHere(b), { message: NOT_NOW.error });
+  const took = a1.clock.now() - start;
+  assert.ok(took >= 60_000 && took < 62_000, `Desk waited ${took} ms for it`);
+});
+
 test('a company folder that does not start here for the next PC is waited for only as long as the whole tap has', async () => {
   const { one, a1, a1Dir, g } = await gardenElsewhere('end-no-start');
   const grants: string[] = [];

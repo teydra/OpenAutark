@@ -54,6 +54,8 @@ const TAKE_FOLLOW_MS = 380_000;
 export const FOLLOW_MS = 400_000;
 /** The new folder's call outlasts the grant it waits for by this, also when a tap has less time left. */
 const WAY_MS = FOLLOW_MS - GRANT_MS;
+/** So much earlier ends a PC that is asked over the link: its answer is back while the one that asked still waits. */
+export const BACK_MS = 5_000;
 const pending = new Map<string, PcApproval & { folder: string; wanted(): boolean }>();
 /** A follow under way, by its ticket; `granted`: its grant went to the new folder, which may join with it any moment. */
 interface Follow { folder: string; key: string; grant(device: JoinerInfo): Promise<unknown>; granted?: true }
@@ -136,9 +138,10 @@ const grantOf = (reply: unknown): PcGrant => {
  * account.grant: the grant of this PC's company `company` for the new folder (`device`, its own key) of the person's own PC,
  * through the sibling here that holds the company – it decides by its own rules (service.ts linkPc), by the name this
  * company's list has for that PC and the mark this company knows it by (`isDevice`), never by a name it gives itself.
+ * Once nobody waits for it any more (`left`), nothing is granted: the company would keep a PC whose folder is gone.
  */
-export async function grantForPc(here: Here, record: Linked, params: unknown, checks: Checks & { isDevice?(key: string, mark: string): boolean } = {}): Promise<PcGrant> {
-  const { read = heldKey, runs = companyRuns, call = callCompany } = checks;
+export async function grantForPc(here: Here, record: Linked, params: unknown, checks: Checks & { isDevice?(key: string, mark: string): boolean; left?(): number } = {}): Promise<PcGrant> {
+  const { read = heldKey, runs = companyRuns, call = callCompany, left = () => Infinity } = checks;
   const { company, device, mark } = (params ?? {}) as { company?: unknown; device?: unknown; mark?: unknown };
   const own = provenPc(here, record);
   const pc = parseJoiner(device);
@@ -146,11 +149,12 @@ export async function grantForPc(here: Here, record: Linked, params: unknown, ch
   if (!own || !mine || typeof company !== 'string' || pc?.kind !== 'pc' || pc.pub === own.pub) return deny();
   const entry = mine.others.find((other) => runs(dirOf(here.app, other)) && read(dirOf(here.app, other)) === company);
   if (!entry) return deny();
+  if (left() <= 0) throw unavailable(NOT_ADDED);
   const ticket = randomBytes(32).toString('hex');
   const known = isMark(mark) && checks.isDevice?.(own.pub, mark) ? { mark } : {};
-  pending.set(ticket, { pc: { ...pc, name: own.name }, person: own.person, ...known, folder: entry.folder, wanted: () => provenPc(here, record) !== undefined });
+  pending.set(ticket, { pc: { ...pc, name: own.name }, person: own.person, ...known, folder: entry.folder, wanted: () => left() > 0 && provenPc(here, record) !== undefined });
   try {
-    return grantOf(await call(dirOf(here.app, entry), 'profiles.linkPc', { folder: mine.own.folder, ticket }, { timeoutMs: LINK_MS }));
+    return grantOf(await call(dirOf(here.app, entry), 'profiles.linkPc', { folder: mine.own.folder, ticket }, { timeoutMs: Math.min(LINK_MS, left()) }));
   } finally { pending.delete(ticket); }
 }
 
@@ -316,7 +320,12 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
     const open = () => deps.open({ id, ...(existsSync(path.join(dir, DB_FILE)) ? {} : { create: true, start: 'join' as const }), background: true });
     await startCompany(dir, { runs, open, startMs: Math.min(startMs, left() - 2 * WAY_MS), time });
     if (left() < 2 * WAY_MS) throw unavailable(NOT_ADDED); // too late for a grant and the way back
-    follow = { folder: folderOf({ id }), key, grant: (device) => { const mark = deps.mark?.(); return deps.mesh(peer, 'account.grant', { company: key, device, ...(mark ? { mark } : {}) }, undefined, Math.min(GRANT_MS, left() - WAY_MS)); } };
+    const grant = async (device: JoinerInfo): Promise<unknown> => { // the other PC hears how long this one waits and ends before it: nothing is granted to a tap that is over
+      const ms = Math.min(GRANT_MS, left() - WAY_MS), mark = deps.mark?.();
+      if (ms <= BACK_MS) throw unavailable(NOT_ADDED);
+      return deps.mesh(peer, 'account.grant', { company: key, device, ms: ms - BACK_MS, ...(mark ? { mark } : {}) }, undefined, ms);
+    };
+    follow = { folder: folderOf({ id }), key, grant };
     follows.set(ticket, follow);
     await call(dir, 'profiles.followPc', { ticket, folder: mine.own.folder }, { timeoutMs: Math.min(FOLLOW_MS, left()) });
     deps.log.info('a company of the person came here', { folder: folderOf({ id }) });
