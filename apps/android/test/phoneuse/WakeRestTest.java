@@ -56,6 +56,8 @@ public final class WakeRestTest {
                 "each tap is the next choice, and the fourth is the first again: " + rows);
         check(WakeRest.after(15) == 15 && WakeRest.after(WakeRest.ALWAYS) == WakeRest.ALWAYS && WakeRest.after(7) == WakeRest.USUAL && WakeRest.next(7) == WakeRest.USUAL,
                 "a stored number that is no choice counts as the usual one, never as always");
+        check(WakeRest.back(true).equals("Power button or a lift wakes it") && WakeRest.back(false).equals("The power button wakes it"),
+                "a lift is promised only on a phone that feels it");
     }
 
     public static void main(String[] args) {
