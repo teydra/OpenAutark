@@ -31,7 +31,7 @@ import { writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
 import { heldKey, keysHere, storedKey, type KeyRead } from './company-keys.ts';
-import { freeLock, heldSince, lockFree, lockOf, startCompany, takeLock, type Time } from './follow-lock.ts';
+import { START_MS, freeLock, heldSince, lockFree, lockOf, startCompany, takeLock, type Time } from './follow-lock.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** This company among the person's others: the PC's companies and its own numbers. */
@@ -51,7 +51,9 @@ const TAKE_MS = 15_000;
 const LINK_MS = 60_000;
 export const GRANT_MS = 370_000;
 const TAKE_FOLLOW_MS = 380_000;
-const FOLLOW_MS = 400_000;
+export const FOLLOW_MS = 400_000;
+/** The new folder's call outlasts the grant it waits for by this, also when a tap has less time left. */
+const WAY_MS = FOLLOW_MS - GRANT_MS;
 const pending = new Map<string, PcApproval & { folder: string; wanted(): boolean }>();
 /** A follow under way, by its ticket; `granted`: its grant went to the new folder, which may join with it any moment. */
 interface Follow { folder: string; key: string; grant(device: JoinerInfo): Promise<unknown>; granted?: true }
@@ -185,6 +187,8 @@ export interface FollowDeps extends Here, Checks {
   /** How long a company has to start, and the clock (tests). */
   startMs?: number;
   time?: Time;
+  /** What is left of the tap's time (company-offers.ts addHere): no wait takes longer. */
+  left?(): number;
   /** company.remove (main/company-remove.ts): a new folder whose follow failed goes again, so no empty company stays. */
   remove?(input: { id: string }): Promise<unknown>;
 }
@@ -291,7 +295,7 @@ export async function followedBy(deps: Pick<FollowDeps, 'app' | 'ownKey' | 'read
  * joined. Answers with the folder's id; a failure is told in words for the person who tapped.
  */
 export async function followCompany(deps: FollowDeps, peer: string, key: string): Promise<string> {
-  const { runs = companyRuns, call = callCompany, startMs, time } = deps;
+  const { runs = companyRuns, call = callCompany, startMs = START_MS, time, left = () => Infinity } = deps;
   const root = deps.app.companies?.dir;
   const mine = siblings(deps.app);
   if (!root || !mine?.own.profile) throw unavailable('This PC cannot add a company now.');
@@ -310,10 +314,11 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
     made = { id, dir };
     writeAtomic(path.join(dir, FOLLOW_FILE), JSON.stringify({ key, from: mine.own.folder }));
     const open = () => deps.open({ id, ...(existsSync(path.join(dir, DB_FILE)) ? {} : { create: true, start: 'join' as const }), background: true });
-    await startCompany(dir, { runs, open, startMs, time });
-    follow = { folder: folderOf({ id }), key, grant: (device) => { const mark = deps.mark?.(); return deps.mesh(peer, 'account.grant', { company: key, device, ...(mark ? { mark } : {}) }, undefined, GRANT_MS); } };
+    await startCompany(dir, { runs, open, startMs: Math.min(startMs, left() - 2 * WAY_MS), time });
+    if (left() < 2 * WAY_MS) throw unavailable(NOT_ADDED); // too late for a grant and the way back
+    follow = { folder: folderOf({ id }), key, grant: (device) => { const mark = deps.mark?.(); return deps.mesh(peer, 'account.grant', { company: key, device, ...(mark ? { mark } : {}) }, undefined, Math.min(GRANT_MS, left() - WAY_MS)); } };
     follows.set(ticket, follow);
-    await call(dir, 'profiles.followPc', { ticket, folder: mine.own.folder }, { timeoutMs: FOLLOW_MS });
+    await call(dir, 'profiles.followPc', { ticket, folder: mine.own.folder }, { timeoutMs: Math.min(FOLLOW_MS, left()) });
     deps.log.info('a company of the person came here', { folder: folderOf({ id }) });
     return id;
   } catch (error) {

@@ -2181,7 +2181,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   ordinary request and waits for an Accept. A phone that deleted its only company keeps the goodbye and shows it with its
   request (`shared/company/about.ts` `back`); there only a device that left by itself needs no Accept. Remove names the
   person's other companies on this PC that have the device too and can take it out of them as well
-  (`remote/remove-elsewhere.ts`).
+  (`remote/remove-elsewhere.ts`). A company that cannot tell is named as one that may have it: a PC has its own key in each
+  company, and what a device says it is (`devices/marks.ts`) is known only for a phone that linked since this PC started.
 * **Join codes** (2.1.87, 21.12.2026; `runtime/remote/invites.ts`, `shared/company/invite.ts`): for a PC with nobody at it
   (a cloud VM, a server), an Accept given ahead. `devices.invite {name?, role?, revoke?}` or Settings › Devices › Join code
   (`InviteRows.tsx`, `remote.invite`/`remote.invites`/`remote.revokeInvite`) makes `AJ1-<Company ID>-<43 chars>`: the

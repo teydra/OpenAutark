@@ -82,7 +82,7 @@ import { systemEnvironment } from '../settings/defaults.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { AccountOffers } from '../remote/company-offers.ts';
 import { RemoveElsewhere } from '../remote/remove-elsewhere.ts';
-import { addingHere, useByHand } from '../remote/profile-pc.ts';
+import { addingHere, proven, useByHand } from '../remote/profile-pc.ts';
 import { PlanOffers } from '../remote/plan-offers.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
@@ -263,7 +263,7 @@ export function createDevices(input: DevicesInput): Devices {
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key) });
   const devicesRepo = new DevicesRepo(s.db);
   const entries = oneEntry({ s, selfKey: company.selfKey, mesh, company, repo: devicesRepo, end: endHere }); // one device is one entry
-  const ownRemovals = new OwnRemovals({ db: s.db, clock: s.clock, log: s.log, bus: s.bus, numbers: () => s.numbers, company, mesh, person: (ref) => s.people?.get(ref) }); // which devices their own person took out
+  const ownRemovals = new OwnRemovals({ db: s.db, clock: s.clock, log: s.log, bus: s.bus, numbers: () => s.numbers, company, mesh, person: (ref) => s.people?.get(ref), proven: (key) => proven({ db: s.db, numbers: s.numbers }, 'pc', key) }); // which devices their own person took out
   ownRemovals.start();
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
@@ -429,7 +429,7 @@ export function createDevices(input: DevicesInput): Devices {
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
   const removal = { list: () => s.devices.list(), keyOf: (id: string) => devicesRepo.get(id)?.publicKey, everywhere: (key: string) => company.remove(key), phone: (id: string) => pwa.revoke(id), pc: (id: string) => mesh.revoke(id) };
-  const elsewhere = new RemoveElsewhere({ here: () => ({ app: s.host.app, db: s.db, numbers: s.numbers }), selfKey: company.selfKey, log: s.log, mark: (key) => entries.marks.saidBy(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), away: async () => (await offers.forThisPc()).map(({ name }) => name), removal: { ...removal, everywhere: (key) => ownRemovals.remove(key) } });
+  const elsewhere = new RemoveElsewhere({ here: () => ({ app: s.host.app, db: s.db, numbers: s.numbers }), selfKey: company.selfKey, log: s.log, mark: (key) => entries.marks.saidBy(key), marked: (key) => entries.marks.marked(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key), away: async () => (await offers.forThisPc()).map(({ name }) => name), removal: { ...removal, everywhere: (key) => ownRemovals.remove(key) } });
   for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet }, removal })) s.tools.register(tool);
   registerDeviceHandlers(mesh, { services: () => s, computer: input.computer });
   s.browserRead = browserReader(input.browser); // B-080: web.fetch's way past a bot check, in every mode

@@ -42,6 +42,8 @@ export interface OwnRemovalsDeps {
   mesh: Pick<DeviceMesh, 'register' | 'call' | 'online'>;
   /** The company's person with this record id, for who left and who never joined; not known: they count. */
   person(ref: string): Person | undefined;
+  /** Whether that PC of the list really is its person's (remote/profile-pc.ts proven): only such a one hears the notes and is believed. */
+  proven(key: string): boolean;
 }
 
 const isNote = (value: unknown): value is OwnRemoval => {
@@ -148,7 +150,7 @@ export class OwnRemovals {
     const user = numbers?.self()?.user;
     const key = new DevicesRepo(this.deps.db).get(deviceId)?.publicKey;
     const listed = numbers && user !== undefined && key !== this.deps.company.selfKey ? liveDevice(numbers, key) : undefined;
-    return listed?.kind === 'pc' && listed.user === user;
+    return key !== undefined && listed?.kind === 'pc' && listed.user === user && this.deps.proven(key);
   }
 
   private tellAll(): void {

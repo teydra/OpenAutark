@@ -303,18 +303,18 @@ export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>
 /** The box in Remove's question for a device of the person's own; the names of the companies stand under it, and only those are meant (24.12.2026). */
 export const ALSO_REMOVE = 'Also remove it from these companies';
 /**
- * What Remove says of the way back (runtime/remote/standing.ts). `where`: the person's other companies that have the device –
- * undefined while they are asked, 'unknown' when that failed, null for a device that is not the person's own. `also`: the box is ticked.
+ * What Remove says of the way back (runtime/remote/standing.ts). `where`: the person's other companies that have the device or
+ * may have it – undefined while they are asked, 'unknown' when that failed, null for a device that is not the person's own. `also`: the box is ticked.
  */
 export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceElsewhere | 'unknown' | null | undefined, also: boolean): string {
   if (device.self || where === 'unknown') return 'To come back, it may have to be let in again on a device of the company.'; // self: another PC removes this one
   if (where === null) return 'To come back, it has to be let in again on a device of the company.';
   if (!where) return 'Checking your other companies…';
-  const { companies, unasked } = where;
+  const { companies, maybe } = where;
   const still = companies.length && !also ? `This ${device.kind === 'phone' ? 'phone' : 'PC'} is still in ${listed(companies.map(({ name }) => name))}. From there it can come back with one tap.` : '';
-  const maybe = unasked.length ? `${listed(unasked)} could not be asked. If it is there too, it can come back from there with one tap.` : '';
-  if (also) return [maybe, 'A company you have only on another PC keeps it until you remove it there.'].filter(Boolean).join(' '); // the box reaches the companies of one PC
-  return [still, maybe].filter(Boolean).join(' ') || 'It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.';
+  const look = maybe.length ? `It may be in ${listed(maybe)} too. Look there: from there it could come back with one tap.` : '';
+  if (also) return [look, 'A company you have only on another PC keeps it until you remove it there.'].filter(Boolean).join(' '); // the box reaches the companies of one PC
+  return [still, look].filter(Boolean).join(' ') || 'It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.';
 }
 /** Companies that were to remove it too and did not. */
 export const stillIn = (device: string, companies: string[]) => ({ title: `${device} is still in ${listed(companies)}`, body: 'It could not be removed there. Open that company and remove it there.' });

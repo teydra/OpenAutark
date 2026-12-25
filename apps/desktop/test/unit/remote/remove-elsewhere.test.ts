@@ -1,6 +1,7 @@
 // "Also remove it from these companies" (24.12.2026; runtime/remote/remove-elsewhere.ts): Remove asks which other companies
-// of the person on this PC have the device, and with the box ticked it leaves those too, each by its own rules. One test per
-// case: with the box, without it, refused by one, a company that is closed; a phone and a PC; who is asked nothing; what a ticket is good for.
+// of the person on this PC have the device or may have it, and with the box ticked it leaves the ones that do, each by its own
+// rules. One test per case: with the box, without it, refused by one, a company that is closed, one that was restarted, PCs that
+// give no answer; a phone and a PC; who is asked nothing; what a ticket is good for.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { folderOf } from '../../../src/shared/model/companies.ts';
@@ -32,13 +33,15 @@ async function inBoth(label: string, winery = false) {
   return { ...rig, phone, c1: c1!, id: phone.idIn(rig.a1) };
 }
 
-test('Remove names the other companies of the person that have the phone, and the ones that could not be asked', async () => {
+test('Remove names the other companies of the person that have the phone, and the ones that may have it', async () => {
   const { one, a1Dir, b1, c1Dir, phone, id } = await inBoth('else-names');
-  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [{ folder: SHOP_FOLDER, name: SHOP }], unasked: [WINERY] }, 'the winery is closed');
+  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [{ folder: SHOP_FOLDER, name: SHOP }], maybe: [WINERY] }, 'the winery is closed');
 
   const c1 = await one.run(c1Dir);
   await settle(20);
-  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [{ folder: SHOP_FOLDER, name: SHOP }], unasked: [] }, 'it runs and does not have the phone');
+  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [{ folder: SHOP_FOLDER, name: SHOP }], maybe: [] }, 'it runs and does not have the phone');
+  await new Phone('Old Pixel').accepted(c1);
+  assert.deepEqual((await askElsewhere(one, a1Dir, id))!.maybe, [], 'nor with another phone of theirs, which it can tell apart');
   await phone.accepted(c1);
   assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies.map(({ name }) => name).sort(), [SHOP, WINERY]);
 
@@ -61,7 +64,7 @@ test('without the box it leaves this company only; the question says where it st
   withBea(a1, b1);
   const where = await askElsewhere(one, a1Dir, id);
   assert.equal(comesBack({ kind: 'phone', self: false }, where, false),
-    'This phone is still in Side Shop. From there it can come back with one tap. Winery could not be asked. If it is there too, it can come back from there with one tap.');
+    'This phone is still in Side Shop. From there it can come back with one tap. It may be in Winery too. Look there: from there it could come back with one tap.');
   assert.deepEqual(await pressRemove(one, a1Dir, id), { ok: true });
   assert.deepEqual(phones(a1, b1), [[], ['Pixel']]);
 
@@ -95,7 +98,51 @@ test('a company that may not remove the device here leaves it in the others too'
   assert.deepEqual(phones(a1, b1), [['Pixel'], ['Pixel']]);
 });
 
-test('a PC has its own key in each company, and is found there by what it says about itself', async () => {
+test('a phone is known by the mark another company kept, also after that one was restarted; after a restart of this company it is known again once it was linked', async () => {
+  const { one, a1Dir, b1Dir, phone, id } = await inBoth('else-restart');
+  const shop = { folder: SHOP_FOLDER, name: SHOP };
+  one.quit(b1Dir);
+  const b1 = await one.run(b1Dir);
+  await settle(20);
+  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [shop], maybe: [WINERY] }, 'the shop was restarted');
+
+  one.quit(a1Dir);
+  const a1 = await one.run(a1Dir);
+  await settle(20);
+  a1.repo.patch(id, { revokedAt: undefined, status: 'offline' }); // only the rig's `quit` takes the rows out of the network
+  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [], maybe: [SHOP, WINERY] }, 'this company was: its row in the shop has another key, and nothing here says that it is the same phone');
+  phone.linked(one, a1Dir);
+  assert.deepEqual(await askElsewhere(one, a1Dir, id), { companies: [shop], maybe: [WINERY] }, 'the phone was linked since');
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), { ok: true });
+  assert.deepEqual(phones(a1, b1), [[], []]);
+});
+
+test('a phone taken out of the other company between the question and the yes is out there: nothing is reported', async () => {
+  const { one, a1, b1, a1Dir, phone, id } = await inBoth('else-meanwhile');
+  assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies.map(({ name }) => name), [SHOP]);
+  b1.company.remove(Phone.pub(phone.keys.get(b1.company.keys.pub()!)!));
+  await settle(20);
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), { ok: true });
+  assert.deepEqual(phones(a1, b1), [[], []]);
+});
+
+test('the person\'s other PCs that give no answer hold the question up for 7 s, and what the companies here said is kept', async (t) => {
+  const { one, a1Dir, id } = await inBoth('else-silent');
+  one.silent = true;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const turns = async () => { for (let i = 0; i < 50; i += 1) await new Promise((done) => { setImmediate(done); }); };
+  let where: unknown = 'no answer yet';
+  void askElsewhere(one, a1Dir, id).then((answer) => { where = answer; });
+  await turns();
+  t.mock.timers.tick(6_999); // longer than a PC is asked for its companies (company-offers.ts ASK_MS), so those that did answer still count
+  await turns();
+  assert.equal(where, 'no answer yet');
+  t.mock.timers.tick(1);
+  await turns();
+  assert.deepEqual(where, { companies: [{ folder: SHOP_FOLDER, name: SHOP }], maybe: [WINERY] });
+});
+
+test('another PC has its own key in each company and says to none what it is: the question names them as ones to look in, and one told to remove it says that it did not', async () => {
   const { one, two, a1, b1, a2, a1Dir, a2Dir, b } = await twoPcs('else-pc');
   await two.offers(a2Dir).addHere(b);
   await settle(20);
@@ -103,10 +150,10 @@ test('a PC has its own key in each company, and is found there by what it says a
   assert.notEqual(two.dev('company-2').company.selfKey, a2.company.selfKey);
   const id = a1.repo.list().find((row) => row.publicKey === a2.company.selfKey)!.id;
   const where = await askElsewhere(one, a1Dir, id);
-  assert.deepEqual(where!.companies.map(({ name }) => name), [SHOP]);
-  assert.match(comesBack({ kind: 'pc', self: false }, where, false), /^This PC is still in Side Shop\./);
-  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), { ok: true });
-  assert.deepEqual([listed(a1, 'pc'), listed(b1, 'pc')], [['Desk'], ['Desk']]);
+  assert.deepEqual(where, { companies: [], maybe: [SHOP, WINERY] });
+  assert.equal(comesBack({ kind: 'pc', self: false }, where, false), 'It may be in Side Shop and Winery too. Look there: from there it could come back with one tap.');
+  assert.deepEqual(await pressRemove(one, a1Dir, id, { companies: [SHOP_FOLDER] }), { ok: true, failed: [SHOP] });
+  assert.deepEqual([listed(a1, 'pc'), listed(b1, 'pc')], [['Desk'], ['Desk', 'Laptop']]);
 });
 
 test('the person has the box at their PC and on their own phone; another person or an agent has none and reaches no other company', async () => {

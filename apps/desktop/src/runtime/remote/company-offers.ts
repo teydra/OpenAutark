@@ -26,7 +26,7 @@ import { callCompany, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { heldKey, sameName, storedPerson } from './company-keys.ts';
 import { START_MS, startCompany } from './follow-lock.ts';
-import { GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
+import { FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
@@ -53,6 +53,10 @@ const TAP_MS = 390_000;
 const LEAST_MS = 10_000;
 /** So much earlier ends a PC that is asked for another one's phone: its answer is back while that one still waits. */
 const BACK_MS = 5_000;
+/** A tap on this PC ends within what one PC alone may take, however many are asked: every wait gets what is left of it. */
+const ADD_MS = START_MS + FOLLOW_MS;
+/** With less left than this no further PC is asked: the company has to start there and here. */
+const LEAST_ADD_MS = 120_000;
 /** So long after this runtime's start, an add that a restart broke off is tidied away (profile-pc.ts tidyFollows). */
 const TIDY_MS = 30_000;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
@@ -182,6 +186,7 @@ export class AccountOffers {
 
   /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes. A second tap waits with the first. */
   async addHere(key: string): Promise<{ ok: true; id: string } | { ask: true; code: string }> {
+    const end = this.deps.now() + ADD_MS, left = () => end - this.deps.now();
     const { app } = this.deps.here();
     if (addingSince(app, key) !== undefined) return { ok: true, id: await followedBy({ ...this.deps, app }, key) };
     const theirs = await this.theirs();
@@ -196,10 +201,11 @@ export class AccountOffers {
     let failed: unknown = new WorkforceError('unavailable', NOT_ADDED);
     for (const { pc: peer, offer: its } of theirs) {
       if (its.key !== key || its.ask || !deps.mesh.online(peer.id)) continue;
+      if (left() < LEAST_ADD_MS) break;
       let gave = true;
       const mesh: FollowDeps['mesh'] = (...args) => deps.mesh.call(...args).catch((error: unknown) => { gave = false; throw error; });
       try {
-        return { ok: true, id: await followCompany({ ...deps, ...deps.here(), mesh }, peer.id, key) };
+        return { ok: true, id: await followCompany({ ...deps, ...deps.here(), mesh, left }, peer.id, key) };
       } catch (error) { // it did not run there until this tap, so only now it could say that somebody took this PC out
         const now = (await this.fromPc(peer.id).catch(() => [])).find((one) => one.key === key);
         if (now?.ask && now.code) return { ask: true, code: now.code };

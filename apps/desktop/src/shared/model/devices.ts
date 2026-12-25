@@ -147,9 +147,10 @@ export interface Device {
 
 /**
  * Where else a device is (devices.elsewhere, runtime/remote/remove-elsewhere.ts): the person's other companies on this PC that
- * have it now, by folder and name, and the names of those that could not be asked: closed here, or only on another device.
+ * have it now, by folder and name, and the names of those that may have it: closed here, only on another device, or unable to
+ * tell whether one of their devices is this one.
  */
-export interface DeviceElsewhere { companies: { folder: string; name: string }[]; unasked: string[] }
+export interface DeviceElsewhere { companies: { folder: string; name: string }[]; maybe: string[] }
 
 export interface PwaState {
   enabled: boolean;

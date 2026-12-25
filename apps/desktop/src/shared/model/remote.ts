@@ -186,8 +186,8 @@ declare module '../api/methods.ts' {
     'profiles.linkPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
     /** How a device of this company's own person stands with it (runtime/remote/company-offers.ts); empty: it is offered nothing. */
     'profiles.standing': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { as?: 'tap' | 'accept'; code?: string } };
-    /** 24.12.2026: a device leaves the person's other companies on this PC too (runtime/remote/remove-elsewhere.ts): asked first, then with a ticket. */
-    'profiles.holds': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { live: boolean } };
+    /** 24.12.2026: a device leaves the person's other companies on this PC too (runtime/remote/remove-elsewhere.ts): asked first, then with a ticket. No `live`: the company cannot tell. */
+    'profiles.holds': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { live?: boolean } };
     'profiles.removeDevice': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.takeRemoval': { params: { ticket: string; folder: string }; result: { person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } } };
     'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };

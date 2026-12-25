@@ -125,6 +125,7 @@ test('the device list: Remove on every user\'s device, Agents off per device wit
   assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
   const question = code('settings/remove-question.tsx');
   assert.match(question, /yes: 'Remove',\s*run: async \(\) => \{[\s\S]*?rpc\.call\('devices\.revoke', \{ id: device\.id, \.\.\.\(companies\.length \? \{ companies \} : \{\}\) \}\)/, 'Remove asks once, in its row, before it revokes that device');
+  assert.match(question, /wait: \(\) => asked\.where\.value === undefined/, 'the yes waits until the person\'s other companies have answered');
   assert.match(question, /also: signal\(false\)/, 'the box for the person\'s other companies is not ticked');
   assert.match(question, /const companies = asked\.also\.value \? /, 'and without it no other company is named');
   assert.match(question, /if \(!companies\.length\) return null;/, 'no box where no other company has the device');

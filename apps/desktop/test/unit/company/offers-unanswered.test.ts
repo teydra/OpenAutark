@@ -305,6 +305,65 @@ test('this PC takes a company from the next PC when one does not give it, and as
   assert.deepEqual(await one.list(a1Dir), {}, 'it is here, once');
 });
 
+test('"Add to this device" on a PC has one end for all PCs: the next one is asked only while there is time for its answer, and gets what is left', async () => {
+  for (const [label, passes, next] of [['over', 581_000, false], ['left', 580_000, true]] as const) {
+    const { one, a1, a1Dir, g } = await gardenElsewhere(`end-${label}`);
+    const grants: Array<[string, number]> = [], waits: number[] = [];
+    asks(a1, (call, ms) => {
+      if (!call.endsWith(' account.grant')) return undefined;
+      grants.push([call.split(' ')[0]!, ms]);
+      if (!call.startsWith('Laptop ')) return undefined;
+      a1.clock.advance(passes);
+      return silence();
+    });
+    loopback.before = (method, _, ms) => { if (method === 'profiles.followPc') waits.push(ms); };
+    const adding = one.offers(a1Dir).addHere(g);
+    if (next) assert.ok('ok' in await adding, label); else await assert.rejects(adding, { message: NOT_NOW.error }, label);
+    assert.deepEqual(grants, [['Laptop', 370_000], ...(next ? [['Tower', 90_000]] : [])], label);
+    assert.deepEqual(waits, [400_000, ...(next ? [120_000] : [])], label);
+    loopback.before = undefined;
+  }
+});
+
+test('a company folder that took nearly all the time to start here asks no PC to let it in', async () => {
+  const { one, a1, a1Dir, g } = await gardenElsewhere('end-start');
+  const grants: number[] = [];
+  asks(a1, (call, ms) => { if (call.endsWith(' account.grant')) grants.push(ms); return undefined; });
+  const { open } = (one.offers(a1Dir) as unknown as { deps: OffersDeps }).deps;
+  let takes = 640_001;
+  starts(one, a1Dir, { open: async (input) => { const done = await open(input); a1.clock.advance(takes); return done; } });
+  const before = loopback.calls.length;
+  await assert.rejects(one.offers(a1Dir).addHere(g), { message: NOT_NOW.error });
+  assert.ok(!loopback.calls.slice(before).includes('profiles.followPc'));
+  assert.deepEqual(grants, []);
+  takes = 640_000;
+  assert.ok('ok' in await one.offers(a1Dir).addHere(g), 'a minute is enough');
+  assert.deepEqual(grants, [30_000], 'and the answer has time to come back');
+});
+
+test('a company folder that does not start here for the next PC is waited for only as long as the whole tap has', async () => {
+  const { one, a1, a1Dir, g } = await gardenElsewhere('end-no-start');
+  const grants: string[] = [];
+  asks(a1, (call) => {
+    if (!call.endsWith(' account.grant')) return undefined;
+    grants.push(call);
+    a1.clock.advance(580_000);
+    return silence();
+  });
+  const { open } = (one.offers(a1Dir) as unknown as { deps: OffersDeps }).deps;
+  let opened = 0;
+  starts(one, a1Dir, {
+    startMs: undefined, open: async (input) => (++opened === 1 ? open(input) : undefined),
+    time: { now: () => a1.clock.now(), wait: async (ms) => { a1.clock.advance(ms); } },
+  });
+  const start = a1.clock.now();
+  await assert.rejects(one.offers(a1Dir).addHere(g), { message: NOT_NOW.error });
+  const took = a1.clock.now() - start;
+  assert.equal(opened, 2, 'the folder for the next PC did not start');
+  assert.ok(took >= 640_000 && took < 642_000, `a minute is left for the grant and its way back: ${took} ms`);
+  assert.deepEqual(grants, ['Laptop account.grant']);
+});
+
 test('two PCs whose company gives no answer and a third one that has it: the tap comes in there', async () => {
   const { one, a1, a2, a1Dir, g, gardens, dirs, phone } = await gardenElsewhere('third-has-it');
   const added = await one.offers(a1Dir).addHere(g);

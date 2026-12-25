@@ -137,6 +137,9 @@ export class DeviceMarks {
   /** Whether the row with this key is the device that says this mark. */
   isDevice(key: string, mark: string): boolean { return isMark(mark) && this.deps.keys.has() && this.of(key).mark === this.hash(mark); }
 
+  /** Whether a mark of the row with this key is kept, so that `isDevice` can say no as well as yes. */
+  marked(key: string): boolean { return this.deps.keys.has() && this.of(key).mark !== undefined; }
+
   private hash(mark: string): string { return createHash('sha256').update(this.deps.keys.sign(`wf-mark-v1|${mark}`)).digest('base64url'); }
 
   of(key: string): MarkEntry { return new KvRepo(this.deps.db).get<MarkEntry>(MARKS_NS, key) ?? {}; }

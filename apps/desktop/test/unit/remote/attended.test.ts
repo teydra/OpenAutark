@@ -229,7 +229,7 @@ test('the question before Remove: for the PC this page is connected to it says w
 
 test('the question before Remove says how the device comes back: with one tap from another company that has it, or let in again', () => {
   const [phone, pc] = [{ kind: 'phone' as const, self: false }, { kind: 'pc' as const, self: false }];
-  const at = (companies: string[], unasked: string[] = []) => ({ companies: companies.map((name) => ({ folder: name, name })), unasked });
+  const at = (companies: string[], maybe: string[] = []) => ({ companies: companies.map((name) => ({ folder: name, name })), maybe });
   assert.equal(comesBack(phone, undefined, false), 'Checking your other companies…');
   assert.equal(comesBack(phone, null, false), 'To come back, it has to be let in again on a device of the company.', 'a device of another person');
   assert.equal(comesBack({ ...pc, self: true }, undefined, false), 'To come back, it may have to be let in again on a device of the company.', 'the PC this page is connected to');
@@ -239,6 +239,7 @@ test('the question before Remove says how the device comes back: with one tap fr
   assert.equal(comesBack(pc, at(['North Star', 'Old Mill', 'Winery']), false), 'This PC is still in North Star, Old Mill and Winery. From there it can come back with one tap.');
   const elsewhere = 'A company you have only on another PC keeps it until you remove it there.';
   assert.equal(comesBack(phone, at(['North Star']), true), elsewhere, 'with the box ticked it leaves that one too, and the question says what the box does not reach');
-  assert.equal(comesBack(phone, at(['North Star'], ['Winery']), true), `Winery could not be asked. If it is there too, it can come back from there with one tap. ${elsewhere}`);
+  assert.equal(comesBack(phone, at(['North Star'], ['Winery']), true), `It may be in Winery too. Look there: from there it could come back with one tap. ${elsewhere}`);
+  assert.equal(comesBack(phone, at([], ['Old Mill', 'Winery']), false), 'It may be in Old Mill and Winery too. Look there: from there it could come back with one tap.', 'no company here can say it for sure');
   assert.deepEqual(stillIn('Pixel', ['North Star', 'Winery']), { title: 'Pixel is still in North Star and Winery', body: 'It could not be removed there. Open that company and remove it there.' });
 });

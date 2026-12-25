@@ -82,7 +82,10 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
           fixture.companies = [...fixture.companies, { id: 'c-added', label: row.name, folder: 'company-9', current: false, role: 'owner', linkedPcs: [], logo: row.icon, profile: { id: 'p-me', name: 'Test Person' } }];
           return { ok: true, id: 'c-added' };
         }
-        if (method === 'devices.elsewhere') return fixture.elsewhere ?? { companies: [], unasked: [] };
+        if (method === 'devices.elsewhere') {
+          if (fixture.asking) await new Promise((done) => { fixture.answered = done; });
+          return fixture.elsewhere ?? { companies: [], maybe: [] };
+        }
         if (method === 'devices.revoke') fixture.devices = fixture.devices.filter((one) => one.id !== params.id);
         return { ok: true };
       };
@@ -362,7 +365,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
 
   await t.test('the PC: Remove names the other companies that have the device, and only the ticked box takes it out of them too', async () => {
     const { page, errors, account, button, gear, calls, open, shoot } = await start(false, pcFixture, { devices: pcDevices() });
-    await page.evaluate(() => { window.fixture.elsewhere = { companies: [{ folder: 'company-2', name: 'Northlight Studio' }, { folder: 'company-3', name: 'Fieldnotes' }], unasked: [] }; });
+    await page.evaluate(() => { window.fixture.elsewhere = { companies: [{ folder: 'company-2', name: 'Northlight Studio' }, { folder: 'company-3', name: 'Fieldnotes' }], maybe: [] }; });
     await open();
     await gear.click();
     const box = account.getByRole('checkbox', { name: /^Also remove it from these companies/ });
@@ -386,6 +389,33 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await yes.click();
     await revoked(2);
     assert.deepEqual((await calls('devices.revoke')).map(({ params }) => params), [{ id: 'pc-2' }, { id: 'ph-1', companies: ['company-2', 'company-3'] }]);
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the PC: Remove can be pressed once the other companies have answered, or after 8 s without an answer; Cancel at any time', async () => {
+    const { page, errors, account, button, gear, calls, open } = await start(false, pcFixture, { devices: pcDevices() });
+    await page.evaluate(() => { window.fixture.asking = true; window.fixture.elsewhere = { companies: [{ folder: 'company-2', name: 'Northlight Studio' }], maybe: ['Fieldnotes'] }; });
+    await open();
+    await gear.click();
+    const yes = account.getByRole('button', { name: 'Remove', exact: true });
+    const cancel = account.getByRole('button', { name: 'Cancel', exact: true });
+    const checking = account.getByText('Checking your other companies…');
+    await button('Remove Laptop').click();
+    await checking.waitFor({ timeout: 5000 });
+    assert.deepEqual([await yes.isEnabled(), await cancel.isEnabled()], [false, true], 'while they are asked');
+    await page.evaluate(() => window.fixture.answered());
+    await account.getByText('This PC is still in Northlight Studio. From there it can come back with one tap. It may be in Fieldnotes too.').waitFor({ timeout: 5000 });
+    assert.equal(await yes.isEnabled(), true, 'they answered');
+    await cancel.click();
+    await button('Remove Test Phone').click();
+    await checking.waitFor({ timeout: 5000 });
+    assert.equal(await yes.isEnabled(), false, 'asked again');
+    await checking.waitFor({ state: 'detached', timeout: 12_000 });
+    assert.equal(await yes.isEnabled(), true, 'no company answered');
+    assert.deepEqual(await calls('devices.revoke'), []);
+    await yes.click();
+    await button('Remove Test Phone').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual((await calls('devices.revoke')).map(({ params }) => params), [{ id: 'ph-1' }]);
     assert.deepEqual(errors, [], 'no page errors');
   });
 

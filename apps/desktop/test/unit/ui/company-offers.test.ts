@@ -115,6 +115,16 @@ test('the holder went offline meanwhile: the row says which device to turn on; o
   assert.equal(offerSteps.value.size, 1);
 });
 
+test('a failure that came while the menu was closed is not kept once its company is offered no more', () => {
+  startOffers();
+  takeOffers([LAB, SHOP]);
+  leaveOffers();
+  takeAdded({ key: 'b', error: 'Side Shop is full.' });
+  assert.equal(missedOffer(), 'b');
+  takeOffers([LAB]);
+  assert.equal(missedOffer(), undefined, 'there is no row to open the menu at');
+});
+
 test('a failure that came while the menu was closed stays for its next opening and goes with the one after; one that was seen goes at once', () => {
   startOffers();
   takeOffers([LAB, SHOP]);

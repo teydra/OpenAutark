@@ -48,6 +48,7 @@ export function keepRows(shown: OfferRow[], offers: OfferRow[], steps: Steps): O
 /** A new list: a company offered again is not in any more, and one that waited for an Accept and is gone has it. */
 export function takeOffers(offers: OfferRow[]): void {
   const offered = new Set(offers.map((offer) => offer.key));
+  for (const key of missed) if (!offered.has(key)) missed.delete(key); // nothing is left to say of it
   const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
   offerRows.value = keepRows(offerRows.peek() ?? [], offers, steps);
   offerSteps.value = steps;

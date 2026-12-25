@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_NOTES, OWN_REMOVALS_METHOD, OwnRemovals } from '../../../src/runtime/company/own-removals.ts';
 import { STATE_METHOD } from '../../../src/runtime/company/index.ts';
+import { PC_WORD } from '../../../src/runtime/accounts/signer.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
@@ -217,6 +218,24 @@ test('a row that ended without a signed removal: one tap where the person is alo
   assert.equal(stands(rig.a1, phone), 'accept');
 });
 
+test('a PC the person said is not theirs hears nothing about whose word a removal was', async () => {
+  const rig = await twoPcs('not-mine');
+  const phone = await withPhone(rig);
+  withBea(rig.a1, rig.a2);
+  const word = (mine: boolean) => new KvRepo(rig.a1.db).set(PC_WORD, rig.a2.company.selfKey, mine, 1);
+  word(false);
+  const link = between(rig.a1, ({ params }) => params);
+  const told = () => link.calls.filter(({ method }) => method === OWN_REMOVALS_METHOD).length;
+  await pressRemove(rig.one, rig.a1Dir, phone.idIn(rig.a1));
+  await settle(20);
+  assert.deepEqual([told(), stands(rig.a1, phone), stands(rig.a2, phone)], [0, 'tap', 'accept']);
+  word(true);
+  await linkUp(rig.a1, rig.a2);
+  assert.ok(told() > 0, 'theirs again: it hears it at the next link-up');
+  assert.equal(stands(rig.a2, phone), 'tap');
+  link.undo();
+});
+
 test('a word about a removal from another person\'s PC is not believed', async () => {
   const rig = await twoPcs('bea-says');
   const phone = await withPhone(rig);
@@ -232,9 +251,10 @@ test('a word about a removal from another person\'s PC is not believed', async (
   // the method itself, whatever kind of link it came over: only a PC that the list gives to this PC's own person counts
   let hear: ((params: unknown, from: string) => Promise<unknown>) | undefined;
   let kinds: readonly string[] | undefined;
+  let vouched = true;
   const { a1 } = rig;
   const heard = new OwnRemovals({
-    db: a1.db, clock: a1.clock, log: silentLog, bus: a1.bus, numbers: () => a1.numbers, company: a1.company, person: (ref) => new PeopleRepo(a1.db).get(ref),
+    db: a1.db, clock: a1.clock, log: silentLog, bus: a1.bus, numbers: () => a1.numbers, company: a1.company, person: (ref) => new PeopleRepo(a1.db).get(ref), proven: () => vouched,
     mesh: { register: (_method: string, handler: never, only: never) => { hear = handler; kinds = only; }, call: async () => undefined, online: () => false } as never,
   });
   heard.start();
@@ -248,6 +268,10 @@ test('a word about a removal from another person\'s PC is not believed', async (
   for (const odd of [undefined, null, {}, { removals: 'x' }, { removals: [null, {}, { key, at: 'now' }, { key: 'short', at: note.at }, { key, at: -1 }] }]) {
     assert.deepEqual(await hear!(odd, rig.a2.identity.deviceId), { ok: true, kept: false });
   }
+  vouched = false;
+  assert.deepEqual(await hear!({ removals: [note] }, rig.a2.identity.deviceId), { ok: true, kept: false }, 'a PC the list gives to the person, though nothing here shows that it is theirs');
+  assert.equal(stands(a1, phone), 'accept', 'so its word is none');
+  vouched = true;
   assert.deepEqual(await hear!({ removals: [note] }, rig.a2.identity.deviceId), { ok: true, kept: true }, 'the person\'s other PC is');
   assert.equal(stands(a1, phone), 'tap');
   heard.stop();

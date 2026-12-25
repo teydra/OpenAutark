@@ -36,8 +36,8 @@ export function Group(props: { title?: string; id?: string; children: ComponentC
 
 const NO_MENU = (): MenuSection[] => [];
 
-/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. `calm`: it destroys nothing, so neither the question nor the yes is red. `more`: a choice that belongs to it, under its words. */
-export interface Ask { title: string; body?: ComponentChildren; more?: ComponentChildren; yes: string; calm?: boolean; run: () => Promise<unknown> }
+/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. `calm`: it destroys nothing, so neither the question nor the yes is red. `more`: a choice that belongs to it, under its words. `wait`: while it holds, the yes cannot be pressed – Cancel can. */
+export interface Ask { title: string; body?: ComponentChildren; more?: ComponentChildren; yes: string; calm?: boolean; wait?: () => boolean; run: () => Promise<unknown> }
 
 /**
  * A row's own state, the one way a settings row asks and reports – no dialog, no toast: while it asks, the hint line holds
@@ -82,7 +82,7 @@ function InlineControl(props: { inline: Inline }) {
   return (
     <>
       <ActionButton label="Cancel" variant="ghost" disabled={inline.busy} onClick={inline.cancel} />
-      <ActionButton label={question.yes} variant={question.calm ? 'primary' : undefined} class={question.calm ? undefined : 'danger-fill'} busy={inline.busy} onClick={() => void inline.run(question.run)} />
+      <ActionButton label={question.yes} variant={question.calm ? 'primary' : undefined} class={question.calm ? undefined : 'danger-fill'} busy={inline.busy} disabled={question.wait?.() ?? false} onClick={() => void inline.run(question.run)} />
     </>
   );
 }
