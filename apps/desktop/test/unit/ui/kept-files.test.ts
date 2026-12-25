@@ -212,6 +212,29 @@ test('a full disk: the room counts as made although a picture arrived meanwhile,
   phone();
 });
 
+test('a full disk refuses two writes at once: room is made for both, not only for the larger one', async () => {
+  const { own } = phone();
+  const ids = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6'];
+  for (const id of ids) { own.now += HOUR; await keepFile(id, voice(6 * MB)); }
+  // The storage takes a moment to say what it grants, as a real one does: both are refused before the first file is chosen.
+  let grant = () => undefined as void;
+  const granted = new Promise<number>((go) => { grant = () => go(1e12); });
+  restartFileStore({ idle: () => undefined, grant: () => granted, now: () => own.now });
+  await filesReady();
+  fullWith('v4'); // 18 MB make room for one of them
+  const line = { body: '', held: { a: voice(10 * MB) } };
+  const take = voice(9 * MB);
+  const both = Promise.all([pageStorage!.set('outbox:2', line), saveTake('k2', { blob: take, mime: take.type, seconds: 3, at: Date.now() })]);
+  await rest();
+  assert.deepEqual(bytesOf(), ids, 'nothing went yet');
+  grant();
+  await both;
+  assert.equal(idb.rows.get('outbox:2'), line, 'the line is stored');
+  assert.equal((idb.rows.get('take:k2') as { blob: Blob } | undefined)?.blob, take, 'the recording is stored');
+  assert.deepEqual(bytesOf(), ['v6'], 'and no more went than the two need');
+  phone();
+});
+
 test('a full disk on a phone slow to list its files: a line waits for the list, but not for ever', async (t) => {
   const { start } = phone();
   await keepFile('v1', voice(6 * MB));

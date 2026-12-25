@@ -76,6 +76,8 @@ let slow = false;
 let limits: Promise<{ pictures: number; others: number }> | undefined;
 /** Bytes that have to go although no share is full: the disk was. */
 let owed = 0;
+/** Files go for refused writes now: one that is refused meanwhile adds what it needs, and waits for the same end. */
+let clearing: Promise<void> | undefined;
 /** Raised each time kept files were taken off the disk. */
 let cleared = 0;
 let tidying = false;
@@ -383,13 +385,16 @@ async function makeRoom(bytes: number): Promise<boolean> {
 
 async function clearFor(bytes: number): Promise<void> {
   if (!(await filesReady()) && !(await reading)) return; // the facts may come late, as in holdsLate
-  owed = Math.max(owed, bytes + SPARE_ROOM);
+  owed = clearing ? owed + bytes : Math.max(owed, bytes + SPARE_ROOM);
   limits = undefined; // what the storage grants may be less now
-  while (owed > 0) {
-    const ids = await overdue();
-    if (!ids.length || !(await dropFiles(ids))) break;
-  }
+  await (clearing ??= clearOwed());
   await serial(async () => undefined); // what the idle cleaning, or room for another write, took meanwhile is off the disk too
+}
+async function clearOwed(): Promise<void> {
+  try {
+    let ids: string[];
+    do ids = await overdue(); while (ids.length && (await dropFiles(ids)) && owed > 0);
+  } finally { clearing = undefined; }
 }
 onFullDisk(makeRoom);
 
@@ -439,5 +444,6 @@ export function restartFileStore(next: Partial<FileStoreParts> = {}): void {
   slow = false;
   limits = undefined;
   owed = 0;
+  clearing = undefined;
   tidying = false;
 }
