@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
+import { heads } from '../../../src/runtime/devices/folders/core.ts';
 import { foldersOf, type FolderSync } from '../../../src/runtime/devices/folders/service.ts';
 import { OWN } from '../../../src/runtime/devices/folders/source.ts';
 import { FOLDER_METHOD } from '../../../src/runtime/devices/sync/kinds/folders.ts';
@@ -52,7 +53,11 @@ export class Device {
   /** undefined while it is not there, also in the moment the sync puts a new version in its place. */
   read(rel: string): string | undefined { try { return readFileSync(this.file(rel), 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; } }
   tree(): Record<string, string> { return treeOf(this.root); }
-  conflicts(): string[] { return this.folders.list().flatMap((folder) => folder.conflicts.map((one) => one.path)); }
+  /** As its records say, straight from the store: usable between two steps of a test. */
+  conflicts(): string[] {
+    const store = this.folders['store'];
+    return [...store.folders().keys()].flatMap((id) => [...store.open(id)].flat().filter((rel) => heads(store.rows(id, rel)).length > 1));
+  }
 }
 
 /** Every file below a folder with its content's hash, without what the sync keeps for itself. */
@@ -73,7 +78,8 @@ export async function calm(...devices: Device[]): Promise<void> {
     await sleep(40);
     for (const device of devices) for (const engine of device.engines) await engine['queue'];
     await settle();
-    const state = JSON.stringify(devices.map((device) => [device.tree(), device.folders.list(), device.pc.h.db.all('SELECT * FROM folder_files ORDER BY folder, member, rel')]));
+    const views = await Promise.all(devices.map((device) => device.folders.list()));
+    const state = JSON.stringify(devices.map((device, i) => [device.tree(), views[i], device.pc.h.db.all('SELECT * FROM folder_files ORDER BY folder, member, rel')]));
     same = state === last ? same + 1 : 0;
     last = state;
   }

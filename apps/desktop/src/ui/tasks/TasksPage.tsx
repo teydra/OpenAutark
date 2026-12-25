@@ -11,7 +11,7 @@ import { Header } from '../lib/header.tsx';
 import { isMobile, todoClock } from '../lib/store.ts';
 import { finishedTasks, taskViews } from '../lib/task-map.ts';
 import { Icon } from '../lib/ui.tsx';
-import { notLoaded } from '../shell/connection-line.ts';
+import { NotLoaded } from '../shell/NotLoaded.tsx';
 import { Calendar } from './Calendar.tsx';
 import { EventPane } from './EventPane.tsx';
 import { useCalendar, watchFinished } from './page-data.ts';
@@ -19,6 +19,8 @@ import { myLists } from '../../shared/model/person-lists.ts';
 import { doneOpen, oneColumn, type PageScope } from './page-state.ts';
 import { TaskInput } from './TaskInput.tsx';
 import { TodoRow } from './TodoRow.tsx';
+import { unsentTasks } from './unsent-tasks.ts';
+import { WaitingRows } from './WaitingRows.tsx';
 
 function Switch() {
   return (
@@ -51,8 +53,9 @@ export function TasksPage(props: { scope?: PageScope }) {
       <div class="tasks-cols">
         <section class="tasks-list" aria-label="To-dos">
           <TaskInput scope={scope} />
+          <WaitingRows />
           {rows(todo, 'To do')}
-          {!todo.length && <p class="tasks-empty">{notLoaded.value ?? 'Nothing to do.'}</p>}
+          {!todo.length && !unsentTasks.value.length && <p class="tasks-empty"><NotLoaded>Nothing to do.</NotLoaded></p>}
           {later.length > 0 && <><h3 class="tasks-sec">Later</h3>{rows(later, 'Later')}</>}
           {done.length > 0 && (
             <>

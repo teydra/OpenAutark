@@ -42,8 +42,8 @@
 // 21.1.69: page → app call.pc {pc} (move the page to the PC that rang – the app pins it there for a minute, also across a link
 // flap), app → page call.pc {pc, on} (on: the page rides that PC now; false: the app gave up); 'status' says callPc:true
 // (calls/accepted-call.ts).
-// 23.12.2026: page → app call.opened {}, app → page call.opened {chat} – the chat whose call the app's own bubble just opened, once
-// ('' when none); 'status' says callOpened:true (calls/accepted-call.ts).
+// 23.12.2026: page → app call.opened {}, app → page call.opened {chat, left} – the chat whose call the app's own bubble just opened, once
+// ('' when none), and how many ms that bubble still waits for it; 'status' says callOpened:true (calls/accepted-call.ts).
 // FILES 08.12.2026: 'status' says saveMax (bytes) – the most one 'download' may bring (pwa/phone-download.ts appSaveMax).
 // 18.12.2026: a 'download' of a stored file names it as `file`; 'saved' says it back when the app can open it, and page → app
 // open {file} is answered opened {file, error?, gone?} (pwa/phone-download.ts openSaved).
@@ -56,6 +56,8 @@
 // has it, so that the phone leaves its device list), all true first asks a PC of it to carry the leave (phone.leave); when none
 // answers, the company goes from this phone at once, and the app keeps the wish and tells the next PC of it that it
 // reaches. The app says how it ended. 'status' says leave:true (no ⋯ on an older app).
+// FULL VERSION: 'status' says fullVersion:true only in the Android Lite app that updates itself. Page → app fullVersion {}
+// asks Android to start the upgrade on the person's tap in Settings › Devices. Older apps don't offer the button.
 // OFFERS 23.12.2026: the companies the person has on their other devices and not on this phone (settings/company-offers.ts).
 // 'status' says offers:true; page → app offers {} (look now), app → page offers {list: [{key, name, icon?, on?, off?, ask?, again?}]}
 // (replayed, also by itself when it changes); page → app offerAdd {key} – the tap –, app → page offerAdded {key, ok: true, id} |
@@ -69,6 +71,15 @@
 // MY ID 23.12.2026: page → app myId {id, call, params?} (call: a myId.* method of shared/model/my-id.ts without 'myId.', or scan
 // {instead?}), app → page myId {id, result} | {id, error}, myId.updated, myId.show (replayed); 'status' says myId:true
 // (shell/my-id/door.ts).
+// UNSENT TASKS 25.12.2026: app → page bubble.tasks {list: [{id, text, files: [{name, kind: 'audio' | 'image' | 'file'}], to?, state:
+// 'held' | 'waiting' | 'sending', note?, at, line?: {store, rev}}], away?, gone?} (replayed; at every page load and change) – the tasks the
+// to-do bubble has not sent, only of the company on screen; `line`: the agreed line (tasks.draft) a task was, gone once its words
+// change; away:true with an empty list: locked or not running, so nothing left, it is only not shown. Page → app bubble.task {id,
+// act: 'send' | 'delete' | 'text', text?} – the next list is the answer; for a task on its way or gone the list alone. Page → app
+// bubble.took {store, rev} – the page made a task of this agreed line, so the bubble's line loses it; for a task with `line` the
+// page does the same. `gone` {store, rev, text?: true, files?: [fileId]}, and page → app bubble.gone with the same fields: what he
+// deleted of this agreed line on one side (all its words, those recordings), for the other while the PC is away. 'status' says
+// bubbleTasks:true (tasks/unsent-tasks.ts).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface
@@ -84,7 +95,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show', 'bubble.tasks']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

@@ -13,7 +13,7 @@ import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { toastError } from '../lib/toasts.ts';
 import { settings } from '../lib/store.ts';
-import { HumanAvatar, paletteIndex } from '../lib/ui.tsx';
+import { HumanAvatar, paletteIndex, Spinner } from '../lib/ui.tsx';
 import { FIND_CODE_HINT, readCode, typedCode } from '../settings/connect-text.ts';
 import { companyList } from '../settings/settings-lists.ts';
 
@@ -180,7 +180,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
       <p class="dialog-text">Saved on this PC. You can change your picture later in Settings › Profile, the company logo at the top of Settings.</p>
     </>}
     <p ref={said} class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
-    {join && <p ref={looking} class="dialog-text" role="status" hidden={!busy}>{busy && 'Looking for the company…'}</p>}
+    {join && <p ref={looking} class="dialog-text" role="status" hidden={!busy}>{busy && <><Spinner inline label="" /> Looking for the company</>}</p>}
   </>;
   return <Dialog open onClose={close} title={join ? 'Connect to an existing company' : 'New company'} width={420}>
     <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>

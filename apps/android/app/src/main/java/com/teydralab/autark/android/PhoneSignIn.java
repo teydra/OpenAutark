@@ -125,7 +125,8 @@ final class PhoneSignIn {
     /** The provider's page in the person's browser, as a tab over the app (Custom Tabs: the browser's own sign-ins, one tap on ✕ is
      *  the way back). The browser is named, so that a provider's own app never takes the page over: it could not answer. */
     private static boolean show(Activity activity, Uri address) {
-        Intent tab = new Intent(Intent.ACTION_VIEW, address).addCategory(Intent.CATEGORY_BROWSABLE);
+        if (!OutsideLink.exact(address)) return false; // no provider signs in on a page of ours
+        Intent tab = OutsideLink.view(activity, address).addCategory(Intent.CATEGORY_BROWSABLE);
         Bundle session = new Bundle();
         session.putBinder("android.support.customtabs.extra.SESSION", null); // makes it a Custom Tab without a session
         tab.putExtras(session);

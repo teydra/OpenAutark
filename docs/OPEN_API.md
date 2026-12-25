@@ -52,7 +52,7 @@ curl -s http://127.0.0.1:$PORT/rpc -H "Authorization: Bearer $TOKEN" \
 ```
 
 Each entry has the method `name` and its `params` as JSON Schema – the same schema the app
-checks every call against. Leave out `match` for all of them.
+checks every call against. `page: true` marks the calls a view in `<data>/pages` has too. Leave out `match` for all of them.
 
 ## Subscribe to events
 

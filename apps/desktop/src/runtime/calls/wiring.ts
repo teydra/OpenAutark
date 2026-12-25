@@ -26,6 +26,7 @@ import { stopMeetingRelay, wireMeetingRelay } from './relay/relay-wiring.ts';
 import { stopPictures, wirePictures } from './pictures.ts';
 import { endPhoneCall, stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
+import { stopStandIn } from './spoken-stand-in.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
@@ -90,10 +91,10 @@ export function endCallsLeftOpen(services: object): number {
  * This device was removed from its company (company/removed.ts): every call it is in ends, with `why` for its voice, and so do
  * the phone call it answers, a seat at the door of an outside meeting and what rings here. The voice goes first, so it takes no
  * silent last turn: that would hand work to an agent that does not run here any more. A call hung up just before is no longer in
- * the log, but its voice still waits for its last words: it ends too. A device's realtime session that another one is about to
- * replace is no longer the call's voice, but runs until that one stands: the sessions end by their own list. Each end is a step
- * of its own: one that fails keeps no other call open. The recordings stop before the calls (`record` puts a fresh recorder in
- * place, for a rejoin): their sound stays on this device as at a shutdown, and nothing of it is heard, posted or summed up.
+ * the log, but its voice still waits for its last words: it ends too. A device's realtime session that has only begun has no voice
+ * in a call yet: the sessions end by their own list. Each end is a step of its own: one that fails keeps no other call open. The
+ * recordings stop before the calls (`record` puts a fresh recorder in place, for a rejoin): their sound stays on this device as
+ * at a shutdown, and nothing of it is heard, posted or summed up.
  */
 function endHere(services: RuntimeServices, why: string, record: () => void): void {
   const end = (what: string, run: () => void) => { try { run(); } catch (error) { services.log.warn('call did not end', { what, error: String(error) }); } };
@@ -127,6 +128,7 @@ export function stopCalls(services: object): void {
   stopPictures(services);
   stopVoice(services);
   stopGate(services);
+  stopStandIn(services);
   stopLive(services);
   realtimes.get(services)?.stop();
   rings.get(services)?.stop();

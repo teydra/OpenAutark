@@ -162,11 +162,12 @@ public final class BubbleTargetTest {
         check(!button.contains("\"callFailure\".equals(round."), "the outbox round no longer looks for a kind no entry has");
         check(button.contains("if (!\"task\".equals(round.sent.get(i).kind)) { taken.add(null); continue; }")
                 && button.contains("if (!\"task\".equals(round.sent.get(i).kind)) continue;")
-                && button.contains("if (!round.refused.get(i).written()) continue;"), "only task entries get the task's toast, only what the person wrote comes back as refused");
+                && button.contains("if (!\"line\".equals(round.refused.get(i).kind)) continue;")
+                && source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java").contains("if (entry.written()) {\n                    Entry held = rejected(entry, refused.getMessage());"), "only task entries get the task's toast, only what the person wrote stays for him when refused");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
         check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("answer(link, \"chats.get\", Json.map(\"id\", to))"), "a call asks the PC about the pinned chat only, never for its last chat");
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
-        String submit = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {");
+        String submit = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {");
         check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
         check(method(button, "private void renderHead()").contains("openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow))"), "the visible send target is Tasks, or the row that is open");
         check(!method(button, "private boolean holdStart()").contains("BubbleChat.destination()"), "the hold shows no destination toast – the red ring says it listens (20.12.2026)");

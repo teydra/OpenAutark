@@ -41,8 +41,8 @@ declare module '../api/events.ts' {
 
 /** The app's look: the text of <data>/theme.css. */
 export interface ThemeCss { css: string }
-/** Who heard a take (runtime/voice/transcribe.ts): the ChatGPT plan's dictation, this PC's speech model, a transcription service, a listening model. */
-export type HeardBy = 'plan' | 'local' | 'service' | 'listener';
+/** Who heard a take (runtime/voice/transcribe.ts): the ChatGPT plan's dictation, this PC's speech model, a transcription service, a listening model, another PC of the person. */
+export type HeardBy = 'plan' | 'local' | 'service' | 'listener' | 'linked';
 /** A recognized stretch of a take (seconds from its start). */
 export interface HeardSegment { text: string; start: number; end: number }
 /** A recognized word with its time and – when the model gives token probabilities – the probability of its weakest token. */

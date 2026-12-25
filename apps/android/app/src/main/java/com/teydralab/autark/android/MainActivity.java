@@ -844,6 +844,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
         if (front) {
             CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
+            PickedFiles.clear(context); // and the copies of what was picked for the page
             AppNotices.clear(context);
             CallNotice.clear(context);
         }
@@ -961,7 +962,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void openExternal(Uri uri) {
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (!(scheme.equals("https") || scheme.equals("http") || scheme.equals("mailto") || scheme.equals("tel"))) return;
-        try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
+        try { startActivity(OutsideLink.view(this, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
         catch (ActivityNotFoundException error) { Toast.makeText(this, "No app is installed to open this link.", Toast.LENGTH_SHORT).show(); }
     }
 
@@ -1020,6 +1021,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void forget() { confirmForget(); }
 
     @Override public void offers() { offers.send(); }
+
+    @Override public void fullVersion() { PhoneUseUpgrade.begin(this, updates::step); }
 
     @Override public void offerAdd(String key) { offers.add(key); }
 

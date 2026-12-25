@@ -18,9 +18,7 @@
 package com.teydralab.autark.android;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -58,7 +56,7 @@ final class UpdateCheck {
             long now = System.currentTimeMillis();
             if (UpdateRelease.due(preferences.getLong("playShownAt", 0), now)) { // as often as a feed check, no version claimed
                 preferences.edit().putLong("playShownAt", now).apply();
-                bar.step(UpdateRelease.PLAY_LINE, -1, UpdateRelease.PLAY_ACTION, () -> openPlay(activity));
+                bar.step(UpdateRelease.PLAY_LINE, -1, UpdateRelease.PLAY_ACTION, () -> OutsideLink.openPlay(activity));
             }
             return;
         }
@@ -125,6 +123,7 @@ final class UpdateCheck {
     }
 
     private static void look(Context context, long installed, boolean lite) {
+        if (!SelfUpdate.BUILT) return; // the Play build has no feed, whoever asks
         SharedPreferences preferences = preferences(context);
         fetching = true;
         new Thread(() -> {
@@ -195,18 +194,8 @@ final class UpdateCheck {
     private static boolean lite(Context context) { return context.getResources().getBoolean(R.bool.lite_updates); }
 
     private static void openBrowser(Activity activity, String url) {
-        try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (RuntimeException error) { /* no browser */ }
-    }
-
-    /** Autark's page in the Play app (there Play says whether it has an update), else in the browser. */
-    private static void openPlay(Activity activity) {
-        String id = activity.getPackageName();
-        try {
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + id)).setPackage(InstallSource.PLAY_STORE));
-        } catch (ActivityNotFoundException error) {
-            try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + id))); }
-            catch (ActivityNotFoundException none) { /* neither Play nor a browser */ }
-        }
+        if (!SelfUpdate.BUILT) return;
+        try { activity.startActivity(OutsideLink.view(activity, Uri.parse(url))); } catch (RuntimeException error) { /* no browser */ }
     }
 
     /** The package that installed this app (com.android.vending for Google Play), or null when unknown (adb, a file manager). */

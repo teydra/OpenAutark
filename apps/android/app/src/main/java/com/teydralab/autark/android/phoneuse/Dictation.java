@@ -34,10 +34,12 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.widget.Toast;
 import com.teydralab.autark.android.R;
+import com.teydralab.autark.android.relay.Json;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -157,7 +159,7 @@ final class Dictation {
     /** When the person was last heard speaking (SystemClock.elapsedRealtime; 0: not yet). */
     long spokeAt() { return spokeAt; }
 
-    /** Until when a softer voice may still be the person's (VoiceEar.soft; the same clock). */
+    /** Until when a softer voice may still be the person's (VoiceEar.softFor; the same clock). */
     long softTo() { return softTo; }
 
     /** How loud it is now, 0 to 1 (the recording's waves). */
@@ -189,9 +191,9 @@ final class Dictation {
     /** 22.12.2026 (SpokenTurn): the person pauses – what was said until now is heard, only the new piece of it, and the take
      *  goes on. For a take from the words this is a check as good as WakeCheck's, and mostly sooner: without them in the text
      *  the take is in doubt (doubted), and `said` hears the whole text then. `amid`: the person still speaks, and the last word
-     *  or two are left for the next time (TakeSound.cut). */
-    void soFar(boolean amid, SoFar said) {
-        take.cut(amid);
+     *  or two are left for the next time (TakeSound.cut). True when that holds for a voice that had just begun in the pause. */
+    boolean soFar(boolean amid, SoFar said) {
+        boolean begun = take.cut(amid);
         run(() -> {
             take.written();
             held.hear(hearer, held.words());
@@ -213,6 +215,7 @@ final class Dictation {
                 said.words(whole ? rest : null);
             });
         });
+        return begun;
     }
 
     /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
@@ -253,7 +256,7 @@ final class Dictation {
     void patient() { patient = true; check.patient(); }
 
     /** The phone itself speaks: what the microphone hears now is not the person, and no part of the take. */
-    void deaf(boolean on) { deaf = on; }
+    void deaf(boolean on) { deaf = on; mic.own(on); }
 
     /** Whether somebody meant this take: any but one from the words, and that one once its first seconds held them. */
     boolean sure() { return !called || confirmed; }
@@ -300,6 +303,28 @@ final class Dictation {
         if (ended.compareAndSet(false, true)) main.post(() -> { if (!cancelled) full.run(); });
     }
 
+    /** Set only by a second, deliberate tap on the panel mic before finish(). The question carries
+     *  only this take, never a copy of the draft. No retry as an ordinary wake command on older PCs. */
+    private boolean checkClosing, hasDraft;
+    private volatile SpokenTurn.Closing closing;
+
+    void checkClosing(boolean draft) {
+        checkClosing = true;
+        hasDraft = draft;
+    }
+
+    SpokenTurn.Closing closing() { return closing; }
+
+    private SpokenTurn.Closing readClosing(String words) {
+        if (!checkClosing || called || cancelled || ended.get() || smallModel || words.trim().isEmpty()
+                || link == null || !link.reachable() || UseLink.linked() != link) return null;
+        Map<String, Object> question = Json.map("words", words, "final", true, "places", true, "closingOnly", true);
+        if (hasDraft) question.put("draft", true);
+        try { return SpokenTurn.Closing.read(link.request("calls.said", question, 10_000), words, hasDraft); }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return null; }
+        catch (UseLink.Refused | RuntimeException unavailable) { return null; }
+    }
+
     /** The person ends the take (main thread): the rest is heard too, done gets the whole text. */
     void finish() {
         mic.stop();
@@ -322,7 +347,9 @@ final class Dictation {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
             String heard = called ? check.after(text(), firstSaid) : held.words();
-            if (!called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held); // a called take's sound begins with the call
+            if (line == null && kept.isEmpty()) closing = readClosing(heard);
+            // An order's recording contains words that do not belong to the message.
+            if (closing == null && !called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held);
             String why = line;
             main.post(() -> {
                 if (cancelled) return;
@@ -374,7 +401,10 @@ final class Dictation {
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
         if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
-        if (ear != null) softTo = now + ear.soft();
+        if (ear != null) {
+            softTo = now + ear.softFor();
+            take.voice(ear.voiceFrom(), ear.voiceTo());
+        }
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);

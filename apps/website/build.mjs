@@ -35,7 +35,7 @@ validateRelease(rel);
 console.log('release', rel.windows, rel.mac, rel.linux, `${rel.history.length} releases`);
 // What the build found is what every page shows before the browser's own live check answers: the big download
 // button (layout.mjs) and window.__REL read release.fallback, so it follows the facts instead of the typed-in values.
-for (const os of ['windows', 'mac', 'macZip', 'linux', 'linuxDeb', 'android']) release.fallback[os] = { ...release.fallback[os], ...rel[os] };
+for (const os of ['windows', 'mac', 'macZip', 'linux', 'linuxDeb', 'android', 'androidFull']) release.fallback[os] = { ...release.fallback[os], ...rel[os] };
 // Empty dist/ but keep .vercel (the link to the Vercel project).
 await mkdir(dist, { recursive: true });
 for (const e of await readdir(dist)) if (e !== '.vercel') await rm(join(dist, e), { recursive: true, force: true });
@@ -44,7 +44,7 @@ if (existsSync(join(root, 'public'))) await cp(join(root, 'public'), siteDir, { 
 // The guest page uses exactly the desktop link core and WebRTC implementation. No remote scripts.
 // Copy only the browser-safe modules it imports, not a desktop bundle or company RPC client.
 for (const module of [
-  'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/media-relay', 'shared/model/picture-leg', 'shared/model/relay', 'shared/model/remote', 'shared/text/avatar-looks', 'shared/voice/capture',
+  'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/media-relay', 'shared/model/picture-leg', 'shared/model/relay', 'shared/model/remote', 'shared/text/avatar-looks', 'shared/voice/capture',
   'shared/link/crypto', 'shared/link/number', 'shared/link/seal', 'shared/link/tunnel', 'ui/lib/pcm', 'ui/calls/digest-line',
   'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
   'ui/meeting/guest-code', 'ui/meeting/guest-endpoint', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
@@ -140,7 +140,7 @@ const llms = `# ${site.name}
 
 Key facts:
 - Current version: ${rel.mac.version === W.version ? `${W.version} for Windows, macOS and Linux` : `${W.version} for Windows and Linux (macOS stays at ${rel.mac.version}, see below)`} (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG (version ${rel.mac.version}, about ${rel.mac.sizeMb} MB), notarized by Apple; the ZIP (version ${rel.macZip.version}, about ${rel.macZip.sizeMb} MB) contains the same notarized app. Linux x64: a .deb for Ubuntu and Linux Mint (about ${rel.linuxDeb.sizeMb} MB) and an AppImage for other distributions (about ${rel.linux.sizeMb} MB).
-- Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store; phone control by AI is not part of this download, developers can install the full version with adb); it joins the user's company with the user's My ID or the Company ID ("Enter a code", accepted on a device of the company) in any network. iPhone: the native app (iOS 17+, App Store: ${stores.apple}) joins with the user's My ID and reaches the company's devices through the meeting server end-to-end encrypted. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
+- Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, ${stores.play ? `on Google Play and as a direct download` : `a direct download, not in the Play Store`}; this Lite version is the standard one; the whole version, ${site.url}/get/android-full, adds that agents can use the phone's screen if the person allows it, and installs over Lite from this website with the chats kept); it joins the user's company with the user's My ID or the Company ID ("Enter ID", accepted on a device of the company) in any network. iPhone: the native app (iOS 17+, App Store: ${stores.apple}) joins with the user's My ID and reaches the company's devices through the meeting server end-to-end encrypted. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
 - Price: free download, no account, no subscription from ${maker.company}. AI usage is billed by the user's own AI providers.
 - Data: local-first. Chats, tasks, memory, agents and the secrets catalog live on the user's PC. No Autark server holds user data; one meeting server run by Teydra Lab helps the user's devices find each other and passes only end-to-end encrypted traffic. What agents read for a task goes to the AI providers the user connects.
 - Privacy: no tracking of individuals (no device or installation ID, account, cookie or fingerprint). The apps and the download buttons add anonymous usage counts to plain counters: at most once an hour, platform and hour only (since 0.3.38 also on how many of the last 7 days the app was used, a number 1 to 7); a computer always counts (no switch since 0.3.71); the Android app has its own switch "Count my use anonymously", on by default, which covers only that phone's signal, sent only while the app is in front; the iPhone app sends none. No IP address is stored by us. Details: ${site.url}/privacy/#counts
@@ -211,7 +211,7 @@ await out('facts.json', JSON.stringify({
     windows: { ...rel.windows, page: `${site.url}/download/windows/`, status: 'current', signed: 'Authenticode, Open Source Developer Meral Anna Hees', arch: 'x64' },
     macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'Notarized by Apple', arch: 'universal', zip: { ...rel.macZip, signed: 'Notarized app' }, selfUpdate: 'built, never run on a real Mac' },
     linux: { ...rel.linux, deb: rel.linuxDeb, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
-    android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
+    android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: stores.play || false, full: { ...rel.androidFull, download: `${site.url}/get/android-full`, adds: 'agents can use the phone\'s screen, if the person allows it' }, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
     iphone: { page: `${site.url}/download/iphone/`, status: 'native app in the App Store', minIos: 17, appStore: stores.apple, phoneControl: false, connects: 'with the My ID through the meeting server, end-to-end encrypted' },
   },
   repository: release.repoUrl,

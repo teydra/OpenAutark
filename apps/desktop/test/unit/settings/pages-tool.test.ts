@@ -110,6 +110,29 @@ test('Trust AI: an agent changes keys of several pages in one call; null is the 
   assert.match(textOf(output), /^calls\.audioPortNumber = .+ \(the default\)$/m);
 });
 
+for (const key of ['deviceUse', 'companyNote'] as const) {
+  test(`only Trust AI agents can see or change profile.${key}, even with setup allowed in Secure`, async (t) => {
+    const h = rig(t);
+    const note = 'Office PC: shared\nPhone: mine';
+    const save = await h.call('settings.change', { set: { [`profile.${key}`]: note } });
+    assert.ok(!save.isError, textOf(save));
+    assert.equal(h.services.settings.get().profile[key], note);
+    assert.match(textOf(await h.call('settings.open', { page: 'security' })), /Office PC: shared/);
+    h.services.settings.update({ security: { ...securityDefaults('secure'), setup: 'yes' } });
+    const read = await h.call('settings.open', { page: 'security' });
+    assert.ok(!read.isError, textOf(read));
+    assert.doesNotMatch(textOf(read), /Office PC: shared/);
+    const blocked = await h.call('settings.change', { set: { [`profile.${key}`]: 'Personal' } });
+    assert.ok(blocked.isError);
+    assert.match(textOf(blocked), /Only Trust AI agents/);
+    const tom = new TestClient(h.server, { kind: 'owner', agentId: 'ag_tom' });
+    await assert.rejects(tom.call('settings.update', { profile: null }), /Only Trust AI agents/);
+    const updated = await tom.call('settings.update', { profile: { notes: 'short' } });
+    assert.doesNotMatch(JSON.stringify(updated), /Office PC: shared/);
+    assert.equal(h.services.settings.get().profile[key], note, 'Secure leaves the stored text alone');
+  });
+}
+
 test('a wrong key or value changes nothing and says what is wrong', async (t) => {
   const h = rig(t);
   const before = JSON.stringify(h.services.settings.get());

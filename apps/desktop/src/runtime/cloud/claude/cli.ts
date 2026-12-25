@@ -1,6 +1,6 @@
-// The two one-shot calls to Claude Code that a cloud machine needs (measured with 2.1.354, docs of the lab in CHANNEL-B):
+// The two one-shot calls to Claude Code that a cloud machine needs (measured with 2.1.354 and 2.1.358, docs of the lab in CHANNEL-B):
 //   claude -p --cloud <session>     hands a message over; its text goes in on stdin, where no other process reads it
-//   claude -p --teleport <session>  copies the session's transcript to this PC; "/cost" as the prompt costs no model call
+//   claude -p --teleport <session>  copies the session's transcript to this PC; its prompt is a command that calls no model (LOOK)
 // A failed send says why as JSON on stdout, a failed read as text on stderr; classify() sorts both into one CloudError.
 // Owns: these command lines, their environment and time limits, the sorting, and that no copied transcript stays here.
 // Never: opens a login file, or repeats a call by itself.
@@ -13,6 +13,7 @@ import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { homeEnv } from '../../accounts/sign-in-flows.ts';
 import { childEnv } from '../../engines/codex/server.ts';
 import { findTranscript, nodeFiles } from '../../engines/claude/files.ts';
+import { deleteLeft } from '../../engines/claude/stale.ts';
 import { NO_CLI_CRON } from '../../engines/claude/status.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import { CloudError } from '../channel.ts';
@@ -27,6 +28,11 @@ export interface CloudCliDeps {
 
 /** Measured: 4 to 17 s a call, 10 s for a message of 7.4 MB. */
 const CALL_MS = 120_000;
+/** Shows the model's name and nothing else: 13 s for a whole look, 2 MB read (24.12.2026), and 2.1.345 and 2.1.354 answer it alike. "/cost" stood here, and since Claude Code
+ *  2.1.358 that first reads every session saved under the plan: 3.6 GB and 80 s a look, so machines that were fine counted as not reachable. */
+const LOOK = '/model';
+/** Older than any look that still runs: its copy is left over, for a look that was cut off never named it. */
+const LEFT_MS = 5 * (CALL_MS + CLAUDE_EXIT_GRACE_MS);
 const ANSWER_BYTES = 1024 * 1024;
 const DETAIL = 300;
 
@@ -76,7 +82,7 @@ async function call(deps: CloudCliDeps, account: Account, group: string, args: s
   const result = await runCli(deps.supervisor, exe, args, {
     env: cloudEnv(account, deps.env), cwd: deps.cwd, stdin, endInput: true, timeoutMs: CALL_MS, maxBytes: ANSWER_BYTES, owner: `cloud:${account.id}`, group, graceMs: CLAUDE_EXIT_GRACE_MS,
   });
-  if (result.timedOut) throw new CloudError('offline', 'Claude Code did not answer in 2 minutes.');
+  if (result.timedOut) throw new CloudError('offline', 'Claude Code did not answer in 2 minutes.', { why: 'slow' });
   return result;
 }
 
@@ -86,11 +92,13 @@ export async function sendText(deps: CloudCliDeps, account: Account, group: stri
   if (answer?.ok !== true) throw classify(typeof answer?.error === 'string' ? answer.error : result.stderr, Date.now());
 }
 
-/** The session's transcript as it is now. The copy Claude Code makes of it among this account's sessions goes again. */
+/** The session's transcript as it is now. The copy Claude Code makes of it among this account's sessions goes again, and so do
+ *  copies that earlier looks left behind. */
 export async function readText(deps: CloudCliDeps, account: Account, group: string, session: string): Promise<string> {
-  const result = await call(deps, account, group, ['-p', '--teleport', session, '--output-format', 'json'], '/cost');
-  const id = json(result.stdout)?.session_id;
   const home = loginDir(account, deps.env);
+  if (home) await deleteLeft(nodeFiles, home, deps.cwd, Date.now() - LEFT_MS);
+  const result = await call(deps, account, group, ['-p', '--teleport', session, '--output-format', 'json'], LOOK);
+  const id = json(result.stdout)?.session_id;
   if (typeof id !== 'string' || !home) throw classify(result.stderr, Date.now());
   const file = await findTranscript(nodeFiles, home, id);
   if (!file) throw new CloudError('other', 'Claude Code left no transcript to read.');

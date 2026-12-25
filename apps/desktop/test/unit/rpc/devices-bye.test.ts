@@ -18,10 +18,11 @@ import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { startMoves } from '../../../src/runtime/agents/move.ts';
 import { cutByShutdown } from '../../../src/runtime/runs/journal.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import type { DeviceService } from '../../../src/runtime/contracts.ts';
 import { agent } from '../chat/harness.ts';
 import { RESOURCES } from '../store/helpers.ts';
 
-test("devices.bye: main's link only; goodbye, then the helper's file – written with an own PC linked, removed without", async (t) => {
+test("devices.bye: main's link only; goodbye, then the helper's file – its pins are my own linked PCs, and it is there without one too", async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   const byes: string[] = [];
@@ -32,8 +33,8 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   assert.equal(refused.error?.code, 'forbidden', 'the window or an agent never says goodbye for the PC');
   const main = new TestClient(f.server, { kind: 'owner', main: true });
   const file = path.join(f.paths.data, WAKE_FILE);
-  assert.deepEqual(await main.call('devices.bye', { reason: 'quit' }), { ok: true, sleeper: false }, 'no own PC linked: nobody could wake it');
-  assert.equal(existsSync(file), false);
+  assert.deepEqual(await main.call('devices.bye', { reason: 'quit' }), { ok: true, sleeper: true }, 'no own PC linked: a helper waits for what is open or due');
+  assert.deepEqual(parseWakeFile(readFileSync(file, 'utf8'))?.pins, [], 'and nobody could wake it');
   const key = generateEd25519();
   const pub = b64url(rawPublic(key.publicKey));
   new DevicesRepo(f.services.db).upsert({
@@ -53,7 +54,9 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   assert.equal(bad.error?.code, 'bad_request');
   assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), { ok: true });
   assert.deepEqual(woken, ['dev_tower0000001']);
-  for (const [went, said] of [[{ packet: true, helper: true }, { ok: true, packet: true, helper: true }], [{ packet: true, helper: false }, { ok: true, packet: true }], [{ packet: false, helper: true }, { ok: true, helper: true }]] as const) {
+  f.services.devices = { list: () => [], online: () => false } as unknown as DeviceService; // no other PC of mine is on
+  const here = new DevicesRepo(f.services.db).self()?.name ?? 'This PC';
+  for (const [went, said] of [[{ packet: true, helper: true }, { ok: true, packet: true, helper: true }], [{ packet: true, helper: false }, { ok: true, packet: true, by: [here] }], [{ packet: false, helper: true }, { ok: true, helper: true }]] as const) {
     (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, wake: async () => went };
     assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), said, 'only what went out is named');
   }

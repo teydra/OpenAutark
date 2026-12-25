@@ -23,6 +23,7 @@ on:
       - 'apps/desktop/resources/model-priors.json'
       - 'scripts/model-priors/generate.mts'
       - 'scripts/model-priors/table.mts'
+      - 'scripts/model-priors/about.mts'
       - 'scripts/model-priors/sources.mts'
       - 'scripts/model-priors/check.mts'
       - 'scripts/model-priors/model-table.json'
@@ -102,9 +103,14 @@ jobs:
             const used = new Set(Object.values(scores).flatMap((row) => Object.keys((row && row.by) || {})));
             for (const id of used) if (!names[id] || !source.includes(names[id])) fail("the scores rest on " + id + " but $source does not credit it");
             if (!source.includes("Artificial Analysis") || !source.includes("OpenRouter")) fail("no credit of Artificial Analysis via OpenRouter: the table looks broken");
+            // the texts on the models are written by about.mts: one line each, credited to the votes they rest on
+            const notes = Object.entries(feed.notes || {});
+            if (notes.length < 20) fail("only " + notes.length + " texts on models – the table looks broken");
+            for (const [name, text] of notes) if (typeof text !== "string" || !text || text.length > 300 || /[\r\n|]/.test(text)) fail("the text on " + name + " is no single line of at most 300 characters");
+            if (notes.some(([, text]) => text.includes("blind votes")) && !source.includes("Design Arena")) fail("the texts rest on Design Arena but $source does not credit it");
             const scored = Object.keys(scores).length;
             if (scored < 20) fail("only " + scored + " models in the model table – the table looks broken");
-            console.log("ok: version " + feed.version + ", " + feed.models.length + " models, model table for " + scored + ", credits for " + [...used].join(", "));
+            console.log("ok: version " + feed.version + ", " + feed.models.length + " models, model table for " + scored + ", " + notes.length + " texts, credits for " + [...used].join(", "));
           '
       - name: Keep the table for the next run # after Check the file: a table that fails there is no last good one
         if: env.TABLE_FAILED != '1'

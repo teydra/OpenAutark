@@ -1,9 +1,10 @@
 // "# What we settled here": what the people of this company settled for every agent – the one place for it beside an
 // agent's SYSTEM.md and its notes. The page itself is <data>/prompts/company-how.md (Settings › AI texts); below it stands
 // what was written in the older places, each under its own heading, so nothing a company wrote is lost: how the person
-// wants to be spoken to (profile.notes), an own language or skills text, the security texts of the mode in force, a mode
-// they made. Autark's own standards of the other places are not here: they are in the six areas (org/standard.ts) or in
-// the live block; the security texts stand whole, written or default (Settings › Security prefills and edits each one).
+// wants to be spoken to (profile.notes), an own language or skills text, Trust AI's two notes (profile.deviceUse and
+// profile.companyNote), the security texts of the mode in force, a mode they made. Autark's own standards of the other places
+// are not here: they are in the six areas (org/standard.ts) or in the live block; the security texts stand whole, written or
+// default (Settings › Security prefills and edits each one).
 // Deterministic: the same files and settings give the same bytes.
 // Owns: this section, its order and headings. Never: writes a file, shows a shipped text other than a security default.
 
@@ -11,6 +12,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { SECURITY_LABELS, SECURITY_TOPICS, TRUST_TOPICS, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { companyNoteText, deviceUseText } from '../../shared/model/device-use.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { securityTopics } from '../security/topics.ts';
 import { offeredTools } from './environment.ts';
@@ -52,6 +54,17 @@ function securityTexts(services: RuntimeServices, agent: Agent): string[] {
   }, []);
 }
 
+/** Trust AI's two notes (Settings › Security): the person's own for their devices, then the one for the whole company. */
+function trustNotes(services: RuntimeServices): string[] {
+  return safe(() => {
+    const settings = services.settings.get();
+    const company = companyNoteText(settings);
+    // Said also when it stands alone: this PC's old choice and the security texts can differ from it too.
+    const careful = company && '\n\nWhere this and another text of my prompt differ, the more careful one holds.';
+    return [part('Who uses which devices', deviceUseText(settings)), part('What holds for the whole company', company + careful)];
+  }, []);
+}
+
 /** An own skills text from before: rendered with the values it was written for. */
 function skillsText(services: RuntimeServices, templates: PromptTemplates, agent: Agent, mode: ModeInfo): string {
   if (!templates.text('skills', { agentId: agent.id })) return '';
@@ -71,6 +84,7 @@ export function companyPage(services: RuntimeServices, templates: PromptTemplate
     notes && part(`How ${values.user_name || 'the person'} wants to be spoken to`, notes),
     part('Language', safe(() => templates.renderText('language', values, { agentId: agent.id }), '')),
     safe(() => skillsText(services, templates, agent, mode), '').trim(),
+    ...trustNotes(services),
     ...securityTexts(services, agent),
     modeSection(mode),
   ].filter(Boolean).join('\n\n');

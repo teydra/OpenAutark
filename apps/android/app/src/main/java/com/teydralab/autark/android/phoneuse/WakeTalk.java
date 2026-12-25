@@ -123,7 +123,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         lockedMeanwhile();
         long now = SystemClock.elapsedRealtime();
         turn.doubt(take.doubted(), now);
-        turn.soft(take.softTo());
+        turn.softTo(take.softTo());
         turn.tick(now, take.spokeAt());
         if (!over) main.postDelayed(ticking, TICK_MS);
     }
@@ -135,7 +135,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         if (over) return;
         if (goes()) { main.postDelayed(() -> answer(look, said), TICK_MS); return; } // for a phone that was unlocked again at once
         lockedMeanwhile();
-        turn.soft(take.softTo());
+        turn.softTo(take.softTo());
         turn.answer(look, said, SystemClock.elapsedRealtime(), take.spokeAt());
     }
 
@@ -144,7 +144,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     @Override public void look(boolean last, String action, List<String> among, String about, String after) {
         int look = turn.looks();
         boolean amid = turn.amid();
-        take.soFar(amid, (words) -> {
+        boolean begun = take.soFar(amid, (words) -> {
             if (over) return;
             if (words == null) { answer(look, null); return; } // the PC did not hear all of it now
             lockedMeanwhile();
@@ -154,6 +154,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             boolean doubt = take.doubted();
             turn.doubt(doubt, SystemClock.elapsedRealtime());
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
+            params.put("tasksDestination", true); // older phones would deliver a Tasks order to the selected chat
             if (locked) params.put("locked", true);
             if (doubt) params.put("doubt", true);
             else if (amid) params.put("amid", true);
@@ -177,6 +178,7 @@ final class WakeTalk implements SpokenTurn.Phone {
                 });
             } catch (RuntimeException shutDown) { /* left meanwhile */ }
         });
+        if (begun) turn.begun();
     }
 
     private Object ask(Map<String, Object> params) throws SpokenRead.Unknown, InterruptedException {

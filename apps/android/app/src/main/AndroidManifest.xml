@@ -136,6 +136,8 @@
             android:showWhenLocked="true" android:turnScreenOn="true" android:enableOnBackInvokedCallback="true" />
         <provider android:name=".CaptureFiles" android:authorities="${applicationId}.capture"
             android:exported="false" android:grantUriPermissions="true" />
+        <!-- The app's own copy of a file picked for the page (PickedFiles). -->
+        <provider android:name=".PickedFiles" android:authorities="${applicationId}.picked" android:exported="false" />
         <!-- A saved file for the app that opens it, on Android 8–9 (SavedFiles). -->
         <provider android:name=".SavedFiles" android:authorities="${applicationId}.saved"
             android:exported="false" android:grantUriPermissions="true" />
