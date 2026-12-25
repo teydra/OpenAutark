@@ -592,7 +592,7 @@ test("each cost column holds one test's own figures at its own efforts; a gap st
   const { rows } = buildTable(input), nova19 = row(rows, 'Nova 19');
   assert.equal(row(rows, 'Nova 1').estimated, undefined, 'measured');
   assert.deepEqual([nova19.taskCosts, nova19.solved], [[{ test: 'arena', dollars: 4 }], []], 'nor does our estimate stand in it');
-  assert.equal(nova19.estimated?.taskCosts[0].dollars, 8, 'it stands apart: $4 in Arena, and both tests know models at $1 and $2');
+  assert.equal(nova19.estimated?.taskCosts[0].dollars, 2, 'it stands apart: $4 in Arena, as Nova 12 before it, which cost $2 in SWE-rebench');
 
   const apart: Matched = { key: 'a', name: 'a', figures: { arena: [{ name: 'a (high)', effort: 'high', score: 1, cost: 1 }], deepswe: [{ name: 'a (max)', effort: 'max', score: 1, cost: 9 }] } };
   assert.deepEqual(taskCostsOf(apart), [{ test: 'arena', effort: 'high', dollars: 1 }, { test: 'deepswe', effort: 'max', dollars: 9 }], 'each test at the effort it ran');
