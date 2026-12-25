@@ -127,11 +127,16 @@ export function folderFiles(entries) {
     if (same !== undefined) problems.push(`${code(same)} and ${code(path)} differ only in capital letters, and Windows takes them for one file. Rename one.`);
     else byName.set(path.toLowerCase(), path);
   }
+  const folders = new Map();
   for (const { path } of files) {
-    const parts = path.toLowerCase().split('/');
+    const parts = path.split('/');
     for (let n = 1; n < parts.length; n++) {
-      const file = byName.get(parts.slice(0, n).join('/'));
+      const folder = parts.slice(0, n).join('/');
+      const file = byName.get(folder.toLowerCase());
       if (file !== undefined) problems.push(`${code(file)} is a file and, in other letters, a folder too. Rename one.`);
+      const same = folders.get(folder.toLowerCase());
+      if (same === undefined) folders.set(folder.toLowerCase(), folder);
+      else if (same !== folder) problems.push(`The folders ${code(same)} and ${code(folder)} differ only in capital letters, and Windows takes them for one folder. Rename one.`);
     }
     const known = BY_NAME.find((name) => name === path.toLowerCase());
     if (known && known !== path) problems.push(`Rename ${code(path)} to \`${known}\`, in small letters. Otherwise only some computers find it.`);

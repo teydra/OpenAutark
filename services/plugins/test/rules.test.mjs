@@ -70,6 +70,9 @@ test('a folder: links, submodules, sizes, names that are one name to Windows', (
   assert.match(wrong({ path: 'a', mode: '160000', type: 'commit', sha: 's' }), /submodule/);
   assert.match(wrong(), /folder is empty/);
   assert.match(wrong(blob('a.html'), blob('A.html')), /differ only in capital letters/);
+  assert.match(wrong(blob('index.html'), blob('Pages/x.html'), blob('pages/y.html')), /^The folders `Pages` and `pages` differ only in capital letters/);
+  assert.match(wrong(blob('index.html'), blob('a/Deep/x.js'), blob('a/deep/more/y.js')), /The folders `a\/Deep` and `a\/deep` differ/);
+  assert.equal(wrong(blob('index.html'), blob('a/deep/x.js'), blob('a/deep/more/y.js'), blob('b/Deep/z.js')), '', 'the same name in another folder is another folder');
   assert.match(wrong(blob('A'), blob('a/b')), /is a file and, in other letters, a folder/);
   assert.match(wrong(blob('Index.html')), /Rename `Index\.html` to `index\.html`/);
   assert.match(wrong(blob('PLUGIN.JSON')), /to `plugin\.json`/);
