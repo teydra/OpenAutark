@@ -4,13 +4,13 @@
 // phone gets its channel and its calls are answered (identity-sync P8: frames, no streams). The bytes per phone and path are counted (direct vs. through the meeting server), the meeting
 // state names them, a removed phone's channels end after the drain, a phone removed between its hello and its auth is
 // refused when the auth arrives (review 16.11.2026: prune saw no channel yet), the daily log line, my PCs' addresses for the phone
-// (phone-use.ts myPcs). Real sockets on 127.0.0.1.
+// (phone-use.ts myPcs), and the line an ended channel leaves in the log. Real sockets on 127.0.0.1.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
-import { SecureChannel, connectSecure, wrapWs } from '../../../src/runtime/devices/channel.ts';
+import { SecureChannel, connectSecure, wrapWs, type CloseWhy, type SocketLike } from '../../../src/runtime/devices/channel.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { clientFinish, clientHello, type WelcomeMessage } from '../../../src/shared/link/handshake.ts';
 import { isCall } from '../../../src/shared/link/frames.ts';
@@ -33,7 +33,7 @@ const record = (id: string, kind: 'phone' | 'pc', who: DeviceIdentity, extra: Pa
   ({ id, name: id, kind, role: kind === 'pc' ? 'home' : 'client', fingerprint: who.fingerprint, publicKey: b64url(who.publicKey), addresses: [], caps: {}, status: 'online', self: false, ...extra });
 
 /** The PC: the phones' links (a stand-in that counts the channels it got and answers every call), the phone bridge and the peer listener on 127.0.0.1. */
-async function desk(t: { after(fn: () => unknown): void }) {
+async function desk(t: { after(fn: () => unknown): void }, log: Logger = silentLog) {
   const pc = await identity('Desk');
   let connections = 0;
   const links = {
@@ -44,7 +44,7 @@ async function desk(t: { after(fn: () => unknown): void }) {
     },
   };
   const records = new Map<string, DeviceRecord>();
-  const bridge = new PhoneBridge({ identity: pc, log: silentLog, links, phone: (fp) => records.get(fp) });
+  const bridge = new PhoneBridge({ identity: pc, log, links, phone: (fp) => records.get(fp) });
   const listener = new PeerServer({
     pairing: { wellKnown: () => ({ app: 'workforce', protocol: 1, deviceId: pc.deviceId, name: 'Desk', fingerprint: pc.fingerprint }), handle: async () => ({ ok: true }) },
     mesh: { accept: async () => { throw new Error('no PC links here'); } },
@@ -138,6 +138,47 @@ test('/peer/phone: the accepted phone gets its channel; bytes count as direct, a
   assert.equal(again.closed, true, 'the removed phone\'s direct channel ended');
   assert.equal(tunneled.closed, true, 'and its tunnel channel');
   assert.equal(bridge.counts()[0].via, undefined, 'not connected any more');
+});
+
+test('the line of an ended phone channel says how it ended: the code, a cause, whether this PC closed it – never the text the other side wrote', async (t) => {
+  const ended: Array<Record<string, unknown>> = [];
+  const { pc, bridge, records, url } = await desk(t, { ...silentLog, info: (message, data) => { if (message === 'phone channel ended') ended.push(data as Record<string, unknown>); } });
+  const handset = await identity('Pixel');
+  records.set(handset.fingerprint, record('dev_pixel0000001', 'phone', handset));
+  const linked = async () => {
+    const ws = await openSocket(url);
+    await get(await connectSecure(wrapWs(ws), handset, pc.fingerprint), 1); // answered: the PC has the channel
+    return ws;
+  };
+  const line = async () => {
+    await settle();
+    assert.equal(ended.length, 1, 'one line per channel');
+    const { ms, ...rest } = ended.pop()!;
+    assert.equal(typeof ms, 'number');
+    return rest;
+  };
+  const direct = { deviceId: 'dev_pixel0000001', path: 'direct' };
+
+  (await linked()).close(1000, 'words of the other side');
+  assert.deepEqual(await line(), { ...direct, code: 1000 }, 'the phone closed it; its words are not kept');
+
+  (await linked()).terminate();
+  const cut = await line();
+  assert.equal(cut.code, 1006, 'its socket went away without a close frame');
+  assert.equal(cut.here, undefined, 'and not by this PC');
+
+  await linked();
+  bridge.closeAll();
+  assert.deepEqual(await line(), { ...direct, code: 1000, here: true }, 'this PC closed it');
+
+  const [mine, theirs] = socketPair();
+  const ends: Array<(code?: number, why?: CloseWhy) => void> = [];
+  const tunnel: SocketLike = { send: (data) => theirs.send(data), close: () => undefined, onMessage: (listener) => theirs.onMessage(listener), onClose: (listener) => { ends.push(listener); } };
+  const accepted = bridge.accept(tunnel, records.get(handset.fingerprint)!);
+  await get(await connectSecure(mine, handset, pc.fingerprint), 2);
+  await accepted;
+  for (const end of ends) end(undefined, { error: 'relay daily limit' });
+  assert.deepEqual(await line(), { deviceId: 'dev_pixel0000001', path: 'relay', code: undefined, error: 'relay daily limit' }, 'the meeting server ended the tunnel: its daily limit');
 });
 
 test('/peer/phone: a phone removed between its hello and its auth is refused when the auth arrives – no channel', async (t) => {

@@ -68,8 +68,9 @@ export function asPerson<T extends Unit>(item: T, personId: string, toPerson: bo
     // The owner's read cursor (B-078) is for my own devices only.
     if (Array.isArray(row.members)) row.members = (row.members as Wire[]).map(({ read_id: _read, ...member }) => ({ ...member, member_id: map(member.member_id) }));
     row.settings = mapJson(row.settings, (settings) => {
-      const pair = (settings as { directPair?: unknown } | null)?.directPair;
-      return Array.isArray(pair) ? { ...(settings as object), directPair: pair.map(map) } : settings;
+      const { directPair: pair, ownOf } = (settings ?? {}) as { directPair?: unknown; ownOf?: unknown };
+      if (!Array.isArray(pair) && ownOf === undefined) return settings;
+      return { ...(settings as object), ...(Array.isArray(pair) ? { directPair: pair.map(map) } : {}), ...(ownOf === undefined ? {} : { ownOf: map(ownOf) }) };
     });
   }
   if (item.t === 'agents' && toPerson) {

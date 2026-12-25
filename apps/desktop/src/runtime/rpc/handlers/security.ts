@@ -47,7 +47,7 @@ async function keepYes<T>(ctx: HandlerContext, entries: ReadonlyArray<string | u
   return saved;
 }
 
-/** Projection that can never carry a value or cipher, whatever the service returns. */
+/** Projection that can never carry a value or cipher, whatever the service returns; nor the chat a key came from, which may be another CEO's own. */
 function publicSecret(info: SecretInfo, held?: ReadonlySet<string>): SecretInfo {
   const out: SecretInfo = { id: info.id, label: info.label, kind: info.kind, createdAt: info.createdAt };
   if (held?.has(info.id)) out.usedByApp = true; // B-075: Settings starts it unselected, so a bulk Delete leaves the app's own
@@ -59,7 +59,6 @@ function publicSecret(info: SecretInfo, held?: ReadonlySet<string>): SecretInfo 
   if (info.group) out.group = { id: info.group.id, label: info.group.label, kind: info.group.kind };
   if (info.field !== undefined) out.field = info.field;
   if (info.description !== undefined) out.description = info.description;
-  if (info.conversationId !== undefined) out.conversationId = info.conversationId;
   // who made it (an agent id, or SYSTEM_ID for the app's own – a calendar link's address, which Settings › Secrets leaves out)
   if (info.createdBy !== undefined) out.createdBy = info.createdBy;
   return out;
