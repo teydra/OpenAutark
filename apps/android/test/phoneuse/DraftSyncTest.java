@@ -140,12 +140,17 @@ public final class DraftSyncTest {
             phone.text = disk == null ? "" : Json.str(draft, "text");
             @SuppressWarnings("unchecked") Map<String, Object> state = (Map<String, Object>) draft.get("sync");
             phone.files.addAll(phone.sync.restore(state));
+            phone.comes(sounds);
+            return phone;
+        }
+
+        /** The recordings of before are in the line again: in the app a moment after its start (TodoButton.recoverTakes). */
+        void comes(TodoPost.Item... sounds) {
             for (TodoPost.Item sound : sounds) {
                 TodoPost.Item item = new TodoPost.Item(sound.kind, sound.path, sound.name, sound.mime, sound.bytes, sound.durationMs);
-                item.pc = phone.sync.known(new File(item.path).getName());
-                phone.files.add(item);
+                item.pc = sync.known(new File(item.path).getName());
+                files.add(item);
             }
-            return phone;
         }
 
         static Phone start() throws Exception { Phone phone = start(null); phone.sync.back(); return phone; }
@@ -479,10 +484,11 @@ public final class DraftSyncTest {
         phone.meet(pc, A);
         pc.up = false;
         long rev = pc.rev;
-        Phone again = Phone.start(phone.disk, one, two);
+        Phone again = Phone.start(phone.disk);
         again.sync.gone("store_1", rev, false, List.of("fi_" + one.name)); // before its recordings are back in the line
-        Phone later = Phone.start(again.disk == null ? phone.disk : again.disk, one, two); // and Android ended the app once more
+        Phone later = Phone.start(again.disk == null ? phone.disk : again.disk); // and Android ended the app once more
         for (Phone each : new Phone[] { again, later }) {
+            each.comes(one, two);
             each.sync.back();
             each.sync.leave();
             check(each.files.size() == 1 && each.files.get(0).name.equals(two.name), "only that recording is gone");
