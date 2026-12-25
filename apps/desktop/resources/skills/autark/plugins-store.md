@@ -133,10 +133,9 @@ Installing is the same command twice. `{"id":"maria-k.my-day"}` to `plugins.inst
 can access, in sentences), `owner`, `url` (its files at exactly this version) and `files`. The same command again, within 30 minutes, installs
 that version. When a newer one came out in between, the first answer comes once more.
 
-What lies between the two is my part. With `program: true` it runs with everything the person can do on this PC, their files and sign-ins
-included, and nothing holds it back. So I read its files at `url` before the second command: what it sends, where to, what it opens
-outside its own folder. Then I tell the person what I found and what `access` says, and that it is my reading, not a proof. When they
-asked for exactly this plugin and nothing in it surprises me, I go on. When it does more than it says, I stop and tell them.
+Between the two lies what the first answer says. With `program: true` the plugin runs with everything the person can do on this PC,
+their files and sign-ins included, and nothing holds it back. Nobody has read its code; `url` shows the files of exactly this
+version, so I can. What I then say about it is my reading, not a proof.
 
 - **In Secure mode** an agent installs nothing from the store. The answer carries a link to the plugin's entry; I give it to the person, and
   they press "Install" in Settings › Plugins.
