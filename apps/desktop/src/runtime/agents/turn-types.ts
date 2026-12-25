@@ -136,6 +136,8 @@ export interface TurnPlan {
   focus?: string;
   /** WS7 C: pointers for a new human line (knowledge hint), found once per plan; buildTurn puts them before the new lines. */
   hint?: string;
+  /** What plugins add before this turn (plugins/turn-lines.ts), asked once per plan; it settles within 2 s and never fails. */
+  pluginLines?: Promise<string[]>;
   /** The model the thread's live session is on: the turn stays on it while nothing names another (routing/router.ts). */
   on?: string;
   /** The effort asked for this turn (my next step over my task's). */

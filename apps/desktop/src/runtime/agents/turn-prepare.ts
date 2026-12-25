@@ -12,7 +12,7 @@
 // (answer, approval, or a manual run – messages.retry wakes 'manual' with the stopped run's task)
 // resumes a task the human paused, for its owner or lead; a chat or mini-app 'message' wake runs
 // without the task (it stays paused); every other wake (retry, review, schedule, task, handoff,
-// child – agents and timers) plans no turn for it. An archived chat runs like any other (C2); notes
+// child – agents and timers, or a message that is a plugin's alone) plans no turn for it. An archived chat runs like any other (C2); notes
 // before the delta are quoted (quoteHeaders), a 'review' wake's as the app's, never the agent's own.
 // 13.11.2026 (owner: one context per agent): the plan's thread is the agent's main thread (shared/model/origin.ts) – one
 // native session, volatile-delta record and ledger for every wake, whatever chat, task or source it comes from; the wake's
@@ -47,6 +47,7 @@ import { foldPending, readFold, withoutContextLine } from './compact.ts';
 import { freshStart, freshText, readOrders } from '../context/fresh-start.ts';
 import { ordersText, revisionsOf } from '../context/orders.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { beginsAnew, chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
@@ -61,6 +62,7 @@ import { displayZone } from '../context/time.ts';
 import { noteLabel, taskSubject } from './note-label.ts';
 import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
+import { askPlugins } from '../plugins/turn-lines.ts';
 
 /** Wakes the human caused (a retry of a stopped answer is 'manual'): the only ones that end the human's pause of a task. */
 const BY_HUMAN: ReadonlySet<WakeReason> = new Set(['answer', 'manual']);
@@ -87,6 +89,14 @@ export function resolveMode(services: RuntimeServices, keys: Array<string | unde
   return services.modes.get('general');
 }
 
+/** Whether a message wake brings nothing but lines of plugins: none of a person or a colleague, no event with a note. */
+function onlyPlugins(services: RuntimeServices, request: TurnRequest, agentId: string): boolean {
+  if (!request.conversationId || request.notes.length) return false;
+  const seen = services.chats.members(request.conversationId).find((item) => item.memberId === agentId && !item.leftAt)?.readSeq ?? 0;
+  const lines = services.chats.messages(request.conversationId, { limit: DELTA_LIMIT }).filter((line) => line.seq > seen && line.authorId !== agentId && line.kind !== 'status');
+  return lines.length > 0 && lines.every((line) => isPluginAuthor(line.authorId));
+}
+
 /** Loads agent, task, chat and mode, and reads the effort and temperature asked for this turn (turn.ts takes what the turn used up). */
 export async function planTurn(services: RuntimeServices, request: TurnRequest): Promise<TurnPlan | undefined> {
   if (request.split) return planSplit(services, request, resolveMode); // B-057: a split's own plan (agents/split-turn.ts)
@@ -104,6 +114,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
       if (BY_HUMAN.has(request.reason)) {
         if (owner) task = resumed(services, task, agent.id);
       } else if (request.reason === 'message') {
+        if (onlyPlugins(services, request, agent.id)) return undefined; // a program's line starts nothing in work that is paused; it stands there for the next turn
         task = undefined; // a chat or mini-app event is answered; the work stays paused
       } else {
         return undefined; // only the human resumes paused work
@@ -144,9 +155,11 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // and the model the live session is on, which the router keeps while nothing names another (not on a call).
   const requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
   const live = new SessionStore(services.db).newest(agent.id, thread);
+  // Asked last and not awaited: they answer while the turn is routed; a person on the phone never waits for a plugin.
+  const pluginLines = onCall ? undefined : askPlugins(services, { agent, conversationId, reason: request.reason, unseen, notes: request.notes });
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
-    memberCursor, callId, focus, ...(hint ? { hint } : {}), ...(live?.model && !onCall ? { on: live.model } : {}), ...(requested?.effort ? { effort: requested.effort } : {}),
+    memberCursor, callId, focus, ...(hint ? { hint } : {}), ...(pluginLines ? { pluginLines } : {}), ...(live?.model && !onCall ? { on: live.model } : {}), ...(requested?.effort ? { effort: requested.effort } : {}),
     ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}), ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}), needsVision,
   };
 }
@@ -312,6 +325,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (!lines.length && plan.task) lines.push(`${noteLabel(now, timezone, taskSubject(plan.task))} Nothing new arrived since my last turn; this task is ${plan.task.status}.`);
   if (!lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
+  if (plan.pluginLines) lines.unshift(...await plan.pluginLines); // marked line by line there; a retry reads the same answer
   // A turn without a session looks back first: the handover, the messages so far, my other work, a few older hits.
   const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
   // After a compaction not yet taken up the record opens with the handover's own header (after-compaction.md), else with the
