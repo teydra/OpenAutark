@@ -68,7 +68,7 @@ test('a line he edited after it was finished is open again there too', async (t)
   assert.deepEqual(open(b), ['Report at eleven.', 'Are you there?']);
 });
 
-test('old messages went on the old PC and not yet on the new one: none of them is open again there', async (t) => {
+test('old messages went on the old PC and not yet on the new one: none of them is open again there, but one he edited since is', async (t) => {
   const { two, a, b, chat, settle, goes } = await told(t, 'Clean the disk.', 'Report at nine.');
   settle(a, { done: ['Clean the disk.'] });
   a.w.chats.update(chat, { settings: { keep: 'week' } }, HUMAN_ID);
@@ -78,10 +78,12 @@ test('old messages went on the old PC and not yet on the new one: none of them i
   await removeOldLines(a.w.services);
   settle(a, { done: ['Letter 1.'] }); // from here on it no longer knows what it finished before
   assert.deepEqual(open(a), today.slice(1));
+  b.w.chats.edit(idOf(b, chat, 'Report at nine.'), 'Report at eleven.', 'human');
+  await two.settle();
 
   await goes(b, 'Are you there?');
   assert.ok(idOf(b, chat, 'Clean the disk.'), 'the new PC still has it');
-  assert.deepEqual(open(b).sort(), [...today.slice(1), 'Are you there?'].sort());
+  assert.deepEqual(open(b).sort(), [...today.slice(1), 'Are you there?', 'Report at eleven.'].sort());
 });
 
 test('what an older release or a wrong answer holds changes nothing', async (t) => {

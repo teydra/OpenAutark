@@ -174,7 +174,7 @@ export function takeSettled(s: RuntimeServices, agentId: string, wire: unknown):
   const pairs = replaced && typeof replaced === 'object' ? Object.entries(replaced).filter((pair): pair is [string, string] => pair.every(isKey)).slice(-TRAVEL) : [];
   const old = (Array.isArray(gone) ? gone as Array<{ conversationId?: unknown; before?: unknown } | null> : []).flatMap((chat) => (
     isKey(chat?.conversationId) && typeof chat.before === 'number' ? s.db.all<{ key: string }>(
-      `SELECT id || ifnull('@' || edited_at, '') AS key FROM messages WHERE conversation_id = ? AND author_kind = 'human' AND created_at < ?`,
+      `SELECT id || ifnull('@' || edited_at, '') AS key FROM messages WHERE conversation_id = ? AND author_kind = 'human' AND ifnull(edited_at, created_at) < ?`,
       [chat.conversationId, chat.before]).map((line) => line.key) : []));
   if (!theirs.length && !pairs.length && !old.length) return;
   s.db.tx(() => {
