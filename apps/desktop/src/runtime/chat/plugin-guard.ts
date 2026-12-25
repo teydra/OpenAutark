@@ -10,7 +10,7 @@
 // (loop-guard.ts) stays apart: a plugin's lines neither fill nor clear it.
 // Owns: these counts per chat. Never: wakes, writes lines, or counts a chat no plugin wrote in.
 
-import { pluginOf } from '../../shared/model/external-contacts.ts';
+import { pluginKey } from '../../shared/model/external-contacts.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -46,7 +46,7 @@ export class PluginGuard {
       run.plugin = authorId;
     }
     if (run.paused) return 'paused';
-    const key = pluginOf(authorId) ?? authorId;
+    const key = pluginKey(authorId);
     let rate = chat.rates.get(key);
     if (!rate) chat.rates.set(key, rate = { wakes: [] });
     return count(rate, now);

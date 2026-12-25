@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorFrom, externalMemberLabel, externalName, isPluginAuthor, pluginAuthor, pluginOf, pluginOwner } from '../../../src/shared/model/external-contacts.ts';
+import { authorFrom, externalMemberLabel, externalName, isPluginAuthor, pluginAuthor, pluginKey, pluginOf, pluginOwner } from '../../../src/shared/model/external-contacts.ts';
 
 const LENA = 'per_lena000001';
 const TOM = 'per_tom0000001';
@@ -53,6 +53,15 @@ test('who is not believed about others names only their own', () => {
   for (const person of ['human', TOM, LENA]) assert.equal(authorFrom(`ext:plugin:focus@${person}:Focus`, LENA), `ext:plugin:focus@${LENA}:Focus`);
 });
 
+test('a plugin counts as one under every title, and another person\'s as another one', () => {
+  const theirs = (title: string, person = LENA) => authorFrom(pluginAuthor('focus', title), person, 'human');
+  assert.equal(pluginKey(theirs('Focus')), pluginKey(theirs('Focus 2')));
+  assert.equal(pluginKey(pluginAuthor('focus', 'Focus')), pluginKey(pluginAuthor('focus', 'Focus 2')));
+  const all = [theirs('Focus'), theirs('Focus', TOM), pluginAuthor('focus', 'Focus'), pluginAuthor(`focus@${LENA}`, 'Focus'), authorFrom(pluginAuthor('tides', 'Focus'), LENA, 'human')];
+  assert.equal(new Set(all.map(pluginKey)).size, all.length);
+  assert.equal(pluginKey(authorFrom('ext:plugin:%E0%A4%A:One', LENA)), pluginKey(authorFrom('ext:plugin:%E0%A4%A:Two', LENA)), 'nor does an id nobody can read get around it');
+});
+
 test('every other author passes as it is', () => {
-  for (const id of ['human', LENA, 'ag_mira', 'system', 'ext:tg:42:Ana (Telegram)', '']) assert.equal(authorFrom(id, LENA, 'human'), id);
+  for (const id of ['human', LENA, 'ag_mira', 'system', 'ext:tg:42:Ana (Telegram)', '']) assert.deepEqual([authorFrom(id, LENA, 'human'), pluginKey(id)], [id, id]);
 });

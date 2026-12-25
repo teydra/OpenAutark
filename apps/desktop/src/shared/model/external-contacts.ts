@@ -62,6 +62,10 @@ export function pluginOf(memberId: string | undefined): string | undefined {
 export const pluginOwner = (memberId: string | undefined): string | undefined =>
   (memberId && isPluginAuthor(memberId) ? parts(memberId).person : undefined);
 
+/** What a plugin's lines are counted by: the plugin, and whose it is when it is another person's, whatever its title says now. Other authors as they are. */
+export const pluginKey = (memberId: string): string =>
+  pluginOf(memberId) ?? (isPluginAuthor(memberId) ? memberId.split(':', 3).join(':') : memberId);
+
 /**
  * An author id that arrived from a device of the person `from`, as it stands here: written anew by this file's own rules,
  * whatever came. A plugin of theirs names them. One they have from somebody else keeps that person, and is plain again when

@@ -29,7 +29,7 @@ import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
 import { PLUGIN_ACCOUNT, pluginAccount } from './plugin-account.ts';
 import { PLUGIN_LIMITS, PluginGuard } from './plugin-guard.ts';
-import { externalMemberLabel, isPluginAuthor, pluginOf } from '../../shared/model/external-contacts.ts';
+import { externalMemberLabel, isPluginAuthor, pluginKey } from '../../shared/model/external-contacts.ts';
 import { isPersonMention } from './mentions.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, reminderHolder, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
@@ -49,9 +49,6 @@ export const chatWakeKey = (conversationId: string) => `chat:${conversationId}`;
 
 /** How a routed message reaches agents: urgently (important) or not. */
 interface Urgency { urgent?: boolean }
-
-/** What a plugin counts by: its id, whatever its title says. */
-const pluginKey = (authorId: string): string => pluginOf(authorId) ?? authorId;
 
 export class DeliveryRouter {
   private readonly s: DeliveryDeps;

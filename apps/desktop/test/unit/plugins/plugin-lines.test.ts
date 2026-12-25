@@ -9,7 +9,7 @@ import { agent, fakeJournal, harness } from '../chat/harness.ts';
 import { fixture } from '../context/fixture.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { isPluginAuthor, pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
+import { authorFrom, isPluginAuthor, pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
 import { addressedSeqs, personLine } from '../../../src/runtime/chat/addressed.ts';
 import { isPersonMention } from '../../../src/runtime/chat/mentions.ts';
 import { PLUGIN_LIMITS, PluginGuard } from '../../../src/runtime/chat/plugin-guard.ts';
@@ -158,6 +158,16 @@ test('important from a plugin: no urgent turn, only whom a normal line reaches; 
   const note = r.h.chats.messages(other.id).find((line) => line.kind === 'status')?.meta.status?.text;
   assert.match(note ?? '', /^Important messages from New Name \(plugin\) count as normal for now/);
   assert.deepEqual(r.h.urgent, []);
+});
+
+test('a new title gets a plugin on another person\'s PC around no limit either', () => {
+  const titled = (n: number) => authorFrom(pluginAuthor('build-watch', `Title ${n}`), 'per_lena000001', HUMAN_ID);
+  const r = room(['ag_tom', 'ag_lea']);
+  for (let n = 0; n < 6; n++) r.say(titled(n), 'disk full', { priority: 'important' });
+  assert.ok(r.notes().some((note) => note.startsWith('Important messages from Title 5 (plugin on another PC) count as normal for now')), r.notes().join(' | '));
+  const guard = new PluginGuard();
+  const verdicts = Array.from({ length: PLUGIN_LIMITS.perHour + 1 }, (_, n) => { guard.progress('c'); return guard.pluginLine('c', titled(n), n * S); });
+  assert.deepEqual([verdicts.indexOf('hour'), verdicts.filter((verdict) => verdict === 'ok').length], [PLUGIN_LIMITS.perHour, PLUGIN_LIMITS.perHour]);
 });
 
 test('the notice names the plugin, also in a 1:1 with an agent; its mention rings no louder than an agent\'s', () => {
