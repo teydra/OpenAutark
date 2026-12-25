@@ -328,15 +328,26 @@ export class CodexEngine implements Engine {
    */
   async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
     const rpc = stale ? this.servers.get(account.id)?.current : await this.server(account).rpc();
-    const may = async () => !stale || staleThread(account, ref, stale, this.deps.managed?.transcript({ engine: 'codex', account: account.id, ref }));
-    if (!rpc || !(await may())) return 'kept';
+    if (!rpc) return 'kept';
+    const check = async (): ReturnType<typeof staleThread> => stale
+      ? staleThread(account, ref, stale, this.deps.managed?.transcript({ engine: 'codex', account: account.id, ref })) : 'delete';
+    let action = await check();
     // C4: a deleted thread still loaded here leaves nothing running in the background (a refusal is ignored).
-    if (this.loaded.get(account.id)?.has(ref) && !(await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(may, may))) return 'kept';
+    if (action === 'delete' && this.loaded.get(account.id)?.has(ref)) {
+      if (stale && !stale.free()) return 'kept';
+      action = await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(check, check);
+    }
+    if (action === 'kept' || (stale && !stale.free())) return 'kept';
+    if (action === 'missing') { this.trust.forget(account, ref); return 'missing'; }
     try { await rpc.request('thread/delete', { threadId: ref }, 30_000); } catch (error) {
-      if (error instanceof RpcError && threadGone(error)) { this.trust.forget(account, ref); return 'missing'; }
+      if (error instanceof RpcError && threadGone(error)) {
+        if (!stale || stale.free()) this.trust.forget(account, ref);
+        return 'missing';
+      }
       if (stale && error instanceof RpcError && threadHeld(error)) return 'kept'; // still needed: it goes in a later sweep
       throw error;
     }
+    if (stale && !stale.free()) return 'deleted'; // bound or renewed while the request was in flight
     this.trust.forget(account, ref);
     this.loaded.get(account.id)?.delete(ref);
     return 'deleted';

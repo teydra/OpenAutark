@@ -2217,14 +2217,15 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   ended ones) stay on the PC that started it. *Channel* (`cloud/claude/channel.ts`, behind the interface `cloud/channel.ts`):
   `claude --cloud` in a window starts it, because Claude Code's folder and upload questions are the person's; `claude -p --cloud
   <session>` with the message on stdin sends; `claude -p --teleport <session>` reads the transcript, calls no model and wakes
-  nothing. *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
+  nothing. Its prompt is `/model`, because `/cost` reads every session saved under the plan first (3.6 GB a look, 24.12.2026); the
+  copy it saves is deleted after the look, and one that a cut-off look left behind with a later look (`stale.ts` `deleteLeft`). *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
   hooks do what the `<autark-job>` blocks of a message say, in the prompt's place, so no model reads a script or a file, and
   answer with one signed line (`marker.ts`, HMAC with the machine's key). Every state and result comes from such a line, never
   from what a model wrote. *A job* (`jobs.ts`): files, then the script; a model turn that only runs a waiting command keeps the
   VM awake (idle, it sleeps after five minutes and a running job is lost); at the end the named files come back in pieces,
   each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
   that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
-  or on Check again. While it works the pauses between two looks grow from 15 to 60 s; while a job waits that it could take next
+  on Check again, or, out of reach, while a job waits in the line (`look-again.ts`: one machine at a time, after 1, 2, 4 … 30 minutes). While it works the pauses between two looks grow from 15 to 60 s; while a job waits that it could take next
   they stay at 15 s (`line.ts` `lookIn`), and a job that comes in shortens the pause that runs (`naps.ts`). *Several* (6.1.12): queued jobs belong to no machine; the first usable one that is free takes the oldest
   (`line.ts`), and one with `after` goes to the machine of the job it builds on, whose disk has the files. An agent starts a
   further machine with `machine: "new"` in `cloud.run` or `cloud.job` (`further.ts`), on the plan of the machine the person set
