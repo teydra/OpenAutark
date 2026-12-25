@@ -240,26 +240,44 @@ test('outdateKey: a wake no turn took goes; the one a turn took, or had when it 
   assert.deepEqual(notes(), [undefined], 'nothing holds any more, but the turn has its next try');
 });
 
-test('takeKey (6.1.39): a call that reads a note now takes its wake; the line of a cut turn stays, one a turn has already is not given twice', () => {
+test('noteKey and readKey (6.1.39): what a wake has to say is seen without taking it; it goes once that very word was read, a newer one stays', () => {
   const { wakes } = setup();
   const cut = 'My last turn stopped: Autark restarted. I continue with the same context.';
-  const says = () => wakes.wake({ agentId: 'ag_a', reason: 'schedule', coalesceKey: 'command:1', note: 'It ended.\n\nIts last line.' });
+  const end = 'It ended.\n\n\n\nIts last line.'; // an output may have several empty lines
+  const said = 'It ended.\n\nIts last line.';
+  const says = (note = end) => wakes.wake({ agentId: 'ag_a', reason: 'schedule', coalesceKey: 'command:1', note });
   const notes = () => wakes.list('ag_a').map((wake) => wake.note);
 
   says();
-  assert.equal(wakes.takeKey('ag_b', 'command:1'), undefined);
-  assert.equal(wakes.takeKey('ag_a', 'command:2'), undefined);
-  assert.equal(wakes.takeKey('ag_a', 'command:1'), 'It ended.\n\nIts last line.');
-  assert.deepEqual(notes(), []);
-  assert.equal(wakes.takeKey('ag_a', 'command:1'), undefined, 'once');
+  assert.equal(wakes.noteKey('ag_b', 'command:1'), undefined);
+  assert.equal(wakes.noteKey('ag_a', 'command:2'), undefined);
+  assert.equal(wakes.noteKey('ag_a', 'command:1'), said);
+  wakes.readKey('ag_b', 'command:1', said);
+  wakes.readKey('ag_a', 'command:2', said);
+  wakes.readKey('ag_a', 'command:1', 'Something else.');
+  wakes.readKey('ag_a', 'command:1', '');
+  assert.deepEqual(notes(), [end], 'nobody read it yet');
+  wakes.readKey('ag_a', 'command:1', said);
+  assert.deepEqual([notes(), wakes.noteKey('ag_a', 'command:1')], [[], undefined]);
+  says();
+  wakes.readKey('ag_a', 'command:1', end);
+  assert.deepEqual(notes(), [], 'told as it was written, with its empty lines');
 
   says();
   const taken = wakes.claim('ag_a').map((wake) => wake.id);
-  assert.equal(wakes.takeKey('ag_a', 'command:1'), undefined, 'a turn has it already');
+  assert.equal(wakes.noteKey('ag_a', 'command:1'), undefined, 'a turn has it already');
   wakes.release(taken, undefined, false, cut);
-  assert.equal(wakes.takeKey('ag_a', 'command:1'), 'It ended.\n\nIts last line.', 'back from the cut turn: without its line');
+  assert.equal(wakes.noteKey('ag_a', 'command:1'), said, 'back from the cut turn: without its line');
+  wakes.readKey('ag_a', 'command:1', said);
   assert.deepEqual(notes(), [cut], 'which still starts the next try');
-  assert.equal(wakes.takeKey('ag_a', 'command:1'), undefined);
+  assert.equal(wakes.noteKey('ag_a', 'command:1'), undefined);
+
+  says('It is silent.');
+  says();
+  wakes.readKey('ag_a', 'command:1', 'It is silent.');
+  assert.match(wakes.noteKey('ag_a', 'command:1')!, /Its last line\.$/, 'the end came after the word that was read');
+  wakes.readKey('ag_a', 'command:1', said);
+  assert.equal(wakes.noteKey('ag_a', 'command:1'), undefined, 'the newest word was read, so nothing older is news');
 });
 test('cancel removes unclaimed wakes of one agent (optionally per task or chat)', () => {
   const { wakes, changes } = setup();

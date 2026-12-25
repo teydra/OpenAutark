@@ -107,7 +107,7 @@ function arrive(core: SplitCore, group: SplitGroup, { id, error }: Split): void 
       if (!split || !waiting(split) || core.shown.has(id) || core.read.get(runId)?.includes(id) || compacted(core, group, runId)) return '';
       return `${ARRIVE_LEAD}\n${blockOf(core, [{ group, splits: core.repo.listSplits({ groupId: group.id }), shown: [split] }], arriveChars(group.parts))}`;
     };
-    dispatcher.tell?.(group.agentId, runId, text, undefined, () => { if (!compacted(core, group, runId)) core.noteRead(runId, [id]); }).catch(lost);
+    dispatcher.tell?.(group.agentId, runId, text, undefined, () => (compacted(core, group, runId) ? undefined : core.noteRead(runId, [id]))).catch(lost);
   } catch (reason) { lost(reason); }
 }
 

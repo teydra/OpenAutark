@@ -207,13 +207,16 @@ export class WakeQueueImpl implements WakeQueue {
     this.changed(agentId);
   }
 
-  /** For a call that reads it now: the note of the unclaimed wake under `coalesceKey`, which goes as outdateKey says; undefined when none waits. */
-  takeKey(agentId: string, coalesceKey: string): string | undefined {
+  /** What the unclaimed wake under `coalesceKey` has to say, without the line of a cut turn; undefined when none waits. */
+  noteKey(agentId: string, coalesceKey: string): string | undefined {
     const row = this.db.get<Row>('SELECT * FROM wakes WHERE id = ? AND claimed_at IS NULL', [coalesceId(agentId, coalesceKey)]);
-    const note = row && withoutRestart(toWake(row).note).join('\n\n');
-    if (!note) return undefined;
-    this.outdateKey(agentId, coalesceKey, note);
-    return note;
+    return (row && withoutRestart(toWake(row).note).join('\n\n')) || undefined;
+  }
+
+  /** The agent has read `note` under `coalesceKey`: its unclaimed wake goes as outdateKey says, unless a newer word stands there. */
+  readKey(agentId: string, coalesceKey: string, note: string): void {
+    const read = withoutRestart(note).join('\n\n');
+    if (read && `\n\n${this.noteKey(agentId, coalesceKey) ?? ''}`.endsWith(`\n\n${read}`)) this.outdateKey(agentId, coalesceKey, note);
   }
 
   /** Hands the unclaimed wake of `agentId` under `coalesceKey` to `to`, note and due time kept (merged into theirs). */

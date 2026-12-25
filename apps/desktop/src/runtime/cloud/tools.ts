@@ -15,6 +15,7 @@ import { CLOUD_FACTS, jobWakeKey, OPEN_JOB, replaced, shown, type CloudFile, typ
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 import { CLOUD_TEXT, furtherText, jobReport, jobText, machinesText, machineText, startOverText } from '../../shared/text/cloud-text.ts';
 import { cloudWaitWords } from '../../shared/text/wait-words.ts';
+import { readWake } from '../agents/read-wakes.ts';
 import { ALL_STOPPED, stopWords, workStopSignal } from '../agents/work-stop.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
 import type { CloudService } from '../contracts/cloud.ts';
@@ -280,8 +281,8 @@ const cloudJob = defineTool<{ id?: string; from?: number; bytes?: number; stop?:
     if (!job) return failure(`There is no cloud job ${clip(args.id, 40)} here; the last 20 are kept.`);
     // its output and files may hold what only that agent was given
     if (job.agentId !== ctx.agent.id) return failure(`${job.id} is the job of ${ctx.services.org.get(job.agentId)?.name ?? 'another agent'}; they read it and end it.`);
-    /** 6.1.39: how it ended is read here, so the agent is not woken for it again; what a part of it reads, only that part knows. */
-    const ended = (): string => { if (!ctx.split) ctx.services.wakes?.takeKey?.(job.agentId, jobWakeKey(job.id)); return jobReport(job); };
+    /** 6.1.39: how it ended is read here, so the agent is not woken for it again (agents/read-wakes.ts). */
+    const ended = (): string => { readWake(ctx, jobWakeKey(job.id)); return jobReport(job); };
     if (args.stop) {
       if (!OPEN_JOB.has(job.state)) return text(`It had ended already. ${ended()}`);
       const own = job.splitId === ctx.split?.splitId;
