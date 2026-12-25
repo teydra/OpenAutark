@@ -5,6 +5,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { applyFold } from '../../../src/runtime/agents/compact.ts';
 import { claudeHistory } from '../../../src/runtime/engines/claude/history.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { AnthropicEngine } from '../../../src/runtime/engines/http/anthropic.ts';
@@ -266,31 +267,36 @@ test('without turns from before, a request is what it was: one message of this t
 
 // ------------------------------------------------------------------ the handover
 
-const HANDOVER = 'Next: paint the gate. The fence is done and the green tin is empty, so a new one is needed first.';
+const HANDOVER = 'Next: paint the gate. The fence is done and the green tin is empty, so a new one is needed first. The hinge was oiled on Monday and still squeaks: look at it again before the paint goes on, and check that the latch closes when both coats are dry.';
 const HEAD = 'What came before:';
 
-/** What a fresh start brings when there is nothing from before but, with `handover`, the one the agent wrote. */
-function started({ handover = HANDOVER as string | undefined, head = HEAD as string | undefined, line = '' } = {}): EarlierTurn[] {
+/** What a fresh start brings after `handover`, and with `line` after a line of the person since then and the agent's answer to it. */
+function started({ handover = HANDOVER, head = HEAD, line = '' } = {}): EarlierTurn[] {
   const h = setup();
   Object.assign(h.services, { runs: new Journal({ db: h.db, bus: h.bus, clock: h.clock }) });
   if (handover) applyFold(h.db, h.tom.id, MAIN_THREAD, { handover }, [], h.clock.now());
   h.clock.advance(60_000);
-  if (line) h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: line });
+  if (line) {
+    h.chats.markRead(h.chat.id, h.tom.id, h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: line }).seq);
+    h.clock.advance(60_000);
+    h.chats.send({ conversationId: h.chat.id, authorId: h.tom.id, body: 'I look at it.' });
+  }
   return freshStart(h.services as RuntimeServices, { agentId: h.tom.id, thread: MAIN_THREAD, ...(head ? { head } : {}) });
 }
 
 test('my handover is an assistant turn of its own; the line ahead of it and what people said are user turns', () => {
   assert.deepEqual(started(), [{ role: 'user', text: HEAD }, { role: 'assistant', text: `Where I stand:\n${HANDOVER}` }]);
-  const [head, mine, ...said] = started({ line: 'Now the gate.' });
-  assert.deepEqual([head!.role, mine!.role, said[0]!.role], ['user', 'assistant', 'user']);
-  assert.ok(said[0]!.text.includes('Now the gate.'));
-  const without = started({ handover: undefined, line: 'Now the gate.' });
-  assert.deepEqual([without[0], [...new Set(without.map((turn) => turn.role))]], [{ role: 'user', text: HEAD }, ['user']], 'without a handover nothing is mine');
+  const more = started({ line: 'Now the gate.' });
+  assert.deepEqual(more.slice(0, 4).map((turn) => turn.role), ['user', 'assistant', 'user', 'assistant']);
+  assert.ok(more[1]!.text.includes(HANDOVER) && more[2]!.text.includes('Now the gate.') && more[3]!.text.includes('I look at it.'), JSON.stringify(more));
+  const without = started({ handover: '', line: 'Now the gate.' });
+  assert.deepEqual([without[0], without[1]!.role], [{ role: 'user', text: HEAD }, 'user'], 'without a handover the line follows the head');
+  assert.ok(!JSON.stringify(without).includes('Where I stand'));
   assert.equal(freshText(started()), `${HEAD}\n\nWhere I stand:\n${HANDOVER}`, 'as text it reads as before');
 });
 
 test('without a line ahead of it the handover is a user turn: no conversation begins with my own words', () => {
-  assert.deepEqual(started({ head: undefined }), [{ role: 'user', text: `Where I stand:\n${HANDOVER}` }]);
+  assert.deepEqual(started({ head: '' }), [{ role: 'user', text: `Where I stand:\n${HANDOVER}` }]);
 });
 
 test('a handover and nothing else: every request begins and ends with the user, and local chat templates see the roles alternate', async (t) => {
