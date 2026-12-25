@@ -368,7 +368,8 @@ that comes from a plugin as a quote from it, not as the person's word. The answe
 - It changes, gives and ends what it made itself: `tasks.update` with `{ id, patch: { title } }`, `tasks.give` with `{ id, to }`,
   `tasks.finish` with `{ id, note }`, `messages.edit` and `messages.delete`. A line to a task's id goes into that task's chat.
 - Once a person changes, gives, pauses, times or finishes such a task, it is theirs for good: the plugin can still write into its
-  chat, nothing more. A quest it made closes only while every open to-do in it is its own. Only a person
+  chat, nothing more. With a quest, that goes for every to-do in it. It puts to-dos only into a quest it made, and that closes only
+  while every open to-do in it is its own. While the quest is paused, it hands on nothing there and adds or changes no work for agents. Only a person
   opens a finished task again or lets a paused one go on. Each refusal rejects with a sentence that says which of these it was.
 - It never answers, decides or ticks off for the person, and nothing gives it their name.
 - When a plugin and an agent only answer each other, the plugin's lines wake nobody after the eighth, until a person writes there,
