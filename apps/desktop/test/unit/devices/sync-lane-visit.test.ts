@@ -258,8 +258,26 @@ for (const [what, error] of [['a file', new Error('file gone')], ['a PC whose li
     t.mock.timers.tick(1000);
     await r.idle();
     assert.deepEqual(r.pulls, ['A', 'A']);
+    let looks = 0;
+    r.look.began = () => { looks++; };
+    for (let second = 0; second < 29; second++) { now += 1000; t.mock.timers.tick(1000); await r.idle(); }
+    assert.equal(looks, 0, 'then it rests until the next try');
   });
 }
+
+test('a file that is due but has no way yet does not make the lane look every second', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const r = rig(t, [pc('A', { status: 'online', via: 'tunnel' })]);
+  r.wait('film', { size: 6 * MB }); // it waits a day for a direct way: due all along, and left out of every look
+  await r.idle();
+  let looks = 0;
+  r.look.began = () => { looks++; };
+  for (let second = 0; second < 59; second++) { now += 1000; t.mock.timers.tick(1000); await r.idle(); }
+  assert.equal(looks, 0, 'nothing calls for a look before the minute is over');
+  assert.deepEqual(r.pulls, []);
+});
 
 test('spent tunnel share: the earliest look is midnight UTC, not a day from now or a busy wait', async (t) => {
   const a = pc('A', { via: 'tunnel', status: 'online' });

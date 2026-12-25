@@ -85,9 +85,9 @@ export async function homePc(net: Net, id: string, runsOn: string, homes: string
   });
 }
 
-/** Waits until `done` holds (the homes work in the background); throws after a minute, because a busy PC takes well over ten seconds for some of it. */
-export async function until(done: () => boolean | Promise<boolean>, what = 'it'): Promise<void> {
-  for (const end = Date.now() + 60_000; Date.now() < end;) {
+/** Waits until `done` holds (the homes work in the background); throws after a minute, because a busy PC takes well over ten seconds for some of it. A test that must not pass by a later retry gives a shorter `ms`. */
+export async function until(done: () => boolean | Promise<boolean>, what = 'it', ms = 60_000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (await done()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
