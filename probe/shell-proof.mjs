@@ -222,12 +222,17 @@ async function endApp() {
   if (was && appPid() === was) { say('kill did not reach it, so it is crashed'); crashed = true; sh(`am crash ${was}`); crashedAt = Date.now(); await sleep(3000); if (/keeps stopping|has stopped/.test(words())) await tapText(/^(Close app|OK)$/, 3000); }
   return was;
 }
-/** After a crash Autark shows "Autark stopped last time" first, and the person goes on with its Continue. */
+/** After a crash Autark shows "Autark stopped last time" first, and nothing of it starts before the person taps Continue. Another app's page can come over it in that second (run 51695061860, 31 a: Google's own), so it is past only once Continue was tapped, or Autark stands in front without that page. */
 async function openApp() {
-  sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); if (!crashed) return;
-  if (/keeps stopping|has stopped/.test(words())) { say('LOOK Android’s window stands over it, and the person closes it:', await tapText(/^(Close app|OK)$/, 3000)); await sleep(2000); sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); }
-  if (await until(() => /stopped last time/.test(words()), 15_000, 1000)) { shot('stopped-last-time'); say('Autark tells of the crash, and the person taps Continue:', await tapText(/^Continue$/, 5000)); await sleep(2500); }
-  crashed = false;
+  const start = async () => { sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); }, told = () => /stopped last time/.test(words());
+  await start();
+  for (let i = 0; crashed && i < 4; i += 1) {
+    if (/keeps stopping|has stopped/.test(words())) { say('LOOK Android’s window stands over it, and the person closes it:', await tapText(/^(Close app|OK)$/, 3000)); await sleep(2000); await start(); }
+    if (await until(told, 15_000, 1000)) { shot('stopped-last-time'); say('Autark tells of the crash, and the person taps Continue:', await tapText(/^Continue$/, 5000)); await sleep(2500); crashed = told(); }
+    else if (front().includes(APP)) crashed = false;
+    else { shot('over-autark'); say('LOOK something else stands over Autark, and the person goes back to it:', front() || 'nothing in front'); sh('input keyevent 4'); await sleep(1500); await start(); }
+  }
+  if (crashed) say('LOOK Autark is not past its crash page:', front() || 'nothing in front');
 }
 /** Android 12's image has WebView 91 and no newer one, and Autark's page never links there. Its row and its switches are shown on 13 to 17; the
  *  native page behind the row, and everything after it, is the same here once it is opened (the image has su, and no phone lets anybody in this way). */
@@ -311,9 +316,11 @@ async function developerOptions() {
 
 /** The row a person looks for in a long list. Android 16 can open Developer options scrolled past the row it was asked for (run 51297929685), so they scroll up, then down. */
 async function toRow(exact) {
-  const there = () => nodes().some((node) => exact.test(of(node, 'text'))); if (await until(there, 6000, 700)) return true;
-  for (const [from, to, times] of [[0.35, 0.75, 10], [0.75, 0.35, 20]]) for (let i = 0; i < times; i += 1) { sh(`input swipe ${W >> 1} ${Math.round(H * from)} ${W >> 1} ${Math.round(H * to)} 400`); await sleep(1200); if (there()) { say('LOOK the row was off the screen, found after', i + 1, from < to ? 'swipes up' : 'swipes down'); return true; } }
-  return false;
+  const spot = () => { const hit = nodes().find((node) => exact.test(of(node, 'text'))); return hit && middle(hit); }; let at = await until(spot, 6000, 700);
+  for (const [from, to, times] of [[0.35, 0.75, 10], [0.75, 0.35, 20]]) for (let i = 0; !at && i < times; i += 1) { sh(`input swipe ${W >> 1} ${Math.round(H * from)} ${W >> 1} ${Math.round(H * to)} 400`); await sleep(1200); at = spot(); if (at) say('LOOK the row was off the screen, found after', i + 1, from < to ? 'swipes up' : 'swipes down'); }
+  // Clear of the bottom edge: under the gesture bar no tap reaches it (run 51689712144, 37.0 a). At the end of the list it stays where it is.
+  for (let i = 0; at && at.y >= H * 0.85 && i < 5; i += 1) { const stood = at.y; sh(`input swipe ${W >> 1} ${Math.round(H * 0.75)} ${W >> 1} ${Math.round(H * 0.45)} 400`); await sleep(1200); at = spot() ?? at; say('LOOK the row stood at the bottom edge, at', stood, 'of', H, '· now at', at.y); if (at.y === stood) break; }
+  return !!at;
 }
 /** From the page's "Open Wireless debugging" until it is on, with what Android asks on the way. */
 async function switchOn(label) {
