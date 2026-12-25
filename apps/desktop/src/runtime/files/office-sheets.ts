@@ -4,7 +4,7 @@
 // blank, at most OFFICE_LIMITS.rows rows per sheet; formulas are not text.
 // Owns: these rules. Never: evaluates formulas or reads external links.
 
-import { attr, localName, relationshipId, resolvePart, xmlTokens } from './xml-scan.ts';
+import { attr, localName, relationshipId, resolvePart, xmlTokens } from '../../shared/files/xml-scan.ts';
 import { OFFICE_LIMITS, cells, folderOf, type Out, type Package } from './office-package.ts';
 
 function sharedStrings(xml: string | undefined): string[] {

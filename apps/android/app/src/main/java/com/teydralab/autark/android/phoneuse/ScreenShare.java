@@ -45,6 +45,19 @@ public final class ScreenShare {
     /** The lit screen lets go by itself after this long: a phone left lying shows itself to the call no longer than that. */
     private static final long LIT_MAX_MS = 60 * 60_000L;
 
+    // Only the main thread touches these sets. Stop even a pending permission request BEFORE a private
+    // window can draw; otherwise the next frame, or an old buffer after the window goes, could show it.
+    // The person can still take a screenshot, and can start a fresh share once the last window goes.
+    private static final java.util.Set<Object> privateWindows =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private static final java.util.Set<ScreenShare> sharing = new java.util.HashSet<>();
+
+    public static void privateWindow(Object owner, boolean visible) {
+        if (!visible) { privateWindows.remove(owner); return; }
+        privateWindows.add(owner);
+        for (ScreenShare share : sharing.toArray(new ScreenShare[0])) share.stop(null);
+    }
+
     private final Activity activity;
     private final Send send;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -62,6 +75,11 @@ public final class ScreenShare {
     public void start(String asked) {
         if (asked == null) return;
         stop(null);
+        if (!privateWindows.isEmpty()) {
+            send.to("screen.failed", asked, "problem", "Close the private window before sharing the screen.");
+            return;
+        }
+        sharing.add(this);
         int mine = round;
         id = asked;
         Runnable end = () -> ended(asked);
@@ -70,6 +88,7 @@ public final class ScreenShare {
             if (mine != round) { release(projection, end); return; } // the share went while Android asked
             Capture capture = projection == null ? null : new Capture(asked, projection, end);
             if (capture == null || !capture.open()) {
+                sharing.remove(this);
                 id = null;
                 if (capture != null) capture.close(); else release(null, end);
                 send.to("screen.failed", asked, "problem", PhoneAudioText.REFUSED.equals(why) ? "Screen sharing was not allowed." : "The phone did not share its screen.");
@@ -89,6 +108,7 @@ public final class ScreenShare {
     /** The page ends its share `asked`; null: whichever runs or still waits for Android's answer ends, and the page hears. */
     public void stop(String asked) {
         if (asked != null && !asked.equals(id)) return; // an older share's late stop
+        sharing.remove(this);
         round++;
         String gone = id;
         id = null;
@@ -129,6 +149,7 @@ public final class ScreenShare {
         private int[] size;
         /** The newest picture the page has not had yet, and whether it waits for one. */
         private Image newest;
+        private volatile boolean closed;
         private boolean wanted;
         private long sentAt;
         private Bitmap sheet;
@@ -164,6 +185,7 @@ public final class ScreenShare {
 
         /** Main thread, once. */
         void close() {
+            closed = true;
             try { projection.unregisterCallback(watch); } catch (RuntimeException ignored) { /* gone */ }
             try { activity.unregisterReceiver(dark); } catch (IllegalArgumentException ignored) { /* it never opened */ }
             if (lit.isHeld()) lit.release();
@@ -192,7 +214,7 @@ public final class ScreenShare {
 
         /** The screen changed: the newest picture replaces the one that waits; a turned phone gets a turned display. */
         private void changed(ImageReader from) {
-            if (from != reader) return;
+            if (closed || from != reader) return;
             Image image = from.acquireLatestImage();
             if (image == null) return;
             if (newest != null) newest.close();
@@ -213,7 +235,7 @@ public final class ScreenShare {
         private void ready() { wanted = true; offer(); }
 
         private void offer() {
-            if (!wanted || newest == null) return;
+            if (closed || !wanted || newest == null) return;
             work.removeCallbacks(offer);
             long wait = sentAt + FRAME_MS - SystemClock.uptimeMillis();
             if (wait > 0) { work.postDelayed(offer, wait); return; }
@@ -221,6 +243,7 @@ public final class ScreenShare {
             newest = null;
             try {
                 String jpeg = jpeg(image);
+                if (closed) return; // stopped while encoding; this projection is never used again
                 wanted = false;
                 sentAt = SystemClock.uptimeMillis();
                 send.to("screen.frame", id, "data", jpeg);

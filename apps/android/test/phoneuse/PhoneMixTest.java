@@ -145,7 +145,7 @@ public final class PhoneMixTest {
         check(sentence.contains("speaker on"), "the calls' hint names the speaker");
         check(sentence.contains("only with their consent"), "and the other side's consent");
         check(sentence.contains("at the start of every take"), "Android asks at each take, not at the switch");
-        for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED }) {
+        for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED, PhoneAudioText.LOCKED }) {
             String line = PhoneAudioText.line(why);
             check(line != null && !line.isEmpty(), "a line for " + why);
             check(line.contains("microphone"), "the take goes on with the microphone: " + why);

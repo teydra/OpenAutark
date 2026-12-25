@@ -241,6 +241,8 @@ export interface Engine {
    * prompt and waits; the first line brings the ref it answers. Absent: the first line opens the session.
    */
   keepOpen?(input: KeepOpenInput): Promise<{ ref: string; generation: number }>;
+  /** Whether the process of such a conversation still runs: memory relief, room for another one or a new version may have ended it. Absent: not known. */
+  keeps?(ref: string): boolean;
   /** Free processes (idle kill / shutdown). */
   dispose(): Promise<void>;
   /**
@@ -288,6 +290,8 @@ export interface StaleSession {
   before: number;
   /** The folders this company's turns run in: a session of another folder stays (Claude Code keeps sessions by folder, a Codex rollout names its own). */
   folders: readonly string[];
+  /** Recorded folders of parts. They may no longer exist; never follow links at their former paths. */
+  worktrees?: readonly string[];
   /** Still true: no thread is bound to it and no part waits to fork it. */
   free(): boolean;
 }

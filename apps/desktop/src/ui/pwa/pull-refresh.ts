@@ -2,11 +2,13 @@
 // pull of PULL_PX or more that starts where everything under the finger is scrolled to the top calls lib/rpc.ts
 // refresh() – a socket that is not open connects now, an open one is probed and everything reloads. A touch in a field,
 // on a surface that turns a finger into input of its own (the mirrored PC browser, role="application"), in a scroller
-// that is not at its top, or under touch-action none/pan-x never counts. The indicator is a small fixed spinner over the
-// body under the top row (pointer-events none, its own layer), so nothing shifts; it fades in with the pull and spins
+// that is not at its top, or under touch-action none/pan-x never counts. The indicator is the app's one loader on a small fixed disc over the
+// body under the top row (pointer-events none, its own layer), so nothing shifts; it fades in with the pull and runs
 // after the release until the connection opens or reloads (rpc.open), at most SPIN_MS. Passive listeners on the phone
 // frame's main element (shell/MobileShell.tsx), like workspace/phone-swipe.ts; pushed screens (Back, no tab bar) skip it.
 // Owns: the gesture, its threshold and the spinner. Never: what a refresh does (lib/rpc.ts), styles in mobile.css.
+
+import { loaderHtml } from '../../shared/brand/loader.ts';
 
 /** How far the finger travels down before it counts (dp = CSS px on a phone). */
 export const PULL_PX = 64;
@@ -42,7 +44,7 @@ export function watchPullRefresh(root: HTMLElement, refresh: () => void, onSettl
       spinner = document.createElement('div');
       spinner.setAttribute('aria-hidden', 'true');
       spinner.style.cssText = `position:fixed;left:50%;top:${root.getBoundingClientRect().top + 12}px;width:32px;height:32px;margin-left:-16px;border-radius:50%;display:grid;place-items:center;background:var(--elevated);color:var(--text);box-shadow:var(--shadow-popover);pointer-events:none;z-index:40`;
-      spinner.innerHTML = '<span class="spinner" style="width:16px;height:16px"></span>';
+      spinner.innerHTML = loaderHtml(16);
       document.body.appendChild(spinner);
     }
     spinner.style.opacity = String(opacity);

@@ -34,6 +34,7 @@ const ALLOWED: Array<{ file: string; selector: string; why: string }> = [
   { file: 'settings.css', selector: '.mode-option.selected .mode-radio::after', why: 'the radio\'s dot inside its fixed 18 px ring (grid-centred), the ring keeps its size' },
   { file: 'mobile.css', selector: '.mobile-shell.pushed .mobile-main:not(:has(> .chat-view))', why: 'the pushed screen\'s kind (a chat brings its own bottom inset), not a state of a control' },
   { file: 'tasks-detail.css', selector: '.todo-tool .w-record:not(:has(.w-record-dot))', why: 'the owner\'s "the big teleprompter only while recording": the script reads like the notes until Record, then the take\'s own view takes over – a mode of the tool, not a click on a neighbour' },
+  { file: 'file-view-word.css', selector: '.word-p:has(> .word-way)', why: 'a document\'s contents line, whose link brings its own height: the shape of the text, fixed once the file is drawn' },
 ];
 
 function violations(): string[] {

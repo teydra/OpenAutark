@@ -43,6 +43,16 @@ export class KvRepo {
       .map((row) => ({ key: row.key, value: json<T>(row.value, undefined as T), updatedAt: Number(row.updated_at) }));
   }
 
+  /**
+   * The keys of `ns` that are the path `root` or lie below it: '0' is the character after '/'. Two lookups: for an OR of
+   * the two, SQLite reads every row of `ns`.
+   */
+  tree(ns: string, root: string): string[] {
+    return this.db
+      .all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND key = ? UNION ALL SELECT key FROM kv WHERE ns = ? AND key > ? AND key < ?', [ns, root, ns, `${root}/`, `${root}0`])
+      .map((row) => row.key);
+  }
+
   /** Removes every key of `ns` that starts with `prefix`; how many went. */
   deletePrefix(ns: string, prefix: string): number {
     return this.db.run('DELETE FROM kv WHERE ns = ? AND substr(key, 1, ?) = ?', [ns, prefix.length, prefix]).changes;

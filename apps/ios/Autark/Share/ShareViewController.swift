@@ -57,6 +57,9 @@ struct ShareCard: View {
                 Section("Text") {
                     TextField("Add a line (optional)", text: $text, axis: .vertical).lineLimit(1...6)
                 }
+                if busy {
+                    Section { AutarkLoader().frame(maxWidth: .infinity) } // a picture still in iCloud takes a while
+                }
                 if !files.isEmpty {
                     Section("Files") { ForEach(Array(files.enumerated()), id: \.offset) { _, file in Label(file.name, systemImage: file.mime.hasPrefix("image") ? "photo" : "doc") } }
                 }
