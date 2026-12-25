@@ -149,6 +149,9 @@ test('"My chats" offers a time for a big chat that has none, and for no other', 
   assert.doesNotMatch(line(), offer, 'the 200th is new');
   h.clock.advance(31 * DAY);
   assert.match(line(), offer);
+  h.db.run(`INSERT INTO tasks (id, title, status, assignee_kind, created_by, created_at, updated_at) VALUES (?, 'Cut the film', 'done', 'human', 'human', 1, 1)`, [h.chat.id]);
+  assert.doesNotMatch(line(), offer, 'a task\'s thread keeps its history');
+  h.db.run('DELETE FROM tasks WHERE id = ?', [h.chat.id]);
   h.chats.update(h.chat.id, { settings: { keep: 'always' } }, HUMAN_ID);
   assert.doesNotMatch(line(), offer);
 });

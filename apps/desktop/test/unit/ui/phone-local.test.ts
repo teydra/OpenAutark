@@ -297,6 +297,33 @@ test('what the PC removed as old meanwhile goes on the phone too, from the page 
   assert.deepEqual(lines(chat.id).map((line) => line.body), left, 'a new page on the same store');
 });
 
+test('a phone that is linked while the PC removes old messages lets go of them at once: the event reaches the page and the store', async (t) => {
+  asPhone(t);
+  const heard = new Map<string, (data: never) => void>();
+  t.mock.method(rpc, 'on', (event: string, fn: (data: never) => void) => { heard.set(event, fn); return () => { heard.delete(event); }; });
+  const net = new Net();
+  const { a, chat } = office(net);
+  const backend = memoryBackend();
+  const page = new LocalPage(phoneOn(net, a, backend));
+  a.h.bus.on('messages.oldRemoved', (event) => heard.get('messages.oldRemoved')?.(event as never));
+  a.sync.core.online('dev_phone');
+  await page.start();
+  for (let n = 0; n < 10; n += 1) { a.h.clock.advance(1_000); a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: `Day ${n}` }); }
+  a.h.chats.markRead(chat.id, 'human', a.h.chats.messages(chat.id).at(-1)!.seq);
+  await settle();
+  assert.equal(lines(chat.id).length, 14);
+
+  a.h.clock.advance(40 * DAY);
+  await removeOldLines(a.h.services);
+  await settle();
+  const left = a.h.chats.messages(chat.id).map((line) => line.body);
+  assert.equal(left.length, 10);
+  assert.deepEqual(lines(chat.id).map((line) => line.body), left);
+  assert.equal([...backend.data.keys()].filter((key) => key.includes('messages')).length, 10, 'its store holds no more either');
+  page.stop();
+  assert.equal(heard.size, 0);
+});
+
 test('a reload shows everything from the store at once, without a call; the one store keeps no list of its own and forgets the units on 4403', async (t) => {
   const calls = asPhone(t);
   const net = new Net();

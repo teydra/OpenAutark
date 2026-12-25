@@ -2,7 +2,7 @@
 // a chat and removes its own rows: `messages.seq` differs per PC, so the border is a time, and no other PC is told. A row that went
 // stays known by its line in the change list (Feed.keptOld), so it never comes back from a PC that still has it.
 // What holds a message back, and with it everything after it: it is one of the last ten, a person who reads on this PC has not read
-// it, or a question to a person hangs on it that is still open. The room of an open task keeps everything.
+// it, or a question to a person hangs on it that is still open. A task's room is made to keep everything (tasks/thread.ts).
 // A chat's first removal comes a day after its time was set, so setting it back within that day undoes it.
 // A phone holds copies of its PC's lines: with the app open an event tells it, one that was away asks (`oldRemoved`).
 // Owns: that border, the removal and the note of what went. Never: touches a chat without `keep`, or cancels a task.
@@ -35,7 +35,6 @@ const FIRST_MS = 10 * 60_000;
 export function oldBefore(db: Db, id: string, settings: ConversationSettings, now: number): number | undefined {
   const { keep, keepSince = 0 } = settings;
   if (!isKeepTime(keep) || keep === 'always' || now < keepSince + DAY_MS) return undefined;
-  if (db.get(`SELECT 1 FROM tasks WHERE id = ? AND status IN ('open', 'waiting')`, [id])) return undefined; // a task's room has its id
   const messages = new MessageRepo(db);
   const held = [
     messages.oldestOfLast(id, STAY),

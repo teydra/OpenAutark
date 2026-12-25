@@ -87,14 +87,14 @@ export const setOutsideLink = (chat: ConversationSummary, outsideLink: string): 
 /** b2 G6: the agents who may join the meeting's outside link; null: every agent of the meeting (JSON null clears). */
 export const setOutsideAgents = (chat: ConversationSummary, agents: string[] | null): Promise<void> => update(chat, { settings: { outsideAgents: agents } as unknown as Patch['settings'] }, 'Not saved');
 export const KEEP_LABEL: Record<KeepTime, string> = { week: 'A week', month: 'A month', year: 'A year', always: 'Always' };
-/** How long the chat's messages stay. Where that takes some away, it asks first; they go a day later (runtime/chat/old-lines.ts). */
+/** How long the chat's messages stay. Where that takes some away, it asks first; they go at the first daily run a full day later (runtime/chat/old-lines.ts). */
 export async function setKeep(chat: ConversationSummary, keep: KeepTime): Promise<void> {
   try {
     const { count } = await rpc.call('chats.oldLines', { id: chat.id, keep });
     if (count && !await confirm({
       title: 'Remove old messages?',
-      body: `Tomorrow this removes ${count === 1 ? '1 message' : `${count.toLocaleString('en')} messages`} older than ${KEEP_LABEL[keep].toLowerCase()} for good. After that, old ones go every day.`,
-      note: 'The last 10 always stay. Until tomorrow you can change it back in the chat\'s details.',
+      body: `In a day or two this removes ${count === 1 ? '1 message' : `${count.toLocaleString('en')} messages`} older than ${KEEP_LABEL[keep].toLowerCase()} for good. After that, old ones go every day.`,
+      note: 'The last 10 always stay. For a day you can still change it back in the chat\'s details.',
       confirmLabel: 'Remove', danger: true,
     })) return;
   } catch (error) { toastError(error, 'Could not save'); return; }

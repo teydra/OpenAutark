@@ -113,7 +113,7 @@ test('Keep messages: the bar of an old chat, the setting in the details, the lin
   // Remove asks first, with the number; Cancel changes nothing.
   await bar.getByRole('button', { name: 'Remove', exact: true }).click();
   await dialog.waitFor({ timeout: 10_000 });
-  assert.match((await dialog.locator('.dialog-text').first().innerText()).trim(), /^Tomorrow this removes 25\d messages older than a month for good\. After that, old ones go every day\.$/);
+  assert.match((await dialog.locator('.dialog-text').first().innerText()).trim(), /^In a day or two this removes 25\d messages older than a month for good\. After that, old ones go every day\.$/);
   await shot('05-ask-light');
   await dialog.locator('.dialog-actions button', { hasText: /^Cancel$/ }).click();
   await dialog.waitFor({ state: 'detached', timeout: 10_000 });

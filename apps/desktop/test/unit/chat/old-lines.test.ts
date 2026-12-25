@@ -126,7 +126,7 @@ test('an open question holds its line and what came after it; once answered they
   assert.equal(bodies(h, chat.id).length, 10);
 });
 
-test('nothing goes in a chat without a time, with "always", in the first day after a change, or in the room of an open task', async () => {
+test('nothing goes in a chat without a time, with "always", in the first day after a change, or in a task\'s room, open or done', async () => {
   const h = setup();
   const older = chatWithAva(h); // a chat from before the setting
   h.db.run(`UPDATE conversations SET settings = json_remove(settings, '$.keep', '$.keepSince') WHERE id = ?`, [older.id]);
@@ -143,7 +143,7 @@ test('nothing goes in a chat without a time, with "always", in the first day aft
   h.clock.advance(DAY - 1);
   await removeOldLines(h.services);
   assert.equal(bodies(h, older.id).length, 20, 'its first day');
-  assert.equal(bodies(h, room.id).length, 10, 'the task is done');
+  assert.equal(bodies(h, room.id).length, 20, 'the task is done, its history stays');
   h.chats.update(older.id, { title: 'Films' }, HUMAN_ID);
   h.chats.update(older.id, { settings: { keep: 'month' } }, HUMAN_ID);
   h.clock.advance(1);

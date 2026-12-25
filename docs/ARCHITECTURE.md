@@ -583,7 +583,7 @@ watcher's ring and morning-pass timers §4.3).
   nothing until somebody sets it. Once a day every PC works out for itself what is old in a chat, as a time, because `messages.seq`
   differs per PC, and removes its own rows in portions of 500. Four things move that border back, and with it everything after them:
   the chat's time, the tenth newest message a person sees, the oldest one a person who reads on this PC has not read, and the oldest one
-  an open question to a person hangs on. The room of an open task keeps everything. The first removal comes a day after
+  an open question to a person hangs on. A task's room is made with `always` (`tasks/thread.ts`). The first removal comes a day after
   the last change of `keep` (`keepSince`), so setting it back within that day undoes it.
   Only the pair `keep` and `keepSince` travels, and of two PCs' pairs the later one stays; no PC tells another what it removed. The
   message's line in the change list stays without its row (`Feed.keptOld`, `h` = `old`), and `devices/sync/apply.ts` passes over a message
