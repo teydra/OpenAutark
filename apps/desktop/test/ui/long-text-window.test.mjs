@@ -224,7 +224,7 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   await toItsEnd('a text inside a zip');
   await shot('8-in-a-zip');
 
-  // ---- a web page of 10 MB: the page itself to its last words, every picture in it, and nothing to say about it
+  // ---- a web page of 10 MB: the page itself to its last words and every picture in it; the line under it says only that its script did not run
   const frame = page.locator('iframe.pane-html');
   const inFrame = page.frameLocator('iframe.pane-html');
   await open('report.html');
@@ -233,7 +233,8 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   assert.equal(await inFrame.locator('#end').textContent(), 'The last words.', 'its script did not run');
   assert.deepEqual(await inFrame.locator('img').evaluateAll((all) => Promise.all(all.map(async (img) => { await img.decode(); return img.naturalWidth; }))), Array(PICTURES).fill(320));
   assert.equal(await frame.getAttribute('sandbox'), '', 'the same locked frame as for a short page');
-  assert.equal(await page.locator('.long-text .pane-foot').count(), 0, 'all of it stands there');
+  assert.match(await page.locator('.long-text .pane-foot-text').textContent(), /^[\d.]+ MB · Scripts don't run here$/, 'all of it stands there');
+  assert.deepEqual(await page.locator('.long-text .pane-foot').getByRole('button').allTextContents(), ['Show as text']);
   assert.equal(await page.locator('.long-text-block').count(), 0, 'and none of its code');
   const fills = await page.evaluate(() => { const [box, view] = [document.querySelector('iframe.pane-html'), document.querySelector('.pane-media')].map((el) => el.getBoundingClientRect()); return { wide: view.width - box.width, high: box.height / view.height }; });
   assert.ok(Math.abs(fills.wide) <= 2 && fills.high > 0.7, `it fills the pane (${JSON.stringify(fills)})`);
@@ -280,11 +281,13 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
       }
       return seen;
     });
-    const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 200, y, id: 1 }] });
+    // each event says when it happened, 12 ms apart: a busy machine that sends the last one late does not turn the swing into a finger that rests first (no run after it)
+    const start = Date.now() / 1000;
+    const touch = (type, y, step) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 200, y, id: 1 }], timestamp: start + step * 0.012 });
     const from = 440 + px / 2;
-    await touch('touchStart', from);
-    for (let step = 1; step <= 5; step++) { await touch('touchMove', from - (px * step) / 5); await page.waitForTimeout(12); }
-    await touch('touchEnd');
+    await touch('touchStart', from, 0);
+    for (let step = 1; step <= 5; step++) { await touch('touchMove', from - (px * step) / 5, step); await page.waitForTimeout(12); }
+    await touch('touchEnd', 0, 6);
     return await frames;
   };
   const swings = async (px, times, what) => {
