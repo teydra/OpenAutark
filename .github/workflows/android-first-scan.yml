@@ -1,5 +1,6 @@
 # Owns: the first Google scan of a release's two Android files. Google Play Protect asks for "Scan app" on every phone until one phone
-# has scanned exactly that file, so a new emulated phone does it for everybody, once per file (apps/android/tools/first-scan).
+# has scanned exactly that file, so a new emulated phone does it for everybody, once per file (apps/android/tools/first-scan). Its
+# second question, "Send app for a security check?", can still come on a few phones; the script answers it "Send this time".
 # When: a run of publish-release.yml has published a release, never after a dry run. It is a run of its own, so the release run ends
 # without waiting for it and needs no right to start it. A pull request that changes it runs it on the newest release.
 # Red: the file is public all the same, but phones may still be asked, or Google blocks it. Look at the pictures, then rerun the job.
@@ -39,7 +40,7 @@ jobs:
       matrix:
         file: [autark-android-lite.apk, autark-android.apk]
     runs-on: ubuntu-24.04
-    timeout-minutes: 70 # up to three new phones: the start of each 9, the Play Store's 2, the install 9. Mostly one, in 6
+    timeout-minutes: 80 # up to three new phones: the start of each 9, the Play Store's 2, the install 9, a copy for Google 4. Mostly one, in 6
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

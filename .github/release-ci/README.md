@@ -87,10 +87,12 @@ scanned **exactly that file**. After that it lets the file through on the next p
 release has new files and starts again (tested 24.12.2026 with new emulated Android 16 phones, runs 51656157232 and 51667452369).
 So **Android first scan** starts by itself after each run of `publish-release.yml` that published a release: two new emulated
 phones install Lite and the whole version through Chrome, as a person does, and tap "Scan app". It is a run of its own, so the
-release run never waits for it. By hand: `gh workflow run android-first-scan.yml --ref main -f tag=vX.Y.Z`.
+release run never waits for it. A few phones get a second question, "Send app for a security check?" (seen 25.12.2026, run
+51694886535), also for a file Google already lets through; the script answers it "Send this time". Whether that spares the
+next phones this question is not known. By hand: `gh workflow run android-first-scan.yml --ref main -f tag=vX.Y.Z`.
 
-Look at that run after each release: `gh run list --workflow android-first-scan.yml`. Green: the next phone is spared the
-question. Red: the release is public all the same, but phones may still be asked, or Google blocks the file. The job has then
+Look at that run after each release: `gh run list --workflow android-first-scan.yml`. Green: the next phone is spared
+"Scan app". Red: the release is public all the same, but phones may still be asked, or Google blocks the file. The job has then
 tried up to three new phones. Look at the pictures and at `*-google.txt` (what Google's check wrote) in `screens-<file>`, then
 rerun the failed job. Until the run is green, phones can still be asked: about a quarter of an hour, longer when GitHub has no
 free machine.

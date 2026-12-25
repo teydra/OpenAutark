@@ -10,7 +10,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { answersIn, nextTap, outcome, readScreen, words } from './next-tap.mjs';
+import { answersIn, nextTap, outcome, readScreen, wantsCopy, words } from './next-tap.mjs';
 
 const { file, out, tag } = parseArgs({ options: { file: { type: 'string' }, out: { type: 'string' }, tag: { type: 'string', default: '' } } }).values;
 const APP = 'com.teydralab.autark.android', REPO = 'teydra/OpenAutark';
@@ -43,7 +43,13 @@ async function screen() {
 }
 
 async function install({ url, print }, round) {
-  const seen = { asked: false, safe: false, blocked: false, allowed: '' }, shown = new Set();
+  const seen = { asked: false, safe: false, sent: false, blocked: false, allowed: '' }, shown = new Set();
+  const look = async () => {
+    const parts = await screen(), now = words(parts).replace(/\d+/g, '#');
+    if (now && !shown.has(now)) { shown.add(now); say(`${round}.${shown.size}: ${words(parts).slice(0, 500)}`); picture(`${round}-${String(shown.size).padStart(2, '0')}`); }
+    return { parts, now };
+  };
+  const touch = ({ back, tap }) => phone(back ? 'input keyevent BACK' : `input tap ${(tap.box[0] + tap.box[2]) >> 1} ${(tap.box[1] + tap.box[3]) >> 1}`);
   const there = () => phone(`pm path ${APP}`).startsWith('package:');
   adb('logcat', '-c');
   const download = () => phone(`am start -a android.intent.action.VIEW -d '${url}' -p com.android.chrome`);
@@ -51,23 +57,28 @@ async function install({ url, print }, round) {
   let still = 0, before = '', installed = false;
   for (const end = Date.now() + 9 * 60_000; Date.now() < end && !seen.blocked; await sleep(2500)) {
     installed = there();
-    const parts = await screen(), now = words(parts).replace(/\d+/g, '#');
-    if (now && !shown.has(now)) { shown.add(now); say(`${round}.${shown.size}: ${words(parts).slice(0, 500)}`); picture(`${round}-${String(shown.size).padStart(2, '0')}`); }
+    const { parts, now } = await look();
     if (installed) break;
     still = now === before ? still + 1 : 0; before = now;
     const next = nextTap(parts, file, seen);
-    if (next && still < 8) {
-      if (next.back) phone('input keyevent BACK'); else phone(`input tap ${(next.tap.box[0] + next.tap.box[2]) >> 1} ${(next.tap.box[1] + next.tap.box[3]) >> 1}`);
-    } else if (still >= 5 && !parts.some((part) => /packageinstaller|vending|gms/.test(part.app))) { // Not over the store: it is still at work.
+    if (next && still < 8) touch(next);
+    else if (still >= 5 && !parts.some((part) => /packageinstaller|vending|gms/.test(part.app))) { // Not over the store: it is still at work.
       // Chrome's line "Open" went away: the list of downloads has the file. Chrome itself closed while it was set up: the list is empty.
       if (parts.some((part) => /documentsui/.test(part.app))) download(); else phone('am start -a android.intent.action.VIEW_DOWNLOADS');
       still = 0;
     }
   }
-  const log = adb('logcat', '-d').toString(), answers = answersIn(log, APP);
+  const read = () => adb('logcat', '-d').toString().split('\n'), first = read(), copy = wantsCopy(first.join('\n'), APP);
+  // Google's question for a copy can come over the finished install; once it is answered, the copy leaves the phone before the phone goes.
+  for (let until = Date.now() + (seen.sent ? 120_000 : copy ? 90_000 : 0); installed && Date.now() < until; await sleep(2500)) {
+    const before = seen.sent, next = nextTap((await look()).parts, file, seen);
+    if (next?.tap && /^Send this time$/i.test(next.tap.text)) touch(next);
+    if (!before && seen.sent) until = Date.now() + 120_000;
+  }
+  const log = [...new Set([...first, ...read()])].join('\n'), answers = answersIn(log, APP); // the phone's log is short: the wait could push Google's answer out
   writeFileSync(path.join(out, `${round}-google.txt`), log.split('\n').filter((line) => /Finsky|VerifyApps/.test(line)).join('\n')); // shows why an answer is missing
   const same = installed && phone(`sha256sum $(pm path ${APP} | head -n 1 | cut -d: -f2)`).startsWith(print);
-  return { installed, same, ...seen, answers };
+  return { installed, same, ...seen, copy, answers };
 }
 
 const release = await published();
