@@ -43,7 +43,7 @@ test('the whole example has a tool with an input, two methods, a listener and a 
 });
 
 test('the watching example tells the person of a long wait, once, also after a restart', { timeout: 120_000 }, async (t) => {
-  const { plugin: stuck, fixture: f } = plugin(t, { 'plugin.ts': examples[2] }, {}, 'stuck');
+  const { plugin: stuck, fixture: f, again } = plugin(t, { 'plugin.ts': examples[2] }, {}, 'stuck');
   f.services.settings.update({ security: securityDefaults('trust') } as SettingsPatch);
   Object.assign(f.services, { security: createSecurity(() => f.services), plugins: { list: async () => [{ id: 'stuck', title: 'Stuck' }], get: async (id: string) => ({ id }) } });
   f.org.add(agent('ag_ava', 'Ava'));
@@ -62,7 +62,7 @@ test('the watching example tells the person of a long wait, once, also after a r
   await until('the person is told', () => told().length > 0);
   await stuck.stop();
   const later = wait('Call the printer', Date.now() - 5 * DAY);
-  await stuck.start();
+  await again().start();
   await until('the second one is told', () => told().length > 1);
   await new Promise((resolve) => { setTimeout(resolve, 300); }); // a double would come right behind it
 

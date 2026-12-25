@@ -19,6 +19,8 @@ export interface Running {
   /** The plugin's log as it is in the file now. */
   printed(): Promise<string>;
   dir: string;
+  /** A new process over the same folder, as Autark's next start makes one: a stopped one stays stopped. */
+  again(): PluginProcess;
 }
 
 /** One plugin with these files; nothing runs before start() or ask(). */
@@ -34,7 +36,8 @@ export function plugin(t: TestContext, files: Record<string, string>, times: Par
   }
   const states: PluginRunState[] = [];
   const scopes: ClientScope[] = [];
-  const one = new PluginProcess({ id, dir, file: 'plugin.js' in files ? 'plugin.js' : 'plugin.ts' }, {
+  const made: PluginProcess[] = [];
+  const make = (): PluginProcess => made[made.push(new PluginProcess({ id, dir, file: 'plugin.js' in files ? 'plugin.js' : 'plugin.ts' }, {
     supervisor: new Supervisor(),
     attach: (connection, scope) => { scopes.push(scope); return fixture.server.attach(connection, scope); },
     bus: fixture.bus,
@@ -42,12 +45,13 @@ export function plugin(t: TestContext, files: Record<string, string>, times: Par
     onChange: (state) => states.push(state),
     times,
     ...(process.env.PLUGIN_HOST_FILE ? { program: process.env.PLUGIN_HOST_FILE } : {}), // to try the built app/plugin-host.mjs
-  });
+  })) - 1];
+  const one = make();
   t.after(async () => {
-    await one.stop();
+    await Promise.all(made.map((each) => each.stop()));
     try { fixture.cleanup(); } catch { /* a folder Windows still holds must not keep the next plugin of this test from its end */ }
   });
-  return { plugin: one, states, scopes, fixture, dir, printed: async () => { await one.log.flush(); return readFileSync(one.log.file, 'utf8'); } };
+  return { plugin: one, states, scopes, fixture, dir, again: make, printed: async () => { await one.log.flush(); return readFileSync(one.log.file, 'utf8'); } };
 }
 
 export function alive(pid: number): boolean {
