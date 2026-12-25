@@ -262,10 +262,8 @@ export class VoiceCalls {
     this.parting.gone(held);
   }
 
-  /**
-   * One engine for one voice, from its first byte to its place in the hub: the engine opens, its session goes to the hub (so an
-   * interrupt can cut it before its first word) and the guards start. Throws what the engine throws; the call keeps no trace then.
-   */
+  /** One engine for one voice, from its first byte to its place in the hub: the engine opens, its session goes to the hub (so an
+   *  interrupt can cut it before its first word) and the guards start. Throws what the engine throws; the call keeps no trace then. */
   private async begin(held: Held, candidate: EngineCandidate, base: LiveVoiceConfig, media: { offer?: string }, legs: EngineLegs, call: { signal?: StopSignal; onInterrupt?(): void; claim?(): void }): Promise<{ session: LiveVoiceSession; answer?: string }> {
     const config = standingConfig(this.s, this.deps.hub?.(), held, candidate, base);
     if (held.own) this.places.open(held); else this.places.put(held); // either way it counts for the login from now on
