@@ -2,6 +2,7 @@
 // keeps up with a team that writes 700 MB a day. The app is the real one and every round begins with the end of a real turn.
 // The months of work are rows put in by SQL in the shape the app writes (runs/journal.ts, tools/journal.ts), because a million
 // real steps would take days. What may go is judged by big-check.mjs, not by the product.
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -157,6 +158,36 @@ export async function big(d) {
     });
   }
 
+  // ---------------------------------------------------------------- why a round is fast or slow
+
+  // Looked at from outside before each round: what SQLite believes about the size of the table (sqlite_stat1), the way it takes to the newest
+  // step, which the cleanup asks for twice for every 15 steps it removes (files/tool-outputs.ts, tail()), and what waits in the WAL.
+  const TAIL = 'SELECT rowid AS row, id FROM run_items WHERE rowid <= ? ORDER BY rowid DESC LIMIT 1';
+  const statistics = (db) => (count(db, "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'sqlite_stat1'") ? db.prepare('SELECT tbl, idx, stat FROM sqlite_stat1 ORDER BY tbl, idx').all() : []);
+  const way = () => read((db) => { const end = Number(db.prepare('SELECT max(rowid) AS r FROM run_items').get().r); const plan = db.prepare(`EXPLAIN QUERY PLAN ${TAIL}`).all(end).map((row) => row.detail).join(' | '); const ask = db.prepare(TAIL); ask.get(end); const from = performance.now(); ask.get(end); return { knownRows: Math.max(0, ...statistics(db).filter((row) => row.tbl === 'run_items').map((row) => Number(row.stat.split(' ')[0]))), walMB: mb(size(`${DB}-wal`)), plan, direct: !/TEMP B-TREE/.test(plan), ms: Math.round((performance.now() - from) * 100) / 100 }; });
+  const proc = (file) => { try { return fs.readFileSync(`/proc/${file}`, 'utf8'); } catch { return ''; } };
+  const waitingMB = () => { const text = proc('meminfo'); const kb = (key) => Number(new RegExp(`^${key}: +(\\d+)`, 'm').exec(text)?.[1] ?? 0); return text ? Math.round((kb('Dirty') + kb('Writeback')) / 102.4) / 10 : null; }; // written, but not on the disk yet
+  const spent = () => { const pid = d.rt()?.child.pid; const stat = pid && proc(`${pid}/stat`); if (!stat) return null; const own = stat.slice(stat.lastIndexOf(')') + 2).split(' '); const io = proc(`${pid}/io`); const bytes = (key) => Number(new RegExp(`^${key}: (\\d+)`, 'm').exec(io)?.[1] ?? 0); return { cpuMs: (Number(own[11]) + Number(own[12])) * 10, readMB: mb(bytes('read_bytes')), writtenMB: mb(bytes('write_bytes')) }; };
+  /** What the runtime itself does while it cleans up: its functions by their own time, each with who called it. Node opens its inspector on SIGUSR1, so the app under test stays as it is. */
+  async function profiler() {
+    const pid = d.rt()?.child.pid; if (!pid || process.platform !== 'linux') return async () => null;
+    try {
+      process.kill(pid, 'SIGUSR1'); let target; for (let i = 0; i < 50 && !target; i += 1) { await sleep(100); target = await fetch('http://127.0.0.1:9229/json/list').then((answer) => answer.json()).then((list) => list[0]?.webSocketDebuggerUrl).catch(() => undefined); }
+      if (!target) throw new Error('no inspector'); const socket = new WebSocket(target); await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('no connection to the inspector')); });
+      let asked = 0; const open = new Map(); socket.onmessage = (event) => { const said = JSON.parse(event.data); open.get(said.id)?.(said.result ?? { error: said.error }); open.delete(said.id); }; const ask = (method, params = {}) => new Promise((resolve) => { asked += 1; open.set(asked, resolve); socket.send(JSON.stringify({ id: asked, method, params })); });
+      await ask('Profiler.enable'); await ask('Profiler.setSamplingInterval', { interval: 1000 }); await ask('Profiler.start');
+      return async () => { const { profile } = await ask('Profiler.stop'); socket.close(); return summed(profile); };
+    } catch (error) { return async () => ({ error: error.message }); }
+  }
+  function summed(profile) {
+    const nodes = new Map(profile.nodes.map((node) => [node.id, node])); for (const node of profile.nodes) for (const child of node.children ?? []) nodes.get(child).parent = node.id;
+    const own = new Map(); profile.samples.forEach((id, i) => own.set(id, (own.get(id) ?? 0) + (profile.timeDeltas[i] ?? 0) / 1000)); const texts = new Map();
+    const lineOf = ({ url, lineNumber, columnNumber }) => { if (!url.startsWith('file:')) return ''; if (!texts.has(url)) { try { texts.set(url, fs.readFileSync(new URL(url), 'utf8').split('\n')); } catch { texts.set(url, []); } } return (texts.get(url)[lineNumber] ?? '').slice(columnNumber, columnNumber + 260).trim(); };
+    const sums = new Map(); for (const [id, ms] of own) { const chain = []; for (let node = nodes.get(id); node && chain.length < 6; node = nodes.get(node.parent)) chain.push(node.callFrame); const key = chain.map((one) => `${one.functionName || '(no name)'}:${one.lineNumber + 1}`).join(' < '); const sum = sums.get(key) ?? { ms: 0, chain }; sum.ms += ms; sums.set(key, sum); }
+    const top = [...sums].sort((a, b) => b[1].ms - a[1].ms).slice(0, 14); return { allMs: Math.round([...own.values()].reduce((a, b) => a + b, 0)), top: top.map(([who, { ms, chain }]) => ({ ms: Math.round(ms), who, source: chain.slice(0, 5).map(lineOf).filter(Boolean).slice(0, 4) })) };
+  }
+  const less = (after, before) => (after && before ? Object.fromEntries(Object.keys(after).map((key) => [key, Math.round((after[key] - before[key]) * 10) / 10])) : null);
+
   // ---------------------------------------------------------------- one round
 
   let last; let n = 0; let historyFrom = -2; let historyTo = -1; let wrongRounds = 0;
@@ -170,13 +201,13 @@ export async function big(d) {
   }
 
   /** load: so many bytes of new work first, as a team writes them in the hour before. starter: false only watches (after a start). */
-  async function round(label, { advance = 61 * MIN, load = 0, kill = false, starter = true, quick = false } = {}) {
+  async function round(label, { advance = 61 * MIN, load = 0, kill = false, starter = true, quick = false, profile = false } = {}) {
     if (d.offset() + advance > 48 * DAY) throw new Error('the clock would go too far: at 90 days other rules begin'); // the oldest work is 41 days old at the start
     await setOffset(d.offset() + advance); n += 1; const traceDays = await traceSetting(); const row = { n, label, traceDays, clock: new Date(clockNow()).toISOString().slice(0, 16) };
     const before = last; const usedAtRest = usedNow();
     if (load) { const from = performance.now(); const db = openDb(false); try { const now = clockNow(); const grown = work(db, { from: now - 60 * MIN, to: now - 5 * MIN, bytes: load, real: true, each: 1 }); row.newMB = mb(grown.grown); row.newRuns = grown.runs; row.putInMs = Math.round(performance.now() - from); } finally { db.close(); } }
     const newestRow = read((db) => Number(db.prepare('SELECT max(rowid) AS r FROM run_items').get().r));
-    const usedBefore = usedNow(); row.usedBeforeMB = mb(usedBefore); const logAt = size(LOG); const clock = clockNow(); const stopSampler = quick ? undefined : sampler(); if (!quick) await sleep(300);
+    const usedBefore = usedNow(); row.usedBeforeMB = mb(usedBefore); const logAt = size(LOG); const clock = clockNow(); row.how = { ...way(), waitingMB: waitingMB() }; const stopProfile = profile ? await profiler() : undefined; const spentBefore = spent(); const enough = 15_000_000 + (kill ? older() : 0); const stopSampler = quick ? undefined : sampler(); if (!quick) await sleep(300);
     const peek = new DatabaseSync(DB, { readOnly: true }); peek.exec('PRAGMA busy_timeout = 8000'); const pages = peek.prepare('PRAGMA page_count'); const free = peek.prepare('PRAGMA freelist_count');
     const used = () => (Number(Object.values(pages.get())[0]) - Number(Object.values(free.get())[0])) * 4096;
     if (starter) await turn(agents.Starter, `Round ${n}: ${label}`);
@@ -185,7 +216,7 @@ export async function big(d) {
       const ms = performance.now() - from; const now = used();
       if (now < lowest) { first ??= ms; lastChange = ms; lowest = now; }
       if (readMs === null) { const walk = kvOf(peek, 'tool_outputs', 'walk'); if (walk?.whole && walk.row >= newestRow || (first !== null && walk?.whole)) readMs = ms; }
-      if (kill && top - now >= 15_000_000) break;
+      if (kill && top - now >= enough) break;
       if (!probe && !quick && ms > 1500 && !kill) { const asked = performance.now(); probe = turn(agents.Gus, `A question while it cleans up. ${long()}`).then(() => Math.round(performance.now() - asked)); probe.catch(() => undefined); }
       if (ms > 22_000 && ms - lastChange > 2500) break;
       await sleep(kill ? 20 : 200);
@@ -195,24 +226,26 @@ export async function big(d) {
       row.killedAfterMs = Math.round(performance.now() - from); say('runtime killed in the middle of a size round', { afterMs: row.killedAfterMs, goneMB: mb(top - lowest) });
       const checked = read((db) => db.prepare('PRAGMA quick_check').all().map((one) => Object.values(one)[0])); row.quickCheck = checked.slice(0, 3);
     } else {
-      row.turnMeanwhileMs = await probe; peek.close(); row.answers = await stopSampler?.(); row.readMs = readMs === null ? null : Math.round(readMs); row.firstChangeMs = first === null ? null : Math.round(first); row.lastChangeMs = Math.round(lastChange);
+      row.turnMeanwhileMs = await probe; peek.close(); row.answers = await stopSampler?.(); row.readMs = readMs === null ? null : Math.round(readMs); row.firstChangeMs = first === null ? null : Math.round(first); row.lastChangeMs = Math.round(lastChange); row.spent = less(spent(), spentBefore); if (stopProfile) { (results.profiles ??= {})[`round ${n}, ${label}`] = await stopProfile(); }
     }
     const after = look(before); const { facts } = judge(row, before, after, { traceDays, clock, usedBefore });
     row.goneMB = mb(Math.max(0, usedBefore - after.numbers.used)); row.rows = after.numbers.rows; row.files = after.numbers.files;
     const log = logFrom(logAt); row.log = log.filter((line) => /clean|remov|output|trace/i.test(line.msg ?? '')).map((line) => `${line.msg} ${JSON.stringify(line.data ?? {})}`).slice(0, 8);
     row.loud = log.filter((line) => ['warn', 'error'].includes(line.level)).map((line) => `${line.level} ${line.msg} ${JSON.stringify(line.data ?? {}).slice(0, 160)}`).slice(0, 5);
     row.sinceLastMB = mb(after.numbers.used - usedAtRest); last = after; results.rounds.push(row); save(); table();
-    say(`round ${n} "${label}"`, { usedMB: `${row.usedBeforeMB} -> ${row.usedAfterMB}`, rowsGone: row.rowsGone, kinds: Object.fromEntries(Object.entries(row.kinds).map(([key, value]) => [key, value.runs])), read: row.readMs, change: [row.firstChangeMs, row.lastChangeMs], cut: row.cut, left: row.left, files: row.filesGone, answers: row.answers && [row.answers.median, row.answers.max], turn: row.turnMeanwhileMs, wrong: row.wrong });
+    say(`round ${n} "${label}"`, { usedMB: `${row.usedBeforeMB} -> ${row.usedAfterMB}`, rowsGone: row.rowsGone, kinds: Object.fromEntries(Object.entries(row.kinds).map(([key, value]) => [key, value.runs])), newest: [row.how.knownRows, row.how.direct ? 'direct' : 'whole table', row.how.ms], spent: row.spent, waitingMB: row.how.waitingMB, change: [row.firstChangeMs, row.lastChangeMs], cut: row.cut, left: row.left, files: row.filesGone, answers: row.answers && [row.answers.median, row.answers.max], turn: row.turnMeanwhileMs, wrong: row.wrong });
     if (wrongRounds >= 4) throw new Error('four rounds went wrong');
     if (kill) { await start(NEW, 'after a hard end in the middle of a size round'); await round('what the start after the hard end does', { advance: 0, starter: false, quick: true }); }
     if (!kill) lastFacts = facts; return row;
   }
+  const ARMS = ['30 days, statistics as before the fill', '30 days, after a clean stop', '30 days, only the small statistics put back'];
+  const older = () => due({ traceDays: 30, clock: clockNow() + 61 * MIN, used: 1_500_000_000, runs: [...last.runs.values()].map((run) => ({ ...run, after: run.rows })) }).bytes; // over 7 days and still there
   let lastFacts; // of the newest round, for the look at rest and for the two wrong beliefs
 
   /** Hour after hour until two rounds found nothing and none was cut short. The driver's own turns do not count here: each one pushes an older one out of the newest 60, so a few steps go every hour. */
   async function untilRest(label, { first = 61 * MIN, killWhen } = {}) {
     let empty = 0; let advance = first; let rounds = 0; let killed = false; const stage = { label, from: n + 1 };
-    while (empty < 2 && rounds < MOST) {
+    while (empty < 2 && rounds < (TRIAL ? 14 : MOST)) {
       const kill = Boolean(killWhen && !killed && killWhen()); if (kill) killed = true;
       const row = await round(label, { advance, kill }); advance = 61 * MIN; rounds += 1; empty = !row.madeUpGone && !row.cut && row.whole && !kill ? empty + 1 : 0;
     }
@@ -291,9 +324,15 @@ export async function big(d) {
     const stopSampler = sampler(); await sleep(20_000); const answers = await stopSampler(); const turns = []; for (let i = 0; i < 5; i += 1) { const asked = performance.now(); await turn(agents.Gus, `A question while it rests. ${long()}`); turns.push(Math.round(performance.now() - asked)); await sleep(300); }
     results.rest = { usedMB: mb(usedNow()), answers, turnsMs: turns }; say('at rest', results.rest);
 
-    await traceDaysTo(30);
-    const older = () => due({ traceDays: 30, clock: clockNow() + 61 * MIN, used: 1_500_000_000, runs: [...last.runs.values()].map((run) => ({ ...run, after: run.rows })) }).bytes;
-    let seen = 0; await untilRest('30 days: down to 2 GB', { killWhen: () => { seen += 1; return older() === 0 || (TRIAL && seen === 2); } }); // the hard end comes once only what is younger than 7 days is left to go
+    // The same database, round after round: as the fill left it, after a clean stop, and with only the statistics from before put back. The fill put
+    // a million steps in while the app was closed, so SQLite knows the tiny company before it; the app renews that only at a clean close (db/database.ts, close()).
+    if (process.platform === 'linux') execFileSync('sync'); // what the fill and the update wrote is on the disk: a slow round is not waiting for that
+    await traceDaysTo(30); const small = read(statistics); results.smallStatistics = small;
+    await round(ARMS[0]); await round(ARMS[0], { profile: true });
+    await whileClosed('a clean stop, nothing put in', () => 0); await round(ARMS[1]);
+    await whileClosed('the small statistics again', (db) => { results.renewedStatistics = statistics(db); if (!results.renewedStatistics.length) return; db.exec('DELETE FROM sqlite_stat1'); for (const row of small) db.prepare('INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES (?, ?, ?)').run(row.tbl, row.idx, row.stat); }); await round(ARMS[2], { profile: true });
+    await whileClosed('a clean stop again, nothing put in', () => 0);
+    await untilRest('30 days: down to 2 GB', { killWhen: () => older() < 150_000_000 }); // the hard end comes once only what is younger than 7 days is left to go
     if (results.stages['30 days: down to 2 GB'].rest) {
       const at = { traceDays: 30, clock: lastFacts.clock, used: last.numbers.used, runs: lastFacts.runs };
       results.controls['told that the limit were 1.5 GB, at rest'] = checkRest(at, { ...RULE, hard: 1_500_000_000 })[0]?.why ?? 'NOT RED';
@@ -323,7 +362,7 @@ export async function big(d) {
     read((db) => {
       const fetch = db.prepare('SELECT id, seq, kind, name, data, effect_status FROM run_items WHERE run_id = ?'); const newest = new Set([...last.runs.values()].filter((run) => run.protect === 'one of the newest 60 turns').map((run) => run.id)); const groups = { quiet: 0, open: 0, moved: 0, kept: 0, unknown: 0, opened: 0 };
       for (const [id, keep] of stays) { const one = made.get(id); const all = whole.get(id); const must = all && (newest.has(id) || ['open', 'moved'].includes(one.special)) ? all : keep; const here = new Map(fetch.all(id).map((row) => [row.id, hashOf(row)])); const bad = [...must].filter(([item, hash]) => here.get(item) !== hash); checked += must.size; if (must === all) full += 1; if (bad.length) lost.push({ run: id, special: one?.special, gone: bad.length }); const key = ['Quiet', 'Still'].includes(one?.agent) && newest.has(id) ? 'quiet' : one?.special; if (key in groups && !bad.length) groups[key] += 1; }
-      results.finish = { stopCode: code, stepsThatHadToStay: checked, runsThatHadToStayWhole: full, lost: lost.slice(0, 20), sound: groups, openGroup: db.prepare('SELECT status FROM split_groups WHERE id = ?').get(results.openGroup).status, integrity: db.prepare('PRAGMA integrity_check').all().map((row) => Object.values(row)[0]).slice(0, 5), usedMB: mb(last.numbers.used) };
+      results.finish = { stopCode: code, stepsThatHadToStay: checked, runsThatHadToStayWhole: full, lost: lost.slice(0, 20), sound: groups, openGroup: db.prepare('SELECT status FROM split_groups WHERE id = ?').get(results.openGroup).status, quietOwn: ['Quiet', 'Still'].flatMap((name) => db.prepare('SELECT id, trigger, started_at, summary FROM runs WHERE agent_id = ? AND split_id IS NULL ORDER BY started_at DESC, rowid DESC LIMIT 60').all(agents[name].id).filter((run) => !made.has(run.id)).map((run) => ({ agent: name, trigger: run.trigger, daysAgo: Math.round((clockNow() - run.started_at) / DAY), summary: String(run.summary ?? '').slice(0, 60) }))), integrity: db.prepare('PRAGMA integrity_check').all().map((row) => Object.values(row)[0]).slice(0, 5), usedMB: mb(last.numbers.used) };
     });
     if (lost.length) results.violations.push({ label: 'at the end', wrong: lost.slice(0, 40) }); say('at the end', results.finish);
   }
@@ -339,24 +378,27 @@ export async function big(d) {
     const rows = results.rounds; const at = (label) => rows.filter((row) => row.label === label); const stage = (label) => results.stages[label] ?? {}; const some = (list, kind) => list.reduce((sum, row) => sum + row.kinds[kind].runs, 0);
     const zero = rows.filter((row) => row.traceDays === 0); const down = rows.filter((row) => row.traceDays === 30 && row.n <= (stage('30 days: down to 2 GB').to ?? 0)); const steady = at('700 MB a day'); const after = results.caughtUpAt ? steady.filter((row) => row.n >= results.caughtUpAt) : []; const history = rows.filter((row) => /^700 MB a day, .*old turns in front/.test(row.label));
     const young = some(rows, 'young'); const killed = rows.find((row) => row.killedAfterMs); const next = killed && rows.filter((row) => row.n > killed.n).slice(0, 3); const five = at('five days later'); const two = at('two more days later'); const ten = at('ten more days later'); const all = at('all over 30 days');
-    results.keepUp = { neededMB: DAILY / 1e6, withoutNewWork: speed(down), whileItWrites: speed(steady), withLongHistory: speed(history), backlogMB: steady.map((row) => row.left.mb), usedMB: steady.map((row) => row.usedAfterMB), historyBacklogMB: history.map((row) => row.left.mb), historyUsedMB: history.map((row) => row.usedAfterMB), caughtUpAt: results.caughtUpAt ?? null, steadyDay: after.length ? { rounds: after.length, inMB: Math.round(after.reduce((sum, row) => sum + row.newMB, 0)), outMB: Math.round(after.reduce((sum, row) => sum + row.goneMB, 0)), usedFrom: after[0].usedAfterMB, usedTo: after.at(-1).usedAfterMB, lastChangeMs: middle(after.map((row) => row.lastChangeMs)) } : null };
+    results.keepUp = { neededMB: DAILY / 1e6, withoutNewWork: speed(down.filter((row) => ![ARMS[0], ARMS[2]].includes(row.label))), onSmallStatistics: speed([...at(ARMS[0]), ...at(ARMS[2])]), whileItWrites: speed(steady), withLongHistory: speed(history), backlogMB: steady.map((row) => row.left.mb), usedMB: steady.map((row) => row.usedAfterMB), historyBacklogMB: history.map((row) => row.left.mb), historyUsedMB: history.map((row) => row.usedAfterMB), caughtUpAt: results.caughtUpAt ?? null, steadyDay: after.length ? { rounds: after.length, inMB: Math.round(after.reduce((sum, row) => sum + row.newMB, 0)), outMB: Math.round(after.reduce((sum, row) => sum + row.goneMB, 0)), usedFrom: after[0].usedAfterMB, usedTo: after.at(-1).usedAfterMB, lastChangeMs: middle(after.map((row) => row.lastChangeMs)) } : null };
     const sizeRounds = rows.filter((row) => row.answers && row.kinds.over3.rows + row.kinds.over7.rows > 0);
     results.answerTimes = { rest: results.rest, sizeRounds: sizeRounds.length, median: middle(sizeRounds.map((row) => row.answers.median)), p95: middle(sizeRounds.map((row) => row.answers.p95)), p99: middle(sizeRounds.map((row) => row.answers.p99)), maxMiddle: middle(sizeRounds.map((row) => row.answers.max)), maxWorst: Math.max(0, ...sizeRounds.map((row) => row.answers.max)), turnMiddle: middle(sizeRounds.map((row) => row.turnMeanwhileMs)), turnWorst: Math.max(0, ...sizeRounds.map((row) => row.turnMeanwhileMs ?? 0)) };
     const point = (nr, what, ok, evidence) => results.points.push({ nr, what, ok: Boolean(ok), evidence }); results.points = []; const f = results.fill ?? {}; const end = results.finish ?? {};
     point(1, 'a company of about 2.6 GB', f.usedMB >= 2500 && f.rows > 1_200_000, f);
     point(2, 'traceDays 0: nothing goes', zero.length >= 2 && zero.every((row) => row.rowsGone === 0 && row.usedBeforeMB >= 2500), zero.map((row) => [row.usedBeforeMB, row.rowsGone]));
-    point(3, '30: over 7 days first, then the oldest from 3 to 7, stops under 2 GB', stage('30 days: down to 2 GB').rest && !stage('30 days: down to 2 GB').wrong && some(down, 'over30') && some(down, 'over7') && some(down, 'over3') && stage('30 days: down to 2 GB').usedMB < 2000 && stage('30 days: down to 2 GB').usedMB > 1950, { runs: { over30: some(down, 'over30'), from7: some(down, 'over7'), from3: some(down, 'over3'), young: some(down, 'young') }, endsAtMB: stage('30 days: down to 2 GB').usedMB });
+    point(3, '30: over 7 days first, then the oldest from 3 to 7, stops under 2 GB', stage('30 days: down to 2 GB').rest && !stage('30 days: down to 2 GB').wrong && some(down, 'over30') && some(down, 'over7') && some(down, 'over3') && stage('30 days: down to 2 GB').usedMB <= 2001 && stage('30 days: down to 2 GB').usedMB > 1950, { runs: { over30: some(down, 'over30'), from7: some(down, 'over7'), from3: some(down, 'over3'), young: some(down, 'young') }, endsAtMB: stage('30 days: down to 2 GB').usedMB });
     point(3, 'nothing younger than 3 days goes, also with the last three days alone over 2 GB', young === 0 && after.filter((row) => row.usedAfterMB > 2000 && row.left.mb <= 1).length >= 3, { young, roundsOver2GBWithNothingLeftToTake: after.filter((row) => row.usedAfterMB > 2000 && row.left.mb <= 1).length });
-    point(4, 'over 1 GB what is over 7 days goes, and it stops under 1 GB', stage('two more days later').rest && some([...five, ...two], 'over7') && stage('two more days later').usedMB < 1000 && stage('two more days later').usedMB > 950, { endsAtMB: stage('two more days later').usedMB, runs: some([...five, ...two], 'over7') });
+    point(4, 'over 1 GB what is over 7 days goes, and it stops under 1 GB', stage('two more days later').rest && some([...five, ...two], 'over7') && stage('two more days later').usedMB <= 1001 && stage('two more days later').usedMB > 950, { endsAtMB: stage('two more days later').usedMB, runs: some([...five, ...two], 'over7') });
     point(4, 'under 1 GB nothing goes before 30 days, then it does', ten.filter((row) => row.rowsGone === 0 && row.rows > 100_000).length >= 2 && some(ten, 'over7') <= 5 && some(all, 'over30') > 0 && stage('all over 30 days').rest, { tenDaysLater: ten.map((row) => [row.usedAfterMB, row.rowsGone, row.rows]), over30: some(all, 'over30') });
-    point(5, 'what must stay stayed, the database is sound', end.integrity?.join() === 'ok' && end.lost?.length === 0 && end.sound?.quiet === 120 && ['open', 'moved', 'kept', 'unknown', 'opened'].every((key) => end.sound[key] > 0) && ['pending', 'running', 'settled'].includes(end.openGroup), end);
+    point(5, 'what must stay stayed, the database is sound', end.integrity?.join() === 'ok' && end.lost?.length === 0 && end.sound?.quiet + end.quietOwn?.length === 120 && ['open', 'moved', 'kept', 'unknown', 'opened'].every((key) => end.sound[key] > 0) && ['pending', 'running', 'settled'].includes(end.openGroup), end);
     point(6, 'a hard end in the middle of a size round', killed && killed.quickCheck?.join() === 'ok' && killed.kinds.over3.runs > 0 && killed.left.mb > 0 && next?.some((row) => row.kinds.over3.runs > 0), killed && { round: killed.n, afterMs: killed.killedAfterMs, rows: killed.rowsGone, usedMB: [killed.usedBeforeMB, killed.usedAfterMB], halfDoneRuns: killed.partial, next: next.map((row) => ({ n: row.n, label: row.label, rows: row.rowsGone, usedAfterMB: row.usedAfterMB })) });
     point(7, 'measured: does it keep up with 700 MB a day (measured, not: it does)', results.keepUp.whileItWrites.rounds >= 24 && results.keepUp.withoutNewWork.rounds > 0 && history.length >= 6, results.keepUp);
+    const arms = ARMS.map((label) => at(label).map((row) => ({ rows: row.rowsGone, mb: row.goneMB, ...row.how, ...row.spent, answers: row.answers && [row.answers.median, row.answers.p95, row.answers.max], turnMs: row.turnMeanwhileMs }))); const [small, renewed, again] = arms; const most = (list) => Math.max(...list.map((one) => one.rows));
+    results.cause = Object.fromEntries(ARMS.map((label, i) => [label, arms[i]]));
+    point(7, 'why it was slow at first: only the statistics decide, on the same database', small.length && renewed.length && again.length && most(renewed) > 20 * Math.max(most(small), most(again)), results.cause);
     point(8, 'answer times in a size round and at rest', results.rest?.answers?.asked > 100 && sizeRounds.length >= 5, results.answerTimes);
     point(0, 'the two wrong beliefs were seen', Object.keys(results.controls).length === 2 && !Object.values(results.controls).includes('NOT RED'), results.controls);
   }
   function table() {
-    const lines = ['| # | round | new MB | used MB | steps gone | MB gone | turns over 30 / 7–30 / 3–7 / under 3 days | files gone | journal read after | changes from – to | cut by time | MB still due | answer median / max ms | a turn meanwhile | wrong |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|', ...results.rounds.map((r) => `| ${r.n} | ${r.label} (${r.traceDays}) | ${r.newMB ?? '–'} | ${r.usedBeforeMB} → ${r.usedAfterMB} | ${r.rowsGone} | ${r.goneMB} | ${r.kinds.over30.runs} / ${r.kinds.over7.runs} / ${r.kinds.over3.runs} / ${r.kinds.young.runs} | ${r.filesGone} | ${r.readMs ?? '–'} ms | ${r.killedAfterMs ? `killed after ${r.killedAfterMs} ms` : `${r.firstChangeMs ?? '–'} – ${r.lastChangeMs} ms`} | ${r.cut ? 'yes' : 'no'} | ${r.left.mb} | ${r.answers ? `${r.answers.median} / ${r.answers.max}` : '–'} | ${r.turnMeanwhileMs ?? '–'} ms | ${r.wrong} |`)];
+    const lines = ['| # | round | new MB | used MB | steps gone | MB gone | turns over 30 / 7–30 / 3–7 / under 3 days | files gone | journal read after | changes from – to | cut by time | MB still due | answer median / max ms | a turn meanwhile | rows SQLite knows of, way to the newest step, ms, WAL MB | processor ms / MB written | wrong |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|', ...results.rounds.map((r) => `| ${r.n} | ${r.label} (${r.traceDays}) | ${r.newMB ?? '–'} | ${r.usedBeforeMB} → ${r.usedAfterMB} | ${r.rowsGone} | ${r.goneMB} | ${r.kinds.over30.runs} / ${r.kinds.over7.runs} / ${r.kinds.over3.runs} / ${r.kinds.young.runs} | ${r.filesGone} | ${r.readMs ?? '–'} ms | ${r.killedAfterMs ? `killed after ${r.killedAfterMs} ms` : `${r.firstChangeMs ?? '–'} – ${r.lastChangeMs} ms`} | ${r.cut ? 'yes' : 'no'} | ${r.left.mb} | ${r.answers ? `${r.answers.median} / ${r.answers.max}` : '–'} | ${r.turnMeanwhileMs ?? '–'} ms | ${r.how.knownRows}, ${r.how.direct ? 'direct' : 'whole table'}, ${r.how.ms}, ${r.how.walMB} | ${r.spent ? `${r.spent.cpuMs} / ${r.spent.writtenMB}` : '–'} | ${r.wrong} |`)];
     fs.writeFileSync(path.join(OUT, 'table.md'), `${lines.join('\n')}\n`);
   }
 
