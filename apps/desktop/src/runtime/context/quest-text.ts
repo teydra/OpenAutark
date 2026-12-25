@@ -21,6 +21,8 @@ import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { taskAge, renderTask } from './task-text.ts';
+import { wordsOf } from '../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 
 export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db'>>;
 
@@ -200,7 +202,7 @@ function threadSince(s: QuestDeps, ids: readonly string[], titles: ReadonlyMap<s
   }
   const about = (line: Message) => (line.taskId && titles.has(line.taskId) ? line.taskId : line.conversationId);
   const lines = found.sort((a, b) => a.createdAt - b.createdAt).map((line) =>
-    `  - ${dueText(line.createdAt, names.zone, now)} · ${names.nameOf(line.authorId)} on "${excerpt(titles.get(about(line)) ?? '', 60)}" (${about(line)}): ${excerpt(line.body, 300)}`);
+    `  - ${dueText(line.createdAt, names.zone, now)} · ${names.nameOf(line.authorId)} on "${excerpt(titles.get(about(line)) ?? '', 60)}" (${about(line)}): ${excerpt(wordsOf(line.authorId, line.body), 300)}`);
   return lines.length > THREAD_MAX ? [`  (+${lines.length - THREAD_MAX} earlier)`, ...lines.slice(-THREAD_MAX)] : lines;
 }
 
@@ -220,7 +222,7 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   }
   const lines = [`${head} – done when ${quest.doneWhen?.trim().replace(/\.+$/, '') || 'not set yet'}.`]; // "…abgegeben." ends once (real run 20.11.)
   if (quest.id !== task.id) { // a to-do's turn keeps its quest's words and decisions (round 15)
-    if (quest.notes?.trim()) lines.push(`Quest notes: ${excerpt(quest.notes.trim(), 300)}`);
+    if (quest.notes?.trim()) lines.push(`Quest notes${isPluginAuthor(quest.createdBy) ? `, words of ${names.nameOf(quest.createdBy)}` : ''}: ${excerpt(wordsOf(quest.createdBy, quest.notes.trim()), 300)}`);
     const facts = (quest.ledger.facts ?? []).slice(-5);
     if (facts.length) lines.push('Quest facts:', ...facts.map((fact) => `  - ${excerpt(fact, 200)}`));
   }

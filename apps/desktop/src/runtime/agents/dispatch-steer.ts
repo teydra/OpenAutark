@@ -63,6 +63,8 @@ export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { renderContext } from '../context/delta.ts';
 import { viaNote } from '../context/via-note.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
+import { pluginQuote } from '../../shared/text/plugin-label.ts';
 import { agentBody, attachmentLines, bodyText, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
@@ -103,7 +105,8 @@ export function heldBack(message: Message): boolean {
 function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>, max?: number): string {
   const cut = (cap: number) => {
     const raw = elideApps(agentBody(message)); // B-082: a person's hidden marks written in, a mini-app elided, as in the delta
-    return neutralize(raw.length > cap ? `${raw.slice(0, cap)}…` : raw).trim();
+    const words = raw.length > cap ? `${raw.slice(0, cap)}…` : raw;
+    return isPluginAuthor(message.authorId) ? pluginQuote(words) : neutralize(words).trim();
   };
   const body = max === undefined && message.authorKind === 'human' ? bodyText(message, WHOLE_CHARS) : cut(max ?? MAX_BODY);
   const state = stateNote(message);
@@ -114,7 +117,8 @@ function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, 
   const via = note ? ` ${note}` : '';
   const reply = replyLine(ctx, message, byId);
   const secrets = secretLines(ctx.services, ctx.agentId, message.meta?.secrets).join('\n');
-  const files = message.attachments.length ? attachmentLines(ctx, message.attachments, undefined, false).lines.join('\n') : ''; // B-080: each file with its place
+  const named = message.attachments.length ? attachmentLines(ctx, message.attachments, undefined, false).lines.join('\n') : ''; // B-080: each file with its place
+  const files = isPluginAuthor(message.authorId) ? pluginQuote(named) : named;
   return `${lineLabel(ctx, message)} ${reply ? `${reply} ` : ''}${flag}${body}${task}${ultraNote(message)}${via}${secrets ? `\n${secrets}` : ''}${files ? `\n${files}` : ''}${state ? `\n${state}` : ''}`;
 }
 

@@ -11,6 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { dueText, profileZone } from './time.ts';
 
 const MAX_CHATS = 40;
@@ -31,7 +32,7 @@ function newsMark(services: Services, chat: ConversationSummary, agentId: string
   const now = services.clock?.now() ?? Date.now();
   const count = lines.length >= MAX_COUNTED ? `${MAX_COUNTED}+` : String(lines.length);
   const author = memberName(services, newest.authorId) ?? 'someone';
-  return ` · ${count} new · newest ${author} ${dueText(newest.createdAt, zone, now)}: "${excerpt(newest.body, PREVIEW_CHARS) || '(no text)'}"`;
+  return ` · ${count} new · newest ${author} ${dueText(newest.createdAt, zone, now)}: "${excerpt(wordsOf(newest.authorId, newest.body), PREVIEW_CHARS) || '(no text)'}"`;
 }
 
 /** Members named in a chat's line; beyond, "+N more". */

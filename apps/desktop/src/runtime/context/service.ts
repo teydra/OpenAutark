@@ -23,7 +23,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { goalChain } from './task-text.ts';
+import { goalChain, resultWord } from './task-text.ts';
 import { roomOf } from '../tasks/thread.ts';
 
 
@@ -154,7 +154,7 @@ function buildCheckpoint(services: RuntimeServices, input: { agentId: string; ta
     else if (piece.status !== 'dropped') open.push(`Piece: ${excerpt(piece.title, 160)}${piece.status !== 'open' ? ` (${piece.status})` : ''}`);
   }
   if (task.result) {
-    verified.push(`Result (${task.result.verification.replace(/_/g, ' ')}): ${excerpt(task.result.summary, 300)}`);
+    verified.push(`Result (${resultWord(task)}): ${excerpt(task.result.summary, 300)}`);
     for (const item of task.result.evidence.slice(0, 8)) verified.push(`Evidence – ${item.kind}: ${excerpt(item.label, 160)}${item.ref ? ` (${item.ref})` : ''}`);
   }
   const done = task.status === 'done' || task.status === 'dropped';

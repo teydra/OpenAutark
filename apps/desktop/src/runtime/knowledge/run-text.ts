@@ -6,6 +6,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
+import { rowAuthor, rowWords, type AuthorRow } from './row-author.ts';
 import { outcome, outputText, wholeOutput } from '../context/items.ts';
 import { dueText, profileZone, stampText } from '../context/time.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
@@ -121,11 +122,11 @@ function whyLines(services: RuntimeServices, run: SavedRunRow): string[] {
   if (chat) lines.push(`Chat: ${run.conversation_id}${chat.title ? ` "${oneLine(chat.title)}"` : ''}`);
   const task = run.task_id ? db.get<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [run.task_id]) : undefined;
   if (task) lines.push(`Task: ${run.task_id} "${oneLine(task.title)}"`);
-  const asked = chat && run.initiator_message_seq !== null ? db.get<{ body: string; author_kind: string; name: string | null }>(
-    'SELECT m.body, m.author_kind, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id WHERE m.conversation_id = ? AND m.seq = ?', [run.conversation_id, run.initiator_message_seq]) : undefined;
+  const asked = chat && run.initiator_message_seq !== null ? db.get<AuthorRow & { body: string }>(
+    'SELECT m.body, m.author_kind, m.author_id, a.name FROM messages m LEFT JOIN agents a ON a.id = m.author_id WHERE m.conversation_id = ? AND m.seq = ?', [run.conversation_id, run.initiator_message_seq]) : undefined;
   const brief = run.split_id ? db.get<{ brief: string }>('SELECT brief FROM splits WHERE id = ?', [run.split_id]) : undefined;
   if (brief?.brief) lines.push(`Its brief: ${shortened(brief.brief, ASKED_CHARS).text}`);
-  else if (asked?.body) lines.push(`Woken by ${asked.name ?? (asked.author_kind === 'human' ? 'the person' : asked.author_kind)}: ${shortened(asked.body, ASKED_CHARS).text}`);
+  else if (asked?.body) lines.push(`Woken by ${rowAuthor(asked, 'the person')}: ${shortened(rowWords(asked), ASKED_CHARS).text}`);
   else lines.push(`Woken by: ${run.trigger}`);
   return lines;
 }

@@ -1,7 +1,7 @@
 // A quest or to-do whole, as the agent reads it (Quests round 20.11.2026: "## Current quest" / "## Current to-do" and
 // tasks.list with an id, context/quest-text.ts adds the quest as it stands): its id and state (open, waiting on whom
 // since when, paused, done, dropped), the person's time – work among agents has none (VERGESSEN.md finding 1) –, the chat
-// it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written), files with
+// it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written; a plugin's quoted, plugin-label.ts), files with
 // their place, what it used so far (16.12.2026), facts and the result. The goal chain for the checkpoint. Times in the live part's one
 // absolute form (time.ts dueText; a day without a time by its day – todoWhen).
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
@@ -15,6 +15,8 @@ import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText, todoWhen } from './time.ts';
 import { attachmentLines } from './render.ts';
+import { notesBlock } from '../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { originChat } from '../../shared/model/origin.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
@@ -71,6 +73,13 @@ export function doneCommandHint(task: Pick<Task, 'doneWhen' | 'status'>): string
   return command ? ` (it names a command: I run \`${command}\` myself and put its run and exit code in evidence as a check when I close it)` : '';
 }
 
+/** How sure a result is, as the row records it. A plugin that ends its own to-do is no agent: nobody has looked at it. */
+export function resultWord(task: Pick<Task, 'createdBy' | 'ledger' | 'result'>): string {
+  const by = task.ledger?.changes?.findLast((change) => change.kind === 'finish')?.by ?? task.createdBy; // logged for a day; only its maker among plugins can end it
+  if (task.result?.verification === 'claimed_by_agent' && isPluginAuthor(by)) return 'claimed, not checked';
+  return (task.result?.verification ?? '').replace(/_/g, ' ');
+}
+
 /** The whole quest or to-do under `heading`. */
 export function renderTask(services: RuntimeServices, task: TaskView, zone: string, heading: string): string {
   const now = services.clock.now();
@@ -94,7 +103,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
     lines.push(`${state[0].toUpperCase()}${state.slice(1)}`);
   }
   if (task.dependsOn?.length) lines.push(`After: ${task.dependsOn.join(', ')}`);
-  if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);
+  if (task.notes.trim()) lines.push(notesBlock(task));
   const files = fileLines(services, task, zone, now);
   if (files.length) lines.push(`Files:\n${files.join('\n')}`);
   const facts = (task.ledger.facts ?? []).slice(-MAX_FACTS);
@@ -102,7 +111,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.result) {
     const evidence = task.result.evidence.map((item) => item.label).slice(0, 6).join('; ');
     const note = task.result.verificationNote?.trim();
-    lines.push(`Result: ${excerpt(task.result.summary, 300)} (${task.result.verification.replace(/_/g, ' ')})${evidence ? ` · evidence: ${evidence}` : ''}${note ? ` – ${note}` : ''}`);
+    lines.push(`Result: ${excerpt(task.result.summary, 300)} (${resultWord(task)})${evidence ? ` · evidence: ${evidence}` : ''}${note ? ` – ${note}` : ''}`);
   }
   return lines.join('\n');
 }
