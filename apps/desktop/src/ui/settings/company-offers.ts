@@ -1,5 +1,5 @@
-// The companies the person has on their other devices and not here (Stanislaus 23.12.2026): what "Companies" at the bottom of
-// Settings › Devices (CompaniesField.tsx) and the tiles in the profile menu (shell/CompanyTiles.tsx) show, and what a tap does.
+// The companies the person has on their other devices and not here (Stanislaus 23.12.2026): what the tiles in the profile menu
+// (shell/CompanyTiles.tsx) show, and what a tap does.
 // They come as an offer; one tap adds one, without a code.
 // - In the desktop window this PC's runtime finds and adds them (companies.offers, companies.addHere).
 // - In the phone app the app itself does (native-port.ts OFFERS), because a new company gets a key of its own there.
@@ -33,7 +33,7 @@ export const offerSteps = signal<Steps>(new Map());
 const phone = (): boolean => platform !== 'desktop';
 /** Whether the phone app offers companies (its 'status' says offers:true; an older app shows none). */
 export const phoneOffers = (): boolean => phoneStatus.value !== null && nativeCan('offers');
-/** Whether this window may see and add them: the one condition for the field and the tiles. A colleague's browser session has neither. */
+/** Whether this window may see and add them: the one condition for the tiles. A colleague's browser session has none. */
 export const offersHere = (): boolean => (platform === 'desktop' ? can('companies.offers') : phoneOffers());
 
 /** The rows hold still: what is shown keeps its place, and one just added stays with its "Open". */
@@ -69,7 +69,7 @@ function begin(key: string): void {
   timer.unref?.(); // node only: a test does not wait for it
 }
 /** It is on its way: by a tap on this page, or by one before the page was opened anew. */
-export const isAdding = (row: OfferRow, now: OfferStep | undefined): boolean => now?.at === 'busy' || (row.adding !== undefined && now?.at !== 'in' && now?.at !== 'failed');
+const isAdding = (row: OfferRow, now: OfferStep | undefined): boolean => now?.at === 'busy' || (row.adding !== undefined && now?.at !== 'in' && now?.at !== 'failed');
 
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 /** As runtime/remote/company-offers.ts bounds them. */
@@ -126,17 +126,17 @@ const LOOK_MS = 20_000;
 /** … and this often while a company is on its way that was tapped before this page opened. */
 const ADDING_LOOK_MS = 5_000;
 
-/** Keeps the rows fresh for one place that shows them: `shown` looks (again when a device comes or goes), `open` also runs the timer. */
-export function useOffers(shown: boolean, open = shown): void {
+/** Keeps the rows fresh while they are `shown`: it looks at once, when a device comes or goes, and by the timer. */
+export function useOffers(shown: boolean): void {
   const online = shown ? deviceList.items.value.filter((device) => device.status === 'online').map((device) => device.id).join() : '';
   useEffect(() => { if (shown) startOffers(); }, [shown]);
-  useEffect(() => { if (shown) void lookForOffers(); }, [shown, online, open]);
+  useEffect(() => { if (shown) void lookForOffers(); }, [shown, online]);
   const adding = shown && (offerRows.value?.some((row) => row.adding !== undefined) ?? false);
   useEffect(() => {
-    if (!shown || !open) return undefined;
+    if (!shown) return undefined;
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void lookForOffers(); }, adding ? ADDING_LOOK_MS : LOOK_MS);
     return () => clearInterval(timer);
-  }, [shown, open, adding]);
+  }, [shown, adding]);
 }
 
 let wired = false;
@@ -187,7 +187,7 @@ export async function openAdded(id: string): Promise<void> {
   else await rpc.call('companies.open', { id });
 }
 
-/** The line under a company's name, and in the strip of its tile. */
+/** The line in the strip of a company's tile. */
 export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
   if (isAdding(row, now)) {
     if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return 'Adding it to this device…';

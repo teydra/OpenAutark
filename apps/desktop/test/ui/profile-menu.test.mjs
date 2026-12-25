@@ -68,7 +68,11 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
           for (const entry of fixture.companies) if (entry.current) entry.profile = { ...entry.profile, ...params };
           settings.value = { ...settings.value, profile: { ...settings.value.profile, ...params } };
         }
-        if (method === 'companies.offers') return { offers: fixture.offers };
+        if (method === 'companies.offers') {
+          if (fixture.looking) await new Promise((done) => { fixture.found = done; });
+          if (fixture.lookFails) throw new Error(fixture.lookFails);
+          return { offers: fixture.offers };
+        }
         if (method === 'companies.addHere') {
           if (fixture.hold) await new Promise((done) => { fixture.release = done; });
           if (fixture.refusal) throw new Error(fixture.refusal);
@@ -182,7 +186,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.doesNotMatch(text, /@/, 'without the @name');
     assert.equal(await page.getByRole('menuitemcheckbox', { name: /Northlight Studio/ }).getAttribute('title'), 'Kim Berger · @kim.berger', 'which the row says when pointed at');
     assert.doesNotMatch(text, /online|PCs/, 'no count of devices');
-    assert.doesNotMatch(text, /other devices/, 'nothing to add: no heading');
+    assert.match(text, /On your other devices\s+No other companies found\./, 'nothing to add: one line says so');
     assert.equal(await menu.locator('.company-tile').count(), 0, 'and no tiles');
     assert.equal(await menu.locator('.profile-pair').first().locator('.company-pic').count(), 2, 'the company’s and the person’s picture side by side');
     await shoot('pc-list');
@@ -785,6 +789,44 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await tiles(other).looks(), 0, 'and nothing was asked');
   });
 
+  await t.test('without a tile one line says how it stands: looking, none found, or why the look failed; it looks again by itself', async () => {
+    const view = await start(false, pcFixture, { devices: pcDevices() });
+    const { page, errors, menu, open, shoot } = view;
+    const { all } = tiles(view);
+    const line = menu.locator('.company-tiles-none');
+    const says = (text) => line.getByText(text, { exact: true }).waitFor({ timeout: 5000 });
+    await page.clock.install();
+    await page.evaluate(() => { window.fixture.looking = true; });
+    await open();
+    await says('Looking on your other devices…');
+    assert.equal(await line.getAttribute('role'), 'status', 'a screen reader hears it change');
+    await page.clock.runFor(200); // the timer is set just after a paint, which this clock drives too
+    await page.evaluate(() => { window.fixture.looking = false; window.fixture.lookFails = 'This PC is starting. Try again in a moment.'; window.fixture.found(); });
+    await says('This PC is starting. Try again in a moment.');
+    assert.deepEqual(await inside(page), [], 'nothing runs out of the menu');
+    await shoot('pc-tiles-look-failed');
+    await page.evaluate(() => { window.fixture.lookFails = ''; });
+    await page.clock.fastForward(20_000);
+    await says('No other companies found.');
+    await shoot('pc-tiles-none');
+    await shoot('pc-tiles-none-dark', 'dark');
+    await page.evaluate((offers) => { window.fixture.offers = offers; }, [{ key: 'mill', name: 'Old Mill', on: 'Laptop' }]);
+    await page.clock.fastForward(20_000);
+    await all.first().getByText('Old Mill').waitFor({ timeout: 5000 });
+    assert.equal(await line.count(), 0, 'a tile takes its place');
+    assert.deepEqual(errors, [], 'no page errors');
+
+    const phone = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
+    const quiet = phone.menu.locator('.company-tiles-none');
+    await phone.open();
+    await quiet.getByText('Looking on your other devices…', { exact: true }).waitFor({ timeout: 5000 });
+    await phone.page.evaluate(() => window.toPage({ t: 'offers', list: [] }));
+    await quiet.getByText('No other companies found.', { exact: true }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await inside(phone.page), [], 'nothing runs out of the sheet');
+    await phone.shoot('phone-tiles-none');
+    assert.deepEqual(phone.errors, []);
+  });
+
   await t.test('the phone: the same tiles between the companies and the rings; the app adds, one at a time; an older app shows none', async () => {
     const view = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans, offers: OFFERS });
     const { page, errors, menu, open, shoot } = view;
@@ -826,8 +868,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await tap(2);
     assert.equal(await add.isDisabled(), true, 'one at a time');
     await tap(4);
-    await say({ t: 'offerAdded', key: 'wine', asking: true });
-    await strip.getByText(`Press Accept on one of your devices that is in ${LONG_COMPANY}.`, { exact: true }).waitFor({ timeout: 5000 });
+    await say({ t: 'offerAdded', key: 'wine', asking: true, digits: '0472' });
+    await strip.getByText(`Press Accept on one of your devices that is in ${LONG_COMPANY}. It shows the same code: 0472`, { exact: true }).waitFor({ timeout: 5000 });
     assert.equal(await strip.getByRole('menuitem').count(), 0, 'waiting: only the line');
     await shoot('phone-tiles-asking');
 

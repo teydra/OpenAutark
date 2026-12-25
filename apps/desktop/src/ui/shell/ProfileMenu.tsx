@@ -234,7 +234,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
-  const elsewhere = offered && offerRows.value?.length ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
+  const elsewhere = offered ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
   const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
   return (
     <>

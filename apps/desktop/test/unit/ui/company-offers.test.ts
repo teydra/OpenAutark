@@ -1,7 +1,7 @@
-// 23.12.2026 The companies on the person's other devices (src/ui/settings/company-offers.ts) – "Companies" at the bottom of
-// Settings › Devices and the tiles in the profile menu: the rows, who sees them, what a tap on "Add to this device" sends and
+// 23.12.2026 The companies on the person's other devices (src/ui/settings/company-offers.ts), the
+// tiles in the profile menu: the rows, who sees them, what a tap on "Add to this device" sends and
 // what its answers become, when it can be pressed, and the one line each. In node the platform is the phone's page; the PC's
-// side is company-offers-pc.test.ts, and both are clicked in test/ui/companies-field.test.mjs and profile-menu.test.mjs.
+// side is company-offers-pc.test.ts, the tiles are company-tiles.test.ts, and both are clicked in test/ui/profile-menu.test.mjs.
 // Owns: these assertions with a fake port. Never: a WebView or a runtime.
 
 import { beforeEach, test } from 'node:test';

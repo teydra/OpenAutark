@@ -314,6 +314,7 @@ body:has(.mobile-shell) .popover .profile-line { margin-inline: -8px; }
 .profile-line.dips + div > .menu-section:first-child > :is(:first-child, .profile-quota:empty + *) { width: calc(100% - 54px); }
 /* The companies on my other devices (CompanyTiles.tsx): small tiles, two in a row, grey until opened – not here yet. The strip
    lies under the opened one's row of two; a long sentence takes its whole width and the button stands under it. */
+.company-tiles-none { margin: 0; padding: 2px 12px 10px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }
 .company-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 2px 10px 8px; }
 .company-tile { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--secondary); text-align: start; }
 .company-tile > .avatar { flex: none; width: 28px; height: 28px; font-size: calc(13px * var(--ui-text, 1)); }

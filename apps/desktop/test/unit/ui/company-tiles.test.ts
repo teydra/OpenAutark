@@ -1,0 +1,248 @@
+// 24.12.2026 "In the devices is for the company": the companies on the person's other devices stand in one place, the tiles of
+// the profile menu (src/ui/shell/CompanyTiles.tsx), and no longer in Settings › Devices. All a person did in the old fold they
+// do at the tiles: see what is there or why nothing is, add, read each step, try again, and open the added one.
+// The real CompanyTiles.tsx and company-offers.ts run here, on the PC's side and on the phone's (bundled with esbuild, in
+// node:vm over a small DOM stand-in); the RPC, the app's port and the clock's interval are stand-ins.
+// Owns: these assertions. Never: the menu around the tiles, a look or a layout (test/ui/profile-menu.test.mjs), or a real code.
+
+import { build, test } from '../../helpers/esbuild-gate.ts';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { searchSections } from '../../../src/ui/settings/sections.ts';
+
+const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
+
+/** The modules replaced, by their path under src/ui. */
+const STUBS: Record<string, string> = {
+  'lib/platform.ts': 'export const platform = globalThis.PLATFORM;',
+  'lib/rpc.ts': 'export const rpc = { call: (method, params) => globalThis.answer(method, params) }; export const errorText = (error) => error.message;',
+  'lib/session.ts': 'export const can = () => true;',
+  'lib/store.ts': `import { signal } from '@preact/signals'; export const settings = signal({ profile: { name: 'Sam' } });`,
+  'lib/devices.ts': `import { signal } from '@preact/signals'; export const deviceList = { items: signal([]) };`,
+  'lib/ui.tsx': `import { h } from 'preact'; export const Button = ({ variant, ...props }) => h('button', props);`,
+  'settings/controls.tsx': 'export const act = (run) => run();',
+  'shell/LocalProfile.tsx': 'export const Badge = () => null;',
+  'pwa/native-port.ts': `const on = {}; export const nativeCan = () => true; export const onNative = (kind, run) => { on[kind] = run; };
+    export const sendNative = (message) => { globalThis.sent.push(message); return true; }; export const say = (message) => on[message.t](message);`,
+  'pwa/phone-companies.ts': `import { signal } from '@preact/signals'; export const phoneStatus = signal({}); export const picture = () => undefined;
+    export const switchCompany = (id) => globalThis.sent.push({ t: 'switch', id });`,
+};
+
+const bundle = await build({
+  stdin: {
+    resolveDir: UI, loader: 'ts',
+    contents: `import { h, render } from 'preact'; import { CompanyTiles } from './shell/CompanyTiles.tsx'; import { offerRows, useOffers } from './settings/company-offers.ts';
+      export { say } from './pwa/native-port.ts';
+      const Menu = () => { useOffers(true); return h(CompanyTiles, { rows: offerRows.value, close: () => globalThis.sent.push({ t: 'closed' }) }); };
+      export const show = (root) => render(h(Menu, {}), root); export const hide = (root) => render(null, root);`,
+  },
+  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
+  plugins: [{
+    name: 'stubs',
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /^\.\.?\/.*\.tsx?$/ }, (args) => {
+        const file = path.resolve(args.resolveDir, args.path);
+        const name = path.relative(UI, file).split(path.sep).join('/');
+        return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
+      });
+      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
+    },
+  }],
+});
+
+/** As much of the DOM as Preact and the tiles touch. */
+class Node {
+  parentNode: Node | null = null;
+  childNodes: Node[] = [];
+  handlers = new Map<string, (event: unknown) => void>();
+  attributes: Record<string, string> = {};
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  nodeType: number;
+  localName: string;
+  data: string;
+  constructor(localName: string, data = '') { this.localName = localName; this.data = data; this.nodeType = localName === '#text' ? 3 : 1; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get nextSibling() { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  get textContent(): string { return this.nodeType === 3 ? String(this.data) : this.childNodes.map((child) => child.textContent).join(''); }
+  insertBefore(child: Node, before: Node | null) {
+    child.parentNode?.removeChild(child);
+    const at = before ? this.childNodes.indexOf(before) : -1;
+    this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+  appendChild(child: Node) { return this.insertBefore(child, null); }
+  removeChild(child: Node) { this.childNodes.splice(this.childNodes.indexOf(child), 1); child.parentNode = null; return child; }
+  setAttribute(name: string, value: unknown) { this.attributes[name] = String(value); }
+  removeAttribute(name: string) { delete this.attributes[name]; }
+  addEventListener(type: string, run: (event: unknown) => void) { this.handlers.set(type, run); }
+  removeEventListener(type: string) { this.handlers.delete(type); }
+  closest() { return null; }
+  focus() {}
+  /** Every element below this one that `wanted` says yes to. */
+  all(wanted: (node: Node) => boolean): Node[] { return this.childNodes.flatMap((child) => [...(wanted(child) ? [child] : []), ...child.all(wanted)]); }
+}
+Object.defineProperty(Node.prototype, 'onclick', { value: null, writable: true }); // Preact takes an event's lower-case name when the element knows it
+
+type Call = { method: string; params?: unknown };
+/** A page with the menu's tiles in it. `answers`: what each RPC method gives; `sent`: the messages to the app and the menu's closing. */
+function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown> = {}) {
+  const calls: Call[] = [];
+  const sent: Record<string, unknown>[] = [];
+  const timers = new Map<number, () => void>();
+  const root = new Node('div');
+  const context: Record<string, unknown> = {
+    PLATFORM: platform, sent, console, setTimeout, clearTimeout, queueMicrotask,
+    answer: async (method: string, params: unknown) => { calls.push({ method, ...(params ? { params } : {}) }); return answers[method]!(); },
+    setInterval: (run: () => void) => { timers.set(timers.size + 1, run); return timers.size; }, clearInterval: (id: number) => { timers.set(id, () => {}); },
+    requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
+    document: { visibilityState: 'visible', createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data) },
+  };
+  context.window = context.self = context;
+  vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
+  const page = context.page as { show(root: Node): void; hide(root: Node): void; say(message: unknown): void };
+  page.show(root);
+
+  /** Waits until the page says it, for a page that draws a moment later. */
+  const says = async (text: string) => {
+    for (let i = 0; i < 200 && !root.textContent.includes(text); i++) await new Promise((done) => setTimeout(done, 5));
+    assert.ok(root.textContent.includes(text), `"${text}" in "${root.textContent}"`);
+  };
+  const tiles = () => root.all((node) => node.attributes.class === 'company-tile');
+  const button = (label: string) => root.all((node) => node.localName === 'button' && node.textContent === label && node.attributes.class !== 'company-tile')[0];
+  const press = (node: Node | undefined) => { assert.ok(node, 'there to press'); node.handlers.get('click')!.call(node, { type: 'click', detail: 0 }); };
+  const settled = () => new Promise((done) => setTimeout(done, 40));
+  return { root, calls, sent, says, tiles, button, press, settled, tick: () => { for (const run of [...timers.values()]) run(); }, say: page.say, end: () => page.hide(root) };
+}
+const TITLE = 'On your other devices';
+const ADD = 'Add to this device';
+
+test('Settings › Devices has no companies: the profile menu is the one place that shows them, and a search for them still finds a page', () => {
+  const users: string[] = [];
+  for (const file of readdirSync(UI, { recursive: true }) as string[]) {
+    if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
+  }
+  assert.deepEqual(users.sort(), ['settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
+  assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies|"fold-count"/);
+  for (const words of ['company', 'companies', 'add a company', 'company id']) assert.ok(searchSections(words).some(({ id }) => id === 'devices'), words);
+});
+
+test('nothing to add: the line says that it looks, why a look failed, that it found none – and the next look takes its place', async () => {
+  let failed: string | undefined = 'This PC is starting. Try again in a moment.';
+  let offers: unknown[] = [];
+  const page = open('desktop', { 'companies.offers': () => { if (failed) throw new Error(failed); return { offers }; } });
+  assert.equal(page.root.textContent, `${TITLE}Looking on your other devices…`);
+  await page.says('This PC is starting. Try again in a moment.');
+  assert.equal(page.root.all((node) => node.attributes.role === 'status').length, 1);
+  assert.equal(page.tiles().length, 0);
+  await page.settled(); // the effects that set the timer
+  failed = undefined;
+  page.tick();
+  await page.says('No other companies found.');
+  assert.equal(page.root.textContent, `${TITLE}No other companies found.`);
+  offers = [{ key: 'star', name: 'North Star', on: 'Kitchen PC' }];
+  page.tick();
+  await page.says('North Star');
+  assert.equal(page.root.textContent, `${TITLE}North Star`, 'the line is gone');
+  page.end();
+});
+
+test('the PC: a tile adds its company; the refusal stands there with the button again; then it is in and opens', async () => {
+  let refusal: string | undefined = 'North Star did not answer.';
+  let arrive = () => {};
+  const page = open('desktop', {
+    'companies.offers': () => ({ offers: [{ key: 'star', name: 'North Star', on: 'Kitchen PC' }, { key: 'shop', name: 'Side Shop', on: 'Office PC', off: true }] }),
+    'companies.addHere': () => { if (refusal) throw new Error(refusal); return new Promise((done) => { arrive = () => done({ ok: true, id: 'c-star' }); }); },
+    'companies.open': () => ({ ok: true }),
+  });
+  await page.says('Side Shop');
+  page.press(page.tiles()[1]);
+  await page.says('Office PC is offline.');
+  assert.equal(page.button(ADD), undefined, 'its device is off: nothing to press');
+  page.press(page.tiles()[0]);
+  await page.says('On Kitchen PC');
+  page.press(page.button(ADD));
+  await page.says('North Star did not answer.');
+  refusal = undefined;
+  page.press(page.button(ADD));
+  await page.says('Adding it to this device…');
+  assert.equal(page.button(ADD), undefined, 'on its way');
+  arrive();
+  await page.says('Added to this device');
+  assert.deepEqual(page.calls.filter(({ method }) => method === 'companies.addHere'), [{ method: 'companies.addHere', params: { key: 'star' } }, { method: 'companies.addHere', params: { key: 'star' } }]);
+  page.press(page.button('Open'));
+  await page.settled();
+  assert.deepEqual(page.calls.filter(({ method }) => method === 'companies.open'), [{ method: 'companies.open', params: { id: 'c-star' } }]);
+  assert.deepEqual(page.sent, [{ t: 'closed' }], 'the menu closed first');
+  page.end();
+});
+
+test('the PC: a company this device was removed from says that it needs an Accept, asks through the join, and can be asked anew', async () => {
+  const page = open('desktop', {
+    'companies.offers': () => ({ offers: [{ key: 'wine', name: 'Winery', on: 'Kitchen PC', ask: true }] }),
+    'companies.addHere': () => ({ ask: true, code: '000000000' }),
+    'companies.list': () => ({ companies: [] }),
+    'profiles.createCompany': () => ({ ok: true }),
+  });
+  await page.says('Winery');
+  page.press(page.tiles()[0]);
+  await page.says('This device was removed from Winery. Adding it again needs Accept on a device that is in it.');
+  const joins = () => page.calls.filter(({ method }) => method === 'profiles.createCompany').map(({ params }) => params);
+  page.press(page.button(ADD));
+  await page.says('Go on in the window that just opened.');
+  const join = { start: 'join', code: '000000000', name: 'Sam' };
+  assert.deepEqual(joins(), [join]);
+  assert.doesNotMatch(page.root.textContent, /000000000/, 'the code is shown nowhere');
+  await page.settled();
+  page.press(page.button(ADD));
+  await page.settled();
+  assert.deepEqual(joins(), [join, join], 'that window may be closed: it asks anew');
+  page.end();
+});
+
+test('the phone: the app adds one at a time; the Accept with the digits to compare, a device that is off, a failure with its button, and Open', async () => {
+  const page = open('pwa');
+  assert.equal(page.root.textContent, `${TITLE}Looking on your other devices…`);
+  await page.settled();
+  assert.deepEqual(page.sent, [{ t: 'offers' }], 'the app is asked');
+  page.say({ t: 'offers', list: [] });
+  await page.says('No other companies found.');
+  page.say({ t: 'offers', list: [{ key: 'wine', name: 'Winery', on: 'Kitchen PC', ask: true }, { key: 'star', name: 'North Star', on: 'Laptop', again: true }] });
+  await page.says('North Star');
+  page.press(page.tiles()[0]);
+  await page.says('needs Accept');
+  page.press(page.button(ADD));
+  await page.says('Adding it to this device…');
+  page.press(page.tiles()[1]);
+  await page.says('On Laptop');
+  assert.equal(page.button(ADD)?.attributes.disabled, 'true', 'the other one waits');
+  page.say({ t: 'offerAdded', key: 'wine', asking: true, digits: '0472' });
+  page.press(page.tiles()[0]);
+  await page.says('Press Accept on one of your devices that is in Winery. It shows the same code: 0472');
+  assert.equal(page.button(ADD), undefined, 'waiting: only the line');
+
+  page.press(page.tiles()[1]);
+  await page.says('On Laptop');
+  page.press(page.button(ADD));
+  await page.says('Adding it to this device…');
+  page.say({ t: 'offerAdded', key: 'star', error: 'Laptop did not answer.' });
+  await page.says('Laptop did not answer.');
+  page.press(page.button(ADD));
+  await page.says('Adding it to this device…');
+  page.say({ t: 'offerAdded', key: 'star', off: true, on: 'Laptop' });
+  await page.says('Laptop is offline.');
+  assert.equal(page.button(ADD), undefined);
+  page.say({ t: 'offers', list: [{ key: 'star', name: 'North Star', on: 'Laptop' }] });
+  await page.says('On Laptop');
+  page.press(page.button(ADD));
+  await page.says('Adding it to this device…');
+  page.say({ t: 'offerAdded', key: 'star', ok: true, id: 'c-star' });
+  await page.says('Added to this device');
+  page.press(page.button('Open'));
+  await page.settled();
+  assert.deepEqual(page.sent.filter(({ t }) => t !== 'offers'), [...['wine', 'star', 'star', 'star'].map((key) => ({ t: 'offerAdd', key })), { t: 'closed' }, { t: 'switch', id: 'c-star' }]);
+  page.end();
+});

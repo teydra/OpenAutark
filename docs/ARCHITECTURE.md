@@ -2170,9 +2170,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   company to remove it, for a person alone, never for an agent (`company/remove-self.ts`). The page shows the person's
   own devices open and the company's other users with theirs in one closed list (`ui/settings/device-people.ts`).
 * **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
-  `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
-  Companies lists what the person's other PCs hold and this device does not, and the profile menu shows the same as tiles under
-  its companies (`shell/CompanyTiles.tsx`; both from `settings/company-offers.ts`): `companies.offers` asks the linked PCs of the same
+  `profile-phone.ts`, UI `shell/CompanyTiles.tsx`): a new company comes to no other device by itself. The profile menu shows what
+  the person's other PCs hold and this device does not as tiles under its companies, "On your other devices" (from
+  `settings/company-offers.ts`), and nowhere else: `companies.offers` asks the linked PCs of the same
   person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
   (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
   key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way, and so

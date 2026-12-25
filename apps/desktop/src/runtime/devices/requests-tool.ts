@@ -170,7 +170,7 @@ export function devicesDecide(link: DeviceLink): ToolDef {
       wrongCodes.delete(row.id);
       return json({
         accepted: row.name, joinsAs: joinsAs(row), ...(ends ? { replacedOlder: replaced(row) } : {}),
-        ...(row.account ? { only: 'this company: the person adds their other companies on the device itself, under Companies in Settings › Devices' } : {}),
+        ...(row.account ? { only: 'this company: the person adds their other companies on the device itself, in its profile menu under "On your other devices"' } : {}),
         next: `${row.via ? `${row.via.name} holds the request and hands` : 'I hand'} ${row.name} the company's key when it asks next; devices.list shows it once it has joined.`,
       });
     },
