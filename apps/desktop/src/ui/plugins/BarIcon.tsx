@@ -58,7 +58,8 @@ export function barMenu(id: string, sideways: boolean): MenuSection[] {
   return [
     // Its own moves first, under its name: below many ticks nobody finds them on the phone, nor knows what they would move.
     ...(own && here.size > 1 ? [{ title: own.title, items: by.moves(id, sideways) }] : []),
-    { title: 'Tick what you want in the bar', items: choicesOf().map((plugin) => ({
+    // The second line, because people who saw this list took no tick for deleting or switching off (25.12.2026).
+    { title: 'Tick what you want in the bar', above: <div class="menu-title">What you untick keeps working.</div>, items: choicesOf().map((plugin) => ({
       label: plugin.title, lead: <PluginIcon plugin={plugin} size={18} />, checked: here.has(plugin.id), onSelect: () => tick(plugin.id, !here.has(plugin.id)),
     })) },
     { items: [{ label: 'More dashboards…', icon: 'plus', onSelect: settings }] }, // the ways to one, where they are managed too

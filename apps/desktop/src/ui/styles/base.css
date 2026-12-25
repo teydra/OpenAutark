@@ -138,6 +138,7 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 }
 .menu-section + .menu-section { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
 .menu-title { padding: 6px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.menu-title + .menu-title { padding-top: 0; } /* a second line of one heading */
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; text-align: left; color: var(--text); }
 .menu-item .icon { opacity: .64; }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
