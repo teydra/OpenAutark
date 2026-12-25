@@ -1,6 +1,6 @@
-// The STABLE system prompt, in reading order (19.12.2026): what Autark is (prompts/identity.md); "# Me", the agent's own
-// SYSTEM.md (org/me.ts); "# How I work", Autark's six areas (org/standard.ts); "# What we settled here", the company page
-// (company-page.ts). The tools beyond the turn's own offer are named by tools.find's description (tools/builtin/tools-meta.ts).
+// The STABLE system prompt starts with what Autark is (prompts/identity.md). "# Me" includes the agent's SYSTEM.md
+// (org/me.ts) and any legacy HUMAN.md. "# How I work" gives Autark's six areas (org/standard.ts), followed by
+// "# What we settled here" (company-page.ts). Tools beyond the turn's offer are named by tools.find (tools/builtin/tools-meta.ts).
 // Everything about this place, the models and the moment is live (prompt-volatile.ts). It changes only with an own act
 // (SYSTEM.md, the company page, a name or role), a new Autark or a signed text from GitHub (texts/service.ts). Each section
 // has a fixed name (stableSections); a change to me, an own "How I work" or the company page starts a session fresh
@@ -15,7 +15,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import '../contracts/people.ts';
 import type { PromptTemplates } from './templates.ts';
-import { coreInstructions, mainSkillsLine } from '../agent-core/prompt.ts';
+import { coreInstructions, legacyHumanSection, mainSkillsLine } from '../agent-core/prompt.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { withMe } from '../org/me.ts';
 import { STANDARD, standardHow, withChatTool } from '../org/standard.ts';
@@ -63,11 +63,13 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
 
 const MAIN_SKILLS = /^My main skills:/m;
 
-/** "# Me": the agent's own part of its SYSTEM.md, the comments gone, and its main skills by name unless the file names them. */
+/** Add legacy instructions after interpreting SYSTEM.md so they cannot replace "# How I work" or hide main skills. */
 function meSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, own: string): string {
   const leads = kindOf(agent, safe(() => services.org.list(), [] as Agent[])) === 'manager';
   const text = withMe(templates, own, { name: agent.name, role: agent.role ?? '', leads });
-  return [text, MAIN_SKILLS.test(text) ? '' : mainSkillsLine(services, agent)].filter(Boolean).join('\n');
+  const legacy = safe(() => legacyHumanSection(services, agent), '');
+  const instructions = [text, legacy].filter(Boolean).join('\n\n');
+  return [instructions, MAIN_SKILLS.test(text) ? '' : mainSkillsLine(services, agent)].filter(Boolean).join('\n');
 }
 
 /**

@@ -22,15 +22,14 @@
 // (RootWatcher.ensure).
 // B-044: the agent's home project (home.ts – `home` in agent.json): read, judged, set or cleared here (an edit on
 // disk too: 'agentCore.changed'); its skills are listed from the home folder (untrusted, bounded, cached).
-// An agent's standing text is SYSTEM.md alone; a HUMAN.md of an earlier version moves into it once (foldHuman).
+// A legacy HUMAN.md stays in place. Only prompt composition reads it (prompt.ts).
 // Owns: these rules. Never: stores instructions anywhere else, treats file text as a permission, or polls.
 
-import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
-import path from 'node:path';
+import { mkdirSync } from 'node:fs';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, OrgService } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { AGENT_CORE_DIR, MAX_SYSTEM_MD, type AgentCoreInfo, type AgentHome, CORE_MANIFEST, MAIN_SKILLS_DIR, SYSTEM_FILE } from '../../shared/model/agent-core.ts';
+import { AGENT_CORE_DIR, type AgentCoreInfo, type AgentHome, CORE_MANIFEST, MAIN_SKILLS_DIR, SYSTEM_FILE } from '../../shared/model/agent-core.ts';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { agentFolder, coreRoot, isCoreFolderName, mainSkillsDir, mainSkillsSignature, systemText } from './layout.ts';
@@ -78,7 +77,6 @@ export class AgentCore {
     let notices = 0;
     for (const agent of this.deps.org().list({ includeArchived: true })) {
       agents++;
-      this.foldHuman(agent.id);
       this.read(agent.id);
       if (this.store.state(agent.id).notice) notices++;
       if (!isCoreFolderName(agent.id)) continue;
@@ -209,25 +207,6 @@ export class AgentCore {
   /** A watcher an error stopped is armed again on the next use (RootWatcher.ensure: at most every REARM_MS, then every folder is checked once, debounced). */
   private ensureWatching(): void {
     if (this.offWatch) this.deps.root?.ensure();
-  }
-
-  /** Upgrade, once: HUMAN.md goes to the end of SYSTEM.md and is renamed HUMAN.md.migrated; it stays as it is while that cannot be done. */
-  private foldHuman(agentId: string): void {
-    if (!isCoreFolderName(agentId)) return;
-    const file = path.join(agentFolder(this.deps.dataDir, agentId), 'HUMAN.md');
-    const system = this.store.safeCheck(agentId);
-    if (system.kind !== 'ok' || !existsSync(file)) return;
-    try {
-      const own = canonical(readFileSync(file, 'utf8')).trim();
-      if (own && !system.text.includes(own)) { // there already: a linked PC moved it first
-        const next = [canonical(system.text), `## From the person (was HUMAN.md)\n\n${own}`].filter(Boolean).join('\n\n');
-        if (next.length > MAX_SYSTEM_MD) throw new Error('SYSTEM.md would be too long');
-        this.write(agentId, next);
-      }
-      renameSync(file, `${file}.migrated`);
-    } catch (error) {
-      this.deps.log.warn('HUMAN.md not moved into SYSTEM.md', { agentId, error: String(error) });
-    }
   }
 
   /**

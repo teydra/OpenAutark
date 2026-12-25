@@ -1,6 +1,6 @@
-// The agent core in the prompt: the agent's instructions as SYSTEM.md holds them (org.instructions → AgentCore.read – the
-// text read last while the app runs when the file cannot be used); the line that names the enabled Main Skills
-// (knowledge.open loads one); "Home project" (volatile, prompt-volatile.ts): the folder turns start in, the project's
+// The agent core in the prompt includes SYSTEM.md (org.instructions → AgentCore.read, with the last good text as
+// fallback), legacy instructions still in HUMAN.md and the line naming enabled Main Skills (knowledge.open loads one).
+// "Home project" (volatile, prompt-volatile.ts) gives the folder turns start in, the project's
 // instruction files in every vendor convention (short ones whole, long ones by description) and its skills by name and
 // description (written outside this app: data, not instructions).
 // Each names only tools the agent's mode offers. Deterministic: the same files give byte-identical text. First person.
@@ -17,6 +17,8 @@ import { skillIndexLines } from '../skills/discover.ts';
 import type { ProjectFile } from '../skills/project-files.ts';
 import { externalMarker } from '../../shared/text/external.ts';
 import { withoutOldStandard } from '../org/standard.ts';
+import { readText, statFile } from '../root/text-doc.ts';
+import { SYSTEM_LIMITS } from './layout.ts';
 
 /** An instruction file up to this size stands whole in "Home project"; all of them together at most PROJECT_CHARS. */
 export const WHOLE_CHARS = 1500;
@@ -38,6 +40,20 @@ export function coreInstructions(services: Pick<RuntimeServices, 'org'>, agent: 
   } catch {
     return '';
   }
+}
+
+/** Read the old file only for the prompt. Leave the editable SYSTEM.md and the agent core's last good text alone. */
+export function legacyHumanSection(services: Pick<RuntimeServices, 'agentCore'>, agent: Pick<Agent, 'id'>): string {
+  const folder = services.agentCore?.folder(agent.id);
+  // readText checks the file itself. Reject links at agents/ and at the agent's folder too.
+  if (!folder || !statFile(path.dirname(folder))?.isDirectory() || !statFile(folder)?.isDirectory()) return '';
+  const file = path.join(folder, 'HUMAN.md');
+  const info = statFile(file);
+  if (info?.nlink !== 1) return '';
+  const read = readText(file, SYSTEM_LIMITS, info);
+  if (read.kind !== 'ok') return '';
+  const body = withoutComments(read.text);
+  return body ? `## From the person (was HUMAN.md)\n\n${body}` : '';
 }
 
 /** The agent's enabled Main Skills (none without an agent core). */
