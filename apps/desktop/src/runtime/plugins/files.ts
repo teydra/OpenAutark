@@ -12,6 +12,8 @@ import { mimeForPath, sniffMime } from '../../shared/files/mime.ts';
 
 /** What one built page may weigh in total. */
 export const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+/** What may be read for it, as a multiple of that: a file that turns out not to fit was read too, and so was one named in two ways. */
+const READ_TIMES = 3;
 /** No disk holds a longer path. */
 const MAX_NAME = 4096;
 
@@ -92,11 +94,13 @@ export class PluginFiles {
   private readonly real: string;
   private readonly read = new Map<string, FileRead>();
   private left: number;
+  private readable: number;
 
   /** `folder` exists. `allowance`: what may be built in altogether. */
   constructor(folder: string, allowance = MAX_DOCUMENT_BYTES) {
     this.real = realpathSync(folder);
     this.left = allowance;
+    this.readable = allowance * READ_TIMES;
   }
 
   /** The bytes of a file of the folder, by its path in it. */
@@ -122,7 +126,8 @@ export class PluginFiles {
       if (!within(this.real, real)) return { why: 'outside' };
       const info = statSync(real);
       if (!info.isFile()) return { why: 'missing' };
-      if (info.size > MAX_DOCUMENT_BYTES) return { why: 'too-big' };
+      if (info.size > MAX_DOCUMENT_BYTES || info.size > this.readable) return { why: 'too-big' };
+      this.readable -= info.size;
       return { bytes: readFileSync(real) };
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;

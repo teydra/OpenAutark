@@ -14,7 +14,7 @@ import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { ROOT_PLUGINS } from '../root/layout.ts';
 import { jsonProblem, OpenFile, type Parsed } from '../root/open-file.ts';
 import { dataAddress, targetOf, type PluginFiles } from './files.ts';
-import { short } from './parts.ts';
+import { MAX_NOTES, short } from './parts.ts';
 
 export const MAX_ENTRIES = 4000;
 const MAX_ICON_BYTES = 64 * 1024;
@@ -172,5 +172,5 @@ export function readableName(id: string): string {
 export function oneLine(notes: readonly string[]): Pick<PluginInfo, 'problem'> {
   if (!notes.length) return {};
   const more = notes.length - 3;
-  return { problem: notes.slice(0, 3).join(' ') + (more > 0 ? ` And ${more} more.` : '') };
+  return { problem: notes.slice(0, 3).join(' ') + (more > 0 ? ` And ${notes.length < MAX_NOTES ? more : 'many'} more.` : '') };
 }

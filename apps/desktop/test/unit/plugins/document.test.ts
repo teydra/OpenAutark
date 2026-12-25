@@ -9,6 +9,7 @@ import path from 'node:path';
 import { sandboxDocument } from '../../../src/runtime/http/sandbox.ts';
 import { buildDocument } from '../../../src/runtime/plugins/document.ts';
 import { PluginFiles } from '../../../src/runtime/plugins/files.ts';
+import { MAX_NOTES } from '../../../src/runtime/plugins/parts.ts';
 import { withLimit } from '../../../src/runtime/plugins/time-limit.ts';
 import { tempDir } from '../store/helpers.ts';
 
@@ -197,6 +198,23 @@ test('no text keeps the runtime busy: a page four times as long takes about four
   }
 });
 
+test('a page with faults without end keeps a set number of notes, and names of the language itself are plain names', (t) => {
+  const many = build(folder(t, { 'index.html': Array.from({ length: MAX_NOTES * 20 }, (_, i) => `<a href="${i}.html">x</a>`).join('') }));
+  assert.equal(many.notes.length, MAX_NOTES);
+  const own = build(folder(t, { 'index.html': '<title>a &constructor; b</title><constructor a="1">x</constructor><toString src="b.png">y</toString>' }));
+  assert.deepEqual(own.notes, []);
+  assert.equal(own.title, 'a &constructor; b');
+  assert.match(own.html, /<constructor a="1">x/);
+});
+
+test('what is read for one page has an end too, also when nothing of it fits into the page', (t) => {
+  const dir = folder(t, Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`${i}.txt`, 'x'.repeat(1000)])));
+  const files = new PluginFiles(dir, 1000);
+  const reads = Array.from({ length: 10 }, (_, i) => files.bytes(`${i}.txt`));
+  assert.deepEqual(reads.map((read) => ('why' in read ? read.why : read.bytes.length)), [1000, 1000, 1000, ...Array(7).fill('too-big')]);
+  assert.ok('bytes' in files.bytes('0.txt'), 'what was read stays there');
+});
+
 test('building has an end: a page that takes too long, and one that breaks, are a note and no error', (t) => {
   const from = performance.now();
   assert.equal(withLimit(50, () => { for (;;); }), 'late');
@@ -216,4 +234,9 @@ test('building has an end: a page that takes too long, and one that breaks, are 
   writeFileSync(path.join(dir, 'index.html'), '<img src="a.png">');
   writeFileSync(path.join(dir, 'a.png'), PNG);
   assert.deepEqual(buildDocument(files, 'index.html', { internet: false }), { html: '', notes: ['index.html cannot be put together: the disk is gone.'] });
+  const deep = new PluginFiles(dir);
+  let calls = 0;
+  const takeDeep = deep.take.bind(deep);
+  deep.take = (bytes) => { if (calls++ === 0) return takeDeep(bytes); const again = (): number => again() + 1; return again() > 0; };
+  assert.deepEqual(buildDocument(deep, 'index.html', { internet: false })?.notes, ['index.html cannot be put together: its files lead into one another too deep, or grow too large.']);
 });

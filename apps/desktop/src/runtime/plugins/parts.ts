@@ -16,6 +16,9 @@ const MEDIA_STRING = new RegExp(`(["'\`])([^"'\`\\\\\\n\\r<>{}]{1,300}\\.(?:${ME
 const IMPORT = /(?:^|[;}\n\r])[ \t]*(?:import|export)\b(?:(?:(?![;}\n\r][ \t]*(?:import|export)\b)[\s\w$*,{}]){0,20000}?\bfrom)?\s*(["'])((?:\.{1,2})?\/[^"'\n]{1,500})\1/g;
 const IMPORT_CALL = /\bimport\s*\(\s*(["'`])((?:\.{1,2})?\/[^"'`\n]{1,500})\1/g;
 
+/** A page with more faults than this gets no more sentences: nobody reads them, and each one is kept in memory. */
+export const MAX_NOTES = 100;
+
 /** The notes of one page: each sentence once, in the order they came up. */
 export class Notes {
   private readonly said = new Set<string>();
@@ -29,7 +32,7 @@ export class Notes {
 
   get list(): string[] { return [...this.said]; }
 
-  add(note: string): void { this.said.add(note); }
+  add(note: string): void { if (this.said.size < MAX_NOTES) this.said.add(note); }
 
   /** `file` names `ref`, and it is not built in. */
   left(file: string, ref: string, why: 'missing' | 'outside' | 'too-big' | 'unreadable'): void {
@@ -42,7 +45,7 @@ export class Notes {
 
   /** `file` loads something from the web: one note for each website. */
   fromWeb(file: string, url: string): void {
-    if (this.web) return;
+    if (this.web || this.said.size >= MAX_NOTES) return;
     const host = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? short(url);
     if (this.hosts.has(host)) return;
     this.hosts.add(host);

@@ -172,8 +172,17 @@ export class Plugins {
     if (this.again) { this.again = false; this.changed(); }
   }
 
+  /** One that cannot be read says so in its own row: it never takes the list from the others, and it can be removed. */
   private async info(id: string): Promise<PluginInfo | undefined> {
     const folder = path.join(this.deps.dataDir, ROOT_PLUGINS, id);
+    try { return await this.read(id, folder); } catch (error) {
+      this.deps.log?.warn('a plugin could not be read', { plugin: id, error: String(error) });
+      const why = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, MAX_ERROR);
+      return { id, title: readableName(id), internet: false, paused: this.deps.paused().includes(id), problem: `This plugin cannot be read: ${why}.`, path: folder, createdAt: 0, updatedAt: 0 };
+    }
+  }
+
+  private async read(id: string, folder: string): Promise<PluginInfo | undefined> {
     let known = await this.look(id, folder);
     for (let round = 0; known?.notes.length && round < 2; round++) {
       const age = Date.now() - known.times.updatedAt;
@@ -210,7 +219,7 @@ export class Plugins {
     // A page that is there but cannot be used just now is still this plugin's page while a good version is at hand.
     const page = 'problem' in found && this.good.get(id)?.page !== found.page ? undefined : found.page;
     const built = page !== undefined && !('problem' in found) ? buildDocument(files, page, { internet: read.value.internet }) : undefined;
-    if (built) notes.push(...built.notes);
+    for (const note of built?.notes ?? []) notes.push(note);
     const icon = iconOf(read.value, files, notes);
     const title = read.value.title ?? (built?.title?.slice(0, 80) || readableName(id));
     const known: Known = {
