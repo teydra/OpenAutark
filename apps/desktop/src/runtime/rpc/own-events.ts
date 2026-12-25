@@ -87,6 +87,12 @@ export class OwnEvents {
     return active === work.active ? work : { ...work, active };
   }
 
+  /** Whether a chat is another CEO's own, for a connection of `scope`; undefined: nothing is kept from it. */
+  theirsFor(scope: ClientScope): ((chat: string) => boolean) | undefined {
+    const own = isPersonScope(scope) ? this.own() : null;
+    return own ? (chat) => this.other(own, chat) : undefined;
+  }
+
   private own(): OwnChats | null {
     return (this.rule ??= ownChats(this.services()) ?? null);
   }

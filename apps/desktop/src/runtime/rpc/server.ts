@@ -319,7 +319,7 @@ export class RpcServer {
     if (!mayReceive(client.scope, topic, event)) return;
     if (event === 'calls.live') {
       const { calls } = data as { calls: LiveCall[] };
-      this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls) } });
+      this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls, this.ownEvents.theirsFor(client.scope)) } });
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
