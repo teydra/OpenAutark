@@ -8,6 +8,7 @@
     "program": false,
     "internet": false
   },
+  "refused": "The title is 71 characters long, and 60 is the most. Shorten \"title\" in `plugin.json`.",
   "files": 2,
   "bytes": 413,
   "hash": "7d6a84d0ae67de99958e19deff814aa1c01530f530994ab379c18d93dab00e7e"

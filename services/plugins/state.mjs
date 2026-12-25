@@ -5,8 +5,9 @@
 //   state/plugins.json  one row per id that was ever listed, kept for good: the number of the account it belongs to (an
 //                       id is never given to another one), its versions, what the last look at its repository gave
 //   state/signals.json  who used and rated what, and where the reading of those rows stopped (counts.mjs)
-// A missing branch is a first run. A branch with one of the first two JSON files missing or unreadable is an accident:
-// load() throws, because a run that took it for a first one would forget every owner and every wait.
+// Only a missing branch is a first run, and the workflow is the one that knows (`first`). A branch with one or both of the
+// first two JSON files missing or unreadable is an accident: load() throws, because a run that took it for a first one
+// would forget every owner and every wait.
 // Owns: these files' form and place. Never: decides what is in them, or commits (the workflow does).
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,11 +27,12 @@ function readJson(file) {
   return json;
 }
 
-/** {list, state, signals}; an empty store when there is nothing yet. */
-export function load(dir) {
+/** {list, state, signals}; an empty store when there is nothing yet and this is the `first` run. */
+export function load(dir, first = false) {
   const list = readJson(path.join(dir, 'plugins.json'));
   const state = readJson(path.join(dir, 'state', 'plugins.json'));
   if ((list === undefined) !== (state === undefined)) throw new Error('Of plugins.json and state/plugins.json only one is there. Put the last good version of the branch back.');
+  if (list === undefined && !first) throw new Error('The branch index is there, but plugins.json and state/plugins.json are not. Put its last good version back.');
   return {
     list: list ?? { v: 1, run: 0, plugins: [] },
     state: state ?? { v: 1, plugins: {}, old: {} },

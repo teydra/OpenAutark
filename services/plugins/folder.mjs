@@ -29,6 +29,9 @@ export function readFolder(files, name) {
   if (page.problem && !(program && page.none)) refused.push(page.problem);
   const pageWords = page.bytes ? pageTitle(page.bytes) : undefined;
   const title = line(manifest.title ?? (shown(pageWords ?? '', 80) || readableName(name)), LIMITS.title);
+  // the app shows up to 80 once the plugin is installed, so a longer title would be judged in part only
+  const long = manifest.title === undefined ? shown(pageWords ?? '', Infinity).length : manifest.titleLength;
+  if (long > LIMITS.title) refused.push(`The title is ${long} characters long, and ${LIMITS.title} is the most. Shorten ${manifest.title === undefined ? `the \`<title>\` of ${code(page.name)}` : '"title" in `plugin.json`'}.`);
   const about = manifest.about === undefined ? undefined : line(manifest.about, LIMITS.about);
   const icon = manifest.icon !== undefined && ICON_NAME.test(manifest.icon) ? manifest.icon : undefined;
   const read = { title, ...(about ? { about } : {}), ...(icon ? { icon } : {}), dashboard: page.bytes !== undefined, program, internet: manifest.internet };
@@ -61,11 +64,12 @@ function readManifest(bytes, refused, hints) {
     if (typeof value !== 'string') { hints.push(`\`plugin.json\`: "${key}" has to be a text in quotes. As it is, it does not count.`); continue; }
     const words = key === 'title' || key === 'about' ? shown(value, max) : line(value, max);
     if (words) manifest[key] = words;
+    if (words && key === 'title') manifest.titleLength = shown(value, Infinity).length;
   }
   return manifest;
 }
 
-/** The page the plugin shows: {bytes}, or {problem} with `none` when the folder simply has none. */
+/** The page the plugin shows: {bytes, name}, or {problem} with `none` when the folder simply has none. */
 function pageOf(manifest, files) {
   const named = manifest.dashboard;
   if (named === undefined) {
@@ -82,7 +86,7 @@ function usable(files, page) {
   const bytes = files.get(page);
   if (bytes.length > MAX_PAGE) return { problem: `${code(page)} is larger than 8 MB. Make it smaller.` };
   if (bytes.toString('latin1').trim() === '') return { problem: `${code(page)} is empty. Write your page into it.` };
-  return { bytes };
+  return { bytes, name: page };
 }
 
 /** The file in the folder that an address in plugin.json means, or undefined when it means something else (files.ts targetOf). */

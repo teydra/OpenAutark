@@ -72,6 +72,7 @@ test('a listing file that is a link, too large, or says more than the two texts'
   await refused(link.w, link.number, /has to be a plain text file, not a link/);
   const large = maria(undefined, { [FILE]: LISTING + ' '.repeat(300) });
   await refused(large.w, large.number, /larger than 300 bytes/);
+  assert.ok(!large.w.calls.some(({ address }) => address.includes('/git/blobs/')), 'and it is never loaded');
   const more = maria(undefined, { [FILE]: '{ "repo": "maria-k/my-day", "path": "", "title": "Best" }' });
   await refused(more.w, more.number, /exactly the two texts "repo" and "path"/);
 });
@@ -220,4 +221,31 @@ test('our token goes to the API alone', async () => {
   assert.equal(raw.length, 1);
   for (const { address, headers } of w.calls) assert.equal('authorization' in headers, address.startsWith('https://api.github.com/'));
   assert.ok(w.calls.every(({ address }) => !address.includes(`${STORE}/pulls/${number}/files`)));
+});
+
+test('GitHub says once that it cannot merge: everything is checked again, and only a second time is a no', async () => {
+  const no = () => new Response('{"message":"Base branch was modified. Review and try the merge again."}', { status: 405 });
+  const checks = (w) => w.calls.filter(({ address }) => address.includes('/compare/')).length;
+  const once = maria();
+  let left = 1;
+  once.w.fault = (address) => (address.endsWith('/merge') && left-- > 0 ? no() : undefined);
+  assert.equal(await once.w.answer(once.number), 'merged');
+  assert.equal(checks(once.w), 2);
+  const always = maria();
+  always.w.fault = (address) => (address.endsWith('/merge') ? no() : undefined);
+  await refused(always.w, always.number, /cannot merge this request/);
+  assert.equal(checks(always.w), 2);
+});
+
+test('our own comment is found behind a hundred others, and not looked for without end', async () => {
+  const { w, number } = maria({ 'README.md': 'x' });
+  for (let n = 1; n <= 230; n++) w.comments.push({ id: n, request: number, body: 'hello', by: 'eve' });
+  await w.answer(number);
+  await w.answer(number);
+  assert.equal(w.comments.length, 231);
+  const pages = () => w.calls.filter(({ address, method }) => method === 'GET' && address.includes('/comments')).length;
+  for (let n = 0; n < 2000; n++) w.comments.unshift({ id: 9000 + n, request: number, body: 'hello', by: 'eve' });
+  const before = pages();
+  await w.answer(number);
+  assert.equal(pages() - before, 10);
 });

@@ -4,7 +4,8 @@
 // The rules are the library's: the signed text is autark-library/1\n<t>\n<entry>\n<stars or 0>\n<sha256hex(note or '')>\n<ts>
 // (services/library/test/fixtures/signal.json holds a worked example), of each key the newest rating counts, a key has
 // at most 30 ratings a UTC day by the row's server time. Installs are the number of different keys with a `use` row.
-// Anybody can make keys for free, so these numbers are shown as "not checked" and decide nothing.
+// Anybody can make keys for free, so these numbers are shown as "not checked" and decide nothing. What one run takes in
+// of new keys for one plugin has a cap (NEW_KEYS), so that made-up ones cannot swell the state file.
 // The project and its public web key come from apps/desktop/resources/feedback/receiver.json; no secret is involved.
 // Owns: that reading and the two numbers. Never: writes to Firestore, counts a row it could not verify, or keeps a note.
 
@@ -16,6 +17,7 @@ const FIRESTORE = 'https://firestore.googleapis.com/v1';
 const PAGE = 500;
 export const MAX_ROWS = 20_000;
 export const RATINGS_A_DAY = 30;
+export const NEW_KEYS = 1000;
 const whole = (value) => Number.isSafeInteger(value);
 
 /** The first 16 hex of the sha256 of the row's key, when `sig` is its signature over the row's text; else undefined. */
@@ -35,20 +37,28 @@ export function signedBy(row) {
   }
 }
 
-/** Counts `rows` (in the order of their server time) into `signals`; `known(id)`: whether the store has that plugin. */
-export function count(signals, rows, known, now) {
+/**
+ * Counts `rows` (in the order of their server time) into `signals`; `known(id)`: whether the store has that plugin. Of
+ * new keys it takes `most` for each plugin's installs and as many for its ratings; the ones above are not made up later.
+ */
+export function count(signals, rows, known, now, most = NEW_KEYS) {
+  const seen = new Map(); // id -> its install keys as a Set, since an array gets slow to search
+  const added = {}; // how many new ones this run took
+  const room = (what) => { added[what] = (added[what] ?? 0) + 1; return added[what] <= most; };
   for (const row of rows) {
     if (typeof row.entry !== 'string' || !PLUGIN_ID.test(row.entry) || !known(row.entry)) continue;
     const key = signedBy(row);
     if (!key) continue;
     if (row.t === 'use') {
-      const keys = (signals.uses[row.entry] ??= []);
-      if (!keys.includes(key)) keys.push(key);
+      if (!seen.has(row.entry)) seen.set(row.entry, new Set(signals.uses[row.entry]));
+      const keys = seen.get(row.entry);
+      if (!keys.has(key) && room(`use ${row.entry}`)) { keys.add(key); (signals.uses[row.entry] ??= []).push(key); }
       continue;
     }
     if (signals.ratings[row.entry]?.[key]?.ts >= row.ts) continue;
     const day = (signals.days[String(row.at).slice(0, 10)] ??= {});
     if ((day[key] ?? 0) >= RATINGS_A_DAY) continue;
+    if (!signals.ratings[row.entry]?.[key] && !room(`rate ${row.entry}`)) continue;
     day[key] = (day[key] ?? 0) + 1;
     (signals.ratings[row.entry] ??= {})[key] = { stars: row.stars, ts: row.ts };
   }

@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       allow_smaller:
-        description: 'Allow a smaller list: write it also when many plugins are gone from it'
+        description: 'Allow a smaller list: let plugins go that are gone all at once'
         type: boolean
         default: false
 
@@ -69,6 +69,7 @@ jobs:
           node-version: '24.22.2'
 
       - name: Check out the index branch
+        id: index
         shell: bash
         run: |
           set -euo pipefail
@@ -82,15 +83,18 @@ jobs:
               git -C store worktree add --quiet -B index ../index FETCH_HEAD ;;
             2)
               echo "No branch index yet: this is the first run."
-              git -C store worktree add --quiet --orphan -b index ../index ;;
+              git -C store worktree add --quiet --orphan -b index ../index
+              echo "first=true" >> "$GITHUB_OUTPUT" ;;
             *)
               echo "::error::GitHub did not say whether the branch index is there."
               exit 1 ;;
           esac
 
       - name: Write the list
+        id: list
         shell: bash
         env:
+          FIRST: ${{ steps.index.outputs.first }}
           ALLOW_SMALLER: ${{ inputs.allow_smaller }}
         run: |
           set -euo pipefail
@@ -118,3 +122,15 @@ jobs:
         run: |
           set -euo pipefail
           node program/services/plugins/comments.mjs --notes "$RUNNER_TEMP/notes.json"
+
+      # The list is out by now and the authors have heard. This step only makes the run red, so that GitHub writes to us.
+      - name: Say when plugins were held
+        shell: bash
+        env:
+          HELD: ${{ steps.list.outputs.held }}
+        run: |
+          set -euo pipefail
+          if [ "$HELD" != 0 ]; then
+            echo "::error::$HELD plugins were gone all at once, so they stay as they were; everything else went through. The log of 'Write the list' names them. If it is right that they go, start this run by hand with 'Allow a smaller list'."
+            exit 1
+          fi

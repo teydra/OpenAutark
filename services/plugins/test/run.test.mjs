@@ -1,5 +1,5 @@
 // The daily run, day after day against a small GitHub of our own: when a version comes out, what ends a plugin and what
-// never may, what two listings at once lead to, the guards before the list is written, and how little is asked.
+// never may, what two listings at once lead to, and how little is asked. What many losses at once lead to is in guard.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -268,7 +268,7 @@ test('main is judged again: a listing that got there past the request keeps no r
   assert.deepEqual(w.read('plugins.json').plugins, []);
 });
 
-test('its author takes it out, and in again: no new wait to jump, the same day in the entry, the same rules', async () => {
+test('its author takes it out, and in again: its new version begins its days anew, the same day in the entry, the same rules', async () => {
   const w = await maria();
   w.listed('bob', 'notes', PAGE('Notes'));
   w.push('maria-k/my-day', page('two'));
@@ -278,7 +278,7 @@ test('its author takes it out, and in again: no new wait to jump, the same day i
   assert.equal(w.entry(ID), undefined);
   w.toMain({ [FILE]: listing('maria-k/my-day') }, 12);
   await w.run(jan(4));
-  assert.deepEqual([w.entry(ID).listed, w.entry(ID).since, w.entry(ID).next], [jan(1), jan(1), jan(9)]);
+  assert.deepEqual([w.entry(ID).listed, w.entry(ID).since, w.entry(ID).next], [jan(1), jan(1), jan(11)]);
 });
 
 test('out.json wins over everything, and an unreadable one stops the run', async () => {
@@ -292,37 +292,6 @@ test('out.json wins over everything, and an unreadable one stops the run', async
     await assert.rejects(w.run(jan(3)));
   }
   assert.equal(w.read('plugins.json').run, 2);
-});
-
-test('a list that lost too much is not written, unless a person allows it', async () => {
-  const w = fresh();
-  const owners = Array.from({ length: 12 }, (_, n) => `user${String.fromCharCode(97 + n)}`);
-  for (const [n, login] of owners.entries()) w.listed(login, 'tool', PAGE(`Tool ${'abcdefghjkmn'[n]}`));
-  await w.run(jan(1));
-  const hide = (count) => { let n = 0; for (const repo of w.repos.values()) if (repo.name.endsWith('/tool')) repo.isPrivate = n++ < count; };
-  hide(5); // what one account at most can do
-  await w.run(jan(2));
-  assert.equal(w.read('plugins.json').plugins.length, 7);
-  hide(0);
-  await w.run(jan(3));
-  hide(6);
-  const before = readFileSync(path.join(w.index, 'plugins.json'), 'utf8');
-  const state = readFileSync(path.join(w.index, 'state/plugins.json'), 'utf8');
-  await assert.rejects(w.run(jan(4)), /would lose 6 of 12 plugins, so nothing was written/);
-  assert.equal(readFileSync(path.join(w.index, 'plugins.json'), 'utf8'), before);
-  assert.equal(readFileSync(path.join(w.index, 'state/plugins.json'), 'utf8'), state);
-  await w.run(jan(4), { allowSmaller: true });
-  assert.equal(w.read('plugins.json').plugins.length, 6);
-  // authors who leave are no accident
-  w.toMain(Object.fromEntries(owners.slice(6).map((login) => [`plugins/${login}.tool.json`, undefined])));
-  await w.run(jan(5));
-  assert.equal(w.read('plugins.json').plugins.length, 0);
-});
-
-test('a small store does not lose its last entry in silence', async () => {
-  const w = await maria();
-  [...w.repos.values()].find((one) => one.name === 'maria-k/my-day').isPrivate = true;
-  await assert.rejects(w.run(jan(2)), /would lose 1 of 1/);
 });
 
 test('the newest listings wait when the list is full', () => {
@@ -339,7 +308,7 @@ test('the newest listings wait when the list is full', () => {
 
 test('only a changed folder is read: a quiet day costs three questions', async () => {
   const w = fresh();
-  for (let n = 0; n < 60; n++) w.listed(`user${n}`, 'tool', PAGE(`Tool ${String.fromCharCode(97 + (n % 26))}${'x'.repeat(n)}`));
+  for (let n = 0; n < 60; n++) w.listed(`user${n}`, 'tool', PAGE(String.fromCharCode(97 + (n % 26)) + 'x'.repeat(n)));
   w.listed('maria-k', 'all', { 'my-day/index.html': '<title>My day</title>', 'README.md': 'x' });
   w.toMain({ 'plugins/maria-k.all.json': listing('maria-k/all', 'my-day') }, 3);
   await w.run(jan(1));
@@ -396,10 +365,11 @@ test('a file list stays two weeks longer than its version; every version in the 
 });
 
 test('a branch that lost its state is no first run', async () => {
-  for (const break_ of [(w) => rmSync(path.join(w.index, 'state/plugins.json')), (w) => rmSync(path.join(w.index, 'plugins.json')), (w) => writeFileSync(path.join(w.index, 'state/plugins.json'), '{')]) {
+  for (const break_ of [(w) => rmSync(path.join(w.index, 'state/plugins.json')), (w) => rmSync(path.join(w.index, 'plugins.json')),
+    (w) => { rmSync(path.join(w.index, 'plugins.json')); rmSync(path.join(w.index, 'state'), { recursive: true }); }, (w) => writeFileSync(path.join(w.index, 'state/plugins.json'), '{')]) {
     const w = await maria();
     break_(w);
-    await assert.rejects(w.run(jan(2)), /last good version/);
+    await assert.rejects(w.run(jan(2)), /last good version/i);
   }
 });
 
@@ -421,4 +391,15 @@ test('on main only plain files with the name of an id are read', () => {
     writeFileSync(path.join(dir, 'plugins', 'a.b.json'), listing('a/b'));
     assert.deepEqual([...readMain(dir).listings], [['a.b', { repo: 'a/b', path: '' }]]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('what the state keeps of a folder with many mistakes is short, and says how many there are', async () => {
+  const w = fresh();
+  w.listed('maria-k', 'my-day', { ...page('one'), ...Object.fromEntries(Array.from({ length: 50 }, (_, n) => [`a${n}?.txt`, 'x'])) });
+  const { notes } = await w.run(jan(1));
+  const { refused } = w.read('state/plugins.json').plugins[ID].read;
+  assert.equal(refused.length, 11);
+  assert.equal(refused[10], 'And 40 more like these.');
+  await sayNotes(w.hub(), STORE, notes);
+  assert.match(w.comments[0].body, /- And 40 more like these\./, 'the comment says the same number');
 });

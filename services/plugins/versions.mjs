@@ -5,6 +5,8 @@
 //   - Undone means gone: when the head is a version already noted, or the pin itself, everything noted after it is
 //     dropped. So an author who got a stolen account back stops what the thief pushed by putting the folder back.
 //   - The first version has no wait; its entry says since when it is listed.
+//   - The wait counts only while everybody can look: after a run that found the plugin hidden, run.mjs drops what waited.
+//   - One version a day waits, the newest: it would win on their day anyway, and so the row cannot be filled up.
 // The order matters: first what the head says (`note`), then what is due (`release`). The other way round a version
 // that was undone today could still come out today.
 // Owns: these two steps, on plain rows. Never: asks anybody, reads a clock, or judges what is in a version.
@@ -20,8 +22,9 @@ export function note({ pin, noted = [] }, version, today) {
   // the same files under a newer commit: the newer one is the one its author's repository will keep
   if (version.hash === pin.hash) return { pin: placed(pin, version), noted: [] };
   const known = noted.findIndex((one) => one.hash === version.hash);
-  if (known !== -1) return { pin, noted: [...noted.slice(0, known), placed(noted[known], version)] };
-  return { pin, noted: [...noted, { ...version, seen: today }] };
+  const [before, now] = known === -1 ? [noted, { ...version, seen: today }] : [noted.slice(0, known), placed(noted[known], version)];
+  // what waited in another repository goes: nobody looks there any more, so it could be hidden and come out all the same
+  return { pin, noted: [...before.filter((one) => one.repoId === now.repoId && one.seen !== now.seen), now] };
 }
 
 const due = (version) => addDays(version.seen, LIMITS.waitDays);

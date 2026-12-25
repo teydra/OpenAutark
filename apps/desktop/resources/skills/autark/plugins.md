@@ -230,6 +230,7 @@ them comes in with "Add a folder…" there, or I copy its folder to `<data>/plug
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the
 person what it does before I copy it. In Secure mode the person adds it. Any dashboard could send out what it reads, one with
 `internet` without a click, so I look at what it sends before it runs here.
+Publishing a plugin, and finding or installing one from the store: `autark/plugins-store`.
 
 ## Where the time goes
 - **It stays empty and nobody says why.** An error inside `draw` leaves no trace on the screen. I read `problem` first instead of
@@ -241,7 +242,6 @@ person what it does before I copy it. In Secure mode the person adds it. Any das
 - **Two languages on one page.** `toLocaleDateString([])` speaks the browser's language, not the page's: "Freitag" under an
   English heading. The page speaks the language the person writes in, and I name it: `toLocaleDateString('en-GB', …)`.
 - **A title shows as code or breaks the page.** Titles and lines are other people's text, so they go in with `textContent`.
-- **A view for one PC tab, not a dashboard?** That is a page: `autark/building-on-autark`.
 
 # Code of its own
 

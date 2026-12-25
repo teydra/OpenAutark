@@ -56,3 +56,13 @@ test('an entry of the wrong kind is no refusal, but its author hears of it', () 
   assert.equal(hints.length, 2);
   assert.match(hints[0], /"internet" has to be true or false, without quotes/);
 });
+
+test('a title is refused by its own length, and the sentence says where it stands', () => {
+  const refusal = (files) => readFolder(folder(files), 'x').refused.join('\n');
+  const page = (title) => ({ 'index.html': `<title>${title}</title><h1>Hi</h1>` });
+  const json = (title) => ({ 'index.html': '<h1>Hi</h1>', 'plugin.json': JSON.stringify({ title }) });
+  for (const files of [page, json]) assert.equal(refusal(files('x'.repeat(60))), '');
+  assert.equal(refusal(json('x'.repeat(61))), 'The title is 61 characters long, and 60 is the most. Shorten "title" in `plugin.json`.');
+  assert.equal(refusal(page('x'.repeat(200))), 'The title is 200 characters long, and 60 is the most. Shorten the `<title>` of `index.html`.');
+  assert.equal(refusal({ ...page('x'.repeat(200)), 'plugin.json': '{"title":"Short"}' }), '', 'the page counts only where plugin.json says nothing');
+});

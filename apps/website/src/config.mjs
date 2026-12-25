@@ -202,6 +202,7 @@ export const pages = [
   { slug: 'product', title: 'Product', nav: true },
   { slug: 'how-it-works', title: 'How it works', nav: true },
   { slug: 'access', title: 'Access and data', nav: true },
+  { slug: 'plugins', title: 'Plugins' },
   { slug: 'compare', title: 'Compare' },
   { slug: 'faq', title: 'FAQ', nav: true },
   { slug: 'download', title: 'Download' },

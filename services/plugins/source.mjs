@@ -8,13 +8,13 @@
 import { fileList } from './file-list.mjs';
 import { readFolder } from './folder.mjs';
 import { Unsure } from './github.mjs';
-import { code, contentProblem, folderFiles, LIMITS, namePart } from './rules.mjs';
+import { clipped, code, contentProblem, folderFiles, LIMITS, namePart } from './rules.mjs';
 
 const AT_ONCE = 8;
 
 /**
  * `tree`: the id of the folder's tree in `commit`, undefined when the commit has no such folder. Returns
- * {version: {commit, hash, files, bytes, title, …}, list, hints} or {refused: sentences}. Throws Unsure without a clear answer.
+ * {version: {commit, hash, files, bytes, title, …}, list, hints} or {refused: at most LIMITS.sentences sentences and a count}. Throws Unsure without a clear answer.
  */
 export async function readVersion(hub, { id, repo, commit, path, tree }) {
   if (tree === undefined) return { refused: [path === '' ? `${code(repo)} has no files yet.` : `There is no folder ${code(path)} in ${code(repo)}. Check "path", small and capital letters too.`] };
@@ -23,7 +23,7 @@ export async function readVersion(hub, { id, repo, commit, path, tree }) {
   if (!Array.isArray(answer?.tree)) throw new Unsure('the folder came without its files');
   if (answer.truncated) return { refused: [`The folder holds far more files than the ${LIMITS.files} a plugin can have. Leave out what it does not need to run.`] };
   const { files, problems } = folderFiles(answer.tree);
-  if (problems.length) return { refused: problems };
+  if (problems.length) return { refused: clipped(problems) }; // the run keeps them in its state
 
   const content = new Map();
   const waiting = [...files];
@@ -36,6 +36,6 @@ export async function readVersion(hub, { id, repo, commit, path, tree }) {
   const reading = readFolder(content, namePart(id));
   refused.push(...reading.refused);
   const list = fileList(content);
-  if (refused.length) return { refused };
+  if (refused.length) return { refused: clipped(refused) };
   return { version: { commit, hash: list.hash, files: list.files, bytes: list.bytes, ...reading.read }, list: list.text, hints: reading.hints };
 }
