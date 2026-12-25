@@ -12,6 +12,8 @@ import { mimeForPath, sniffMime } from '../../shared/files/mime.ts';
 
 /** What one built page may weigh in total. */
 export const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+/** No disk holds a longer path. */
+const MAX_NAME = 4096;
 
 export type Target =
   | { kind: 'keep' } // nothing to load from the folder: data:, #part, mailto: …
@@ -75,6 +77,9 @@ export function decodeText(bytes: Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
 }
 
+/** What a file weighs as a data: address, known before it is made. */
+export const dataSize = (bytes: Uint8Array): number => Math.ceil(bytes.length / 3) * 4 + 40;
+
 /** A file as a data: address. */
 export function dataAddress(name: string, bytes: Uint8Array): string {
   const ending = path.posix.extname(name).toLowerCase();
@@ -96,6 +101,7 @@ export class PluginFiles {
 
   /** The bytes of a file of the folder, by its path in it. */
   bytes(name: string): FileRead {
+    if (name.length > MAX_NAME) return { why: 'missing' };
     let read = this.read.get(name);
     if (!read) this.read.set(name, (read = this.load(name)));
     return read;

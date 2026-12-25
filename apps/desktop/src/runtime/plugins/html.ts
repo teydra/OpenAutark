@@ -56,7 +56,9 @@ export function* tagsOf(html: string): Generator<Tag> {
     open.lastIndex = at;
     const match = open.exec(html);
     if (!match) {
-      at = /^<[!?/]/.test(html.slice(at, at + 2)) ? Math.max(html.indexOf('>', at), at + 1) : at + 1;
+      if (!/^<[!?/]/.test(html.slice(at, at + 2))) { at++; continue; }
+      at = html.indexOf('>', at);
+      if (at === -1) return; // no tag can end behind here
       continue;
     }
     const tag: Tag = { name: match[2].toLowerCase(), closing: match[1] === '/', start: at, end: 0, attributes: [] };

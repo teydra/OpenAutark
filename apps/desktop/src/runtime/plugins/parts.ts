@@ -3,19 +3,22 @@
 // A style sheet brings its pictures, fonts and @import sheets along. In a script a picture or a sound that is named whole
 // ("img/cat.png") becomes its data: address, because a bundler writes a picture that way; a name put together while the
 // script runs cannot be found. A script that imports another file cannot run from inside a page: that is a note.
+// Every pattern here reads a text once: where one place could be the start of a match, the search from it ends before the
+// next such place. So a text twice as long takes twice the time, whatever stands in it (document.test.ts measures it).
 // Owns: these texts and the wording of the notes. Never: reads a file except through PluginFiles, or changes a file.
 
-import { dataAddress, decodeText, folderOf, targetOf, type PluginFiles } from './files.ts';
+import { dataAddress, dataSize, decodeText, folderOf, targetOf, type PluginFiles } from './files.ts';
 
 const MEDIA = 'png|jpe?g|jfif|gif|webp|avif|svg|ico|bmp|mp3|wav|ogg|m4a|flac|mp4|webm|woff2?|ttf|otf';
 /** One string of a script that is a media file's whole address. */
 const MEDIA_STRING = new RegExp(`(["'\`])([^"'\`\\\\\\n\\r<>{}]{1,300}\\.(?:${MEDIA})(?:\\?[^"'\`\\\\\\s#]{0,80})?)\\1`, 'gi');
-const IMPORT = /(?:^|[;}\n\r])\s*(?:import|export)\b(?:[\s\w$*,{}]{0,20000}?\bfrom)?\s*(["'])((?:\.{1,2})?\/[^"'\n]{1,500})\1/g;
+/** An import that stands on its own; what may stand between it and its "from" never runs into the next one. */
+const IMPORT = /(?:^|[;}\n\r])[ \t]*(?:import|export)\b(?:(?:(?![;}\n\r][ \t]*(?:import|export)\b)[\s\w$*,{}]){0,20000}?\bfrom)?\s*(["'])((?:\.{1,2})?\/[^"'\n]{1,500})\1/g;
 const IMPORT_CALL = /\bimport\s*\(\s*(["'`])((?:\.{1,2})?\/[^"'`\n]{1,500})\1/g;
 
 /** The notes of one page: each sentence once, in the order they came up. */
 export class Notes {
-  readonly list: string[] = [];
+  private readonly said = new Set<string>();
   private readonly hosts = new Set<string>();
   private readonly web: boolean;
 
@@ -24,9 +27,9 @@ export class Notes {
     this.web = web;
   }
 
-  add(note: string): void {
-    if (!this.list.includes(note)) this.list.push(note);
-  }
+  get list(): string[] { return [...this.said]; }
+
+  add(note: string): void { this.said.add(note); }
 
   /** `file` names `ref`, and it is not built in. */
   left(file: string, ref: string, why: 'missing' | 'outside' | 'too-big' | 'unreadable'): void {
@@ -68,13 +71,17 @@ export function builtIn(parts: PageParts, ref: string, file: string, from = fold
   if (target.kind === 'outside') { parts.notes.left(file, ref, 'outside'); return undefined; }
   const read = parts.files.bytes(target.name);
   if ('why' in read) { parts.notes.left(file, ref, read.why); return undefined; }
+  if (!parts.files.take(dataSize(read.bytes))) { parts.notes.left(file, ref, 'too-big'); return undefined; }
   const address = dataAddress(target.name, read.bytes);
-  if (!parts.files.take(address.length)) { parts.notes.left(file, ref, 'too-big'); return undefined; }
   return address.startsWith('data:image/svg') ? address + target.part : address; // #name picks a drawing inside an SVG
 }
 
-const CSS_REF = /\/\*[\s\S]*?\*\/|@import\s+(?:url\(\s*)?(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"');]+))\s*\)?([^;{}]*)(?:;|$)|url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^)"'\s]*))\s*\)/gi;
-const unescapeCss = (text: string): string => text.replace(/\\([^0-9a-f\n])/gi, (_whole, char: string) => char);
+const QUOTED = `"[^"\\n]*"|'[^'\\n]*'`;
+const ADDRESS = `url\\(\\s*(${QUOTED}|[^()"'\\s]+)\\s*\\)`;
+/** A comment (one without an end takes the rest), an @import with its conditions, or an address. */
+const CSS_REF = new RegExp(`/\\*[^]*?(?:\\*/|$)|@import\\s*(?:${ADDRESS}|(${QUOTED}))([^;{}@]*)(?:;|$)|${ADDRESS}`, 'gi');
+/** An address as it is meant: without its quotes and backslashes. */
+const plainCss = (text: string): string => text.replace(/^(["'])([^]*)\1$/, '$2').replace(/\\([^0-9a-f\n])/gi, (_whole, char: string) => char);
 
 /** A style sheet with everything it names built in. `file`: whose text it is; an address in it counts from there. */
 export function buildCss(parts: PageParts, css: string, file: string): string {
@@ -85,15 +92,16 @@ export function buildCss(parts: PageParts, css: string, file: string): string {
 }
 
 function sheet(parts: PageParts, css: string, file: string, web: string[], open: string[]): string {
-  return css.replace(/^\s*@charset[^;]*;/i, '').replace(CSS_REF, (whole, a?: string, b?: string, c?: string, rest?: string, d?: string, e?: string, f?: string) => {
-    if (whole.startsWith('/*')) return whole;
-    const imported = a ?? b ?? c;
-    if (imported === undefined) {
-      const address = builtIn(parts, unescapeCss(d ?? e ?? f ?? ''), file);
+  return css.replace(/^\s*@charset[^;]*;/i, '').replace(CSS_REF, (whole, a?: string, b?: string, rest?: string, named?: string) => {
+    if (named !== undefined) {
+      const address = builtIn(parts, plainCss(named), file);
       return address === undefined ? whole : `url("${address.replace(/["\\\n]/g, encodeURIComponent)}")`;
     }
+    const written = a ?? b;
+    if (written === undefined) return whole; // a comment
+    const imported = plainCss(written);
     const limits = (rest ?? '').trim();
-    const target = targetOf(unescapeCss(imported), folderOf(file), parts.root);
+    const target = targetOf(imported, folderOf(file), parts.root);
     if (target.kind === 'keep') return whole;
     if (target.kind === 'web') {
       parts.notes.fromWeb(file, target.url);
@@ -145,8 +153,7 @@ export function buildScript(parts: PageParts, code: string, file: string, module
       if (target.kind !== 'file') return whole;
       const read = parts.files.bytes(target.name);
       if ('why' in read) continue;
-      const address = dataAddress(target.name, read.bytes);
-      if (parts.files.take(address.length)) return quote + address + quote;
+      if (parts.files.take(dataSize(read.bytes))) return quote + dataAddress(target.name, read.bytes) + quote;
       parts.notes.left(file, ref, 'too-big');
       return whole;
     }
