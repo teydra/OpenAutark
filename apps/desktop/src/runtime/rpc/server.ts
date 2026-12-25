@@ -28,7 +28,7 @@
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
-import { topicOf, type EventName } from '../../shared/api/events.ts';
+import { topicOf, type EventMap, type EventName } from '../../shared/api/events.ts';
 import { isRequest } from '../../shared/api/protocol.ts';
 import type { ClientScope, RpcEvent, RpcRequest, RpcResponse, Topic } from '../../shared/api/protocol.ts';
 import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
@@ -77,7 +77,7 @@ function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
   return request.aside === true && (scope.kind === 'device' || scope.kind === 'person') ? { ...scope, aside: true } : scope;
 }
 /** Events whose payload is the whole current state of something no method reads: the last one goes to every new subscriber. */
-const KEPT: ReadonlySet<EventName> = new Set(['update.state']);
+const KEPT: ReadonlySet<EventName> = new Set(['update.state', 'chats.loading']);
 
 interface Client extends WorkClient {
   connection: RpcConnection;
@@ -260,8 +260,10 @@ export class RpcServer {
 
   /** The kept state of every topic a phone's or browser's client just joined (it had none of them in `before`). */
   private sendKept(client: Client, before: ReadonlySet<Topic>): void {
-    if (client.scope.kind !== 'device' && client.scope.kind !== 'person') return; // the window has main's own state; a CLI's events stay news
+    const { scope } = client;
+    if (scope.kind !== 'device' && scope.kind !== 'person' && !(scope.kind === 'owner' && scope.desktop)) return; // a CLI's events stay news
     for (const [event, data] of this.kept) {
+      if (scope.kind === 'owner' && event !== 'chats.loading') continue; // the window has main's own state
       const topic = topicOf(event, data);
       if (!before.has(topic) && client.topics.has(topic)) this.deliver(client, topic, event, data);
     }
@@ -352,6 +354,13 @@ export class RpcServer {
     if (event === 'calls.live') {
       const { calls } = data as { calls: LiveCall[] };
       this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls, this.ownEvents.theirsFor(client.scope)) } });
+      return;
+    }
+    if (event === 'chats.loaded') {
+      const { chats } = data as EventMap['chats.loaded'];
+      const theirs = this.ownEvents.theirsFor(client.scope); // another CEO's own chats stay away, as each does alone
+      const seen = theirs ? chats.filter((chat) => !theirs(chat.id)) : chats;
+      if (seen.length) this.send(client, seen.length === chats.length ? (shared.frame ??= { event, data }) : { event, data: { chats: seen } });
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;

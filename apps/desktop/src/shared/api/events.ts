@@ -36,6 +36,10 @@ export interface OpenWork { agentId: string; open: number; held?: HeldWork }
 export interface EventMap {
   // chats / messages
   'conversation.upserted': ConversationSummary;
+  /** Chats that changed together by the sync with another device, in one go; each follows as conversation.upserted too (runtime/devices/sync/chat-hold.ts). */
+  'chats.loaded': { chats: ConversationSummary[] };
+  /** This device is catching up on its chats: the list changes when they are here (topic: chats; the last one goes to every new subscriber). */
+  'chats.loading': { loading: boolean };
   'conversation.removed': { id: string };
   'message.created': Message;
   'message.updated': Message;
@@ -153,6 +157,8 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
     case 'conversation.upserted':
+    case 'chats.loaded':
+    case 'chats.loading':
     case 'conversation.removed':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
     case 'calls.cleared':

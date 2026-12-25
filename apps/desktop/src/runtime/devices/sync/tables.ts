@@ -26,6 +26,7 @@ import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
+import { chatChanged } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
@@ -49,7 +50,7 @@ import { toTask } from '../../../shared/model/from-row.ts';
 export type Wire = Record<string, unknown>;
 
 /** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from. */
-export interface Apply { s: RuntimeServices; first: boolean; at?: number; from?: string }
+export interface Apply { s: RuntimeServices; first: boolean; marks?: boolean; at?: number; from?: string }
 
 export interface Table {
   name: string;
@@ -210,7 +211,7 @@ const conversations: Table = {
   },
   drop: (id, { s }) => s.chats.remove(id),
   stands: (id, came, gone, db) => chatStands(db, id, came, gone),
-  emit: (id, { s }) => { if (s.chats.get(id)) s.bus.emit('conversation.upserted', s.chats.summary(id)); },
+  emit: (id, { s }) => chatChanged(s, id),
   employee: (row, personId) => Array.isArray(row.members) && (row.members as Wire[]).some((member) => member.member_id === personId),
 };
 
@@ -362,7 +363,7 @@ const messages: Table = {
     message.seq = convs.nextSeq(chat.id, Math.max(message.createdAt, chat.lastMessageAt ?? 0), { quiet: message.silent }); // a fresh seq of this PC; a silent line moves no row here either
     msgs.insert(message);
     readWaits(s, chat.id, message.id);
-    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ?', [message.seq, chat.id, message.seq - 1]);
+    if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ? AND member_id <> ?', [message.seq, chat.id, message.seq - 1, ctx.marks ? HUMAN_ID : '']); // with `marks` the owner's own say what was read
     else if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
     else convs.advanceReadIfCaughtUp(chat.id, message.authorId, message.seq);
   },
@@ -373,7 +374,7 @@ const messages: Table = {
     if (!message) return;
     queueReclaim(s.files, messageFileIds(message)); // as on the PC that deleted it: what nothing else here uses goes
     s.bus.emit('message.removed', { id, conversationId: message.conversationId });
-    if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
+    chatChanged(s, message.conversationId);
   },
   // No second delivery here: the PC where a message was written decided once whom it wakes (responders, guards),
   // and its wakes for agents at home on another PC travel there with the rows (wakes.ts handOver).
@@ -383,7 +384,7 @@ const messages: Table = {
     if (from) syncedFrom.set(message, from);
     s.bus.emit(existed ? 'message.updated' : 'message.created', message);
     if (from && existed) tellAgain(s.bus, message);
-    if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
+    chatChanged(s, message.conversationId);
   },
   again: (row, { s, from }) => {
     if (row.kind !== 'status' || !from) return;

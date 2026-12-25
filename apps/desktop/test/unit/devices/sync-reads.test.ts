@@ -67,6 +67,33 @@ test('a cursor naming a message that comes in the same batch waits for it, and a
   assert.equal(ownerRead(b, chat.id), later.seq, 'an unknown message changes nothing (it waits)');
 });
 
+test('a PC that joins later shows the dots of the one it learns from: neither more nor fewer, and it clears none there', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
+  const chat = () => a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
+  const says = (id: string, body: string) => a.h.chats.send({ conversationId: id, authorId: 'ag_mara', authorKind: 'agent', body });
+  const half = chat(), whole = chat(), never = chat();
+  const one = says(half.id, 'One');
+  const all = says(whole.id, 'All of it');
+  says(never.id, 'Never opened');
+  a.h.chats.markRead(half.id, 'human', one.seq);
+  a.h.chats.markRead(whole.id, 'human', all.seq);
+  const two = says(half.id, 'Two');
+  const unread = (pc: typeof a) => [half, whole, never].map(({ id }) => pc.h.chats.summary(id).unread);
+  assert.deepEqual(unread(a), [1, 0, 1], 'what he has not read on the old PC');
+
+  link(a, b);
+  await settle();
+  assert.deepEqual(unread(b), [1, 0, 1], 'the new PC shows the same');
+  assert.deepEqual(unread(a), [1, 0, 1], 'and the old one still does');
+
+  b.h.chats.markRead(half.id, 'human', b.h.chats.message(two.id)!.seq);
+  await settle();
+  assert.deepEqual(unread(a), [0, 0, 1], 'what he reads on the new PC is read on the old one');
+});
+
 test('a read is no edit of the chat: a later read on one PC never undoes a rename made on the other', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');

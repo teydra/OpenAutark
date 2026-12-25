@@ -16,8 +16,9 @@ import { TABLES } from './tables.ts';
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
 
-interface Row { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
-const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
+export interface FeedRow { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
+type Row = FeedRow;
+export const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
 
 /** A stable hash of a JSON value (object keys sorted) – what tells a real change from an event that changed nothing. */
 export function hashOf(value: unknown): string {
@@ -87,6 +88,11 @@ export class Feed {
   /** How many lines follow position `seq`. */
   count(seq: number): number {
     return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feed WHERE seq > ?', [seq])?.n ?? 0);
+  }
+
+  /** Whether more than `n` lines follow position `seq`. */
+  more(seq: number, n: number): boolean {
+    return this.db.get('SELECT 1 FROM feed WHERE seq > ? LIMIT 1 OFFSET ?', [seq, n]) !== undefined;
   }
 
   /** Writes the line of (kind, id) as given, at the end of the list. */

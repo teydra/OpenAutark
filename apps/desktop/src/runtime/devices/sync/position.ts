@@ -9,6 +9,7 @@ import { plansToAsk, wordOf } from '../../accounts/only-me.ts';
 import type { Db } from '../../db/database.ts';
 import type { UserEntry } from '../../numbers/types.ts';
 import type { KvRepo } from '../../store/kv.ts';
+import type { ChatsPlace } from './chats-first.ts';
 import { CALLS_CLEARED, CLEARED_LIST } from './kinds/calls-cleared.ts';
 import type { Peer } from './kinds/kind.ts';
 
@@ -25,8 +26,9 @@ export const POSITION_NS = 'sync.pos';
  * (3.1.55). One before it refused those removals, also from a member's PC that had the new app already.
  * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
+ * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number }
+export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; chats?: ChatsPlace }
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed

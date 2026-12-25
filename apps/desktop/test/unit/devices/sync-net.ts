@@ -8,6 +8,7 @@ import type { FSWatcher } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { harness } from '../chat/harness.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
@@ -129,9 +130,9 @@ export function slow(name: string, over: Partial<Kind>): Kind {
 }
 
 /** One device on `net`; `kind` 'phone' or 'web' pulls only by itself; `dataDir`: a folder for the files beside its companies; `more`: kinds beside the real ones. */
-export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string; more?: Kind[] } = {}) {
+export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string; file?: string; more?: Kind[] } = {}) {
   options = { ...options, kinds: { ...SAFE, ...options.kinds } };
-  const h = harness();
+  const h = harness(options.file ? { db: new Db(options.file) } : {});
   if (options.dataDir) Object.assign(h.services.host, { app: { dataDir: options.dataDir } });
   const repo = new DevicesRepo(h.db);
   repo.upsert(record(id, { self: true }));

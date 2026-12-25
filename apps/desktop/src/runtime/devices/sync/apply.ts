@@ -11,6 +11,7 @@ import { isStamp } from '../../../shared/stamp.ts';
 import { removalMark, removedBy, withWord } from '../../accounts/only-me.ts';
 import { DevicesRepo } from '../repo.ts';
 import { addTheirOwn, heldAs } from '../../company/rules.ts';
+import { holdChats } from './chat-hold.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
 import { companyPcs, madeByOther, taken, userOf, type Self, type Taken } from './access.ts';
 import { bringsBack, keepOne } from './keep-one.ts';
@@ -39,15 +40,23 @@ function newer(wire: Wire, line: Entry, from: Peer, self: Self): boolean {
   return wire.at !== line.at ? wire.at > line.at : wire.by > line.by;
 }
 
-/** Writes the lines of an answer that are newer than what is here; returns those that did not work. */
-export async function applyLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean): Promise<Array<[string, string]>> {
+/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order; `marks`: the owner's own read marks come with them. */
+export interface Answered { inOrder?: boolean; marks?: boolean }
+
+/** Writes the lines of an answer that are newer than what is here; returns those that did not work. The chat list hears of them once, at the end (chat-hold.ts). */
+export async function applyLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, answered: Answered = {}): Promise<Array<[string, string]>> {
+  const told = holdChats(sync.s);
+  try { return await writeLines(sync, incoming, from, first, answered); } finally { told(); }
+}
+
+async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder, marks }: Answered): Promise<Array<[string, string]>> {
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = sync;
   // Kind order (what a line names first), within a kind in the order made (a chat line's place here); who is a CEO before
   // whose a device is. A removed to-do comes last: what hangs on it is let go here (hangs.ts), which is a change of that row
   // and would beat the one that came with it.
-  const made = (wire: Wire) => (wire.k === ASSIGNED ? (wire.id.startsWith(personKey('')) ? 0 : 1) : typeof wire.s?.created_at === 'number' ? wire.s.created_at : wire.k === 'tasks' && !wire.s ? Number.MAX_SAFE_INTEGER : 0);
+  const made = (wire: Wire) => (inOrder && wire.k === 'messages' ? 0 : wire.k === ASSIGNED ? (wire.id.startsWith(personKey('')) ? 0 : 1) : typeof wire.s?.created_at === 'number' ? wire.s.created_at : wire.k === 'tasks' && !wire.s ? Number.MAX_SAFE_INTEGER : 0);
   const wires = incoming.filter((raw): raw is Wire => valid(sync, raw))
     .sort((a, b) => (sync.order.get(a.k)! - sync.order.get(b.k)!) || made(a) - made(b));
   // An id I made that another device still holds (a restored or reinstalled device): my counter never hands it out again.
@@ -119,7 +128,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
-      const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
+      const ctx: Ctx = { s, first: first && !took.person, ...(marks ? { marks } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
         const now = sync.feed.get(took.wire.k, took.wire.id);
         return now !== undefined && !newer(took.wire, now, from, self);
       } };

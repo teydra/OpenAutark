@@ -40,7 +40,7 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     compared: (state) => compared(table, state as Row),
     has: (id) => Boolean(s.db.get(`SELECT 1 FROM ${table.name} WHERE ${key} = ?`, [id])),
     keys: () => [], // the change list's triggers note every row (feed.ts)
-    write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
+    write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, marks: ctx.marks, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
     skips: (_id, _ctx, state) => Boolean(state && table.chat) && chatDeleted(s.db, String(state![table.chat!])),
     stands: (id, state, gone) => table.stands?.(id, state as Row | null, gone, s.db),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
