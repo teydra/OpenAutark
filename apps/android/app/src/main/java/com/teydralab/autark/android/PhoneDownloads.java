@@ -133,7 +133,7 @@ final class PhoneDownloads {
                 try (ParcelFileDescriptor read = activity.getContentResolver().openFileDescriptor(kept.uri, "r")) { there = read != null; }
                 catch (IOException | RuntimeException error) { Log.w(TAG, "a saved file is gone"); }
             }
-            if (!there) KEPT.remove(file);
+            if (kept != null && !there) KEPT.remove(file, kept); // not a copy saved meanwhile
             boolean found = there;
             activity.runOnUiThread(() -> {
                 if (found) answer.opened(show(kept), false);

@@ -33,19 +33,21 @@ function pc(t: TestContext) {
   const boot = () => new ChunkUploads({ temp, files: files as never, clock: { now: () => Date.now() } as never });
   const at = { uploads: boot(), owner: 'owner', cut: undefined as undefined | { index: number; when: 'before' | 'after' } };
   const got: string[] = [];
+  const ids: string[] = [];
   const via = {
     async call(_method: string, params: { uploadId: string; index: number; dataBase64: string; final: boolean; name: string }) {
       const cut = at.cut?.index === params.index ? at.cut.when : undefined;
       const lost = () => { at.cut = undefined; return new RpcError({ code: 'unavailable', message: 'Connection to the runtime was lost.' }); };
       if (cut === 'before') throw lost();
       got.push(Buffer.from(params.dataBase64, 'base64').toString());
+      ids.push(params.uploadId);
       let answer;
       try { answer = await at.uploads.chunk({ ...params, owner: at.owner }); } catch (error) { throw new RpcError(toErrorData(error)); }
       if (cut === 'after') throw lost();
       return answer;
     },
   } as unknown as UploadRpc;
-  return { at, got, stored, via, restart: () => { at.uploads = boot(); } };
+  return { at, got, ids, stored, via, restart: () => { at.uploads = boot(); } };
 }
 const blob = () => new Blob([TEXT], { type: 'text/plain' });
 const lost = { code: 'unavailable' };
@@ -99,6 +101,21 @@ test('a PC that no longer knows the upload, and a file it no longer has, get it 
   assert.equal(stored.get((await send()).id), TEXT);
   assert.deepEqual(got, ['9', '012', '345', '678', '9']);
   forgetUpload('four');
+});
+
+test('the answer to the first chunk was lost: the next try is an upload of its own, the file whole on a restarted PC too', async (t) => {
+  for (const [text, chunks] of [[TEXT, ['012', '012', '345', '678', '9']], ['01', ['01', '01']]] as const) {
+    const { at, got, ids, stored, via, restart } = pc(t);
+    const send = () => sendChunks(new Blob([text]), 'a.txt', { via, chunk: CHUNK, resume: 'first' });
+    at.cut = { index: 0, when: 'after' };
+    await assert.rejects(send(), lost);
+    assert.equal(unfinishedUploads(), 0, 'nothing to go on with yet');
+    restart();
+    assert.equal(stored.get((await send()).id), text);
+    assert.deepEqual(got, chunks);
+    assert.notEqual(ids[0], ids[1], 'a PC of an earlier version puts a first chunk behind the bytes it still has of the same id');
+    forgetUpload('first');
+  }
 });
 
 test('an upload begun as somebody else starts again; a fresh one that is refused stays refused', async (t) => {

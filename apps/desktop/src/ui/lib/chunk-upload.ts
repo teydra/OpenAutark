@@ -66,7 +66,12 @@ export interface ChunkedSend {
 /** Sends `blob` chunk by chunk (one in memory at a time) and answers the file the PC stored. */
 export async function sendChunks(blob: Blob, name: string, { via, chunk, conversationId, beforeCall, onProgress, resume }: ChunkedSend): Promise<FileRef> {
   const mime = blob.type || undefined;
-  const keep = (half: Half): Half => { if (resume !== undefined) halves.set(resume, half); return half; };
+  // Kept only behind a first chunk: before it nothing is saved, the first chunk goes again either way. And a PC from before 25.12.2026
+  // that restarted after its answer to it was lost would put it into the file twice under the same upload id.
+  const keep = (half: Half): Half => {
+    if (resume !== undefined) { if (half.next > 0) halves.set(resume, half); else halves.delete(resume); }
+    return half;
+  };
   const start = (): Half => keep({ uploadId: newId('up'), next: 0, chunk, size: blob.size, at: Date.now() });
   const held = halfOf(resume, blob.size);
   let half = held ?? start();

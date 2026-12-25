@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, utimesSync } from 'node:fs';
 import path from 'node:path';
 import { agent } from '../chat/harness.ts';
 import { newId } from '../../../src/shared/ids.ts';
@@ -180,8 +180,7 @@ test('files.uploadChunk assembles chunks in order, per owner, and cleans up', as
   assert.equal(file.name, 'take 1.txt');
   assert.equal(file.size, 18);
   assert.equal(Buffer.from(await f.services.files.read(file.id)).toString(), 'first-second-third');
-  const leftovers = path.join(f.paths.temp, 'uploads', uploadId);
-  assert.throws(() => readFileSync(path.join(leftovers, 'take 1.txt')), 'temp data removed');
+  assert.deepEqual(readdirSync(path.join(f.paths.temp, 'uploads')), [], 'temp data removed');
   assert.equal((await chunk(f.phone, 1)).error?.code, 'not_found', 'finished uploads cannot continue');
   assert.deepEqual((await chunk(f.phone, 2, true)).result, last.result, 'the last chunk again (its answer was lost) names the same file');
   assert.equal((await chunk(f.owner, 2, true)).error?.code, 'forbidden', 'nobody else learns of it');
@@ -197,6 +196,68 @@ test('files.uploadChunk sessions expire after 30 minutes without chunks', async 
   await f.phone.call('files.uploadChunk', { uploadId, index: 0, dataBase64: b64('abc'), name: 'a.txt' });
   f.clock.advance(31 * 60_000);
   assert.equal((await f.phone.request('files.uploadChunk', { uploadId, index: 1, dataBase64: b64('def'), name: 'a.txt', final: true })).error?.code, 'not_found');
+});
+
+/** The PC's upload code over the fixture's store and clock; `boot` again is the app started anew on the same disk. */
+function uploadsOf(f: ReturnType<typeof setup>) {
+  const root = path.join(f.paths.temp, 'uploads');
+  const boot = () => new ChunkUploads({ temp: f.paths.temp, files: f.services.files, clock: f.clock });
+  const uploadId = newId('up');
+  const send = async (to: ChunkUploads, index: number, text: string, final = false) =>
+    to.chunk({ uploadId, index, dataBase64: b64(text), final, name: 'a.txt', mime: 'text/plain', owner: 'owner' });
+  const text = async (file?: FileRef) => Buffer.from(await f.services.files.read(file!.id)).toString();
+  return { root, boot, send, text };
+}
+
+test('a first chunk that comes again under the same id stands in the file once: after a restart, and as its session expires', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const { boot, send, text } = uploadsOf(f);
+  await send(boot(), 0, 'abc');
+  const uploads = boot();
+  await send(uploads, 0, 'abc');
+  assert.equal(await text((await send(uploads, 1, 'def', true)).file), 'abcdef');
+
+  await send(uploads, 0, 'ghi');
+  f.clock.advance(31 * 60_000);
+  await send(uploads, 0, 'ghi'); // the folder of the expired one is being removed right now
+  assert.equal(await text((await send(uploads, 1, 'jkl', true)).file), 'ghijkl');
+});
+
+test('a chunk that could not be written ends the upload: nothing goes behind half a chunk', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const { root, boot, send, text } = uploadsOf(f);
+  const uploads = boot();
+  await send(uploads, 0, 'abc');
+  const file = path.join(root, readdirSync(root)[0]!, 'a.txt');
+  rmSync(file);
+  mkdirSync(file); // stands for a disk that takes no more
+  await assert.rejects(send(uploads, 1, 'def'));
+  assert.equal(uploads.open, 0);
+  assert.deepEqual(readdirSync(root), []);
+  await assert.rejects(send(uploads, 1, 'def'), { code: 'not_found' });
+  await send(uploads, 0, 'abc');
+  assert.equal(await text((await send(uploads, 1, 'def', true)).file), 'abcdef');
+});
+
+test('the sweep removes what an earlier run left, never the folder of a long upload that still goes on', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const { root, boot, send, text } = uploadsOf(f);
+  const uploads = boot();
+  await send(uploads, 0, 'abc');
+  const running = path.join(root, readdirSync(root)[0]!);
+  const left = path.join(root, newId('up'));
+  mkdirSync(left);
+  const old = new Date(f.clock.now() - 40 * 60_000);
+  for (const dir of [left, running]) utimesSync(dir, old, old);
+  f.clock.advance(11 * 60_000);
+  await send(uploads, 1, 'def');
+  for (let i = 0; i < 100 && existsSync(left); i++) await new Promise((done) => setTimeout(done, 20));
+  assert.ok(!existsSync(left), 'the leftover is gone');
+  assert.ok(existsSync(running), 'the running one stays');
+  assert.equal(await text((await send(uploads, 2, 'ghi', true)).file), 'abcdefghi');
 });
 
 test('files.openPath only opens files in the workspace or data folder, never executables or account homes', async (t) => {
