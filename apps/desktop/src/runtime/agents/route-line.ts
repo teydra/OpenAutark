@@ -32,7 +32,7 @@ export function switchedFrom(services: Pick<RuntimeServices, 'runs' | 'log'>, pl
   const { split } = plan;
   let last: Run | undefined;
   try {
-    const runs = split ? [...services.runs.listBySplit?.([split.splitId]) ?? []].reverse() : services.runs.list(plan.agent.id, SWITCH_WINDOW).filter((run) => !run.splitId); // B-057
+    const runs = split ? [...services.runs.listBySplit?.([split.splitId]) ?? []].reverse() : services.runs.listTopLevel?.(plan.agent.id, SWITCH_WINDOW) ?? services.runs.list(plan.agent.id, SWITCH_WINDOW).filter((run) => !run.splitId); // B-057
     last = runs.find((run) => run.model && run.status === 'done');
   } catch (error) {
     services.log.warn('reading the last turn failed', { agentId: plan.agent.id, error: String(error) });
