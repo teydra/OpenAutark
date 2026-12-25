@@ -89,11 +89,11 @@ function setup(t: { after: (fn: () => void) => void }, kind: Kind) {
     avaOut: () => { log.end(callId, 'pc', kind === 'two'); assert.equal(record().holderOut, true, 'her PC keeps the call for Ben'); },
     /** Ben's phone went on to his second PC, as the first one tells. */
     moved: () => note({ ...ON_BEN, next: ON_BEN2.stay }, { left: true }),
-    /** A note one of Ava's other PCs brings by the sync: `device` is on that PC, or on one it heard it from. */
-    synced: (from: string, device: object, how: { left?: boolean; hungUp?: boolean } = {}) => {
+    /** A note one of Ava's other PCs brings by the sync: `device` is on that PC, or on one it heard it from, which made the line. */
+    synced: (from: string, device: { pc: string }, how: { left?: boolean; hungUp?: boolean } = {}) => {
       const message = h.chats.send(deviceNote(chat.id, 'another call', device as never, how.left === true, how.hungUp === true));
-      const details = { ...message.meta.status!.details, callId };
-      const line = { ...message, id: `1.${repo.get(from)!.n}.${9000 + next++}`, meta: { ...message.meta, status: { ...message.meta.status!, details } } } as Message;
+      const details = { ...message.meta.status!.details, callId }, maker = repo.get(device.pc) ?? repo.get(from)!;
+      const line = { ...message, id: `1.${maker.n}.${9000 + next++}`, meta: { ...message.meta, status: { ...message.meta.status!, details } } } as Message;
       syncedFrom.set(line, from);
       h.bus.emit('message.created', line);
     },
