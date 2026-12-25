@@ -1,7 +1,8 @@
 // 24.12.2026: what a person sees of a message's picture and recording in a phone app (chat/PhoneFiles.tsx with
 // chat/VoicePlayer.tsx): a recording is not loaded because it is drawn, one tap loads and plays it, what the phone holds is
 // there at the next start without a connection, and what it does not hold says so and comes with the connection. The same for
-// a picture inside an agent's block (blocks/ui/media-link.tsx), and for a picture picked here that no PC has yet.
+// a picture inside an agent's block (blocks/ui/media-link.tsx), and for a picture picked here that no PC has yet. A large file on
+// its way can be stopped wherever it shows (25.12.2026).
 // The real views, file calls (lib/files.ts) and store (pwa/kept-files.ts) run here, bundled with esbuild, in node:vm over a small
 // DOM stand-in; the connection and the icons are stood in. A new page on the same storage is the app's next start.
 // Owns: these assertions. Never: styles, sound or a WebView (test/e2e).
@@ -40,7 +41,7 @@ const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h } from 'preact'; import { useLinkFile } from './blocks/ui/media-link.tsx';
     export function BlockPicture({ fileId }) { const { url, note } = useLinkFile(fileId, 'image'); return url ? h('img', { src: url }) : note; }
     export { h, render } from 'preact'; export { PhonePicture, PhoneRecording, pictureBox } from './chat/PhoneFiles.tsx';
-    export { fileFacts, uploadFile } from './lib/files.ts'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
+    export { fileFacts, readStored, uploadFile } from './lib/files.ts'; export { stageFile, uploadLocalFile } from './lib/local-files.ts'; export { loadSession } from './lib/session.ts'; export { recordingLengths } from './lib/media-kinds.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -107,7 +108,7 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string; offset?: number }) => {
       if (method === 'files.upload') return { id: `sent-${params.name}`, name: params.name, mime: params.mime, size: Buffer.from(params.dataBase64, 'base64').length, createdAt: 1 };
       const online = () => (lab.online ? undefined : new Promise<void>((go) => { queue.push(go); }));
-      if (method === 'files.get') { lab.facts.push(params.id); if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: SIZE, createdAt: 1 }; }
+      if (method === 'files.get') { lab.facts.push(params.id); if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: lab.sizes.get(params.id) ?? SIZE, createdAt: 1 }; }
       assert.equal(method, 'files.piece');
       lab.asked.push(params.id);
       await online();
@@ -134,7 +135,10 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
   });
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
-  const chip = (more: { why?: string; length?: number; busy?: boolean; onOpen?: () => void }) => page.h('chip', { length: more.length, busy: more.busy ? 'yes' : undefined, onClick: more.onOpen }, more.why ?? 'a file');
+  const chip = (more: { why?: string; length?: number; busy?: boolean; onOpen?: () => void; onStop?: () => void }) => [
+    page.h('chip', { length: more.length, busy: more.busy ? 'yes' : undefined, onClick: more.onOpen }, more.why ?? 'a file'),
+    more.onStop && page.h('button', { 'aria-label': 'Stop loading', onClick: more.onStop }),
+  ];
   const draw = (view: string, props: object) => {
     const root = new Element('root');
     page.render(page.h(page[view], { chip, ...props }), root);
@@ -148,6 +152,8 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
       text: () => root.textContent,
       src: () => (root.all('audio')[0] ?? root.all('img')[0])?.attributes.src,
       tap: () => (root.all('chip')[0] ?? button()).fire('Click'),
+      /** The way to end its load, where it offers one. */
+      stop: () => root.all('button').find((one) => /^Stop/.test(one.attributes['aria-label'] ?? one.textContent)),
     };
   };
   return {
@@ -159,6 +165,12 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     connect: () => { lab.online = true; lab.opens(); for (const go of queue.splice(0)) go(); },
     cut: () => { lab.online = false; lab.closes(); },
   };
+}
+/** Holds every answer of the connection back until the returned function runs. */
+function hold(app: ReturnType<typeof start>): () => void {
+  let answer = () => undefined as void;
+  app.lab.hold = new Promise((done) => { answer = done; });
+  return () => { app.lab.hold = undefined; answer(); };
 }
 const kept = (idb: ReturnType<typeof memoryIdb>, id: string) => until(`${id} is on the phone`, () => idb.rows.has(`file:${id}`));
 
@@ -464,6 +476,107 @@ test('a recording of any size comes on a tap; a large one says how far it is', a
     huge.tap();
     await until('one whose line names 3 GB is not refused', () => !!huge.src());
   }
+});
+
+test('a large picture on its way can be stopped: nothing more is asked for, every view of it offers it again, and the next tap brings it whole', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('picture-1', LARGE);
+  const line = { ...picture, size: LARGE };
+  const view = app.picture(line);
+  assert.equal(view.stop(), undefined, 'nothing to stop yet');
+  const answer = hold(app);
+  view.tap();
+  await until('it is on its way', () => view.text() === 'Loading… 0 %' && app.lab.asked.length === 1);
+  const [later, block] = [app.picture(line), app.block('picture-1')];
+  await until('views opened meanwhile show the same load', () => later.text() === 'Loading… 0 %' && block.text() === 'Loading picture…Stop');
+
+  block.stop()!.fire('Click');
+  await until('all offer it again', () => view.text() === 'Tap to load' && later.text() === 'Tap to load' && block.text() === 'Load picture · 9.0 MB');
+  assert.deepEqual([view.stop(), later.stop(), block.stop()], [undefined, undefined, undefined]);
+  answer();
+  await wait(50);
+  assert.deepEqual(app.lab.asked, ['picture-1'], 'only the piece that was already under way');
+  assert.equal(view.image(), undefined);
+
+  view.tap();
+  await until('the picture', () => !!view.image());
+  assert.equal(app.urls.get(view.src()!)!.size, LARGE);
+  assert.equal(app.lab.asked.length, 1 + 9, 'nine pieces of 1 MB');
+});
+
+test('a stopped load asked for again while its piece is still under way goes on with it', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('picture-1', LARGE);
+  const view = app.picture({ ...picture, size: LARGE });
+  const answer = hold(app);
+  view.tap();
+  await until('its first piece is asked for', () => app.lab.asked.length === 1 && !!view.stop());
+  view.stop()!.fire('Click');
+  await until('it is offered again', () => view.text() === 'Tap to load');
+  view.tap();
+  await until('it is on its way again', () => view.text() === 'Loading… 0 %');
+  await wait(30);
+  answer();
+  await until('the picture', () => !!view.image());
+  assert.equal(app.lab.asked.length, 9, 'no piece came twice');
+});
+
+test('stopping a view leaves a save of the same file alone; what that brought is on the phone, so the picture shows', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  app.lab.sizes.set('picture-1', LARGE);
+  const view = app.picture({ ...picture, size: LARGE });
+  const answer = hold(app);
+  const saved = app.page.readStored('picture-1', Number.POSITIVE_INFINITY) as Promise<Blob>;
+  view.tap();
+  await until('its first piece is asked for', () => app.lab.asked.length === 1 && !!view.stop());
+  await wait(30);
+  view.stop()!.fire('Click');
+  await until('it is offered again', () => view.text() === 'Tap to load');
+  answer();
+  assert.equal((await saved).size, LARGE, 'the save has all of it');
+  await until('the picture', () => !!view.image());
+  assert.equal(app.lab.asked.length, 9);
+});
+
+test('a large recording on its way can be stopped, in the voice player and on a chip, and does not start to sound later by itself', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  for (const [draw, fileId] of [[app.voice, 'voice-1'], [app.recording, 'voice-2']] as const) {
+    app.lab.sizes.set(fileId, LARGE);
+    const line = { ...voice, fileId, size: LARGE };
+    const view = draw(line);
+    const answer = hold(app);
+    view.tap();
+    await until('it can be stopped', () => !!view.stop());
+    view.stop()!.fire('Click');
+    await until('it is offered again', () => !view.stop() && view.root.all('spinner').length === 0);
+    assert.doesNotMatch(view.text(), /Loading|Could not/, 'a stop is no failure');
+    answer();
+    await wait(50);
+    assert.equal(view.src(), undefined);
+
+    const other = draw(line);
+    other.tap();
+    await until('it came for another view', () => !!other.src() && !!view.src());
+    await wait(50);
+    const sounds = (one: typeof view) => one.sound().plays > 0 || one.sound().attributes.autoPlay === 'true';
+    assert.deepEqual([sounds(other), sounds(view)], [true, false], 'only where it was asked for');
+  }
+});
+
+test('a recording a page loads in a moment has no stop', async (t) => {
+  memoryIdb();
+  const app = start(t);
+  const view = app.voice();
+  const answer = hold(app);
+  view.tap();
+  await until('a loading sign', () => view.root.all('spinner').length === 1);
+  assert.equal(view.stop(), undefined);
+  answer();
+  await until('it plays', () => view.sound().plays === 1);
 });
 
 test('a recording this phone cannot play says so and offers to save it; one that breaks off midway keeps its player', async (t) => {

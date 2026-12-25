@@ -30,6 +30,16 @@ test('an older app (25 MB, 100 MB) says to update it, or use the PC, in two shor
   }
 });
 
+test('a file over what today\'s Android app takes (4 GB) never says to update it: no newer app takes it either', () => {
+  const size = 5 * 1024 * MB;
+  for (const page of [phone, app(100 * MB)]) {
+    assert.equal(saveLimit(size, page, true)?.update, false);
+    assert.match(cantSave(size, page, true), / Open it on your PC, or ask for a smaller copy\.$/);
+    assert.match(lightCopyLine(size, saveLimit(size, page, true), 'Save to phone'), /, so open it on your PC\.$/);
+  }
+  assert.equal(saveLimit(4 * 1024 * MB, app(100 * MB), true)?.update, true, 'up to that an update helps');
+});
+
 test('an app no update helps (the iPhone\'s, 25 MB) names the PC only', () => {
   assert.equal(lightCopyLine(60 * MB, saveLimit(60 * MB, app(25 * MB), false), 'Save to phone'),
     'This is a light copy. The full video is too big for the phone (over 25 MB), so open it on your PC.');

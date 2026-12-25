@@ -226,6 +226,20 @@ test('a voice message asks for the sound: every voiced piece in one WAV, only wh
   assert.deepEqual([t.notices, missing.notices], [[], []]);
 });
 
+test('the most a file may hold counts the WAV\'s own head: a take that fits to the byte goes out, one byte over it says so', async () => {
+  const take = async (most?: number) => {
+    const t = setup({ most });
+    await t.dictation.start();
+    t.speak(20);
+    const { sound } = await t.dictation.finish('en', { sound: true });
+    return { size: sound?.blob.size, notices: t.notices };
+  };
+  const size = (await take()).size!;
+  assert.ok(size > 600_000);
+  assert.deepEqual(await take(size), { size, notices: [] });
+  assert.deepEqual(await take(size - 1), { size: undefined, notices: [TOO_LONG_NOTE] });
+});
+
 /** A page that can encode: a packet of `size` bytes per second of sound; `fails`: every encoder breaks; `hangs`: none gets done before release(). */
 function encodingPage({ size = 80, fails = false, hangs = false } = {}) {
   const globals = globalThis as unknown as Record<string, unknown>;
