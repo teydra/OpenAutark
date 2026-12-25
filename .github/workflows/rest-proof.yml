@@ -19,8 +19,12 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
           cd apps/android && { for i in 1 2 3; do bash gradlew --no-daemon -q :app:assembleSiteDebug > /tmp/build.txt 2>&1 && break; cat /tmp/build.txt; grep -q 'compilation error\|error:' /tmp/build.txt && exit 1; sleep 45; done; }
           cp "$(find app/build/outputs/apk/site/debug -name '*.apk' | head -1)" "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
+          # the same app without the line, for the counterexample
+          sed -i '/"the screen was on"/d' app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java; git diff --stat; test "$(git diff --numstat | cut -f1,2 | tr '\t' ' ')" = '0 1'
+          bash gradlew --no-daemon -q :app:assembleSiteDebug > /tmp/build2.txt 2>&1 || { cat /tmp/build2.txt; exit 1; }
+          cp "$(find app/build/outputs/apk/site/debug -name '*.apk' | head -1)" "$GITHUB_WORKSPACE/app-without.apk"; sha256sum "$GITHUB_WORKSPACE"/*.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: apk, path: app.apk, retention-days: 3, if-no-files-found: error }
+        with: { name: apk, path: '*.apk', retention-days: 3, if-no-files-found: error }
   rest:
     needs: build
     runs-on: ubuntu-latest
@@ -28,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [R8, R9]
+        job: [R25, R26]
     env:
       API: '36'
     steps:
@@ -67,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n apk && ls -l app.apk
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n apk; if [ "${{ matrix.job }}" = R26 ]; then mv app-without.apk app.apk; fi; sha256sum app.apk
       - name: Nap begins
         timeout-minutes: 20
         run: |

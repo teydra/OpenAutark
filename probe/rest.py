@@ -456,9 +456,14 @@ def levels(small):
     level.run(small)
 
 
+def short_press():
+    import press
+    press.run()
+
+
 def run(job):
     try:
-        dict(R1=button, R2=lift, R3=long_button, R4=long_lift, R5=always, R6=large, R7=talk, R8=lambda: levels(False), R9=lambda: levels(True), **{f'R1{i}': lambda: deep_returns('power button') for i in range(1, 4)}, **{f'R2{i}': lambda: deep_returns('lift') for i in range(1, 4)})[job]()
+        dict(R1=button, R2=lift, R3=long_button, R4=long_lift, R5=always, R6=large, R7=talk, R8=lambda: levels(False), R9=lambda: levels(True), R25=short_press, R26=short_press, **{f'R1{i}': lambda: deep_returns('power button') for i in range(1, 4)}, **{f'R2{i}': lambda: deep_returns('lift') for i in range(1, 4)})[job]()
     except Exception as wrong:
         broke(job, wrong)
     note('TABLE\n' + rules.table(job))
