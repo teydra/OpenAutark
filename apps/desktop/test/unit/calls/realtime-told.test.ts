@@ -44,6 +44,7 @@ async function openai(model = VOICE_DEFAULTS.openai) {
   const r = recorder();
   const opening = new OpenAiRealtime({ key: 'sk-test', connect }).open(config(model), r.events);
   last().message({ type: 'session.created' });
+  last().message({ type: 'session.updated' });
   const session = await opening;
   const socket = last();
   const items = () => socket.sent.filter((event) => event.type === 'conversation.item.create').map((event) => event.item);

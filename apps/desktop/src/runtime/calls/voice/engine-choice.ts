@@ -13,7 +13,7 @@ import type { Account } from '../../../shared/model/providers.ts';
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
-import { modelsToTry } from '../realtime/newest.ts';
+import { modelsToTry, type RefusedModels } from '../realtime/newest.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import type { RealtimeChoice } from '../realtime/setup.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
@@ -58,6 +58,13 @@ export function openedAs(candidate: EngineCandidate, model: string | undefined):
   const { perMinuteUsd: _price, ...offer } = candidate.offer;
   const usd = offer.id === 'gpt-live' ? GPT_LIVE_USD_PER_MIN : offer.id === 'codex-live' ? 0 : SOCKET_USD_PER_MIN[offer.id];
   return { ...one, model, offer: { ...offer, model, ...priced(offer.id, model, usd) } };
+}
+
+/** What a renewal opens for a voice that opened and never answered (voice-renew.ts): the tested GPT-Live in place of a newer one, which is left out for a while then. */
+export function afterMute(candidate: EngineCandidate | undefined, refused: RefusedModels): EngineCandidate | undefined {
+  if (candidate?.offer.id !== 'gpt-live' || !candidate.account || candidate.model === GPT_LIVE_MODEL) return candidate;
+  refused.add(candidate.account.id, candidate.model);
+  return openedAs(candidate, GPT_LIVE_MODEL);
 }
 
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';

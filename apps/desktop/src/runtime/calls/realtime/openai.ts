@@ -73,12 +73,15 @@ export class OpenAiRealtime implements VoiceEngine {
   }
 
   open(config: VoiceEngineConfig, events: VoiceEngineEvents, signal?: AbortSignal): Promise<VoiceEngineSession> {
+    const url = realtimeUrl(this.options.baseUrl, config.model);
+    const answers = url.startsWith('wss://api.openai.com/'); // OpenAI says whether it took the settings; a compatible server may not
     return openSocketSession({
-      connect: () => this.options.connect(realtimeUrl(this.options.baseUrl, config.model), { Authorization: `Bearer ${this.options.key}` }),
+      connect: () => this.options.connect(url, { Authorization: `Bearer ${this.options.key}` }),
       make: (socket) => new OpenAiSession(socket),
       events, signal, timeoutMs: this.options.timeoutMs,
       early(event, session) {
-        if (event.type === 'session.created') { session.configure(config); return true; }
+        if (event.type === 'session.created') { session.configure(config); return answers ? undefined : true; }
+        if (event.type === 'session.updated') return true;
         return event.type === 'error' ? refusal(event) : undefined;
       },
       closedEarly: (code, reason) => new (/api.?key|authentication/i.test(reason) ? Error : ModelRefused)(code === 1008 || code === 4001 ? KEY_REFUSED : 'The realtime connection closed.'),
@@ -384,7 +387,7 @@ function errorText(event: Record<string, unknown>): string {
   const error = (event.error ?? {}) as { code?: unknown; type?: unknown };
   const code = typeof error.code === 'string' ? error.code : typeof error.type === 'string' ? error.type : '';
   if (/invalid_api_key|authentication/i.test(code)) return KEY_REFUSED;
-  if (/model_not_found|not_found/i.test(code)) return 'This realtime model is not available for the account.';
+  if (/invalid_model|not_found/i.test(code)) return 'This realtime model is not available for the account.';
   if (/rate_limit|quota/i.test(code)) return 'The realtime model is rate limited right now.';
   return code ? `The realtime model reported an error (${code.replace(/[^a-z0-9_.-]/gi, '').slice(0, 60)}).` : 'The realtime model reported an error.';
 }

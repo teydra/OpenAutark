@@ -38,12 +38,18 @@ export const modelRefused = (error: unknown): boolean => error instanceof ModelR
 /** The first of `models` that opens, with its name. The last one is always tried, and its error is the one that counts. */
 export async function newestThatOpens<T extends object>(models: readonly string[], accountId: string, refused: RefusedModels, open: (model: string) => Promise<T>, onRefused: (model: string, error: Error) => void): Promise<T & { model: string }> {
   const last = models[models.length - 1];
+  const said: string[] = []; // refused in this open: held against them only once another one opened – else it was the account or an outage
+  const opens = async (model: string) => {
+    const opened = { ...await open(model), model };
+    for (const name of said) refused.add(accountId, name);
+    return opened;
+  };
   for (const model of models.slice(0, -1).filter((name) => !refused.has(accountId, name)).slice(0, NEW_TRIES)) {
-    try { return { ...await open(model), model }; } catch (error) {
+    try { return await opens(model); } catch (error) {
       if (!modelRefused(error)) throw error;
-      refused.add(accountId, model);
+      said.push(model);
       onRefused(model, error as Error);
     }
   }
-  return { ...await open(last), model: last };
+  return opens(last);
 }

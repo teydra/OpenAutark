@@ -2,8 +2,8 @@
 // behind the call's voice seam (shared/model/call-live.ts LiveVoiceEngine) – codex-live and gpt-live (WebRTC, the leg's
 // SDP offer, sideband in live-webrtc.ts), gpt-realtime and gemini-live (the provider's socket, audio through the leg's onAudio).
 // VoiceCalls (voice-calls.ts) decides which one a call runs on and holds the session; this file only builds the engine.
-//   – codex-live: GPT-Live on a ChatGPT plan through a Codex login (not an official OpenAI way; every place that offers it
-//     says so). The login's token is read when the call is created (login-token.ts) and lives only in this call's route.
+//   – codex-live: GPT-Live on a ChatGPT plan through a Codex login. OpenAI's docs name no audio for a plan login, so this way
+//     may end one day; the call then takes the next engine. The login's token is read when the call is created (login-token.ts) and lives only in this call's route.
 //   – gpt-live: the official GPT-Live on an OpenAI API key, paid at list price, so engine-choice.ts asks the cost lock first.
 // A key or token is read at the moment a session opens and lives in that engine's closure only.
 // On an API key the newest live model opens first and the tested one stands behind it (realtime/newest.ts).

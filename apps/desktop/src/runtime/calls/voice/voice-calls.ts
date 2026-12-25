@@ -41,7 +41,7 @@ import { HangUps } from './hang-up.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { Parting } from './parting.ts';
 import { answerBegins, answerEnds, neverArrived } from './arrival.ts';
-import { autoEngine, expectedLive, firstThatOpens, mouthOrder, openedAs, tryOrder, type EngineCandidate } from './engine-choice.ts';
+import { afterMute, autoEngine, expectedLive, firstThatOpens, mouthOrder, openedAs, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, nameSpeaker, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
@@ -214,7 +214,7 @@ export class VoiceCalls {
   private arrived(held: Held, ms: unknown): void {
     if (!neverArrived(held, ms, this.s.clock.now())) return;
     quiet(() => this.s.log.warn('call voice without sound', { callId: held.callId, ms }), undefined);
-    this.mute(held, held.gen);
+    this.mute(held, held.gen, false);
   }
 
   /** The call ended (or its voice did, with `reason`): every session of it closes, also one that connects, the hub lets go of them and the listeners hear it. */
@@ -297,13 +297,14 @@ export class VoiceCalls {
     return this.deps.engine?.(candidate) ?? engineFor(candidate, { services: this.deps.services, fetch: this.deps.fetch, connect: this.deps.connect, refused: this.refused, socketEngine: this.deps.socketEngine }, legs);
   }
 
-  /** The watchdog fired: a mouth closes; for the shared voice its leg is asked to offer again (a runtime leg through onRenew, a device as calls.voiceControl). */
-  private mute(held: Held, gen: number): void {
+  /** The watchdog fired: a mouth closes; for the shared voice its leg is asked to offer again (a runtime leg through onRenew, a device as calls.voiceControl). `silent`: the model never answered. */
+  private mute(held: Held, gen: number, silent = true): void {
     if (held.proven || held.closed || held.leaving || held.gen !== gen || this.voice(held.callId, held.key) !== held) return;
     if (held.mouth) { this.drop(held, 'it stayed mute'); return; }
-    const log = { callId: held.callId, engine: held.engine, renews: held.renews };
+    const log = { callId: held.callId, engine: held.engine, model: held.model, renews: held.renews };
     if (held.renews >= MUTE_RENEWS) { try { this.s.log.warn('call voice stays mute', log); } catch { /* no log */ } this.giveUp(held); return; }
     held.renews++; held.muteTimer = this.timers.set(() => this.giveUp(held), RENEW_MS); // now it waits for the new offer
+    if (silent) held.candidate = afterMute(held.candidate, this.refused);
     try { this.s.log.info('call voice mute: renewing its session', log); } catch { /* no log */ }
     if (held.leg === AUDIO_PORT_LEG) { for (const listener of this.renewers.get(held.callId) ?? []) { try { listener(); } catch { /* its own */ } } return; }
     this.control(held, { type: VOICE_RENEW });
@@ -315,10 +316,8 @@ export class VoiceCalls {
     if (held.leg !== AUDIO_PORT_LEG) this.drop(held, 'it stayed mute');
   }
 
-  /**
-   * The leg's new offer for a mute voice: the same engine opens again on it, takes the voice's standing rules, quiet mode,
-   * keyed facts and unanswered tells, and the old session closes. The hub keeps its session object – nothing else changes.
-   */
+  /** The leg's new offer for a mute voice: the same engine opens again on it, takes the voice's standing rules, quiet mode, keyed
+   *  facts and unanswered tells, and the old session closes. The hub keeps its session object; only its model may be another (mute). */
   private async renew(callId: string, legKey: string, offer: string): Promise<{ sdp: string; engine: VoiceEngineId }> {
     const held = this.voice(callId);
     if (!held || held.closed || held.leaving || !held.raw || !held.candidate || !held.config || !held.legs) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });
@@ -326,6 +325,7 @@ export class VoiceCalls {
     const gen = held.gen + 1;
     const opened = await this.engineOf(held.candidate, held.legs).open(held.config, this.events(held, held.candidate, gen), { offer, source: held.source }, whileHere(this.s.db));
     if (held.closed || held.leaving || this.voice(callId, held.key) !== held) { try { opened.session.close(); } catch { /* closed */ } throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
+    if (held.candidate.model !== held.model) { held.model = held.candidate.model; this.deps.hub?.()?.setVoiceModel(callId, held.model); }
     for (const text of swapIn(held, opened.session, gen, this.timers)) held.session?.tell(text); // through the session: the watchdog watches the new one too
     return { sdp: opened.answer ?? '', engine: held.engine };
   }

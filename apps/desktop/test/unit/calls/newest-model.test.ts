@@ -69,8 +69,19 @@ test('the last model is always tried and its error counts; of many new ones two 
   const p = provider({ a: new ModelRefused('a'), b: new ModelRefused('b'), c: new ModelRefused('c'), tested: new ModelRefused('the tested one') });
   await assert.rejects(p.open(['a', 'b', 'c', 'tested']), /^Error: the tested one$/);
   assert.deepEqual(p.tried, ['a', 'b', 'tested']);
-  await assert.rejects(p.open(['a', 'b', 'c', 'tested']), /the tested one/);
-  assert.deepEqual(p.tried, ['c', 'tested'], 'a and b are left out now');
+});
+
+test('what no model opens is held against none: credit used up, a limit or an outage keeps no good model out', async () => {
+  const answers: Record<string, Error | undefined> = { a: new ModelRefused('429'), b: new ModelRefused('429'), tested: new ModelRefused('429') };
+  const p = provider(answers);
+  await assert.rejects(p.open(['a', 'b', 'c', 'tested']), /429/);
+  await assert.rejects(p.open(['a', 'b', 'c', 'tested']), /429/);
+  assert.deepEqual(p.tried, ['a', 'b', 'tested'], 'the next call begins with the newest again');
+  answers.tested = undefined;
+  await p.open(['a', 'b', 'c', 'tested']);
+  assert.deepEqual(p.tried, ['a', 'b', 'tested']);
+  await p.open(['a', 'b', 'c', 'tested']);
+  assert.deepEqual(p.tried, ['c'], 'once one opened, a and b were the ones refused: they are left out');
 });
 
 test('an engine\'s own sentence with the refusal behind it goes on as well', async () => {
@@ -100,7 +111,7 @@ function gptLiveOpens(statusOf: (model: string) => number) {
   const services = { accounts: { apiKey: async () => 'sk-test' }, clock: { now: () => 1 }, log: { info() {}, warn: (_line: string, data: unknown) => warned.push(data) } } as unknown as RuntimeServices;
   const candidate = gptLive([GPT_LIVE_MODEL, NEWER, 'gpt-live-1']);
   const engine = engineFor(candidate, { services: () => services, fetch, connect: fakeConnect().connect }, { callId: 'call_1', conversationId: 'c1' });
-  const open = () => engine.open({ engine: 'gpt-live', model: candidate.model, instructions: 'I am Ava.', context: '', history: [], tools: false }, EVENTS, { offer: OFFER });
+  const open = (signal?: AbortSignal) => engine.open({ engine: 'gpt-live', model: candidate.model, instructions: 'I am Ava.', context: '', history: [], tools: false }, EVENTS, { offer: OFFER }, signal);
   return { asked, warned, open };
 }
 
@@ -127,6 +138,13 @@ test('GPT-Live: a refused newer model falls back to the tested one, also when to
 test('GPT-Live: a refused key asks once and says so', async () => {
   const live = gptLiveOpens(() => 401);
   await assert.rejects(live.open(), /The OpenAI API key was refused for GPT-Live\./);
+  assert.deepEqual(live.asked, [NEWER]);
+});
+
+test('GPT-Live: a hang-up while the newer model refuses opens no second one', async () => {
+  const hangUp = new AbortController();
+  const live = gptLiveOpens(() => { hangUp.abort(); return 404; });
+  await assert.rejects(live.open(hangUp.signal));
   assert.deepEqual(live.asked, [NEWER]);
 });
 

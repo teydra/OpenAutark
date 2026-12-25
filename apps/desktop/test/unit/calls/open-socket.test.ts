@@ -17,7 +17,7 @@ const config: VoiceEngineConfig = { model: 'm', instructions: 'be brief', histor
 const events = (log: string[]): VoiceEngineEvents => new Proxy({}, { get: (_target, name) => (...args: unknown[]) => { log.push(`${String(name)}${args.length ? `:${args[0]}` : ''}`); } }) as VoiceEngineEvents;
 
 const providers: Array<{ name: string; make(connect: ReturnType<typeof fakeConnect>['connect'], timeoutMs?: number): VoiceEngine; ready(socket: FakeSocket): void; refuse(socket: FakeSocket): void }> = [
-  { name: 'openai', make: (connect, timeoutMs) => new OpenAiRealtime({ key: 'k', connect, timeoutMs }), ready: (s) => s.message({ type: 'session.created' }), refuse: (s) => s.message({ type: 'error', error: { code: 'invalid_api_key' } }) },
+  { name: 'openai', make: (connect, timeoutMs) => new OpenAiRealtime({ key: 'k', connect, timeoutMs }), ready: (s) => { s.message({ type: 'session.created' }); s.message({ type: 'session.updated' }); }, refuse: (s) => s.message({ type: 'error', error: { code: 'invalid_api_key' } }) },
   { name: 'gemini', make: (connect, timeoutMs) => new GeminiLive({ key: 'k', connect, timeoutMs }), ready: (s) => { s.emit('open'); s.message({ setupComplete: {} }); }, refuse: (s) => s.close(1008) },
 ];
 
@@ -143,7 +143,22 @@ test('openai: an error message before the session stands is the key\'s or the mo
     return opening;
   };
   assert.ok(!(await fails('invalid_api_key') instanceof ModelRefused));
-  for (const code of ['model_not_found', 'rate_limit_exceeded', 'invalid_value']) assert.ok(await fails(code) instanceof ModelRefused, code);
+  for (const code of ['model_not_found', 'invalid_model', 'rate_limit_exceeded', 'invalid_value']) assert.ok(await fails(code) instanceof ModelRefused, code);
+});
+
+test('openai: a session stands once its settings are taken; a model that refuses them is left for the next one', async () => {
+  const refusing = fakeConnect();
+  const refused = new OpenAiRealtime({ key: 'k', connect: refusing.connect }).open(config, events([])).then(() => assert.fail('it opened'), (error: Error) => error);
+  refusing.last().message({ type: 'session.created' });
+  assert.equal((refusing.last().sent[0] as { type?: string }).type, 'session.update');
+  refusing.last().message({ type: 'error', error: { code: 'invalid_value' } });
+  assert.ok(await refused instanceof ModelRefused);
+  assert.notEqual(refusing.last().closedWith, undefined);
+
+  const server = fakeConnect(); // an OpenAI-compatible server may never say session.updated
+  const opening = new OpenAiRealtime({ key: 'k', baseUrl: 'http://127.0.0.1:9/v1', connect: server.connect }).open(config, events([]));
+  server.last().message({ type: 'session.created' });
+  (await opening).close();
 });
 
 test('one open path: neither adapter owns a timer or a cancel listener of its own', () => {

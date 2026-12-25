@@ -223,6 +223,13 @@ test('7.1.39: a refused key is told at once, no second model is tried', async (t
   assert.deepEqual(asked(fake), ['models/gemini-live-1']);
 });
 
+test('7.1.39: a chosen model is the only one a call tries, also with a newer one listed', () => {
+  const choice = realtimeChoice(setup('http://127.0.0.1:9', 'google:gemini-4-live', BOTH).services);
+  assert.equal(choice?.model, 'gemini-4-live');
+  assert.equal(choice?.models, undefined);
+  assert.deepEqual(realtimeChoice(setup('http://127.0.0.1:9', undefined, BOTH).services)?.models, ['gemini-live-1', 'gemini-4-live'], 'without a choice the newest goes first');
+});
+
 test('7.1.39: the newest model\'s quota is used up → the call opens with the tested one; both used up → the call says so', async (t) => {
   const why = 'You exceeded your current quota, please check your plan and billing details.'; // Google's own words on 25.12.2026, with 1011
   for (const only of [['gemini-live-1'], undefined]) {
