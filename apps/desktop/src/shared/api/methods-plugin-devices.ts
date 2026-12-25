@@ -13,8 +13,11 @@ export type PluginTargets = 'mine' | 'company' | string[];
 /** How far an order is at a PC. `waits`: it has not said anything of it yet, for example because it is off. */
 export type PluginOrderStage = 'waits' | 'works' | 'asks' | 'done' | 'failed' | 'ended';
 
-/** Why a PC did not do it, or does it later (`offline`: it cannot reach the store). */
-export type PluginOrderWhy = 'newer' | 'out' | 'gone' | 'changed' | 'more' | 'offline' | 'space' | 'other';
+/**
+ * Why a PC did not do it, or does it later (`offline`: it cannot reach the store). With `ended`: somebody there said `no`, the
+ * plugin is `absent` there, or the person there did it their `own` way; without one of these another order counts there.
+ */
+export type PluginOrderWhy = 'newer' | 'out' | 'gone' | 'changed' | 'more' | 'offline' | 'space' | 'other' | 'no' | 'absent' | 'own';
 
 export type PluginWant = 'install' | 'pause' | 'resume' | 'remove';
 
@@ -56,8 +59,11 @@ export interface PluginDevice {
   plugins: PluginThere[];
   /** The icon bars this PC keeps, by the public key of the device that shows them; only between PCs of one person. */
   bars: PluginBarThere[];
-  /** What this person ordered for it: of each plugin the order that counts there. */
-  orders: { plugin: string; want: PluginWant; stage: PluginOrderStage; why?: PluginOrderWhy }[];
+  /**
+   * What this person ordered for it: of each plugin the order that counts there. `now`: it was done, and since then somebody
+   * there changed it, so this is how the plugin stands there.
+   */
+  orders: { plugin: string; want: PluginWant; stage: PluginOrderStage; why?: PluginOrderWhy; now?: PluginThere['is'] }[];
 }
 
 /** What somebody ordered for this PC and nobody has said yes to. */
@@ -68,11 +74,16 @@ export interface PluginAsk {
   /** A readable form of its name in the store; the author's own title is not in it. */
   name: string;
   want: PluginWant;
-  /** The version an install means: the hash plugins.install calls `shown`. */
+  /**
+   * The version a yes installs here: the hash plugins.install calls `shown`. Also with `pause` and `resume`, when this PC
+   * missed the install they stand on.
+   */
   shown?: string;
   /** It has a program or uses the internet, so the person ticks that once more (`agreed`). */
   ask: boolean;
   by: string;
+  /** This person ordered it themselves, on another device. */
+  own?: true;
   /** Whose PC brought it here, when that was a third person's. */
   over?: string;
   on: 'device' | 'mine' | 'company';

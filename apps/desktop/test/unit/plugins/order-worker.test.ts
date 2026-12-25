@@ -4,15 +4,18 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { barOf, orderKey, reportKey, type Order } from '../../../src/runtime/plugins/orders/order.ts';
+import { barOf, orderKey, reportKey, type First, type Order } from '../../../src/runtime/plugins/orders/order.ts';
 import { OWN_BAR } from '../../../src/shared/model/plugins.ts';
 import { until, version } from './code-helpers.ts';
 import { COMPANY, of, on } from './order-helpers.ts';
 import { idOf, pc } from './order-pc.ts';
-import { inPlugins, install, LIST } from './store-helpers.ts';
+import { inPlugins, install, LIST, type Entry } from './store-helpers.ts';
 
 const CLOCK = 'ada.clock';
 const PAGE = { 'index.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
+/** An install whose own row is gone: a pause or a resume took its place and hands it on. */
+const missed = ({ commit, hash, dashboard, program, internet }: Entry, n = 900): First => ({ id: idOf(n), pin: { commit, hash }, access: { dashboard, program, internet } });
+const aWhile = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 300); });
 
 test('my order on my other PC installs exactly that version, says nothing, and is done once', async (t) => {
   const { s, w, rows, notices, worker, send, stands, here } = await pc(t, 'ada-2');
@@ -157,6 +160,76 @@ test('a pause that was ordered ends by an order; one of the person\'s own does n
   w.set({ paused: ['clock'] });
   await stands(send(entry, COMPANY, 'human', { want: 'resume' }), 'ended');
   assert.deepEqual(w.state.paused, ['clock']);
+});
+
+test('a PC that was off while a plugin was installed and paused everywhere gets it paused, and runs it once that goes on', async (t) => {
+  const { s, w, rows, send, stands, here } = await pc(t, 'ada-2');
+  const entry = s.put(CLOCK, { ...PAGE, 'plugin.ts': version('one') });
+  const first = missed(entry);
+  await stands(send(entry, of('human'), 'human', { want: 'pause', first }), 'done');
+  assert.ok(here());
+  assert.deepEqual(w.state.paused, ['clock']);
+  assert.equal(rows.note(first.id)?.stage, 'done');
+  await aWhile();
+  assert.deepEqual(w.ran(), [], 'its program never ran, not even for a moment');
+  await stands(send(entry, of('human'), 'human', { want: 'resume', first }), 'done');
+  await until('its program runs', () => w.ran().some(({ name }) => name === 'one'));
+  assert.deepEqual(w.state.paused, []);
+});
+
+test('what was removed here by hand stays away when the plugin is paused or goes on everywhere', async (t) => {
+  const { s, w, rows, send, stands, here } = await pc(t, 'ada-2');
+  const entry = s.put(CLOCK, PAGE);
+  const installed = send(entry, of('human'), 'human');
+  await stands(installed, 'done');
+  await w.plugins.remove('clock');
+  const pause = send(entry, of('human'), 'human', { want: 'pause', first: { ...missed(entry), id: installed.id } });
+  await stands(pause, 'ended');
+  assert.equal(rows.note(pause.id)?.why, 'absent');
+  assert.equal(here(), false);
+
+  await install(w, CLOCK); // back by hand, before this PC heard of a second install
+  const first = missed(entry);
+  await stands(send(entry, of('human'), 'human', { want: 'pause', first }), 'done');
+  assert.deepEqual(w.state.paused, ['clock']);
+  await w.plugins.remove('clock');
+  await stands(send(entry, of('human'), 'human', { want: 'resume', first }), 'ended');
+  assert.equal(here(), false, 'the pause found it here, so that install is settled');
+});
+
+test('a pause that brings a plugin here asks like an install, and a no holds for the resume after it', async (t) => {
+  const { s, w, rows, notices, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
+  const entry = s.put(CLOCK, PAGE);
+  const first = missed(entry);
+  const pause = send(entry, COMPANY, 'human', { want: 'pause', first });
+  await stands(pause, 'asks');
+  assert.match(notices[0].title, /^May Autark install “Clock” on this PC\?$/);
+  assert.match(notices[0].body, /ada\.clock/, 'whose it is stands there too');
+  assert.deepEqual(worker.waiting().map(({ installs }) => installs), [first]);
+  assert.equal(worker.answer(worker.waiting()[0].mark, false), true);
+  await stands(pause, 'ended');
+  assert.equal(rows.note(pause.id)?.why, 'no');
+  const resume = send(entry, COMPANY, 'human', { want: 'resume', first });
+  await stands(resume, 'ended');
+  assert.equal(rows.note(resume.id)?.why, 'absent');
+  assert.equal(here(), false);
+
+  const second = send(entry, COMPANY, 'human', { want: 'pause', first: missed(entry, 901) });
+  await stands(second, 'asks');
+  assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
+  await stands(second, 'done');
+  assert.ok(here());
+  assert.deepEqual(w.state.paused, ['clock']);
+});
+
+test('a yes counts for the person who gave it, not for whoever has the PC a moment later', async (t) => {
+  const { s, rows, worker, given, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
+  const one = send(s.put(CLOCK, PAGE), COMPANY, 'human');
+  await stands(one, 'asks');
+  assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
+  given('per_dan');
+  await aWhile();
+  assert.deepEqual([here(), rows.note(one.id)?.stage], [false, 'asks']);
 });
 
 test('an order to remove takes only what came by such an order', async (t) => {

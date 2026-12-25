@@ -5,7 +5,7 @@
 
 import type { PluginAsk, PluginDevice, PluginOrderWhy, PluginStanding, PluginWant } from '../../shared/api/methods-plugin-devices.ts';
 import type { StoreLook } from '../../shared/api/methods-plugin-store.ts';
-import { pluginKind } from '../../shared/model/plugins.ts';
+import { showsOn } from '../../shared/model/plugins.ts';
 import { thePc } from './place.ts';
 import { BIN } from './store-words.ts';
 
@@ -24,9 +24,13 @@ export const deviceName = ({ name, user }: PluginDevice, here: boolean): string 
 export function notFor(device: PluginDevice, look: Fits): string | undefined {
   if (device.kind === 'pc') return device.install === 'no' ? 'cannot be installed there' : undefined;
   if (!look.dashboard) return 'has no dashboard to show there';
-  if (look.devices !== undefined && look.devices !== pluginKind(device.kind)) return look.devices === 'pc' ? 'not for phones' : 'only for phones';
+  if (!showsOn(look.devices, device.kind)) return look.devices === 'pc' ? 'not for phones' : 'only for phones';
   return undefined;
 }
+
+/** Said before the yes when its dashboard is not for every kind of device: installed on a PC, one for phones shows on the phones. */
+export const showsWhere = ({ devices, dashboard }: Fits): string[] =>
+  (dashboard && devices !== undefined ? [`Its dashboard shows on ${devices === 'pc' ? 'PCs' : 'phones'} only.`] : []);
 
 /** What the yes comes to on a device. */
 export function comesTo(device: PluginDevice, look: Pick<StoreLook, 'id' | 'shown'> & Fits): string {
@@ -34,9 +38,11 @@ export function comesTo(device: PluginDevice, look: Pick<StoreLook, 'id' | 'show
   if (not) return not;
   if (device.kind !== 'pc') return device.id === undefined ? 'looks through another PC of yours: choose that PC too' : `shows its dashboard, from ${thePc}`;
   const there = device.plugins.find(({ store, is }) => store === look.id && is !== 'absent');
-  if (there?.hash === look.shown) return 'has this version already';
+  const paused = there?.is === 'paused';
+  if (there?.hash === look.shown) return `has this version already${paused ? ', paused' : ''}`;
   const does = there ? 'updates' : 'installs';
-  const text = device.install === 'ask' ? `asks for a yes there${device.online ? '' : ' when it is back online'}` : `${does} ${device.online ? 'now' : 'when it is back online'}`;
+  const how = device.install === 'ask' ? `asks for a yes there${device.online ? '' : ' when it is back online'}` : `${does} ${device.online ? 'now' : 'when it is back online'}`;
+  const text = paused ? `${how}; it stays paused` : how;
   return device.knows ? text : `${text}; it may need a newer Autark first`;
 }
 
@@ -45,18 +51,20 @@ const DID: Record<PluginWant, string> = { install: 'installed', pause: 'paused',
 const WHY: Record<PluginOrderWhy, string> = {
   newer: 'the store has a newer version by now. Install that one', out: 'it was taken out of the store', gone: 'the store no longer lists it',
   changed: 'its files were changed there', more: 'it can access more than you were shown', offline: 'the store could not be reached',
-  space: 'there is no room left', other: 'something went wrong there. Look at Settings, Plugins on that PC',
+  space: 'there is no room left', other: 'something went wrong there. Order it again; that PC wrote the reason into its log',
+  no: 'somebody there said no', absent: 'it is not there', own: 'somebody there set it another way themselves',
 };
+const NOW: Record<NonNullable<DeviceOrder['now']>, string> = { on: 'it runs there again', paused: 'it is paused there', absent: 'it is not there any more' };
 
 /** How far an order is at a device. */
-export function stands({ want, stage, why }: DeviceOrder, { online, knows }: Pick<PluginDevice, 'online' | 'knows'>): string {
+export function stands({ want, stage, why, now }: DeviceOrder, { online, knows, install }: Pick<PluginDevice, 'online' | 'knows' | 'install'>): string {
   switch (stage) {
-    case 'waits': return !online ? `${DOES[want]} when it is back online` : knows ? 'has not answered yet' : 'has not answered yet; it may need a newer Autark first';
+    case 'waits': return !online ? `${install === 'ask' ? 'asks for a yes there' : DOES[want]} when it is back online` : knows ? 'has not answered yet' : 'has not answered yet; it may need a newer Autark first';
     case 'works': return why === 'offline' ? "can't reach the store, and tries again by itself" : online ? 'is working on it' : 'had begun, and goes on when it is back online';
     case 'asks': return 'waits for a yes there';
-    case 'done': return DID[want];
+    case 'done': return now === undefined ? DID[want] : `${DID[want]}, but ${want === 'remove' ? 'it is there again' : NOW[now]}`;
     case 'failed': return `not ${DID[want]}: ${WHY[why ?? 'other']}`;
-    case 'ended': return 'not done: somebody there said no, or another order counts there';
+    case 'ended': return `not ${DID[want]}: ${why === undefined ? 'another order counts there' : WHY[why]}`;
   }
 }
 
@@ -67,6 +75,9 @@ export const THEIR_BAR = 'Switch off what you do not want to see on that device;
 export const OWN_FOLDER = 'Not from the store, so it can be paused or removed only on that PC';
 export const GOES_THERE = 'Its folder goes to the trash there, and what it saved there is deleted. What it wrote in chats and tasks stays.';
 export const GOES_HERE = `Its folder goes to ${BIN}, and what it saved is deleted. What it wrote in chats and tasks stays.`;
+/** For a plugin that an order for several devices would still bring there. */
+export const NOT_THERE = 'Do not install there';
+export const STAYS_WIDE = 'Your order goes on counting for the other devices.';
 const NOT_SAID = 'It has not told this PC what it has. It may need a newer Autark first, or to be online once.';
 
 /** The bar was set from here, and the PC that keeps it has not done so yet. */
@@ -90,6 +101,8 @@ export const pluginsHint = ({ user }: PluginDevice): string => (user === undefin
 // ---- orders ----
 
 export const ORDERS_HINT = 'A PC that is linked later follows an order for all devices too. When you take an order back, what it did already stays.';
+/** A name in the store can be anybody's, so whose it is stands beside it. */
+export const byOwner = (name: string, plugin: string): string => `${name} by ${plugin.split('.')[0]}`;
 export const WANTS: Record<PluginWant, string> = { install: 'Install', pause: 'Pause', resume: 'Resume', remove: 'Remove' };
 
 const placeOf = (want: PluginWant, on: PluginStanding['on']): string =>
@@ -100,5 +113,5 @@ export const standsWide = ({ want, on, gone }: Pick<PluginStanding, 'want' | 'on
   `${WANTS[want]} ${placeOf(want, on)}${gone ? '. It was ordered on a device that is not linked any more, so no PC follows it' : ''}`;
 
 /** Who wants it, and for what; also when it came here over the PC of a third person. */
-export const askedBy = ({ by, over, on }: Pick<PluginAsk, 'by' | 'over' | 'on'>): string =>
-  `Ordered by ${by} for ${on === 'company' ? 'the whole company' : on === 'mine' ? 'all their devices' : thePc}${over === undefined ? '' : `. It came here over a PC of ${over}`}`;
+export const askedBy = ({ by, own, over, on }: Pick<PluginAsk, 'by' | 'own' | 'over' | 'on'>): string =>
+  `${own ? 'You ordered this on another device, for' : `Ordered by ${by} for`} ${on === 'company' ? 'the whole company' : on === 'mine' ? `all ${own ? 'your' : 'their'} devices` : thePc}${over === undefined ? '' : `. It came here over a PC of ${over}`}`;

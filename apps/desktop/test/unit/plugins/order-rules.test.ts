@@ -43,6 +43,23 @@ test('what is no order is none', () => {
   assert.deepEqual(more, order(COMPANY, 'human'), 'what is not known here is left out');
 });
 
+test('a pause and a resume say which install they stand on; one that is no install makes no order, and a removal carries none', () => {
+  const first = { id: 'a'.repeat(16), pin: PIN, access: ACCESS };
+  const bare: Order = { scope: COMPANY, plugin: 'ada.clock', orderer: 'human', id: 'f'.repeat(16), want: 'pause', device: 'ada-1' };
+  for (const want of ['pause', 'resume'] as const) {
+    for (const one of [{ ...bare, want, first }, { ...bare, want, first: { ...first, show: ['ada-1'] } }]) {
+      assert.deepEqual(readOrder(orderKey(one), JSON.parse(JSON.stringify(orderState(one)))), one);
+    }
+  }
+  const state = { ...orderState(bare), first };
+  assert.ok(readOrder(orderKey(bare), state));
+  for (const [why, bad] of [
+    ['a list', [first]], ['a word', 'a'.repeat(16)], ['no id', { ...first, id: undefined }], ['a long id', { ...first, id: '0'.repeat(17) }],
+    ['no version', { ...first, pin: undefined }], ['a short hash', { ...first, pin: { ...PIN, hash: 'ab' } }], ['no access', { ...first, access: undefined }],
+  ] as const) assert.equal(readOrder(orderKey(bare), { ...state, first: bad }), undefined, why);
+  assert.deepEqual(readOrder(orderKey(bare), { ...state, want: 'remove' }), { ...bare, want: 'remove' });
+});
+
 const BAR = { off: ['clock'], order: ['weather', 'Mein Plugin', 'clock'] };
 const barOrder = (scope: Scope, orderer: string, of = 'ada-phone'): Order => {
   const { pin: _pin, access: _access, ...rest } = order(scope, orderer, { plugin: barOf(of), want: 'bar', bar: BAR });

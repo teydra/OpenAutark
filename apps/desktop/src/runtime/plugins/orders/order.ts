@@ -35,7 +35,22 @@ export interface Pin { commit: string; hash: string }
 /** One device's icon bar: the folder names the person unticked, and their order, as the settings keep them. */
 export interface Bar { off: string[]; order: string[] }
 
-export interface Order extends Address {
+/** What an install says. */
+export interface Install {
+  /** The version, and what it could access as the orderer was shown it. */
+  pin: Pin;
+  access: PluginParts;
+  /**
+   * The public keys of the devices its dashboard shows on, when the person chose them one by one. Absent: on every device.
+   * It counts only from the person themselves (worker.ts).
+   */
+  show?: string[];
+}
+
+/** An install by the name of the order that said it. */
+export interface First extends Install { id: string }
+
+export interface Order extends Address, Partial<Install> {
   /** Its own name: ordered again, it is another one. A PC notes by it what it has done. */
   id: string;
   want: Want;
@@ -43,14 +58,11 @@ export interface Order extends Address {
   device: string;
   /** For one PC: the record id of the person whose PC it was then. Given to somebody else, that PC is not meant any more. */
   whose?: string;
-  /** With `install`: the version, and what it could access as the orderer was shown it. */
-  pin?: Pin;
-  access?: PluginParts;
   /**
-   * With `install`: the public keys of the devices its dashboard shows on, when the person chose them one by one. Absent: on
-   * every device. It counts only from the person themselves (worker.ts).
+   * With `pause` and `resume`: the install it stands on. There is one row for each place, so a pause takes the install's: a PC
+   * that was off all the time learns from here what it missed.
    */
-  show?: string[];
+  first?: First;
   /** With `bar`. */
   bar?: Bar;
 }
@@ -104,19 +116,31 @@ function readBar(value: unknown): Bar | undefined {
   return off && order ? { off, order } : undefined;
 }
 
+const installState = ({ pin, access, show }: Partial<Install>): Record<string, unknown> => ({
+  ...(pin ? { pin: { ...pin } } : {}), ...(access ? { access: { ...access } } : {}), ...(show ? { show: [...show] } : {}),
+});
+
+/** An install needs its version and its access. */
+function readInstall({ pin, access: parts, show }: Record<string, unknown>): Install | undefined {
+  const access = readAccess(parts);
+  if (!access || !isRecord(pin) || !matches(pin.commit, COMMIT) || !matches(pin.hash, HASH)) return undefined;
+  if (show !== undefined && !(Array.isArray(show) && show.length <= MAX_SHOWN && show.every((key) => matches(key, DEVICE_KEY)))) return undefined;
+  return { pin: { commit: pin.commit, hash: pin.hash }, access, ...(show === undefined ? {} : { show: [...new Set(show as string[])] }) };
+}
+
 /** What an order's row holds beside its key. */
-export function orderState({ id, want, device, whose, pin, access, show, bar }: Order): Record<string, unknown> {
+export function orderState({ id, want, device, whose, first, bar, ...install }: Order): Record<string, unknown> {
   return {
-    id, want, device, ...(whose ? { whose } : {}), ...(pin ? { pin: { ...pin } } : {}), ...(access ? { access: { ...access } } : {}),
-    ...(show ? { show: [...show] } : {}), ...(bar ? { bar: { off: [...bar.off], order: [...bar.order] } } : {}),
+    id, want, device, ...(whose ? { whose } : {}), ...installState(install), ...(first ? { first: { id: first.id, ...installState(first) } } : {}),
+    ...(bar ? { bar: { off: [...bar.off], order: [...bar.order] } } : {}),
   };
 }
 
-/** An order as it arrived, or undefined when it is none: an install needs its version and its access, one for a single PC says whose that was. */
+/** An order as it arrived, or undefined when it is none: one for a single PC says whose that was. */
 export function readOrder(key: string, state: unknown): Order | undefined {
   const address = readOrderKey(key);
   if (!address || !isRecord(state)) return undefined;
-  const { id, want, device, whose, pin } = state;
+  const { id, want, device, whose, first } = state;
   if (!matches(id, ORDER_ID) || !matches(device, DEVICE_KEY) || !WANTS.includes(want as Want)) return undefined;
   if ((want === 'bar') !== (barIn(address.plugin) !== undefined)) return undefined;
   const order: Order = { ...address, id, want: want as Want, device };
@@ -128,20 +152,23 @@ export function readOrder(key: string, state: unknown): Order | undefined {
     const bar = readBar(state.bar);
     return bar && { ...order, bar };
   }
-  if (order.want !== 'install') return order;
-  const access = readAccess(state.access);
-  if (!access || !isRecord(pin) || !matches(pin.commit, COMMIT) || !matches(pin.hash, HASH)) return undefined;
-  const { show } = state;
-  if (show !== undefined && !(Array.isArray(show) && show.length <= MAX_SHOWN && show.every((key) => matches(key, DEVICE_KEY)))) return undefined;
-  return { ...order, pin: { commit: pin.commit, hash: pin.hash }, access, ...(show === undefined ? {} : { show: [...new Set(show as string[])] }) };
+  if (order.want === 'install') {
+    const install = readInstall(state);
+    return install && { ...order, ...install };
+  }
+  if (order.want === 'remove' || first === undefined) return order;
+  const install = isRecord(first) ? readInstall(first) : undefined;
+  return install && isRecord(first) && matches(first.id, ORDER_ID) ? { ...order, first: { id: first.id, ...install } } : undefined;
 }
 
 /**
  * Why a PC did not do what an order says. `newer`: the store lists another version by now. `out`: the store took it out.
  * `gone`: the store no longer lists it. `changed`: its files were changed on that PC. `more`: it can access more than the
- * orderer was shown. `offline`: the store could not be reached. `space`: no room. `other`: that PC's own page says more.
+ * orderer was shown. `offline`: the store could not be reached. `space`: no room. `other`: that PC's log says more.
+ * Why it no longer counts there (`ended`): `no`: somebody there said no. `absent`: the plugin is not there, so there is nothing
+ * to pause. `own`: the person there installed or paused it themselves. Without one of these another order counts there.
  */
-export const WHYS = ['newer', 'out', 'gone', 'changed', 'more', 'offline', 'space', 'other'] as const;
+export const WHYS = ['newer', 'out', 'gone', 'changed', 'more', 'offline', 'space', 'other', 'no', 'absent', 'own'] as const;
 export type Why = (typeof WHYS)[number];
 /** Where an order stands on a PC. `asks`: it waits for a yes there. `ended`: it no longer counts there. */
 export const STAGES = ['works', 'asks', 'done', 'failed', 'ended'] as const;

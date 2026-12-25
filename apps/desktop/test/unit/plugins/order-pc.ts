@@ -28,6 +28,7 @@ export async function pc(t: TestContext, key: string, options: WorldOptions = {}
   const { db } = w.fixture.services;
   const people = company();
   const me = people.side(key);
+  let { user } = me;
   const rows = new OrderRows(db);
   const notices: Array<Pick<NotificationInput, 'title' | 'body' | 'route'>> = [];
   const online = new Set<string>();
@@ -36,7 +37,7 @@ export async function pc(t: TestContext, key: string, options: WorldOptions = {}
   let news = 0;
   let ordered = 0;
   const numbers = {
-    ...people.known, users: () => people.users, self: () => ({ device: me.device.n, user: me.user.n }), device: (n: number) => people.devices.find((one) => one.n === n),
+    ...people.known, users: () => people.users, self: () => ({ device: me.device.n, user: user.n }), device: (n: number) => people.devices.find((one) => one.n === n),
     devices: () => people.devices.filter(({ removedAt }) => removedAt === undefined),
   } as unknown as Numbers;
   const shared = {
@@ -70,5 +71,7 @@ export async function pc(t: TestContext, key: string, options: WorldOptions = {}
     },
     stands: ({ id }: Order, stage: Stage) => until(`${id} is ${stage}, not ${JSON.stringify(rows.note(id))}`, () => rows.note(id)?.stage === stage),
     here: () => existsSync(w.dir('clock')),
+    /** This PC is somebody else's from now on. */
+    given: (ref: string) => { user = people.users.find((one) => one.ref === ref)!; },
   };
 }

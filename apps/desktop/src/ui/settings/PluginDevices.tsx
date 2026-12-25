@@ -13,8 +13,8 @@ import { barThere, moved, ticked, titleThere, type BarSaid, type DeviceBar } fro
 import { cancelOrder, changeBarOf, deviceList, hereDevice, isHere, orderOn, otherDevice, setDevice, several } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { Group, Row, Select, Toggle, useInline } from './controls.tsx';
-import { barWaits, deviceName, noBar, noPlugins, OWN_FOLDER, pluginsHint, stands, THEIR_BAR, WHICH_HINT } from './device-words.ts';
-import { Acts, askToRemove, menuOf, type Act } from './PluginOrders.tsx';
+import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, stands, STAYS_WIDE, THEIR_BAR, WHICH_HINT } from './device-words.ts';
+import { Acts, askToRemove, menuOf, orderAgain, type Act } from './PluginOrders.tsx';
 
 /** Which device the page is about. It begins with this one again each time the page opens, and when a link names a plugin. */
 export function WhichDevice({ entry }: { entry: string | undefined }) {
@@ -62,12 +62,17 @@ function ThereRow({ device, id, there }: { device: PluginDevice; id: string | un
   const open = deviceList.value?.orders.find((one) => one.plugin === id && one.on === 'device' && one.device === device.key);
   const tell = (want: 'pause' | 'resume' | 'remove') => () => orderOn(id!, want, [device.key]);
   const run = (call: () => Promise<unknown>) => () => void inline.run(call);
-  const acts: Act[] = id === undefined ? []
-    : open ? (can('plugins.cancel') ? [{ label: 'Take back', run: run(() => cancelOrder(open.key)) }] : [])
-      : !can('plugins.order') ? [] : [
-        ...(!there ? [] : there.is === 'paused' ? [{ label: 'Resume', run: run(tell('resume')) }] : [{ label: 'Pause', run: run(tell('pause')) }]),
-        { label: 'Remove', danger: true, run: () => askToRemove(inline, title, `from “${device.name}”`, tell('remove')) },
-      ];
+  const failed = order?.stage === 'failed';
+  const told = !can('plugins.order') || (open && !failed && order?.stage !== 'ended') ? [] // one order at a time
+    : there ? [
+      there.is === 'paused' ? { label: 'Resume', run: run(tell('resume')) } : { label: 'Pause', run: run(tell('pause')) },
+      { label: 'Remove', danger: true, run: () => askToRemove(inline, title, `from “${device.name}”`, tell('remove')) },
+    ] : open ? [] : [{ label: NOT_THERE, run: () => inline.ask({ title: `Leave “${device.name}” out?`, body: `${title} is not installed there. ${STAYS_WIDE}`, yes: NOT_THERE, calm: true, run: tell('remove') }) }];
+  const acts: Act[] = id === undefined ? [] : [
+    ...(failed && order.want === 'install' && can('plugins.install') ? [orderAgain(inline, id, device.key)] : []),
+    ...(open && can('plugins.cancel') ? [{ label: 'Take back', run: run(() => cancelOrder(open.key)) }] : []),
+    ...told,
+  ];
   return (
     <Row menu={menuOf(acts)} inline={inline} label={<><PluginIcon plugin={{ title }} /><span>{title}</span></>}
       hint={<>

@@ -303,6 +303,7 @@ export class PluginStore {
     const record = { ...recordOf(entry, side.files, access), at: this.deps.now(), by: 'order', came: order.came(here?.record), ...(stars === undefined ? {} : { stars }) };
     const { name, own } = here ? await this.update(here, side, record, 0, order.still) : { name: await this.first(id, side, record, order.still), own: false };
     this.sides.taken(id);
+    order.placed?.(name);
     this.deps.plugins().changed();
     if (order.clicked && access.program && !own) await this.yes(name, side.files);
     return name;

@@ -30,6 +30,9 @@ export const pluginKind = (kind: DeviceKind | 'web'): PluginDevices => (kind ===
 /** The same where only the bar's key is known: nearly everything that looks through this PC is a phone. */
 const kindOf = (device: string): PluginDevices => (device === OWN_BAR ? 'pc' : 'phone');
 
+/** Whether a dashboard made for `devices` shows on a device of this kind; made for no kind in particular, it shows on all. */
+export const showsOn = (devices: PluginDevices | undefined, kind: Parameters<typeof pluginKind>[0]): boolean => devices === undefined || devices === pluginKind(kind);
+
 /** Whether a plugin was installed for other devices only. */
 const isElsewhere = (choice: PluginChoice | undefined, id: string, device: string): boolean => onlyOn(choice, id)?.includes(device) === false;
 

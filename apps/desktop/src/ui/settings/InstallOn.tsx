@@ -19,10 +19,10 @@ const MANY = 6;
 
 /**
  * Where a question begins: at the device the page is set to, else at this one. What was ordered for all devices or the company
- * goes there again with a new version. `others`: it is here already, so other devices are meant.
+ * goes there again with a new version. `others`: it is here already, so other devices are meant. `key`: this one is.
  */
-export function beginOf(look: StoreLook, others: boolean): Choice {
-  const other = otherDevice.value;
+export function beginOf(look: StoreLook, others: boolean, key?: string): Choice {
+  const other = key === undefined ? otherDevice.value : deviceList.value?.devices.find((device) => device.key === key);
   if (other && notFor(other, look) === undefined) return { on: 'chosen', keys: [other.key] };
   const { id } = look;
   const list = deviceList.value;
@@ -47,14 +47,14 @@ export function reached({ on, keys }: Choice): PluginDevice[] {
   }
 }
 
-/** The PCs its folder lands on, and how a sentence calls them. A phone or a browser means the PC it looks through. */
-export function landsOn(choice: Choice): { pc: string; others: boolean } {
+/** The PCs its folder lands on, and how a sentence calls them; `here`: this one too. A phone or a browser means the PC it looks through. */
+export function landsOn(choice: Choice): { pc: string; here: boolean; others: boolean } {
   const devices = reached(choice);
   const self = deviceList.value?.devices.find((device) => device.self);
   const pcs = new Set(devices.filter(({ kind }) => kind === 'pc'));
   if (self && devices.some(({ kind, id }) => kind !== 'pc' && id !== undefined)) pcs.add(self);
   const [first] = pcs;
-  return { pc: pcs.size > 1 ? 'each of these PCs' : first && !first.self ? `“${first.name}”` : thePc, others: [...pcs].some(({ user }) => user !== undefined) };
+  return { pc: pcs.size > 1 ? 'each of these PCs' : first && !first.self ? `“${first.name}”` : thePc, here: !first || (self !== undefined && pcs.has(self)), others: [...pcs].some(({ user }) => user !== undefined) };
 }
 
 /** `begun`: it is installed here already, so "This device" is no choice. */

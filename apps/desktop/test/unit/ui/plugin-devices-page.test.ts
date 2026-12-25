@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type { PluginDevice, PluginStanding } from '../../../src/shared/api/methods-plugin-devices.ts';
 import type { StoreLook } from '../../../src/shared/api/methods-plugin-store.ts';
 import { test } from '../../helpers/esbuild-gate.ts';
-import { code, desk, device, having, ID, kim, laptop, look, ordered, phone, REPO, standing, store } from '../../helpers/plugin-devices.ts';
+import { code, desk, device, having, ID, kim, laptop, look, ordered, phone, REPO, standing, store, there } from '../../helpers/plugin-devices.ts';
 import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 
 const here = plugin('tides', { store: { id: ID, owner: 'maria-k', url: REPO, since: '2027-01-05' } });
@@ -64,6 +64,20 @@ test('a phone shows the dashboard: not one without a dashboard or for PCs, but o
   assert.deepEqual(await says({ dashboard: false }), ['has no dashboard to show there', 'Phone (off)']);
   const { id: _, ...elsewhere } = phone;
   assert.deepEqual(await says({}, elsewhere), ['looks through another PC of yours: choose that PC too', 'Phone']);
+});
+
+test('said before the yes: where its dashboard shows when that is not everywhere, and that a paused plugin stays paused', async () => {
+  const says = async (more: Parameters<typeof look>[0]) => asked((await begin({ devices: having([desk, laptop]), install: [look(more)] })).text());
+  assert.match(await says({ devices: 'phone' }), /Its dashboard shows on phones only\./);
+  assert.match(await says({ devices: 'pc' }), /Its dashboard shows on PCs only\./);
+  assert.doesNotMatch(await says({}), /shows on/);
+  assert.doesNotMatch(await says({ devices: 'pc', dashboard: false }), /shows on/);
+  const paused = (key: string, hash: string) => device(key, { plugins: [there('tides', { is: 'paused', hash })] });
+  const at = await begin({ devices: having([desk, paused('attic', 'first'), paused('barn', 'old'), device('cellar', { online: false, install: 'ask' })]), install: [look()] });
+  await at.choose('Chosen devices');
+  for (const said of ['Attic · has this version already, paused', 'Barn · updates now; it stays paused', 'Cellar · asks for a yes there when it is back online']) {
+    assert.ok(asked(at.text()).includes(said), said);
+  }
 });
 
 test('all of mine and the whole company go out as such, and a program on the PC of somebody else is said', async () => {
@@ -125,6 +139,10 @@ test('after the yes each device says how far it is, without a click; many fold i
   for (const [one, words] of [
     [ordered(online, 'works'), 'Laptop: is working on it'], [ordered(online, 'works', 'offline'), "Laptop: can't reach the store, and tries again by itself"],
     [ordered(online, 'asks'), 'Laptop: waits for a yes there'], [ordered(online, 'failed', 'space'), 'Laptop: not installed: there is no room left'],
+    [ordered({ ...laptop, install: 'ask' }, 'waits'), 'Laptop: asks for a yes there when it is back online'],
+    [ordered(online, 'failed', 'other'), 'Laptop: not installed: something went wrong there. Order it again; that PC wrote the reason into its log'],
+    [ordered(online, 'ended', 'no'), 'Laptop: not installed: somebody there said no'], [ordered(online, 'ended'), 'Laptop: not installed: another order counts there'],
+    [{ ...online, orders: [{ plugin: ID, want: 'install', stage: 'done', now: 'absent' }] }, 'Laptop: installed, but it is not there any more'],
     [ordered(online, 'done'), 'Laptop: installed'],
   ] as const) {
     await at.hearDevices(having([desk, one]));

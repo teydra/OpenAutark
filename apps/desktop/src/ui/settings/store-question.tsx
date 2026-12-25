@@ -13,10 +13,10 @@ import { accessOf } from '../../shared/model/plugin-access.ts';
 import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { answerAsk, lookFor, readDevices, several } from '../plugins/devices.ts';
-import { readPlugins } from '../plugins/plugins.ts';
+import { plugins, readPlugins } from '../plugins/plugins.ts';
 import { secureMode } from '../plugins/words.ts';
 import type { Ask, Inline } from './controls.tsx';
-import { OTHERS_DASHBOARD, OTHERS_PROGRAM } from './device-words.ts';
+import { OTHERS_DASHBOARD, OTHERS_PROGRAM, showsWhere } from './device-words.ts';
 import { beginOf, InstallOn, landsOn, targetsOf, type Choice } from './InstallOn.tsx';
 import { thePc } from './place.ts';
 import { asked, changedText, grewText, MOVED, NEW_CODE } from './store-words.ts';
@@ -28,33 +28,35 @@ export function GitHubLink(props: { url: string; label?: string; children: Compo
 
 /** To exactly the files that were shown (runtime/plugins/store/service.ts). */
 const SECURE_YES = 'Your tick is also the yes Secure mode asks for.';
+const PAUSED = 'It is installed paused. Its program starts when you switch it on.';
 
-/** What is said before the yes, one line each, for the PCs the choice names. */
-function linesOf(look: StoreLook, choice: Choice): string[] {
+/** What is said before the yes, one line each, for the PCs the choice names. `paused`: it is installed by an order to pause it. */
+function linesOf(look: StoreLook, choice: Choice, paused: boolean): string[] {
   const { update } = look;
-  const { pc, others } = landsOn(choice);
+  const { pc, here, others } = landsOn(choice);
+  const secureHere = here && secureMode();
+  const secure = [...(secureHere ? [SECURE_YES] : []), ...(pc !== thePc ? [`On ${secureHere ? 'another' : 'a'} PC in Secure mode it waits for a yes there.`] : [])];
   const access = accessOf(look, pc);
   const theirs = !others ? [] : look.program ? [OTHERS_PROGRAM] : look.dashboard ? [OTHERS_DASHBOARD] : [];
   if (!update) {
-    const starts = pc !== thePc ? 'Its program starts as soon as it is installed. On a PC in Secure mode it waits for a yes there.'
-      : `Its program starts as soon as it is installed.${secureMode() ? ` ${SECURE_YES}` : ''}`;
-    return [...(access.length ? access : ['It has no program and no dashboard.']), ...theirs, ...(look.program ? [starts] : [])];
+    const starts = paused ? PAUSED : ['Its program starts as soon as it is installed.', ...secure].join(' ');
+    return [...(access.length ? access : ['It has no program and no dashboard.']), ...showsWhere(look), ...theirs, ...(look.program ? [starts] : [])];
   }
   const isNew = (part: 'program' | 'dashboard' | 'internet') => update.grew.includes(part);
   const added = accessOf({ program: isNew('program'), dashboard: isNew('dashboard') || isNew('internet'), internet: look.internet }, pc);
   return [
     // elsewhere it may be new, so everything is said
     ...(update.grew.length ? [grewText(update.grew)] : []),
-    ...(pc !== thePc ? access : update.grew.length ? added : look.ask && !look.program ? access : []), // what the tick is for
+    ...(pc !== thePc ? [...access, ...showsWhere(look)] : update.grew.length ? added : look.ask && !look.program ? access : []), // what the tick is for
     ...theirs,
     ...(look.program && !isNew('program') ? [NEW_CODE] : []),
-    ...(look.program && secureMode() ? [`${SECURE_YES} If files of your own are in its folder, it asks once more.`] : []),
-    ...(update.changedHere ? [changedText(update.changedHere)] : []),
+    ...(look.program && secure.length ? [[...secure, ...(secureHere ? ['If files of your own are in its folder here, it asks once more.'] : [])].join(' ')] : []),
+    ...(here && update.changedHere ? [changedText(update.changedHere)] : []),
   ];
 }
 
-const Lines = ({ look, choice, moved }: { look: StoreLook; choice: Signal<Choice>; moved: boolean }) => (
-  <>{[...(moved ? [MOVED] : []), ...linesOf(look, choice.value)].map((line) => <span key={line} class="store-line">{line}</span>)}</>
+const Lines = ({ look, choice, moved = false, paused = false }: { look: StoreLook; choice: Signal<Choice>; moved?: boolean; paused?: boolean }) => (
+  <>{[...(moved ? [MOVED] : []), ...linesOf(look, choice.value, paused)].map((line) => <span key={line} class="store-line">{line}</span>)}</>
 );
 
 /** Without `choice` this PC alone is meant. */
@@ -103,10 +105,11 @@ export const askToInstall = (inline: Inline, id: string): Promise<unknown> => in
   else await readPlugins();
 });
 
-/** The same question for a plugin that is here already: on which other devices. */
-export const askForOthers = (inline: Inline, id: string): Promise<unknown> => inline.run(async () => {
+/** The same question about other devices: for a plugin that is here already, or with `key` for that one device. */
+export const askForOthers = (inline: Inline, id: string, key?: string): Promise<unknown> => inline.run(async () => {
   const look = await asked(lookFor(id));
-  inline.ask(question(inline, look, false, look.update === undefined, signal(beginOf(look, true))));
+  const isHere = plugins.value?.some(({ store }) => store?.id === id) === true;
+  inline.ask(question(inline, look, false, isHere && look.update === undefined, signal(beginOf(look, true, key))));
 });
 
 /** What somebody ordered for this PC, shown as an install here is. The yes is to exactly the version the order names. */
@@ -117,7 +120,7 @@ export const askAboutOrder = (inline: Inline, order: PluginAsk): Promise<unknown
   const step = look.update ? 'Update' : 'Install';
   inline.ask({
     title: `${step} ${look.title} by ${look.owner}?`, yes: step, calm: true,
-    body: <Lines look={look} choice={signal<Choice>({ on: 'here', keys: [] })} moved={false} />,
+    body: <Lines look={look} choice={signal<Choice>({ on: 'here', keys: [] })} paused={order.want === 'pause'} />,
     more: <More look={look} agreed={agreed} />,
     wait: () => order.ask && !agreed.value,
     run: () => answerAsk(order.mark, true, agreed.value),

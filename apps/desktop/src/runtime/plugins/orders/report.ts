@@ -64,9 +64,14 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
   };
 }
 
-/** The order about it that got furthest last, and of several from one moment the one that counts first. */
+/**
+ * The order about it that got furthest last, and of several from one moment the one that counts first. One that ended because
+ * another order counts here says nothing beside that other one.
+ */
 function newest(orders: readonly Noted[], plugin: string | undefined, self: Side): Pick<ReportLine, 'order'> {
-  const about = orders.filter(({ order }) => order.plugin === plugin);
+  const all = orders.filter(({ order }) => order.plugin === plugin);
+  const said = all.filter(({ note }) => note.stage !== 'ended' || note.why !== undefined);
+  const about = said.length ? said : all;
   if (!about.length) return {};
   const last = Math.max(...about.map(({ note }) => note.at));
   const [first] = ranked(about.filter(({ note }) => note.at === last).map(({ order }) => order), self);

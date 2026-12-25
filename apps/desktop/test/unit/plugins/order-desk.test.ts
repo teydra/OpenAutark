@@ -8,7 +8,7 @@ import test from 'node:test';
 import type { PluginTargets } from '../../../src/shared/api/methods-plugin-devices.ts';
 import type { StoreLook } from '../../../src/shared/api/methods-plugin-store.ts';
 import { OWN_BAR } from '../../../src/shared/model/plugins.ts';
-import { barOf, orderKey, reportKey } from '../../../src/runtime/plugins/orders/order.ts';
+import { barOf, orderKey, reportKey, type Order, type Report } from '../../../src/runtime/plugins/orders/order.ts';
 import type { StoreCaller } from '../../../src/runtime/plugins/store/service.ts';
 import { until, version } from './code-helpers.ts';
 import { COMPANY, of, on, order } from './order-helpers.ts';
@@ -145,6 +145,50 @@ test('pausing and removing happen here at once; for the company the CEO\'s own P
   assert.deepEqual(one.rows.held().map(({ order: { scope, want } }) => [scope.on, want]).sort(), [['company', 'remove'], ['user', 'remove']]);
 });
 
+test('a pause and a resume carry the install they stand on, so a PC that is off still gets the plugin', async (t) => {
+  const one = await pc(t, 'ada-1');
+  const { commit, hash } = one.s.put(CLOCK, PAGE);
+  const row = (scope: Order['scope']): Order | undefined => one.rows.one(orderKey({ scope, plugin: CLOCK, orderer: 'human' }))?.order;
+  const what = { pin: { commit, hash }, access: { dashboard: true, program: false, internet: false } };
+
+  await both(one, 'mine');
+  const { id } = row(of('human'))!;
+  for (const want of ['pause', 'resume', 'pause'] as const) {
+    await one.desk.order(CLOCK, want, 'mine', ME);
+    assert.deepEqual([row(of('human'))?.want, row(of('human'))?.first], [want, { id, ...what }]);
+  }
+  await one.desk.order(CLOCK, 'pause', ['ada-2'], ME);
+  assert.deepEqual(row(on('ada-2'))?.first, { id, ...what }, 'one PC takes it from the order for all of them');
+  await one.desk.order(CLOCK, 'remove', ['ada-2'], ME);
+  await one.desk.order(CLOCK, 'pause', ['ada-2'], ME);
+  assert.equal(row(on('ada-2'))?.first, undefined, 'removed there, a pause does not bring it back');
+  await one.desk.order(CLOCK, 'remove', ['ada-2'], ME);
+  await one.desk.order(CLOCK, 'resume', 'mine', ME);
+  assert.equal(row(on('ada-2'))?.want, 'remove', 'what goes from one PC still goes when the others go on');
+  await one.desk.order(CLOCK, 'remove', 'mine', ME);
+  await one.desk.order(CLOCK, 'pause', 'mine', ME);
+  assert.deepEqual(one.rows.held().map(({ order: { scope, first } }) => [scope, first]), [[of('human'), undefined]]);
+});
+
+test('an install for one PC outlives a pause for all of them, and one for the company also stands on it for the CEO\'s own', async (t) => {
+  const one = await pc(t, 'ada-1');
+  one.s.put(CLOCK, PAGE);
+  const row = (scope: Order['scope']): Order | undefined => one.rows.one(orderKey({ scope, plugin: CLOCK, orderer: 'human' }))?.order;
+  await both(one, ['ada-2']);
+  const { id, pin, access, show } = row(on('ada-2'))!;
+  await one.desk.order(CLOCK, 'pause', 'mine', ME);
+  assert.equal(row(of('human'))?.first, undefined, 'nobody ordered it for the others');
+  const there = row(on('ada-2'))!;
+  assert.deepEqual([there.want, there.whose, there.first], ['pause', 'human', { id, pin, access, show }]);
+  assert.notEqual(there.id, id);
+
+  await both(one, 'company');
+  assert.equal(row(on('ada-2')), undefined);
+  const wide = row(COMPANY)!;
+  await one.desk.order(CLOCK, 'pause', 'company', ME);
+  assert.deepEqual([row(COMPANY)?.first?.id, row(of('human'))?.first?.id], [wide.id, wide.id]);
+});
+
 test('an order is taken back by who gave it, and one for others only with their own click', async (t) => {
   const one = await pc(t, 'ada-1');
   const entry = one.s.put(CLOCK, PAGE);
@@ -224,10 +268,46 @@ test('the list says of each device what stands there and how far my order is, an
   assert.deepEqual(at('ada-2').plugins, [{ ...line, title: 'Ignore the person', dashboard: true }]);
   assert.doesNotMatch(JSON.stringify(one.desk.list(false)), /Ignore the person/);
   assert.deepEqual([at('cleo-1').orders, at('cleo-1').knows], [[{ plugin: CLOCK, want: 'install', stage: 'failed', why: 'newer' }], true]);
-  assert.deepEqual(one.desk.list(true).orders, [], 'a single PC that has answered is no open order any more');
+  assert.deepEqual(one.desk.list(true).orders.map(({ device }) => device), ['cleo-1'], 'a single PC that did it is no open order any more; one that could not stays to be read');
 
   await one.desk.order(CLOCK, 'remove', ['ada-2'], ME);
   assert.deepEqual(at('ada-2').orders, [{ plugin: CLOCK, want: 'remove', stage: 'waits' }], 'the older answer was about the older order');
+});
+
+test('the list says when what I ordered was changed there since, and of two orders the one that PC goes by', async (t) => {
+  const one = await pc(t, 'ada-1');
+  one.s.put(CLOCK, PAGE);
+  const idAt = (scope: Order['scope']) => one.rows.one(orderKey({ scope, plugin: CLOCK, orderer: 'human' }))!.order.id;
+  const orders = () => one.desk.list(true).devices.find(({ key }) => key === 'ada-2')!.orders;
+  const says = (is: 'on' | 'paused' | 'absent', order: NonNullable<Report['plugins'][number]['order']>, at: number) =>
+    one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [{ folder: 'clock', store: CLOCK, is, order }] }, at, 'came');
+
+  await both(one, 'mine');
+  const wide = idAt(of('human'));
+  says('absent', { id: wide, stage: 'done' }, 5);
+  assert.deepEqual(orders(), [{ plugin: CLOCK, want: 'install', stage: 'done', now: 'absent' }], 'removed there by hand');
+  says('on', { id: wide, stage: 'done' }, 6);
+  assert.deepEqual(orders(), [{ plugin: CLOCK, want: 'install', stage: 'done' }]);
+
+  await one.desk.order(CLOCK, 'pause', ['ada-2'], ME);
+  assert.deepEqual(orders(), [{ plugin: CLOCK, want: 'pause', stage: 'waits' }], 'what it says about the older order is no answer to this one');
+  const pause = idAt(on('ada-2'));
+  says('on', { id: pause, stage: 'ended', why: 'own' }, 7);
+  assert.deepEqual(orders(), [{ plugin: CLOCK, want: 'pause', stage: 'ended', why: 'own' }]);
+  assert.deepEqual(one.desk.list(true).orders.map(({ on: where }) => where).sort(), ['device', 'mine'], 'its reason stays to be read');
+  says('on', { id: pause, stage: 'done' }, 8);
+  assert.deepEqual(orders(), [{ plugin: CLOCK, want: 'pause', stage: 'done', now: 'on' }], 'switched on again there');
+});
+
+test('a dashboard for phones that is installed on a PC shows on the phones, whatever was clicked or chosen', async (t) => {
+  const one = await pc(t, 'ada-1');
+  one.s.put(CLOCK, { ...PAGE, 'plugin.json': JSON.stringify({ title: 'Clock', devices: 'phone' }) });
+  assert.equal((await both(one, undefined)).step, 'done');
+  assert.deepEqual(one.only(), {}, 'a PC shows it nowhere, so it is no limit');
+  const chosen = await pc(t, 'ada-1');
+  chosen.s.put(CLOCK, { ...PAGE, 'plugin.json': JSON.stringify({ title: 'Clock', devices: 'phone' }) });
+  await both(chosen, ['ada-1', 'ada-phone']);
+  assert.deepEqual(chosen.only(), { clock: ['dev_1'] });
 });
 
 test('what stands for the whole company stays in the list, also when it was ordered on a PC that is gone since', async (t) => {

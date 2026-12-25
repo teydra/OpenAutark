@@ -102,7 +102,7 @@ test('a plugin of the store goes to the chosen device: the question begins there
 test('an install that waits for my yes shows what the store\'s own question shows, and needs its tick', async () => {
   const at = await at_({ devices: having([desk], { asks: [waiting({ ask: true })] }), install: [look(code)] });
   assert.match(at.group(ASKS), /Waiting for your yes.*Install Tides.*Ordered by Ada for the whole company/);
-  await at.click('Look at Tides');
+  await at.click('Look at Tides by maria-k');
   assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: 'mine' }], 'it only looks');
   assert.match(at.group(ASKS), /Install Tides by maria-k\?.*can do everything on this PC that you can.*Its files on GitHub/);
   assert.equal(at.off('Install'), true);
@@ -113,17 +113,54 @@ test('an install that waits for my yes shows what the store\'s own question show
 
 test('my yes is for the version that was ordered; a no needs no look, and a removal says what goes', async () => {
   const at = await at_({ devices: having([desk], { asks: [waiting(), waiting({ mark: 'm2', plugin: 'ben.day', name: 'Day', want: 'remove', by: 'Ben', over: 'Cleo', on: 'device' })] }), install: [look({ shown: 'second' })] });
-  await at.click('Look at Tides');
+  await at.click('Look at Tides by maria-k');
   assert.match(at.group(ASKS), /The store has another version by now\. Say no here, and ask Ada to order it again\./);
-  assert.doesNotMatch(at.group(ASKS), /Install Tides by/);
-  await at.click('No to Tides');
+  assert.doesNotMatch(at.group(ASKS), /Install Tides by maria-k\?/);
+  await at.click('No to Tides by maria-k');
   assert.match(at.group(ASKS), /Remove Day.*Ordered by Ben for this PC\. It came here over a PC of Cleo/);
-  await at.click('Look at Day');
-  assert.match(at.group(ASKS), /Remove Day\? Its folder goes to .*, and what it saved is deleted\./);
+  await at.click('Look at Day by ben');
+  assert.match(at.group(ASKS), /Remove Day by ben\? Its folder goes to .*, and what it saved is deleted\./);
   await at.click('Remove');
   assert.deepEqual(at.sent('plugins.answer'), [{ mark: 'm1', yes: false }, { mark: 'm2', yes: true }]);
   const other = await at_({ devices: having([desk], { asks: [waiting()] }), not: ['plugins.answer'] });
   assert.equal(other.group(ASKS), '', 'who cannot answer is not asked');
+});
+
+test('a pause that installs asks what an install asks; one I ordered myself elsewhere says so', async () => {
+  const at = await at_({ devices: having([desk], { asks: [waiting({ want: 'pause', ask: true, own: true, on: 'mine' })] }), install: [look(code)] });
+  assert.match(at.group(ASKS), /Pause Tides by maria-k.*You ordered this on another device, for all your devices/);
+  await at.click('Look at Tides by maria-k');
+  assert.match(at.group(ASKS), /Install Tides by maria-k\?.*can do everything on this PC that you can.*It is installed paused\. Its program starts when you switch it on\./);
+  assert.doesNotMatch(at.group(ASKS), /starts as soon as/);
+  await at.tick();
+  await at.click('Install');
+  assert.deepEqual(at.sent('plugins.answer'), [{ mark: 'm1', yes: true, agreed: true }]);
+  const bare = await at_({ devices: having([desk], { asks: [waiting({ want: 'pause', shown: undefined })] }) });
+  await bare.click('Look at Tides by maria-k');
+  await bare.click('Pause');
+  assert.deepEqual([bare.sent('plugins.install'), bare.sent('plugins.answer')], [[], [{ mark: 'm1', yes: true }]], 'nothing to install, nothing to look up');
+});
+
+test('what failed on the chosen device can be ordered again there, and nothing is in the way of the other steps', async () => {
+  const failed = ordered({ ...laptop, online: true }, 'failed', 'newer');
+  const orders = [standing('device', { device: 'laptop' })];
+  const at = await at_({ devices: having([desk, failed], { orders }), install: [look(), { step: 'ordered' }] }, 'Laptop');
+  const steps = (one: typeof at) => one.buttons().filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
+  assert.match(at.group(PLUGINS), /Your order: not installed: the store has a newer version by now\. Install that one/);
+  assert.deepEqual(steps(at), ['Order again', 'Take back']);
+  await at.click('Order again Tides');
+  await at.click('Install');
+  assert.deepEqual(at.sent('plugins.install'), [{ id: ID, on: ['laptop'] }, { id: ID, shown: 'first', on: ['laptop'] }]);
+  const has = await at_({ devices: having([desk, { ...failed, plugins: [there('tides', { hash: 'old' })] }], { orders }) }, 'Laptop');
+  assert.deepEqual(steps(has), ['Order again', 'Take back', 'Pause', 'Remove']);
+});
+
+test('one device can be left out of what I ordered for all of them', async () => {
+  const at = await at_({ devices: having([desk, ordered(laptop, 'waits')], { orders: [standing('mine')] }) }, 'Laptop');
+  await at.click('Do not install there Tides');
+  assert.match(at.group(PLUGINS), /Leave “Laptop” out\? Tides is not installed there\. Your order goes on counting for the other devices\./);
+  await at.click('Do not install there');
+  assert.deepEqual(at.sent('plugins.order'), [{ id: ID, want: 'remove', on: ['laptop'] }]);
 });
 
 test('what stands for all my devices can be paused, resumed, removed or taken back there; an order nobody follows only taken back', async () => {
@@ -143,6 +180,10 @@ test('what stands for all my devices can be paused, resumed, removed or taken ba
   assert.deepEqual((await acts({ want: 'remove' })).names, ['Take back']);
   assert.deepEqual((await acts({}, 'company', true)).names, ['Pause everywhere', 'Take back', 'Remove everywhere']);
   assert.deepEqual((await acts({}, 'company')).names, ['Take back'], 'no CEO any more');
+  const broke = await at_({ devices: having([desk, ordered(laptop, 'failed', 'space')], { orders: [standing('mine')] }), install: [look(), { step: 'ordered' }] });
+  await broke.click('Order again Tides');
+  await broke.click('Install');
+  assert.deepEqual(broke.sent('plugins.install')[1], { id: ID, shown: 'first', on: 'mine' }, 'where the order was for');
   const gone = await acts({ gone: true });
   assert.deepEqual(gone.names, ['Take back']);
   assert.match(gone.at.group(ORDERS), /not linked any more, so no PC follows it/);

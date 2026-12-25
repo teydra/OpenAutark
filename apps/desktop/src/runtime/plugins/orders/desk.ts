@@ -5,6 +5,8 @@
 //   worker then finds it done.
 // - The newest word counts, also at a PC that was off: an order for more of a person's PCs takes back their own narrower ones
 //   about the same plugin, which would count before it there (rules.ts, `ranked`).
+// - A pause takes the row of the install it is about, so it carries that install on: a PC that was off meanwhile still gets the
+//   plugin, paused. A narrower row that carries one stays for the same reason and says what the wide one says.
 // - A phone or a browser holds no plugin. Chosen, it means the PC it looks through, and that the dashboard shows on it.
 // - Other people's PCs and the whole company are a CEO's own click, never an agent's.
 // Owns: who can be meant, placing and taking back, and the list. Never: who may call (rpc/handlers/plugin-devices.ts), what a PC
@@ -14,14 +16,14 @@ import type { PluginDevice, PluginDeviceList, PluginOrderStage, PluginTargets, P
 import type { StoreDone, StoreLook, StoreOrdered } from '../../../shared/api/methods-plugin-store.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { needsTick } from '../../../shared/model/plugin-access.ts';
-import { barOff, OWN_BAR, setBar, shownAlso, shownOnAll, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
+import { barOff, OWN_BAR, setBar, shownAlso, shownOnAll, showsOn, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import { isCeo } from '../../company/rules.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
 import { readableName } from '../folder.ts';
 import type { Plugins } from '../service.ts';
 import { nameOf } from '../store/list.ts';
 import type { PluginStore, StoreCaller } from '../store/service.ts';
-import { barIn, barOf, orderKey, orderState, readOrder, reportKey, type Bar, type Order, type Report, type Scope } from './order.ts';
+import { barIn, barOf, orderKey, orderState, readOrder, reportKey, type Bar, type First, type Order, type Report, type Scope } from './order.ts';
 import { concerns, decide, ranked, type Side } from './rules.ts';
 import type { HeldOrder, OrderRows, RowChange } from './store.ts';
 import type { OrderWorker } from './worker.ts';
@@ -34,7 +36,7 @@ export interface OrderDeskDeps {
   listen(listener: (change: RowChange) => void): () => void;
   worker: Pick<OrderWorker, 'waiting' | 'answer'>;
   store: Pick<PluginStore, 'install' | 'forOthers' | 'folderOf'>;
-  plugins: Pick<Plugins, 'remove'>;
+  plugins: Pick<Plugins, 'list' | 'remove'>;
   numbers(): Numbers | undefined;
   choice(): PluginChoice | undefined;
   choose(patch: PluginPatch): void;
@@ -84,7 +86,7 @@ export class OrderDesk {
     const fresh = await store.folderOf(id) === undefined;
     if (on === undefined) {
       const answer = await store.install(id, caller, said);
-      if (answer.step === 'done' && fresh && from !== undefined) this.show(answer.plugin, [from], true);
+      if (answer.step === 'done' && fresh && from !== undefined) await this.show(answer.plugin, [from], true);
       return answer;
     }
     const orderer = { click: caller.person && caller.click };
@@ -93,7 +95,7 @@ export class OrderDesk {
     const answer = await store.forOthers(id, caller.person ? caller : { ...caller, key: `${caller.key} on ${wordOf(on)}` }, said, here);
     if (answer.step === 'look') return answer;
     const aims = this.aimsOf(on, orderer); // the lists may have changed during the download
-    if (answer.plugin !== undefined) this.show(answer.plugin, aims.show?.flatMap((key) => this.barKey(key) ?? []), fresh);
+    if (answer.plugin !== undefined) await this.show(answer.plugin, aims.show?.flatMap((key) => this.barKey(key) ?? []), fresh);
     this.place(aims.aims, id, 'install', { pin: answer.pin, access: answer.access }, aims.show);
     return { step: 'ordered', ...(answer.plugin === undefined ? {} : { plugin: answer.plugin }) };
   }
@@ -138,7 +140,7 @@ export class OrderDesk {
   /** The yes or no of the person here to exactly the order that `mark` names. */
   answer(mark: string, yes: boolean, agreed: boolean): void {
     const one = this.deps.worker.waiting().find((waits) => waits.mark === mark);
-    if (one && yes && one.order.access && needsTick(one.order.access) && !agreed) throw new WorkforceError('conflict', 'Tick first what this plugin may do.');
+    if (one?.installs && yes && needsTick(one.installs.access) && !agreed) throw new WorkforceError('conflict', 'Tick first what this plugin may do.');
     if (!one || !this.deps.worker.answer(mark, yes)) throw new WorkforceError('conflict', 'This order changed meanwhile or does not wait any more. Please look again.');
   }
 
@@ -198,14 +200,23 @@ export class OrderDesk {
   private place(aims: readonly Aim[], plugin: string, want: Order['want'], more: Pick<Order, 'pin' | 'access' | 'bar'> = {}, show?: string[]): void {
     const { rows, now, newId } = this.deps;
     const { device, user: me } = this.self();
-    const orders = aims.map(({ scope, whose }): Order => ({
-      scope, plugin, orderer: me.ref, id: newId(), want, device: device.key, ...(whose === undefined ? {} : { whose }), ...more,
-      ...(show && whose === me.ref ? { show } : {}), // where a dashboard shows is its own person's matter
-    }));
+    const mine = rows.held().filter(({ order }) => order.orderer === me.ref && order.plugin === plugin);
+    const goesOn = want === 'pause' || want === 'resume';
+    const orders = aims.map(({ scope, whose }): Order => {
+      const first = goesOn ? standsOn({ scope, whose, plugin, orderer: me.ref }, mine.map(({ order }) => order), me) : undefined;
+      return {
+        scope, plugin, orderer: me.ref, id: newId(), want, device: device.key, ...(whose === undefined ? {} : { whose }), ...more,
+        ...(show && whose === me.ref ? { show } : {}), ...(first ? { first } : {}), // where a dashboard shows is its own person's matter
+      };
+    });
     // the other PC would leave it out without a word
     if (orders.some((order) => !readOrder(orderKey(order), orderState(order)))) throw new WorkforceError('bad_request', 'No other device could read this order: one of its names is not possible there.');
-    for (const { key, order } of rows.held()) {
-      if (order.orderer === me.ref && order.plugin === plugin && aims.some(({ scope }) => isWider(scope, order, me))) rows.drop(key, 'here');
+    const placed = new Set(orders.map(orderKey));
+    for (const { key, order } of mine) {
+      if (placed.has(key) || !aims.some(({ scope }) => isWider(scope, order, me))) continue;
+      const first = goesOn ? installOf(order) : undefined;
+      if (first) orders.push({ scope: order.scope, plugin, orderer: me.ref, id: newId(), want, device: device.key, ...(order.whose === undefined ? {} : { whose: order.whose }), first });
+      else if (!goesOn || order.want !== 'remove') rows.drop(key, 'here'); // what is removed on one PC is not paused there
     }
     for (const order of orders) rows.place(order, now());
   }
@@ -215,11 +226,20 @@ export class OrderDesk {
     if (paused.includes(folder) !== on) this.deps.choose({ paused: on ? [...paused, folder] : paused.filter((name) => name !== folder) });
   }
 
-  /** Without `bars` every device was chosen. */
-  private show(folder: string, bars: string[] | undefined, fresh: boolean): void {
+  /**
+   * Without `bars` every device was chosen. A dashboard that none of the chosen devices can show, a phone's installed on a PC,
+   * is limited to none of them: it would show nowhere.
+   */
+  private async show(folder: string, bars: string[] | undefined, fresh: boolean): Promise<void> {
+    const devices = bars && (await this.deps.plugins.list()).find(({ id }) => id === folder)?.devices;
     const choice = this.deps.choice();
-    const patch = bars ? shownAlso(choice, folder, bars, fresh) : shownOnAll(choice, folder);
+    const patch = bars ? shownAlso(choice, folder, bars.filter((bar) => showsOn(devices, this.kindAt(bar))), fresh) : shownOnAll(choice, folder);
     if (patch) this.deps.choose(patch);
+  }
+
+  /** What kind of device a bar here belongs to. */
+  private kindAt(bar: string): DeviceEntry['kind'] {
+    return bar === OWN_BAR ? 'pc' : this.self().numbers.devices().find(({ key }) => this.barKey(key) === bar)?.kind ?? 'phone';
   }
 
   // ---- the list ----
@@ -281,23 +301,32 @@ export class OrderDesk {
     });
   }
 
-  /** Of each plugin the one order of this person that counts at that PC, and how far it says it is. */
+  /**
+   * Of each plugin the one order of this person that counts at that PC, and how far it says it is. A PC names one order for a
+   * plugin: it went past an older one that ranks higher, and a newer one has not reached it yet.
+   */
   private ordersAt(side: Side, self: boolean, report: Report | undefined, orders: readonly HeldOrder[]): PluginDevice['orders'] {
-    const first = new Map<string, Order>();
-    const there = orders.map(({ order }) => order)
+    const there = orders.map(({ order, at }) => ({ ...order, at }))
       .filter(({ scope, whose, want }) => want !== 'bar' && concerns(scope, side) && (scope.on !== 'device' || whose === side.user.ref));
-    for (const order of ranked(there, side)) if (!first.has(order.plugin)) first.set(order.plugin, order);
-    return [...first.values()].map(({ id, plugin, want }) => {
-      const said = self ? this.deps.rows.note(id) : report?.plugins.find(({ order }) => order?.id === id)?.order;
-      return { plugin, want: want as PluginWant, stage: said?.stage ?? 'waits', ...(said?.why ? { why: said.why } : {}) };
+    const byPlugin = Map.groupBy(ranked(there, side), ({ plugin }) => plugin);
+    return [...byPlugin].map(([plugin, [top, ...wider]]) => {
+      const line = report?.plugins.find(({ store }) => store === plugin);
+      const saidOf = (id: string) => (self ? this.deps.rows.note(id) : line?.order?.id === id ? line.order : undefined);
+      const past = saidOf(top!.id);
+      const next = past && (past.stage !== 'ended' || past.why) ? undefined
+        : wider.find(({ id, at }) => (past !== undefined || at >= top!.at) && (saidOf(id)?.stage ?? 'ended') !== 'ended');
+      const { id, want } = next ?? top!;
+      const said = saidOf(id);
+      const now = !self && said?.stage === 'done' && line && line.is !== LEFT[want as PluginWant] ? line.is : undefined;
+      return { plugin, want: want as PluginWant, stage: said?.stage ?? 'waits', ...(said?.why ? { why: said.why } : {}), ...(now ? { now } : {}) };
     });
   }
 
   private asks({ numbers, user }: Side & { numbers: Numbers }): PluginDeviceList['asks'] {
     const who = (ref: string): string => numbers.userOf(ref)?.name ?? 'Somebody';
-    return this.deps.worker.waiting().map(({ order, passer, mark }) => ({
-      mark, plugin: order.plugin, name: readableName(nameOf(order.plugin)), want: order.want as PluginWant, ...(order.pin ? { shown: order.pin.hash } : {}),
-      ask: order.access !== undefined && needsTick(order.access), by: who(order.orderer),
+    return this.deps.worker.waiting().map(({ order, passer, mark, installs }) => ({
+      mark, plugin: order.plugin, name: readableName(nameOf(order.plugin)), want: order.want as PluginWant, ...(installs ? { shown: installs.pin.hash } : {}),
+      ask: installs !== undefined && needsTick(installs.access), by: who(order.orderer), ...(order.orderer === user.ref ? { own: true as const } : {}),
       ...(passer !== undefined && passer !== order.orderer && passer !== user.ref ? { over: who(passer) } : {}), on: wideness(order.scope),
     }));
   }
@@ -307,8 +336,23 @@ const wideness = ({ on }: Scope): 'device' | 'mine' | 'company' => (on === 'user
 const wordOf = (on: PluginTargets): string => (typeof on === 'string' ? on : [...new Set(on)].sort().join(' '));
 
 /** Whether an order for `scope` takes back this older one of the same person: it holds for the same PCs and more. */
-const isWider = (scope: Scope, { scope: old, whose }: Order, me: UserEntry): boolean => (scope.on === 'company' ? old.on !== 'company'
+const isWider = (scope: Scope, { scope: old, whose }: Pick<Order, 'scope' | 'whose'>, me: UserEntry): boolean => (scope.on === 'company' ? old.on !== 'company'
   : scope.on === 'user' && old.on === 'device' && whose === me.ref);
+
+/** The install an order says itself, or the one it hands on. */
+const installOf = ({ id, want, pin, access, show, first }: Order): First | undefined => (want === 'install' && pin && access
+  ? { id, pin, access, ...(show ? { show } : {}) } : first);
+
+/** The install a pause or a resume there is about: the nearest of the person's own orders that hold for that place has it. */
+function standsOn(there: Pick<Order, 'scope' | 'whose' | 'plugin' | 'orderer'>, mine: readonly Order[], me: UserEntry): First | undefined {
+  const near = mine.filter((order) => orderKey(order) === orderKey(there) || isWider(order.scope, there, me)).sort((a, b) => (isWider(a.scope, b, me) ? 1 : -1));
+  for (const order of near) {
+    if (order.want === 'remove') return undefined;
+    const install = installOf(order);
+    if (install) return install;
+  }
+  return undefined;
+}
 
 /** What an install by this person comes to there, by the very rule that PC asks. Not said how safe it is: then as in Secure mode. */
 function installOn({ device, user }: Side, me: Side & { numbers: Numbers }): PluginDevice['install'] {
@@ -318,11 +362,16 @@ function installOn({ device, user }: Side, me: Side & { numbers: Numbers }): Plu
   return verdict.do === 'run' || verdict.do === 'ask' ? verdict.do : 'no';
 }
 
-const OPEN: readonly PluginOrderStage[] = ['waits', 'works', 'asks'];
+/** How a plugin stands at a PC that did an order. */
+const LEFT: Record<PluginWant, PluginDevice['plugins'][number]['is']> = { install: 'on', resume: 'on', pause: 'paused', remove: 'absent' };
+
+const OPEN: readonly PluginOrderStage[] = ['waits', 'works', 'asks', 'failed'];
+/** The person still has something to read or to do there: it is not done, or that PC says why it will not do it. */
+const isOpen = ({ stage, why }: PluginDevice['orders'][number]): boolean => OPEN.includes(stage) || (stage === 'ended' && why !== undefined);
 
 /**
  * What still counts. An order for several PCs stands until it is taken back, because a new PC follows it too, and a pause has
- * its Resume there. A removal, and what one PC was told, is through once every PC did it.
+ * its Resume there. A removal, and what one PC was told, is through once every PC did it; one that failed stays to be read.
  */
 function standing(orders: readonly HeldOrder[], devices: readonly PluginDevice[], numbers: Numbers): PluginDeviceList['orders'] {
   return orders.filter(({ order }) => barIn(order.plugin) === undefined).map(({ key, order, at }) => {
@@ -333,6 +382,6 @@ function standing(orders: readonly HeldOrder[], devices: readonly PluginDevice[]
       ...(order.scope.on === 'device' ? { device: order.scope.key } : {}), at, ...(gone ? { gone: true as const } : {}),
     };
   }).filter(({ plugin, want, on, device }) => (on !== 'device' && want !== 'remove')
-    || devices.some(({ key, orders: there }) => (device === undefined || device === key) && there.some((one) => one.plugin === plugin && one.want === want && OPEN.includes(one.stage))))
+    || devices.some(({ key, orders: there }) => (device === undefined || device === key) && there.some((one) => one.plugin === plugin && one.want === want && isOpen(one))))
     .sort((a, b) => b.at - a.at);
 }

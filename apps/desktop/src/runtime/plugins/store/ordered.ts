@@ -16,6 +16,8 @@ export interface OrderedInstall {
   still(): void;
   /** The person here said yes to exactly this order, with their own click: also the yes Secure mode asks for. */
   clicked?: boolean;
+  /** Called once the folder has its place, before its program can start. */
+  placed?(name: string): void;
 }
 
 /** What a step that also means other PCs came to: exactly the version its caller was shown, for the order that names it. */

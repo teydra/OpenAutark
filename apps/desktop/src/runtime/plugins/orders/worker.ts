@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { barOff, OWN_BAR, setBar, shownAlso, shownOnAll, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
+import { barOff, OWN_BAR, setBar, shownAlso, shownOnAll, showsOn, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import type { Bus } from '../../bus.ts';
 import { isCeo, severalCeos } from '../../company/rules.ts';
 import type { Logger, NotificationInput } from '../../contracts.ts';
@@ -22,7 +22,7 @@ import type { Plugins } from '../service.ts';
 import { nameOf } from '../store/list.ts';
 import { NotAsOrdered } from '../store/ordered.ts';
 import type { PluginStore } from '../store/service.ts';
-import { barIn, orderKey, ORDERS, orderState, reportKey, type Order, type Why } from './order.ts';
+import { barIn, orderKey, ORDERS, orderState, reportKey, type First, type Order, type Why } from './order.ts';
 import { reportsOf } from './report.ts';
 import { cameNow, concerns, decide, ranked, reaches, type Side, type Verdict } from './rules.ts';
 import type { HeldOrder, OrderRows, RowChange } from './store.ts';
@@ -41,7 +41,7 @@ export interface OrderWorkerDeps {
   numbers(): Numbers | undefined;
   secure(): boolean;
   store: Pick<PluginStore, 'ordered' | 'cameBy' | 'folderOf' | 'taken'>;
-  plugins: Pick<Plugins, 'list' | 'remove' | 'title'>;
+  plugins: Pick<Plugins, 'list' | 'remove'>;
   choice(): PluginChoice | undefined;
   choose(patch: PluginPatch): void;
   /** A linked device's row here and its public key, either way round. */
@@ -57,10 +57,10 @@ class CountsNoMore extends Error {}
 /** What doing an order changed here; undefined: it was so already. */
 type Changed = 'installed' | 'updated' | 'paused' | 'resumed' | 'removed' | undefined;
 /** `again`: it stopped counting meanwhile, so all is looked at anew. `later`: the store cannot be reached. `wait`: what it names is not here yet. */
-type Outcome = { is: 'done'; changed: Changed; folder?: string } | { is: 'ended' | 'again' | 'later' | 'wait' } | { is: 'failed'; why: Why };
+type Outcome = { is: 'done'; changed: Changed; folder?: string } | { is: 'again' | 'later' | 'wait' } | { is: 'ended'; why?: Why } | { is: 'failed'; why: Why };
 
-/** An order that waits for a yes, and the mark a yes to exactly it names. */
-export interface Waiting { order: Order; passer?: string; mark: string }
+/** An order that waits for a yes, and the mark a yes to exactly it names. `installs`: what that yes puts on this PC. */
+export interface Waiting { order: Order; passer?: string; mark: string; installs?: First }
 
 /** An order as somebody was shown it: the same name with another version or another access has another mark. */
 const markOf = (order: Order): string => createHash('sha256').update(JSON.stringify([orderKey(order), orderState(order)])).digest('hex');
@@ -70,8 +70,8 @@ export class OrderWorker {
   private readonly offs: Array<() => void> = [];
   /** Orders the store could not be reached for: how often, and when the next try is. */
   private readonly tries = new Map<string, { count: number; at: number }>();
-  /** The orders the person here said yes to, by their marks. A restart forgets it, and the question stands in Settings again. */
-  private readonly agreed = new Set<string>();
+  /** Whose yes the orders have that were asked about here, by their marks. A restart forgets it, and the question stands in Settings again. */
+  private readonly agreed = new Map<string, string>();
   /** The next try of any of them. */
   private due?: number;
   private running?: Promise<void>;
@@ -123,14 +123,15 @@ export class OrderWorker {
     const here = this.self();
     if (!here) return [];
     return this.deps.rows.held().filter(({ order }) => concerns(order.scope, here.side) && this.deps.rows.note(order.id)?.stage === 'asks')
-      .map(({ order, passer }) => ({ order, passer, mark: markOf(order) }));
+      .map(({ order, passer }) => ({ order, passer, mark: markOf(order), installs: this.installs(order) }));
   }
 
   /** What the person here clicked, for exactly the order they were shown. False: that one waits no more. */
   answer(mark: string, yes: boolean): boolean {
+    const me = this.self()?.side.user.ref;
     const one = this.waiting().find((waits) => waits.mark === mark);
-    if (!one || this.stopped) return false;
-    if (yes) this.agreed.add(mark); else this.note(one.order, 'ended');
+    if (!one || me === undefined || this.stopped) return false;
+    if (yes) this.agreed.set(mark, me); else this.note(one.order, 'ended', 'no');
     this.poke();
     return true;
   }
@@ -160,7 +161,7 @@ export class OrderWorker {
     const ids = new Set(now.map(({ id }) => id));
     const marks = new Set(now.map(markOf));
     for (const id of [...this.tries.keys()]) if (!ids.has(id)) this.tries.delete(id);
-    for (const mark of [...this.agreed]) if (!marks.has(mark)) this.agreed.delete(mark);
+    for (const mark of [...this.agreed.keys()]) if (!marks.has(mark)) this.agreed.delete(mark);
     clearTimeout(this.retry);
     this.due = undefined;
     for (const orders of open.values()) {
@@ -178,15 +179,29 @@ export class OrderWorker {
     await this.report();
   }
 
-  private isOver({ id }: Order): boolean {
+  private isOver({ id }: Order): boolean { return this.isSettled(id) || this.deps.rows.note(id)?.stage === 'failed'; }
+
+  private isSettled(id: string): boolean {
     const stage = this.deps.rows.note(id)?.stage;
-    return stage === 'done' || stage === 'failed' || stage === 'ended';
+    return stage === 'done' || stage === 'ended';
+  }
+
+  /** What this order still has to install here: its own, or the one its pause or resume stands on, when this PC never came to it. */
+  private installs({ id, want, pin, access, show, first }: Order): First | undefined {
+    if (want === 'install') return pin && access ? { id, pin, access, ...(show ? { show } : {}) } : undefined;
+    return first && !this.isSettled(first.id) ? first : undefined;
+  }
+
+  /** The yes of the person whose PC this is now: given to somebody else meanwhile, it asks anew. */
+  private saidYes(order: Order): boolean {
+    const by = this.agreed.get(markOf(order));
+    return by !== undefined && by === this.self()?.side.user.ref;
   }
 
   private verdict({ order, passer }: Pick<HeldOrder, 'order' | 'passer'>): Verdict {
     const here = this.self();
     const verdict: Verdict = here ? decide(order, passer, { self: here.side, secure: this.deps.secure() }, here.numbers) : { do: 'wait' };
-    return verdict.do === 'ask' && this.agreed.has(markOf(order)) ? { do: 'run', tell: false } : verdict;
+    return verdict.do === 'ask' && this.saidYes(order) ? { do: 'run', tell: false } : verdict;
   }
 
   /** The open orders about one plugin, or about one bar. */
@@ -207,7 +222,7 @@ export class OrderWorker {
       if (outcome.is === 'again') { this.again = true; return; }
       if (outcome.is === 'wait') continue;
       if (outcome.is === 'failed') { this.note(order, 'failed', outcome.why); continue; }
-      if (outcome.is !== 'done') { this.note(order, 'ended'); continue; }
+      if (outcome.is === 'ended') { this.note(order, 'ended', outcome.why); continue; }
       this.note(order, 'done');
       for (const { order: wider } of inTurn.slice(index + 1)) this.note(wider, 'ended');
       if (verdict.do === 'run' && verdict.tell && outcome.changed) this.tell(held, outcome.changed, outcome.folder);
@@ -216,9 +231,16 @@ export class OrderWorker {
   }
 
   private note(order: Order, stage: 'asks' | 'works' | 'done' | 'failed' | 'ended', why?: Why): void {
-    const before = this.deps.rows.note(order.id);
+    const { rows, now } = this.deps;
+    const before = rows.note(order.id);
     if (before?.stage === stage && before.why === why) return;
-    this.deps.rows.setNote(order.id, { stage, ...(why ? { why } : {}), at: this.deps.now() });
+    rows.setNote(order.id, { stage, ...(why ? { why } : {}), at: now() });
+    if (stage === 'done' || stage === 'ended') this.settleFirst(order, stage);
+  }
+
+  /** The install a pause or a resume stands on is settled with it: the next one must not bring back what was removed here since. */
+  private settleFirst({ first }: Order, stage: 'done' | 'ended'): void {
+    if (first && !this.isSettled(first.id)) this.deps.rows.setNote(first.id, { stage, at: this.deps.now() });
   }
 
   /** What needs neither doing nor a question: it is so already, whoever did it, or the order does not reach the plugin here. */
@@ -229,13 +251,16 @@ export class OrderWorker {
     const so: Outcome = { is: 'done', changed: undefined };
     // without a question the store does this part: it also keeps by whose order the plugin is here
     if (order.want === 'install') return asks && here && here.hash === order.pin?.hash && !store.taken(here.name) ? so : undefined;
-    if (!here) return so;
+    if (!here) return order.want === 'remove' ? so : this.installs(order) ? undefined : { is: 'ended', why: 'absent' };
+    this.settleFirst(order, 'ended'); // it is here, in whatever version: nothing may hold up a pause
     const me = this.self()?.side;
-    if (!me || !reaches(order, store.cameBy(here.name), me)) return { is: 'ended' };
+    if (!me) return { is: 'wait' };
+    const came = store.cameBy(here.name);
+    if (!reaches(order, came, me)) return { is: 'ended', ...(came && came.orderer !== me.user.ref ? {} : { why: 'own' }) };
     if (order.want === 'remove') return undefined;
     if (this.isPaused(here.name) === (order.want === 'pause')) return so;
     // what the person here paused themselves stays paused until they, on any of their PCs, say otherwise
-    return order.want === 'resume' && order.orderer !== me.user.ref && !rows.paused(here.name) ? { is: 'ended' } : undefined;
+    return order.want === 'resume' && order.orderer !== me.user.ref && !rows.paused(here.name) ? { is: 'ended', why: 'own' } : undefined;
   }
 
   // ---- doing it ----
@@ -264,32 +289,39 @@ export class OrderWorker {
     const { store } = this.deps;
     if (order.want === 'bar') return this.setBar(order);
     const before = await store.folderOf(order.plugin);
-    if (order.want === 'install') {
-      const { pin, access } = order;
-      if (!pin || !access) return { is: 'ended' };
+    const installs = this.installs(order);
+    if (installs && (order.want === 'install' || !before)) {
+      const { pin, access } = installs;
       this.note(order, 'works');
+      const pause = (folder: string): void => { if (order.want === 'pause' && !this.isPaused(folder)) this.setPause(order, folder); };
       const folder = await store.ordered(order.plugin, {
-        ...pin, access, clicked: this.agreed.has(markOf(order)), still: () => this.still(held),
+        ...pin, access, clicked: this.saidYes(order), still: () => this.still(held), placed: pause,
         came: (record) => { const here = this.self(); return here ? cameNow(order, record, here.side) : record?.came; },
       });
-      this.showOn(order, folder, !before);
+      pause(folder);
+      await this.showOn(order, installs, folder, !before);
       return { is: 'done', changed: !before ? 'installed' : before.hash === pin.hash ? undefined : 'updated', folder };
     }
-    if (!before) return { is: 'done', changed: undefined };
+    if (!before) return order.want === 'remove' ? { is: 'done', changed: undefined } : { is: 'ended', why: 'absent' };
     this.still(held);
     if (order.want === 'remove') {
-      const title = this.deps.plugins.title(before.name);
       await this.deps.plugins.remove(before.name);
-      return { is: 'done', changed: 'removed', folder: title };
+      return { is: 'done', changed: 'removed' };
     }
     return this.setPause(order, before.name);
   }
 
-  /** The devices the person chose, as far as they look through this PC, or all of theirs. Whoever else ordered it has no say in that. */
-  private showOn({ orderer, scope, show }: Order, folder: string, fresh: boolean): void {
-    if (orderer !== this.self()?.side.user.ref || (!show && scope.on === 'device')) return;
+  /**
+   * The devices the person chose, as far as they look through this PC and can show it, or all of theirs (as in desk.ts, show).
+   * Whoever else ordered it has no say in that.
+   */
+  private async showOn({ orderer, scope }: Order, { show }: First, folder: string, fresh: boolean): Promise<void> {
+    const devices = show && (await this.deps.plugins.list()).find(({ id }) => id === folder)?.devices;
+    const me = this.self();
+    if (!me || orderer !== me.side.user.ref || (!show && scope.on === 'device')) return;
     const choice = this.deps.choice();
-    const patch = show ? shownAlso(choice, folder, show.flatMap((key) => this.barKey(key) ?? []), fresh) : shownOnAll(choice, folder);
+    const bars = show?.filter((key) => showsOn(devices, me.numbers.deviceByKey(key)?.kind ?? 'phone')).flatMap((key) => this.barKey(key) ?? []);
+    const patch = bars ? shownAlso(choice, folder, bars, fresh) : shownOnAll(choice, folder);
     if (patch) this.deps.choose(patch);
   }
 
@@ -353,14 +385,13 @@ export class OrderWorker {
 
   private tell(held: HeldOrder, changed: NonNullable<Changed>, folder: string | undefined): void {
     const { order } = held;
-    const title = changed === 'removed' ? folder ?? '' : folder === undefined ? '' : this.deps.plugins.title(folder);
-    const name = title || readableName(nameOf(order.plugin));
+    const name = readableName(nameOf(order.plugin)); // never the author's own title: nobody here chose this plugin
     const now: Record<NonNullable<Changed>, string> = {
       installed: `“${name}” was installed on this PC`, updated: `“${name}” was updated on this PC`, paused: `“${name}” was paused on this PC`,
       resumed: `“${name}” runs again on this PC`, removed: `“${name}” was removed from this PC`,
     };
     const then: Record<NonNullable<Changed>, string> = {
-      installed: `${this.access(order)} You can pause or remove it in Settings, Plugins.`, updated: `${this.access(order)} You can pause or remove it in Settings, Plugins.`,
+      installed: `${this.access(order)} ${order.want === 'pause' ? 'It is paused; you can switch it on' : 'You can pause'} or remove it in Settings, Plugins.`, updated: `${this.access(order)} You can pause or remove it in Settings, Plugins.`,
       paused: 'You can switch it on again in Settings, Plugins.', resumed: 'You can pause or remove it in Settings, Plugins.', removed: 'It is in the Recycle Bin.',
     };
     this.deps.notify({
@@ -369,7 +400,8 @@ export class OrderWorker {
     });
   }
 
-  private access({ access }: Order): string {
+  private access(order: Order): string {
+    const { access } = order.first ?? order;
     if (access?.program) return 'It has a program of its own that can do everything on this PC that you can.';
     return access?.internet ? 'Its dashboard can read what is in Autark and uses the internet.' : 'Its dashboard can read what is in Autark.';
   }
@@ -380,9 +412,10 @@ export class OrderWorker {
     if (this.deps.rows.note(order.id)?.stage === 'asks') return;
     this.note(order, 'asks');
     const name = readableName(nameOf(order.plugin));
-    const wants = { install: `install “${name}”`, pause: `pause “${name}”`, resume: `switch “${name}” on again`, remove: `remove “${name}”`, bar: '' }[order.want];
+    const wants = { install: `install “${name}”`, pause: `pause “${name}”`, resume: `switch “${name}” on again`, remove: `remove “${name}”`, bar: '' };
     this.deps.notify({
-      kind: 'todo', title: `May Autark ${wants} on this PC?`, body: `${this.byWhom(held)} Nothing happens before your yes in Settings, Plugins.`,
+      kind: 'todo', title: `May Autark ${wants[this.installs(order) ? 'install' : order.want]} on this PC?`,
+      body: `${this.byWhom(held)} In the store it is ${order.plugin}. Nothing happens before your yes in Settings, Plugins.`,
       route: '#/settings/plugins', tag: `plugin-order:${order.id}`,
     });
   }
