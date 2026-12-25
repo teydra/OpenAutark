@@ -281,11 +281,13 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
       }
       return seen;
     });
-    const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 200, y, id: 1 }] });
+    // each event says when it happened, 12 ms apart: a busy machine that sends the last one late does not turn the swing into a finger that rests first (no run after it)
+    const start = Date.now() / 1000;
+    const touch = (type, y, step) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 200, y, id: 1 }], timestamp: start + step * 0.012 });
     const from = 440 + px / 2;
-    await touch('touchStart', from);
-    for (let step = 1; step <= 5; step++) { await touch('touchMove', from - (px * step) / 5); await page.waitForTimeout(12); }
-    await touch('touchEnd');
+    await touch('touchStart', from, 0);
+    for (let step = 1; step <= 5; step++) { await touch('touchMove', from - (px * step) / 5, step); await page.waitForTimeout(12); }
+    await touch('touchEnd', 0, 6);
     return await frames;
   };
   const swings = async (px, times, what) => {
