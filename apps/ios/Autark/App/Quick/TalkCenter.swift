@@ -46,6 +46,9 @@ final class TalkCenter: ObservableObject {
         let isTry: Bool
         var company: String?
         var activity: Activity<TalkActivityAttributes>?
+        /// What it showed last, and whether a notice shows it.
+        var shown: TalkActivityAttributes.ContentState?
+        var hasNotice = false
         /// Done (true) or Discard (false) was tapped.
         var stop: Bool?
         init(isTry: Bool = false) { self.isTry = isTry }
@@ -146,8 +149,12 @@ final class TalkCenter: ObservableObject {
         let started = ProcessInfo.processInfo.systemUptime
         var end = SpeechEnd()
         var verdict = SpeechEnd.Verdict.goOn
+        var showAgain = run.activity == nil && !inFront
         while verdict == .goOn, run.stop == nil {
             try? await Task.sleep(nanoseconds: 100_000_000)
+            // iOS allows a Live Activity only once the app is in front (Siri went away, or Autark was opened): then Done and Discard are
+            // there also when the person locks the iPhone while speaking
+            if showAgain, inFront { showAgain = false; await show(run, .listening) }
             // iOS ended it (a phone call came in), or the recorder's clock stands still: the microphone never stays on for that
             guard mic.isRecording, ProcessInfo.processInfo.systemUptime - started < TalkMic.longest else { verdict = end.spoke ? .finished : .nothingSaid; break }
             let time = mic.time - begun
@@ -303,7 +310,9 @@ final class TalkCenter: ObservableObject {
     /// False: no sign could be shown.
     @discardableResult
     private func show(_ run: Run, _ phase: TalkPhase, alert: Bool = false) async -> Bool {
-        let next = TalkActivityAttributes.ContentState(phase: phase, since: Date())
+        let again = run.shown.flatMap { $0.phase == phase ? $0 : nil } // it counts on from when it began
+        let next = again ?? TalkActivityAttributes.ContentState(phase: phase, since: Date())
+        run.shown = next
         if run === current { state = next }
         if phase == .tap, !onScreen, run === current {
             TalkMic.layTapSound()
@@ -312,21 +321,35 @@ final class TalkCenter: ObservableObject {
         let content = ActivityContent(state: next, staleDate: TalkCenter.holds(phase).map { Date().addingTimeInterval($0) },
                                       relevanceScore: TalkCenter.relevance)
         let isNew = run.activity == nil
-        if isNew { run.activity = try? phone.activity(content) }
+        if isNew {
+            do { run.activity = try phone.activity(content) } catch { NSLog("Talk to Autark: iOS shows no Live Activity: %@", "\(error)") }
+        }
         if let activity = run.activity, alert || !isNew { // iOS lets only an update make itself heard, not the first showing
             let words = AlertConfiguration(title: "\(TalkWords.title(phase))", body: "\(TalkWords.detail(phase))", sound: .default)
             await activity.update(content, alertConfiguration: alert ? words : nil)
         }
-        if run.activity != nil || onScreen { return true }
+        if run.activity != nil || onScreen {
+            if run.hasNotice, run === current { // from before Autark was opened: it would go on saying "Listening"
+                run.hasNotice = false
+                await phone.model().talkNotice(nil)
+            }
+            return true
+        }
         guard run === current else { return false } // one notice only: the newer request has it
-        return await phone.model().talkNotice(phase, sound: alert)
+        run.hasNotice = await phone.model().talkNotice(phase, sound: alert)
+        return run.hasNotice
     }
 
     /// -AutarkTalkDemo <phase>: a sample for the simulator's pictures; nothing is recorded.
     func demo(_ phase: TalkPhase) {
         let run = Run()
         current = run
-        Task { await endActivities(besides: nil); await show(run, phase) }
+        Task {
+            for _ in 0..<100 where !inFront { try? await Task.sleep(nanoseconds: 100_000_000) } // before that iOS refuses it
+            await endActivities(besides: nil)
+            await show(run, phase)
+            NSLog("Talk to Autark: the sample %@ has %@", phase.rawValue, run.activity == nil ? "no Live Activity" : "its Live Activity")
+        }
     }
 
     /// It did not start: what is missing, or the offer to tap.

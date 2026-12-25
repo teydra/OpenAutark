@@ -190,8 +190,10 @@ jobs:
           lock
           xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-04-lock-working.png"
           home
-          # "Talk to Autark": a sample of its Live Activity, and its setup page. The agent's sample above still runs: the pictures
-          # show whether "Listening" goes before it.
+          # "Talk to Autark": samples of its Live Activity, and its setup page. An activity outlives the app that began it, so the
+          # app is installed anew where the agent's sample must be gone.
+          fresh() { xcrun simctl uninstall "$UDID" com.teydralab.autark || true; xcrun simctl install "$UDID" "$APP"; }
+          fresh
           talk listening
           xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-01-island-listening.png"
           lock
@@ -201,6 +203,16 @@ jobs:
           lock
           xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-03-lock-kept.png"
           home
+          # does "Listening" go before an agent's activity that began earlier?
+          fresh
+          live working
+          talk listening
+          xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-05-island-beside-agent.png"
+          lock
+          xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-06-lock-beside-agent.png"
+          home
+          xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'eventMessage CONTAINS "Talk to Autark:"' || true
+          fresh
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen hey
           sleep 5

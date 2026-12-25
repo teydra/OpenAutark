@@ -182,6 +182,37 @@ final class TalkTests: XCTestCase {
         XCTAssertTrue(talk.box.waiting().isEmpty)
     }
 
+    /// Autark is opened while it still listens: the Live Activity with Done and Discard is asked for again, and the notice goes.
+    func testOpenedWhileListeningTheLiveActivityIsAskedForAgain() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        var place = UIApplication.State.background, asked = 0, recorder: FakeRecorder?
+        rig.phone.place = { place }
+        rig.phone.activity = { _ in asked += 1; throw AutarkError("Target is not foreground") }
+        rig.phone.mic = { TalkMic(attempt: { file in recorder = try FakeRecorder.at(file); return recorder }) }
+        let talk = rig.talk()
+
+        try await talk.talk()
+        let begun = talk.state?.since, closed = rig.center.closed.count
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(rig.center.shown.map(\.title), [TalkWords.title(.listening)])
+
+        place = .active
+        let gone = await rig.wait { rig.center.closed.count > closed }
+        XCTAssertTrue(gone, "a notice would go on saying Listening")
+        XCTAssertEqual(rig.center.closed.last, Notifier.talkTag)
+        XCTAssertEqual(asked, 2)
+        XCTAssertEqual(talk.state?.phase, .listening)
+        XCTAssertEqual(talk.state?.since, begun, "it counts on")
+        XCTAssertEqual(recorder?.isRecording, true)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(asked, 2, "asked for once more, not over and over")
+
+        talk.stop(keep: false)
+        let ended = await rig.wait { talk.state == nil }
+        XCTAssertTrue(ended)
+    }
+
     // MARK: iOS refuses the microphone (on real iPhones often while the app is still in the background)
 
     func testARefusalIsKnownAtOnce() async {
