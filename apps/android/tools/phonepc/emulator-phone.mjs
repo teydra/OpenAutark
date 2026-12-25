@@ -277,6 +277,8 @@ export class EmulatorPhone {
     const lines = async (pattern) => Number(await look(`logcat -b events -d | grep -cE '${pattern}'`));
     return { given: await lines(`notification_enqueue.*,${tag},`), alerts: await lines(`notification_alert.*[|]${tag}[|]`) };
   }
+  /** How many notices of the PC the app has given Android so far, under whatever tag (AppNotices.ID). */
+  async notices() { return Number(await look(`logcat -b events -d | grep -cE 'notification_enqueue.*,${APP.replaceAll('.', '[.]')},4120,'`)); }
   /** The home screen in front, the app behind it; `still`: it has to be so already. */
   async home(still = false) {
     if (!still) await shell('input keyevent HOME');

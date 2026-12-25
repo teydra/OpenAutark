@@ -79,12 +79,16 @@ async function main() {
   /** Behind the home screen: the notification comes, and goes with the answer given on `at`. */
   const behind = (asker, holder, at, accept, where) => async () => {
     await phone.home();
+    const before = await phone.notices();
     await asks(asker, holder, async (tag, shown, answer) => {
-      await yes(() => phone.notified(tag), 'the request’s notification on the phone', RINGS);
+      await yes(() => phone.notified(tag), 'the request’s notification on the phone', RINGS).catch(async (error) => {
+        fact(`${where}: not under the request’s tag; notices the app gave Android meanwhile, under any tag: ${await phone.notices() - before}`);
+        throw error;
+      });
       fact(`${where}, app behind the home screen: the notification is there ${seconds(shown)} s after the PC showed the request`);
       await sleep(3000); // a second one for the same request would be here by now
       const { given, alerts } = await phone.rang(tag);
-      fact(`${where}: the phone listens to ${[await heardBy(here), await heardBy(there)].filter(Boolean).length} of the two PCs; the notification was given to Android ${given} time(s), and Android called for attention ${alerts} time(s)`);
+      fact(`${where}: the phone listens to ${[await heardBy(here), await heardBy(there)].filter(Boolean).length} of the two PCs; the notification was given to Android ${given} time(s), and Android called for attention ${alerts} time(s); notices under any tag: ${await phone.notices() - before}`);
       await answer(at, accept);
       const answered = Date.now();
       await yes(async () => !await phone.notified(tag), 'the notification to go after the answer', RINGS);
