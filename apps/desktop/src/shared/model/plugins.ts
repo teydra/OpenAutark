@@ -25,7 +25,7 @@ export const onlyOn = (choice: PluginChoice | undefined, id: string): string[] |
   (choice?.only && Object.hasOwn(choice.only, id) ? choice.only[id] : undefined);
 
 /** What a device counts as for "devices" in plugin.json: a browser shows the app as a PC does. */
-export const pluginKind = (kind: DeviceKind): PluginDevices => (kind === 'phone' ? 'phone' : 'pc');
+export const pluginKind = (kind: DeviceKind | 'web'): PluginDevices => (kind === 'phone' ? 'phone' : 'pc');
 
 /** The same where only the bar's key is known: nearly everything that looks through this PC is a phone. */
 const kindOf = (device: string): PluginDevices => (device === OWN_BAR ? 'pc' : 'phone');

@@ -29,9 +29,10 @@ function keepersOf(device: PluginDevice, devices: readonly PluginDevice[]): Plug
   if (device.kind === 'pc') return [device];
   const pcs = devices.filter(({ kind, user }) => kind === 'pc' && user === undefined);
   if (device.id !== undefined) return pcs.filter(({ self }) => self);
-  const keeps = (waits: boolean) => pcs.find(({ bars }) => bars.some((bar) => bar.key === device.key && (bar.waits === true) === waits));
+  const others = pcs.filter(({ self }) => !self);
+  const keeps = (waits: boolean) => others.find(({ bars }) => bars.some((bar) => bar.key === device.key && (bar.waits === true) === waits));
   const one = keeps(false) ?? keeps(true);
-  return one ? [one] : pcs.filter(({ self }) => !self);
+  return one ? [one] : others;
 }
 
 /** The bar of a device; undefined where this person sets none: on somebody else's device, or where no PC of theirs keeps it. */

@@ -143,7 +143,7 @@ export async function page(setup: Setup = {}) {
       }
       return setup.does?.[method]?.(plain([[method, params]])[0]![1]);
     },
-    menuOpens: (sections: MenuSection[]) => { opened = sections.flatMap(({ items }) => items); },
+    menuOpens: (sections: MenuSection[]) => { opened = [...sections].flatMap(({ items }) => items); }, // a list of this realm, not of the page's
   };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);

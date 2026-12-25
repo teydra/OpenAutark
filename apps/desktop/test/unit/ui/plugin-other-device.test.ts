@@ -68,7 +68,7 @@ test('its plugins: pause and resume at once, Remove asks first, and one from an 
   assert.match(at.group(PLUGINS), /Paused there/);
   await at.click('Resume Tides');
   await at.click('Remove Tides');
-  assert.match(at.group(PLUGINS), /Remove Tides from “Attic”\?Its folder goes to the trash there, and what it saved there is deleted\./);
+  assert.match(at.group(PLUGINS), /Remove Tides from “Attic”\? Its folder goes to the trash there, and what it saved there is deleted\./);
   assert.equal(at.sent('plugins.order').length, 2, 'not before the yes');
   await at.click('Remove');
   assert.deepEqual(at.sent('plugins.order'), ['pause', 'resume', 'remove'].map((want) => ({ id: ID, want, on: ['attic'] })));
@@ -119,7 +119,7 @@ test('my yes is for the version that was ordered; a no needs no look, and a remo
   await at.click('No to Tides');
   assert.match(at.group(ASKS), /Remove Day.*Ordered by Ben for this PC\. It came here over a PC of Cleo/);
   await at.click('Look at Day');
-  assert.match(at.group(ASKS), /Remove Day\?Its folder goes to .*, and what it saved is deleted\./);
+  assert.match(at.group(ASKS), /Remove Day\? Its folder goes to .*, and what it saved is deleted\./);
   await at.click('Remove');
   assert.deepEqual(at.sent('plugins.answer'), [{ mark: 'm1', yes: false }, { mark: 'm2', yes: true }]);
   const other = await at_({ devices: having([desk], { asks: [waiting()] }), not: ['plugins.answer'] });
