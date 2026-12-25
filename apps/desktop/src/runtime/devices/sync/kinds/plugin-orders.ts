@@ -19,6 +19,8 @@ import { Refused, type Changed, type Kind, type State } from './kind.ts';
 export const PLUGINS_METHOD = 'sync.plugins';
 /** The PCs that were asked for their rows once. */
 const ASKED = 'plugin-orders-asked';
+/** How soon the same PC may ask again: the answer reads all of these rows and offers them to every PC. */
+const AGAIN_MS = 60_000;
 
 const listen = (s: RuntimeServices, name: string) => (changed: Changed) =>
   onOrderRows(s.db, ({ kind, key, gone, made }) => { if (kind === name && made === 'here') changed(kind, key, gone); });
@@ -63,10 +65,17 @@ export function pluginOrderKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
   }];
 }
 
-/** 'sync.plugins': another PC of the company wants all of these rows once more. It gets what the sync would send it anyway. */
+const answered = new WeakMap<RuntimeServices, Map<string, number>>();
+
+/** 'sync.plugins': another PC of the company wants all of these rows once more. It gets what the sync would send it anyway; one that asks too soon is refused, so it asks after a later pull. */
 export async function servePlugins(core: DeviceSync, params: unknown, from: string): Promise<unknown> {
   if (core.peer(from)?.device.kind !== 'pc') throw new WorkforceError('forbidden', 'Orders for plugins are between the PCs of a company.');
   if ((params as { op?: unknown } | null)?.op !== 'again') throw new WorkforceError('bad_request', 'Unknown question.');
+  let last = answered.get(core.s);
+  if (!last) answered.set(core.s, (last = new Map()));
+  const now = core.s.clock.now();
+  if (now - (last.get(from) ?? -Infinity) < AGAIN_MS) throw new WorkforceError('rate_limited', 'These rows were offered a moment ago.');
+  last.set(from, now);
   core.feed.bump([ORDERS, REPORTS]);
   core.poke();
   return { ok: true };
@@ -98,12 +107,19 @@ export function followLists(s: RuntimeServices, numbers: Numbers, core: Pick<Dev
   const look = (list: 'users' | 'devices', n: number): string => (list === 'users' ? roleOf(numbers.user(n)) : ownerOf(numbers.device(n)));
   for (const user of numbers.users()) was.set(`users ${user.n}`, roleOf(user));
   for (const device of numbers.devices({ withRemoved: true })) was.set(`devices ${device.n}`, ownerOf(device));
-  const forget = (key: string): void => {
+  const kv = new KvRepo(s.db);
+  const forget = ({ key, ref }: DeviceEntry): void => {
     if (!key || numbers.deviceByKey(key)?.removedAt === undefined) return; // paired again under the same key: it is there
     for (const one of rows.orderKeys()) { const scope = readOrderKey(one)?.scope; if (scope?.on === 'device' && scope.key === key) rows.drop(one, 'here'); }
-    for (const one of rows.reportKeys()) if (readReportKey(one)?.device === key) rows.dropReport(one, 'here');
+    // only here, and that PC is asked once more: when it comes back, what it says of itself is as old as it was and must still count
+    for (const one of rows.reportKeys()) {
+      if (readReportKey(one)?.device !== key) continue;
+      rows.dropReport(one, 'came');
+      core.feed.hereOnly(REPORTS, one);
+    }
+    if (ref) kv.delete(ASKED, ref);
   };
-  for (const device of numbers.devices({ withRemoved: true })) if (device.removedAt !== undefined) forget(device.key);
+  for (const device of numbers.devices({ withRemoved: true })) if (device.removedAt !== undefined) forget(device);
   return s.bus.on('numbers.changed', ({ list, n }) => {
     if (list !== 'users' && list !== 'devices') return;
     const name = `${list} ${n}`;
@@ -112,7 +128,7 @@ export function followLists(s: RuntimeServices, numbers: Numbers, core: Pick<Dev
     if (before === now) return;
     was.set(name, now);
     const device = list === 'devices' ? numbers.device(n) : undefined;
-    if (device?.removedAt !== undefined) forget(device.key);
+    if (device?.removedAt !== undefined) forget(device);
     if (before === undefined) return; // somebody new gets everything anyway
     core.feed.bump([ORDERS, REPORTS]);
     core.poke();

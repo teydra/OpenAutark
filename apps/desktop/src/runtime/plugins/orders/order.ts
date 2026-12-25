@@ -12,7 +12,7 @@
 
 import type { PluginDevices } from '../../../shared/api/methods-plugins.ts';
 import type { PluginParts } from '../../../shared/model/plugin-access.ts';
-import { isStoreId } from '../store/list.ts';
+import { isStoreId, nameOf } from '../store/list.ts';
 
 /** The names of the two kinds. */
 export const ORDERS = 'plugin_orders';
@@ -182,7 +182,8 @@ export function readReportKey(key: string): { device: string; side: ReportFor } 
 
 function readLine(value: unknown, side: ReportFor): ReportLine | undefined {
   if (!isRecord(value) || !matches(value.folder, FOLDER) || !PRESENCE.includes(value.is as ReportLine['is'])) return undefined;
-  if (side === 'company' && !isStoreId(value.store)) return undefined; // a person's own plugins are nothing for the company
+  // a person's own plugins are nothing for the company, and a CEO's agents read these lines: no words of that PC in them
+  if (side === 'company' && !(isStoreId(value.store) && value.folder === nameOf(value.store))) return undefined;
   const { order, devices } = value;
   const about = isRecord(order) && matches(order.id, ORDER_ID) && STAGES.includes(order.stage as Stage)
     ? { id: order.id, stage: order.stage as Stage, ...(WHYS.includes(order.why as Why) ? { why: order.why as Why } : {}) } : undefined;

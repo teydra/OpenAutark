@@ -51,8 +51,9 @@ export class FakeNumbers implements Numbers {
   userOf(ref: string) { return this.users().find((user) => user.ref === ref); }
   devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || device.removedAt === undefined); }
   device(n: number) { return this.deviceList.get(n); }
-  deviceByKey(key: string) { return [...this.deviceList.values()].find((device) => device.key === key); }
-  deviceByRef(ref: string) { return [...this.deviceList.values()].find((device) => device.ref === ref || device.key === `key_${ref}`); }
+  /** One that came back under its key speaks for it, not its removed entry. */
+  deviceByKey(key: string) { const all = [...this.deviceList.values()].filter((device) => device.key === key); return all.find((device) => device.removedAt === undefined) ?? all[0]; }
+  deviceByRef(ref: string) { const all = [...this.deviceList.values()].filter((device) => device.ref === ref || device.key === `key_${ref}`); return all.find((device) => device.removedAt === undefined) ?? all[0]; }
   deviceNow(id: string) { return this.deviceByKey(id) ?? this.deviceByRef(id); }
   /** The highest counter of each user seen elsewhere for this device (atLeast). */
   readonly seen: string[] = [];
