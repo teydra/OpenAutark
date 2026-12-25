@@ -14,6 +14,7 @@ struct AutarkApp: App {
     /// The Live Activity's and the controls' buttons run here (LiveActivityIntent / openAppWhenRun), also when iOS launched the app
     /// in the background for them: the handler is set before any scene exists.
     init() {
+        Lab.launch()
         QuickBridge.handler = { command in await QuickCenter.handle(command) }
         TalkBridge.stop = { keep in await TalkCenter.shared.stop(keep: keep) }
     }
@@ -21,7 +22,7 @@ struct AutarkApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(model: model)
+            RootView(model: model).accessibilityHidden(true).overlay { LabPanel() }
                 .onAppear { model.start() }
                 .onOpenURL { model.openLink($0) }
 #if APP_STORE

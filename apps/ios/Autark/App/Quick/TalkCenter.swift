@@ -42,7 +42,7 @@ final class TalkCenter: ObservableObject {
         var place: @MainActor () -> UIApplication.State = { UIApplication.shared.applicationState }
         var allowed: @MainActor () -> Bool = { TalkMic.allowed }
         /// Always false on an iPhone without a passcode, and for about ten seconds after it was locked.
-        var locked: @MainActor () -> Bool = { !UIApplication.shared.isProtectedDataAvailable }
+        var locked: @MainActor () -> Bool = { Lab.has("passcode") ? Lab.isLocked : !UIApplication.shared.isProtectedDataAvailable }
         var mic: @MainActor () -> TalkMic = { TalkMic() }
         /// nil or an error: iOS shows no Live Activity.
         var activity: @MainActor (ActivityContent<TalkActivityAttributes.ContentState>) throws -> Activity<TalkActivityAttributes>? = { content in
@@ -159,7 +159,7 @@ final class TalkCenter: ObservableObject {
     private func comeToFront(_ run: Run, _ front: @MainActor () async throws -> Void, _ sound: URL) async -> TalkMic? {
         if guideOpen { phone.model().closeHeyAutark() } // left open, it would say that this request is not sent
         do { try await front() } catch {
-            NSLog("Talk to Autark: iOS did not bring Autark to the front: %@", "\(error)")
+            Lab.log("Talk to Autark: iOS did not bring Autark to the front: %@", "\(error)")
             return nil
         }
         for _ in 0..<30 where !onScreen { try? await Task.sleep(nanoseconds: 100_000_000) }
@@ -179,7 +179,7 @@ final class TalkCenter: ObservableObject {
     private func written(_ run: Run, _ take: VoiceInbox.Take, _ ask: @MainActor () async throws -> String?) async throws {
         var words = ""
         do { words = try await ask()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" } catch {
-            NSLog("Talk to Autark: no answer from Siri: %@", "\(error)")
+            Lab.log("Talk to Autark: no answer from Siri: %@", "\(error)")
             if !(error is CancellationError), !Task.isCancelled {
                 box.drop(take)
                 if run === current { try await stopped(run, .tap) }
@@ -233,11 +233,12 @@ final class TalkCenter: ObservableObject {
             // iOS ended it (a phone call came in), or the recorder's clock stands still: the microphone never stays on for that
             guard mic.isRecording, ProcessInfo.processInfo.systemUptime - started < TalkMic.longest else { verdict = end.spoke ? .finished : .nothingSaid; break }
             let time = mic.time - begun
-            if time > 0 { verdict = end.hear(mic.level, at: time) }
+            if time > 0 { verdict = end.hear(Lab.level(mic.level, at: time), at: time) }
         }
         let length = mic.time
         mic.stop()
         let seconds = Int(length.rounded())
+        Lab.heard(length)
         // Done right after the tone, before a word, is nothing too
         let nothing = verdict == .nothingSaid || (run.stop == true && !end.spoke && length - begun < 1)
         let discarded = run.stop == false
@@ -396,6 +397,7 @@ final class TalkCenter: ObservableObject {
         let again = run.shown.flatMap { $0.phase == phase ? $0 : nil } // it counts on from when it began
         let next = again ?? TalkActivityAttributes.ContentState(phase: phase, since: Date())
         run.shown = next
+        Lab.log("SHOWS \(phase.rawValue)\(alert ? " aloud" : "")")
         if run === current { state = next }
         if phase == .tap, !onScreen, run === current {
             TalkMic.layTapSound()
@@ -407,7 +409,7 @@ final class TalkCenter: ObservableObject {
         if isNew {
             // known at this moment: Autark can come to the front while the notice below is still being laid out
             defer { run.wantsActivity = run.activity == nil && !inFront }
-            do { run.activity = try phone.activity(content) } catch { NSLog("Talk to Autark: iOS shows no Live Activity: %@", "\(error)") }
+            do { run.activity = try phone.activity(content); Lab.log("SIGN Live Activity \(run.activity == nil ? "none" : "yes")") } catch { Lab.log("Talk to Autark: iOS shows no Live Activity: %@", "\(error)") }
         }
         if let activity = run.activity, alert || !isNew { // iOS lets only an update make itself heard, not the first showing
             let words = AlertConfiguration(title: "\(TalkWords.title(phase))", body: "\(TalkWords.detail(phase))", sound: .default)
@@ -422,6 +424,7 @@ final class TalkCenter: ObservableObject {
         }
         guard run === current else { return false } // one notice only: the newer request has it
         run.hasNotice = await phone.model().talkNotice(phase, sound: alert)
+        Lab.log("SIGN notice \(run.hasNotice ? "yes" : "none")")
         return run.hasNotice
     }
 
