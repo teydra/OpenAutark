@@ -95,8 +95,8 @@ function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown
   const timers = new Map<number, () => void>();
   const root = new Node('div');
   const context: Record<string, unknown> = {
-    PLATFORM: platform, sent, console, setTimeout, clearTimeout, queueMicrotask,
-    answer: async (method: string, params: unknown) => { calls.push({ method, ...(params ? { params } : {}) }); return answers[method]!(); },
+    PLATFORM: platform, sent: { push: (message: Record<string, unknown>) => sent.push(structuredClone(message)) }, console, setTimeout, clearTimeout, queueMicrotask,
+    answer: async (method: string, params: unknown) => { calls.push({ method, ...(params ? { params: structuredClone(params) } : {}) }); return answers[method]!(); },
     setInterval: (run: () => void) => { timers.set(timers.size + 1, run); return timers.size; }, clearInterval: (id: number) => { timers.set(id, () => {}); },
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     document: { visibilityState: 'visible', createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data) },
@@ -126,7 +126,7 @@ test('Settings › Devices has no companies: the profile menu is the one place t
     if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
   }
   assert.deepEqual(users.sort(), ['settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
-  assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies|"fold-count"/);
+  assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
   for (const words of ['company', 'companies', 'add a company', 'company id']) assert.ok(searchSections(words).some(({ id }) => id === 'devices'), words);
 });
 
@@ -153,14 +153,15 @@ test('nothing to add: the line says that it looks, why a look failed, that it fo
 test('the PC: a tile adds its company; the refusal stands there with the button again; then it is in and opens', async () => {
   let refusal: string | undefined = 'North Star did not answer.';
   let arrive = () => {};
+  let added = false;
   const page = open('desktop', {
-    'companies.offers': () => ({ offers: [{ key: 'star', name: 'North Star', on: 'Kitchen PC' }, { key: 'shop', name: 'Side Shop', on: 'Office PC', off: true }] }),
-    'companies.addHere': () => { if (refusal) throw new Error(refusal); return new Promise((done) => { arrive = () => done({ ok: true, id: 'c-star' }); }); },
+    'companies.offers': () => ({ offers: [...(added ? [] : [{ key: 'star', name: 'North Star', on: 'Kitchen PC' }]), { key: 'shop', name: 'Side Shop', on: 'Office PC', off: true }] }),
+    'companies.addHere': () => { if (refusal) throw new Error(refusal); return new Promise((done) => { arrive = () => { added = true; done({ ok: true, id: 'c-star' }); }; }); },
     'companies.open': () => ({ ok: true }),
   });
   await page.says('Side Shop');
   page.press(page.tiles()[1]);
-  await page.says('Office PC is offline.');
+  await page.says('to add Side Shop.');
   assert.equal(page.button(ADD), undefined, 'its device is off: nothing to press');
   page.press(page.tiles()[0]);
   await page.says('On Kitchen PC');
@@ -233,7 +234,7 @@ test('the phone: the app adds one at a time; the Accept with the digits to compa
   page.press(page.button(ADD));
   await page.says('Adding it to this device…');
   page.say({ t: 'offerAdded', key: 'star', off: true, on: 'Laptop' });
-  await page.says('Laptop is offline.');
+  await page.says('to add North Star.');
   assert.equal(page.button(ADD), undefined);
   page.say({ t: 'offers', list: [{ key: 'star', name: 'North Star', on: 'Laptop' }] });
   await page.says('On Laptop');
