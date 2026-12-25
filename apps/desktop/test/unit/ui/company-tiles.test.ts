@@ -22,7 +22,7 @@ const STUBS: Record<string, string> = {
   'lib/session.ts': 'export const can = () => true;',
   'lib/store.ts': `import { signal } from '@preact/signals'; export const settings = signal({ profile: { name: 'Sam' } });`,
   'lib/devices.ts': `import { signal } from '@preact/signals'; export const deviceList = { items: signal([]) };`,
-  'lib/ui.tsx': `import { h } from 'preact'; export const Button = ({ variant, ...props }) => h('button', props);`,
+  'lib/ui.tsx': `import { h } from 'preact'; export const Button = ({ variant, ...props }) => h('button', props); export const Spinner = () => h('i', { class: 'spinner' });`,
   'settings/controls.tsx': 'export const act = (run) => run();',
   'shell/LocalProfile.tsx': 'export const Badge = () => null;',
   'pwa/native-port.ts': `const on = {}; export const nativeCan = () => true; export const onNative = (kind, run) => { on[kind] = run; };
@@ -136,7 +136,7 @@ test('nothing to add: the line says that it looks, why a look failed, that it fo
   let failed: string | undefined = 'This PC is starting. Try again in a moment.';
   let offers: unknown[] = [];
   const page = open('desktop', { 'companies.offers': () => { if (failed) throw new Error(failed); return { offers }; } });
-  assert.equal(page.root.textContent, `${TITLE}Looking on your other devices…`);
+  assert.equal(page.root.textContent, `${TITLE} Looking on your other devices`);
   await page.says('This PC is starting. Try again in a moment.');
   assert.equal(page.root.all((node) => node.attributes.role === 'status').length, 1);
   assert.equal(page.tiles().length, 0);
@@ -236,7 +236,7 @@ test('the PC: a company this device was removed from says that it needs an Accep
 
 test('the phone: the app adds one at a time; the Accept with the digits to compare, a device that is off, a failure with its button, and Open', async () => {
   const page = open('pwa');
-  assert.equal(page.root.textContent, `${TITLE}Looking on your other devices…`);
+  assert.equal(page.root.textContent, `${TITLE} Looking on your other devices`);
   await page.settled();
   assert.deepEqual(page.sent, [{ t: 'offers' }], 'the app is asked');
   page.say({ t: 'offers', list: [] });

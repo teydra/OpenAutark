@@ -44,7 +44,7 @@ interface Options {
   /** What files.read returns; the host's decode (16 kHz samples, the whole length, whether it goes on). */
   bytes?: Uint8Array; host?: { samples: Float32Array; durationMs: number; partial: boolean };
   /** A downloaded local model chosen (else a connected transcription service); the stored file on disk; the piece length. */
-  local?: boolean; filePath?: string; pieceMs?: number;
+  local?: boolean; filePath?: string; pieceMs?: number; onRequest?: () => void;
 }
 
 function setup(options: Options) {
@@ -74,7 +74,7 @@ function setup(options: Options) {
     db: { get: () => undefined, run: (_sql: string, params: unknown[]) => { cached.push(String(params?.[0])); } },
   } as unknown as RuntimeServices;
   const bodies: FormData[] = [];
-  const fetch: FetchFn = async (_url, init) => { bodies.push(init.body as FormData); return new Response(JSON.stringify({ text: `piece ${bodies.length}` })); };
+  const fetch: FetchFn = async (_url, init) => { bodies.push(init.body as FormData); options.onRequest?.(); return new Response(JSON.stringify({ text: `piece ${bodies.length}` })); };
   let local: LocalSpeech | undefined;
   const fake = fakeAddon({ result: (wave) => ({ text: `local ${wave.samples.length}` }) });
   if (options.local) {
@@ -108,6 +108,21 @@ test('a format the endpoint does not take goes up decoded: WAV pieces cut at a q
     assert.ok(files.every((file) => file.samples <= 16_000), 'no piece longer than pieceMs');
     assert.equal(files.reduce((sum, file) => sum + file.samples, 0), 2.5 * 16_000, 'every sample sent once');
     assert.ok(t.bodies.every((body) => body.get('response_format') === 'json' && body.get('language') === 'de'));
+  } finally { t.data.done(); }
+});
+
+test('5.1.32: closing during the first upload leaves later pieces unsent', async () => {
+  const stop = new AbortController();
+  const t = setup({
+    file: { mime: 'video/quicktime', name: 'call.mov', size: 3 * MB },
+    host: { samples: tone(2.5), durationMs: 2_500, partial: false },
+    pieceMs: 1_000, onRequest: () => stop.abort(),
+  });
+  try {
+    await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...FILE, signal: stop.signal }),
+      (error: unknown) => stop.signal.aborted && error === stop.signal.reason);
+    assert.equal(t.bodies.length, 1);
+    assert.equal(t.cached.length, 0);
   } finally { t.data.done(); }
 });
 

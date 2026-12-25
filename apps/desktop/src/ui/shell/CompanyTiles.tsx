@@ -9,7 +9,7 @@
 
 import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { Button } from '../lib/ui.tsx';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { addingOne, addOffer, canAdd, missedOffer, offerLine, offersFailed, offerSteps, openAdded, type OfferRow } from '../settings/company-offers.ts';
 import { act } from '../settings/controls.tsx';
 import { Badge } from './LocalProfile.tsx';
@@ -29,7 +29,7 @@ export function CompanyTiles(props: { rows: OfferRow[] | undefined; close: () =>
   return (
     <>
       <div class="menu-title" id={TITLE_ID}>On your other devices</div>
-      {!rows.length && <p class="company-tiles-none" role="status">{offersFailed.value ?? (props.rows ? 'No other companies found.' : 'Looking on your other devices…')}</p>}
+      {!rows.length && <p class="company-tiles-none" role="status">{offersFailed.value ?? (props.rows ? 'No other companies found.' : <><Spinner inline label="" /> Looking on your other devices</>)}</p>}
       {rows.length > 0 && <div class="company-tiles" role="group" aria-labelledby={TITLE_ID}>
         {rows.map((row, index) => (
           <Fragment key={row.key}>

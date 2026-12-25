@@ -160,6 +160,11 @@ export interface RelayApi {
   media(): Promise<MediaRelayLogin>;
 }
 
+/** The port a phone's runtime opens for another phone of the company for some seconds (http/door.ts). */
+export interface DoorApi {
+  open(key: string, nets: readonly string[]): Promise<{ addresses: string[]; forMs?: number }>;
+}
+
 /** What the composition root hands the handlers. */
 export interface RpcExtras {
   media: MediaApi;
@@ -179,4 +184,5 @@ export interface RpcExtras {
   /** A device leaves the person's other companies on this PC too (remote/remove-elsewhere.ts). */
   elsewhere: Pick<import('../remote/remove-elsewhere.ts').RemoveElsewhere, 'of' | 'plan' | 'take' | 'holds' | 'removeHere'>;
   relay: RelayApi;
+  door: DoorApi;
 }

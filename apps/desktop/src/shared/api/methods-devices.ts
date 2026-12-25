@@ -47,8 +47,11 @@ declare module '../api/methods.ts' {
      * (device.bye) and, on the person's quit, writes the wake helper's file; `sleeper`: main starts the helper after the stop.
      */
     'devices.bye': { params: { reason: AwayReason; /** with 'quit': the company stood still and ends itself (main/company-rest.ts) */ rests?: true }; result: { ok: true; sleeper: boolean } };
-    /** Wakes my own linked PC whose app is closed: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts). */
-    'devices.wake': { params: { id: string }; result: { ok: true; packet?: true; helper?: true } };
+    /**
+     * Starts my own linked PC: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts) – `helper`: it took it –, else a
+     * wake-up packet (`packet`) from my PCs that are on, `by` their names (sync/wake-near.ts). `there` false: none of them is in that PC's network.
+     */
+    'devices.wake': { params: { id: string }; result: { ok: true; packet?: true; helper?: true; by?: string[]; there?: false } };
     /** Is my own linked PC on, with only its Autark closed? True while its wake helper waits; it starts nothing, and rejects when nobody can tell. */
     'devices.waiting': { params: { id: string }; result: { waiting: boolean } };
     /** The synced folders (19.12.2026, runtime/devices/folders/): their devices, state and conflicts. The AI sets one up (folders.sync). */

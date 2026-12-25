@@ -26,7 +26,7 @@ const DOT = ' · ';
 /** What grows with the session stands last, as the model reads it. */
 const LAST = ['earlier', 'messages', 'input', 'work'];
 /** What a person reads stands below its name, however short. */
-const BELOW = /(^|\.)(system|instructions|text|content|input|output|result|thinking|arguments|args|description)$/;
+const BELOW = /(^|\.)(system|instructions|text|content|input|output|result|thinking|thinking_summary|arguments|args|description)$/;
 const SHORT = 80;
 
 const plain = (value: unknown): boolean => value === null || typeof value !== 'object';
@@ -119,6 +119,9 @@ const ASIDE = /^(role|type|kind|ok|is_error)$|(^|[._])id$/;
 /** The head line of a list inside a piece, where its text begins: "content 1 · type: text · text:". */
 const INNER = /^\S+ \d+ · type: \S+ · \S+:\s/;
 
+/** A thought whose engine hands out a summary only (runtime/engines/claude/bodies.ts): its row says so too. */
+const SUMMARY = 'thinking_summary';
+
 /** The pieces with how each is drawn. */
 export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
   let area: ContextArea | undefined, prompt = false, before = '', role = '', outer: string[] = [];
@@ -147,7 +150,7 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
     const block: ContextBlock = { ...piece, kind, ...(area ? { area } : {}), ...(marks.get('is_error') === 'true' || marks.get('ok') === 'false' ? { failed: true as const } : {}) };
     if (!FOLDS.has(kind)) return block;
     const gist = [...marks].filter(([key, value]) => !ASIDE.test(key) && value !== 'null').map(([key, value]) => (/(^|\.)name$/.test(key) ? value : `${key.replace(/^.*\./, '')}: ${value}`));
-    return { ...block, name: kind === 'tool' ? parts.find((part) => part.startsWith('tools ')) ?? parts[0]! : call ?? result ?? work ?? role, line: oneLine([...gist, piece.body.replace(INNER, '')].join(' ')) };
+    return { ...block, name: kind === 'tool' ? parts.find((part) => part.startsWith('tools ')) ?? parts[0]! : call ?? result ?? (work && below === SUMMARY ? 'thinking summary' : work) ?? role, line: oneLine([...gist, piece.body.replace(INNER, '')].join(' ')) };
   });
 }
 

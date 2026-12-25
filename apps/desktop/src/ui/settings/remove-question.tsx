@@ -12,6 +12,7 @@ import { deviceList } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { pushToast } from '../lib/toasts.ts';
+import { Spinner } from '../lib/ui.tsx';
 import { inNativeApp } from '../pwa/native.ts';
 import { ALSO_REMOVE, comesBack, removeBody, stillIn } from './connect-text.ts';
 import type { Ask } from './controls.tsx';
@@ -24,7 +25,7 @@ const WAIT_MS = 8_000;
 
 const companiesOf = (where: Where) => (where && where !== 'unknown' ? where.companies : []);
 
-const Body = ({ device, where, also }: Asked) => <>{removeBody(device, deviceList.items.value, inNativeApp())} {comesBack(device, where.value, also.value)}</>;
+const Body = ({ device, where, also }: Asked) => <>{removeBody(device, deviceList.items.value, inNativeApp())} {where.value === undefined && <><Spinner inline label="" /> </>}{comesBack(device, where.value, also.value)}</>;
 
 function AlsoRemove({ where, also }: Asked) {
   const companies = companiesOf(where.value);

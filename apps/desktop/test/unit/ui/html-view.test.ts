@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { prefersViewer } from '../../../src/ui/workspace/file-view/view-file.ts';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { HTML_PAGE_CSP, PAGE_STRIP } from '../../../src/shared/files/html-page.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -27,7 +28,9 @@ test('an HTML file is a page by its type or its name, never plain text', () => {
 });
 
 test('a click on an .html attachment opens the pane on the desktop too; both tabs show the one sandboxed frame', () => {
-  assert.match(read('src/ui/chat/Attachments.tsx'), /if \(desktop\) return .*\|\| textKind\(attachment\.mime, attachment\.name\) === 'html';/);
+  assert.match(read('src/ui/chat/Attachments.tsx'), /prefersViewer\(attachment\.mime, attachment\.name\)/);
+  assert.equal(prefersViewer('text/html', 'attachment'), true);
+  assert.equal(prefersViewer('application/octet-stream', 'letter.html'), true);
   const frame = read('src/ui/workspace/HtmlPage.tsx');
   assert.match(frame, /<iframe class="pane-html" sandbox="" srcdoc=\{pageDoc\(props\.html\)\}/);
   assert.match(frame, /import \{ pageDoc \} from '\.\/page-doc\.ts'/);

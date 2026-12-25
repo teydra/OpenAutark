@@ -230,7 +230,7 @@ test('the question before Remove: for the PC this page is connected to it says w
 test('the question before Remove says how the device comes back: with one tap from another company that has it, or let in again', () => {
   const [phone, pc] = [{ kind: 'phone' as const, self: false }, { kind: 'pc' as const, self: false }];
   const at = (companies: string[], maybe: string[] = []) => ({ companies: companies.map((name) => ({ folder: name, name })), maybe });
-  assert.equal(comesBack(phone, undefined, false), 'Checking your other companies…');
+  assert.equal(comesBack(phone, undefined, false), 'Checking your other companies');
   assert.equal(comesBack(phone, null, false), 'To come back, it has to be let in again on a device of the company.', 'a device of another person');
   assert.equal(comesBack({ ...pc, self: true }, undefined, false), 'To come back, it may have to be let in again on a device of the company.', 'the PC this page is connected to');
   assert.equal(comesBack(phone, 'unknown', false), 'To come back, it may have to be let in again on a device of the company.', 'the other companies could not be asked');

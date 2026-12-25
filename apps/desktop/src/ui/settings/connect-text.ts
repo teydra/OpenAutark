@@ -309,7 +309,7 @@ export const ALSO_REMOVE = 'Also remove it from these companies';
 export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceElsewhere | 'unknown' | null | undefined, also: boolean): string {
   if (device.self || where === 'unknown') return 'To come back, it may have to be let in again on a device of the company.'; // self: another PC removes this one
   if (where === null) return 'To come back, it has to be let in again on a device of the company.';
-  if (!where) return 'Checking your other companies…';
+  if (!where) return 'Checking your other companies';
   const { companies, maybe } = where;
   const still = companies.length && !also ? `This ${device.kind === 'phone' ? 'phone' : 'PC'} is still in ${listed(companies.map(({ name }) => name))}. From there it can come back with one tap.` : '';
   const look = maybe.length ? `It may be in ${listed(maybe)} too. Look there: from there it could come back with one tap.` : '';

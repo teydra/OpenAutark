@@ -399,7 +399,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await gear.click();
     const yes = account.getByRole('button', { name: 'Remove', exact: true });
     const cancel = account.getByRole('button', { name: 'Cancel', exact: true });
-    const checking = account.getByText('Checking your other companies…');
+    const checking = account.getByText('Checking your other companies');
     await button('Remove Laptop').click();
     await checking.waitFor({ timeout: 5000 });
     assert.deepEqual([await yes.isEnabled(), await cancel.isEnabled()], [false, true], 'while they are asked');
@@ -830,7 +830,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await page.clock.install();
     await page.evaluate(() => { window.fixture.looking = true; });
     await open();
-    await says('Looking on your other devices…');
+    await says('Looking on your other devices');
     assert.equal(await line.getAttribute('role'), 'status', 'a screen reader hears it change');
     await page.clock.runFor(200); // the timer is set just after a paint, which this clock drives too
     await page.evaluate(() => { window.fixture.looking = false; window.fixture.lookFails = 'This PC is starting. Try again in a moment.'; window.fixture.found(); });
@@ -851,7 +851,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     const phone = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
     const quiet = phone.menu.locator('.company-tiles-none');
     await phone.open();
-    await quiet.getByText('Looking on your other devices…', { exact: true }).waitFor({ timeout: 5000 });
+    await quiet.getByText('Looking on your other devices', { exact: true }).waitFor({ timeout: 5000 });
     await phone.page.evaluate(() => window.toPage({ t: 'offers', list: [] }));
     await quiet.getByText('No other companies found.', { exact: true }).waitFor({ timeout: 5000 });
     assert.deepEqual(await inside(phone.page), [], 'nothing runs out of the sheet');
