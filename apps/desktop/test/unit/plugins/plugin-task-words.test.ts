@@ -28,8 +28,10 @@ import { where } from '../../../src/runtime/context/writing-now.ts';
 import { runText } from '../../../src/runtime/knowledge/run-text.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import { askBackLine } from '../../../src/runtime/tasks/ask-back.ts';
 import { wakeNote } from '../../../src/runtime/tasks/due.ts';
 import { waitEndedWords } from '../../../src/runtime/tasks/lifecycle.ts';
+import { nameOf } from '../../../src/runtime/tasks/names.ts';
 import { resultStands } from '../../../src/runtime/tasks/result-again.ts';
 import { endedLine } from '../../../src/runtime/tasks/taken.ts';
 import { endNote, lastTodoNote } from '../../../src/runtime/tasks/transitions.ts';
@@ -365,6 +367,19 @@ test('small places: a calendar entry, the subject of a note', () => {
   assert.doesNotMatch(subject.slice(subject.search(/x/)), /[[\]]/, 'nothing in it closes the label');
 });
 
+test('a question of a plugin that ends without an answer: the quest\'s owner hears it as the plugin\'s words', () => {
+  const f = fixture();
+  const quest = make(f, { kind: 'quest', title: 'Launch', doneWhen: 'it is live', createdBy: HUMAN_ID });
+  const ask = (over = {}) => make(f, { parentId: quest.id, assigneeKind: 'human', assigneeId: HUMAN_ID, doneWhen: undefined, ...over });
+  f.services.tasks.finish(ask().id, { status: 'dropped', summary: FINISH }, WATCH);
+  for (const note of notes(f)) marked(note, 'every note about it');
+  const heard = notes(f).filter((note) => note.startsWith('An ask in my quest'));
+  assert.equal(heard.length, 1);
+  marked(heard[0]!, 'the question back');
+  assert.match(heard[0]!, /\(\[words of the plugin "Build Watch"\] "[^"]*pay the bill"\)/, 'why it was dropped');
+  assert.equal(askBackLine(f.services, { ...ask({ title: 'Ship "it"?', createdBy: f.vid.id }), status: 'dropped', result: { summary: 'too late', evidence: [], verification: 'claimed_by_agent' } }, f.vid.id).split('. ')[0],
+    `My ask to ${nameOf(f.services, HUMAN_ID)} "Ship "it"?" was dropped without their answer (too late)`, 'an agent\'s reads as before');
+});
 test('work that no plugin made reads letter for letter as before', () => {
   const f = fixture();
   for (const createdBy of [HUMAN_ID, f.vid.id, 'ext:whatsapp:4917']) {
