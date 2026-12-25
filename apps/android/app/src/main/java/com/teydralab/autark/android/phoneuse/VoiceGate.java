@@ -57,6 +57,8 @@ final class VoiceGate implements WakeEar.Spotter {
 
     @Override public float sure() { return words.sure(); }
 
+    @Override public boolean stirs() { return words.stirs(); }
+
     @Override public String tally() { return words.tally() + ", " + gone + " hits let go for want of a voice"; }
 
     @Override public boolean heard(short[] sound, int count) {
