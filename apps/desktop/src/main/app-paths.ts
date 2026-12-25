@@ -12,6 +12,7 @@ export interface AppPaths {
   /** Directory holding package.json, app/, resources/, assets/ (app.asar when packaged). */
   root: string;
   preload: string;
+  localUsersPreload: string; // the private user picker, not the company window
   meetingPreload: string; // an agent's meeting window (main/meeting-window.ts)
   sitePreload: string; // the person's website tabs (main/workspace-browser.ts)
   runtime: string;
@@ -43,6 +44,7 @@ export function appPaths(input: PathInput): AppPaths {
   return {
     root,
     preload: path.join(build, 'preload.cjs'),
+    localUsersPreload: path.join(build, 'local-users.cjs'),
     meetingPreload: path.join(build, 'meeting.cjs'),
     sitePreload: path.join(build, 'site.cjs'),
     runtime: path.join(build, 'runtime.mjs'),

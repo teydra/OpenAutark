@@ -4,7 +4,7 @@
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/local-users.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/ui/**
 
 import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -75,7 +75,10 @@ const targets = {
     await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
   },
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
-  preload: () => build({ ...common, entryPoints: { preload: 'src/preload/index.ts', meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts' }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
+  preload: () => build({ ...common, entryPoints: {
+    preload: 'src/preload/index.ts', 'local-users': 'src/preload/local-users.ts',
+    meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts',
+  }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   // node22: the headless runtime also runs on a plain Node 22.16+ (cloud PCs, scripts/runtime-tarball.mjs), not only
   // Electron's – with the DisposableStack that Node 22 lacks (scripts/runtime-node22-shim.mjs).
