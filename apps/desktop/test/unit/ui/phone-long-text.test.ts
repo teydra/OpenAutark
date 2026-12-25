@@ -35,7 +35,7 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 
 /** A phone with an empty store and a PC that has `whole`; `asked` are the places it was asked for (or what else it was asked), `sent` the bytes it gave, `most` of them in one answer. */
 function phone(whole: Uint8Array, grant = 1e12) {
-  const pc = { online: true, gone: false, asked: [] as Array<number | string>, sent: 0, most: PIECE };
+  const pc = { online: true, off: false, gone: false, asked: [] as Array<number | string>, sent: 0, most: PIECE, end: whole.length };
   idb.late = undefined;
   idb.rows.clear();
   const start = () => restartFileStore({ idle: () => undefined, grant: async () => grant, now: () => Date.now() });
@@ -45,8 +45,9 @@ function phone(whole: Uint8Array, grant = 1e12) {
     pc.asked.push(method === 'files.piece' ? offset : method);
     await pause(5);
     if (!pc.online || method !== 'files.piece') throw lost();
+    if (pc.off) throw Object.assign(new Error('that PC is offline'), { code: 'unavailable', data: { details: { reachable: false } } });
     if (pc.gone) throw Object.assign(new Error('no such file'), { code: 'not_found' });
-    const part = whole.subarray(offset, offset + pc.most);
+    const part = whole.subarray(offset, Math.max(offset, Math.min(offset + pc.most, pc.end)));
     pc.sent += part.length;
     return { data: Buffer.from(part).toString('base64'), size: whole.length, mime: 'text/plain' };
   };
@@ -191,6 +192,34 @@ test('a connection gone until the tries are given up: the same view goes on once
   same(await ask(4 * PIECE, always), whole, 4 * PIECE);
   await until('the phone keeps it', () => idb.rows.has('file:log'));
   assert.equal(pc.sent, whole.length);
+});
+
+test("the file's PC is off for a while: the view hears it at once, and the text is kept once that PC is back", async () => {
+  const whole = text(4 * PIECE);
+  const { pc, quick } = phone(whole);
+  const ask = piecesAfter('log', await pieceAt('log', 0), always, quick);
+  pc.off = true;
+  await assert.rejects(ask(2 * PIECE, always), /offline/);
+  await until('it is asked again', () => pc.asked.length > 4);
+  pc.off = false;
+  await until('the phone keeps it', () => idb.rows.has('file:log'));
+  assert.equal(pc.sent, whole.length);
+});
+
+test('a file that ends before its size says so once: no endless asking, and no half text is kept', async () => {
+  const { pc, quick } = phone(text(3 * PIECE));
+  let open = true;
+  const ask = piecesAfter('log', await pieceAt('log', 0), () => open, quick);
+  pc.end = PIECE + 9;
+  const read = ask(PIECE, always);
+  const close = setTimeout(() => { open = false; }, 1_000);
+  await assert.rejects(read, /ended early/);
+  await pause(60);
+  const asked = pc.asked.length;
+  await pause(60);
+  assert.equal(pc.asked.length, asked);
+  assert.equal(idb.rows.has('file:log'), false);
+  clearTimeout(close);
 });
 
 test('nothing is loaded behind a text the phone has no room for, nor on after the PC refused it', async () => {
