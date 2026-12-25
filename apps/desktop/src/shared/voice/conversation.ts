@@ -86,7 +86,7 @@ export class VoiceSessions {
           : index === 0 && this.transcribing ? 'transcribing'
             : chat.awaiting || chat.sending ? 'responding' : 'listening';
       const queued = this.queue.filter((reading) => reading.chat === chat).length;
-      return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}) };
+      return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}), ...(chat.unheard ? { unheard: true } : {}) };
     });
   }
 
@@ -194,7 +194,7 @@ export class VoiceSessions {
       this.transcribing = false;
       if (!this.chats.includes(chat)) { this.publish(); return; }
       if (!text) { if (chat === this.chats[0]) this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again – to the chat that listens (7.1.9: never another one)
-      const lately = chat.lately?.values() ?? [];
+      const lately = chat.lately?.values() ?? []; chat.unheard = undefined;
       if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
       this.submit(chat, text);
     } catch {
@@ -220,7 +220,7 @@ export class VoiceSessions {
       if (!this.chats.includes(chat)) return;
       if (message.meta?.call?.id) chat.callId = message.meta.call.id;
       chat.sentSeq = Math.max(chat.sentSeq ?? 0, message.seq);
-      this.awaitReply(chat);
+      chat.unheard = true; this.awaitReply(chat);
     } catch {
       if (chat === this.chats[0]) this.hint = REPEAT_HINT; // not even sent: say it again
     } finally {
@@ -357,7 +357,7 @@ export class VoiceSessions {
 
   /** One piece of an agent's answer into the reading queue, with the speaker's name when it changed. */
   private read(chat: Chat, message: Message, text: string): void {
-    if (message.authorKind === 'agent' && this.deps.voicedElsewhere?.(chat.conversationId)) { this.publish(); return; } // heard already, over the call
+    chat.unheard = undefined; if (message.authorKind === 'agent' && this.deps.voicedElsewhere?.(chat.conversationId)) { this.publish(); return; } // heard already, over the call
     const changed = chat.speaker !== undefined && chat.speaker !== message.authorId;
     chat.speaker = message.authorId;
     const name = changed ? speakable(this.deps.nameOf?.(message.authorId) ?? message.meta.call?.name ?? '', 60) : '';

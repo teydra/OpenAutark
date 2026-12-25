@@ -25,6 +25,8 @@ export interface VoiceSessionEntry extends VoiceSessionView {
   listening: boolean;
   /** Replies of this chat waiting to be read aloud. */
   queued?: number;
+  /** The last line could not be turned into words here and went to the chat as its recording. */
+  unheard?: boolean;
 }
 
 /** The runtime surface a conversation needs (the app's rpc). */
@@ -80,6 +82,8 @@ export interface TalkingChat {
   /** Owner 19.11.2026: the newest person's line of the call, said on any device of it (its seq), and this device's lines on their way. */
   heard?: number;
   out?: number;
+  /** Its last line went as a recording (sendAudio); gone once words are understood or an agent answers. */
+  unheard?: boolean;
   /** Owner 19.11.2026: the last words said in the call by others (agents, the person on another device), by row – the echo check. */
   lately?: Map<string, string>;
   /** The agent whose line was read last (its name goes in front when another one speaks). */

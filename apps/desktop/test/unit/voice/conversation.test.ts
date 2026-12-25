@@ -270,6 +270,7 @@ test('B-082: lines are heard live; a line that cannot be heard goes as its recor
   assert.equal(t.voice.active, true, 'the conversation goes on');
   assert.deepEqual(t.sent, [{ conversationId: 'ch_a', body: '', live: true, call: 'call_ch_a', attachments: ['f1'] }], 'the line as its recording, a line of the call');
   assert.equal(t.voice.sessions()[0].status, 'responding', 'the reply to it is awaited');
+  assert.equal(t.states.at(-1)?.chats?.[0].unheard, true, 'the call screen can say that the words were not understood');
   assert.deepEqual([t.ended, t.states.at(-1)?.error], [[], undefined]);
   t.reply('ch_a', 'Verstanden.');
   assert.deepEqual(t.spoken, ['Verstanden.']);
@@ -277,6 +278,31 @@ test('B-082: lines are heard live; a line that cannot be heard goes as its recor
   t.failTranscription(undefined);
   await t.voice.utterance(view.id, 'f2');
   assert.deepEqual(t.sent.at(-1), { conversationId: 'ch_a', body: 'Und dann?', live: true, call: 'call_ch_a' }, 'the next line is heard again');
+});
+
+test('a phone alone with nothing that turns speech into text: the call keeps saying so until words are understood again', async () => {
+  const t = setup(['Und dann?']);
+  const view = await t.voice.start('ch_a');
+  assert.equal(t.voice.sessions()[0].unheard, undefined);
+  t.failTranscription(new Error('No way to transcribe.'));
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  await t.elapse();
+  assert.deepEqual([t.voice.sessions()[0].status, t.voice.sessions()[0].unheard], ['listening', true], 'no reply came: it still says why');
+  t.failTranscription(undefined);
+  await t.voice.utterance(view.id, 'f2');
+  assert.equal(t.voice.sessions()[0].unheard, undefined, 'understood again');
+});
+
+test('an agent that answers the recording has understood it: the note goes', async () => {
+  const t = setup();
+  const view = await t.voice.start('ch_a');
+  t.failTranscription(new Error('No way to transcribe.'));
+  await t.voice.utterance(view.id, 'f1');
+  await tick();
+  assert.equal(t.voice.sessions()[0].unheard, true);
+  t.reply('ch_a', 'Verstanden.');
+  assert.equal(t.voice.sessions()[0].unheard, undefined);
 });
 
 test('B-082: a line neither heard nor sent asks to say it again; the conversation goes on and listens', async () => {

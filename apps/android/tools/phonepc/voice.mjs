@@ -192,6 +192,8 @@ async function main() {
       fact(`${doors}: the call says ${JSON.stringify(told)}; its screen, one after the other: ${JSON.stringify(screens)}`);
       need(alike(sound.answer, back) < least, 'an answer came although nobody could give one');
       need(told.some((line) => says.test(line)), `no line says why: ${JSON.stringify(told)}`);
+      // Nothing on this phone turns speech into text either: what was just said goes to the chat as a recording, and the screen says so.
+      need(/be understood here/.test(screens.at(-1)) && !/\bListening\b/.test(screens.at(-1)), `after the sentence the screen says ${JSON.stringify(screens.at(-1))}`);
     } finally { service.turn('open'); }
   });
 
