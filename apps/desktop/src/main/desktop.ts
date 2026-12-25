@@ -80,7 +80,7 @@ export interface DesktopOptions {
 }
 
 export interface Desktop {
-  show(): void; startAgain(window: boolean): boolean; // a second start: true while this one ends (shutdown.ts)
+  show(): void; startAgain(window: boolean | 'rest'): boolean; // a second start: true while this one ends (shutdown.ts)
   /** Settles when this company's runtime is up for the first time (index.ts wakes the other companies after an update then). */
   runtimeUp: Promise<void>;
 }

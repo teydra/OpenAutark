@@ -71,7 +71,7 @@ export const pushHandlers = {
 const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake' | 'waiting'>>;
 
 /**
- * devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed when nobody could wake this PC).
+ * devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed: wake-keeper.ts currentWakeFile).
  * When the system ends the session it may end this process before the runtime's own stop: the turns it cuts off are named first, so
  * the next start takes them for no crash (agents/turn-cuts.ts).
  */

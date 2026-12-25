@@ -9,7 +9,7 @@ import type { ToolContext, ToolDef, ToolOutput } from './types.ts';
 import { failure } from './types.ts';
 import { safeSelfId, type CompanyTarget } from './placement.ts';
 import { safeRedact } from './outputs.ts';
-import { callCompany } from '../root/companies.ts';
+import { callResting } from '../root/companies.ts';
 import { missed } from '../devices/back-wake.ts';
 import { wakeResting } from '../devices/rest-wake.ts';
 
@@ -45,11 +45,11 @@ const PEER_REFUSALS: ReadonlySet<string> = new Set(['forbidden', 'bad_request'])
 /** Nothing ran there: the call never reached it (reachable: false) or it refused before its tool ran (PEER_REFUSALS). */
 export const nothingRan = (error: unknown): error is WorkforceError => error instanceof WorkforceError && (error.details?.reachable === false || PEER_REFUSALS.has(error.code));
 
-/** B-075: runs a call in another company's runtime on this PC (its companies.tool); the result names that company. */
+/** B-075: runs a call in another company's runtime on this PC (its companies.tool), started for it where that company rests; the result names that company. */
 export async function forward(company: CompanyTarget, tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
   let result: unknown;
   try {
-    result = await callCompany(company.dir, 'companies.tool', {
+    result = await callResting(ctx.services.host, company, 'companies.tool', {
       name: tool.name, args: input, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, mode: ctx.mode, from: company.from,
     }, { signal: ctx.signal });
   } catch (error) {

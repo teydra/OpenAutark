@@ -30,7 +30,7 @@ import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isCompanyId, isCompanyStart, isReservedFolder, nextCompanyId, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyStart } from '../shared/model/companies.ts';
 import { startAfterQuit } from './app-relaunch.ts';
-import { BACKGROUND_FLAG, readRunState } from './launcher.ts';
+import { BACKGROUND_FLAG, REST_ONLY_FLAG, readRunState } from './launcher.ts';
 
 export const COMPANY_FLAG = '--company=';
 /** B-078: how a new company from the company menu's "+" starts (shared/model/companies.ts CompanyStart). */
@@ -93,9 +93,10 @@ export function remainingCompanies(companies: { first: string; dir: string }): A
  * to the next one left; undefined – a flagged company that is gone or being removed (its own start at sign-in, say), or
  * a reserved folder beside the companies (logins, person-memory), whatever it holds – means nothing to start.
  */
-export function startingCompany(flag: string | null, companies: { first: string; dir: string }): string | null | undefined {
+export function startingCompany(flag: string | null, companies: { first: string; dir: string }, restOnly = false): string | null | undefined {
   if (flag !== null) return isCompanyId(flag) && isCompany(path.join(companies.dir, flag)) ? flag : undefined;
-  return isRemoved(companies.first) ? remainingCompanies(companies)[0] ?? null : null;
+  if (!isRemoved(companies.first)) return null;
+  return restOnly ? undefined : remainingCompanies(companies)[0] ?? null; // never redirect an automatic wake
 }
 
 /** What starts this app again: the AppImage itself on Linux (execPath lies in this process's own mount, which ends with
@@ -119,8 +120,8 @@ export function spawnApp(args: string[]): void {
 }
 
 /** Starts this process's own company again once this process has ended (shutdown.ts `again`). Throws when that could not be prepared. */
-export function startCompanyAfterQuit(id: string | null, window: boolean, relaunch: Parameters<typeof startAfterQuit>[1], after: typeof startAfterQuit = startAfterQuit): void {
-  const [execPath, args] = selfCommand([...companyArgs(id), ...(window ? [] : [BACKGROUND_FLAG])]);
+export function startCompanyAfterQuit(id: string | null, window: boolean | 'rest', relaunch: Parameters<typeof startAfterQuit>[1], after: typeof startAfterQuit = startAfterQuit): void {
+  const [execPath, args] = selfCommand([...companyArgs(id), ...(window === true ? [] : [BACKGROUND_FLAG]), ...(window === 'rest' ? [REST_ONLY_FLAG] : [])]);
   after({ platform: process.platform, pid: process.pid, execPath, args, appImage: process.env.APPIMAGE || undefined }, relaunch);
 }
 
