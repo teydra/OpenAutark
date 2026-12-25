@@ -43,6 +43,12 @@ export function sameUse(began: Account, now: Account | undefined): boolean {
     && (!enteredKey(began) || enteredKey(now)) && (!began.prepaidOnly || now.prepaidOnly === true);
 }
 
+/** The key as the engines read it (compose/services.ts): for a turn that is `running` only while sameUse holds, else undefined – it keeps the one it has. */
+export function keyReader(accounts: { get(id: string): Account | undefined; apiKey(id: string): Promise<string | undefined> }) {
+  return async (account: Account, running = false): Promise<string | undefined> =>
+    (running && !sameUse(account, accounts.get(account.id)) ? undefined : accounts.apiKey(account.id));
+}
+
 /** The accounts whose key is the catalog entry `id`, without what was approved for the value it held before; only those that had something. */
 export function keySwapped(accounts: readonly Account[], id: string): Account[] {
   return accounts.filter((account) => account.auth === 'api_key' && keyOf(account) === id && (account.credits || account.personKey !== undefined))

@@ -7,9 +7,13 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { sameUse } from '../../../src/runtime/accounts/new-key.ts';
+import { keyReader, sameUse } from '../../../src/runtime/accounts/new-key.ts';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
+import { SecretVault } from '../../../src/runtime/secrets/service.ts';
+import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
+import { harness, row } from '../accounts/harness.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve } from './http-fixture.ts';
 
@@ -20,7 +24,8 @@ const chunk = (delta: Record<string, unknown>, finish: string | null = null) => 
 const call = (id: string) => [chunk({ tool_calls: [{ index: 0, id, type: 'function', function: { name: 'tasks__create', arguments: '{"title":"X"}' } }] }), chunk({}, 'tool_calls'), '[DONE]'];
 
 /** A turn of two tool rounds and an answer that names both keys; `during` runs inside each tool call. */
-async function turn(t: TestContext, apiKey: (account: Account, running?: boolean) => Promise<string | undefined>, during: (round: number) => void, valid: (key: string) => boolean = () => true) {
+async function turn(t: TestContext, apiKey: (account: Account, running?: boolean) => Promise<string | undefined>, during: (round: number) => void | Promise<void>, valid: (key: string) => boolean = () => true,
+  connection: (baseUrl: string) => Account = (baseUrl) => account({ provider: 'compatible', auth: 'api_key', baseUrl })) {
   const server = await serve((req, res, index) => {
     if (!valid(String(req.headers.authorization).replace('Bearer ', ''))) sendJson(res, 401, { error: { message: 'Expired key' } });
     else if (index < 2) sendSse(res, call(`call_${index}`));
@@ -29,8 +34,8 @@ async function turn(t: TestContext, apiKey: (account: Account, running?: boolean
   t.after(() => server.close());
   let round = 0;
   const { input, events } = turnInput({
-    account: account({ provider: 'compatible', auth: 'api_key', baseUrl: `${server.url}/v1` }), model: 'm',
-    callTool: async () => { during(round++); return { content: [{ type: 'text', text: 'created' }] }; },
+    account: connection(`${server.url}/v1`), model: 'm',
+    callTool: async () => { await during(round++); return { content: [{ type: 'text', text: 'created' }] }; },
   });
   const result = await new CompatibleEngine({ apiKey }).run(input);
   const said = events.filter((event: any) => event.type === 'text').map((event: any) => event.delta).join('');
@@ -70,6 +75,39 @@ test('a turn stopped while its key is read again sends nothing more', async (t) 
   assert.notEqual(result.stop, 'done');
   assert.equal(server.requests.length, 1);
 });
+
+const host = {
+  encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8'), (byte) => byte ^ 0x5a),
+  decrypt: async (cipher: Uint8Array) => Buffer.from(Uint8Array.from(cipher, (byte) => byte ^ 0x5a)).toString('utf8'),
+};
+
+for (const approved of [true, false]) {
+  test(`with the real account service and vault, a key saved during the turn ${approved ? 'whose yes was kept is taken' : 'that nobody approved is not'}`, async (t) => {
+    let vault!: SecretVault;
+    const h = harness({ real: ({ db, bus, clock }) => {
+      vault = new SecretVault({ db, host, clock });
+      return { settings: new SettingsStore({ bus, clock, env: { locale: 'en', timezone: 'UTC' } }), secrets: { // as compose/services.ts hands it over
+        save: async (input) => ({ id: (await vault.save(input)).id }), read: (id) => vault.use(id, SYSTEM_ID), remove: (id) => vault.remove(id),
+        has: (id) => vault.list().some((entry) => entry.id === id), observe: (listener) => vault.observe(listener),
+      } };
+    } });
+    const put = (value: string) => vault.save({ id: 'server-key', label: 'Server key', kind: 'api_key', value });
+    await put(OLD);
+    const { result, sent } = await turn(t, keyReader(h.service), async (round) => {
+      if (round > 0) return;
+      await put(NEW); // the vault takes the person's yes off the connection
+      if (approved) h.service.keyByPerson('acc_1', true); // as a plugin that renews its own login does
+    }, () => true, (baseUrl) => {
+      h.repo.save(row('acc_1', { provider: 'compatible', baseUrl, secretId: 'secret://server-key', personKey: 'server-key' }));
+      return h.repo.get('acc_1')!;
+    });
+    const next = approved ? NEW : OLD;
+    assert.equal(result.stop, 'done', JSON.stringify(result.error));
+    assert.deepEqual(sent, [`Bearer ${OLD}`, `Bearer ${next}`, `Bearer ${next}`]);
+    assert.equal(h.repo.get('acc_1')!.personKey, approved ? 'server-key' : undefined);
+    assert.equal(await keyReader(h.service)(h.repo.get('acc_1')!), NEW, 'the next turn reads the entry as it is');
+  });
+}
 
 test('a running turn takes the new key only at the same address and with the approval it began with', () => {
   const began: Account = { id: 'acc_1', provider: 'compatible', label: 'Mine', auth: 'api_key', baseUrl: 'https://one.example/v1', secretId: 'secret://sec_1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
