@@ -9,7 +9,7 @@
 // inside it, and what makes its files readable ends with the app.
 // The end itself is shutdown.ts `rest`: a planned one, which the launcher and the helper read in run-state.json.
 // Owns: the look's rhythm, main's own reasons and the log line that says what keeps a closed company awake. Never: imports
-// electron, asks the runtime while the window is open, or ends anything by another way than `rest`.
+// electron, asks the runtime while a window someone can see is open, or ends anything by another way than `rest`.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
