@@ -1,6 +1,6 @@
 // Whose a new company is where a PC has several users (root/profiles.ts ownUser, newForOwnUser, createForProfile): the user of
-// the company it is made in, bound before its first start; a name alone is a new, registered user, and `own` never is one. With
-// the switch off, everything as before.
+// the company it is made in, bound before its first start; a name alone is a new, registered user, and `own` never is one. And
+// no company goes to another user with "Join another profile" (joinProfile). With the switch off, everything as before.
 // Owns: these assertions only, on temporary PCs through the real handlers. Never: starts an app or reads the real data folders.
 
 import assert from 'node:assert/strict';
@@ -9,9 +9,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { after, test, type TestContext } from 'node:test';
+import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { companiesOfUser, createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, bound, startPerson } from '../../../src/runtime/root/person.ts';
-import { handedCode, madeToJoin } from '../../../src/runtime/root/profiles.ts';
+import { handedCode, madeToJoin, profileEntries } from '../../../src/runtime/root/profiles.ts';
 import { register } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { codeOf } from '../../../src/shared/company/codes.ts';
@@ -29,7 +30,7 @@ const AGENT = { kind: 'owner', agentId: 'ag_tom' };
 /** Trust AI: a known agent of the company reaches these handlers as the person in the app window does. */
 const TRUST = {
   security: { current: () => ({ mode: 'trust' }), check: () => 'open', gate: async () => ({ ok: true }) },
-  org: { get: () => ({ name: 'Tom' }) }, settings: { get: () => ({ security: { mode: 'trust' } }) },
+  org: { get: () => ({ name: 'Tom' }) }, settings: { get: () => ({ security: { mode: 'trust' } }), update() {} },
 };
 const NO_RECORD ={ code: 'unavailable', message: 'The record of this PC\'s profiles cannot be read. Nothing was changed.' };
 
@@ -52,7 +53,7 @@ function pc(t: TestContext, on = true) {
   usersApart.on = on;
   t.after(() => { usersApart.on = switched; });
   const opened: Array<{ id: string | null }> = [];
-  const call = async (from: string | null, method: 'companies.open' | 'profiles.createCompany', params: unknown, scope: object = WINDOW) => {
+  const call = async (from: string | null, method: 'companies.open' | 'profiles.createCompany' | 'profiles.join', params: unknown, scope: object = WINDOW) => {
     const host = { app: at(from), openCompany: async (args: { id: string | null }) => { opened.push(args); return { ok: true, id: args.id }; } };
     const services = { host, ...TRUST };
     return await table.get(method)!.handler(params as never, { scope, services, signal: new AbortController().signal } as never) as { id: string };
@@ -61,7 +62,7 @@ function pc(t: TestContext, on = true) {
   const registered = () => readdirSync(path.join(companies.dir, '.profiles', 'local')).sort();
   const names = () => readdirSync(companies.dir).filter((name) => name.startsWith('company-')).sort();
   const together = (id: string | null) => companiesOfUser(at(id)).map((entry) => entry.id);
-  return { at, kim, old, sam, opened, call, owner, registered, names, together };
+  return { at, kim, old, sam, opened, make, call, owner, registered, names, together };
 }
 
 test('a company opened new is of the user of the company it was opened in, before its first start', async (t) => {
@@ -170,6 +171,26 @@ test('own where nobody was added yet: the name registers nobody, and the compani
   createLocalUser(at(null), 'Ada Fern');
   assert.deepEqual(together(null), [null, 'company-2', 'company-3', 'company-4']);
   assert.deepEqual(together('company-4'), together(null));
+});
+
+test('Join another profile: only between the older profiles, never with a user who was added here', async (t) => {
+  const { at, kim, old, sam, make, call, owner } = pc(t);
+  const older = make('company-4', randomUUID(), 'Alex M.');
+  const refused = { code: 'not_found', message: 'Choose a profile on this PC.' };
+  for (const [from, profileId] of [[null, sam.id], [null, old.id], ['company-2', kim.id], ['company-3', older.id]] as const) {
+    await assert.rejects(call(from, 'profiles.join', { profileId }), refused, `${from} to ${profileId}`);
+  }
+  assert.deepEqual([bound(at(null))!.id, owner('company-2'), owner('company-3')], [kim.id, old, sam]);
+  // the window hears it from the list: it offers none of them (ui/shell/LocalProfile.tsx otherProfiles)
+  const added = () => profileEntries(at('company-2'), listCompanies(at('company-2'))).map((entry) => entry.userAdded);
+  assert.deepEqual(added(), [true, undefined, true, undefined]);
+  await call('company-2', 'profiles.join', { profileId: older.id });
+  assert.equal(owner('company-2').id, older.id);
+
+  usersApart.on = false;
+  assert.deepEqual(added(), [undefined, undefined, undefined, undefined]);
+  await call('company-2', 'profiles.join', { profileId: sam.id });
+  assert.equal(owner('company-2').id, sam.id);
 });
 
 test('with the switch off, own changes nothing: the picked profile, or the name', async (t) => {

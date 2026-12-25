@@ -523,18 +523,20 @@ test('profiles of one name are told apart by their companies, never by an id', (
 });
 
 test('Join another profile: only the others here are offered, and one is joined by choosing it and saving', async () => {
-  const dialog = (ids: string[]) => {
+  const dialog = (ids: string[], added: string[] = []) => {
     const { page, body, root, fire } = open(false);
     const calls: unknown[] = [];
     let closed = 0;
     page.rpc.call = (...args: unknown[]) => { calls.push(args); return Promise.resolve({}); };
-    const entries = ids.map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
+    const entries = ids.map((id) => ({ current: id === 'own', profile: { id, name: id, username: id }, ...(added.includes(id) ? { userAdded: true } : {}) }));
     page.act(() => page.render(page.h(page.JoinProfileForm, { entries, close: () => { closed++; } }), root));
     return { offered: page.otherProfiles(entries).map((one: { id: string }) => one.id).join(), form: body.byClass('local-profile')[0]!, rows: () => body.byClass('user-pick-row'), fire,
       joined: () => JSON.parse(JSON.stringify(calls)).filter(([method]: [string]) => method === 'profiles.join'), closed: () => closed };
   };
   assert.equal(dialog(['own', 'own']).offered, '', 'with one profile there is no such choice');
   assert.equal(dialog(['stranger']).offered, '', 'nor while this company\'s own is unknown');
+  assert.equal(dialog(['own', 'older', 'kim'], ['kim']).offered, 'older', 'a user added on this PC is another person');
+  assert.equal(dialog(['own', 'older', 'kim'], ['own', 'kim']).offered, '', 'and one who was added is offered nobody');
 
   const two = dialog(['other', 'own', 'other']);
   assert.equal(two.offered, 'other');

@@ -36,12 +36,13 @@ export function localProfile(app: App): LocalProfile | undefined {
 }
 
 export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[] {
+  const apart = severalUsers(app);
   return entries.map((entry) => {
     const dataDir = companyFolder(app, entry.id);
     if (!dataDir) return entry;
     try {
       const account = localProfile({ ...app, dataDir });
-      return account ? { ...entry, profile: account } : entry;
+      return account ? { ...entry, profile: account, ...(apart && !oneLocalUser(app, LEGACY, account.id) ? { userAdded: true as const } : {}) } : entry;
     } catch { return entry; } // an unreadable sibling must not hide this company
   });
 }
@@ -124,6 +125,7 @@ function hasOtherCompany(app: App, id: string, seen: Seen): boolean {
 /**
  * The person at this PC says this company is theirs too: it goes to their profile here, with its plan store and accounts
  * as they are. Never by a name alone. With the old profile's last company, what that profile ran is this person's as well.
+ * Only between profiles of one user: somebody added on this PC is another person, whose company, plans and notes stay apart.
  */
 export function joinProfile(app: App, entries: CompanyEntry[], profileId: string): LocalProfile {
   const own = bound(app);
@@ -131,6 +133,7 @@ export function joinProfile(app: App, entries: CompanyEntry[], profileId: string
   const { dir } = app.companies;
   const { person, shown } = chosen(app, entries, profileId);
   if (person.id === own.id) throw new WorkforceError('bad_request', 'Choose another profile than this company\'s.');
+  if (severalUsers(app) && !oneLocalUser(app, own.id, person.id)) throw new WorkforceError('not_found', NO_CHOICE);
   if (own.failed) throw new WorkforceError('unavailable', NO_RECORD);
   try {
     owners(app, (db) => {

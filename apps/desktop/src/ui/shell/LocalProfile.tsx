@@ -86,10 +86,13 @@ export function Photo({ name, photo, change }: { name: string; photo?: string; c
 }
 
 
-/** The profiles here this company could join: every named one but its own; none while its own is unknown. */
+/** The profiles here this company could join: every named one but its own; none while its own is unknown. A user added on this
+ * PC is another person: not offered, and their own company is offered nobody. */
 export function otherProfiles(entries: CompanyEntry[]): LocalProfile[] {
-  const own = entries.find((entry) => entry.current)?.profile;
-  return own ? Array.from(namedProfiles(entries).values()).filter((profile) => profile.id !== own.id) : [];
+  const here = entries.find((entry) => entry.current);
+  if (!here?.profile || here.userAdded) return [];
+  const others = new Set([here.profile.id, ...entries.flatMap(({ profile, userAdded }) => (profile && userAdded ? [profile.id] : []))]);
+  return Array.from(namedProfiles(entries).values()).filter((profile) => !others.has(profile.id));
 }
 
 

@@ -92,6 +92,9 @@ export interface LocalProfile {
 export interface CompanyEntry {
   /** Only the local desktop receives personal profiles. */
   profile?: LocalProfile;
+  /** Beside `profile`, where this PC tells its users apart: that profile is a user added here, so another person than everybody
+   *  else in the list. No company joins one of these or leaves it for another profile (root/profiles.ts joinProfile). */
+  userAdded?: true;
   id: string | null;
   label: string;
   /** 16.11.2026: its folder (folderOf) – tells two companies of the same name apart. */
