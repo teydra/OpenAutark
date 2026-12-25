@@ -80,7 +80,7 @@ export interface Table {
   /**
    * A part that merges on its own and is never a row edit (the owner's read cursor): `strip` leaves it out of what is
    * compared and stamped, `part` is what of it travels, `take` merges it from every incoming row, winning or not
-   * (true when something moved here).
+   * (true when what is here is further than what came).
    */
   merged?: { strip(row: Wire): Wire; part(row: Wire): unknown; take(row: Wire, ctx: Apply): boolean };
 }
@@ -129,9 +129,9 @@ export function compared(table: Table, row: Wire): Wire {
 const exists = (db: Db, table: string, id: unknown) => typeof id === 'string' && Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]));
 
 /** Read cursors that named a message not here yet: `<chat>/<member>` → that message's id. */
-const READ_WAITS = 'sync.read';
+export const READ_WAITS = 'sync.read';
 
-/** A message just arrived: the read cursors that waited for it move onto it. */
+/** A message just arrived: the read cursors that waited for it move onto it (it is the last one here, so none is further). */
 function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
   const kv = new KvRepo(s.db);
   for (const { key } of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND substr(key, 1, ?) = ? AND value = ?', [READ_WAITS, chat.length + 1, `${chat}/`, JSON.stringify(messageId)])) {
@@ -184,16 +184,17 @@ const conversations: Table = {
   merged: {
     strip: (row) => (Array.isArray(row.members) ? { ...row, members: (row.members as Wire[]).map(({ read_id: _read, ...member }) => member) } : { ...row }),
     part: (row) => (Array.isArray(row.members) ? (row.members as Wire[]) : []).flatMap((member) => (typeof member.read_id === 'string' ? [[member.member_id, member.read_id]] : [])),
-    take: (row, { s }) => {
+    take: (row, { s, at = s.clock.now() }) => {
       const convs = new ConversationRepo(s.db);
-      let moved = false;
+      let ahead = false;
       for (const member of Array.isArray(row.members) ? (row.members as Wire[]) : []) {
         if (typeof member.read_id !== 'string' || typeof member.member_id !== 'string') continue;
         const taken = convs.takeRead(String(row.id), member.member_id, member.read_id, Array.isArray(member.read_on) ? member.read_on : undefined);
-        if (taken === 'missing') new KvRepo(s.db).set(READ_WAITS, `${row.id}/${member.member_id}`, member.read_id, s.clock.now());
-        moved ||= taken === 'moved';
+        const waits = [READ_WAITS, `${row.id}/${member.member_id}`] as const; // the later one, when two wait
+        if (taken === 'missing' && !s.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ? AND updated_at > ?', [...waits, at])) new KvRepo(s.db).set(...waits, member.read_id, at);
+        ahead ||= taken === 'ahead';
       }
-      return moved;
+      return ahead;
     },
   },
   write: (row, { s }, existed) => {

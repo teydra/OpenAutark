@@ -112,6 +112,10 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         again = true;
         continue;
       }
+      const ctx: Ctx = { s, first: first && !took.person, ...(marks && from.user.n === self.user.n ? { marks } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
+        const now = sync.feed.get(took.wire.k, took.wire.id);
+        return now !== undefined && !newer(took.wire, now, from, self);
+      } };
       // A member's PC now back with a CEO can take the row of the very version it heard without the row.
       // Compare with the company's original version, not a local bump. Keep the version when the row returns.
       const withdrawn = line && wire.k === 'accounts' && wire.s && self.user.role === 'ceo' && from.user.role === 'ceo'
@@ -125,6 +129,11 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         // the later choice of whose alone a plan is, and on a member's PC for the company's word on a plan of the company's.
         const counts = took.back === 'choice' || (took.back === 'company' && companyCounts(s.db, wire, line)) || (took.back === 'gone' ? !line.gone : took.back === 'theirs' && wire.at > line.at && (line.gone || wire.by === line.by));
         if (!counts && (stands !== 'came' || from.user.role !== 'ceo')) {
+          if (joined(sync, took.wire, ctx, line)) {
+            applied.push({ took, existed: true, ctx });
+            news.push(() => announce(sync, took, true, ctx, self.id));
+            continue;
+          }
           if (!line.gone) news.push(() => cameAgain(sync, took, from));
           if (!line.gone) failed.push(...withPlan(sync.feed, wire, wires, true));
           continue;
@@ -134,10 +143,6 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
-      const ctx: Ctx = { s, first: first && !took.person, ...(marks && from.user.n === self.user.n ? { marks } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
-        const now = sync.feed.get(took.wire.k, took.wire.id);
-        return now !== undefined && !newer(took.wire, now, from, self);
-      } };
       if (took.back === 'gone') letGo(sync, took.wire.id, ctx);
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line, self.user.role === 'member' ? wire.l : undefined);
@@ -195,6 +200,14 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
   const wire = raw as Wire;
   return Boolean(wire) && typeof wire.k === 'string' && sync.kinds.has(wire.k) && typeof wire.id === 'string' && wire.id.length > 0 && wire.id.length <= 1100
     && Number.isFinite(wire.l) && Number.isFinite(wire.at) && typeof wire.by === 'string' && (wire.s === null || (typeof wire.s === 'object' && !Array.isArray(wire.s)));
+}
+
+/** An older state joins what is here (kind.ts `joins`); true when that moved something: its trigger noted it as a change of this device, so the others hear of it. */
+function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Entry): boolean {
+  const kind = sync.kinds.get(k)!;
+  if (!kind.joins || !state || line.gone || kind.skips?.(id, ctx, state) || !kind.has(id)) return false;
+  sync.s.db.tx(() => kind.write(id, state, ctx, true));
+  return sync.feed.get(k, id)?.seq !== line.seq;
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */

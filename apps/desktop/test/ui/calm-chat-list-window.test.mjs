@@ -165,7 +165,10 @@ test('a PC that is new or was away: its chat list changes once, with the right d
     await until(async () => {
       const list = await listOf(rpc), at = want.findIndex((row, i) => row !== list[i]);
       return { chats: list.length, at, here: list.slice(at, at + 5), there: want.slice(at, at + 5) };
-    }, ({ chats: count, at }) => count === want.length && at < 0, `${what}: the runtime to have the same list`, 120_000);
+    }, ({ chats: count, at }) => count === want.length && at < 0, `${what}: the runtime to have the same list`, 120_000).catch(async (error) => {
+      const now = await listOf(a); // which of the two PCs is the one that is wrong
+      throw new Error(`${error.message}; the other PC by now: ${JSON.stringify(want.flatMap((row, i) => (row === now[i] ? [] : [`${i}: ${row} -> ${now[i]}`])).slice(0, 5))}`);
+    });
     await sign(page).waitFor({ state: 'detached', timeout: 60_000 });
     await page.waitForTimeout(3_000); // a late change would show by now
     const { lists, signs } = await page.evaluate(() => ({ lists: window.__lists, signs: window.__signs }));

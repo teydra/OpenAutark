@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
-import { TABLES } from './tables.ts';
+import { READ_WAITS, TABLES } from './tables.ts';
 
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
@@ -42,6 +42,8 @@ const note = (kind: string, key: string, gone: 0 | 1, where = 'true') =>
 export class Feed {
   private readonly db: Db;
   private readonly now: () => number;
+  /** How often ids moved: an answer asked for before that names what has another id here by now (pull.ts). */
+  moves = 0;
 
   constructor(db: Db, now: () => number) {
     this.db = db;
@@ -161,9 +163,26 @@ export class Feed {
     return epoch;
   }
 
-  /** Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id. */
+  /**
+   * Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id, and a read mark that waits
+   * for its message waits on. A chat made at the very time of another one can stand on the other side of it by now, where a
+   * round through the chats (chats-first.ts) has passed already: its lines go out at the end of the list (bumpChat).
+   */
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
+    this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
+    if (!ids.length) return;
     for (const [from, to] of ids) this.db.run("UPDATE OR REPLACE feed SET id = ? WHERE id = ? AND kind NOT IN ('users', 'devices')", [to, from]);
+    const now = new Map(ids);
+    const kv = new KvRepo(this.db);
+    const waiting = kv.list(READ_WAITS).flatMap((mark) => {
+      const cut = mark.key.indexOf('/'), chat = now.get(mark.key.slice(0, cut));
+      return chat === undefined ? [] : [{ ...mark, moved: chat + mark.key.slice(cut) }];
+    });
+    for (const { key } of waiting) kv.delete(READ_WAITS, key); // all first: an old id can be another chat's new one
+    for (const { moved, value, updatedAt } of waiting) kv.set(READ_WAITS, moved, value, updatedAt);
+    const arrived = new Set(now.values());
+    const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
+    for (const { id } of twins) if (arrived.has(id)) this.bumpChat(id);
   }
 
   /**

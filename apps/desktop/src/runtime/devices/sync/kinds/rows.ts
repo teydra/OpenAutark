@@ -65,12 +65,19 @@ function readOnIn(s: RuntimeServices, pair: readonly unknown[]): { read_on?: str
   return device && typeof from === 'string' && typeof to === 'string' ? { read_on: [device, from, to] } : {};
 }
 
-/** 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id, …where (readOnOut)], …]. */
+/**
+ * 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id, …where (readOnOut)], …].
+ * The furthest counts, whichever change is the newer one: a PC that was away can hold a newer mark on an earlier line. One
+ * that is further here goes back as this PC's change – against the same mark only once, as two PCs can hold two lines in
+ * another order and would answer each other for ever.
+ */
 function readsKind(s: RuntimeServices): Kind {
   const chats = TABLE.get('conversations')!;
   const merged = chats.merged!;
+  const answered = new Set<string>();
   return {
     name: 'reads',
+    joins: true,
     read: (id) => {
       const row = readRow(s, chats, id, selfId(s.db));
       const part = row ? (merged.part(row) as string[][]).map((pair) => [...pair, ...readOnOut(s, id, pair[0])]) : [];
@@ -82,7 +89,11 @@ function readsKind(s: RuntimeServices): Kind {
       if (!s.db.get('SELECT 1 FROM conversations WHERE id = ?', [id])) throw new Error('its chat is not here');
       const reads = Array.isArray(state.reads) ? (state.reads as unknown[]) : [];
       const members = reads.flatMap((pair) => (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' ? [{ member_id: pair[0], read_id: pair[1], ...readOnIn(s, pair) }] : []));
-      merged.take({ id, members }, { s: ctx.s, first: ctx.first }); // the furthest wins; one naming a message not here yet waits for it
+      if (!merged.take({ id, members }, { s: ctx.s, first: ctx.first, at: ctx.at })) return; // one naming a message not here yet waits for it
+      const pair = [...new ConversationRepo(s.db).syncMembers(id), ...members].map((member) => member.read_id ?? '').join(' ');
+      if (answered.has(pair)) return;
+      answered.add(pair);
+      return 'kept';
     },
     skips: (id, _ctx, state) => state !== null && chatDeleted(s.db, id),
     drop: () => {},

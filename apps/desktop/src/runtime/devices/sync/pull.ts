@@ -48,8 +48,7 @@ export function pullAgainIn(tries: number, error?: unknown, random?: () => numbe
   const refused = error instanceof WorkforceError && error.code === 'forbidden';
   return jittered(againIn(tries, refused ? PACE.work : PACE.link), random);
 }
-/** Quick tries for lines left over before they go ever more rarely. */
-const LEFT_QUICK = 5;
+const LEFT_QUICK = 5; // quick tries for lines left over before they go ever more rarely
 /** The wait before lines left over are asked for again: the link pace; `rarely` (every one of a kind that backs off) a few
  *  quick tries, then the work pace. A change there, a new link or this PC's restart asks at once all the same. */
 export function leftAgainIn(tries: number, rarely: boolean, random?: () => number): number {
@@ -392,7 +391,7 @@ export class DeviceSync {
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
     if (position.others) othersNext(kv, id, this.s.clock.now());
     for (let asked = false; ;) {
-      const who = current() ? this.who(id) : undefined;
+      const who = current() ? this.who(id) : undefined, moves = this.feed.moves;
       if (!who) return [];
       const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry, who, deviceUse: true, ...chats.ask(position) } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from that device');
@@ -404,9 +403,10 @@ export class DeviceSync {
         await takeLists(this, id);
         continue;
       }
-      asked = false;
       this.agreed(id);
       const answered = await chats.took(page, position, this.ready);
+      if (moves !== this.feed.moves) continue; // ids moved meanwhile, and this answer names the old ones: once more from the same place
+      asked = false;
       const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);

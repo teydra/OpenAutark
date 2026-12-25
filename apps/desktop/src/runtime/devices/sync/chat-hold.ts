@@ -10,6 +10,7 @@
 // Owns: when the windows hear of a chat that changed by the sync. Never: what a chat's row says (chat/service.ts).
 
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
+import { stampMover } from '../../../shared/stamp.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { errorText, unref } from '../basics.ts';
 
@@ -21,8 +22,11 @@ interface Held { holders: number; chats: Set<string>; loaders: number; now?: Nod
 const LISTS = new WeakMap<object, Held>(); // by the runtime's bus
 
 function heldOf(s: RuntimeServices): Held {
-  let held = LISTS.get(s.bus);
-  if (!held) LISTS.set(s.bus, (held = { holders: 0, chats: new Set(), loaders: 0 }));
+  const known = LISTS.get(s.bus);
+  if (known) return known;
+  const held: Held = { holders: 0, chats: new Set(), loaders: 0 };
+  LISTS.set(s.bus, held);
+  s.bus.on('ids.moved', ({ sources }) => { held.chats = new Set([...held.chats].map(stampMover(sources))); }); // kept chats stay kept under the ids they have now
   return held;
 }
 
