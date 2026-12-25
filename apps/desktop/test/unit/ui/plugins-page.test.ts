@@ -160,6 +160,18 @@ test('each row says what is true of its plugin now, and a change reaches the ope
   assert.doesNotMatch(at.text(), /Weather/);
 });
 
+test('Secure mode and the web: the whole limit is said only in the window that holds it, a phone or a browser says what holds there', async () => {
+  const list = [plugin('weather', { internet: true, internetHeld: true }), coded('both', {}, { dashboard: 'index.html', internet: true, internetHeld: true, createdAt: 2 })];
+  const window = (await page({ list })).text();
+  assert.match(window, /In Secure mode it loads nothing from the internet/);
+  assert.match(window, /In Secure mode its dashboard loads nothing from the internet, but its program can use it/);
+  assert.doesNotMatch(window, /let some through/);
+  const phone = (await page({ list, picks: false })).text();
+  assert.match(phone, /In Secure mode Autark blocks the internet for it, but a phone or browser may let some through/);
+  assert.match(phone, /In Secure mode Autark blocks the internet for its dashboard, but a phone or browser may let some through, and its program can use the internet/);
+  assert.doesNotMatch(phone, /loads nothing/);
+});
+
 test('the switch: off says so and keeps the list; on without a dashboard leads to the ways, on with one shows it', async () => {
   const off = await page({ list: [], saved: { showDashboard: false } });
   assert.match(off.text(), /No dashboard shows/);
