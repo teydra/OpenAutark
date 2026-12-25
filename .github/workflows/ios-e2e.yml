@@ -11,6 +11,8 @@
 #   Only after both Linux jobs (`pc` and `syntax`) are green.
 #   Simulator-only bootstrap recovery retries transient missing page assets before any input.
 # A push starts it only when its head commit message says [pc] (Linux only) or [e2e-macos] (both jobs).
+# And only when that push changes one of the paths below: a join with main often changes none, and then nothing starts. By hand:
+# gh workflow run ios-e2e.yml --ref <branch>, with -f phone_home=true for the company on a phone.
 # [phone-home] beside it (or the input): there is no PC, the company lives only on an Android phone (its runtime, started as that phone's app
 # starts it: Tools/phone-home.mjs). Then the app's own core joins from Linux first, and the runtime is away for 10 s in the middle: the iPhone
 # must find it again by itself, through the meeting server, and get a second answer.
