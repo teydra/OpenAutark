@@ -131,7 +131,7 @@ export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: stri
  * `signs`: its app said as it joined that it shows when the meeting is recorded; an older app says nothing, and then nothing is recorded.
  * `quiet`: it held the call until another device of its person took it (runtime/calls/call-attach.ts) – its own voice is over.
  */
-export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string; signs?: true; quiet?: true; /** Only in a note: its stay (runtime/calls/stay.ts) – in a leave: that stay is over. */ stay?: string; /** Only in a leave: the stay its device is in by now – it moved, nobody hung up. */ next?: string }
+export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string; signs?: true; quiet?: true; /** Only in a note: its stay (runtime/calls/stay.ts) – in a leave: that stay is over. */ stay?: string; /** Only in a leave: the stay its device is in by now – it moved, nobody hung up. */ next?: string; /** Only in a hang-up after its connection had closed for good: the stays of its person's other devices that were in then – they leave with it. */ along?: string[] }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {

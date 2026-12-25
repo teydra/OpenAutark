@@ -1,8 +1,9 @@
 // 7.1.31: a device whose connection closed for good is out of the call as one that was lost, which ends nothing for the others.
 // Its person presses End afterwards, as the page still shows the call: that is a hang-up like any other. It ends a call of two
 // for both people, whichever PC holds the call – the one the device is on, another one of its person, or the other person's.
-// As much here is about the calls that must go on: another device of that person is in or on its way in from another PC, a group,
-// a room, a device that is back in by a new stay, a device that never was in.
+// 7.1.32: with their sound on the lost device it takes along what a hang-up would have taken then, their other devices in the call.
+// As much here is about the calls that must go on: another device of that person came in since or is on its way in from another PC,
+// a group, a room, a device that is back in by a new stay, a device that never was in.
 // Synthetic people: Ava's PC holds the call, Ben's PC is another person's and tells it by the mesh. No network, no real time.
 // Owns: these assertions only. Never: a hang-up while the device is in (phone-hangup.test.ts, moved-hangup.test.ts).
 
@@ -21,6 +22,7 @@ import { agent, harness } from '../chat/harness.ts';
 import { PHONE, settle, world } from './two-pcs.ts';
 
 type Kind = 'two' | 'group' | 'room';
+const TIMERS = { set: () => 0, clear: () => undefined } as never;
 const pcRecord = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name: id.slice(4), kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
 const EMPLOYER = { joinedAs: 'employee' } as Partial<DeviceRecord>;
 
@@ -44,7 +46,7 @@ function place(t: TestContext, self: string, profile: string, linked: DeviceReco
     log: { ...h.services.log, warn: (text: string) => { warned.push(text); } },
     devices: { self: () => repo.self(), online: () => true, list: () => repo.list(), call: async (_pc: string, _method: string, params: Record<string, unknown>) => { mesh.to(params); return { ok: true }; } },
   });
-  const s = h.services as RuntimeServices, { log } = createCalls(s, { timers: { set: () => 0, clear: () => undefined } as never });
+  const s = h.services as RuntimeServices, { log } = createCalls(s, { timers: TIMERS });
   t.after(() => stopCalls(s));
   const record = (callId: string): CallRecord => h.chats.messages(chat.id, { limit: 200 }).map((message) => callRecord(message)).find((call) => call?.id === callId)!;
   return { h, s, chat, log, record, mesh, warned };
@@ -56,6 +58,7 @@ const BEN_NOTE = { participant: 'device:pc', name: 'laptop', pc: 'dev_ben', pers
 const AVA_LEG = 'dev_ava/device:pc', BEN_LEG = 'dev_ben/device:pc';
 /** Ben's phone, by his second PC. */
 const MOBILE = { participant: 'device:mobile', name: 'mobile', pc: 'dev_ben2', person: 'Ben', stay: 'phone-1' }, DEE = { participant: 'device:mobile', name: 'Dee', pc: 'dev_dee', person: 'Dee', stay: 'dee-1' };
+const TABLET = { ...MOBILE, participant: 'device:tablet', name: 'tablet', stay: 'tablet-1' }, MOBILE_LEG = 'dev_ben2/device:mobile', TABLET_LEG = 'dev_ben2/device:tablet', DEE_LEG = 'dev_dee/device:mobile';
 
 /** Ava's PC holds the call and Ben's window is in by his own PC, which reads the call's row as Ava's PC writes it. */
 async function apart(t: TestContext, kind: Kind = 'two') {
@@ -67,7 +70,7 @@ async function apart(t: TestContext, kind: Kind = 'two') {
   const row = ben.h.chats.send({ conversationId: ben.chat.id, body: 'Call from office', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call from office' }, call: ava.record(callId) } });
   /** What Ben's PC said arrives, and the row comes back to it. */
   const carry = async () => { await settle(); writeCallRow(ben.s, row.id, () => ava.record(callId)); await settle(); };
-  const by = { ...BEN, personId: ownerPersonId(ben.s) };
+  const by = { ...BEN, personId: 'user:2' }; // his number on every PC of the company, so also in the row that comes from Ava's
   ben.log.joinDevice(ben.chat.id, callId, by);
   await carry();
   const h = {
@@ -75,7 +78,7 @@ async function apart(t: TestContext, kind: Kind = 'two') {
     legs: () => callDevices(ava.record(callId)).map(callHolder),
     over: () => ava.record(callId).endedAt !== undefined,
     /** Another PC of Ben, or Dee's, tells Ava's PC of its device. */
-    note: (device: { pc: string } & Record<string, unknown>, how: { left?: true; hungUp?: true } = {}) => servePeer(ava.s, { op: 'note', conversationId: ava.chat.id, callId, device, left: how.left === true, ...(how.hungUp ? { hungUp: true } : {}) }, device.pc, ava.log),
+    note: (device: { pc: string } & Record<string, unknown>, how: { left?: true; hungUp?: true; handoff?: { from: string } } = {}) => servePeer(ava.s, { op: 'note', conversationId: ava.chat.id, callId, device, left: how.left === true, ...(how.hungUp ? { hungUp: true } : {}), ...(how.handoff ? { handoff: how.handoff } : {}) }, device.pc, ava.log),
     lost: async () => { ben.log.end(callId, BEN.key, true); await carry(); },
     end: async (stay = BEN.stay, key = BEN.key) => { ben.log.hangUp(callId, key, stay, undefined, { ...by, key }); await carry(); },
     hangUps: () => told.filter((params) => params['hungUp'] === true).length,
@@ -138,13 +141,13 @@ for (const page of ['A', 'B'] as const) test(`one person's two PCs, A holds the 
   assert.deepEqual([w.running(w.a), w.running(w.b)], [[], []]);
 });
 
-test('goes on: Ben\'s phone is in the call too, by his second PC', async (t) => {
+test('goes on: Ben pressed Join on his phone after the loss, by his second PC', async (t) => {
   const h = await apart(t);
+  await h.lost();
   h.note(MOBILE);
   await h.carry();
-  await h.lost();
   await h.end();
-  assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, 'dev_ben2/device:mobile']]);
+  assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, MOBILE_LEG]]);
   h.note(MOBILE, { left: true, hungUp: true });
   assert.equal(h.over(), true, 'and there he hangs up');
 });
@@ -227,9 +230,9 @@ test('goes on: the late End is of a stay the page has left for the next one, who
 
 test('goes on: Ben hung up his window while his phone was in; that End comes once more after the phone lost its connection', async (t) => {
   const h = await apart(t);
+  await h.lost();
   h.note(MOBILE);
   await h.carry();
-  await h.lost();
   await h.end();
   h.note(MOBILE, { left: true });
   await h.carry();
@@ -271,6 +274,7 @@ test('Ava is in at her window, her phone is on its way from one PC to the next, 
   await h.end();
   assert.equal(h.over(), true, 'the one on its way is not his');
 });
+
 test('End twice: the holder hears it once', async (t) => {
   const h = await apart(t, 'group');
   await h.lost();
@@ -288,4 +292,114 @@ test('a start that failed: the word to the PC that has the phone cannot be store
   ava.log.dropStart(callId, 'mobile', MOBILE.stay);
   ava.h.chats.send = send;
   assert.deepEqual([ava.warned, ava.log.running().length], [['call join note not stored'], 1]);
+});
+
+for (const lost of [false, true]) test(`Ben has the sound on his window and is in with his phone too; ${lost ? 'the window loses its connection, then he presses End' : 'he presses End'} there: over for both`, async (t) => {
+  const h = await apart(t);
+  h.note(MOBILE);
+  await h.carry();
+  if (lost) await h.lost();
+  assert.deepEqual([h.over(), h.legs()], [false, lost ? [AVA_LEG, MOBILE_LEG] : [AVA_LEG, BEN_LEG, MOBILE_LEG]], 'he may talk on with the phone');
+  await h.end();
+  assert.equal(h.over(), true);
+});
+
+test('in a group his End after the loss takes along what he was in with then; what he joined with since stays, and so do the others', async (t) => {
+  const h = await apart(t, 'group'), now = [AVA_LEG, DEE_LEG, TABLET_LEG];
+  h.note(MOBILE); h.note(DEE);
+  await h.carry();
+  await h.lost();
+  h.note(TABLET);
+  await h.carry();
+  await h.end();
+  assert.deepEqual([h.over(), h.legs()], [false, now]);
+  h.note(MOBILE);
+  assert.deepEqual(h.legs(), now, 'a late line of that stay brings no device back');
+});
+
+test('both devices are on Ben\'s PC and his phone took the sound: End after its loss takes the quiet window along, and his PC lets it go', async (t) => {
+  const h = await apart(t, 'group'), live = () => h.ben.log.live(h.ben.chat.id, h.callId, BEN.key);
+  h.ben.log.joinDevice(h.ben.chat.id, h.callId, { ...h.by, key: 'mobile', name: 'mobile', stay: 'ben-phone' }, undefined, true);
+  await h.carry();
+  h.ben.log.end(h.callId, 'mobile', true);
+  await h.carry();
+  assert.deepEqual([h.legs(), live()], [[AVA_LEG, BEN_LEG], true]);
+  await h.end('ben-phone', 'mobile');
+  assert.deepEqual([h.over(), h.legs(), live()], [false, [AVA_LEG], false]);
+});
+
+for (const first of ['window', 'phone'] as const) test(`Ava's PC holds the call for her window and her phone, her ${first} called: the phone has her sound and is lost, and End on it ends the call`, (t) => {
+  const ava = place(t, 'dev_ava', 'Ava', [pcRecord('dev_ben', { personId: 'per_ben' })], 'two'), personId = ownerPersonId(ava.s);
+  const pair = [{ ...WINDOW, personId }, { key: 'mobile', name: 'mobile', personId, stay: 'ava-phone' }], phone = pair[1]!;
+  const [caller, other] = first === 'window' ? pair : [...pair].reverse(), callId = ava.log.start(ava.chat.id, caller!);
+  ava.log.attach(ava.chat.id, callId, other!, { handoff: first === 'window' });
+  servePeer(ava.s, { op: 'note', conversationId: ava.chat.id, callId, device: BEN_NOTE, left: false }, 'dev_ben', ava.log);
+  ava.log.end(callId, phone.key, true);
+  assert.deepEqual([callDevices(ava.record(callId)).map(callHolder), ava.record(callId).endedAt], [[AVA_LEG, BEN_LEG], undefined]);
+  ava.log.hangUp(callId, phone.key, phone.stay, undefined, phone);
+  assert.ok(ava.record(callId).endedAt !== undefined);
+});
+
+test('one PC, a group: Ben\'s handset and tablet are linked to Ava\'s PC; End after the loss of the handset lets the tablet go too', (t) => {
+  const ava = place(t, 'dev_ava', 'Ava', [pcRecord('dev_ben', { personId: 'per_ben' })], 'group'), callId = ava.log.start(ava.chat.id, { ...WINDOW, personId: ownerPersonId(ava.s) });
+  const device = (key: string) => ({ key, name: key, personId: 'user:2', stay: `ben-${key}` }), handset = device('handset'), tablet = device('tablet');
+  for (const one of [handset, tablet]) ava.log.attach(ava.chat.id, callId, one);
+  ava.log.end(callId, handset.key, true);
+  assert.equal(ava.log.live(ava.chat.id, callId, tablet.key), true);
+  ava.log.hangUp(callId, handset.key, handset.stay, undefined, handset);
+  assert.deepEqual([callDevices(ava.record(callId)).map(callHolder), ava.log.live(ava.chat.id, callId, tablet.key), ava.record(callId).endedAt], [[AVA_LEG], false, undefined]);
+});
+
+for (const others of [['pc'], ['pc', 'tablet']]) test(`a person alone with an agent: the phone called on A and was lost, B holds the call for ${others.join(' and ')}: End on the phone ends it`, async (t) => {
+  const w = await world(); t.after(w.stop);
+  const callId = w.a.log.start(w.chat.id, { key: PHONE, name: 'Phone', personId: ownerPersonId(w.a.services), stay: 'hand' });
+  await settle();
+  for (const key of others) { w.b.log.joinDevice(w.chat.id, callId, { key, name: key, personId: ownerPersonId(w.b.services), stay: `b-${key}` }); await settle(); }
+  w.a.log.end(callId, PHONE, true);
+  await settle();
+  assert.deepEqual([w.devices(w.b, callId), w.running(w.b)], [others.map((key) => `dev_b/device:${key}`), [callId]], 'he may talk on there');
+  await w.phone.call('calls.end', { callId, stay: 'hand' });
+  await settle();
+  assert.deepEqual([w.running(w.a), w.running(w.b)], [[], []]);
+});
+
+test('Ben\'s PC started anew, so his window was lost there: End takes his phone along', async (t) => {
+  const h = await apart(t);
+  h.note(MOBILE);
+  await h.carry();
+  stopCalls(h.ben.s);
+  h.ben.log = createCalls(h.ben.s, { timers: TIMERS }).log;
+  h.ben.log.endLeftOpen();
+  await h.carry();
+  assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, MOBILE_LEG]]);
+  await h.end();
+  assert.equal(h.over(), true);
+});
+
+test('goes on: Ben talks on his phone, and the quiet window is the one that is lost', async (t) => {
+  const h = await apart(t);
+  h.note(MOBILE, { handoff: { from: BEN_LEG } });
+  await h.carry();
+  await h.lost();
+  await h.end();
+  assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, MOBILE_LEG]]);
+});
+
+test('goes on: in a room every device leaves alone, and a late End takes nobody along', async (t) => {
+  const h = await apart(t, 'room');
+  h.note(MOBILE);
+  await h.carry();
+  await h.lost();
+  await h.end();
+  assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, MOBILE_LEG]]);
+});
+
+test('goes on: a late End that names stays of other people takes his own device alone', async (t) => {
+  const h = await apart(t, 'group');
+  h.note(MOBILE); h.note(DEE);
+  await h.carry();
+  await h.lost();
+  h.note({ ...BEN_NOTE, along: [WINDOW.stay, DEE.stay, MOBILE.stay] }, { left: true, hungUp: true });
+  await h.carry();
+  assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, DEE_LEG]]);
 });
