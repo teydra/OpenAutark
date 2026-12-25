@@ -14,10 +14,25 @@ import { itemHead, itemLine } from './call/call-card-model.ts';
 import { callLost } from './call/call-away.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
 import { plainPreview, time } from '../lib/format.ts';
-import { chatsLoading, newestLine } from '../lib/store.ts';
+import { chatsLoading, conversationMap, isSending, messages, newestLine } from '../lib/store.ts';
 
-/** The line a row stands for: its chat's newest. While the PC takes in a linked device's chats (chatsLoading) none younger than the row's place in the list: the lines come one by one, the places all at once. */
-export const rowLine = (chat: ConversationSummary): Message | undefined => newestLine(chat.id, chatsLoading.value ? chat.lastMessageAt ?? 0 : undefined);
+/** The line each row stood for when it was last drawn, by the row as the store holds it: a chat that changed is a new row. */
+const stood = new WeakMap<ConversationSummary, Message | undefined>();
+
+/**
+ * The line a row stands for: its chat's newest. While the PC takes in a linked device's chats (chatsLoading) the lines come one
+ * by one and the rows all at once, so a row keeps its line, as that line is now, until the row itself is a new one. What the
+ * person sends shows at once.
+ */
+export function rowLine(chat: ConversationSummary): Message | undefined {
+  const newest = newestLine(chat.id), row = conversationMap.value.get(chat.id) ?? chat;
+  if (chatsLoading.value && stood.has(row) && !(newest && isSending(newest))) {
+    const line = stood.get(row), now = line && messages.get(chat.id)?.peek().find((held) => held.id === line.id);
+    if (now || !line || !isSending(line)) return now ?? line; // a page loaded meanwhile may lack it; one that was not sent after all is gone
+  }
+  stood.set(row, newest);
+  return newest;
+}
 
 /** The row's preview line; `nameOf` gives an agent's name (undefined: unknown), `live` the chat header's live line. */
 export function rowPreview(chat: ConversationSummary, nameOf: (id: string) => string | undefined, live?: () => string): string {

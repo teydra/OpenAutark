@@ -19,7 +19,7 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, chatsLoading, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, models, signInFailures,
+  accounts, activity, allAgents, chatsLoading, conversationMap, conversations, dropMessage, forgetChat, forgetSignInFailure, loadAll, loadingSign, models, signInFailures,
   putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, upsertChats, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
@@ -99,6 +99,9 @@ function wireTodoClock(): void {
   });
 }
 
+/** Chats that are here sooner show no sign. */
+export const SIGN_AFTER_MS = 500;
+
 export function wireEvents(): void {
   rpc.subscribe(['chats', 'tasks', 'org', 'providers', 'system']);
   rpc.onOpen(() => { openWork.value = []; void loadAll(); }); // who has work open is heard again after each connect (runtime/rpc/server.ts)
@@ -110,6 +113,11 @@ export function wireEvents(): void {
   rpc.on('chats.loaded', ({ chats }) => { if (stored()) upsertChats(chats); });
   rpc.on('chats.loading', ({ loading }) => { chatsLoading.value = loading && stored(); });
   effect(() => { if (rpc.status.value !== 'open') chatsLoading.value = false; }); // the next connection is told anew (runtime/rpc/server.ts KEPT)
+  effect(() => {
+    if (!chatsLoading.value) { loadingSign.value = false; return; }
+    const late = setTimeout(() => { loadingSign.value = true; }, SIGN_AFTER_MS);
+    return () => clearTimeout(late);
+  });
   rpc.on('conversation.removed', ({ id }) => { if (stored()) { removeById(conversations, id); forgetChat(id); } });
   rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
   rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });

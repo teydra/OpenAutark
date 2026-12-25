@@ -9,7 +9,7 @@ import { effect } from '@preact/signals';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { rowLine, rowPreview } from '../../../src/ui/chat/row-preview.ts';
-import { chatsLoading, conversationMap, conversations, messages, messagesFor, putMessage, upsertChat, upsertChats } from '../../../src/ui/lib/store.ts';
+import { chatsLoading, conversationMap, conversations, dropMessage, loadingSign, messages, messagesFor, putMessage, upsertChat, upsertChats } from '../../../src/ui/lib/store.ts';
 
 const line = (conversationId: string, id: string, seq: number, extra: Partial<Message> = {}): Message => ({
   id, conversationId, seq, authorId: 'ag_mira', authorKind: 'agent', kind: 'text', body: id, attachments: [], mentions: [],
@@ -68,6 +68,7 @@ test('lists that lack the newest line catch up, at most twenty of them, the newe
 
 test('while chats come in a row keeps its line and time until its place changes too', () => {
   upsertChat(summary('ch_a', line('ch_a', 'a1', 1)));
+  assert.equal(shown('ch_a'), 'a1');
   chatsLoading.value = true;
   putMessage(line('ch_a', 'a2', 2), true); // the lines come one by one, ahead of the chat's place
   putMessage(line('ch_a', 'a3', 3), true);
@@ -78,6 +79,38 @@ test('while chats come in a row keeps its line and time until its place changes 
   assert.deepEqual([shown('ch_a'), rowLine(row('ch_a'))?.createdAt, row('ch_a').unread], ['a3', 1003, 2], 'line, time, place and dot in one step');
   chatsLoading.value = false;
   assert.equal(shown('ch_a'), 'a3', 'the end of the loading changes nothing');
+});
+
+test('a row keeps its line also when a page loaded meanwhile lacks it, and shows it as it is now', () => {
+  upsertChat(summary('ch_a', line('ch_a', 'a1', 1)));
+  assert.equal(shown('ch_a'), 'a1');
+  chatsLoading.value = true;
+  putMessage(line('ch_a', 'a1', 1, { body: 'corrected' }));
+  assert.equal(shown('ch_a'), 'corrected');
+  messagesFor('ch_a').value = Array.from({ length: 60 }, (_, i) => line('ch_a', `new${i}`, 100 + i)); // the newest page
+  assert.notEqual(shown('ch_a'), '', 'never empty');
+  assert.equal(rowLine(row('ch_a'))?.id, 'a1');
+  chatsLoading.value = false;
+  assert.equal(shown('ch_a'), 'new59');
+});
+
+test('a chat whose newest item is a call, which does not move the chat, keeps showing it', () => {
+  upsertChat(summary('ch_a', line('ch_a', 'a1', 1)));
+  const call = { id: 'call_1', participant: 'device:pc', name: 'PC', startedAt: 5000, endedAt: 9000, lines: [] };
+  putMessage(line('ch_a', 'item', 2, { authorId: 'system', authorKind: 'system', kind: 'status', silent: true, body: 'Call from PC', createdAt: 5000, meta: { status: { type: 'note', text: 'Call from PC' }, call } } as unknown as Partial<Message>), true);
+  const before = [shown('ch_a'), rowLine(row('ch_a'))?.id];
+  assert.equal(before[1], 'item');
+  chatsLoading.value = true;
+  assert.deepEqual([shown('ch_a'), rowLine(row('ch_a'))?.id], before);
+});
+
+test('a line that was not sent after all leaves the row again', () => {
+  upsertChat(summary('ch_a', line('ch_a', 'a1', 1)));
+  chatsLoading.value = true;
+  putMessage(line('ch_a', 'mine', 0, { authorId: 'human', authorKind: 'human', body: 'on my way', state: 'sending', createdAt: 9000 }), true);
+  assert.equal(shown('ch_a'), 'on my way');
+  dropMessage('ch_a', 'mine');
+  assert.equal(shown('ch_a'), 'a1');
 });
 
 test('what the person sends meanwhile stands in the row at once', () => {
@@ -99,19 +132,22 @@ test('the window hears of it by the PC\'s events, and a lost connection takes th
   const heard = new Map<string, (payload: unknown) => void>();
   Object.assign(rpc, { on: (name: string, fn: (payload: unknown) => void) => { heard.set(name, fn); return () => undefined; }, subscribe: () => undefined, unsubscribe: () => undefined, onOpen: () => () => undefined });
   page.window ??= { addEventListener: () => undefined };
-  const { wireEvents } = await import('../../../src/ui/lib/store-events.ts');
+  const { SIGN_AFTER_MS, wireEvents } = await import('../../../src/ui/lib/store-events.ts');
   rpc.status.value = 'open';
   wireEvents();
 
   heard.get('chats.loading')!({ loading: true });
-  assert.equal(chatsLoading.value, true);
+  assert.deepEqual([chatsLoading.value, loadingSign.value], [true, false], 'the rows hold still at once, the sign waits');
+  t.mock.timers.tick(SIGN_AFTER_MS);
+  assert.equal(loadingSign.value, true);
   heard.get('chats.loaded')!({ chats: [summary('ch_a', line('ch_a', 'a1', 1), 1), summary('ch_b', line('ch_b', 'b1', 2))] });
   assert.deepEqual(conversations.value.map((chat) => chat.id), ['ch_a', 'ch_b']);
   rpc.status.value = 'closed';
-  assert.equal(chatsLoading.value, false, 'the PC of the next connection says it anew');
+  assert.deepEqual([chatsLoading.value, loadingSign.value], [false, false], 'the PC of the next connection says it anew');
   rpc.status.value = 'open';
   heard.get('chats.loading')!({ loading: true });
   heard.get('chats.loading')!({ loading: false });
-  assert.equal(chatsLoading.value, false);
+  t.mock.timers.tick(SIGN_AFTER_MS);
+  assert.deepEqual([chatsLoading.value, loadingSign.value], [false, false], 'no sign for what is over at once');
   rpc.status.value = real.status; // while the clocks are still held
 });

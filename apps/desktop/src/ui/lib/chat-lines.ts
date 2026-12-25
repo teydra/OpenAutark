@@ -47,12 +47,12 @@ export function messagesFor(conversationId: string): Signal<Message[]> {
   return list;
 }
 
-/** The newest line of a chat's list that can be its preview (shared/model/call.ts previewable: no silent line, no call's line, a call's item) – the one source of every preview (`last` of the summary, a line that came since, or a line on its way). Reactive, also before the list exists. `until`: a stored line younger than this does not count (chat/row-preview.ts rowLine). */
-export function newestLine(conversationId: string, until?: number): Message | undefined {
+/** The newest line of a chat's list that can be its preview (shared/model/call.ts previewable: no silent line, no call's line, a call's item) – the one source of every preview (`last` of the summary, a line that came since, or a line on its way). Reactive, also before the list exists. */
+export function newestLine(conversationId: string): Message | undefined {
   void listsVersion.value;
   const list = messages.get(conversationId)?.value;
   if (!list) return undefined;
-  for (let i = list.length - 1; i >= 0; i--) if (previewable(list[i]) && (until === undefined || isSending(list[i]) || list[i].createdAt <= until)) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (previewable(list[i])) return list[i];
   return undefined;
 }
 

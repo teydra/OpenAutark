@@ -1,11 +1,11 @@
 // What the windows hear of chats that changed by the sync (devices/sync/chat-hold.ts): one at once when nobody holds the
-// list, all together when the last one lets go, every now and then while it is held for long, and that it is loading.
+// list, all together when the last one lets go, every now and then while it is held for long, and that chats are loading.
 // Owns: these assertions. Never: when the sync holds the list (sync-chats-first.test.ts).
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
-import { chatChanged, HELD_MS, holdChats, LOADING_MS } from '../../../src/runtime/devices/sync/chat-hold.ts';
+import { chatChanged, HELD_MS, holdChats } from '../../../src/runtime/devices/sync/chat-hold.ts';
 
 function rig(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -36,25 +36,34 @@ test('a chat that changed is told at once, and when the list is held with the ot
   assert.deepEqual(heard(), [], 'nothing changed, nothing told');
 });
 
-test('a list held for long says so, and changes every now and then', (t) => {
+test('who takes in many says so at once, and a list held for long changes every now and then', (t) => {
   const { s, one, two, heard, pass } = rig(t);
-  const quick = holdChats(s, true);
-  pass(LOADING_MS - 1);
-  quick();
-  pass(LOADING_MS);
-  assert.deepEqual(heard(), [], 'no sign for what is over at once');
-
   const long = holdChats(s, true);
-  pass(LOADING_MS);
-  assert.deepEqual(heard(), ['loading']);
+  assert.deepEqual(heard(), ['loading'], 'before the first line comes');
+  const second = holdChats(s, true);
   for (const id of [one, two]) chatChanged(s, id);
-  pass(HELD_MS - LOADING_MS);
+  second();
+  assert.deepEqual(heard(), [], 'another device still loads');
+  pass(HELD_MS);
   assert.deepEqual(heard(), ['all: one two', 'one', 'two'], 'a catch-up that never ends keeps nothing back for good');
   chatChanged(s, two);
   long();
   assert.deepEqual(heard(), ['two', 'loaded']);
   pass(HELD_MS);
   assert.deepEqual(heard(), []);
+});
+
+test('a chat that cannot be read keeps the others back neither then nor later', (t) => {
+  const { s, one, two, heard } = rig(t);
+  const summary = s.chats.summary.bind(s.chats);
+  s.chats.summary = ((id: string) => { if (id === one) throw new Error('bad row'); return summary(id); }) as typeof s.chats.summary;
+  const free = holdChats(s);
+  for (const id of [one, two]) chatChanged(s, id);
+  free();
+  assert.deepEqual(heard(), ['two']);
+  s.chats.summary = summary;
+  chatChanged(s, one);
+  assert.deepEqual(heard(), ['one']);
 });
 
 test('a chat that is gone by then is left out', (t) => {

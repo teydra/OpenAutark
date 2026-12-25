@@ -17,7 +17,7 @@ import { AgentAvatar, Icon, Spinner } from '../lib/ui.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { DESTINATIONS } from '../lib/vocab.ts';
-import { activeConversationId, agentMap, agentName, agents, chatsLoading, conversationMap, conversations, forYouCount } from '../lib/store.ts';
+import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations, forYouCount, loadingSign } from '../lib/store.ts';
 import { personLabel } from '../lib/chat-naming.ts';
 import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
@@ -52,7 +52,7 @@ export function chatListHeader(): HeaderProps {
   const state = search.value;
   return {
     title: DESTINATIONS.chats,
-    cells: chatsLoading.value ? [{ id: 'loading', slot: <span title="Loading chats"><Spinner size={16} label="Loading chats" /></span> }] : undefined,
+    cells: loadingSign.value ? [{ id: 'loading', slot: <span title="Loading chats"><Spinner size={16} label="Loading chats" /></span> }] : undefined,
     search: {
       label: 'Search chats and people', placeholder: 'Name, role or chat', open: state.open, query: state.query,
       onQuery: (query) => { search.value = { ...search.peek(), query }; },

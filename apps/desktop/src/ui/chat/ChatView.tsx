@@ -15,7 +15,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
+import { chatsLoading, conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { atDevice } from '../lib/at-device.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
@@ -33,7 +33,7 @@ import { PcOff } from './PcOff.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
-import { captureStart, type CatchUpStart } from './catch-up.ts';
+import { captureStart, unreadHere, type CatchUpStart } from './catch-up.ts';
 import { useSignal } from '@preact/signals';
 
 /** The chat's frame without a chat: its header's lead (Back) and, in the column, a spinner or why it is not there. */
@@ -79,8 +79,9 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   }, [conversationId, missing, online]);
 
   // Capture the read cursor before the read effect below moves it (effects run in this order).
+  const unread = !!chat && unreadHere(chat, list.value, chatsLoading.value);
   useEffect(() => {
-    if (chat && start.peek() === undefined) start.value = captureStart(chat);
+    if (chat && start.peek() === undefined) start.value = captureStart(chat, unread);
   }, [conversationId, missing]);
 
   // Mark read when new messages arrive while the person is at this chat, else when they are back (lib/at-device.ts) –
@@ -90,8 +91,8 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   const live = !loading.value && listIsLive(conversationId);
   useEffect(() => {
     if (!chat || !lastSeq || !live) return;
-    return atDevice().whenHere(() => { if (chat.unread > 0) void markRead(conversationId).catch(() => undefined); }); // the one door (lib/chat-lines.ts)
-  }, [conversationId, lastSeq, chat?.unread, live]);
+    return atDevice().whenHere(() => { if (unread) void markRead(conversationId).catch(() => undefined); }); // the one door (lib/chat-lines.ts)
+  }, [conversationId, lastSeq, chat?.unread, unread, live]);
 
   if (!chat) {
     const why = gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />;

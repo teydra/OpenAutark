@@ -49,8 +49,10 @@ export {
 } from './chat-lines.ts';
 
 export const conversations = signal<ConversationSummary[]>([]);
-/** The PC is taking in a linked device's chats (chats.loading): the rows hold still until chats.loaded, the list's header shows the sign. */
+/** The PC is taking in a linked device's chats (chats.loading): the rows hold still until chats.loaded. */
 export const chatsLoading = signal(false);
+/** It takes a while (store-events.ts): the list's header shows the sign. */
+export const loadingSign = signal(false);
 /** The chat route's chat – only for what is about the route (the Chats tab remembers it, the chat list marks it); whatever
  *  asks which chat is on screen reads `shownConversationId` (a task's room counts, 04.12.2026). */
 export const activeConversationId = computed<string | null>(() => (route.value.view === 'chat' ? route.value.id : null));
@@ -127,9 +129,11 @@ export function removeById<T extends { id: string }>(list: Signal<T[]>, id: stri
 /** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. One that says nothing new changes nothing. */
 export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
   const { last, ...row } = chat;
-  if (!same(conversationMap.peek().get(row.id), row)) upsertById(conversations, row);
-  const line = last && messages.get(row.id)?.peek().find((held) => held.id === last.id);
-  if (last && !same(line, last)) putMessage(last, true, refresh && !line);
+  batch(() => { // a new row is never seen with the line before its own (chat/row-preview.ts rowLine)
+    if (!same(conversationMap.peek().get(row.id), row)) upsertById(conversations, row);
+    const line = last && messages.get(row.id)?.peek().find((held) => held.id === last.id);
+    if (last && !same(line, last)) putMessage(last, true, refresh && !line);
+  });
   return row;
 }
 
