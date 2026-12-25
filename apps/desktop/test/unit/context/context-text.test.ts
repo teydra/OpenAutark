@@ -2,7 +2,7 @@
 // missing –, and the overlay that reads its head lines: tints, folded rows and the rail's areas, plain text where it knows nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextFile, contextJson, contextTokens, engineInput, oneLine, overlay, pieceText, wholeText, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
+import { contextFile, contextJson, contextTokens, engineInput, liveSections, oneLine, overlay, pieceText, toolName, wholeText, type ContextBlock, type EngineContext } from '../../../src/shared/text/context-text.ts';
 
 const text = (body: unknown) => wholeText(JSON.stringify(body));
 const read = (body: unknown) => overlay(text(body));
@@ -123,14 +123,57 @@ test('an OpenAI Responses request: developer lines are system text, calls and ou
 test('a Codex request: the tools stand in the first item of its input and read as tools, the developer lines after them as system text', () => {
   const tools = [{ type: 'namespace', name: 'functions', description: '', tools: [{ type: 'custom', name: 'exec', description: 'Runs JavaScript' }] }];
   const blocks = read({ model: 'gpt', input: [{ type: 'additional_tools', role: 'developer', tools }, RESPONSES.input[0], RESPONSES.input[1], { type: 'function_call', call_id: 'c1', name: 'exec', arguments: '{"tools":1}' }] });
-  assert.deepEqual(blocks.map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), ['undefined/plain', 'tools/tool tools 1', 'system/system', 'chat/user', 'chat/call function_call']);
-  assert.match(blocks[1]!.line!, /functions.*exec.*Runs JavaScript/);
+  assert.deepEqual(blocks.map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), ['undefined/plain request settings', 'tools/tool functions', 'system/system', 'chat/user', 'chat/call exec']);
+  assert.deepEqual([blocks[1]!.line, blocks[1]!.tools], ['exec', 1], 'a namespace names the tools it holds');
 });
 
 test('a Chat Completions request: system message, calls and tool messages', () => {
   assert.deepEqual(read(COMPLETIONS).map((block) => `${block.area}/${block.kind}${block.name ? ` ${block.name}` : ''}`), [
-    'tools/tool tools 1', 'system/system', 'chat/user', 'chat/call tool_calls', 'chat/call tool_calls', 'chat/result tool', 'chat/result tool', 'chat/agent',
+    'tools/tool files__read', 'system/system', 'chat/user', 'chat/call files__read', 'chat/call files__read', 'chat/result files__read result', 'chat/result files__read result', 'chat/agent',
   ]);
+});
+
+test('a tool\'s row is its short name, whole, and how its description starts, in every provider\'s form', () => {
+  assert.deepEqual(['mcp__workforce__tasks__save', 'mcp__other__do_it', 'Read', 'tasks__save'].map(toolName), ['tasks.save', 'other.do_it', 'Read', 'tasks__save']);
+  const rows = (body: unknown) => read(body).filter((block) => block.kind === 'tool').map((block) => [block.name, block.line, block.tools]);
+  assert.deepEqual(rows(ANTHROPIC), [['web.fetch', 'Fetches a page', 1]]);
+  assert.deepEqual(rows(RESPONSES), [['files__read', 'Reads', 1], ['web_search', '', 1]]);
+  assert.deepEqual(rows(COMPLETIONS), [['files__read', 'Reads', 1]]);
+  assert.deepEqual(rows(ENGINE), [['chat.send', 'Sends', 1]]);
+});
+
+test('what the program says of itself stands folded, so the page opens on what a person can rework', () => {
+  const blocks = read({ model: 'claude-opus', max_tokens: 8000, system: [{ type: 'text', text: 'x-anthropic-billing-header: cc_version=1.2; cc_entrypoint=sdk;' }, { type: 'text', text: 'I am Anton.' }], messages: [{ role: 'user', content: 'Go' }] });
+  assert.deepEqual(blocks.map((block) => [block.name, block.line]), [
+    ['request settings', 'model: claude-opus · max_tokens: 8000'], ['billing header', 'cc_version=1.2; cc_entrypoint=sdk;'], [undefined, undefined], [undefined, undefined],
+  ]);
+});
+
+const live = (body: string) => `<live>\n${body}\n</live>`;
+const SKILLS = '# My skills\nBefore work of a kind one of these covers, I open it.\n- alpha – one (pages: a, b)\n- beta – two\n- gamma – three';
+const MODELS = '# Models\nFor each piece I take as little model as manages it.\nmodel | released | overall\nBig 1 | 2026-01-01 | 60\nSmall 1 | 2026-01-01 | 30\n(+2 more: see models.list)';
+const found = (blocks: ContextBlock[]) => liveSections(blocks).map(({ name, count, block, at }) => [name, count, blocks[block]!.kind, blocks[block]!.body.slice(at).split('\n')[0]]);
+
+test('Skills and Models are found in the newest live block that has each, also inside a tool result after a compaction', () => {
+  const calls = (from: number) => Array.from({ length: 200 }, (_, i) => [
+    { role: 'assistant', content: [{ type: 'tool_use', id: `c${from + i}`, name: 'Read', input: { n: i } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${from + i}`, content: 'ok' }] },
+  ]).flat();
+  const blocks = read({ system: 'I am Anton.', messages: [
+    { role: 'user', content: [{ type: 'text', text: live(`# Now\nMonday.\n\n${SKILLS}\n\n${MODELS}`) }, { type: 'text', text: 'Go' }] },
+    ...calls(0),
+    // A file the agent read quotes a live block: not one of its own.
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { path: 'notes.md' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: live('# My skills\n- quoted – no') }] },
+    // Compacted in the middle of a turn: the app brings the block again, in front of a tool's result.
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: `My context was shortened in the middle of this turn, so my live block stands here again, as things are now:\n\n${live(`${SKILLS}\n- delta – four`)}` }, { type: 'text', text: 'ok' }] }] },
+    ...calls(200),
+    // A later block leaves out what did not change.
+    { role: 'user', content: live('# Now\nTuesday.') },
+  ] });
+  assert.ok(blocks.length > 800);
+  assert.deepEqual(found(blocks), [['models', 2, 'user', '# Models'], ['skills', 4, 'result', '# My skills']]);
+  assert.deepEqual(found(read({ messages: [{ role: 'user', content: live('# Now\nMonday.') }, { role: 'user', content: 'About # My skills and\n# Models' }] })), [], 'no heading in a live block, no stop');
 });
 
 test('a tool, a call, a result and thinking carry one line to stand folded: the name, then what it does or holds', () => {
@@ -147,13 +190,12 @@ test('a tool, a call, a result and thinking carry one line to stand folded: the 
   });
   const rows = blocks.map((block) => [block.kind, block.name, block.line]);
   assert.deepEqual([rows[0], rows[3], rows[8]], [['system', undefined, undefined], ['user', undefined, undefined], ['agent', undefined, undefined]], 'what is said stands open');
-  assert.equal(rows[1]![1], 'tools 1');
-  assert.match(rows[1]![2]!, /^mcp__workforce__web__fetch Fetches a page\. As text\. input_schema/);
-  assert.deepEqual(rows[2], ['tool', 'tools 2', 'web_search max_uses: 8']);
+  assert.deepEqual(rows[1], ['tool', 'web.fetch', 'Fetches a page. As text.']);
+  assert.deepEqual(rows[2], ['tool', 'web_search', 'max_uses: 8']);
   assert.match(rows[4]![2]!, /Hm, a file/);
-  assert.deepEqual(rows[5], ['call', 'tool_use', 'Read file_path: C:\\a.txt limit: 5']);
-  assert.deepEqual(rows[6], ['result', 'tool_result', '1 first 2 second']);
-  assert.ok(rows[7]![2]!.length === 300 && /^Grep .*start xxx/.test(rows[7]![2]!) && rows[7]![2]!.endsWith('…'), 'a long line is cut');
+  assert.deepEqual(rows[5], ['call', 'Read', 'file_path: C:\\a.txt limit: 5']);
+  assert.deepEqual(rows[6], ['result', 'Read result', '1 first 2 second']);
+  assert.ok(rows[7]![1] === 'Grep' && rows[7]![2]!.length === 300 && /start xxx/.test(rows[7]![2]!) && rows[7]![2]!.endsWith('…'), 'a long line is cut');
   assert.ok(pieceText(blocks[7]!).includes(long), 'the folded part keeps its whole text');
   assert.equal(oneLine(`${'a'.repeat(298)}😀b`).length, 299, 'never cut inside a character');
   // Of a Claude Code thought the app has a summary only (engines/claude/bodies.ts): folded and open, the row says so.

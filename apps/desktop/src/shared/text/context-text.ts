@@ -1,12 +1,14 @@
 // The Context view's content (CEO 23.12.2026: "einfach nur ein Bildschirm und da wird einfach der komplette Text draufgegeben"): the
 // last request an agent's model was sent (runtime/context/model-request.ts, the one source), written out whole as one text.
-// Two steps that know nothing of each other's inside:
+// Steps that know nothing of each other's inside:
 //  1. wholeText writes ANY request as text. It knows no provider and no part: every field stands there under its own name with
 //     its whole value, text as it is and not as JSON; only what grows (LAST) goes to the end. So a part nobody has seen yet is
 //     there too, and nothing can be left out by a rule that misses it.
 //  2. overlay reads what stands on the screen – a piece's head line, "messages 3 · role: user · content 1 · type: text" – and
 //     says how to draw it: a tint, one row to fold a tool, a call, a result or thinking to, the rail's area. What it does not
 //     know stays plain, open text.
+//  3. liveSections finds Skills and Models in the newest live block, for the rail's stops, and modelTables the models'
+//     table, for a card per model (CEO 25.12.2026).
 // Where an engine doesn't hand out its request the snapshot is the app's own record of the session (EngineContext), and says so.
 // The same pure functions on PC and phone, and for the file a person copies.
 // Owns: the text, the overlay, the plain-text file, the snapshot as JSON and the token estimate. Never: changes, redacts or fetches the snapshot.
@@ -93,8 +95,14 @@ export function wholeText(raw: string): ContextPiece[] {
 
 export type ContextArea = 'system' | 'tools' | 'chat';
 export type ContextKind = 'system' | 'tool' | 'user' | 'agent' | 'call' | 'result' | 'work' | 'plain';
-/** `area`: only lets the rail find it; `failed`: a result that says so; `name` and `line`: the one row a tool, a call, a result or thinking folds to – the piece itself stays whole. */
-export interface ContextBlock extends ContextPiece { kind: ContextKind; area?: ContextArea; failed?: true; name?: string; line?: string }
+/**
+ * `area`: only lets the rail find it; `failed`: a result that says so; `name` and `line`: the folded row of a tool, a call, a
+ * result or thinking – the piece itself stays whole; `tools`: how many tools a tool's row stands for.
+ */
+export interface ContextBlock extends ContextPiece { kind: ContextKind; area?: ContextArea; failed?: true; name?: string; line?: string; tools?: number }
+
+/** A tool by its short name: Autark's "mcp__workforce__tasks__save" is tasks.save, another server's "mcp__other__do_it" other.do_it, any other name as it is. */
+export const toolName = (name: string): string => (name.startsWith('mcp__') ? name.replace(/^mcp__(workforce__)?/, '').replace(/__/g, '.') : name);
 
 /** The most characters of a folded piece's line. */
 export const LINE = 300;
@@ -114,18 +122,35 @@ const CALL = /(^|_)(tool_use|calls?)$/, RESULT = /(^|_)(output|tool_result)$/, W
 const FOLDS = new Set<ContextKind>(['tool', 'call', 'result', 'work']);
 /** Beta (CEO 20.12.2026): the agent's line to its chat stands open like one. In any engine's name for the tool, also run through tools.call. */
 const CHAT_SEND = /(^|[._])chat(\.|__)send$/;
-/** What a folded row leaves to the opened piece: where it stands and its ids. */
-const ASIDE = /^(role|type|kind|ok|is_error)$|(^|[._])id$/;
+/** What a folded row leaves to the opened piece: where it stands, its ids, and settings that say nothing of what it is. */
+const ASIDE = /^(role|type|kind|ok|is_error|strict|eager_input_streaming|cache_control\..+)$|(^|[._])id$/;
 /** The head line of a list inside a piece, where its text begins: "content 1 · type: text · text:". */
 const INNER = /^\S+ \d+ · type: \S+ · \S+:\s/;
 
 /** A thought whose engine hands out a summary only (runtime/engines/claude/bodies.ts): its row says so too. */
 const SUMMARY = 'thinking_summary';
+/** A tool's name and what names a result's call, under each provider's own field. */
+const TOOL_NAME = ['name', 'function.name'];
+const ANSWERS = ['tool_use_id', 'tool_call_id', 'call_id'];
+/** Where a tool's description begins inside its text, and the first field after it. */
+const DESCRIBED = /(^|\n)(function\.)?description:[ \n]/;
+const SCHEMA_FIELD = /\n(function\.)?(input_schema|inputSchema|parameters|output_schema|strict)[.:]/;
+/** The tools a namespace (Codex) holds: each has its own head line in the namespace's text. */
+const NAMESPACED = /^tools \d+ · (?:[^\n]*? · )?name: (\S+)/gm;
+
+/** The line Claude Code puts first in its system prompt. */
+const BILLING = 'x-anthropic-billing-header:';
+
+/** A function with nothing long in it stands as JSON under "function:" (Chat Completions): its fields, read from there. */
+function held(body: string): Rec {
+  try { const value: unknown = JSON.parse(body); return isRec(value) ? value : {}; } catch { return {}; }
+}
 
 /** The pieces with how each is drawn. */
 export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
-  let area: ContextArea | undefined, prompt = false, before = '', role = '', outer: string[] = [];
-  return text.map((piece) => {
+  let area: ContextArea | undefined, prompt = false, before = '', role = '', outer: string[] = [], answered: string | undefined;
+  const called = new Map<string, string>(); // a call's id → its tool, for the row of its result
+  return text.map((piece, index) => {
     const parts = piece.head.split(DOT), marks = new Map<string, string>(), places: string[] = [], types: string[] = [], first: string[] = [];
     let below = '';
     for (const part of parts) {
@@ -148,10 +173,78 @@ export function overlay(text: readonly ContextPiece[]): ContextBlock[] {
     area = kind === 'system' && area !== 'chat' && (area === 'system' || !prompt) ? 'system' : AREA[kind === 'tool' ? 'tools' : top] ?? area;
     prompt ||= area === 'system';
     const block: ContextBlock = { ...piece, kind, ...(area ? { area } : {}), ...(marks.get('is_error') === 'true' || marks.get('ok') === 'false' ? { failed: true as const } : {}) };
+    const fn = below === 'function' ? held(piece.body) : {};
+    const named = TOOL_NAME.map((key) => marks.get(key)).find(Boolean) ?? str(fn.name), tool = named && toolName(named);
+    if (call && tool) for (const id of [marks.get('id'), marks.get('call_id')]) if (id) called.set(id, tool);
+    // A result's later parts answer the same call.
+    answered = kind === 'result' ? tool ?? called.get(ANSWERS.map((key) => marks.get(key)).find(Boolean) ?? '') ?? (same ? answered : undefined) : undefined;
+    // What the program says of itself comes folded, so a phone opens on what a person can rework (CEO 25.12.2026).
+    if (kind === 'plain' && !index && !piece.body) return { ...block, name: 'request settings', line: oneLine(piece.head) };
+    if (kind === 'system' && piece.body.startsWith(BILLING)) return { ...block, name: 'billing header', line: oneLine(piece.body.slice(BILLING.length)) };
     if (!FOLDS.has(kind)) return block;
-    const gist = [...marks].filter(([key, value]) => !ASIDE.test(key) && value !== 'null').map(([key, value]) => (/(^|\.)name$/.test(key) ? value : `${key.replace(/^.*\./, '')}: ${value}`));
-    return { ...block, name: kind === 'tool' ? parts.find((part) => part.startsWith('tools ')) ?? parts[0]! : call ?? result ?? (work && below === SUMMARY ? 'thinking summary' : work) ?? role, line: oneLine([...gist, piece.body.replace(INNER, '')].join(' ')) };
+    const gist = [...marks].filter(([key, value]) => !ASIDE.test(key) && !TOOL_NAME.includes(key) && value !== 'null').map(([key, value]) => (/(^|\.)name$/.test(key) ? value : `${key.replace(/^.*\./, '')}: ${value}`));
+    if (kind === 'tool') {
+      const inside = type === 'namespace' ? [...piece.body.matchAll(NAMESPACED)].map((found) => toolName(found[1]!)) : [];
+      const found = DESCRIBED.exec(piece.body), from = below.endsWith('description') ? 0 : found ? found.index + found[0].length : -1;
+      const about = from >= 0 ? piece.body.slice(from).split(SCHEMA_FIELD)[0]! : str(fn.description) ?? gist.join(' ');
+      const bare = type && type !== 'function' ? type : parts.find((part) => part.startsWith('tools ')) ?? parts[0]!; // a provider's own tool has only its type
+      return { ...block, name: tool ?? bare, line: inside.length ? inside.join(', ') : oneLine(about), tools: own === 'tools' ? inside.length || 1 : 0 };
+    }
+    const name = kind === 'call' ? tool ?? call : kind === 'result' ? answered && `${answered} result` : work && below === SUMMARY ? 'thinking summary' : work;
+    return { ...block, name: name ?? result ?? role, line: oneLine([...gist, piece.body.replace(INNER, '')].join(' ')) };
   });
+}
+
+// ---- 3. the live block's parts that have a stop of their own
+
+/** A part of a live block that the rail has a stop for: the block it stands in, where its heading begins in that block's text, and how many it lists. */
+export interface LiveSection { name: 'skills' | 'models'; block: number; at: number; count: number }
+
+/** A live block stands at a text's start or after a blank line, its tags on lines of their own. */
+const LIVE = /(?<=^|\n\n)<live>\n[\s\S]*?\n<\/live>(?=\n|$)/g;
+/** A tool result holds one only where the app brought it again after a compaction (agents/live-again.ts): any other there is a file or a text the agent read. */
+const AGAIN = 'as things are now:\n\n';
+/** A models table in a text (its header line begins "model | "): where it stands, its columns and each model's cells. */
+export interface ModelTable { from: number; to: number; columns: string[]; rows: string[][] }
+
+export function modelTables(text: string): ModelTable[] {
+  const out: ModelTable[] = [];
+  for (const header of text.matchAll(/^model \| .+$/gm)) {
+    const columns = header[0].split(' | '), rows: string[][] = [];
+    let to = header.index! + header[0].length;
+    while (text[to] === '\n') {
+      const end = text.indexOf('\n', to + 1), cells = text.slice(to + 1, end < 0 ? text.length : end).split(' | ');
+      if (cells.length !== columns.length) break;
+      rows.push(cells);
+      to = end < 0 ? text.length : end;
+    }
+    if (rows.length) out.push({ from: header.index!, to, columns, rows });
+  }
+  return out;
+}
+
+const SECTIONS: Array<[LiveSection['name'], RegExp, (section: string) => number]> = [
+  ['skills', /^# My skills$/gm, (section) => section.split('\n').filter((line) => line.startsWith('- ')).length],
+  ['models', /^# Models$/gm, (section) => modelTables(section)[0]?.rows.length ?? 0],
+];
+
+/** Each part as the newest live block that has it says it, in the text's order: later blocks leave out what did not change. */
+export function liveSections(blocks: readonly ContextBlock[]): LiveSection[] {
+  const newest = new Map<LiveSection['name'], LiveSection>();
+  blocks.forEach(({ kind, body }, block) => {
+    if (kind === 'agent' || kind === 'work' || kind === 'tool' || !body.includes('<live>')) return;
+    for (const live of body.matchAll(LIVE)) {
+      if ((kind === 'call' || kind === 'result') && !body.slice(0, live.index).endsWith(AGAIN)) continue;
+      const close = live.index! + live[0].length - '\n</live>'.length;
+      for (const [name, heading, count] of SECTIONS) {
+        const found = [...live[0].matchAll(heading)].at(-1);
+        if (!found) continue;
+        const at = live.index! + found.index!, blank = body.indexOf('\n\n', at); // a section ends at the next blank line
+        newest.set(name, { name, block, at, count: count(body.slice(at, blank < 0 || blank > close ? close : blank)) });
+      }
+    }
+  });
+  return [...newest.values()].sort((a, b) => a.block - b.block || a.at - b.at);
 }
 
 // ---- the file, the JSON, the size
