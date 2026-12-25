@@ -305,7 +305,7 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
     const held = heldHere(deps.app, deps.ownKey(), deps.read, key); // never a second copy
     if (!held) throw unavailable('A company on this PC is busy. Try again in a moment.');
     if (held.includes(key)) throw new WorkforceError('conflict', 'This company is on this PC already.');
-    const id = markedFor(root, key, deps.read) ?? createForProfile(deps.app, profileEntries(deps.app, listCompanies(deps.app)), { start: 'join', profileId: mine.own.profile.id });
+    const id = markedFor(root, key, deps.read) ?? createForProfile(deps.app, [mine.own], { start: 'join', profileId: mine.own.profile.id }); // for the user of the company that asks, or not at all
     const dir = path.join(root, id);
     made = { id, dir };
     writeAtomic(path.join(dir, FOLLOW_FILE), JSON.stringify({ key, from: mine.own.folder }));

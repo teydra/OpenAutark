@@ -105,7 +105,7 @@ test('a company deleted again on this device is offered like a new one, not show
 test('the holder went offline meanwhile: the row says which device to turn on; other refusals say why', () => {
   takeOffers([LAB, SHOP]);
   takeAdded({ key: 'a', off: true, on: 'Office PC' });
-  assert.equal(offerLine(offerRows.value![0]!, offerSteps.value.get('a')), 'Office PC is offline. Turn it on to add Teydra Lab.');
+  assert.equal(offerLine(offerRows.value![0]!, offerSteps.value.get('a')), 'Offline now. Turn on Office PC to add Teydra Lab.');
   takeAdded({ key: 'b', error: 'Side Shop is full.' });
   assert.equal(offerLine(SHOP, offerSteps.value.get('b')), 'Side Shop is full.');
   takeAdded({ key: 'b' });

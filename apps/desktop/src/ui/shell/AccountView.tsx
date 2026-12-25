@@ -1,9 +1,10 @@
 // The account view: what the gear in the profile menu's bar (ProfileMenu.tsx) shows in the place of the companies, in the
 // same menu, on the PC and the phone (Stanislaus 23.12.2026; before it a pencil opened a panel of its own). In the bar the
 // own picture carries a pencil and the name is a field – both only with the right to change them, the way Settings ›
-// Profile saves them (settings/ProfilePage.tsx). Below: Back, and my own devices as the open company knows them, with the
-// same Remove as Settings › Devices (settings/DevicesGroup.tsx). On this device it takes the open company off it (Stanislaus
-// 23.12.2026: everybody can remove their own device; ProfileMenu.tsx does it); the PC a phone's page talks to leaves the company.
+// Profile saves them (settings/ProfilePage.tsx). Below: Back, Users on this device where the PC offers it, and my own
+// devices as the open company knows them, with the same Remove as Settings › Devices (settings/DevicesGroup.tsx).
+// On this device it takes the open company off it (Stanislaus 23.12.2026: everybody can remove their own device;
+// ProfileMenu.tsx does it); the PC a phone's page talks to leaves the company.
 // Once My ID is on, its own devices stand there instead, whatever the company (`devices`: my-id/devices.tsx).
 // Escape and the phone's Back close an open "Remove …?" first; Escape puts a half-typed name back.
 // Owns: this view and the two parts of the bar it changes. Never: a right or a way of saving or removing of its own.
@@ -92,12 +93,13 @@ function OwnDevice(props: { node: DeviceNode; removeHere?: RemoveHere; under?: b
   );
 }
 
-export function AccountView(props: { onBack: () => void; removeHere?: RemoveHere; request?: ComponentChildren; devices?: ComponentChildren }) {
+export function AccountView(props: { onBack: () => void; onUsers?: () => void; removeHere?: RemoveHere; request?: ComponentChildren; devices?: ComponentChildren }) {
   const devices = useDevices();
   const own = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value }).find((person) => person.you)?.devices ?? [];
   return (
     <>
       <button type="button" class="menu-item" onClick={props.onBack}><Icon name="arrow-left" size={18} /><span class="menu-label">Back</span></button>
+      {props.onUsers && <button type="button" class="menu-item" onClick={props.onUsers}><Icon name="users" size={18} /><span class="menu-label">Users on this device</span></button>}
       {props.request}
       {props.devices ?? (own.length > 0 && (
         <div role="group" aria-label="My devices">

@@ -26,7 +26,7 @@ import type { PcApproval, PcGrant } from './profile-pc.ts';
 import type { Asking, Standing } from './company-offers.ts';
 import { forgetWord } from './plan-offers.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
-import { findCode, refuseHeld } from './find.ts';
+import { findCode, refuseHeld, type HeldLook } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
 import { ShownRequests, type Decision } from './shown.ts';
 import { TargetRequests, type Accepted, type Meaning, type Naming, type Timers } from './requests.ts';
@@ -195,10 +195,10 @@ export class RemoteService {
     return out;
   }
   /**
-   * Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. A company
-   * another folder here holds already – a stopped copy too – is refused here, before "+" › Connect makes a new folder for it.
+   * Is a device of the company `code` (nine digits) names reachable? None: not_found. Nobody is asked to accept. A company this
+   * folder or another one here (`by`) holds already – a stopped copy too – is refused here, before "+" › Connect makes a new folder.
    */
-  async find(code: string): Promise<void> { refuseHeld(await this.search(code), (company) => this.deps.alreadyHere?.(company)); }
+  async find(code: string, by?: HeldLook['by']): Promise<void> { refuseHeld(await this.search(code), (company) => this.deps.alreadyHere?.(company), { by, own: this.deps.removed?.() ? undefined : this.deps.company.keys.pub() }); }
   private search(code: string, at?: string) {
     const lan = this.deps.lan;
     return findCode({ self: this.deps.identity.deviceId, ...(lan ? { lan: () => lan(at ? [at] : undefined) } : {}), meeting: this.deps.meeting }, code);

@@ -196,7 +196,7 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
   if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.${now.digits ? ` It shows the same code: ${now.digits}` : ''}`;
   if (now?.at === 'window') return 'Go on in the window that just opened. If you closed it, you can start again here.';
   if (now?.at === 'in') return 'Added to this device';
-  if (row.off) return `${row.on} is offline. Turn it on to add ${row.name}.`;
+  if (row.off) return `Offline now. Turn on ${row.on} to add ${row.name}.`;
   if (now?.at === 'failed') return now.text;
   if (row.ask) return `This device was removed from ${row.name}. Adding it again needs Accept on a device that is in it.`;
   return row.on ? `On ${row.on}` : row.again ? 'You deleted it from this device' : '';

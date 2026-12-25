@@ -231,6 +231,12 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const added = [...offerSteps.value.values()].filter(({ at }) => at === 'in').length;
   useEffect(() => { if (open && added && platform === 'desktop') loadCompanies(); }, [added]); // it stands in the list above then; the phone app sends its list itself
   const close = () => { my.end(); setOpen(false); };
+  // Only a PC with a real companies root and Local Users on offers this window, even while the company list is loading.
+  const showUsers = platform === 'desktop' && !phone ? bridge?.showLocalUsers : undefined;
+  const onUsers = showUsers && (() => {
+    close();
+    void showUsers().catch(() => pushToast({ tone: 'error', title: 'Could not open the list of users' }));
+  });
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
@@ -255,7 +261,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
           {my.notice}
           <BarLine onAdd={my.top ? undefined : add} />
         </>}
-        view={account ? <AccountView onBack={my.back} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
+        view={account ? <AccountView onBack={my.back} onUsers={onUsers} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
         sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, settingsSection()]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}

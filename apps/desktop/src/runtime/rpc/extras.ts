@@ -18,6 +18,7 @@ import type { MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { InviteRole, InviteView, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
+import type { HeldLook } from '../remote/find.ts';
 import type { Naming } from '../remote/requests.ts';
 
 export interface PwaApi {
@@ -126,8 +127,8 @@ export interface RemoteApi {
   ids(): { companyId?: string; myId?: string };
   /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */
   keyReady(): Promise<boolean>;
-  /** Is a device of the company this code (nine digits) names reachable? None: not_found. Asks nobody to accept. */
-  find(code: string): Promise<void>;
+  /** Is a device of the company this code (nine digits) names reachable? None: not_found. Asks nobody to accept. `by`: which folder here holds it (a refusal's details). */
+  find(code: string, by?: HeldLook['by']): Promise<void>;
   /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
   connect(input: { code: string; name?: string }): Promise<RemoteOutgoing>;
   /** The person's yes to an agent's request. */

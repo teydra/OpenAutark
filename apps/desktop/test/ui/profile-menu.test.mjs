@@ -662,7 +662,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await tap(1);
     assert.deepEqual(await opened(), [1], 'one at a time');
     assert.equal(await strip.count(), 1);
-    assert.equal((await strip.innerText()).trim(), 'Office PC is offline. Turn it on to add Side Shop.');
+    assert.equal((await strip.innerText()).trim(), 'Offline now. Turn on Office PC to add Side Shop.');
     assert.equal(await strip.getByRole('menuitem').count(), 0, 'nothing to press');
     await shoot('pc-tiles-offline');
     await shoot('pc-tiles-offline-dark', 'dark');
@@ -850,7 +850,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await shoot('phone-tiles-open');
     await shoot('phone-tiles-open-dark', 'dark');
     await tap(1);
-    assert.equal((await strip.innerText()).trim(), 'Office PC is offline. Turn it on to add Side Shop.');
+    assert.equal((await strip.innerText()).trim(), 'Offline now. Turn on Office PC to add Side Shop.');
     assert.equal(await strip.getByRole('menuitem').count(), 0);
     await shoot('phone-tiles-offline');
     await shoot('phone-tiles-offline-dark', 'dark');
@@ -878,7 +878,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await settle();
     await add.click();
     await say({ t: 'offerAdded', key: 'twin-1', off: true, on: 'Kitchen PC' });
-    await strip.getByText('Kitchen PC is offline. Turn it on to add Twin Oaks.', { exact: true }).waitFor({ timeout: 5000 });
+    await strip.getByText('Offline now. Turn on Kitchen PC to add Twin Oaks.', { exact: true }).waitFor({ timeout: 5000 });
     await tap(3);
     await settle();
     await add.click();
