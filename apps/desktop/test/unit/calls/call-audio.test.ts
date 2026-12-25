@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { audioEpoch, audioLegs, grantAudio, pinAudio, settleAudio, soundLeg, type AudioRow } from '../../../src/shared/model/call-audio.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { outOf, type TalkingChat } from '../../../src/shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { callPeers, servePeer } from '../../../src/runtime/calls/call-peer.ts';
@@ -192,6 +193,49 @@ test('non-holder person: Ben\'s first leg has the sound, a second leg and a late
   h.ben(callId, BEN_PC, { from: 'dev_ben/device:mobile' }); // the laptop asks again, seeing where it is now
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc']);
   for (const step of [afterFirst, moved]) assert.ok(step <= audioEpoch(h.record(callId)), 'the epoch only grows');
+});
+
+for (const [where, from] of [['before he was in', null], ['while his laptop had the sound', 'dev_ben/device:pc']] as const) {
+  test(`7.1.19: Ben presses Join on his handset and then on his tablet, both ${where}: the later press has the sound, the handset goes quiet`, () => {
+    const h = setup(), tablet = { ...BEN_MOBILE, participant: 'device:tablet', name: 'tablet' };
+    const callId = h.log.start(h.chat.id, AVA), legs = () => (h.record(callId).joined ?? []).filter((one) => one.quiet).map((one) => one.participant);
+    if (from) h.ben(callId, BEN_PC);
+    h.clock.set(h.clock.now() + 1000);
+    h.ben(callId, BEN_MOBILE, { from });
+    assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile']);
+    const page: TalkingChat = { holder: 'dev_ben/device:mobile', joined: true } as TalkingChat;
+    assert.equal(outOf(page, h.record(callId)), false, 'the handset talks');
+    h.clock.set(h.clock.now() + 1000);
+    h.ben(callId, tablet, { from }); // it had not heard of the handset's press
+    assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:tablet']);
+    assert.deepEqual(legs(), [...(from ? ['device:pc'] : []), 'device:mobile']);
+    assert.equal(outOf(page, h.record(callId)), true, 'the handset\'s page ends its voice');
+  });
+}
+
+test('7.1.19: the earlier of two such presses comes here last: it takes nothing from the later one, and neither does a plain join', () => {
+  const h = setup(), callId = h.log.start(h.chat.id, AVA), start = h.clock.now();
+  h.ben(callId, BEN_PC);
+  h.clock.set(start + 2000);
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' });
+  h.clock.set(start + 1000);
+  h.ben(callId, { ...BEN_MOBILE, participant: 'device:tablet', name: 'tablet' }, { from: 'dev_ben/device:pc' });
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile'], 'made a second before the handset\'s');
+  h.clock.set(start + 3000);
+  h.ben(callId, BEN_PC);
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile']);
+});
+
+test('7.1.19: Ben\'s phone is in the call by two PCs and he presses Join on his laptop: the phone is quiet on both, so its page goes quiet wherever it sits', () => {
+  const h = setup(), callId = h.log.start(h.chat.id, AVA);
+  h.log.joinDevice(h.chat.id, callId, { key: 'mobile', name: 'mobile', personId: 'user:2' }); // through this PC
+  h.ben(callId, BEN_MOBILE); // and through his own
+  const page = { holder: 'dev_ben/device:mobile', joined: true, sounds: true } as TalkingChat;
+  assert.equal(outOf(page, h.record(callId)), false);
+  h.ben(callId, BEN_PC, { from: 'dev_ava/device:mobile' });
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc']);
+  assert.deepEqual((h.record(callId).joined ?? []).map((one) => [one.participant, one.quiet]), [['device:mobile', true], ['device:mobile', true], ['device:pc', undefined]]);
+  assert.equal(outOf(page, h.record(callId)), true);
 });
 
 test('MUST 2: a note carries no person – a PC\'s note naming the holder\'s personId joins as that PC\'s person and leaves the holder\'s sound where it is', () => {

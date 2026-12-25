@@ -14,7 +14,8 @@ import { PHONE, settle, world } from './two-pcs.ts';
 async function answer(p: Awaited<ReturnType<typeof world>>, method: string, params: unknown): Promise<any> {
   let out: { value: unknown } | undefined;
   void p.phone.asPage(method, params).then((value) => { out = { value }; }, (error: Error) => { out = { value: error.message }; });
-  for (let i = 0; i < 40 && !out; i++) { await new Promise((go) => setTimeout(go, 10)); await p.time.to(p.time.now / 1000 + 1); }
+  const on = method === 'calls.recordStart' ? 40 : 8; // a slow disk takes real time only: a sound and the stop after it stay within QUIET_END_MS
+  for (let i = 0; i < 1000 && !out; i++) { await new Promise((go) => setTimeout(go, 10)); if (i < on) await p.time.to(p.time.now / 1000 + 1); }
   assert.ok(out, `${method} got an answer`);
   return out.value;
 }
