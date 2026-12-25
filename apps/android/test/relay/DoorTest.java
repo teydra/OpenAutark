@@ -291,6 +291,7 @@ public final class DoorTest {
             check("direct.open".equals(t.order.get(0)), "the question was the first call on it: " + t.order);
             check(t.connection.limitUntil() > 0 == "quota".equals(why), "the daily limit is shown for the spent total alone (held: " + why + "): " + t.connection.limitUntil());
             check(t.meeting.tunnels.get() == 1 && t.states.equals(Arrays.asList("false", "true")), "one tunnel, the page heard one start: " + t.states);
+            check(t.said.contains("a tunnel opens as a limited one, for small messages only (meeting server: " + why + ")"), "the log says that this tunnel is a limited one, and why: " + t.said);
         }
     }
 

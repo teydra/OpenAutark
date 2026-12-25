@@ -754,6 +754,7 @@ public final class PhoneConnection {
                 nudge();
             }
             @Override public void limit(long at) { sawLimit(at); }
+            @Override public void limited(String why) { status.log("a tunnel opens as a limited one, for small messages only (" + why + ")"); }
         });
         if (links.used() == null) say("Reaching the meeting server…", false); // a page that a direct channel carries stays connected
         if (!reach(next, old)) return;

@@ -35,6 +35,8 @@ public final class RelayLink implements WebSocketClient.Listener {
          * request or a tunnel it closed with 'quota'), or – 0 – a full tunnel opened again.
          */
         default void limit(long at) {}
+        /** The tunnel that opens now is a limited one: small messages, enough to agree on a direct way. `why`: Ended.server. */
+        default void limited(String why) {}
     }
 
     private static final long DAY_MS = 86_400_000L;
@@ -253,6 +255,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         Object held = reply.get("held");
         if ("quota".equals(held)) events.limit(System.currentTimeMillis()); // a signalling tunnel: enough to agree on a direct way, no more
         else if (held == null) events.limit(0);
+        if (held != null) events.limited(Ended.server(String.valueOf(held)));
         Tunnel tunnel = new Tunnel((int) tid, fp, new Tunnel.Link() {
             @Override public void send(byte[] frame) {
                 WebSocketClient ws = socket;
