@@ -239,7 +239,7 @@ function metaOf(get: (column: 'description' | 'tags' | 'route') => string | unde
 
 function fromCsv(text: string, fileName?: string): ParsedExport {
   const broken = new Set<number>();
-  const rows = parseCsv(text, undefined, broken);
+  const rows = parseCsv(text, MAX_IMPORT_ROWS + 2, broken); // Header plus one extra body row to detect overflow.
   if (!rows.length) throw new Error('The file is empty.');
   const [header, ...body] = rows;
   const columns = columnsOf(header);
