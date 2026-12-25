@@ -278,7 +278,7 @@ export interface ModelInfo {
   scores?: ModelScores;
   /** 23.12.2026: its release day ("2026-12-21", from the public price list); undefined when that list does not know the model. */
   released?: string;
-  /** 08.12.2026: our own practice line for the model (the priors' note); for one we have not tried, what the public list says of it. */
+  /** What the model is good for: the feed's text, written by a rule from others' measurements (24.12.2026, scripts/model-priors/about.mts); for one it does not know, what the public list says of it. */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
   price?: ModelPrice;

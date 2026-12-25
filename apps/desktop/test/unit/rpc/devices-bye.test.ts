@@ -59,6 +59,26 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   }
 });
 
+test('a company that ends itself to rest: its goodbye says so, no other end does; only main asks whether it may', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const byes: unknown[][] = [];
+  (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, bye: async (...args: unknown[]) => { byes.push(args); } };
+  const main = new TestClient(f.server, { kind: 'owner', main: true });
+  await main.call('devices.bye', { reason: 'quit', rests: true });
+  await main.call('devices.bye', { reason: 'quit' });
+  await main.call('devices.bye', { reason: 'update', rests: true });
+  assert.deepEqual(byes, [['quit', true], ['quit'], ['update']]);
+  assert.equal((await main.request('devices.bye', { reason: 'quit', rests: 'yes' })).error?.code, 'bad_request');
+  const asked: unknown[] = [];
+  const answer = { busy: [], next: null, mark: '', awake: false };
+  f.extras.system.restReadiness = (still) => { asked.push(still); return answer; };
+  assert.deepEqual(await main.call('system.restReadiness', { still: true }), answer);
+  await main.call('system.restReadiness', {});
+  assert.deepEqual(asked, [true, false]);
+  assert.equal((await new TestClient(f.server, OWNER).request('system.restReadiness', {})).error?.code, 'forbidden');
+});
+
 test('devices.waiting: the mesh\'s answer as it is, its refusal too, and it wakes nobody', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);

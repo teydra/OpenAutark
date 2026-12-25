@@ -74,7 +74,8 @@ tells the AI.
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
   in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
   Service also on a desktop Chromium does not know), `app-relaunch.ts` (opening Autark again after a quit; Linux through
-  its own `sh`, because Electron's relaunch passes "no new privileges" on and an AppImage cannot mount), `launcher*.ts` ("Start with Windows" = keep agents running:
+  its own `sh`, because Electron's relaunch passes "no new privileges" on and an AppImage cannot mount), `linux-service.ts` (what
+  outlives an app that runs as a systemd service gets a service of its own), `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two
@@ -325,6 +326,14 @@ watcher's ring and morning-pass timers §4.3).
   `next-due.json`, so the OS launcher can start a closed app for scheduled work.
 * **The work state** (`wakes/work-state.ts`) keeps `work-state.json` true for the helper beside the closed app: is agent work
   open on this device, and when is the next time due. Written at start and on change, and once more before a stop cuts a turn.
+* **Rest** (23.12.2026): a company that stands completely still ends itself, and the wake helper starts it again at its next due
+  time or on a start from another device. Main looks once a minute (`main/company-rest.ts`), the runtime says what keeps it
+  awake (`compose/rest-readiness.ts`, `system.restReadiness`), the rule is `shared/model/company-rest.ts`: 30 minutes without
+  a break, the next due time more than an hour away, anything unproven counts as busy. **Whatever only a running company
+  notices (a watcher, a hook, a listener) needs its word in `CHECKS` there**, or it is missed while the company rests. The end
+  is planned: `run-state.json` says `by: "rest"`, linked PCs keep `away.rests` and start it when it has to act (`devices/rest-wake.ts`).
+  A Linux PC without a screen never rests: its virtual screen may end with the app, and the helper would start it on none. The same holds for the screen of an SSH session.
+  Nor does an AppImage: the wake helper is a file inside it and could not go on without the app.
 * **The dispatcher** (`agents/dispatcher.ts` and `dispatch-*.ts`): pump(agent) claims due wakes, groups them by
   (chat, task), runs the most important group and releases the rest; after every turn the agent is pumped again. Since
   21.11.2026 other due groups that are plain chat groups woken only by agents' lines (no line or answer of a person, no
@@ -535,10 +544,15 @@ watcher's ring and morning-pass timers §4.3).
   own chat (a split part's: its group's chat), a chat whose person's line was folded into it (`dispatch-steer.ts`), the
   chat its task was given in (`TaskLedger.givenIn`), and for a run with no chat of its own the chat it posted into last;
   a chat a run only posted into shows nothing. Windows and phones hear the list – this PC's runs and the person's other
-  PCs' with their `deviceId` (`sync.live`, §8) – as `agent.activity`: `rpc/server.ts` maps the event through
+  PCs' with their `deviceId` (`sync.live`, §8) – as `agent.activity`: `rpc/running-work.ts` maps the event through
   `allActivity`, `agents.activity` answers with it at every (re)connect, a person's device gets it narrowed to their
   chats (`people/events.ts personActivity`); a step or chat change without a new list from the dispatcher is announced
-  by the same event (the first at once, further ones together after 500 ms). No chat summary carries it
+  by the same event (the first at once, further ones together after 500 ms). A page asks for it with `agents.follow`
+  (24.12.2026, `rpc/follow-runs.ts`, UI `lib/follow-work.ts`): it gets the whole list once and then `activity.changed` –
+  the changed runs, the ids of ended ones, `open` when it changed – with a number that rises by one each time, taken
+  after the person's filter; a gap has it ask for the whole list again. It follows only while somebody sees the page or a
+  call runs on it, says so again every 20 s (the PC stops after 90 s without a word) and then gets no `agent.activity`;
+  a client that never asked (an older app, `wf events`) keeps getting the whole list. No chat summary carries it
   (`ConversationSummary` has no `live` or `working`). The UI derives every "working" from that one list
   (`ui/lib/working.ts` `runsIn(chatId)`, `workingIn`, `isWorking(agentId)`, `ownRun`) and says what a run does with one
   formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, live bar, members, Team,
@@ -1649,9 +1663,14 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
-  Every model has a description from the day it appears (23.12.2026, `catalog-merge.ts` `noteFor`): the keyless OpenRouter list
-  (`models/price-feed.ts`, at most every 6 h) names its release day and says in a sentence what it is for; a version newer than
-  every curated one shows that sentence, then our note on its predecessor, until we write one of our own.
+  A new version has a description from the day it appears, any other model once a test has rated it, and nobody writes one (24.12.2026); one
+  that `baseOf` cannot tell from another (a dated snapshot, a "Max" at the end) has none, and no text names it. The feed below carries a text per
+  model (`notes`, `Priors.noteOf`), made by the rules of `scripts/model-priors/about.mts` from the model table's scores, people's
+  blind votes (Design Arena, Arena), what its API takes and the list prices – what it is for, its inputs, how its price compares,
+  strong and weak areas, an estimated cost. No AI and no stranger's sentence in it, as it goes into every prompt. Where the feed
+  has none, `catalog-merge.ts` `noteFor` takes the keyless OpenRouter list (`models/price-feed.ts`, at most every 6 h: release day,
+  one sentence) and the predecessor's text. A `note` in `resources/model-priors.json` says only what a thing is (a local model, an
+  auto route, an embedding), never how good; its `smarts` and `strengths` are still our own numbers, for the automatic choice only.
   The global model rating (14.11., `models/priors-feed.ts`): with that list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
@@ -2237,7 +2256,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   once (on 09.11. 20 dials were turned away for 10 s). A dial leaves out
   this PC's own addresses, and a hello with this PC's own key closes with 4000 (a path back to itself is never a
   refusal). A message too large for one frame (8 MiB) fails on the sending side with "too large for the link between
-  PCs" – a too-large answer goes back as that error – instead of closing the link. A PC that is off stays "offline"
+  PCs" – a too-large answer goes back as that error – instead of closing the link. A call between PCs that names no limit
+  of its own ends after 120 s, but waits on while chunks of a longer message come through the tunnel (`tunnel.ts` `movedAt`,
+  `rpc-peer.ts`, 24.12.2026): until 60 s after the last chunk, an hour at most. That is per link,
+  not per call: a call can wait as long as anything large still arrives on it. Over a slow line a sync page of 1 MB
+  takes longer than 120 s, and nothing that is on its way is thrown away and asked for again. A PC that is off stays "offline"
   while it is redialed (no flip to "connecting" every 30 s). "peer connected" is logged only for a link that is kept;
   a peer socket the main HTTP server cuts for silence is marked 4008 like the others. A socket error hands its cause
   with the 1006 (`channel.ts` `closeWhy`: error code and syscall, whether this PC still has the address the socket ran
@@ -2249,7 +2272,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   connection" (≥ 300 ms round trip), `devices.list` gives the AI `link`, `linkQuality(deviceId)` is there for calls.
   **Pages notice silence** (`ui/lib/rpc.ts`, `shared/api/protocol.ts` `SILENT_MS` 60 s): the PC sends each page socket
   a beat `{}` with every keepalive tick (after its Hello; old pages and the CLI pass over it); 60 s without any frame
-  while no call waits for its answer → the page reconnects and reloads everything; views load through `ui/lib/use-load.ts`
+  while no call waits for its answer → the page reconnects and reloads everything. A call without an answer for 4 s sends a
+  probe, and 3 s without the probe's answer do the same; a fresh socket's PC has those 3 s to name its version. Each time
+  the page gives up an open socket that way, or after a silent minute with a call open, these waits
+  (`ui/lib/line-waits.ts`) double, up to 16 times (64 s and 48 s), and they are back once everything asked
+  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through. Views load through `ui/lib/use-load.ts`
   (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
   devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
   signal every view reads, read with its first holder and after every reconnect, kept current by its events.
@@ -2257,8 +2284,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `DEFAULT_RELAY` = `wss://telecoding-relay.onrender.com/autark`, Autark's own, mounted under `/autark` in the
   TeleCoding relay process on Render behind Cloudflare, `AUTARK_IP_HEADER=cf-connecting-ip`; a test profile –
   `WORKFORCE_TEST_DATA` or the demo engine – skips the default, `devices/connect.ts` `meetingAddress`; the copy in the
-  TeleCoding repo is `apps/relay/src/autark/` and must follow changes here): a PC registers its key and peer port; the server shares the address it sees only between two
-  PCs that pinned each other; they then talk directly. A sealed tunnel through it is the last resort – the server
+  TeleCoding repo is `apps/relay/src/autark/` and must follow changes here): a PC registers its key and the port it is dialed at from
+  outside (the one its router opened, else its own); the server shares the address it sees only between two PCs that
+  pinned each other; they then talk directly. A sealed tunnel through it is the last resort – the server
   cannot read or alter the traffic. **Protocol 2** (P5, `services/remote-relay/src/company.ts`; v1 stays served until the
   version floor): a device registers with its company certificate, the server derives the Company ID and groups presence by
   company, finds devices under the Company ID and under the Personal IDs a device answers for (its user's; on a CEO user's
@@ -2344,7 +2372,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   in calls of their own, half as many each; one that failed alone twice is held out for that device (named once) and
   answered as failed – every claim to it stays below its stamp, so it comes again after a restart or as soon as it changes.
 * **Shared work between linked PCs** (`runtime/devices/sync/*`, wired by `startSync` in `runtime/main.ts` before the
-  start-up reconcile, §4.1; mesh methods `feed.pull`, `feed.changed` (pull poke, live snapshots, handed-over wakes), `sync.lists`, `sync.file` (pieces); listeners
+  start-up reconcile, §4.1; mesh methods `feed.pull`, `feed.changed` (pull poke, live work, handed-over wakes), `sync.live.follow`, `sync.lists`, `sync.file` (pieces); listeners
   attach only while a PC is linked). **The one rule (Fest 22.11.2026): state, not messages** – identity-sync P6: every
   unit's newest change is in the index and every device's vector says what it holds, so whatever a device lacks goes at its
   next link-up; a unit a device could not apply goes again after a pause (`engine.retry`, `againIn(PACE.send)`, five rounds)
@@ -2357,11 +2385,16 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   app left out behind it is asked for by its key: since the agents switch of a member's PC is taken (up to 0.3.75 a CEO's PC
   left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
-  running runs – the one source of who is working (§4.2), each with its step and chats – as numbered change commands with the
-  run's ID (start = the run's entry, change = only the changed fields, end at once; counter `s` +1 per change), a pulse
-  `{s,h}` (counter + 6-character hash, ~21 characters) every 5 s while it has running work, and its whole state at
-  link-up or when the receiver finds a gap or a differing pulse (`w:1`); the receiver drops a PC's state 15 s after its
-  last message (a 0.3.16 PC, which sends `{runs}` whole and never repeats, never expires). The receiver keeps it per PC
+  running runs – the one source of who is working (§4.2). The receiving PC asks (`sync.live.follow` `{look}`, 24.12.2026)
+  and gets the whole list with a number; from then on `feed.changed` `{live}` brings the changed runs and the ids of ended
+  ones, each with the next number, and every 5 s while work runs a sign of life that repeats the last number. `look` says
+  whether somebody looks at the receiving PC (`chat/looking.ts`: a page that follows, an older client, up to 10 s ago):
+  only then the steps travel, otherwise only starts, ends and moves to another chat. It asks again when a number does not
+  fit, when somebody begins or stops to look, and whenever a link to that PC begins to carry (`notices.ts linkUp`), so
+  nothing depends on hearing that a link died; 15 s after a PC's last message its runs leave. A PC that never asked is an
+  older one: it gets `{runs}`, always whole, at once for a start, an end or a move and every 5 s for the steps. Another
+  CEO's PC hears only of the chats its person reads (`live.ts shown`), also in all of this; a PC whose person is not known
+  hears nothing and is not asked. The receiver keeps it per PC
   (`ChatLive.setRemote`) as running runs with that PC's `deviceId` in the one list its windows and phones hear
   (`agent.activity`), so every place that says who works shows the other own PCs' work; an old context fold's run (none starts any more) carries `fold` and the bar says "Folding its context"; `runs.cancel` forwards
   a run it does not have to its PC (`sync.live.cancel` → `cancelRunHere`). At link-up and each round one mesh `ping`
@@ -2520,16 +2553,24 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   handshake as the tunnel, only the key of an accepted phone row whose row gives it a scope (02.12.2026: a phone of a
   revoked person too is refused in the handshake, never closed after it – `PhoneLinks.may`) – checked again after the
   handshake, 4003 otherwise –,
-  then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
+  then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Over that tunnel it asks a device without
+  an address (another phone that holds Autark) for a port: `direct.open {nets}` with its own Wi-Fi, cable and hotspot networks →
+  `{addresses, forMs}`; it dials only addresses inside those networks and keeps none (`relay/Door.java`). Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
   `RelayState.phones`; one "phone traffic" log line per day, which alone also has each phone's time direct and via the
-  tunnel (`directMs`/`relayMs`) and the day's `directShare` in percent; a phone whose tunnel bytes today pass a quarter of the
-  server's daily budget per device is one `fallback` line in STATUS.md). **No WebRTC on phones** (02.12.2026,
+  tunnel (`directMs`/`relayMs`), how long its app was in front of that (`frontMs`), its ten largest `kinds` of frames – event
+  name, method, phone-control operation, never content (`rendezvous/phone-kinds.ts`) – and the day's `directShare` in
+  percent; a phone whose tunnel bytes today pass a quarter of the server's daily budget per device is one `fallback` line
+  in STATUS.md). **No WebRTC on phones** (02.12.2026,
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
-  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, TestFlight) joins with the same code flow and links through
-  the meeting server's tunnel; `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
+  `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, App Store) joins with the same code flow and links
+  the same two ways: straight to a stored address when one answers, else through the meeting server's tunnel. A page left on the
+  tunnel tries the direct way again after 30 s, 1, 2 and then every 5 minutes, and at once after a resume or another network
+  (`Core/DirectAgain.swift`). A device without an address (another phone that holds Autark) it asks for a port: `direct.open
+  {nets}` with its own Wi-Fi, cable and hotspot networks → `{addresses, forMs}`; it dials only addresses inside those networks and
+  keeps none (`Core/Door.swift`). `phone.forget` revokes its own row (also for a member's phone on a CEO's PC, as `phone.leave`).
   The PC-served web app below stays as the other way (Tailscale/LAN), without a pairing of its own since P5.
 * **Phone and browser access (PWA)** (`runtime/pwa`, `ui/pwa`): the runtime serves the same UI;
   `pwa.bind` (localhost, lan, tailscale) decides where. The PC-served browser pairing is gone (P5: `pwa.link`,
@@ -2708,7 +2749,10 @@ receiver answers, the tunnel closes once the data channel opens and the mesh run
 `reach.ts`/`mesh.accept(socket, expect)`; a PC that failed goes straight to the tunnel for 30 min); the encrypted
 tunnel as the last fallback. The server (`services/remote-relay`) gives tunnels a daily budget per device key, per
 source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) and has an emergency stop
-(`RELAY_TUNNELS=off`); past a budget or while stopped a tunnel opens only as a 64 KiB signalling tunnel (one per
+(`RELAY_TUNNELS=off`). Past the budget of a device or a source nobody is cut off (23.12.2026): its tunnels stay and new ones
+open, but what it sends goes through the slow lane (`src/slow-lane.ts`), one small rate that all such devices share
+(24,000 bytes a second together, 16,000 for one; small frames before big ones, so a chat goes on beside a file). Past the
+total or while stopped a tunnel opens only as a 64 KiB signalling tunnel (one per
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
@@ -2718,13 +2762,13 @@ server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`,
 of a company, or to the host of a meeting while a guest is on its line, which passes it on to those it lets in
 (`ui/meeting/guest-link.ts`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
 them). No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
-running work never changes an agent: a step travels in `agent.activity` only (the running runs, §4.2) – a per-step
+running work never changes an agent: a step travels with the running runs only (`agent.activity`, `activity.changed`, §4.2) – a per-step
 `agent.upserted` once resent ~27 KB per step, ~1 GB a day to one phone.
 
 **Still to build** (the owner's device design, not done): an employee's phone attached to the employee's PC (owner
 addendum, "only if simple").
-Not live-checked: the whole device area, the sync between two real PCs (live work, request mirror included), the direct
-phone path, the employee push and the HTTPS route via `tailscale serve`.
+Not live-checked: the whole device area, the sync between two real PCs (live work, request mirror included), the
+iPhone's direct way and its question for a port (Android's direct way is in daily use), the employee push and the HTTPS route via `tailscale serve`.
 
 ## 9. Voice, media, calls
 
@@ -2740,11 +2784,15 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
 * **One hearing job** (Einfach-Runde 29.11.2026, `voice/hear-file.ts`): dictation, a voice message arriving and an agent
   hearing a file all ask `hearFile(fileId, {purpose})`; it checks for voice once, runs the one chain (`tryWays`) in the
   order the person chose (`hearingOrder`: a chosen local model means local only – privacy; otherwise the ChatGPT plan,
-  then a listening model, then the speech-to-text endpoint, then a downloaded local model; `off` hears nothing), stores
+  then a listening model, then the speech-to-text endpoint, then another PC of the person, then a downloaded local model; `off` hears nothing), stores
   the text once with the file (`files.text_preview`) and answers from it the next time; a failure that may pass is
   tried again after `againIn(tries, PACE.work)`. There is no correction pass any more (the owner: a listening model
   simply transcribes; local is for cost or privacy, never beside it). For a dictation the listening model writes what it
   is unsure of as "Kasse [oder: Tasse]". The older description below names the ways; their order is the one above.
+  Another PC (7.1.15, `voice/linked-hearing.ts`): what this PC cannot hear goes, up to 5 MB, to an online PC of the same
+  person (`voice.hear`, own PCs only). It hears with its own ways (`hearAlone`) and asks no further PC; one that says it
+  cannot hear is left out for ten minutes. The sound leaves it once heard (`files/store.ts` `borrow`); the entry with the words
+  stays, because removing it would travel back. Before, a call on a notebook without a working way sent a bare sound file.
 * **Transcription** (`voice/transcribe.ts`), the ways: a dictation goes to the person's ChatGPT plan when
   its login is here (B-092: the login `accounts.list()` names – a Codex plan, enabled, signed in, an 'ok' one first – so a
   used-up week or a cooling account no longer switches hearing to the slow lane) (B-088, `voice/plan-transcribe.ts`: one request to the Codex app's own dictation endpoint, the take
@@ -2760,7 +2808,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
 * **B-082 – dictation over the Codex plan, hidden marks, nothing lost.** With a Codex plan the hear thread and the merge
   helper run on gpt-6-luna, low (`engines/codex/helper-thread.ts`); the plan voice meter counts session time, silence
   included. `voice.transcribe { fileId, language?, chatId?, before?, live? }` answers plain text + `marks` (SpanMark[]),
-  plus who heard it (`by`: plan, local, service or listener) and `planMissed` when the plan was asked first and gave
+  plus who heard it (`by`: plan, local, service, listener or linked) and `planMissed` when the plan was asked first and gave
   nothing – then the take shows one info line ("ChatGPT dictation was not reachable", 16.11.);
   inline ⟦?…⟧ exists only inside the hearing and in the agent's view. A message body is plain; unsure/dictated spans
   travel as `meta.marks` (`shared/voice/marks.ts`, checked by `cleanMarks`, dropped on edit and on condensed/search
@@ -3400,10 +3448,14 @@ area). On the phone, files open with the system app.
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
   here – let's begin.", F07, owner 15.11.; stored with `ChatService.send` `deliver: false` – no delivery, notification or
-  title) and the Manager's greeting right below (a few short, optional questions – language, way of working, setting
-  up, names, structure – and what it will do once the person answers). No model runs and nobody wakes at Start (B-090);
-  the person's answer is the Manager's first turn and reads all three lines. No "ask me first", nothing to store as a
-  permission; no technical switch stands behind any of it. A new profile's language is the PC's display language (main
+  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The Trust AI
+  greeting offers setup and asks about shared devices, interruptions and privacy. Its `setupGreeting` mark brings
+  that question and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
+  never as a message from the person. Neither text grants permission. The optional company marker
+  `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
+  `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
+  agents in Trust AI see it on the company page and can update it through settings.change. An older installation
+  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
   (`shared/blocks/catalog.ts`; validated forgivingly) and ```app mini-tools that run in sandboxed frames

@@ -28,16 +28,16 @@ import { tellStopped } from '../../tasks/stop-notices.ts';
 import { workTask } from '../work-task.ts';
 import { SPLIT_TERMINAL } from '../../../shared/model/splits.ts';
 import type { ShellSpawn } from './files.ts';
-import { commandWords, DEFAULT_BACKGROUND_SECONDS, heldCommand, heldElsewhere, MAX_BACKGROUND_SECONDS, runCommand, sayTurn, stopHeld, stopHolds, takeHeld, textResult, waitHeld, type CommandWords } from './command.ts';
+import { aheadText, commandWords, DEFAULT_BACKGROUND_SECONDS, heldCommand, heldElsewhere, MAX_BACKGROUND_SECONDS, runCommand, sayTurn, stopHeld, stopHolds, takeHeld, textResult, waitHeld, type CommandWords } from './command.ts';
 import { News, within, wordText } from './command-news.ts';
-import { waitPieces } from '../../../shared/text/wait-words.ts';
+import { afterRestart, waitPieces } from '../../../shared/text/wait-words.ts';
 
 /** `part`: the part that started it and reads its end; `comesBack`: whether that part still works; `byItself`: it stopped the command.
  *  `reading`: how many calls of whoever started it wait for its end now; `done`: its result once it ends; `begun`: set when it
  *  waits for memory first – when it started, undefined while it waits; `started`: when it was given; `turn`: when its turn
- *  comes; `words`: the lines of a wait on it; `news`: what there is to say of it while it runs; `drop`: the drop its task had
+ *  comes; `ahead`: how many wait before it; `words`: the lines of a wait on it; `news`: what there is to say of it while it runs; `drop`: the drop its task had
  *  before it started (tools/work-task.ts); `db`: whose company it runs for, one process can hold several. */
-type Running = { id: string; agentId: string; db?: RuntimeServices['db']; words: CommandWords; news: News; turn?: Promise<unknown>; taskId?: string; drop?: number; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => number | undefined; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
+type Running = { id: string; agentId: string; db?: RuntimeServices['db']; words: CommandWords; news: News; turn?: Promise<unknown>; ahead?: () => number; taskId?: string; drop?: number; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => number | undefined; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
 /** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
 const background = new Map<string, Running>();
 /** Its end brings the agent back: it wakes it, or the part that goes on with it does as it ends. What a finished part left running wakes nobody. */
@@ -125,12 +125,13 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   if (end) return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
   const sofar = await lastSaid(run, 2000);
   const heard = words.map((word) => `It ${wordText(word)} `).join('');
-  return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
+  return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself.${aheadText(run.ahead)}` : `still runs after ${ran} s; it has not ended.`} ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
 }
 
 /** Its row's key is "<agent> <task> <id>" (follow). */
 const BACKGROUND_NS = 'shell.background';
-type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
+/** `waits`: it waits for memory and has not started. */
+type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string; waits?: true };
 /** The one wake each command has: its end, or a restart, takes the place of a word not read yet. */
 const wakeKey = (id: string): string => `command:${id}`;
 
@@ -138,7 +139,7 @@ const wakeKey = (id: string): string => `command:${id}`;
 export const backgroundAgents = (db: RuntimeServices['db']): string[] => new KvRepo(db).list<BackgroundRow>(BACKGROUND_NS).flatMap(({ value }) => value?.agentId ?? []);
 
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
- *  once – its outcome is unknown, never rerun blindly – and its row goes. A word of it not read yet (that it was silent, or ran on)
+ *  once – its outcome is unknown, never rerun blindly (the last write may have failed) – and its row goes. A word of it not read yet (that it was silent, or ran on)
  *  goes too: it says that the command still runs. Under the person's "Stop all", which a crash cut off before it reached the
  *  command, its agent reads that it was stopped, as follow() tells it. Returns how many were told. */
 export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>): number {
@@ -152,7 +153,7 @@ export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes' | 'clo
           s.wakes.cancelKey?.(value.agentId, wakeKey(id));
           if (workStopSignal(s)?.aborted) tellStopped(s, { ...value, id }, `My background command "${value.command}" (${id}) was stopped: ${ALL_STOPPED}.`);
           else s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
-            note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
+            note: afterRestart(`my background command "${value.command}"`, value.waits) });
         }
         kv.delete(BACKGROUND_NS, key);
       });
@@ -166,7 +167,7 @@ export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes' | 'clo
  *  last lines; a part's reports to that part (splits/commands.ts). Not ended with the turn; its time limit is its own, up to a day (command.ts). No polling. */
 export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; why?: string }): ToolOutput {
   return follow(ctx, `bg_${randomUUID().slice(0, 8)}`, { command: input.command, words: commandWords(ctx, input.command, input.why) }, 'Started', (run, log) => {
-    run.done = runCommand(shell, { ...ctx, signal: run.controller.signal }, { ...input, news: run.news, log, waits: (started, turn) => { run.begun = started; run.turn = turn; log('[waits for memory; it starts by itself]\n'); } }).catch((error: unknown) => {
+    run.done = runCommand(shell, { ...ctx, signal: run.controller.signal }, { ...input, news: run.news, log, waits: (started, turn, ahead) => { run.begun = started; run.turn = turn; run.ahead = ahead; log('[waits for memory; it starts by itself]\n'); } }).catch((error: unknown) => {
       ctx.services.log?.warn('background command failed', { id: run.id, error: String(error) });
       return textResult('Could not run the command.', true);
     });
@@ -190,6 +191,7 @@ export async function toBackground(id: string, ctx: ToolContext, timeoutSeconds?
     run.started = one.given;
     run.begun = one.started;
     run.turn = one.turn;
+    run.ahead = one.ahead;
     one.move(Math.max(1, Math.min(timeoutSeconds ?? DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS)), log, timeoutSeconds === undefined ? MAX_BACKGROUND_SECONDS : undefined);
     run.done = one.done;
     return one.done;
@@ -227,7 +229,8 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   // One kv row while it runs: a restart before it ends wakes its agent once (recoverBackground) instead of never. A part's has its own.
   const row = `${agentId} ${taskId ?? ''} ${id}`;
   const kv = ctx.services.db ? new KvRepo(ctx.services.db) : undefined;
-  if (!run.part) try { kv?.set(BACKGROUND_NS, row, { agentId, command, ...target }, Date.now()); } catch (error) { ctx.services.log?.warn('background command not recorded', { error: String(error) }); }
+  const record = (waits?: true) => { if (!run.part) try { kv?.set(BACKGROUND_NS, row, { agentId, command, ...target, ...(waits ? { waits } : {}) } satisfies BackgroundRow, Date.now()); } catch (error) { ctx.services.log?.warn('background command not recorded', { error: String(error) }); } };
+  record();
   const name = `My background command "${command}" (${id})`;
   const { wakes } = ctx.services;
   const coalesceKey = wakeKey(id);
@@ -266,14 +269,17 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   };
   const done = begin(run, log);
   if (allWork?.aborted) stopAll(); else allWork?.addEventListener('abort', stopAll, { once: true });
-  if (run.part && queued(run)) { // what its part waits for: first the memory, then the command
-    const says = (line: string) => { try { splits?.commandSays?.(run.part!.splitId, id, line); } catch (error) { ctx.services.log?.warn('the words of a background command not kept', { id, error: String(error) }); } };
-    says(input.words.queued);
-    void run.turn?.then((came) => { if (came) says(input.words.runs); });
+  if (queued(run)) { // what it waits for: first the memory, then the command. Its row says so before it starts: `turn` is heard in that moment
+    const says = (waits?: true) => {
+      if (!run.part) return record(waits);
+      try { splits?.commandSays?.(run.part.splitId, id, input.words[waits ? 'queued' : 'runs'], waits); } catch (error) { ctx.services.log?.warn('the words of a background command not kept', { id, error: String(error) }); }
+    };
+    says(true);
+    void run.turn?.then((came) => { if (came && background.get(id) === run) says(); });
   }
   void done.then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')));
   const then = run.part
     ? `When it ends I read its exit code and last lines at my next step – no need to check on it. ${PART_WAITS}`
     : `When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it.`;
-  return { content: [{ type: 'text', text: `${queued(run) ? `Not started yet: this PC is short of memory, and heavy commands run one after another until it is back. It starts by itself in the background as ${id}` : `${how} in the background as ${id}`}; its output goes to ${file} (files.read follows it). ${unread}${then} shell.exec with stop: "${id}" ends it.` }] };
+  return { content: [{ type: 'text', text: `${queued(run) ? `Not started yet: this PC is short of memory, and heavy commands run one after another until it is back.${aheadText(run.ahead)} It starts by itself in the background as ${id}` : `${how} in the background as ${id}`}; its output goes to ${file} (files.read follows it). ${unread}${then} shell.exec with stop: "${id}" ends it.` }] };
 }

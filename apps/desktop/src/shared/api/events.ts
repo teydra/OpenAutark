@@ -10,6 +10,7 @@ import type { TaskView } from '../model/tasks.ts';
 import type { Account, CliInstalling, ModelInfo, UsageSummary } from '../model/providers.ts';
 import type { Device, PwaState } from '../model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
+import type { RunChanges } from '../model/run-changes.ts';
 import type { Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
 import type { MediaInfo } from '../model/media.ts';
@@ -72,6 +73,9 @@ export interface EventMap {
   /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks
    *  (runtime/idle/presence.ts; only the owner's windows and phones get it). */
   'agent.activity': { active: AgentActivity[]; open?: OpenWork[] };
+  /** 24.12.2026: what changed in that list since `n - 1`, instead of agent.activity, for a client that asked agents.follow
+   *  (rpc/follow-runs.ts); `open` whole when it changed. The RPC server sends it, nothing publishes it on the bus. */
+  'activity.changed': { n: number; open?: OpenWork[] } & RunChanges;
   'space.upserted': Space;
   'run.upserted': Run;
   'run.item': RunItem;
@@ -88,6 +92,8 @@ export interface EventMap {
   // system
   'settings.updated': Settings;
   'device.upserted': Device;
+  /** Runtime only (rpc/scopes.ts): a new link to a PC is in use, also one that took over without an offline between (devices/mesh.ts attach). */
+  'link.up': { deviceId: string };
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
@@ -164,6 +170,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'agent.request':
     case 'agent.removed':
     case 'agent.activity':
+    case 'activity.changed':
     case 'space.upserted':
     case 'person.upserted': // F-52: people of the organisation (shared/model/people.ts)
     case 'person.removed': // F14: one who never joined left for good

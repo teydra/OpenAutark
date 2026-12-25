@@ -4,7 +4,8 @@
 // the ongoing notification "Let the AI use this phone" (PhoneUseAsk, ID 4108, own heads-up channel, stays until tapped,
 // re-posted on every request – no ten-minute throttle) and, with Autark open in front, the large card (PhoneUseCard); the
 // card's button or the notification's tap is begin(): the download starts there and only there (nothing starts silently any
-// more), after Android's "install unknown apps" switch for this app when it is off (Settings, then on return the flow goes
+// more; since 24.12.2026 the permanent button "Get" beside "Whole version" in Settings › Devices, NativePort 'fullVersion', does the
+// same without an AI asking), after Android's "install unknown apps" switch for this app when it is off (Settings, then on return the flow goes
 // on). It reads the full feed latest-android.json (UpdateCheck.feed, never the lite one), takes its release when it is the phone-use build of at
 // least this version with SHA-256 and size, and hands it to the app's own installer (SelfUpdate's install session, which
 // checks size and SHA-256 before it commits and shows its steps in the update line) – not a browser or file-manager
@@ -58,7 +59,7 @@ public final class PhoneUseUpgrade {
         return intent != null && intent.getBooleanExtra(EXTRA, false);
     }
 
-    /** The notification's tap or the card's button: the person said yes. With the app allowed to install it fetches the
+    /** The notification's tap, the card's button or the one in Settings: the person said yes. With the app allowed to install it fetches the
      * phone-use build and installs it through SelfUpdate; otherwise Android's "install unknown apps" switch for this app
      * opens first and resumed() goes on when the person is back. What phone use reads is shown before it is switched on
      * (UseDisclosure). */
@@ -87,15 +88,15 @@ public final class PhoneUseUpgrade {
 
     private static void install(Activity activity, UpdateBar.Progress progress) {
         if (SelfUpdate.busy()) { SelfUpdate.attach(activity, progress); return; }
-        progress.step("Looking for the phone-use version…", -1, null, null);
+        progress.step("Looking for the whole version…", -1, null, null);
         long installed = UpdateCheck.installedCode(activity);
         String installer = UpdateCheck.installer(activity);
         new Thread(() -> {
             Map<String, Object> release = null;
-            String why = "The phone-use version could not be loaded right now.";
+            String why = "The whole version could not be loaded right now.";
             try {
                 release = release(UpdateCheck.feed(activity, false), installed, installer);
-                why = "The phone-use version of this Autark is not out yet.";
+                why = "The whole version of this Autark is not out yet.";
             } catch (IOException | RuntimeException error) { /* offline: `why` says so */ }
             Map<String, Object> found = release;
             String line = why;

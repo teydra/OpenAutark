@@ -6,11 +6,15 @@
 //
 //   node apps/desktop/test/live/spoken-reading-eval.ts [--model gpt-6-luna] [--effort low] [--home ~/.codex] [--gap 300]
 //        [--set <file.json>] [--only de,en] [--times 1] [--locked yes] [--doubt yes]
+//   … --stand-in <CLAUDE_CONFIG_DIR> [--model claude-haiku-5-5] [--cold <ms>]
 //
 // --set: other sentences of the same shape (a set the instructions were not tuned on), as a JSON array of Case.
 // --locked, --doubt: with the form such a phone gets (what it says besides is measured by spoken-judged-eval.ts).
 // --times: each sentence so often. Once is not enough for a rule: "Remind me tomorrow at nine" lost its time in 4 of 28 readings, the
 // same in Italian in 26 of 28, and no single run had shown it (23.12.2026).
+// --stand-in: asks the conversations the app has on Claude Code while the plan cannot (calls/spoken-stand-in.ts), on that signed-in login:
+// one for every sentence, and the next one starts up in the --gap. --cold: nothing is open before a sentence, as after a quiet time. Its conversation
+// opens so many ms before it, as the question for the name opens it (warm); 0 is a process that starts with the sentence.
 // Never prints a token or an account id.
 
 import { readFileSync } from 'node:fs';
@@ -18,9 +22,10 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { leanBody, leanRead } from '../../src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
-import { readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type SpokenPlace, type Want } from '../../src/runtime/calls/spoken-reading.ts';
+import { readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace, type Want } from '../../src/runtime/calls/spoken-reading.ts';
 import { wallOf, wallTime } from '../../src/shared/text/when.ts';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
+import { claudeStandIns } from './claude-stand-in.ts';
 import { planAsk } from './plan-ask.ts';
 
 /** `want`: every reading that is right. `to`: the place's id, looked at only for a wish that has one. `at`: local time, "" when
@@ -31,7 +36,9 @@ const arg = (name: string, fallback: string): string => {
   const at = process.argv.indexOf(`--${name}`);
   return at >= 0 && process.argv[at + 1] !== undefined ? process.argv[at + 1]! : fallback;
 };
-const modelName = arg('model', 'gpt-6-luna');
+const standInHome = arg('stand-in', '');
+const cold = arg('cold', '') === '' ? undefined : Number(arg('cold', ''));
+const modelName = arg('model', standInHome ? 'claude-haiku-5-5' : 'gpt-6-luna');
 const effort = arg('effort', 'low');
 const home = arg('home', path.join(homedir(), '.codex'));
 const gap = Number(arg('gap', '300'));
@@ -113,7 +120,10 @@ const CASES: Case[] = [
 const set = arg('set', '');
 const cases = (set ? JSON.parse(readFileSync(set, 'utf8')) as Case[] : CASES).filter((one) => !only.length || only.includes(one.lang)).flatMap((one) => Array.from({ length: times }, () => one));
 const model = { model: modelName, efforts: ['low', 'medium', 'high'] } as unknown as ModelInfo;
-const login = readLoginToken({ provider: 'codex', home } as never);
+const login = standInHome ? undefined : readLoginToken({ provider: 'codex', home } as never);
+const claude = standInHome ? await claudeStandIns(standInHome, modelName, effort) : undefined;
+let standIn = claude?.create();
+if (cold === undefined) standIn?.warm();
 const local = (at: number): string => {
   const wall = wallOf(at, ZONE);
   return `${wall.date}T${String(Math.floor(wall.minutes / 60)).padStart(2, '0')}:${String(wall.minutes % 60).padStart(2, '0')}`;
@@ -121,6 +131,18 @@ const local = (at: number): string => {
 
 type Verdict = 'right' | 'asked' | 'wrong' | 'failed';
 const rows: Array<{ lang: string; verdict: Verdict; ms: number }> = [];
+/** The stand-in's answer as the plan's comes back: its text and how long it took. */
+async function standInAsk(ask: ReadingAsk): Promise<{ text: string; ms: number }> {
+  if (cold !== undefined) {
+    standIn = claude!.create();
+    if (cold > 0) { standIn.warm(); await new Promise((resolve) => setTimeout(resolve, cold)); }
+  }
+  const from = performance.now();
+  try {
+    const text = await standIn!.ask(ask, TIMEOUT_MS);
+    return { text, ms: performance.now() - from };
+  } finally { if (cold !== undefined) standIn!.stop(); } // the one it opened for the next question ends in the gap
+}
 const misses: string[] = [];
 
 for (const one of cases) {
@@ -131,11 +153,11 @@ for (const one of cases) {
   let verdict: Verdict = 'failed';
   let got = '';
   try {
-    const { text, ms } = await planAsk(login, body, TIMEOUT_MS);
+    const { text, ms } = claude ? await standInAsk(ask) : await planAsk(login!, body, TIMEOUT_MS);
     took = ms;
-    let reading = readingOf(leanRead(text).text, ask);
+    let reading = readingOf(claude ? text : leanRead(text).text, ask);
     if (!reading) throw new Error('not the form');
-    if (reading.want === 'task' || reading.want === 'note') { // the app asks both at once (spoken-model.ts), so the slower one counts
+    if (login && (reading.want === 'task' || reading.want === 'note')) { // the app asks both at once (spoken-model.ts), so the slower one counts
       const time = await planAsk(login, JSON.stringify(leanBody({ system: TIME_SYSTEM, input: timeInput(ask), schema: TIME_SCHEMA, effort: effort as never }, model)), TIMEOUT_MS);
       took = Math.max(ms, time.ms);
       reading = withTime(reading, leanRead(time.text).text, ask);
@@ -158,6 +180,10 @@ const seconds = (list: typeof rows, p: number) => { const sorted = list.map((row
 console.log(`${modelName} ${effort}, ${rows.length} sentences`);
 for (const lang of [...new Set(rows.map((row) => row.lang)), 'all']) {
   const list = lang === 'all' ? rows : rows.filter((row) => row.lang === lang);
-  console.log(`${lang.padEnd(6)} right ${count(list, 'right')}/${list.length}  asked back ${count(list, 'asked')}  wrong ${count(list, 'wrong')}  failed ${count(list, 'failed')}  p50 ${seconds(list, 0.5)} s  p95 ${seconds(list, 0.95)} s`);
+  console.log(`${lang.padEnd(6)} right ${count(list, 'right')}/${list.length}  asked back ${count(list, 'asked')}  wrong ${count(list, 'wrong')}  failed ${count(list, 'failed')}  p50 ${seconds(list, 0.5)} s  p95 ${seconds(list, 0.95)} s  most ${seconds(list, 1)} s`);
+}
+if (claude) {
+  console.log(`last line used ${JSON.stringify(claude.lines.at(-1)?.use ?? {})}, answered by an open process: ${claude.lines.filter((line) => line.kept).length} of ${claude.lines.length}`);
+  await claude.end();
 }
 for (const miss of misses) console.log(miss);

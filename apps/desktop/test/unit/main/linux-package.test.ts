@@ -1,6 +1,6 @@
 // A .deb installed over the terminal install: the installer's menu entry stops hiding the package's, only a file that is
 // exactly the installer's is moved (and can come back), and the sign-in start follows the package.
-// Owns: these assertions. Never: electron, network, dpkg or a real install.
+// Owns: these assertions. Never: Electron, network, the host package database or a real install.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -188,7 +188,7 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
   await followPackage({ ...deps, executable: APPIMAGE }, APPIMAGE);
   assert.equal(calls.length, 0, 'no package: nothing to follow');
   await followPackage(deps, APPIMAGE);
-  assert.match(readFileSync(file, 'utf8'), /^Exec="\/opt\/Autark\/autark" --background$/m);
+  assert.match(readFileSync(file, 'utf8'), /^Exec="\/opt\/Autark\/autark" --background --sign-in$/m);
   assert.match(readFileSync(path.join(configHome, 'systemd', 'user', 'autark-launcher.service'), 'utf8'), /^ExecStart=\/bin\/sh -c .* sh "\/opt\/Autark\/autark" --background --launcher$/m);
   assert.ok(calls.includes('systemctl --user daemon-reload'));
   calls.length = 0;
@@ -203,6 +203,47 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
 
 const script = readFileSync(new URL('../../../../../scripts/install-linux.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
+test('scripts/install-linux.sh loads each file through the website link that leads to it, and its checksum from the same site', async () => {
+  const { fileRoutes }: { fileRoutes(): { from: string; to: string }[] } = await import(new URL('../../../../website/src/file-links.mjs', import.meta.url).href);
+  const to = new Map(fileRoutes().map((route) => [`https://openautark.com${route.from}`, route.to]));
+  for (const name of ['install_deb', 'install_appimage']) {
+    const body = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(script)?.[0] ?? assert.fail(`the installer has no ${name}()`);
+    const base = /^ {2}local base=(\S+)$/m.exec(body)?.[1], asset = /^ {2}local asset=(\S+)$/m.exec(body)?.[1];
+    const [file, sums, ...more] = [...body.matchAll(/^ {2}fetch "\$base\/([a-z-]+)"/gm)].map((found) => to.get(`${base}/${found[1]}`));
+    assert.match(file ?? '', new RegExp(`^https://github\\.com/teydra/OpenAutark/releases/download/v[\\d.]+/${asset}$`), name);
+    assert.match(sums ?? '', /SHA256SUMS\.txt$/, name);
+    assert.deepEqual(more, [], name);
+    assert.doesNotMatch(body, /releases\/latest/, name);
+  }
+});
+
+test('scripts/install-linux.sh keeps a newer installed package, and installs over any other', { skip: !existsSync('/usr/bin/dpkg') && 'needs dpkg' }, () => {
+  const functions = script.replace(/\nmain "\$@"\n$/, '\n');
+  assert.notEqual(functions, script, 'the last line starts the install; without it only the functions are there');
+  const dir = path.join(tmp, 'script');
+  const built = path.join(dir, 'built'), offered = path.join(dir, 'offered.deb'), admin = path.join(dir, 'dpkg');
+  const control = (version: string) => `Package: autark\nVersion: ${version}\nArchitecture: amd64\nMaintainer: Test <test@example.com>\nDescription: test\n`;
+  write(path.join(built, 'DEBIAN', 'control'), control('0.3.75'));
+  execFileSync('dpkg-deb', ['--root-owner-group', '--build', built, offered], { stdio: 'pipe' });
+  mkdirSync(path.join(admin, 'info'), { recursive: true });
+  mkdirSync(path.join(admin, 'updates'));
+  // The package, its record and the comparison are dpkg's own; only the download and sudo are stand-ins.
+  const standIns = 'fetch() { case $1 in */checksums) printf \'%s  autark-linux-x64.deb\\n\' "$(sha256sum <"$OFFERED" | cut -d" " -f1)" >"$2" ;; *) cp "$OFFERED" "$2" ;; esac; }\nsudo() { echo "SUDO $*"; }\n';
+  const run = (version: string | null, status = 'install ok installed') => {
+    writeFileSync(path.join(admin, 'status'), version ? control(version).replace('\n', `\nStatus: ${status}\n`) : '');
+    return execFileSync('bash', ['-c', `${functions}${standIns}install_deb`], { encoding: 'utf8', env: { ...process.env, HOME: dir, AUTARK_NO_START: '1', OFFERED: offered, DPKG_ADMINDIR: admin } });
+  };
+  for (const [version, name] of [['0.3.76~beta.8', '0.3.76-beta.8'], ['0.3.76', '0.3.76'], ['0.3.100', '0.3.100']] as const) {
+    const out = run(version);
+    assert.ok(out.includes(`Autark ${name} is already installed.`), out);
+    assert.doesNotMatch(out, /^SUDO/m, `${version}: asks for no password and changes nothing`);
+  }
+  for (const [version, status] of [[null], ['0.3.75'], ['0.3.74'], ['0.3.75~beta.2'], ['0.3.76~beta.8', 'deinstall ok config-files']] as const) {
+    const out = run(version, status);
+    assert.match(out, /^SUDO apt-get install -y \S+\/autark-linux-x64\.deb$/m, `${version} ${status ?? ''}`);
+    assert.doesNotMatch(out, /already installed/, `${version} ${status ?? ''}`);
+  }
+});
 test('installerEntry is what scripts/install-linux.sh writes', () => {
   const heredoc = /cat >"\$entry" <<EOF\n([\s\S]*?\n)EOF\n/.exec(script)?.[1];
   assert.ok(heredoc, 'the installer writes its entry from a here-document');

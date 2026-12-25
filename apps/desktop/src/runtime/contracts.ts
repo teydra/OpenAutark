@@ -215,6 +215,8 @@ export interface OwnershipService {
   place?(taskId: string): Promise<void>;
   /** After a priced turn on the task (its owner's or a split part's): its cost so far goes out; past the spend limit it pauses once (tasks/ownership.ts). */
   spentCheck?(taskId: string): void;
+  /** Whether an open task is left that nothing will wake and that its owner, one who `works`, is still to be reminded of (the quiet pass): open work, because only a running company reminds. */
+  quietAhead?(works: (agentId: string) => boolean): boolean;
   /**
    * `progressed`: the task moved in the turn, or a call did something (agents/turn-types.ts effectful) – it decides
    * between going on now and the doubling pause. Outcome 'stopped': the person stopped the turn – `stopped` paused the task then.

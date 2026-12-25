@@ -91,7 +91,7 @@ final class PersonVectorTests: XCTestCase {
     }
 
     func testWhatNoDeviceTakes() throws {
-        for row in try rows("refused", 42) { XCTAssertNil(PersonEntry(row["entry"]), why(row)) }
+        for row in try rows("refused", 45) { XCTAssertNil(PersonEntry(row["entry"]), why(row)) }
     }
 
     func testEverySpelling() throws {

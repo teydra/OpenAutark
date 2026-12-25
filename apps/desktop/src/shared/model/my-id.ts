@@ -16,6 +16,9 @@
  */
 export const MY_ID_ON: boolean = false;
 
+/** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
+export const MY_ID_TAG = 'my-id';
+
 export type MyDeviceKind = 'pc' | 'phone';
 
 /** One of the person's own devices. */
@@ -67,6 +70,7 @@ export type JoinStop =
   | 'declined'
   | 'nobody' // no device answers under this number
   | 'full' // every device holds others' requests
+  | 'scan' // the scanned device did not say that it holds the request, or no longer: scan its code again
   | 'rest' // five wrong proofs in a row: typing this number rests for an hour, a scan does not
   | 'offline' // a typed number needs the internet
   | 'busy' // the server asks to wait
@@ -83,6 +87,8 @@ export interface MyIdJoining {
   /** The digits were proved; the list is on its way. */
   proved?: true;
   stop?: JoinStop;
+  /** With 'no-match': so early that nobody can have typed yet, so somebody else did it. */
+  soon?: true;
   /** With 'busy' and 'rest': when it may go on (ms). */
   again?: number;
 }
@@ -137,7 +143,7 @@ export interface MyIdFalls {
 /** What two typed digits came to. */
 export type MyIdEntered =
   | { ok: true; device: string }
-  | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row
+  | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
 declare module '../api/methods.ts' {
   interface Methods {

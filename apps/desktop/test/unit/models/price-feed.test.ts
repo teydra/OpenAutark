@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Priors, relCostOfPrices } from '../../../src/runtime/models/priors.ts';
-import { buildModel, noteFor, ownNote, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
+import { buildModel, noteFor, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
 import { aboutText, feedDue, feedKey, parseFeed, PRICE_FEED_MS, refreshFeed, storedFeed } from '../../../src/runtime/models/price-feed.ts';
 import { listPrice } from '../../../src/runtime/models/pricing.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -108,14 +108,13 @@ test('13.1.5: a description is one plain line, its first sentence, never cut ins
 
 test('13.1.5: every model has a description from the day it appears: our note, else the list\'s sentence, for a new version with our note on its predecessor', () => {
   const ours = { match: 'nova-4*', tier: 'frontier', caps: {}, strengths: {}, note: 'leading' } as const;
-  assert.equal(noteFor(ours as never, 'A flagship.'), 'leading', 'our own practice wins');
+  assert.equal(noteFor(ours as never, 'A flagship.'), 'leading', "the entry's own note first");
   assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, 'A flagship.'), 'New, not tried by us yet. OpenRouter says: "A flagship." Nova 4 before it: leading');
   assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, undefined), 'New, not tried by us yet. Nova 4 before it: leading');
   assert.equal(noteFor({ ...ours, newer: true, note: undefined } as never, undefined), undefined);
   assert.equal(noteFor(undefined, 'A model for long documents.'), 'OpenRouter says: "A model for long documents."');
   const local = { match: 'qwen3.8*', tier: 'local', caps: {}, strengths: {}, note: 'Local on this PC, free' } as const;
   assert.deepEqual([noteFor(local as never, 'A hosted model.', true), noteFor(local as never, undefined, true), noteFor(local as never, undefined)], ['OpenRouter says: "A hosted model."', undefined, 'Local on this PC, free'], 'a note on a model of this PC says nothing about a hosted one');
-  assert.deepEqual(['leading', 'OpenRouter says: "A flagship."', 'New, not tried by us yet. Nova 4 before it: leading'].map(ownNote), [true, false, false]);
   const listed = buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model: 'mistralai/mistral-large-3', name: 'Mistral Large 3', efforts: [] }, priors: shipped, feed: parseFeed(FEED) });
   assert.deepEqual([listed.released, listed.note], ['2026-12-23', 'OpenRouter says: "Mistral Large 3 is a model for long documents."']);
 });

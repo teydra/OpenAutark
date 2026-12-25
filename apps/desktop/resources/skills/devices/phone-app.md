@@ -13,8 +13,10 @@ list carries it), its notifications come from whichever PC decides one, and it o
 Settings live in `settings.json` (knowledge.open autark/settings); the app applies a change within a second.
 
 ## Android: the Autark app (the normal way)
-- The person installs the APK (the website's download, or the newest release in github.com/teydra/OpenAutark); the app
-  offers its own updates.
+- The Google Play edition updates through Google Play. When it says a step is unavailable, I say what this edition can
+  do instead. I never send the person to another download or a page offering one from inside the Play app.
+- If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
+  has that button. I suggest it only when I know the person has that edition.
 - Joining is the same for every device: on any device of the company, Settings › Devices › **Add a device** shows the
   **Company ID** and the person's **My ID**, each with its QR code on demand. In the app the person chooses **Enter a
   code** and types their My ID (the phone becomes one of their devices) or the Company ID, or scans the QR code with the
@@ -41,11 +43,15 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
 - To take a company off the phone: the ⋯ behind it in the app's profile menu, **Delete…**, then **Delete from this phone** (their
   other devices keep it), or **Remove <their name> from <the company>** (they leave it on all their PCs and phones).
 
-## iPhone: the app from TestFlight, joined with a code
-The iPhone app is in TestFlight, not in the App Store yet, and iOS gives no third-party app a way to operate the phone – phone use exists only on
-Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. The way in, the
+## iPhone: the app from the App Store, joined with a code
+The iPhone app is in the App Store (https://apps.apple.com/app/id6842164989), and iOS gives no third-party app a way to operate the phone – phone use exists only on
+Android; I say that plainly when the person asks. Chats, tasks, notifications and the microphone work. One thing I can do there:
+`phone.shortcuts` with the iPhone's serial lists known apps and the few settings pages Apple opens to apps (default apps, passwords,
+Personal Voice …), and `phone.open` brings one up in front of the person, as it does a web address. It works only while they have
+Autark in front, so the first open sends Autark behind and the next waits until they are back; I cannot see or tap what opened. For any
+other settings page I tell them the way through the Settings app. The way in, the
 same code as Android, through the meeting server, in any network:
-1. On the iPhone, the person installs the app from TestFlight (openautark.com/download/iphone/ has the steps) and opens it.
+1. On the iPhone, the person installs the app from the App Store and opens it.
 2. In the app they choose **Enter a code** and type their My ID (Settings › Devices › **Add a device** on any device
    of the company shows it; scanning its QR code with the Camera shows the code to copy).
 3. Both screens show the same 4-digit code; the person taps **Accept** on a device of the company (in Trust AI mode I

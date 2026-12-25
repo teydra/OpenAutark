@@ -4,9 +4,11 @@
 // Owns: who was named, who is asked about instead, and what of a dictation belongs to an order. Never: the model, the chats' data, or
 // what is done in the end (spoken-command.ts).
 
+import { heardNames } from './spoken-names.ts';
+export { heardNames } from './spoken-names.ts';
 import type { CallTarget } from './auto-target.ts';
 import type { SpokenPlace, SpokenReading } from './spoken-reading.ts';
-import { asksToRing, calling, FILLER, lastSentence, MEETING, pieces, plain, RINGS, rung, soundOf, tellsAt, verb } from './spoken-words.ts';
+import { asksToRing, calling, FILLER, lastSentence, later, MEETING, nothing, pieces, plain, RANG, RINGS, ringsMe, rung, saidFirst, saysSo, soundOf, tellsAt, tellsBehind, theyRing, timePieces, verb } from './spoken-words.ts';
 
 /** The bent name is so many words at most; more is no name. */
 export const NAME_WORDS = 5;
@@ -26,17 +28,32 @@ const RATHER = new Set(['rather', 'actually', 'lieber', 'eher', 'besser', 'doch'
 const LIKE_NO = /^(?!not|nie|nur)(n[aeiou]\w{0,2}|\w?ein|know)$/;
 /** A "no" as an answer: what a recognizer makes of it ("Mein.", "Kein."), and short ones of other languages. Anywhere else these are words of their own. */
 const NO_ANSWER = /^(nein|nee?|no|nope|[dkmsw]ein|n[ao][hijmno]|ne[ijmn]|nie|know|njet|nyet|hay[iı]r)$/;
-/** What turns down the name or the word beside it, and what makes a yes of that: "why not?" */
+/** What turns down the name or the word beside it. */
 const NOT = /^(not|nich?t?|don|dont|never|nie|pas|kein\w{0,2}|niet|nunca|jamais)$/;
-const WHY = /^(why|warum|wieso|pourquoi)$/;
 /** "Thomas, not the other one": it is not Thomas who is turned down. */
 const OTHER = /^(other|ander\w*|first|second|third|erste\w?|zweite\w?|dritte\w?)$/;
-/** How "Hey Autark" begins, also in other spellings. */
-const HEY = /^(h[ea][iyj]|he|ey|ei)$/;
+/** Asked about one, a yes to "the other one" is none to them: "Ja, den anderen." rang Thomas, sure 0.99 (24.12.2026). */
+const OTHER_ONE = /\b(the|den|die|der|dem|das|el|al|la|l|le|all|lo|o|a|ao|de) (other|ander\w*|otr[oa]|autre|altr[oa]|outr[oa])( (one|guy|man|woman))?$/;
+/** How "Hey Autark" begins, also in other spellings – "He is late, Thomas." does not. */
+const HEY = /^(h[ea][iyj]|he(?! (is|was|has|had|will|s|can|says|said|wants|needs|comes) )|ey|ei) /;
+/** Words that greet: "Hey, thank you Thomas." is said to him, and what was made of our name is none of these. */
+const GREETS = /^(thanks?|danke\w*|gru(ss|sse|sst)|good|guten?|morning|morgen|evening|abend|night|nacht|hello|hallo|hi|sorry|happy|frohe\w*|congratulations|gluckwunsch|bye|tschuss|welcome|willkommen)$/;
 /** What may stand behind the name that ends a correction: "Lieber Clara, bitte." */
 const POLITE = /^(bitte|please|warte|wait)$/;
-/** … and beside it, of a message: "No, tell Clara." */
-const PASSES = /^(tell|send|write|sage?|sags|schreibe?|schick\w?|an|fur|for)$/;
+/** … and beside it, of a message: "No, tell Clara.", "Nein, das war für Clara." */
+const PASSES = /^(tell|send|write|sage?|sags|schreibe?|schick\w?|an|fur|for|that|this|was|war|him|her|ihm|ihr|should|sollte|go|gehen|wanted|wollte|t)$/;
+/** With one of these a sentence of nothing else corrects whom a message is for, without a "no": "Sorry, I meant Clara." */
+const CORRECTS = /^(mean|meant|meine|meinte|sorry|wait|warte)$/;
+/** … and so does a "no" of another language that begins it: "Non, Clara." */
+const NO_ABROAD = /^(non|nie|nao|niet|nej|hay[iı]r)$/;
+/** … and with one of these a "no" takes all of it back: "No, forget it." */
+const DROPS = /^(forget|vergiss|cancel|leave|drop|skip|scratch|stopp?|lass)$/;
+/** "Now with Clara.": nobody a message goes to. */
+const WITH = /^(with|mit)$/;
+/** A "no" that means yes: "klar, kein Problem", "why not?" */
+const NO_MATTER = /\b((no|kein) (problem\w*|thema|stress|ding|sweat|biggie)|not a problem|nicht schlimm|don t (worry( about (it|that))?|ask( me)?( again)?)$|(no one|nobody|niemand\w*|keine[nr]?) (else|ander\w*)|sonst (niemand\w*|keine[nr]?)|no pasa nada|non fa niente|pas grave|no (worries|doubt|rush|hurry|hay (problema|prisa))|keine (frage|sorge|eile|hektik)|eilt (ja )?nicht|pas de presse|pas de (probleme|souci)|nie ma (problemu|sprawy)|(why|warum|wieso|pourquoi|perche|por ?que|dlaczego)( denn| auch)? (not|nicht|pas|non?|nie|nao)|(you|i) know)\b/g;
+/** Gives it up or asks for somebody else, and no "no" is said: "Okay, lass es.", "Wrong person." */
+const GIVES_UP = /\b(forget|vergiss|never mind|hold on|lass (es|das|mal|gut|stecken)|leave it|laisse tomber|olvidalo|dejalo|wrong|falsch\w*|(someone|somebody|jemand) (else|ander\w*)|neither|nobody|no one|none|niemand\w*|keine[nrs]?|weder)\b/;
 /** Words of FILLER that may be said to somebody: "Thomas, kannst du?", "Thomas, okay." */
 const SAID = /^(ich|i|me|mich|you|du|ok|okay)$/;
 const small = (word: string): boolean => FILLER.has(word) || AROUND.has(word) || RATHER.has(word);
@@ -48,42 +65,6 @@ const FEW_WORDS = 3;
 const TELL_WORDS = 6;
 /** A piece of the words (pieces) that ends its sentence. */
 export const ENDS = /[.!?…\n]\s*$/u;
-
-/** A target's name, in words and by its sound. */
-const NAMES = new WeakMap<CallTarget, { name: string[]; whole: string; words: string[] }>();
-const nameOf = (target: CallTarget) => {
-  const known = NAMES.get(target);
-  if (known) return known;
-  const name = plain(target.name), made = { name, whole: soundOf(name.join('')), words: name.map(soundOf) };
-  NAMES.set(target, made);
-  return made;
-};
-
-/** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how much of the name that is: its words, 0 for only the end of it. */
-export function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number; full: number }[] {
-  const hits: { target: CallTarget; from: number; count: number; full: number }[] = [];
-  /** The sounds of count words from each place on, worked out once for all names: with 200 chats a message of 300 words took 1.8 s. */
-  const heard: (readonly string[])[] = [];
-  const sounds = (count: number): readonly string[] => (heard[count] ??= said.slice(0, Math.max(0, said.length - count + 1)).map((_, at) => soundOf(said.slice(at, at + count).join(''))));
-  for (const target of targets) {
-    const { name, whole, words } = nameOf(target);
-    if (whole.length < 2) continue;
-    // the whole name, also written together or apart ("Annammeier")
-    for (let count = 1; count <= name.length + 1 && hits.at(-1)?.target !== target; count++) {
-      const from = sounds(count).indexOf(whole);
-      if (from >= 0) hits.push({ target, from, count, full: name.length });
-    }
-    if (hits.at(-1)?.target === target || name.length === 1) continue;
-    // … also called by its first word: "Thomas" for "Thomas Berger". Only "Berger" is asked back, and counts when nothing else fits
-    for (const [n, word] of (name.length === 2 && !target.room ? name : name.slice(0, 1)).entries()) {
-      const from = word.length < 3 || FILLER.has(word) ? -1 : sounds(1).indexOf(words[n]);
-      if (from >= 0) { hits.push({ target, from, count: 1, full: n ? 0 : 1 }); break; }
-    }
-  }
-  // "Thomas Berger" said in full is not also a hit for the "Thomas" beside him
-  const most = Math.max(0, ...hits.map((hit) => hit.full));
-  return hits.filter((hit) => hit.full === most);
-}
 
 /** "ne" is a no only as an answer: "Ruf Thomas an, ne?" asks for a nod, and in French and Turkish it is another word. */
 const nope = (word: string | undefined): boolean => word !== undefined && word !== 'ne' && NO.test(word);
@@ -142,14 +123,54 @@ function nearlyNamed(part: readonly string[], target: CallTarget, all: readonly 
   });
 }
 
+/** A name missing from a report is no safer than the one in the quote. The model chose a third person for a message
+ * after "Gestern habe ich dem Handy gesagt. Ruf Thomas an." (24.12.2026). An explicit "Tell Hanna …" still names Hanna. */
+function absentFromReport(target: CallTarget, cut: readonly string[], parts: readonly string[][]): boolean {
+  if (heardNames(parts.flat(), [target]).length) return false;
+  return parts.some((part, n) => RANG.test(part.join(' ')) || saidFirst(part)
+    || (saysSo(cut[n - 1] ?? '') && (part.some(calling) || tellsAt(part) >= 0)));
+}
+
+/**
+ * The order for `target` is told, not given: it stands right behind who said it, or it is what somebody did. "She said to me. Call Thomas and tell
+ * him that the offer is ready." was read as a call twice in four looks and as a message to him twice (24.12.2026). An order beside it that is
+ * given counts: "Yesterday I called Thomas. Call him again." `from`: the piece the order stands in, -1 when none is told.
+ */
+function toldAt(target: CallTarget, all: readonly CallTarget[], cut: readonly string[]): number {
+  const parts = cut.map(plain);
+  const starts = (part: readonly string[], at: number) => at >= 0 && part.slice(0, at).every((word) => FILLER.has(word) || AH.test(word));
+  /** They are the one who is rung there, or it begins with a verb of calling and no name was heard: "Zadzwoń do Thomasa", "Call him". */
+  const rings = (part: readonly string[]) => {
+    const names = heardNames(part, all), mine = names.filter((hit) => hit.target === target);
+    return names.length ? mine.some((hit) => rung(part, hit.from, hit.count)) : starts(part, part.findIndex(calling));
+  };
+  let from = -1;
+  for (const [n, part] of parts.entries()) {
+    const ring = rings(part);
+    const said = saidFirst(part);
+    if (!ring && !((said || starts(part, tellsAt(part))) && heardNames(part, [target]).length)) continue;
+    // "And called somebody else." lost the "it". A past verb after the quote does not give the order anew.
+    if (from >= 0 && ring && /^(called|phoned|rang|rung|diall?ed|rief|angerufen)$/.test(part.find(calling) ?? '')) continue;
+    if (!said && !saysSo(cut[n - 1] ?? '') && !(ring && RANG.test(part.join(' ')))) return -1;
+    if (from < 0) from = n;
+  }
+  return from;
+}
+
 /**
  * Nobody asked to ring anybody, and hardly more than a name was said: the model guessed that call, however sure it is. "Hey Autark, sag Thomas …"
  * came as "Sak Tomasja." and "Thomas.", and he was rung, sure 0.84 and 0.74 (24.12.2026). In a longer wish the model may know better.
+ * Nor is it a call for now when the order is told (toldAt), when they are to ring him or are said to, or later: "Call Thomas at nine."
  */
-export function uncalled(target: CallTarget, text: string): boolean {
-  const said = plain(text), [hit] = heardNames(said, [target]);
-  const left = pieces(text).map(plain).some((part) => heardNames(part, [target]).some((one) => rung(part, one.from, one.count))); // "Uf Thomas an."
-  return !left && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
+export function uncalled(target: CallTarget, all: readonly CallTarget[], text: string): boolean {
+  const said = plain(text), [hit] = heardNames(said, [target]), cut = pieces(text), parts = cut.map(plain);
+  const orders = timePieces(text).map(plain).flatMap((part) => heardNames(part, [target]).filter((one) => rung(part, one.from, one.count)).map((one) => ({ part, ...one }))); // also "Uf Thomas an."
+  /** He is to ring me, or he is said to ring: no order for him. */
+  const rings = cut.filter((piece, n) => (!orders.length && ringsMe(parts[n])) || heardNames(parts[n], [target]).some((one) => theyRing(piece, one.from, one.count)));
+  const given = cut.some((piece, n) => parts[n].some(calling) && !rings.includes(piece));
+  if (absentFromReport(target, cut, parts) || toldAt(target, all, cut) >= 0 || (!given && rings.length)) return true;
+  if (orders.length && orders.every(({ part, from, count }) => later(part.slice(from + count)) || later(part.slice(0, from).filter((word) => !small(word) && !calling(word))))) return true;
+  return !orders.length && !asksToRing(said) && own(hit ? [...said.slice(0, hit.from), ...said.slice(hit.from + hit.count)] : said) <= FEW_WORDS;
 }
 
 /**
@@ -205,58 +226,85 @@ export function unheard(target: CallTarget, all: readonly CallTarget[], text: st
  * Why an answer to a question back does not reach `target` yet, however sure the model is: only somebody else is named ("Call Thomas?" – "Mein
  * lieber Clara.", "Klarer."), they are turned down ("Nicht Thomas."), or it was a "no", also a misheard one ("Nie.", "Nein, klarer."). `asked`:
  * whom the question was about; with two of them "no, the one with the taxes" still picks one. `yes`: it begins with one, and "yes, about the
- * offers" names nobody. `instead`: a message was asked about, and "no, call him" rings. Undefined: nothing speaks against it. Else who was named.
+ * offers" names nobody – with any "no" behind it, it is none: "Ok, don't call him." rang him when the model misread it (review of 24.12.2026).
+ * `instead`: a message was asked about, and "no, call him" rings. Undefined: nothing speaks against it. Else who was named.
  */
 export function refused(target: CallTarget, asked: readonly CallTarget[], all: readonly CallTarget[], text: string, { yes, instead }: { yes: boolean; instead: boolean }): CallTarget[] | undefined {
-  const parts = pieces(text).map(plain), said = parts.flat(), lone = !instead && asked.length === 1 && asked[0] === target;
+  const parts = pieces(text).map((piece) => plain(plain(piece).join(' ').replace(NO_MATTER, ' '))), said = parts.flat(), lone = !instead && asked.length === 1 && asked[0] === target;
   const turnedDown = (who: CallTarget): boolean => {
     const [hit] = heardNames(said, [who]);
     if (!hit) return false;
     let start = 0; // of its piece: "Nicht Clara." turns her down, "Nie, Clara." asks for her
     for (const part of parts) if (start + part.length <= hit.from) start += part.length; else break;
     const near = said.findLastIndex((word, n) => n < hit.from && word !== 't' && !small(word) && !calling(word));
-    if ((NOT.test(said[near] ?? '') && !WHY.test(said[near - 1] ?? '') && (who === target || near >= start)) || (lone && who === target && NO_ANSWER.test(said[near] ?? ''))) return true;
+    if ((NOT.test(said[near] ?? '') && (who === target || near >= start)) || (lone && who === target && NO_ANSWER.test(said[near] ?? ''))) return true;
     const [next = '', ...rest] = said.slice(hit.from + hit.count).filter((word) => !small(word));
     if (who === target && !rest.length && next !== 'ne' && NO_ANSWER.test(next)) return true; // "Thomas, non."
     return NOT.test(next) && !OTHER.test(rest[0] ?? '') && !heardNames(rest, all.filter((one) => one !== who)).length;
   };
   const others = heardNames(said, all.filter((one) => one !== target)).map((hit) => hit.target), left = others.filter((one) => !turnedDown(one));
-  if (heardNames(said, [target]).length) return turnedDown(target) ? left : undefined;
-  /** A "ne" that ends the words asks for a nod: "Ruf ihn an, ne?" */
-  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1)) || (NOT.test(word) && !WHY.test(said[n - 1] ?? ''));
-  const agreed = yes && !said.some((word) => NO_ANSWER.test(word)) && !parts.some((part) => namedInstead(part, target, all, false).length || heardNames(part, left).some((hit) => rung(part, hit.from, hit.count)));
+  /** A "ne" that ends the words asks for a nod: "Ruf ihn an, ne?" Behind a yes "sein Handy" is his. */
+  const no = (word: string, n: number): boolean => (NO_ANSWER.test(word) && !(word === 'ne' && n > 0 && n === said.length - 1) && !(yes && /^[dms]ein$/.test(word))) || NOT.test(word);
+  if (GIVES_UP.test(said.join(' ')) && !(instead && asksToRing(said))) return left;
+  if (lone && !said.some(no) && parts.some((part) => OTHER_ONE.test(part.slice(0, part.findLastIndex((word) => !small(word) && !calling(word) && !POLITE.test(word)) + 1).join(' ')))) return left;
+  // somebody the question was not about, and no word sounds like their name: "Ja, die andere." about Thomas rang Builder, sure 0.99
+  if (asked.length && !asked.includes(target) && !plain(target.name).some((name) => said.some((word) => soundOf(word).startsWith(soundOf(name).slice(0, 3))))) return left;
+  const agreed = yes && !said.some(no) && !parts.some((part) => namedInstead(part, target, all, false).length || heardNames(part, left).some((hit) => rung(part, hit.from, hit.count)));
+  if (heardNames(said, [target]).length) return turnedDown(target) || (lone && left.length && !agreed) ? left : undefined; // "Thomas? I said Clara."
   if (left.length && !agreed) return left;
   if (others.length && !left.length) return lone && said.some((word) => NO_ANSWER.test(word)) ? [] : undefined; // "Nicht Clara." leaves Thomas
   const nearly = nearlyNamed(yes ? said : ['nein', ...said], target, all);
   if (nearly.length) return nearly;
   if (!said.some(no) || (instead && asksToRing(said))) return undefined;
-  return no(said.at(-1) ?? '', said.length - 1) || (lone && !yes) || !own(said.slice(yes ? 1 : 0).filter((word, n) => !no(word, n + (yes ? 1 : 0)) && !NE_OFF.test(word))) ? [] : undefined;
+  const uncall = said.some((word, n) => NOT.test(word) && no(word, n) && said.slice(Math.max(0, n - 2), n + 3).some(calling)); // "Don't call him."
+  return yes || uncall || no(said.at(-1) ?? '', said.length - 1) || lone || !own(said.filter((word, n) => !no(word, n) && !NE_OFF.test(word))) ? [] : undefined;
 }
 
 /**
  * Who a message is for after a correction the model missed: "Tell Thomas the tiles come on Monday. No, Clara." went to Thomas. Behind his name
- * stands a "no", and with it nothing but the other name; "Tell Thomas no, Clara is not coming." is a message. A misheard "no" (namedInstead)
- * counts only in a last sentence of its own: "Mein lieber Clara."
+ * stands a "no", and with it nothing but the other name, up to a "that"; "Tell Thomas no, Clara is not coming." is a message. A misheard "no"
+ * (namedInstead) and a correction without one count only in a last sentence of their own: "Mein lieber Clara.", "Sorry, I meant Clara." Nobody:
+ * all of it was taken back. Undefined: it is for `target`.
  */
-function toldInstead(target: CallTarget, all: readonly CallTarget[], text: string): CallTarget[] {
+function toldInstead(target: CallTarget, all: readonly CallTarget[], text: string): CallTarget[] | undefined {
   const cut = pieces(text), parts = cut.map(plain), others = all.filter((one) => one !== target);
   const first = parts.findIndex((part) => heardNames(part, [target]).length > 0);
-  if (first < 0) return [];
+  if (first < 0) return undefined;
   /** Says nothing but a "no" and names. */
   const bare = (part: readonly string[]): boolean => {
     const names = new Set(heardNames(part, all).flatMap((hit) => part.slice(hit.from, hit.from + hit.count)));
-    return part.every((word) => names.has(word) || small(word) || AH.test(word) || NO.test(word) || NOT.test(word) || OFF.test(word) || PASSES.test(word));
+    return part.every((word) => names.has(word) || small(word) || AH.test(word) || NO.test(word) || NOT.test(word) || NO_ABROAD.test(word) || OFF.test(word) || PASSES.test(word));
   };
-  for (let n = first + 1; n < parts.length; n++) {
-    if (!takesBack(parts, n, all)) continue;
-    // the "no" may end a piece that says more: "… on Monday no, Clara."
-    const run = bare(parts[n]) ? [parts[n]] : [];
-    for (let next = n + 1; next < parts.length && bare(parts[next]); next++) run.push(parts[next]);
-    const named = heardNames(run.flat(), others).map((hit) => hit.target);
-    if (named.length) return named;
+  /** … of a piece that goes on with the message, what stands before it: "no, Clara that the tiles come". */
+  const head = (part: readonly string[]): readonly string[] => (bare(part) ? part : part.slice(0, Math.max(0, part.findLastIndex((word, n) => /^(that|da?ss?)$/.test(word) && bare(part.slice(0, n))))));
+  /** Who is named there, and neither turned down nor only with somebody: "not Clara", "now with Clara". */
+  const named = (words: readonly string[]) => heardNames(words, others).filter(({ from }) => !NOT.test(words[from - 1] ?? '') && !WITH.test(words[from - 1] ?? '')).map((hit) => hit.target);
+  const [hit] = heardNames(parts[first], [target]);
+  const behind = [parts[first].slice(hit.from + hit.count), ...parts.slice(first + 1)]; // "Tell Thomas no, wait, Clara, …"
+  for (let n = 0; n < behind.length; n++) {
+    if (!takesBack(behind, n, all)) continue;
+    // the "no" may stand behind more: "… on Monday no, Clara."
+    const part = behind[n], run = [...head(bare(part) ? part : part.slice(Math.max(0, part.findLastIndex(nope))))];
+    let next = n + 1;
+    for (; next < behind.length && bare(behind[next]); next++) run.push(...behind[next]);
+    run.push(...head(behind[next] ?? []));
+    const instead = named(run);
+    if (instead.length) return instead;
+    n = next - 1; // no piece of the run names anybody
   }
   const last = parts.length - 1;
-  return last > first && ENDS.test(cut[last - 1]) ? namedInstead(parts[last], target, all, false) : [];
+  let start = last; // of the last sentence
+  while (start > first && !ENDS.test(cut[start - 1])) start--;
+  if (start <= first) return undefined;
+  const sentence = parts.slice(start).flat();
+  if (bare(sentence)) {
+    const turned = sentence.some((word, n) => NOT.test(word) && heardNames(sentence.slice(n + 1), [target])[0]?.from === 0); // "Not Thomas, Clara."
+    const instead = turned || sentence.some((word, n) => CORRECTS.test(word) && !/^f[ou]r$/.test(sentence[n + 1] ?? '')) ? named(sentence) : NO_ABROAD.test(sentence[0]) ? named(sentence.slice(1)) : [];
+    if (instead.length) return instead;
+    if (nope(sentence[0]) && !heardNames(sentence, all).length && sentence.some((word) => DROPS.test(word) || NOT.test(word))) return [];
+  }
+  const instead = ENDS.test(cut[last - 1]) && named(parts[last]).length ? namedInstead(parts[last], target, all, false) : [];
+  return instead.length ? instead : undefined;
 }
 
 /**
@@ -266,10 +314,23 @@ function toldInstead(target: CallTarget, all: readonly CallTarget[], text: strin
  * Undefined: the words write to them ("Thomas, the tiles come on Monday").
  */
 export function unwritten(target: CallTarget, all: readonly CallTarget[], text: string): { whom?: 'call' | 'tell'; among: CallTarget[]; from: number } | undefined {
-  const parts = pieces(text).map(plain);
+  const cut = pieces(text), parts = cut.map(plain);
   const instead = toldInstead(target, all, text);
-  if (instead.length) return { whom: 'tell', among: [...instead, target], from: 0 };
-  if (parts.some((part) => tellsAt(part) >= 0)) return undefined;
+  if (instead) return { whom: 'tell', among: [...instead, target], from: 0 };
+  if (absentFromReport(target, cut, parts)) return { among: [target], from: 0 };
+  // whatever the verb ahead of the name; "Thomas nichts geht mehr" has none
+  const firstName = soundOf(plain(target.name)[0] ?? '');
+  if (parts.some((part) => {
+    const [hit] = heardNames(part, [target]);
+    const from = hit?.from ?? part.findIndex((word) => firstName && soundOf(word).startsWith(firstName));
+    if (from <= 0) return false;
+    const ahead = part.slice(0, from);
+    return own(ahead) > 0 && nothing(ahead, part.slice(from + (hit?.count ?? 1)));
+  })) return { among: [target], from: 0 };
+  if (parts.some((part) => tellsAt(part) >= 0)) {
+    const from = toldAt(target, all, cut);
+    return from < 0 ? undefined : { whom: parts[from].some(calling) ? 'call' : 'tell', among: [target], from };
+  }
   /** Where the name stands in a piece; `bent`: with an ending ("do Thomasa"). */
   const places = (part: readonly string[], who: CallTarget, bent = false): { from: number; count: number }[] => {
     const like = soundOf(plain(who.name)[0] ?? '').slice(0, 3);
@@ -283,7 +344,7 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   if (named.length && words.every((word, n) => (FILLER.has(word) && !MEETING.has(word) && !SAID.test(word)) || named.some((one) => n >= one.from && n < one.from + one.count))) return { whom: 'call', among: [target], from: 0 };
   // … and "Hey, haut er grov Thomas." lost the "an" too: behind a "hey" stands what was made of our name, and he only ends it
   const close = words.findLastIndex((word) => !POLITE.test(word)) + 1, last = named.at(-1);
-  if (HEY.test(words[0] ?? '') && last && last.from + last.count === close && last.from > 1 && last.from <= FEW_WORDS + 1) return { whom: 'call', among: [target], from: 0 };
+  if (HEY.test(words.join(' ')) && !words.some((word) => GREETS.test(word)) && last && last.from + last.count === close && last.from > 1 && last.from <= FEW_WORDS + 1) return { whom: 'call', among: [target], from: 0 };
   const isRung = (part: readonly string[], who: CallTarget, bent = false) => places(part, who, bent).some((one) => rung(part, one.from, one.count));
   const first = parts.findIndex((part) => places(part, target).length > 0);
   // "Ruf Thomas an. Mein lieber Clara.": the misheard "no" (namedInstead) counts only at the end, behind somebody who is rung
@@ -301,7 +362,7 @@ export function unwritten(target: CallTarget, all: readonly CallTarget[], text: 
   // … and one that ends the words may be meant after all: "He says he is free now. Call Thomas." (read as a message 2 of 3 times)
   const [hit] = heardNames(parts[from], [target]);
   const ends = from === parts.length - 1 && !!hit && parts[from].every((word, n) => FILLER.has(word) || (n >= hit.from && n < hit.from + hit.count));
-  const told = !ends && parts.slice(0, from).flat().filter((word) => !FILLER.has(word) && !AH.test(word)).length > 1;
+  const told = ends ? saysSo(cut[from - 1] ?? '') : parts.slice(0, from).flat().filter((word) => !FILLER.has(word) && !AH.test(word)).length > 1;
   return { ...(told ? {} : { whom: 'call' as const }), among: [target], from };
 }
 
@@ -328,7 +389,7 @@ export function tellsOn(target: CallTarget, text: string): boolean {
   return said.some((word, n) => {
     if (!calling(word) && !RINGS.has(word)) return false;
     const behind = said.slice(n + 1), [hit] = heardNames(behind, [target]);
-    return tellsAt((hit ? behind.slice(hit.from + hit.count) : behind).slice(0, TELL_WORDS)) >= 0;
+    return tellsBehind((hit ? behind.slice(hit.from + hit.count) : behind).slice(0, TELL_WORDS));
   });
 }
 

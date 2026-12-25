@@ -69,7 +69,7 @@ minApp: 0.3.77
   phone"; one tap opens Android's Accessibility settings (Autark › Use this phone). A sideloaded app on Android 13+
   first needs App info › ⋮ › Allow restricted settings – I tell the person that in one line.
 - Whether agents may work on a phone at all is its person's switch on the phone: Autark there, Settings › Devices, "Agents
-  may work on this phone", with "Use its screen and apps" beneath it (the full app from the website, 0.3.76-beta.3+). A step
+  may work on this phone", with "Use its screen and apps" beneath it (the full app, 0.3.76-beta.3+). A step
   that fails with "does not let agents …" met that switch. No PC can turn it on, and I take no other way onto the phone,
   ADB included: I say what I needed it for, and they switch it on if they want.
 - While I act, a small bubble at the top of the phone names me ("<my name> is using this phone") with Pause and ✕.

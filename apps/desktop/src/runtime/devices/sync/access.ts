@@ -19,6 +19,7 @@
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
+import { madeByOut } from '../../company/heard.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { parseStamp } from '../../../shared/stamp.ts';
 import { pairedLater, samePairing } from '../../numbers/pairing.ts';
@@ -72,6 +73,8 @@ const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wir
 function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Peer): boolean | undefined {
   if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
   if (HOMES.has(wire.k)) return !windowed(a.device) && !windowed(b.device) && homePeers(s, wire.id.split(/[:@]/)[0]).includes(b.id); // an agent's homes, both ways (files/roots.ts)
+  // An older PC keeps unknown settings units for later adoption. Never offer this note to another person's PC.
+  if (wire.k === 'settings' && wire.id === 'profile.deviceUse') return same(a, b) && companyPcs(a, b);
   if (CEO_PCS.has(wire.k)) return companyPcs(a, b);
   if (OWN_PCS.has(wire.k)) return same(a, b) && !windowed(a.device) && !windowed(b.device);
   if (wire.k === 'terms') return [a, b].every((side) => !windowed(side.device) && (ceo(side.user) || side.user.ref === wire.id));
@@ -265,6 +268,7 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   const key = text(wire.s?.key);
   const entry = wire.k === 'devices' && wire.s ? wire.s as unknown as DeviceEntry : undefined;
   if (entry && (takenOut(s.db, numbers, entry) || endOfEarlier(numbers, entry))) return false;
+  if (entry?.removedAt !== undefined && liveDevice(numbers, key) && madeByOut(s.db, numbers, wire.by)) return false;
   const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : entry && heldAs(numbers, entry);
   if (wire.k === 'devices' && wire.s && !known) {
     if (!Number.isSafeInteger(wire.s.user)) return false;

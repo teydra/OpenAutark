@@ -25,4 +25,6 @@ export interface RpcConnection {
   close(): void;
   onMessage(listener: (data: unknown) => void): void;
   onClose(listener: () => void): void;
+  /** Android process marker on a phone's channels. Only for keeping calls on redial, never identity or access. */
+  onCallRun?(listener: (run: string) => void): void;
 }

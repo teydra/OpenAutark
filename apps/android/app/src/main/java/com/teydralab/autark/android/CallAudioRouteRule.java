@@ -6,7 +6,8 @@
 // gets for Android's modes and usages (CallSound). 23.12.2026 (2.1.193, 2.1.195): where a call's sound belongs from its start to its
 // end (Plan), also while Telecom has the route; and how loud the call is on each output: its lift (CallVolume), the media volume while
 // the web view plays the voice as media (MediaVoice, MediaFollow), and what of it the phone gets back (Levels). 24.12.2026 (10.1.6): the
-// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper).
+// call mode stays for the whole call (ModeKeeper), and so does its route (RouteKeeper); (10.1.7): an output's level counts once the
+// output stayed (Settled).
 // Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's, AudioManager's, AudioAttributes' and
 // CallAudioState's numbers, written here).
 package com.teydralab.autark.android;
@@ -47,6 +48,9 @@ public final class CallAudioRouteRule {
 
     /** The stream whose volume a call has on `output`: a classic Bluetooth headset's call has its own, and a level written to the other one lands on the wrong scale. */
     static int callStream(int output) { return output == BLUETOOTH_SCO ? BLUETOOTH_CALL : VOICE_CALL; }
+
+    /** The phone's own loudspeaker or earpiece: there also after the call, unlike a headset. */
+    static boolean builtIn(int output) { return output == BUILTIN_EARPIECE || output == BUILTIN_SPEAKER || output == BUILTIN_SPEAKER_SAFE; }
 
     /** The one output, of those a sound goes to, whose volume Android keeps and shows: the loudspeaker before others; 0 when there is none. */
     static int output(List<Integer> deviceTypes) {
@@ -279,6 +283,10 @@ public final class CallAudioRouteRule {
      */
     static final class Levels {
         private final Map<String, int[]> owed = new TreeMap<>();
+        /** The level this call set last, as it was told: `owed` may hold another output's, read just as the sound was switched. */
+        private final Map<String, Integer> set = new TreeMap<>();
+        /** Where every level counts as the call's (`arrived`); and what the last look found nothing to give back on. */
+        private final Set<String> mine = new HashSet<>(), right = new HashSet<>();
 
         /** From the text of {@link #toString}; what is not one of its entries is left out. */
         Levels(String text) {
@@ -292,11 +300,30 @@ public final class CallAudioRouteRule {
 
         static String key(int stream, int output) { return stream + "@" + output; }
 
+        /** The ear and the call side of a classic headset. Its music normally plays on BLUETOOTH_A2DP. */
+        static boolean callOnly(int output) { return output == BUILTIN_EARPIECE || output == BLUETOOTH_SCO; }
+
+        /**
+         * The media level `output` gets back after the call when it read `was` before it. A 0 mutes media on every output: given back to the
+         * ear, it silenced the person's music on the loudspeaker (10.1.8). On those two outputs a local 0 goes back as 1; an app holding
+         * SCO for media may hear that step. Read while media was `muted`, the 0 is the whole stream's, and stays.
+         */
+        static int before(int output, int was, boolean muted) { return was == 0 && !muted && callOnly(output) ? 1 : was; }
+
+        /** A call begins and media is not muted: a 0 still owed there, from an earlier call or an older app, is no mute of today and goes back as 1 too. */
+        void heard() {
+            for (int output : new int[] { BUILTIN_EARPIECE, BLUETOOTH_SCO }) {
+                int[] one = owed.get(key(MUSIC, output));
+                if (one != null) one[0] = before(output, one[0], false);
+            }
+        }
+
         /** This call set `key` from `was` to `now` (the same: it only arrived there). A `was` that is not the level left here is the person's newer one. */
         void moved(String key, int was, int now) {
             int[] one = owed.get(key);
-            if (one != null && one[1] == was) one[1] = now;
+            if (one != null && left(key, one, was)) one[1] = now;
             else owed.put(key, new int[] { was, now });
+            set.put(key, now);
         }
 
         /** In a running call the volume keys moved `key`: that is the call's volume, so the level before still comes back. */
@@ -305,13 +332,56 @@ public final class CallAudioRouteRule {
             if (one != null) one[1] = now;
         }
 
-        /** The level `key` (now `now`) gets back, or -1: nothing borrowed, or the person moved it since. */
-        int back(String key, int now) {
+        /**
+         * A running call arrived on `key`, at `now`, or is about to set it. From here until `ended` or `theirs` every level there is the
+         * call's, whatever was read in between: while Android switches the sound it can answer with the next output's level (10.1.7: the
+         * earpiece's 3, read as the loudspeaker's, passed for the person's own move, and the loudspeaker kept the call's 10).
+         */
+        void arrived(String key, int now) {
             int[] one = owed.get(key);
-            return one != null && one[1] == now && one[0] != now ? one[0] : -1;
+            if (one != null && mine.contains(key)) one[1] = now;
+            else moved(key, now, now);
+            mine.add(key);
+            right.remove(key);
         }
 
-        void drop(String key) { owed.remove(key); }
+        /** The call and its end are over, or a phone call has the sound: a level that is not the one left here is the person's. */
+        void theirs() { mine.clear(); set.clear(); }
+
+        /** The same for `stream` alone: the call's voice does not use it after all. */
+        void theirs(int stream) { ended(stream); set.keySet().removeIf(key -> key.startsWith(stream + "@")); }
+
+        /** The call is over and the volume keys move `stream` again: there only the level the call set last still counts as the call's. */
+        void ended(int stream) { mine.removeIf(key -> key.startsWith(stream + "@")); }
+
+        /** True when `level` is the one the call left on `key`. */
+        private boolean left(String key, int[] one, int level) { return one[1] == level || Integer.valueOf(level).equals(set.get(key)); }
+
+        /**
+         * The level `key` (now `now`) gets back, or -1: nothing borrowed, it has it, or the person moved it since. Only the second look in a
+         * row that finds nothing to give back ends the debt, because one alone may have read another output's level.
+         */
+        int back(String key, int now) {
+            int[] one = owed.get(key);
+            if (one == null) return -1;
+            if (one[0] != now && (mine.contains(key) || left(key, one, now))) { right.remove(key); return one[0]; }
+            if (!right.add(key)) drop(key);
+            return -1;
+        }
+
+        boolean owes(String key) { return owed.containsKey(key); }
+
+        /**
+         * The same while the stream is muted, by a mute key or by a level of 0. That is the whole stream's: each output reads 0, whatever it
+         * keeps. One that had a level before the call waits for the end of it. One that was at 0 gets its 0 as long as the call's may be under it.
+         */
+        int muted(String key) {
+            int[] one = owed.get(key);
+            if (one == null || one[0] != 0) return -1;
+            return one[1] != 0 ? 0 : back(key, 0);
+        }
+
+        private void drop(String key) { owed.remove(key); set.remove(key); mine.remove(key); right.remove(key); }
 
         @Override public String toString() {
             StringBuilder out = new StringBuilder();
@@ -433,6 +503,23 @@ public final class CallAudioRouteRule {
         int percent = SPEAKER.equals(route) ? FLOOR_SPEAKER : BLUETOOTH.equals(route) ? FLOOR_BLUETOOTH : FLOOR_EARPIECE;
         int floor = (max * percent + 99) / 100;
         return Math.min(max, Math.max(current, floor));
+    }
+
+    /**
+     * Whether the output a look found counts. Android answers for the output and for its level one after the other. While it switches the
+     * sound it can hold the second answer back for about 200 ms and then give it, or set a level, for the next output. As a call that rang
+     * starts, Telecom switches up to three times: the earpiece got the loudspeaker's 14 of 15 and kept it after the call (10.1.7). So an
+     * output counts once it stayed for a while; the time a look waited for the output's name is no stay.
+     */
+    static final class Settled {
+        private int output;
+        private long since;
+
+        /** A look that began at `asked` had `found` at `answered`: how long after `asked` one has to begin for it to count; 0: this one does. */
+        long left(int found, long asked, long answered, long stay) {
+            if (found != output) { output = found; since = answered; }
+            return Math.max(0, since + stay - asked);
+        }
     }
 
     /**

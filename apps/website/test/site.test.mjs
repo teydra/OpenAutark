@@ -1,5 +1,5 @@
 // Owns: fast checks of the site's sources: base path from SITE_URL, platform order, file links on OpenAutark, the
-// per-platform pages, a home page without status chips or umbrella links, the iPhone page (native app, TestFlight) – and one offline
+// per-platform pages, a home page without status chips or umbrella links, the store links, the iPhone page – and one offline
 // build (OFFLINE=1 into dist/) for the site's hosting headers.
 // Never: network or a browser (scripts/qa.mjs does the browser pass). Run: node --test apps/website/test/
 import { test } from 'node:test';
@@ -10,10 +10,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker } = await import('../src/config.mjs');
+const { site, release, platforms, platformKinds, downloads, legacyFileLinks, maker, stores, IPHONE_COMPANY_ID } = await import('../src/config.mjs');
+const { SUMS_PATH } = await import('../src/file-links.mjs');
 const { BASE } = await import('../src/layout.mjs');
 const { platformPages } = await import('../src/platform.mjs');
-const { installSteps } = await import('../src/data/install.mjs');
+const { installSteps, iphoneCodeNote } = await import('../src/data/install.mjs');
 const home = (await import('../src/pages/home.mjs')).default;
 const download = (await import('../src/pages/download.mjs')).default;
 
@@ -72,7 +73,7 @@ test('one page per platform with a canonical address, one h1, a big button and v
     const p = platforms.find((x) => `download/${x.id}` === slug);
     assert.ok(html.includes(`<link rel="canonical" href="${site.url}/${slug}/">`), slug);
     assert.equal((html.match(/<h1[\s>]/g) || []).length, 1, slug);
-    if (p.file) assert.ok(html.includes(`href="${site.url}/get/${p.id}" data-dl="${p.id}"`), `${slug} button is the site's own /get/${p.id} address (a worker answers it with the newest file; no file name in the page)`);
+    if (p.file) assert.ok(html.includes(`href="${site.url}/get/${p.id}" data-dl="${p.id}"`), `${slug} button is the site's own /get/${p.id} address (it redirects to the reviewed file; no file name in the page)`);
     else assert.ok(!html.includes('.apk"') && html.includes('href="#steps"'), 'iPhone has no file, only the way to set it up');
     const graph = ldOf(html).flatMap((g) => g['@graph']);
     assert.ok(graph.some((n) => n['@type'] === 'HowTo' && n.step.length >= 2), `${slug} HowTo`);
@@ -103,15 +104,11 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
 });
 
-test('Android main button is Lite; Full is separate; Chrome and Android prompts are named', () => {
+test('Android main button is Lite, the whole version is separate, Samsung’s Auto Blocker is named (the rest: android.test.mjs)', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/android').html;
   assert.ok(html.includes(`href="${site.url}/get/android" data-dl="android"`));
   assert.ok(html.includes(`href="${site.url}/get/android-full" data-dl="android-full"`));
-  assert.match(html, /The app you download here is the Lite version/);
-  assert.match(html, /installing it over a full installation removes phone control/);
-  assert.match(html, /tap <em>Download anyway<\/em>/);
-  assert.match(html, /tap <em>Scan app<\/em>/);
-  // Samsung Auto Blocker: two steps, English menu path plus the German names Stanislaus's tablet shows
+  // Samsung Auto Blocker: where to check, in English and German, not advice to disable it.
   assert.match(html, /Unbekannte App gesperrt/);
   assert.match(html, /Settings › Security and privacy › Auto Blocker/);
   assert.match(html, /Einstellungen › Sicherheit und Datenschutz › Automatische Sperre/);
@@ -130,22 +127,44 @@ test('Windows, Mac and Linux pages: on a phone a hidden hint offers the link to 
   assert.ok(js.includes(`if (os === 'android' || os === 'iphone') $$('[data-phone-hint]')`));
 });
 
-test('iPhone page: the native app through TestFlight, My ID and code, iOS 17, and the honest phone-use note', () => {
+test('Windows page: the direct download is the one main button, the Microsoft Store a quiet line below it', () => {
+  const pages = platformPages(rel);
+  const win = pages.find((p) => p.slug === 'download/windows').html;
+  const at = win.indexOf(`<a href="${stores.microsoft}"`);
+  assert.ok(at > win.indexOf('data-dl="windows"') && at < win.indexOf('id="next-h"'), 'right below the button');
+  assert.equal((win.match(/btn--lg/g) || []).length, 1, 'the Store is a text link, not a second button');
+  assert.ok(pages.every((p) => p.slug === 'download/windows' || !p.html.includes(stores.microsoft)));
+});
+
+test('iPhone page: the App Store is the main button, My ID is the way in, iOS 17, and the honest phone-use note', () => {
   const html = platformPages(rel).find((p) => p.slug === 'download/iphone').html;
-  assert.ok(html.includes('TestFlight') && html.includes('My ID') && html.includes('iOS 17'));
+  assert.ok(html.includes(`<a class="btn btn--ink btn--lg" href="${stores.apple}"`) && html.includes('My ID') && html.includes('iOS 17'));
+  // The Company ID stands there only in the one sentence that says it does not work yet (IPHONE_COMPANY_ID in config.mjs).
+  const body = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+  if (!IPHONE_COMPANY_ID) {
+    assert.equal(body.split(iphoneCodeNote).length, 2, 'the sentence, once');
+    assert.ok(!body.replace(iphoneCodeNote, '').includes('Company ID'), 'nothing else names the Company ID');
+  }
   assert.ok(!html.includes('Remote ID') && !/your PC’s|accept on the PC/.test(html), 'identity-sync P5: a code (Company ID or My ID), accepted on a device of the company');
   assert.ok(!/Home Screen|web app/.test(html), 'no Home Screen web app any more');
   assert.ok(html.includes('cannot use other iPhone apps'));
   assert.ok(!html.includes('Tailscale'));
 });
 
-test('download page and FAQ: the iPhone app comes through TestFlight, no web app, no Wi-Fi or Tailscale', async () => {
+test('download page and FAQ: the iPhone app comes from the App Store, no web app, no Wi-Fi or Tailscale', async () => {
   const html = download(rel);
-  assert.ok(html.includes('TestFlight') && !/Home Screen|web app/.test(html), 'the short iPhone line');
+  assert.ok(html.includes(`href="${stores.apple}"`) && !/Home Screen|web app/.test(html), 'the short iPhone line');
   const { faq } = await import('../src/data/faq.mjs');
   const phone = faq.find((entry) => entry.q === 'Can I use it from my phone?').a;
-  assert.ok(phone.includes('TestFlight') && phone.includes('meeting server') && !/Home Screen|web app/.test(phone));
+  assert.ok(phone.includes('App Store') && phone.includes('meeting server') && !/Home Screen|web app/.test(phone));
   assert.ok(!/manager sets that up|Wi-Fi or Tailscale/.test(phone), phone);
+});
+
+test('no built page or text sends anyone to TestFlight; the changelog keeps its history', () => {
+  execFileSync(process.execPath, [join(root, 'build.mjs')], { cwd: root, env: { ...process.env, OFFLINE: '1' }, stdio: 'pipe' });
+  const texts = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => /\.(html|txt|json)$/.test(f) && !/changelog/.test(f));
+  assert.ok(texts.length > 20);
+  for (const f of texts) assert.ok(!/TestFlight|not in the App Store/i.test(readFileSync(join(root, 'dist', f), 'utf8')), f);
 });
 
 test('/pair/ on an iPhone says to type the code in the Autark app', async () => {
@@ -264,7 +283,7 @@ test('download overview lists every platform page', () => {
 
 // 18.11.2026 (a mail gateway marked mails with a link to the site as suspicious – a direct link to an installer): no address
 // 24.11.2026 (owner): the platform pages' big button downloads in one click. It points at /get/<id>, an address without a file name;
-// the Cloudflare worker (worker/worker.mjs) answers it with a redirect to the newest release file. The pages still name no file,
+// dist/_redirects (src/file-links.mjs) sends it to the reviewed file on GitHub. The pages still name no file,
 // and mails and posts keep linking to the platform page, not to /get/.
 const FILE_LINK = /(?:https?:)?\/\/[^"'\s<>)]*\.(?:exe|apk|dmg|AppImage|zip|msi)|releases\/(?:latest\/)?download\/(?!SHA256SUMS\.txt)[^"'\s<>)]*/i;
 test('no page links to an installer file; the buttons lead to a page here or to the release page', async () => {
@@ -273,12 +292,12 @@ test('no page links to an installer file; the buttons lead to a page here or to 
   assert.ok(home(rel).includes(`href="${site.url}/get/windows" data-dl="windows"`), 'the home button starts the Windows download in one click (/get/windows)');
   assert.ok(!home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button no longer goes through the Windows page first');
   for (const d of downloads) {
-    const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.page || d.id}/`;
+    const target = d.id === 'checksums' ? `${site.url}/${SUMS_PATH}` : `${site.url}/download/${d.page || d.id}/`;
     assert.doesNotMatch(target, /\.(?:exe|apk|dmg|AppImage|zip|msi)$/i, d.id);
   }
 });
 
-test('every download page the built files and facts name is a page that was built', () => {
+test('every download page the built files and facts name was built, and so was the checksums file', () => {
   const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
   const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
   const ids = new Set();
@@ -287,13 +306,15 @@ test('every download page the built files and facts name is a page that was buil
     for (const m of readFileSync(f, 'utf8').matchAll(/\/download\/([a-z0-9-]+)\//g)) ids.add(`/download/${m[1]}/`);
   }
   assert.ok(ids.size >= 3, 'found the download pages');
-  for (const path of ids) assert.ok(existsSync(join(siteDir, path, 'index.html')), `${path} is built`);
+  for (const path of ids) assert.ok(existsSync(join(siteDir, path, path.endsWith('/') ? 'index.html' : '')), `${path} is built`);
   assert.ok(!/download\/linux-deb\/|download\/mac-zip\//.test(readFileSync(join(siteDir, 'llms-full.txt'), 'utf8')), 'no link to a page that does not exist');
 });
 
 test('Android never asks to disable Play Protect and Windows explains how to verify the signer', () => {
   const pages = platformPages(rel);
-  assert.ok(!/Play Protect/i.test(pages.map((p) => p.html).join('')));
+  const android = pages.find((p) => p.slug === 'download/android').html;
+  assert.ok(android.includes('Keep Google Play Protect on. If it blocks the app, stop.'));
+  assert.doesNotMatch(android, /(?:disable|turn off|switch off) (?:Google )?(?:Play Protect|Auto Blocker)|switch it off/i);
   const win = pages.find((p) => p.slug === 'download/windows').html;
   assert.match(win, /Get-AuthenticodeSignature/);
   assert.match(win, /Status must be <strong>Valid<\/strong>/);
@@ -337,7 +358,7 @@ test('no text names "My day" or the old Work section, and Secure is described on
   }
 });
 
-test('Mac page: the version reads "<version> (macOS preview)" with the not-notarized line below it; the label follows the version from the release, other platforms have none', async () => {
+test('Mac page: the version reads "<version> (macOS preview)" with the notarization line below it; the label follows the version from the release, other platforms have none', async () => {
   for (const version of [rel.mac.version, '0.3.21']) {
     const macFile = platforms.find((p) => p.id === 'mac').file;
     const r = { ...rel, mac: { ...rel.mac, version }, sums: { ...rel.sums, [macFile]: 'a'.repeat(64) } }; // the overview table lists only files with a published SHA-256
@@ -353,7 +374,7 @@ test('Mac page: the version reads "<version> (macOS preview)" with the not-notar
   }
 });
 
-test('platform download buttons point to the site worker, not a GitHub file', () => {
+test('platform download buttons point to the /get/ address of the site, not a GitHub file', () => {
   const pages = Object.fromEntries(platformPages(rel).map((p) => [p.slug, p.html]));
   for (const id of ['windows', 'mac', 'linux', 'android']) {
     assert.ok(pages['download/' + id].includes(`href="${site.url}/get/${id}" data-dl="${id}"`), id);

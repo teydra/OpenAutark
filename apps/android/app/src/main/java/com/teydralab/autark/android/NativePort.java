@@ -7,7 +7,8 @@
 // SHOT_SIDE, JPEG 85, answered as 'shot' {data} or {error}) are handled here; 'card', 'switch', 'add', 'forget', 'leave' {id, all}
 // (Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page; 'status' says leave:true so the page offers it),
 // 'offers' and 'offerAdd' {key} (23.12.2026: the companies on the person's other devices; CompanyOffers answers 'offers' {list} and
-// 'offerAdded' {key, …}; 'status' says offers:true),
+// 'offerAdded' {key, …}; 'status' says offers:true), 'fullVersion' (24.12.2026: the person's tap on "Get" beside "Whole version" –
+// PhoneUseUpgrade.begin; 'status' says fullVersion:true only in the website's Lite app, never in Google Play's),
 // 'refused' (the PC refused the page), 'feedback.closed' (18.12.2026: the person closed the feedback form) and 'wake' {id, key, name} (W 19.11.2026: wake a closed PC through the
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
@@ -30,7 +31,7 @@
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
 // The phone's "Hey Autark" switches stand in the bubble alone (23.12.2026, TodoButton.renderSettings): no 'hotword' goes to the page any
 // more, and a page that never hears it shows no row for it (ui/lib/hotword.ts).
-// 22.12.2026 (AgentsHere, the website's full version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
+// 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
 // {on:false}, {remove:true}, {get:'claude'|'codex'} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
@@ -62,8 +63,9 @@
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
 // rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
-// 23.12.2026: the page starts the call of #/chat/<id>?call=1 only after asking {t:'call.opened'}, answered {t:'call.opened', chat} with
-// the chat whose call this app just opened ('' when none; OpenedCall: once); 'status' says callOpened:true.
+// 23.12.2026: the page starts the call of #/chat/<id>?call=1 only after asking {t:'call.opened'}, answered {t:'call.opened', chat, left} with
+// the chat whose call this app just opened ('' when none; OpenedCall: once) and the ms its bubble still waits (DotCall.startLeft);
+// 'status' says callOpened:true.
 // 22.12.2026 (task 2.1.110): 'signin' {id, url, port, path, state, open} – a plan's sign-in in this phone's browser, whose answer the app
 // takes itself (PhoneSignIn) – is answered 'signin.back' {id, query, pc?} or {id, error}, again to every new page until its 'signin.done'
 // {id}; 'status' says signIn:true. Without a port it only opens the page over the app until 'signin.done' (signInPage:true).
@@ -93,6 +95,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
+import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.phoneuse.MixedMic;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
@@ -127,6 +130,8 @@ final class NativePort {
         void leave(String id, boolean all);
         /** The page wants the companies this phone can add. */
         void offers();
+        /** The person wants the whole version in place of the website's Lite app (Settings › Devices). */
+        void fullVersion();
         /** The person tapped "Add to this phone" on the company with this public key. */
         void offerAdd(String key);
         /** The person closed the page's feedback form: a pairing parked behind the page shows again. */
@@ -274,10 +279,17 @@ final class NativePort {
     /** The app opens `route` in the page now: the call in it, if any, is this app's own. Main thread. */
     void opening(String route) { openedCall.put(PhoneRoutes.called(route), SystemClock.elapsedRealtime()); }
 
-    /** The chat whose call this app just opened ('' when none): the page starts the call of its address only for this chat. */
+    /** The chat whose call this app just opened ('' when none), and how long its bubble still waits for it (`left`, ms): the page
+     *  starts the call of its address only for this chat, and only in that time. */
     private void sendOpened() {
-        String chat = openedCall.take(SystemClock.elapsedRealtime());
-        try { send(new JSONObject().put("t", "call.opened").put("chat", chat == null ? "" : chat)); } catch (JSONException ignored) { /* never for a string */ }
+        long now = SystemClock.elapsedRealtime();
+        String chat = openedCall.take(now);
+        long left = DotCall.PHONE.startLeft(chat, now);
+        try {
+            JSONObject out = new JSONObject().put("t", "call.opened").put("chat", chat == null ? "" : chat);
+            if (left >= 0) out.put("left", left);
+            send(out);
+        } catch (JSONException ignored) { /* never for a string and a number */ }
     }
 
     /** The page answers a ring from another PC: the phone pins it there (PhoneConnection.pageTo) and the page hears
@@ -477,6 +489,7 @@ final class NativePort {
             if (floor != null) status.put("floor", floor.appOld ? "app" : "pc").put("floorPc", floor.pc);
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
             if (removed) status.put("removed", true);
+            if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
         } catch (JSONException error) { return; }
         send(status);
     }
@@ -609,6 +622,7 @@ final class NativePort {
             case "forget": listener.forget(); break;
             case "leave": { String id = text(in, "id"); if (id != null) listener.leave(id, in.optBoolean("all", false)); break; }
             case "offers": listener.offers(); break;
+            case "fullVersion": listener.fullVersion(); break;
             case "offerAdd": { String key = text(in, "key"); if (key != null) listener.offerAdd(key); break; }
             case "refused": listener.refused(); break;
             case "feedback.closed": listener.feedbackClosed(); break;
@@ -623,6 +637,7 @@ final class NativePort {
                 sendUsage();
                 break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
+            case "call.hungUp": DotCall.PHONE.hungUp(text(in, "chat")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), in.optBoolean("starting"), text(in, "held")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;

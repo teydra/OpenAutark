@@ -39,7 +39,7 @@ import { callTargets, type CallTarget } from './auto-target.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, STOP_WORDS, stops, verb } from './spoken-words.ts';
+import { COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -81,9 +81,9 @@ type Reads = (said: string, final: boolean, question?: ReadingAsk['question']) =
 
 /** `before`: what was dictated ahead of it, for the phone to keep. */
 const act = (kind: 'call' | 'join', target: CallTarget, before = ''): SpokenCommand => ({ kind, conversationId: target.id, name: target.name, ...(before ? { text: before } : {}) });
-/** Who a question back names: the one the model picked is always among them, however many names are like the other. */
+/** Who a question back names: the one the model picked is always among them, however many names are like the other. "Call Thomas Berger. No, Maier.": Thomas Maier comes before the other Maiers. */
 const beside = (others: readonly CallTarget[], picked: CallTarget): CallTarget[] => {
-  const among = [...new Set([...others, picked])];
+  const first = plain(picked.name)[0], among = [...new Set([...others.filter((one) => one !== picked && plain(one.name)[0] === first), ...others, picked])];
   return among.indexOf(picked) < ASK_NAMES ? among : [...among.slice(0, ASK_NAMES - 1), picked];
 };
 const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id' | 'name'>[], about = ''): SpokenCommand =>
@@ -91,7 +91,7 @@ const ask = (action: SpokenAsk['action'], targets: readonly Pick<CallTarget, 'id
 const toOf = ({ kind, id, name, people }: Pick<SpokenPlace, 'kind' | 'id' | 'name' | 'people'>): SpokenTo => ({ kind, id, name, ...(people ? { people } : {}) });
 /** An answer to a question back: which one, yes, no, and the words around them that say nothing of their own. */
 const NTH = [/^(first|erste[nrs]?|eins|1)$/, /^(second|zweite[nrs]?|zwei|two|2)$/, /^(third|dritte[nrs]?|drei|three|3)$/];
-const YES = /^(ja|jo|yes|yeah|yep|genau|richtig|right|correct|sure|ok|okay)$/;
+const YES = /^(ja|jo|jep|jup|jawohl|gerne?|naturlich|yes|yeah|yep|yup|genau|richtig|right|correct|sure|absolutely|definitely|ok|okay|oui|si|certo|sim|tak|evet)$/; // no "klar" and no "claro": Clara is heard so
 /** After "Call whom?" these are a wish of their own. */
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']);
 const clipped = (words: string, most = START_CHARS + END_CHARS): string => (words.length <= most ? words : `${words.slice(0, START_CHARS)} … ${words.slice(-END_CHARS)}`);
@@ -206,7 +206,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   };
   /** The question back about a call that must not start as it was read (unheard, uncalled); undefined when it may. While somebody still speaks, and in a longer dictation, it is no question either. */
   const whomOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand | undefined => {
-    const others = unheard(target, all, text, reading) ?? (kindOf(target, reading.want) === 'call' && uncalled(target, text) ? [] : undefined);
+    const others = unheard(target, all, text, reading) ?? (kindOf(target, reading.want) === 'call' && uncalled(target, all, text) ? [] : undefined);
     if (!others) return undefined;
     const kept = keptBy(text, reading, target, others);
     if (input.amid || !(short || reading.back) || (kept && !input.places)) return rest;
@@ -268,7 +268,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const hits = inMeetings.length ? inMeetings : named;
   const called = new Set(hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count)));
   const alone = said.every((word) => FILLER.has(word) || called.has(word) || word === heard?.heard);
-  const wants = short && !(heard?.heard && !alone) ? heard : undefined; // "it is cold, Thomas is ill": a bent verb with more around it is a word
+  const wants = short && !(heard?.heard && !alone) && !ringsMe(said) && !hits.some((hit) => theyRing(words, hit.from, hit.count)) ? heard : undefined; // "it is cold, Thomas is ill": a bent verb with more around it is a word
   const behind = said.slice(Math.max(0, ...hits.map((hit) => hit.from + hit.count))); // "Call Thomas and then I would like" is no order yet
   if (wants && alone && !(input.amid && behind.some((word) => word !== 'an'))) {
     if (hits.length) return hits.length === 1 && hits[0].full ? act(wants.kind, hits[0].target) : ask(wants.kind, hits.map((hit) => hit.target));

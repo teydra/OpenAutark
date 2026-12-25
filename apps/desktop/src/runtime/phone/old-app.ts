@@ -16,7 +16,7 @@ export const SHORTCUTS_SINCE = '0.3.76-beta.8';
 export const SHOW_SINCE = '0.3.76-beta.8';
 const NO_SHOW = 'The Autark app on this phone does not know show yet; it needs an app newer than 0.3.76-beta.7. So I press lock, then wakeup: the cover goes, and the person unlocks the phone themselves.';
 /** True for every phone that does not know the step: an older app from our site, and the Google Play edition, which never has it. */
-export const NEEDS_CODE_APP = 'The Autark app on this phone cannot run code: that needs the newest one from openautark.com on an Android phone (it updates itself; the edition from Google Play has no code field). Nothing ran.';
+export const NEEDS_CODE_APP = 'This version of Autark cannot run code on this phone. The Google Play edition has no code field. Nothing ran.';
 /** The first version that has phone.script: an older PC that holds the phone gets no call. The one place that names it. */
 export const SCRIPT_SINCE = '0.3.76-beta.8';
 

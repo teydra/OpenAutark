@@ -1,10 +1,11 @@
 import { page } from '../layout.mjs';
+import { legalPlain } from '../legal-plain.mjs';
 // Restores the existing feedback notice as a build-discovered page; no sending or collection.
 // 18.11.2026: section #meeting-server – what the meeting server (services/remote-relay) and the direct connections
 // between a person's devices process; the app's Settings › Devices › Connection links here.
 export const legalOperator = "Meral Anna Hees, Ludwig-Richter-Straße 4a/Top3, 5026 Salzburg, Austria";
-export default function privacy(rel) {
- return page({slug: 'privacy', rel, title: 'Privacy', description: "How Autark connects your devices, handles the calendars you connect and voluntary app feedback, counts downloads and use anonymously, and what this website collects.", body: () => `
+// What the page is made of: /privacy/ in the site's frame, /legal/privacy/ without it (src/legal-plain.mjs).
+const doc = {title: 'Privacy', description: "How Autark connects your devices, handles the calendars you connect and voluntary app feedback, counts downloads and use anonymously, and what this website collects.", body: () => `
 
 <section class="phero"><div class="wrap">
   <nav class="phero__crumbs" aria-label="Breadcrumb"><a href="/">Autark</a><span>/</span><span>Privacy</span></nav>
@@ -90,7 +91,8 @@ export default function privacy(rel) {
 
         <h2 id="website">This website</h2>
         <p>openautark.com is a static website served through Cloudflare. It sets no cookies and loads no advertising, analytics or third-party scripts. The anonymous download count described above is sent only when you click a download button. Cloudflare also uses Network Error Logging: supporting browsers remember for up to 7 days that, if a request to this site fails, they should send Cloudflare a report with the address requested and technical details of the failure. Cloudflare says it derives your network, country and metro area from the IP address of such a report and does not store the address.</p>
-        <p><strong>Connection data.</strong> The website and the downloads are delivered by Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, USA; the download files are kept in our Cloudflare storage (R2). To send you a page or a file, Cloudflare processes technical connection data such as your IP address, the time, the address requested and your browser's user agent. Our download service writes no request logs of its own. Through our Cloudflare account we can look at request and security data, including IP addresses, for up to 31 days.</p>
+        <p><strong>Connection data.</strong> The website is delivered by Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, USA: its pages, the list of checksums, and the installer the Microsoft Store takes from us, which is kept in our Cloudflare storage (R2). To send you a page or a file, Cloudflare processes technical connection data such as your IP address, the time, the address requested and your browser's user agent. Our site writes no request logs of its own. Through our Cloudflare account we can look at request and security data, including IP addresses, for up to 31 days.</p>
+        <p id="downloads-github"><strong>Downloads come from GitHub.</strong> The app files are kept in the public releases of our repository at GitHub. When you click a download button, this site sends your browser on to GitHub, which then receives technical connection data such as your IP address, the time, the file requested, your browser's user agent and, depending on your browser, that you came from this website. GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, USA, and GitHub B.V., Prins Bernhardplein 200, 1097 JB Amsterdam, the Netherlands, process this data as a controller in their own right, as the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub Privacy Statement</a> describes; there GitHub also says that it is certified under the EU-U.S. Data Privacy Framework. GitHub shows us how often a file was downloaded, not by whom.</p>
         <p><strong>Why.</strong> To deliver the pages and files you ask for and to keep them working and protected against misuse (legitimate interest, Article 6(1)(f) GDPR).</p>
         <p><strong>Processor.</strong> Cloudflare processes this data for us under its <a href="https://www.cloudflare.com/cloudflare-customer-dpa/" rel="noopener">Data Processing Addendum</a>, with the <a href="https://www.cloudflare.com/gdpr/subprocessors/cloudflare-services/" rel="noopener">sub-processors</a> it lists. To run and secure its own network it also uses network data under its own responsibility, as its <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">privacy policy</a> describes.</p>
         <p><strong>Transfers and storage.</strong> Cloudflare runs a worldwide network, so data can be processed outside the EU, including in the USA. Cloudflare, Inc. is certified under the <a href="https://www.dataprivacyframework.gov/list" rel="noopener">EU-U.S. Data Privacy Framework</a>, for which the European Commission has adopted an adequacy decision; if the certification lapses, the Standard Contractual Clauses in the addendum apply. Cloudflare keeps its own logs and network data as long as its purposes and legal obligations require.</p>
@@ -101,5 +103,8 @@ export default function privacy(rel) {
     </div>
   </div>
 </section>
-`});
+`};
+export default function privacy(rel) {
+ return page({slug: 'privacy', rel, ...doc});
 }
+export const extra = () => legalPlain('privacy', doc);

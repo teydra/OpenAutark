@@ -36,7 +36,7 @@ const NAMES = {
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
-// Whether the DMG is stored is a separate fact (MAC_DMG in worker/release-map.mjs), so switching needs no upload;
+// Whether the release has the DMG is a separate fact (MAC_DMG in worker/release-map.mjs), so switching needs no upload;
 // /get/mac-zip is always the ZIP. Button, install steps, hash command and llms.txt follow this one value, and
 // release-check.mjs stops the build when worker/release-map.mjs does not match it.
 export const MAC_DOWNLOAD = 'dmg';
@@ -103,13 +103,30 @@ export const release = {
       "version": "0.3.75",
       "date": "2026-12-22",
       "sizeMb": 7
+    },
+    "androidFull": {
+      "version": "0.3.75",
+      "date": "2026-12-22",
+      "sizeMb": 7
     }
   },
 };
 
+// The app's pages in the stores. `play` stays empty until people can really install the app from Google Play; then
+// 'https://play.google.com/store/apps/details?id=com.teydralab.autark.android' goes in here, and /download/android/ shows
+// Google Play as its main button and the direct download as the second (platform.mjs; test/android.test.mjs has both states).
+export const stores = {
+  apple: 'https://apps.apple.com/app/id6842164989',
+  microsoft: 'https://apps.microsoft.com/store/detail/XPDC6KN7QFTL32',
+  play: '',
+};
+// false: joining a company with its Company ID does not work on the iPhone yet, and the site says so (iphoneCodeNote in
+// data/install.mjs). true, once the released iPhone app can do it: that sentence leaves every page.
+export const IPHONE_COMPANY_ID = false;
+
 // Every platform, in the order the site shows them: PC first, then phone.
 // Each gets its own page at /download/<id>/ with one big button and the install steps (build.mjs).
-// `file` is the release asset behind the button; the iPhone has none (the native app comes through TestFlight).
+// `file` is the release asset behind the button; the iPhone has none (its button opens the App Store).
 export const platforms = [
   { id: 'windows', kind: 'pc', os: 'Windows', icon: 'windows', detail: 'Windows 10/11 · x64 installer', file: NAMES.files.windows },
   { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: `Universal · Apple silicon + Intel · ${macDownload.label}`, file: macDownload.file, alt: { label: 'ZIP', file: NAMES.files.macZip },
@@ -117,14 +134,14 @@ export const platforms = [
     versionLabel: 'macOS preview', versionNote: 'Apple notarized the app in both the DMG and ZIP.' },
   { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · .deb or AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },
-  { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'Native app · TestFlight · iOS 17 or newer', file: null },
+  { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'App Store · iOS 17 or newer', file: null },
 ];
 export const platformKinds = [{ id: 'pc', label: 'PC' }, { id: 'phone', label: 'Phone' }];
 
-// The site's own stable file addresses: /get/<id> redirects (vercel.json, plus a small page for other
-// hosts) to the release channel above, so when the repository changes, links in posts, in the app and in
-// search results keep working. The older /download/<id> addresses keep working too: windows, mac, linux
-// and android are the platform pages now, checksums still redirects to the file.
+// The site's own stable file addresses: /get/<id> redirects to the reviewed file in its GitHub release
+// (file-links.mjs), so when the repository changes, links in posts, in the app and in search results keep
+// working. The older /download/<id> addresses keep working too: windows, mac, linux and android are the
+// platform pages now, checksums still redirects to the file.
 export const downloads = [
   ...platforms.filter((p) => p.file).map(({ id, os, detail, file }) => ({ id, os: id === 'linux' ? 'Linux (AppImage)' : os, detail: id === 'linux' ? 'x64 · AppImage' : detail, file, path: `get/${id}` })),
   { id: 'mac-zip', os: 'macOS (ZIP)', detail: 'Universal · Apple silicon + Intel · ZIP', file: NAMES.files.macZip, page: 'mac', path: 'get/mac-zip' },
@@ -194,6 +211,7 @@ export const pages = [
 ];
 
 // Pages that moved. The old address keeps working: a redirect on Vercel and a small page on any other host.
+// /app/ was the iPhone web app until 17.12.2026; its Home Screen icons still open that address.
 export const movedPages = [{ from: 'safety', to: 'access' }, { from: 'app', to: 'download/iphone' }];
 
 // Pages that are built but stay out of the sitemap and search results (robots noindex).

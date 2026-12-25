@@ -51,11 +51,27 @@ public final class CodeAttemptTest {
         check(page.contains("private static final CodeAttempt attempt = new CodeAttempt();"), "a page made anew goes on with the same attempt");
         String drawn = between(page, "private void render() {", "private void approve() {");
         check(drawn.contains("toggle.setOnCheckedChangeListener(") && !drawn.contains("toggle.setOnClickListener("), "a pulled switch does what a tapped one does");
-        check(drawn.indexOf("toggle.setChecked(on);") < drawn.indexOf("toggle.setOnCheckedChangeListener("), "and drawing it does nothing");
+        int shown = drawn.indexOf("toggle.setChecked(on);");
+        check(shown >= 0 && shown < drawn.indexOf("toggle.setOnCheckedChangeListener("), "and drawing it shows what holds and does nothing");
+        String changed = between(drawn, "toggle.setOnCheckedChangeListener(", "});");
+        check(changed.contains("if (now) { toggle.setChecked(false); approve(); return; }"), "On goes back until Android has asked the person");
+        check(changed.contains("= CodeSwitch.set(this, device, false);"), "Off is stored");
+        check(changed.contains("AgentCode.end(device);"), "and ends what runs");
+        check(drawn.contains("status.setText(said);"), "the page says what the last try came to");
+        check(between(page, "protected void onPause() {", "private void render() {").contains("if (!isChangingConfigurations()) said = \"\";")
+            && page.contains("state.putCharSequence(SAID, said);") && page.contains("said = saved.getCharSequence(SAID, \"\");"), "also after the phone was turned");
+        String door = read(code.resolve("AgentCode.java")), request = between(door, "public static void request(", "private static void free()");
+        int taken = request.indexOf("current = run = new CodeRun("), looked = request.indexOf("else if (!CodeSwitch.on(app, device)) run.stop(\"off\", CodeSwitch.OFF);");
+        check(taken > 0 && taken < looked && looked < request.indexOf(".start();"), "a switch that moved while the code came in is seen before it starts");
+        check(between(door, "static void recheck(Context context) {", "public static void stopped()")
+            .contains("CodeRun run = running(null);\n        if (run != null && !CodeSwitch.on(context, run.device)) end(run.device);"), "a moved switch ends what is not allowed any more, whoever it runs for");
         int on = 0;
         try (Stream<Path> files = Files.walk(code)) {
-            for (Path file : (Iterable<Path>) files.filter(each -> each.toString().endsWith(".java"))::iterator)
-                on += read(file).split("CodeSwitch\\.set\\((?![^;]*, false\\))", -1).length - 1;
+            for (Path file : (Iterable<Path>) files.filter(each -> each.toString().endsWith(".java"))::iterator) {
+                String text = read(file);
+                on += text.split("CodeSwitch\\.set\\((?![^;]*, false\\))", -1).length - 1;
+                check(file.endsWith("CodeSwitch.java") || !text.contains("CodeSwitch.FILE") && !text.contains("\"agent_code\""), "only CodeSwitch opens the file with the yes: " + file.getFileName());
+            }
         }
         check(on == 1, "and nothing else turns it on");
     }

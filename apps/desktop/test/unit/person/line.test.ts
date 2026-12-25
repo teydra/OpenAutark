@@ -3,7 +3,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { digestOf, entryId, Line, type LineDeps } from '../../../src/runtime/person/line.ts';
+import { digestOf, entryId, Line, MAX_WAITING, type LineDeps } from '../../../src/runtime/person/line.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import type { SecureChannel } from '../../../src/runtime/devices/channel.ts';
 import { fromB64url } from '../../../src/runtime/devices/keys.ts';
@@ -20,7 +20,7 @@ async function three(t: TestContext) {
   const { store } = tablet.pc;
   const notes = new Notes(store.notes);
   /** A line of the tablet to that device, without a network: what it hears, and what it sends. */
-  const from = (key: string, { given = { list: store.look().list ?? [] } as Given, refused = 0 } = {}) => {
+  const from = (key: string, { given = { list: store.look().list ?? [] } as Given, refused = 0, turn = (work: () => void) => work() } = {}) => {
     const sent: { t: string }[] = [];
     let hear: (message: unknown) => void = () => undefined;
     let closed = false;
@@ -28,7 +28,7 @@ async function three(t: TestContext) {
     new Line(channel, {
       store, notes, clock: { now: () => 1_000 } as LineDeps['clock'], card: () => ({ name: 'Tablet', kind: 'pc' }), changed: () => undefined, noted: () => undefined,
       speaker: { give: () => given, take: () => ({ news: 0, refused, useless: 0 }), hear: () => undefined } as unknown as LineDeps['speaker'],
-    }, { may: () => true, spend: () => true }, (work) => work());
+    }, { may: () => true, spend: () => true }, turn);
     return { says: (message: object) => hear(message), sent, closed: () => closed };
   };
   return { office: office.pc.me, laptop: laptop.pc.me, tablet, me: tablet.pc.me, notes, from, list: () => store.look().list ?? [] };
@@ -99,4 +99,26 @@ test('a list is answered once, and words this version does not know are left alo
   assert.deepEqual(known.sent.map(({ t: kind }) => kind), ['have']);
   for (const odd of [undefined, null, 'list', 7, [], {}, { t: 'pair' }, { t: 'sign', data: 'x' }]) known.says(odd as object);
   assert.equal(known.sent.length, 1);
+});
+
+test('what waits for its turn has an end: with one more the line closes, and nothing of what waited is heard', async (t) => {
+  const { laptop, notes, from, list } = await three(t);
+  const turns: (() => void)[] = [];
+  const turn = (work: () => void) => { turns.push(work); };
+  const said = { t: 'list', v: 1, list: list(), card: { name: 'Flood', kind: 'pc' }, cards: {}, agents: {} };
+  const flood = from(laptop, { turn });
+  for (let i = 0; i < MAX_WAITING; i++) flood.says(said);
+  assert.equal(flood.closed(), false);
+  flood.says({ t: 'later version' });
+  assert.equal(flood.closed(), true, 'words this version does not know wait as well');
+  for (const work of turns.splice(0)) work();
+  assert.deepEqual([flood.sent, notes.read().cards[laptop]], [[], undefined]);
+
+  // As many as may wait are all heard, one after the other in their order, and then there is room for as many again.
+  const honest = from(laptop, { turn });
+  for (let round = 1; round <= 2; round++) {
+    for (let i = 1; i <= MAX_WAITING; i++) honest.says({ ...said, card: { name: `Laptop ${round}.${i}`, kind: 'pc' } });
+    for (let i = 1; i <= MAX_WAITING; i++) { turns.shift()!(); assert.equal(notes.read().cards[laptop]?.name, `Laptop ${round}.${i}`); }
+  }
+  assert.deepEqual([honest.closed(), honest.sent.length, turns.length], [false, 2 * MAX_WAITING, 0]);
 });
