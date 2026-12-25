@@ -1,4 +1,4 @@
-// The company beside the emulator, for join.mjs and switch.mjs: its own meeting server and the real headless runtime as its PC, and
+// The company beside the emulator, for join.mjs, switch.mjs, asks.mjs and others: its own meeting server and the real headless runtime as its PC, and
 // the book of a proof: its steps, what was seen in words (summary.txt) and how it ends.
 // Owns: starting and stopping both, the wait for something to become so. Never: a real company, account or meeting server.
 
@@ -60,13 +60,18 @@ export async function meetingServer(relayDir) {
   });
 }
 
-/** The company's PC. Its data folder stays between two starts, so it can be switched off and on. */
+/** The company's PC. Its data folder stays between two starts, so it can be switched off and on. A further runtime has a `name`
+ *  of its own and says whom it `finds` in the network (WORKFORCE_DISCOVERY_TARGETS: the address it answers at, then those it looks at). */
 export class Pc {
-  constructor({ relayUrl, appRoot, out }) { Object.assign(this, { relayUrl, appRoot, out }); this.data = path.join(out, 'pc'); this.starts = 0; mkdirSync(this.data, { recursive: true }); }
+  constructor({ relayUrl, appRoot, out, name = 'pc', finds = '127.0.0.2' }) {
+    Object.assign(this, { relayUrl, appRoot, out, name, finds });
+    this.data = name === 'pc' ? path.join(out, 'pc') : path.join(out, 'pcs', name);
+    this.starts = 0; mkdirSync(this.data, { recursive: true });
+  }
   async start() {
     const running = startRuntime({ appRoot: this.appRoot, data: this.data, cwd: this.data, args: ['--relay', this.relayUrl, '--log'],
       // a listener like any PC's (without one it takes no join), but no hello into this machine's own network
-      env: { WORKFORCE_WORKSPACE: path.join(this.data, 'workspace'), WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2' } });
+      env: { WORKFORCE_WORKSPACE: path.join(this.data, 'workspace'), WORKFORCE_DISCOVERY_TARGETS: this.finds } });
     const { port, token } = await running.ready;
     this.child = running.child; this.stderr = running.stderr; this.starts += 1;
     this.call = rpcTo(port, token);
@@ -77,7 +82,7 @@ export class Pc {
   /** Off: the process is gone, as when somebody pulls the plug (`hard`) or shuts the PC down. */
   async stop(hard = false) {
     const child = this.child; this.child = undefined;
-    writeFileSync(path.join(this.out, `pc-${this.starts}.log`), this.stderr());
+    writeFileSync(path.join(this.out, `${this.name}-${this.starts}.log`), this.stderr());
     if (!child || child.exitCode !== null) return;
     const gone = new Promise((resolve) => child.once('exit', resolve));
     child.kill(hard ? 'SIGKILL' : 'SIGTERM');
