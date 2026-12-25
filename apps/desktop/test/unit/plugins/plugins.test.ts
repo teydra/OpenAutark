@@ -59,6 +59,23 @@ const until = async (what: () => boolean, ms = 5000): Promise<void> => {
 };
 const code = (expected: string) => (error: unknown): boolean => (error as { code?: string }).code === expected;
 
+test('one plugin never takes the list from the others: a page with faults without end, and a folder that cannot be read', async (t) => {
+  const { list, write, call, plugins, state } = setup(t);
+  write('good/index.html', '<title>Good</title>hello');
+  write('endless/index.html', Array.from({ length: 200_000 }, (_, i) => `<a href=${i}.html>x</a>`).join(''));
+  assert.deepEqual((await list()).map((item) => item.id).sort(), ['endless', 'good']);
+
+  const inside = plugins as unknown as { look(id: string, folder: string): Promise<unknown> };
+  const look = inside.look.bind(plugins);
+  inside.look = async (id, folder) => { if (id === 'endless') throw new Error('the disk is gone'); return look(id, folder); };
+  const [endless, good] = (await list()).sort((a, b) => (a.id < b.id ? -1 : 1));
+  assert.equal(good.title, 'Good');
+  assert.equal(endless.problem, 'This plugin cannot be read: the disk is gone.');
+  assert.equal(endless.dashboard, undefined);
+  await call('plugins.remove', { id: 'endless' });
+  assert.equal(state.bin.length, 1, 'and it can still be removed');
+});
+
 test('from an empty folder to a dashboard, one step after the other', async (t) => {
   const { list, write, call, dir } = setup(t);
   assert.deepEqual(await list(), [], 'no folder yet');

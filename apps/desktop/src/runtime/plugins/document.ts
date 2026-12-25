@@ -30,10 +30,10 @@ const SCRIPT_TYPE = /^(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma)scrip
 /** Files a browser cannot run before they are built. */
 const SOURCE_FILE = /\.(?:tsx?|jsx|vue|svelte)$/i;
 /** Attributes that name a file, by tag. */
-const FILE_ATTRIBUTES: Record<string, readonly string[]> = {
+const FILE_ATTRIBUTES = new Map<string, readonly string[]>(Object.entries({
   img: ['src'], source: ['src'], video: ['src', 'poster'], audio: ['src'], track: ['src'], input: ['src'],
   image: ['href', 'xlink:href'], body: ['background'], table: ['background'], td: ['background'],
-};
+}));
 
 /**
  * Builds the page `page` (its path in the folder). Undefined: there is no such file, or it cannot be read. An empty `html`:
@@ -48,7 +48,10 @@ export function buildDocument(files: PluginFiles, page: string, options: { inter
       new Page({ files, notes: new Notes(options.internet), root: folderOf(page) }, page).build(decodeText(read.bytes).replace(/^\ufeff/, ''))
     ));
     if (built !== 'late') return built.value;
-  } catch (error) { note = `${page} cannot be put together: ${short(error instanceof Error ? error.message : String(error))}.`; }
+  } catch (error) {
+    const why = error instanceof RangeError ? 'its files lead into one another too deep, or grow too large' : short(error instanceof Error ? error.message : String(error));
+    note = `${page} cannot be put together: ${why}.`;
+  }
   return { html: '', notes: [note] };
 }
 
@@ -86,7 +89,7 @@ class Page {
       last = tag.raw?.end ?? tag.end;
     }
     out.push(html.slice(last));
-    if (this.waiting.length) out.splice(bodyEnd ?? pageEnd ?? out.length, 0, ...this.waiting);
+    if (this.waiting.length) out.splice(bodyEnd ?? pageEnd ?? out.length, 0, this.waiting.join(''));
     return { html: out.join(''), ...(title !== undefined ? { title } : {}), notes: this.parts.notes.list };
   }
 
@@ -170,7 +173,7 @@ class Page {
     for (const item of tag.attributes) {
       if (item.value === undefined) continue;
       let text: string | undefined;
-      if (FILE_ATTRIBUTES[tag.name]?.includes(item.name)) text = builtIn(this.parts, item.value, this.page);
+      if (FILE_ATTRIBUTES.get(tag.name)?.includes(item.name)) text = builtIn(this.parts, item.value, this.page);
       else if (item.name === 'srcset' && (tag.name === 'img' || tag.name === 'source')) text = this.srcset(item.value);
       else if (item.name === 'style' && /url\(/i.test(item.value)) text = buildCss(this.parts, item.value, this.page);
       if (text !== undefined && text !== item.value) changed.set(item.name, text);
