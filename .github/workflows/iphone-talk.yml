@@ -1,0 +1,95 @@
+# Throwaway, never merged: the iPhone app with a made-up company and a stand-in for the PC inside it, built for a rented test iPhone.
+name: iPhone talk (throwaway)
+on:
+  push:
+    branches: ['ci/iphone-talk-*']
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: macos-15
+    timeout-minutes: 65
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: The app's own phone interface
+        run: |
+          bash Tools/build-ui.sh
+          test -f build/ui/index.html && test -f build/ui/ui.json
+
+      - name: Xcode and the project
+        run: |
+          # the rented iPhone runs tests of Xcode 26.2, so that one comes first
+          for v in 26.2 26.2.0 26.3; do if [ -d "/Applications/Xcode_$v.app" ]; then sudo xcode-select -s "/Applications/Xcode_$v.app"; break; fi; done
+          xcodebuild -version; ls -d /Applications/Xcode_26*
+          mkdir "$RUNNER_TEMP/xcodegen-dl"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen-dl/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen-dl/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen-dl/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dl"
+          "$RUNNER_TEMP/xcodegen-dl/xcodegen/bin/xcodegen" generate
+
+      - name: Build for a real iPhone
+        run: |
+          xcodebuild build-for-testing -project Autark.xcodeproj -scheme Lab -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO \
+            > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:|BUILD|FAILED' "$RUNNER_TEMP/build.log" | sort -u | head -60; exit 1; }
+          tail -3 "$RUNNER_TEMP/build.log"
+          cd "$RUNNER_TEMP/dd/Build/Products"
+          ls . Debug-iphoneos
+          app=Debug-iphoneos/Autark.app; runner=Debug-iphoneos/LabTests-Runner.app
+          ls "$app" "$app/PlugIns" "$app/Frameworks" || true
+          for b in "$app"/PlugIns/*.appex "$app"/Frameworks/*.framework "$app"/Frameworks/*.dylib "$app" "$runner"/Frameworks/*.framework "$runner"/Frameworks/*.dylib "$runner"/PlugIns/*.xctest "$runner"; do
+            if [ -e "$b" ]; then codesign -f -s - "$b"; fi
+          done
+          plutil -p ./*.xctestrun
+          mkdir "$RUNNER_TEMP/out"
+          zip -qry "$RUNNER_TEMP/out/lab-device.zip" "$app" "$runner" ./*.xctestrun
+          ls -l "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-device
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: One short try in the simulator (the app starts, the stand-in answers, the log can be read)
+        timeout-minutes: 38
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          best = None
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              if "SimRuntime.iOS-26" not in runtime: continue
+              version = tuple(int(part) for part in runtime.split("SimRuntime.iOS-")[1].split("-"))
+              for device in devices:
+                  if device["name"].startswith("iPhone"):
+                      rank = (version <= (26, 3), version, "SE" in device["name"], device["name"])
+                      if best is None or rank > best[0]: best = (rank, device["udid"])
+          sys.stderr.write("%s\n" % (best[0],)); print(best[1])')
+          xcrun simctl bootstatus "$UDID" -b | tail -1
+          xcodebuild build-for-testing -project Autark.xcodeproj -scheme Lab -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO \
+            > "$RUNNER_TEMP/sim.log" 2>&1 || { grep -E 'error:|BUILD|FAILED' "$RUNNER_TEMP/sim.log" | sort -u | head -40; exit 1; }
+          run=$(ls "$RUNNER_TEMP"/sim/Build/Products/*.xctestrun)
+          python3 Tools/lab-plan.py "$run" 'setup;siriOn;make|Talk to Autark;choose|Run Talk to Autark|Talk to Autark;set|solo,passcode;opened|5|siriq:@=Buy milk tomorrow;opened|5|siriq:@=HOME;set|solo;opened|5|siri:@;free|5|siri:@;set|solo,passcode,also;opened|5|siriq:@=Call the baker'
+          xcodebuild test-without-building -xctestrun "$run" -destination "id=$UDID" -resultBundlePath "$RUNNER_TEMP/lab.xcresult" > "$RUNNER_TEMP/test.log" 2>&1 || true
+          mkdir "$RUNNER_TEMP/seen"; cp "$RUNNER_TEMP/test.log" "$RUNNER_TEMP/seen/"
+          grep -E 'LAB |error:|\*\* ' "$RUNNER_TEMP/test.log" | cut -c1-900 | head -400
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/lab.xcresult" --output-path "$RUNNER_TEMP/seen" > /dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: lab-simulator
+          path: ${{ runner.temp }}/seen
+          if-no-files-found: ignore
+          retention-days: 2
