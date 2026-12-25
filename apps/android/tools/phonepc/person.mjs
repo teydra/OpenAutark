@@ -81,6 +81,7 @@ export class Person {
       'global development_settings_enabled 1'].map((one) => `settings put ${one}`).join('; '));
     await until(() => this.nodes(), (nodes) => nodes.length > 0, 'the screen to be read', 60_000, 3000);
     await mine(`locksettings set-pin ${PIN}`);
+    if (process.env.PIN_SHORT_ONCE) throw new Error('no fingerprint was taken'); // the proof of the PIN page needs the PIN
     await mine('am start -a android.settings.FINGERPRINT_ENROLL'); await sleep(3000);
     for (let look = 0; !/"count":[1-9]/.test(await mine('dumpsys fingerprint')); look += 1) {
       need(look < 45, `no fingerprint was taken; there stands: ${clip(await this.words(), 400)}`);
@@ -102,7 +103,7 @@ export class Person {
     };
     const asked = await until(words, (there) => typeof there === 'string' && there !== '', 'Android to ask who it is', 15_000, 700).catch(() => '');
     for (let go = 1; asked; go += 1) {
-      if (byFinger) await finger(); else { if (go > 1) await key('DEL '.repeat(8).trim()); await this.typesPin(); } // what is left of a try goes first
+      if (byFinger) await finger(); else { if (go > 1) await key('DEL '.repeat(8).trim()); if (process.env.PIN_SHORT_ONCE && !this.wasShort) { this.wasShort = true; this.fact('typed only 25 on purpose'); await mine('input text 25'); await sleep(400); await key('ENTER'); } else await this.typesPin(); } // what is left of a try goes first
       if (await until(words, (there) => there === '', 'that page to go', 8000, 700).catch(() => 'still there') === '') { if (go > 1) this.fact(`Android's page took the ${byFinger ? 'finger' : 'PIN'} at try ${go}`); break; }
       need(go < 3, `the ${byFinger ? 'finger' : 'PIN'} was not taken three times; there stands: ${clip(await this.words(), 400)}`); // after five Android makes one wait
     }
