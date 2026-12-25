@@ -124,7 +124,7 @@ export const ranked = <T extends Address>(orders: readonly T[], self: Side): T[]
   return [...orders].sort((a, b) => rank(a) - rank(b) || (a.orderer < b.orderer ? -1 : a.orderer > b.orderer ? 1 : 0));
 };
 
-/** The order a plugin came here by; none when the person installed it on this PC. */
+/** The order a plugin came here by; none when the person installed it here or ordered it for their own PCs. */
 export type CameBy = Pick<Address, 'orderer'> & { on: Scope['on'] };
 
 const isOwn = (came: CameBy, self: Side): boolean => came.orderer === self.user.ref && came.on !== 'company';
@@ -133,11 +133,12 @@ export const forCompany = (came: CameBy | undefined, self: Side): came is CameBy
 
 /**
  * What stands about how a plugin came here once this order has installed or updated it. What lay here because the person
- * wanted it stays theirs, whoever updates it; what came by a CEO's order can come to be for more PCs, never for fewer.
+ * wanted it stays theirs, whoever updates it, and also from an order of their own once the PC is somebody else's; what came
+ * by a CEO's order can come to be for more PCs, never for fewer.
  */
 export function cameNow(order: Address, here: { came?: CameBy } | undefined, self: Side): CameBy | undefined {
   const by: CameBy = { orderer: order.orderer, on: order.scope.on };
-  if (!here) return by;
+  if (!here) return isOwn(by, self) ? undefined : by;
   const { came } = here;
   if (!forCompany(came, self) || isOwn(by, self)) return came;
   return WIDTH[by.on] > WIDTH[came.on] ? by : came;

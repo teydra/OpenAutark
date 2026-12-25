@@ -1,7 +1,8 @@
 // How this PC is, as its two reports say it. `own` goes to the person's other PCs: every plugin here with what a list needs,
 // and every bar that is kept here. `company` goes to the CEOs' PCs and names only what a CEO or the whole company ordered,
 // under its name in the store: what somebody installed for themselves is nobody else's business. An order that met such a
-// plugin says that it stays theirs, since a CEO who installs or removes one has to know; not its version, nor whether it runs.
+// plugin says that it stays theirs, since a CEO who installs or removes one has to know; not its version, nor whether it runs,
+// nor that they changed its files.
 // Owns: what stands in them. Never: a row, or who gets one (rules.ts).
 
 import type { PluginInfo } from '../../../shared/api/methods-plugins.ts';
@@ -58,7 +59,8 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
   const absent = (orders: readonly Noted[], said: ReadonlySet<string>): ReportLine[] => [...new Set(orders.map(({ order }) => order.plugin))].filter((plugin) => !said.has(plugin)).sort()
     .map((store) => ({ folder: nameOf(store), store, is: 'absent' as const, ...newest(orders, store, self) }));
   own.push(...absent(noted, here));
-  company.push(...absent(companyOrders, forThem));
+  company.push(...absent(companyOrders, forThem).map((line): ReportLine => (here.has(line.store) && line.order?.why === 'changed'
+    ? { ...line, order: { id: line.order.id, stage: 'ended', why: 'own' } } : line)));
   const bars = [...now.bars].sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, bar }): [string, Bar] => [key, { off: [...bar.off], order: [...bar.order] }]);
   return {
     own: { plugins: own.slice(0, MAX_LINES), ...(bars.length ? { bars: Object.fromEntries(bars) } : {}), ...(did.length ? { did } : {}) },
@@ -77,6 +79,6 @@ function newest(orders: readonly Noted[], plugin: string | undefined, self: Side
   if (!about.length) return {};
   const last = Math.max(...about.map(({ note }) => note.at));
   const [first] = ranked(about.filter(({ note }) => note.at === last).map(({ order }) => order), self);
-  const { stage, why } = about.find(({ order }) => order.id === first.id)!.note;
+  const { stage, why } = about.find(({ order }) => order === first)!.note;
   return { order: { id: first.id, stage, ...(why ? { why } : {}) } };
 }

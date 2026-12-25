@@ -371,8 +371,8 @@
    ]
   },
   "skills/autark/plugins-store.md": {
-   "v": 4,
-   "sha256": "f8744aae0203c16be8d484930882bc5d0159b34aa154cd0aabfa92fcf30bb87b",
+   "v": 5,
+   "sha256": "971c90f7570eb95e5bf7b4172afb6157d1124ac6e4e47e1da09cd66676c529f3",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "plugins.find",

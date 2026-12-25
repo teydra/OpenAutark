@@ -145,6 +145,7 @@ test('after the yes each device says how far it is, without a click; many fold i
     [{ ...online, orders: [{ plugin: ID, want: 'install', stage: 'done', now: 'absent' }] as PluginDevice['orders'] }, 'Laptop: installed, but it is not there any more'],
     [ordered(online, 'done'), 'Laptop: installed'], [ordered(online, 'done', 'own'), 'Laptop: installed'],
     [ordered({ ...online, user: 'Kim' }, 'done', 'own'), 'Laptop · Kim: was already installed by Kim'],
+    [ordered({ ...online, user: 'Kim' }, 'ended', 'own'), 'Laptop · Kim: not installed: Kim has their own there'],
   ] as const) {
     await at.hearDevices(having([desk, one]));
     assert.ok(at.group('settings-plugin-search').includes(words), `${words} in: ${at.group('settings-plugin-search')}`);

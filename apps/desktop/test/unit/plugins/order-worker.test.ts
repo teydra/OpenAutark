@@ -24,7 +24,7 @@ test('my order on my other PC installs exactly that version, says nothing, and i
   assert.ok(here());
   await until('its program runs', () => w.ran().some(({ name }) => name === 'one'));
   assert.deepEqual(notices, []);
-  assert.deepEqual(w.store.cameBy('clock'), { orderer: 'human', on: 'device' });
+  assert.equal(w.store.cameBy('clock'), undefined, 'what I ordered for my own PC is mine there too');
   await until('the report names it', () => rows.report(reportKey('ada-2', 'own'))?.plugins.some(({ store, order: about }) => store === CLOCK && about?.stage === 'done') === true);
   assert.deepEqual(rows.report(reportKey('ada-2', 'company')), { plugins: [] }, 'what I ordered for my own PC is nothing for the company');
 
@@ -105,7 +105,7 @@ test('the store moved on since: nothing is installed, and the report says why', 
   s.put(CLOCK, { 'clock.html': '<!doctype html><title>Clock</title><p>13:00</p>' });
   const one = send(old, COMPANY, 'human');
   await stands(one, 'failed');
-  assert.equal(rows.note(one.id)?.why, 'newer');
+  assert.equal(rows.note(one)?.why, 'newer');
   assert.equal(here(), false);
   await until('the CEOs can read why', () => rows.report(reportKey('cleo-1', 'company'))?.plugins[0]?.order?.why === 'newer');
 });
@@ -115,7 +115,7 @@ test('more access than was said: nothing is installed', async (t) => {
   const entry = s.put(CLOCK, { ...PAGE, 'plugin.ts': version('one') });
   const one = send(entry, COMPANY, 'human', { access: { dashboard: true, program: false, internet: false } });
   await stands(one, 'failed');
-  assert.equal(rows.note(one.id)?.why, 'more');
+  assert.equal(rows.note(one)?.why, 'more');
   assert.equal(here(), false);
 });
 
@@ -125,8 +125,8 @@ test('without the store it tries again later, and then does it', async (t) => {
   const list = s.served.get(LIST)!;
   s.served.set(LIST, 500);
   const one = send(entry, COMPANY, 'human');
-  await until('it waits for the store', () => rows.note(one.id)?.why === 'offline');
-  assert.equal(rows.note(one.id)?.stage, 'works');
+  await until('it waits for the store', () => rows.note(one)?.why === 'offline');
+  assert.equal(rows.note(one)?.stage, 'works');
   s.served.set(LIST, list);
   worker.poke();
   await new Promise((resolve) => { setTimeout(resolve, 300); });
@@ -146,7 +146,7 @@ test('cancelled while it downloads, nothing gets a place', async (t) => {
   await new Promise((resolve) => { setTimeout(resolve, 3000); });
   assert.equal(here(), false);
   assert.equal((await w.plugins.list()).length, 0);
-  assert.notEqual(rows.note(one.id)?.stage, 'done');
+  assert.notEqual(rows.note(one)?.stage, 'done');
 });
 
 test('a pause that was ordered ends by an order; one of the person\'s own does not', async (t) => {
@@ -184,7 +184,7 @@ test('what was removed here by hand stays away when the plugin is paused or goes
   await w.plugins.remove('clock');
   const pause = send(entry, of('human'), 'human', { want: 'pause', first: { ...missed(entry), id: installed.id } });
   await stands(pause, 'ended');
-  assert.equal(rows.note(pause.id)?.why, 'absent');
+  assert.equal(rows.note(pause)?.why, 'absent');
   assert.equal(here(), false);
 
   await install(w, CLOCK); // back by hand, before this PC heard of a second install
@@ -207,10 +207,10 @@ test('a pause that brings a plugin here asks like an install, and a no holds for
   assert.deepEqual(worker.waiting().map(({ installs }) => installs), [first]);
   assert.equal(worker.answer(worker.waiting()[0].mark, false), true);
   await stands(pause, 'ended');
-  assert.equal(rows.note(pause.id)?.why, 'no');
+  assert.equal(rows.note(pause)?.why, 'no');
   const resume = send(entry, COMPANY, 'human', { want: 'resume', first });
   await stands(resume, 'ended');
-  assert.equal(rows.note(resume.id)?.why, 'absent');
+  assert.equal(rows.note(resume)?.why, 'absent');
   assert.equal(here(), false);
 
   const second = send(entry, COMPANY, 'human', { want: 'pause', first: missed(entry, 901) });
@@ -232,7 +232,7 @@ test('a pause settles the install it names only when that is the same person\'s,
   await stands(send(page, COMPANY, 'human', { plugin: 'ada.page', want: 'pause', first: { ...missed(page), id: asked.id } }), 'ended');
   worker.poke();
   await aWhile();
-  assert.equal(rows.note(asked.id)?.stage, 'asks');
+  assert.equal(rows.note(asked)?.stage, 'asks');
   assert.deepEqual(notices.map(({ title }) => title), ['May Autark install “Clock” on this PC?'], 'and it is asked once');
   assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
   await stands(asked, 'done');
@@ -249,7 +249,7 @@ test('a no to a pause on this PC is one to the install for the whole company tha
   await stands(wide, 'ended');
   worker.poke();
   await aWhile();
-  assert.deepEqual([here(), rows.note(close.id)?.why, worker.waiting().length, notices.length], [false, 'no', 0, 1]);
+  assert.deepEqual([here(), rows.note(close)?.why, worker.waiting().length, notices.length], [false, 'no', 0, 1]);
 });
 
 test('a yes counts for the person who gave it, not for whoever has the PC a moment later', async (t) => {
@@ -259,24 +259,24 @@ test('a yes counts for the person who gave it, not for whoever has the PC a mome
   assert.equal(worker.answer(worker.waiting()[0].mark, true), true);
   given('per_dan');
   await aWhile();
-  assert.deepEqual([here(), rows.note(one.id)?.stage], [false, 'asks']);
+  assert.deepEqual([here(), rows.note(one)?.stage], [false, 'asks']);
 });
 
-test('two orders with one id: what is done once stays done, also when the other one still asks', async (t) => {
+test('two people\'s orders with one id: each is asked, done and noted on its own', async (t) => {
   const { s, w, rows, worker, send, stands, here } = await pc(t, 'cleo-1', { trust: false });
   const page = s.put('ada.page', PAGE);
   const one = send(s.put(CLOCK, PAGE), COMPANY, 'human');
   await stands(one, 'asks');
-  send(page, COMPANY, 'per_ben', { plugin: 'ada.page', id: one.id });
-  await aWhile();
+  const other = send(page, COMPANY, 'per_ben', { plugin: 'ada.page', id: one.id });
+  await stands(other, 'asks');
   assert.equal(worker.answer(worker.waiting().find(({ order }) => order.plugin === CLOCK)!.mark, true), true);
-  await until('it is here', here);
+  await stands(one, 'done');
   await aWhile();
-  assert.equal(rows.note(one.id)?.stage, 'done');
+  assert.deepEqual([here(), rows.note(other)?.stage, worker.waiting().map(({ order }) => order.plugin)], [true, 'asks', ['ada.page']]);
   await w.plugins.remove('clock');
   worker.poke();
   await aWhile();
-  assert.deepEqual([here(), rows.note(one.id)?.stage], [false, 'done'], 'that yes was for one time');
+  assert.deepEqual([here(), rows.note(one)?.stage], [false, 'done'], 'that yes was for one time');
 });
 
 test('a no counts until the plugin gets its place, also right after a yes', async (t) => {
@@ -295,7 +295,7 @@ test('a no counts until the plugin gets its place, also right after a yes', asyn
     assert.equal(worker.answer(mark, true), true);
     await until('the no was said', () => left <= 0);
     await aWhile();
-    assert.deepEqual([here(), rows.note(one.id)?.stage, rows.note(one.id)?.why], [false, 'ended', 'no'], `after look ${looks}`);
+    assert.deepEqual([here(), rows.note(one)?.stage, rows.note(one)?.why], [false, 'ended', 'no'], `after look ${looks}`);
   }
 });
 
@@ -367,7 +367,7 @@ test('"not on this PC" holds against "in the whole company" of the same person',
   worker.poke();
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   assert.equal(here(), false);
-  assert.equal(rows.note(wide.id)?.stage, 'ended');
+  assert.equal(rows.note(wide)?.stage, 'ended');
 });
 
 test('a bar that was set on another PC is this one\'s too, for its own window and for a phone', async (t) => {

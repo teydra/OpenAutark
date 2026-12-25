@@ -154,7 +154,8 @@ version, so I can. What I then say about it is my reading, not a proof.
   were changed on this PC, and those go to the Recycle Bin with the old folder. I say so before the second command.
 - **On other devices too:** `on` in both commands says where, `"mine"` for all devices of the person or a list of `key`s from `plugins.devices`.
   Each PC fetches exactly this version itself, and one that is off does it when it is back. A phone holds no plugin: it shows the dashboards
-  of the PC it looks through, so there it means a place in its bar. A PC in Secure mode waits for the yes of the person there.
+  of the PC it looks through, so there it means a place in its bar. A PC in Secure mode waits for the yes of the person there;
+  until it is done they can still stop it in Settings › Plugins.
   `plugins.devices` says how far each one is, and `newer` there means that the store has a newer version: the same install command brings it.
   `plugins.order` pauses, continues or removes on other PCs. A PC that was off during the install and the pause after it gets the plugin
   paused. `plugins.cancel` takes back an order; what it did already stays. `plugins.bar` sets which dashboards stand on one device.

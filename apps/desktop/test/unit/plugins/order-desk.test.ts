@@ -13,7 +13,7 @@ import type { StoreCaller } from '../../../src/runtime/plugins/store/service.ts'
 import { until, version } from './code-helpers.ts';
 import { COMPANY, of, on, order } from './order-helpers.ts';
 import { idOf, pc } from './order-pc.ts';
-import { agentOf, CLICK, inPlugins } from './store-helpers.ts';
+import { agentOf, CLICK, inPlugins, LIST } from './store-helpers.ts';
 
 const CLOCK = 'ada.clock';
 const PAGE = { 'index.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
@@ -71,7 +71,7 @@ test('for all of mine it is here at once and ordered for the others, and my olde
   assert.deepEqual(one.rows.orderKeys().sort(), [
     orderKey({ scope: on('ada-2'), plugin: 'ada.day', orderer: 'human' }), orderKey(theirs), orderKey({ scope: of('human'), plugin: CLOCK, orderer: 'human' }),
   ].sort());
-  await until('the worker finds it done', () => one.rows.note(one.rows.one(orderKey({ scope: of('human'), plugin: CLOCK, orderer: 'human' }))!.order.id)?.stage === 'done');
+  await until('the worker finds it done', () => one.rows.note(one.rows.one(orderKey({ scope: of('human'), plugin: CLOCK, orderer: 'human' }))!.order)?.stage === 'done');
   assert.deepEqual(one.notices, []);
 });
 
@@ -407,6 +407,21 @@ test('a yes is for the order that waits, and a program needs the tick as well', 
   assert.ok(one.here());
   assert.deepEqual(one.desk.list(true).asks, []);
   assert.equal(await code(() => one.desk.answer(ask.mark, true, true)), 'conflict', 'once is enough');
+});
+
+test('after my yes it stands in the list until it is done, and a no still ends it', async (t) => {
+  const one = await pc(t, 'cleo-1', { trust: false });
+  const waits = one.send(one.s.put(CLOCK, PAGE), COMPANY, 'human');
+  one.s.served.set(LIST, 500);
+  await one.stands(waits, 'asks');
+  const [ask] = one.desk.list(true).asks;
+  assert.equal(ask.agreed, undefined);
+  one.desk.answer(ask.mark, true, false);
+  await one.stands(waits, 'works');
+  assert.deepEqual(one.desk.list(true).asks, [{ ...ask, agreed: true }]);
+  one.desk.answer(ask.mark, false, false);
+  await one.stands(waits, 'ended');
+  assert.deepEqual([one.desk.list(true).asks, one.here()], [[], false]);
 });
 
 test('my own yes: an order of another CEO waits for me also in Trust AI', async (t) => {

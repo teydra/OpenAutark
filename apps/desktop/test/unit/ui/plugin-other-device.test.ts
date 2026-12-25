@@ -11,7 +11,7 @@ import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 
 const attic = device('attic', { plugins: [there('tides'), ownFolder('notes')], bars: [{ key: 'attic', off: ['notes'], order: ['notes'] }] });
 const at_ = async (setup: Setup, chosen?: string) => { const at = await page(Object.assign(setup, { list: [], store, ...setup })); if (chosen) await at.pick(chosen); return at; };
-const BAR = 'settings-device-bar', PLUGINS = 'settings-device-plugins', ASKS = 'settings-plugin-asks', ORDERS = 'settings-plugin-orders';
+const BAR = 'settings-device-bar', PLUGINS = 'settings-device-plugins', ASKS = 'settings-plugin-asks', COMING = 'settings-plugin-coming', ORDERS = 'settings-plugin-orders';
 /** What can be done with Tides in the list of the chosen device; the store below has buttons for it too. */
 const steps = (at: Awaited<ReturnType<typeof page>>): string[] => at.buttons(PLUGINS).filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
 
@@ -151,6 +151,20 @@ test('my yes is for the version that was ordered; a no needs no look, and a remo
   assert.deepEqual(at.sent('plugins.answer'), [{ mark: 'm1', yes: false }, { mark: 'm2', yes: true }]);
   const other = await at_({ devices: having([desk], { asks: [waiting()] }), not: ['plugins.answer'] });
   assert.equal(other.group(ASKS), '', 'who cannot answer is not asked');
+});
+
+test('after my yes it no longer asks: until it is done it stands by itself, and I can still stop it', async () => {
+  const at = await at_({ devices: having([desk], { asks: [waiting({ agreed: true }), waiting({ mark: 'm2', plugin: 'ben.day', name: 'Day', by: 'Ben' })] }) });
+  assert.match(at.group(ASKS), /Install Day/);
+  assert.doesNotMatch(at.group(ASKS), /Tides/);
+  assert.match(at.group(COMING), /You said yes.*not done yet, and you can still stop it.*Install Tides.*Ordered by Ada for the whole company/);
+  assert.doesNotMatch(at.group(COMING), /Day/);
+  await at.click('Cancel Tides by maria-k');
+  assert.deepEqual(at.sent('plugins.answer'), [{ mark: 'm1', yes: false }]);
+  const only = await at_({ devices: having([desk], { asks: [waiting({ agreed: true })] }) });
+  assert.equal(only.group(ASKS), '');
+  const never = await at_({ devices: having([desk], { asks: [waiting({ agreed: true })] }), not: ['plugins.answer'] });
+  assert.equal(never.group(COMING), '');
 });
 
 test('a pause that installs asks what an install asks; one I ordered myself elsewhere says so', async () => {

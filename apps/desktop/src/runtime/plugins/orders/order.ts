@@ -10,6 +10,7 @@
 // Both arrive from another PC: every field is checked here, and what is not known here is left out.
 // Owns: the shape and the keys of the two rows. Never: who may send or take one (rules.ts), or doing what one says.
 
+import { createHash } from 'node:crypto';
 import type { PluginDevices } from '../../../shared/api/methods-plugins.ts';
 import type { PluginParts } from '../../../shared/model/plugin-access.ts';
 import { isStoreId, nameOf } from '../store/list.ts';
@@ -136,6 +137,9 @@ export function orderState({ id, want, device, whose, first, bar, ...install }: 
   };
 }
 
+/** An order as somebody was shown it: the same name with another version or another access has another mark. */
+export const markOf = (order: Order): string => createHash('sha256').update(JSON.stringify([orderKey(order), orderState(order)])).digest('hex');
+
 /** An order as it arrived, or undefined when it is none: one for a single PC says whose that was. */
 export function readOrder(key: string, state: unknown): Order | undefined {
   const address = readOrderKey(key);
@@ -158,7 +162,7 @@ export function readOrder(key: string, state: unknown): Order | undefined {
   }
   if (order.want === 'remove' || first === undefined) return order;
   const install = isRecord(first) ? readInstall(first) : undefined;
-  return install && isRecord(first) && matches(first.id, ORDER_ID) ? { ...order, first: { id: first.id, ...install } } : undefined;
+  return install && isRecord(first) && matches(first.id, ORDER_ID) && first.id !== id ? { ...order, first: { id: first.id, ...install } } : undefined;
 }
 
 /**

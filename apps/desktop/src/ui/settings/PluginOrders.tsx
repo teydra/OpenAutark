@@ -1,7 +1,7 @@
-// Settings › Plugins, what was ordered over several devices: what waits here for this person's yes, and what this person ordered
-// for others and still counts. A yes to an install shows the same as the store's own question (store-question.tsx); taking an
-// order back leaves what it did.
-// Owns: these two groups, and the buttons of a row about another device. Never: the sentences (device-words.ts), the calls
+// Settings › Plugins, what was ordered over several devices: what waits here for this person's yes, what has it and is not done
+// yet, and what this person ordered for others and still counts. A yes to an install shows the same as the store's own question
+// (store-question.tsx); taking an order back leaves what it did.
+// Owns: these groups, and the buttons of a row about another device. Never: the sentences (device-words.ts), the calls
 // (plugins/devices.ts), or who may order what (runtime/plugins/orders).
 
 import type { PluginAsk, PluginStanding, PluginWant } from '../../shared/api/methods-plugin-devices.ts';
@@ -52,14 +52,36 @@ function AskRow({ ask }: { ask: PluginAsk }) {
   );
 }
 
-/** What somebody ordered for the PC here, until this person says yes or no. */
-export function PluginAsks() {
-  const asks = deviceList.value?.asks ?? [];
-  if (!asks.length || !can('plugins.answer')) return null;
+/** It has the yes: while it downloads, or as long as the store cannot be reached, it can still be stopped. */
+function ComingRow({ ask }: { ask: PluginAsk }) {
+  const inline = useInline();
+  const name = byOwner(ask.name, ask.plugin);
   return (
-    <Group title="Waiting for your yes" id="settings-plugin-asks" hint="Nothing of this happens before you say yes.">
-      {asks.map((ask) => <AskRow key={ask.mark} ask={ask} />)}
-    </Group>
+    <Row inline={inline} label={<><PluginIcon plugin={{ title: ask.name }} /><span>{WANTS[ask.want]} {name}</span></>} hint={askedBy(ask)}>
+      <Acts title={name} busy={inline.busy} acts={[{ label: 'Cancel', run: () => void inline.run(() => answerAsk(ask.mark, false)) }]} />
+    </Row>
+  );
+}
+
+/** What somebody ordered for the PC here, until this person says yes or no, and after a yes until it is done. */
+export function PluginAsks() {
+  const all = deviceList.value?.asks ?? [];
+  if (!can('plugins.answer')) return null;
+  const asks = all.filter(({ agreed }) => !agreed);
+  const coming = all.filter(({ agreed }) => agreed);
+  return (
+    <>
+      {asks.length > 0 && (
+        <Group title="Waiting for your yes" id="settings-plugin-asks" hint="Nothing of this happens before you say yes.">
+          {asks.map((ask) => <AskRow key={ask.mark} ask={ask} />)}
+        </Group>
+      )}
+      {coming.length > 0 && (
+        <Group title="You said yes" id="settings-plugin-coming" hint="It is not done yet, and you can still stop it.">
+          {coming.map((ask) => <ComingRow key={ask.mark} ask={ask} />)}
+        </Group>
+      )}
+    </>
   );
 }
 

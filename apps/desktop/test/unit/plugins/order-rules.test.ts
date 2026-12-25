@@ -8,7 +8,7 @@ import {
   barIn, barOf, orderKey, orderState, readOrder, readOrderKey, readReport, readReportKey, reportKey, type Address, type Order, type Scope,
 } from '../../../src/runtime/plugins/orders/order.ts';
 import {
-  concerns, decide, orderPasses, ranked, reaches, reportPasses, type CameBy,
+  cameNow, concerns, decide, orderPasses, ranked, reaches, reportPasses, type CameBy,
 } from '../../../src/runtime/plugins/orders/rules.ts';
 import { ACCESS, COMPANY, company, device, of, on, order, person, PIN } from './order-helpers.ts';
 
@@ -55,9 +55,22 @@ test('a pause and a resume say which install they stand on; one that is no insta
   assert.ok(readOrder(orderKey(bare), state));
   for (const [why, bad] of [
     ['a list', [first]], ['a word', 'a'.repeat(16)], ['no id', { ...first, id: undefined }], ['a long id', { ...first, id: '0'.repeat(17) }],
-    ['no version', { ...first, pin: undefined }], ['a short hash', { ...first, pin: { ...PIN, hash: 'ab' } }], ['no access', { ...first, access: undefined }],
+    ['itself', { ...first, id: bare.id }], ['no version', { ...first, pin: undefined }], ['a short hash', { ...first, pin: { ...PIN, hash: 'ab' } }], ['no access', { ...first, access: undefined }],
   ] as const) assert.equal(readOrder(orderKey(bare), { ...state, first: bad }), undefined, why);
   assert.deepEqual(readOrder(orderKey(bare), { ...state, want: 'remove' }), { ...bare, want: 'remove' });
+});
+
+test('what a person ordered for their own PCs came by nobody; an order for the company or of a CEO is written down', () => {
+  const { side } = company();
+  const ada = side('ada-2'), cleo = side('cleo-1');
+  for (const scope of [on('ada-2'), of('human')]) assert.equal(cameNow(order(scope, 'human'), undefined, ada), undefined, scope.on);
+  assert.deepEqual(cameNow(order(COMPANY, 'human'), undefined, ada), { orderer: 'human', on: 'company' });
+  for (const scope of [on('cleo-1'), of('per_cleo'), COMPANY]) assert.deepEqual(cameNow(order(scope, 'human'), undefined, cleo), { orderer: 'human', on: scope.on });
+  assert.equal(cameNow(order(COMPANY, 'human'), {}, cleo), undefined, 'what was hers stays hers');
+  const close: CameBy = { orderer: 'human', on: 'device' }, wide: CameBy = { orderer: 'human', on: 'company' };
+  assert.deepEqual(cameNow(order(COMPANY, 'human'), { came: close }, cleo), wide);
+  assert.deepEqual(cameNow(order(on('cleo-1'), 'human'), { came: wide }, cleo), wide, 'for more PCs, never for fewer');
+  assert.deepEqual(cameNow(order(on('cleo-1'), 'per_cleo'), { came: wide }, cleo), wide, 'her own order does not make it hers');
 });
 
 const BAR = { off: ['clock'], order: ['weather', 'Mein Plugin', 'clock'] };

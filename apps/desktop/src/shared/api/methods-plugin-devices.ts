@@ -70,7 +70,7 @@ export interface PluginDevice {
   orders: { plugin: string; want: PluginWant; stage: PluginOrderStage; why?: PluginOrderWhy; now?: PluginThere['is'] }[];
 }
 
-/** What somebody ordered for this PC and nobody has said yes to. */
+/** What somebody ordered for this PC and what waits for this person's yes, or has it and is not done yet. */
 export interface PluginAsk {
   /** Names exactly this order in plugins.answer. */
   mark: string;
@@ -91,6 +91,8 @@ export interface PluginAsk {
   /** Whose PC brought it here, when that was a third person's. */
   over?: string;
   on: 'device' | 'mine' | 'company';
+  /** This person said yes, and it is not done yet: it downloads, or the store cannot be reached. A no still ends it. */
+  agreed?: true;
 }
 
 /** What this person ordered and what still counts: also a PC that is linked later follows it. */

@@ -317,12 +317,13 @@ export class OrderDesk {
     const byPlugin = Map.groupBy(ranked(there, side), ({ plugin }) => plugin);
     return [...byPlugin].map(([plugin, [top, ...wider]]) => {
       const line = report?.plugins.find(({ store }) => store === plugin);
-      const saidOf = (id: string) => (self ? this.deps.rows.note(id) : line?.order?.id === id ? line.order : undefined);
-      const past = saidOf(top!.id);
+      const saidOf = (order: Order) => (self ? this.deps.rows.note(order) : line?.order?.id === order.id ? line.order : undefined);
+      const past = saidOf(top!);
       const next = past && (past.stage !== 'ended' || past.why) ? undefined
-        : wider.find(({ id, at }) => (past !== undefined || at >= top!.at) && (saidOf(id)?.stage ?? 'ended') !== 'ended');
-      const { id, want } = next ?? top!;
-      const said = saidOf(id);
+        : wider.find((one) => (past !== undefined || one.at >= top!.at) && (saidOf(one)?.stage ?? 'ended') !== 'ended');
+      const counts = next ?? top!;
+      const { want } = counts;
+      const said = saidOf(counts);
       const hidden = said?.why === 'own' && side.user.ref !== this.self().user.ref; // theirs: a CEO is not told how it is there
       const now = !self && !hidden && said?.stage === 'done' && line && line.is !== LEFT[want as PluginWant] ? line.is : undefined;
       return { plugin, want: want as PluginWant, stage: said?.stage ?? 'waits', ...(said?.why ? { why: said.why } : {}), ...(now ? { now } : {}) };
@@ -331,10 +332,11 @@ export class OrderDesk {
 
   private asks({ numbers, user }: Side & { numbers: Numbers }): PluginDeviceList['asks'] {
     const who = (ref: string): string => numbers.userOf(ref)?.name ?? 'Somebody';
-    return this.deps.worker.waiting().map(({ order, passer, mark, installs }) => ({
+    return this.deps.worker.waiting().map(({ order, passer, mark, installs, agreed }) => ({
       mark, plugin: order.plugin, name: readableName(nameOf(order.plugin)), want: order.want as PluginWant, ...(installs ? { shown: installs.pin.hash } : {}),
       ask: installs !== undefined && needsTick(installs.access), by: who(order.orderer), ...(order.orderer === user.ref ? { own: true as const } : {}),
       ...(passer !== undefined && passer !== order.orderer && passer !== user.ref ? { over: who(passer) } : {}), on: wideness(order.scope),
+      ...(agreed ? { agreed } : {}),
     }));
   }
 }

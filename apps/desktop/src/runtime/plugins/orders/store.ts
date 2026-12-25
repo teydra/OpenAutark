@@ -1,6 +1,7 @@
 // The orders and reports this PC holds, and what it has noted about the orders it carried out. Orders and reports travel
 // (devices/sync/kinds/plugin-orders.ts); the notes never do, because no other PC may say what this one has done:
-// - an order is carried out once, by its id: cancelled and sent again, or brought by a second PC, it is still the same one;
+// - an order is carried out once, by the id its orderer gave it: cancelled and sent again, or brought by a second PC, it is
+//   still the same one;
 // - who brought an order is noted beside it, since a PC judges an order also by whose PC it came from (rules.ts).
 // Owns: these rows (kv 'plugin-orders', 'plugin-orders-from', 'plugin-orders-done', 'plugin-orders-paused', 'plugin-reports'),
 // and saying that one changed. Never: whether an order counts (rules.ts), or doing what it says.
@@ -37,6 +38,10 @@ export interface HeldOrder {
   passer?: string;
   at: number;
 }
+
+/** What a note is about. An id is only that order's word, so it counts for nobody else's order and for no other plugin. */
+export type OrderName = Pick<Order, 'id' | 'orderer' | 'plugin'>;
+export const noteKey = ({ id, orderer, plugin }: OrderName): string => JSON.stringify([id, orderer, plugin]);
 
 /** Where an order stands here. */
 export interface OrderNote { stage: Stage; why?: Why; at: number }
@@ -90,8 +95,8 @@ export class OrderRows {
     if (had) this.say({ kind: ORDERS, key, gone: true, made });
   }
 
-  note(id: string): OrderNote | undefined { return this.kv.get<OrderNote>(DONE, id); }
-  setNote(id: string, note: OrderNote): void { this.kv.set(DONE, id, note, note.at); }
+  note(order: OrderName): OrderNote | undefined { return this.kv.get<OrderNote>(DONE, noteKey(order)); }
+  setNote(order: OrderName, note: OrderNote): void { this.kv.set(DONE, noteKey(order), note, note.at); }
 
   /** The folders that somebody else's order paused here, each with that order's id. */
   paused(folder: string): string | undefined { return this.kv.get<string>(PAUSED, folder); }

@@ -69,7 +69,7 @@ export async function pc(t: TestContext, key: string, options: WorldOptions = {}
       rows.take(one, orderer, Date.now());
       return one;
     },
-    stands: ({ id }: Order, stage: Stage) => until(`${id} is ${stage}, not ${JSON.stringify(rows.note(id))}`, () => rows.note(id)?.stage === stage),
+    stands: (one: Order, stage: Stage) => until(`${one.id} is ${stage}, not ${JSON.stringify(rows.note(one))}`, () => rows.note(one)?.stage === stage),
     here: () => existsSync(w.dir('clock')),
     /** This PC is somebody else's from now on. */
     given: (ref: string) => { user = people.users.find((one) => one.ref === ref)!; },
