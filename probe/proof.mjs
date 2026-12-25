@@ -369,6 +369,12 @@ await step('2g a whole text deleted in the page while the PC cannot be reached, 
   await toPage(); await writePage(words); await sleep(1500); await back(); await agree('the same words written anew without the PC, connected again', words, 0);
   await toPage(); await writePage(''); await agree('and deleted with a connection', '', 0, { picture: false }); put('gutter', 'gone'); await account();
 });
+await step('2h the open bubble reads its list again when the PC is back', async () => {
+  const gone = async () => (await ours()).some((node) => /not reachable right now/i.test(node.text || node.desc));
+  await clean(); await cut(); await toBubble(); const said = await until(gone, 45_000); if (!check(said, 'without the PC the open bubble says that it is not reachable')) say('on the screen:', wordsOf(await ours()));
+  await shot('2h-bubble-without-the-pc'); await back(0); const from = Date.now(); const read = await until(async () => (await panelOpen()) && !(await gone()), 90_000);
+  check(read, `with the PC back the line is gone by itself, nothing was touched (${((Date.now() - from) / 1000).toFixed(1)} s)`); check(await panelOpen(), 'the bubble is still open'); say('on the screen:', wordsOf(await ours())); await shot('2h-bubble-with-the-pc');
+});
 await step('2d a recording nobody transcribed, deleted in the page', async () => {
   await clean(); await placeSound(); put('recording', 'gone'); await shot('2d-recording-bubble'); await toPage();
   const came = await until(async () => (await pageLine()).files === 1, 30_000); check(came, `the recording stands in the page too (${JSON.stringify(await pageLine())})`); await shot('2d-recording-page');
