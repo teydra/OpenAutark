@@ -1,3 +1,4 @@
-# Wrong hits an hour on 32 hours of quiet noises, all 13 nets and today's, each also as INT8. It needs only the limits and rows-still-long, both made by run 51701140181, whose
-# listening rounds go on beside this. The two lines "heard" of plan-ways follow once table-r2 is there.
-1 quiet rows-still-long wide=wide1 small=small1 mid=mid1 plain=two-plain strict=two-strict open=two-open warp=two-warp short=two-short still=two-still lost=two-lost voices=two-voices all=two-all allsmall=two-all-small tops:limits-r2-1+limits-r2-2+limits-r2-3+limits-r2-4 as:still-r2
+# How often each of the 13 nets misses each way of saying the words, and the same calls over a room's own steady noise (10 and 5 dB below them, and as loud).
+# Limits and wrong hits come from table-r2 (run 51701140181). The quiet noises run on their own as 51713007604.
+1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small as:heard-r2-ways
+1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small noise10,noise5,noise0 as:heard-r2-ways-soft
