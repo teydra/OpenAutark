@@ -26,7 +26,7 @@ import { releaseAppFiles } from './app-files.ts';
 import { waitsEnded } from './depends.ts';
 import { tell, tellGiven, withdrawWait } from './give.ts';
 import { giversNearestFirst, stoodStill } from './givers.ts';
-import { nameOf } from './names.ts';
+import { nameOf, noticeTitle } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
 import { closeTodos, openTodos, reopenTodos } from './quests.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
@@ -152,7 +152,7 @@ export class TaskLifecycle {
       if (giver === by || giver === owner || giver === SYSTEM_ID || giver === alreadyTold) return;
       if (giver === askerOf(this.t.s, task) && answeredTodo(this.t, task)) return; // the asker reads the person's own line
       if (isHumanActor(giver)) {
-        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
+        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${noticeTitle(task)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
         return;
       }
       const handedTo = index === 0 ? owner : chain[index - 1]; // nearest first: each gave it to the one before it in this list

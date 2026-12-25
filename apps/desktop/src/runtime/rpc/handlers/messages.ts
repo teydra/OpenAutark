@@ -19,7 +19,9 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Attachment, Message, SendMessageInput } from '../../../shared/model/chat.ts';
+import { pluginOf } from '../../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
+import { messageIdFor } from '../../chat/message-repo.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -151,9 +153,12 @@ function sendAsPlugin(ctx: HandlerContext, plugin: PluginWriter, conversationId:
   const place = placeOf(ctx.services, plugin, conversationId);
   actorOf(ctx).mayAct(place.conversationId);
   chatOrThrow(ctx.services, place.conversationId);
+  const key = clientId ? ownKey(plugin, clientId) : undefined;
+  const sent = key ? ctx.services.chats.message(messageIdFor(place.conversationId, key, 0)) : undefined;
+  if (sent && pluginOf(sent.authorId) === plugin.id) return sent; // the same line given again, also when the plugin's title was another one then
   return ctx.services.chats.send({
     ...place, body, authorId: plugin.author, authorKind: 'external', ...levelOf(o), ...(attachments.length ? { attachments } : {}),
-    ...(mentions?.length ? { mentions } : {}), ...(replyTo ? { replyTo } : {}), ...(clientId ? { clientId: ownKey(plugin, clientId) } : {}),
+    ...(mentions?.length ? { mentions } : {}), ...(replyTo ? { replyTo } : {}), ...(key ? { clientId: key } : {}),
   });
 }
 

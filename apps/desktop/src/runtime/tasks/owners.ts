@@ -26,7 +26,7 @@ import { giveTask, tell, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
 import { goesOn, stoodStill } from './givers.ts';
-import { nameOf } from './names.ts';
+import { nameOf, noticeTitle } from './names.ts';
 import { keepNotices } from './stop-notices.ts';
 import { addAppNote } from '../agents/app-notes.ts';
 
@@ -104,7 +104,7 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
     addFacts(draft, [`${previous} was archived; no manager could take this over.`]);
   });
   t.emit(left);
-  tell(t.s, HUMAN_ID, { kind: 'blocker', title: excerpt(task.title, 80), body: why, taskId: task.id });
+  tell(t.s, HUMAN_ID, { kind: 'blocker', title: noticeTitle(task), body: why, taskId: task.id });
   stoodStill(t, left, HUMAN_ID, `has no owner any more: ${previous} was archived and no manager could take it over. It waits on ${nameOf(t.s, HUMAN_ID)}.`); // the person just heard it
 }
 

@@ -16,6 +16,7 @@ import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tas
 import type { Db } from '../db/database.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
+import { noticeTitle } from './names.ts';
 
 export const MAX_DEPENDS = 20;
 const MAX_WALK = 1000;
@@ -177,5 +178,5 @@ function tellOpened(t: TaskServiceImpl, owner: string, ended: Task, how: 'done' 
 /** A person's to-do that is free now: they hear it once, with what came out before it – the notice opens the task. */
 function tellReady(t: TaskServiceImpl, todo: Task, ended: Task, how: 'done' | 'dropped' | 'removed'): void {
   const before = how === 'done' ? (ended.result?.summary ? `: ${excerpt(ended.result.summary, 200)}` : ' is done.') : ` was ${how}.`;
-  tell(t.s, ownerOf(todo), { kind: 'todo', title: `Ready: ${excerpt(todo.title, 80)}`, body: `"${excerpt(ended.title, 60)}"${before}`, taskId: todo.id, ...(todo.priority > 0 ? { urgent: true } : {}) });
+  tell(t.s, ownerOf(todo), { kind: 'todo', title: `Ready: ${noticeTitle(todo)}`, body: `"${excerpt(ended.title, 60)}"${before}`, taskId: todo.id, ...(todo.priority > 0 ? { urgent: true } : {}) });
 }

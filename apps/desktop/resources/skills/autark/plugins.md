@@ -86,8 +86,8 @@ as one text (`'img/sun.png'`), not when it is put together from pieces.
 
 ## Reading from Autark
 `await wf.rpc(method, params)` gives the answer itself and rejects with a sentence that says why not. A dashboard
-can read what is in Autark: every chat with its messages and files, tasks, calendar, team and notes. All times are
-milliseconds since 1970, as `Date.now()` gives them. A field with `?` can be missing.
+can read every chat the person can see, with its messages and files, tasks, calendar, team, notes, skills and what is
+left of the AI plans. All times are milliseconds since 1970, as `Date.now()` gives them. A field with `?` can be missing.
 
 | Call | Answer |
 | --- | --- |

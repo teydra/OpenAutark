@@ -151,7 +151,7 @@ test('the bar: a plus once, the dashboard with its name, and nothing before the 
 test('behind the plus: what this can be, the ways to one, and OK, which ends it and says where plugins are', async () => {
   const at = await open({ list: [] });
   assert.match(at.text(), /Make Autark your own/);
-  assert.match(at.text(), /every chat with its messages and files/, 'what a dashboard can read stands here before somebody adds one');
+  assert.match(at.text(), /every chat you can see, with its messages and files/, 'what a dashboard can read stands here before somebody adds one');
   assert.doesNotMatch(at.text(), /URL|error|missing/i);
   assert.equal(at.buttons().length, 3);
   await at.click('Build one with AI');
