@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { orderKey, orderState, ORDERS, reportKey, REPORTS, type Order, type Report, type Scope } from '../../../src/runtime/plugins/orders/order.ts';
 import { OrderRows } from '../../../src/runtime/plugins/orders/store.ts';
+import type { Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import { link, makePc, Net, OWNER, settle, unitsIn, type Pc } from './sync-net.ts';
@@ -87,6 +88,8 @@ test('a member\'s PC gets what is for it, and sends no order to anybody else', a
   assert.deepEqual(keys(e), [hers, everybody, own].sort());
   assert.deepEqual(keys(b), [hers, everybody, mine, other].sort());
   assert.deepEqual(keys(a), keys(b), 'her own order stays between her PCs');
+  const sent = net.calls.filter((call) => call.method === 'rows' && call.from === 'dev_a' && call.to === 'dev_e').flatMap((call) => (call.params as Page).rows);
+  assert.deepEqual([...new Set(sent.filter((row) => row.k === ORDERS).map((row) => row.id))].sort(), [hers, everybody].sort(), 'the others are not even sent to her');
   const before = keys(a);
   for (const forged of [
     order(e, COMPANY), order(e, only(a), OWNER.ref), order(e, only(a), OWNER.ref, { orderer: OWNER.ref }), order(e, COMPANY, undefined, { orderer: OWNER.ref }),
@@ -195,6 +198,29 @@ test('who becomes a CEO gets the company\'s part then, and the rows of a PC that
   assert.deepEqual(keys(a), [stays]);
   assert.ok(!keys(a).includes(gone));
   assert.equal(rows(a).report(left), undefined);
+});
+
+test('an order a PC could not have while its orderer was no CEO reaches it once they are one again', async () => {
+  const net = new Net();
+  net.users.set(CARL.n, CARL);
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  const c = makePc(net, 'dev_c', { user: CARL.n });
+  link(a, b);
+  link(a, c);
+  await settle();
+  net.part(a, b);
+  const his = place(c, order(c, COMPANY));
+  await settle();
+  assert.deepEqual(keys(a), [his]);
+  net.part(a, c);
+  a.numbers.put({ list: 'users', entry: { ...CARL, role: 'member' } });
+  net.together(a, b);
+  await b.sync.catchUp('dev_a');
+  assert.deepEqual([b.numbers.user(CARL.n)?.role, keys(b)], ['member', []]);
+  a.numbers.put({ list: 'users', entry: CARL });
+  await b.sync.catchUp('dev_a');
+  assert.deepEqual([b.numbers.user(CARL.n)?.role, keys(b)], ['ceo', [his]]);
 });
 
 test('a line this PC cannot read changes nothing', async () => {
