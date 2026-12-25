@@ -120,7 +120,7 @@ test('what the restart itself cut off is too young at first and goes 20 minutes 
 
 test('a profile without companies (a test, a server) clears only its own', async (t) => {
   const p = pc(t);
-  delete p.services.host.app;
+  delete p.services.host.app.companies;
   const home = p.login('acc_one');
   const [own, theirs] = ['company-3', 'company-4'].map((id) => p.session(home, p.cwdOf(path.join(p.companies.dir, id))));
   p.start();
