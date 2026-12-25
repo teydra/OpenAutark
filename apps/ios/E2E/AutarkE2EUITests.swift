@@ -130,6 +130,41 @@ final class AutarkE2EUITests: XCTestCase {
             }
         }
 
+        // 5b. The company lives only on an Android phone (AUTARK_E2E_HOME=phone): its runtime ends and starts again, as Android does it to
+        //     an app. The open app must find it again by itself, through the meeting server, and the agent answers the next message.
+        if pc["home"] as? String == "phone" {
+            guard require(wait(20) { self.logEvents("phone-way").contains { $0["relay"] as? Bool == true } }, "the iPhone's bytes did not go through the meeting server") else { return }
+            print("AUTARK-E2E the iPhone reached the Android phone's company through the meeting server")
+            let pid = try XCTUnwrap(status()?["pid"] as? Int, "no app process before restart")
+            guard require(pid > 0, "no app process before restart") else { return }
+            try FileManager.default.removeItem(atPath: statusFile + ".go")
+            try FileManager.default.removeItem(atPath: statusFile + ".send")
+            try Data().write(to: URL(fileURLWithPath: out + "/restart"), options: .atomic)
+            guard require(wait(60) { !self.logEvents("home-away").isEmpty }, "the Android phone's runtime did not end") else { return }
+            if wait(9, { self.status()?["notReachable"] as? Bool == true }) { print("AUTARK-E2E the page says the Android phone is not reachable") }
+            guard require(wait(90) { !self.logEvents("home-back").isEmpty }, "the Android phone's runtime did not start again") else { return }
+            try Data("Nochmal".utf8).write(to: URL(fileURLWithPath: statusFile + ".go"), options: .atomic)
+            guard require(wait(30) { self.status()?["sendReady"] as? Bool == true }, "the composer does not have the second word ready: \(statusText())") else { return }
+            try Data().write(to: URL(fileURLWithPath: statusFile + ".send"), options: .atomic)
+            guard require(wait(90) {
+                let messages = self.logEvents("message")
+                return messages.contains { $0["author"] as? String == "human" && $0["body"] as? String == "Nochmal" }
+                    && messages.contains { $0["author"] as? String == "agent" && $0["state"] as? String == "final" && ($0["body"] as? String ?? "").hasSuffix("Nochmal") }
+            }, "no second message and Echo after the Android phone's runtime started again: \(statusText())") else { return }
+            guard require(wait(60) {
+                guard let state = self.status() else { return false }
+                return state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
+            }, "the second message and its Echo are not visible in the chat: \(statusText())") else { return }
+            let ways = logEvents("phone-way")
+            guard require(ways.contains { $0["afterRestart"] as? Bool == true && $0["relay"] as? Bool == true }
+                          && !ways.contains { $0["direct"] as? Bool == true },
+                          "the iPhone did not use only the meeting server after restart") else { return }
+            print("AUTARK-E2E verified relay only after restart")
+            guard require(status()?["pid"] as? Int == pid, "the app was started again in between") else { return }
+            shot("06-telefon-wieder-da.png")
+            print("AUTARK-E2E verified the second message after the Android phone's runtime started again: \(statusText())")
+        }
+
         // 6. The PC is gone (it and the meeting server stop), the app is quit and started cold: its own interface comes up at once,
         //    without any PC, and shows its connection state itself – no native screen, no "Try again".
         let firstPid = status()?["pid"] as? Int ?? 0

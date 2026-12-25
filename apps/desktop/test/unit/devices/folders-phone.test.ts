@@ -140,8 +140,8 @@ function withPhone(t: TestContext) {
   return { net, a, b, phone: new Phone(dir, a, b) };
 }
 const onPhone = (at = 'Notes') => ({ device: 'phone', path: at, through: 'a' });
-const shown = (device: Device) => device.folders.list()[0].members.find((one) => one.device === 'phone')!;
-const hold = (device: Device) => shown(device).hold;
+const shown = async (device: Device) => (await device.folders.list())[0].members.find((one) => one.device === 'phone')!;
+const hold = async (device: Device) => (await shown(device)).hold;
 
 test('a phone is a full member through the PC that holds it: files, changes, deletions and decisions go both ways', async (t) => {
   const { net, a, b, phone } = withPhone(t);
@@ -152,7 +152,7 @@ test('a phone is a full member through the PC that holds it: files, changes, del
   await calm(a, b);
   assert.equal(Object.keys(phone.tree()).length, 6);
   assert.deepEqual([a.tree(), b.tree()], [phone.tree(), phone.tree()]);
-  assert.deepEqual(b.folders.list()[0].members.find((one) => one.device === 'phone'), { id: b.folders.list()[0].members.find((one) => one.device === 'phone')!.id, device: 'phone', name: 'Pixel', path: 'Notes', online: true, files: 6, waiting: 0, problems: 0 });
+  assert.deepEqual((await b.folders.list())[0].members.find((one) => one.device === 'phone'), { id: (await b.folders.list())[0].members.find((one) => one.device === 'phone')!.id, device: 'phone', name: 'Pixel', path: 'Notes', online: true, files: 6, waiting: 0, problems: 0 });
 
   rmSync(phone.file('deep/two.txt'));
   phone.write('plan.md', 'from the phone');
@@ -170,7 +170,7 @@ test('a phone is a full member through the PC that holds it: files, changes, del
   up(net);
   await calm(a, b);
   assert.deepEqual([phone.read('plan.md'), a.read('plan.md'), b.read('plan.md')], ['phone, apart', 'phone, apart', 'b, apart']);
-  const [open] = b.folders.list()[0].conflicts;
+  const [open] = (await b.folders.list())[0].conflicts;
   assert.deepEqual(open.versions.map((one) => [...one.devices].sort()).sort(), [['Pixel', 'a'], ['b']]);
   await b.folders.settle({ folder: id, path: 'plan.md', shown: open.shown, keep: open.versions.find((one) => one.devices[0] === 'b')!.keep });
   await calm(a, b);
@@ -194,13 +194,13 @@ test('a phone that is away, says no, has an older app or lost the folder never c
     goes();
     b.write('plan.md', name);
     await calm(a, b);
-    assert.match(hold(a) ?? '', why, name);
-    assert.equal(hold(b), hold(a), 'the other PC says the same');
-    assert.deepEqual([shown(a).online, shown(b).online], name === 'away' ? [false, false] : [true, true], `${name}: offline only when it is not connected`);
+    assert.match((await hold(a)) ?? '', why, name);
+    assert.equal(await hold(b), await hold(a), 'the other PC says the same');
+    assert.deepEqual([(await shown(a)).online, (await shown(b)).online], name === 'away' ? [false, false] : [true, true], `${name}: offline only when it is not connected`);
     assert.deepEqual([a.read('plan.md'), a.read('keep.txt'), b.read('keep.txt')], [name, 'k', 'k'], name);
     comes();
     await calm(a, b);
-    assert.deepEqual([hold(a), shown(a).online, shown(b).online], [undefined, true, true], name);
+    assert.deepEqual([await hold(a), (await shown(a)).online, (await shown(b)).online], [undefined, true, true], name);
     assert.deepEqual([phone.read('plan.md'), phone.read('keep.txt')], [name, 'k'], name);
     assert.equal(a.conflicts().length, 0, name);
   }
@@ -289,11 +289,11 @@ test('over the meeting server a phone\'s folder leaves the day to the chats: sma
   assert.deepEqual([a.read('small.txt'), b.read('small.txt'), phone.read('plan.md')], ['s', 's', 'two']);
   assert.equal(a.tree()['from-b.mp4'], b.tree()['from-b.mp4'], 'between the PCs it goes on');
   assert.deepEqual([a.read('from-phone.mp4'), b.read('from-phone.mp4'), phone.read('from-b.mp4')], [undefined, undefined, undefined]);
-  const waits = (device: Device) => device.folders.list()[0].problems.map(({ path: rel, why }) => `${rel}: ${why}`).sort();
-  assert.deepEqual([shown(a).online, shown(a).hold, shown(a).waiting, waits(a), waits(b)],
+  const waits = async (device: Device) => (await device.folders.list())[0].problems.map(({ path: rel, why }) => `${rel}: ${why}`).sort();
+  assert.deepEqual([(await shown(a)).online, (await shown(a)).hold, (await shown(a)).waiting, await waits(a), await waits(b)],
     [true, undefined, 1, [`from-b.mp4: ${SAID.internet}`, `from-phone.mp4: ${SAID.internet}`], [`from-phone.mp4: ${SAID.internet}`]]);
-  const seenOn = (device: Device, name: string) => { const { waiting, stuck, problems } = device.folders.list()[0].members.find((one) => one.name === name)!; return [waiting, stuck, problems]; };
-  for (const device of [a, b]) for (const name of ['Pixel', 'b']) assert.deepEqual(seenOn(device, name), [1, { files: 1, why: SAID.internet }, 0], `${name} on ${device.id}: every device says why`);
+  const seenOn = async (device: Device, name: string) => { const { waiting, stuck, problems } = (await device.folders.list())[0].members.find((one) => one.name === name)!; return [waiting, stuck, problems]; };
+  for (const device of [a, b]) for (const name of ['Pixel', 'b']) assert.deepEqual(await seenOn(device, name), [1, { files: 1, why: SAID.internet }, 0], `${name} on ${device.id}: every device says why`);
   phone.steps.length = 0;
   await calm(a, b);
   assert.deepEqual([...new Set(phone.steps)].sort(), ['mark', 'state'], 'what waits costs the phone nothing');
@@ -326,12 +326,12 @@ test('over the meeting server the lists of a phone\'s folder count too: without 
   await calm(a, b);
   assert.deepEqual(phone.listed, [], 'no list of the folder goes');
   assert.deepEqual([phone.read('to the phone.md'), b.read('to the phone.md'), b.read('later.txt')], ['here', 'here', undefined]);
-  assert.equal(shown(a).hold, SAID.lists);
+  assert.equal((await shown(a)).hold, SAID.lists);
 
   by(a, 'direct');
   await until(() => b.read('later.txt') === 'l', 'the change once the phone is in the same network');
   await calm(a, b);
-  assert.deepEqual([shown(a).hold, phone.read('to the phone.md'), b.read('to the phone.md'), a.conflicts()], [undefined, 'here', 'here', []]);
+  assert.deepEqual([(await shown(a)).hold, phone.read('to the phone.md'), b.read('to the phone.md'), a.conflicts()], [undefined, 'here', 'here', []]);
 });
 
 test('the first list after a start goes only while something is left for today too', async () => {
@@ -376,7 +376,7 @@ test('the phone connects to another PC: that one goes on where the first left of
     await calm(a, b);
     assert.deepEqual([runner(a), runner(b)], [to.id, to.id], 'both know who runs it');
     assert.ok(!phone.steps.some((step) => step === 'hash' || step === 'setMark'), `nothing is read again or linked anew: ${phone.steps}`);
-    assert.deepEqual([shown(a).online, shown(b).online, hold(a), hold(b)], [true, true, undefined, undefined]);
+    assert.deepEqual([(await shown(a)).online, (await shown(b)).online, await hold(a), await hold(b)], [true, true, undefined, undefined]);
     assert.deepEqual([other.engines.length, to.engines.length], [1, 2]);
     phone.write('list.txt', `on the phone at ${to.id}`);
     other.write('plan.md', `made on ${other.id}`);
@@ -415,7 +415,7 @@ test('the phone was at both PCs while they were apart: afterwards the one it is 
   assert.deepEqual([a.read('plan.md'), a.conflicts().sort()], ['one', ['list.txt', 'plan.md']], 'a cannot know yet that these come from b: it asks, and replaces nothing');
   up(net);
   await calm(a, b);
-  assert.deepEqual([runner(a), runner(b), hold(a)], ['a', 'a', undefined]);
+  assert.deepEqual([runner(a), runner(b), await hold(a)], ['a', 'a', undefined]);
   assert.ok(!a.conflicts().includes('plan.md'), 'what came from b settles by itself');
   const wrote = [a, b, phone].map((one) => one.read('list.txt'));
   assert.ok(wrote.includes('at b, then at a'), 'the newest edit is there');
@@ -460,7 +460,7 @@ test('a phone\'s place is checked before anything is made, and one place holds o
   phone.refuses = new WorkforceError('bad_request', 'Invalid transfer id.');
   await assert.rejects(set('Notes'), /does not know synced folders yet: update it first/);
   phone.refuses = undefined;
-  assert.deepEqual([existsSync(a.root), existsSync(phone.root), a.folders.list().length], [false, false, 0]);
+  assert.deepEqual([existsSync(a.root), existsSync(phone.root), (await a.folders.list()).length], [false, false, 0]);
 
   await set('/storage/emulated/0/Notes');
   for (const at of ['Notes', '/sdcard/notes', 'Notes/in']) {

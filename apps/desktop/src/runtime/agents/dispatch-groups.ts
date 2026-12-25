@@ -6,7 +6,8 @@
 // qa-2026-11-07 R2; the chats – or single tasks – that
 // urgent() named beat everything, in the order named – B-080 wave 3: a chat where a person waits before those of agents
 // only, addPick); within a rank the more urgent task goes first (task
-// priority 2 > 1 > 0, then an overdue task, T10), then the earliest wake due time; message groups
+// priority 2 > 1 > 0, then an overdue task, T10, or work of any kind that has waited WAITED_MS – 6.1.39: beside a few overdue
+// tasks a chat's work never came up), then the earliest wake due time; message groups
 // with nothing unseen any more (e.g. the message was steered into the previous turn) are stale and
 // need no paid turn – so is a pure quiet pickup whose lines another turn read meanwhile; the quiet pickup's note
 // travels only on a pure review turn (B-050 K4). Plus small time helpers (B-080: no capacity default – no lane has a global limit).
@@ -38,7 +39,7 @@ export interface WakeGroup {
   rank: number;
   dueAt: number; // earliest
   createdAt: number; // earliest
-  /** T10 (taskFacts): the task's priority (0 without a task) and whether its due time has passed. */
+  /** T10 (taskFacts): the task's priority (0 without a task) and whether its due time has passed, or its wakes waited WAITED_MS. */
   priority: Task['priority'];
   overdue: boolean;
 }
@@ -107,12 +108,15 @@ export function groupWakes(wakes: Wake[]): WakeGroup[] {
   return [...groups.values()];
 }
 
-/** Fills each task group's priority and overdue flag from its task (an unknown task counts as normal). */
+/** From here on a group that waits counts like an overdue task: among those the one that waits longest is next. */
+export const WAITED_MS = 10 * 60_000;
+
+/** Fills each group's priority and overdue flag from its task (an unknown task counts as normal) and from how long it waits. */
 export function taskFacts(groups: WakeGroup[], taskOf: (id: string) => Pick<Task, 'priority' | 'at'> | undefined, now: number): void {
   for (const group of groups) {
     const task = group.taskId ? taskOf(group.taskId) : undefined;
     group.priority = task?.priority ?? 0;
-    group.overdue = task?.at !== undefined && task.at <= now;
+    group.overdue = (task?.at !== undefined && task.at <= now) || now - group.dueAt >= WAITED_MS;
   }
 }
 

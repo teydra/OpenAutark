@@ -150,7 +150,9 @@ test('signed out for longer: a part at work reads it at its next step, and an en
   assert.equal(offered.length, 2);
   assert.match(offered[1].read(), ENDED);
   offered[1].take();
-  assert.deepEqual([rowsOf(a).length, jobWakes(a)], [0, []]);
+  assert.deepEqual([offered[1].read(), rowsOf(a).length], ['', 1], 'told once; read for good only when this attempt comes to its end');
+  a.w.lanes.end(id, 'done', { answer: 'The tests failed; it stands in my report.' });
+  assert.deepEqual([statusOf(a, id), rowsOf(a).length, jobWakes(a)], ['done', 0, []]);
 });
 
 test('a part that has not read yet that its job stands still waits for it again once the plan is back, and reads only its end', async (t) => {

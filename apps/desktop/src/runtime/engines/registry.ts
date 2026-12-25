@@ -77,7 +77,7 @@ export const PHONE_IDLE_MS = 2 * 60_000;
 /** Default wiring used by the composition root. */
 export function createEngineRegistry(deps: {
   supervisor: Supervisor; finder: ExecutableFinder; paths: { temp: string; data: string; accounts?: string }; version: string;
-  apiKey: (account: Account) => Promise<string | undefined>;
+  apiKey: (account: Account, running?: boolean) => Promise<string | undefined>;
   onLimits?: (accountId: string, limits: AccountLimits) => void;
   /** A warning for the runtime log (Codex: why a connection closed; HTTP: a model list that was cut). */
   warn?: (message: string, data: Record<string, unknown>) => void;

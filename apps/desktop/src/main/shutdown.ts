@@ -16,7 +16,7 @@ import { timersOf, type TimerHooks } from './timers.ts';
 export const SESSION_END_LINE = 'the system ends the session (restart, shutdown or sign-out)';
 
 interface DesktopStop extends TimerHooks {
-  marks: Pick<RunStateMarks, 'by' | 'quit'>;
+  marks: Pick<RunStateMarks, 'by' | 'quit' | 'mayResumeRest'>;
   updates: Pick<DesktopUpdates, 'phase' | 'commitQuit'>;
   installLockTime(): number | undefined;
   now?(): number;
@@ -31,7 +31,7 @@ interface DesktopStop extends TimerHooks {
   armDueStart(by: QuitBy, ms: number): Promise<void>;
   appendSwitch(name: string): void;
   /** Starts the company again once this process has ended. */
-  again(window: boolean): void;
+  again(window: boolean | 'rest'): void;
   quit(): void;
   exit(): void;
   log: { line(line: string): void; lineNow(line: string): void; close(): void };
@@ -44,15 +44,16 @@ export function desktopStop(deps: DesktopStop) {
   /** While a rest is ending and its runtime still runs: says the goodbye anew for the quit that took it over. */
   let retell: (() => void) | undefined;
   /** The start that came while the company was ending, and the one already on its way. */
-  let comeback: 'background' | 'window' | undefined;
+  let comeback: 'rest' | 'background' | 'window' | undefined;
   let underway: typeof comeback;
 
   function comeBack(): void {
     if (!comeback || comeback === underway) return;
     if (quitBy(false, deps.installLockTime(), now()) === 'update') return; // an install needs the program's files free
+    if (comeback === 'rest' && !marks.mayResumeRest()) return;
     underway = comeback;
     log.lineNow(`a start came while quitting: starting again${comeback === 'window' ? '' : ' in the background'}`);
-    try { deps.again(comeback === 'window'); } catch (error) { log.lineNow(`starting again failed: ${String(error)}`); }
+    try { deps.again(comeback === 'rest' ? 'rest' : comeback === 'window'); } catch (error) { log.lineNow(`starting again failed: ${String(error)}`); }
   }
 
   async function step<T>(name: string, run: () => T | Promise<T>): Promise<T | undefined> {
@@ -70,7 +71,8 @@ export function desktopStop(deps: DesktopStop) {
   }
 
   function requestStop(source: 'person' | 'system' | 'update' | 'rest' = 'person', readyLine?: string, awake = false): void {
-    const takesOver = marks.by === 'rest' && source !== 'rest' && !finished;
+    // Even after the drain, a rest-only successor may still be waiting for our lock. Leave the later quit for it.
+    const takesOver = marks.by === 'rest' && source !== 'rest';
     if (source !== 'rest') comeback = undefined; // the later word
     if (marks.by && !takesOver) return;
     // A failed installer may already have queued a quit. A resumed app must stay live.
@@ -158,11 +160,15 @@ export function desktopStop(deps: DesktopStop) {
      * A start or a click on this company (`window`: it wants to see it); true while it ends: there is nothing to show any more.
      * While a rest is ending both bring it back; while a person's quit is, only a start does (`click`: none).
      */
-    startAgain(window: boolean, click = false): boolean {
-      if (marks.by === 'rest' || (marks.by === 'person' && !click)) {
+    startAgain(window: boolean | 'rest', click = false): boolean {
+      // An automatic wake can neither undo Quit nor weaken a start that was asked for.
+      if (window === 'rest') {
+        if (!marks.mayResumeRest()) return !!marks.by;
+        comeback ??= 'rest';
+      } else if (marks.by === 'rest' || (marks.by === 'person' && !click)) {
         if (comeback !== 'window') comeback = window ? 'window' : 'background';
-        if (finished) comeBack();
       }
+      if (finished) comeBack();
       return !!marks.by;
     },
     // Native installs may close the window before before-quit. Never latch a

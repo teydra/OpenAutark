@@ -31,6 +31,8 @@ export type HearPurpose = 'dictation' | 'file';
 
 export interface HearOptions {
   purpose: HearPurpose;
+  /** Stop this hearing, including retries and the remaining pieces of a recording. */
+  signal?: AbortSignal;
   /** The language the speaker most likely uses (a hint, never a translation). */
   language?: string;
   /** Dictation: text heard earlier in the same take (context for a listening model). */

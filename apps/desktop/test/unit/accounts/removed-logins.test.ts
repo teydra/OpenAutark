@@ -158,7 +158,8 @@ test('an employer\'s plan is not the person\'s to remove everywhere, and a row n
 });
 
 /** The company's list with two CEOs, as far as it is asked here. */
-const twoCeos = { self: () => ({ user: 1 }), users: () => [1, 2].map((n) => ({ n, kind: 'human', role: 'ceo', status: 'active' })), devices: () => [], deviceByKey: () => undefined } as never;
+const ceo = (n: number) => ({ n, ref: `ceo-${n}`, kind: 'human', role: 'ceo', status: 'active' });
+const twoCeos = { self: () => ({ user: 1 }), users: () => [1, 2].map(ceo), user: ceo, devices: () => [], deviceByKey: () => undefined } as never;
 
 for (const why of ['the employer\'s', 'maybe the other CEO\'s'] as const) test(`a sign-in stays while a plan in another company that is ${why} runs on it`, async (t) => {
   const pc = onePc(t);

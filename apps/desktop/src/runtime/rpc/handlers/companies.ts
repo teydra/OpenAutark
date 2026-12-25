@@ -17,12 +17,16 @@
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
 import path from 'node:path';
-import { profileEntries, createForProfile, joinProfile, localProfile, saveProfile } from '../../root/profiles.ts';
+import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, saveProfile } from '../../root/profiles.ts';
+import { createLocalUser, listLocalUsers, openLocalUser } from '../../root/local-users.ts';
+import { verifiedBindings, type App } from '../../root/person.ts';
+import { statFile } from '../../root/text-doc.ts';
+import { fromMain } from './security.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
-import { isCompanyId, isCompanyStart, type CompanyEntry } from '../../../shared/model/companies.ts';
+import { isCompanyId, isCompanyStart, REMOVED_FILE, type CompanyEntry, type LocalProfile, type LocalUserCard, type LocalUserHome } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
-import { callCompany, companyFolder, listCompanies, withOtherFacts, withPictures } from '../../root/companies.ts';
+import { callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -33,26 +37,18 @@ import { atThisPc, trustsCaller } from '../../security/rpc-guard.ts';
 const FACTS_MS = 3_000;
 /** How long companies.leave waits for another company on this PC that leaves by itself (its offer, links and goodbye). */
 const LEAVE_MS = 30_000;
-/** How long a company that did not run has to start before it leaves. */
-const START_MS = 90_000;
-/** And how long before it is taken off this PC: longer, and it goes without a goodbye. */
+/** How long a company that did not run has to start before it is taken off this PC (before it leaves: START_MS): longer, and it goes without a goodbye. */
 const GOODBYE_MS = 30_000;
 
 /** A company id from companies.list, or null for the first one. */
 const companyId = (raw: unknown): string | null => (raw === null ? null : isCompanyId(raw) ? raw : bad('id', 'a company id from companies.list, or null for the first company'));
 
-/** Another company on this PC did not run: it could not be asked (callCompany). */
-const away = (error: unknown): boolean => ((error as WorkforceError)?.details as { reachable?: boolean } | undefined)?.reachable === false;
-
 /** Asks another company on this PC to do something itself; one that does not run starts without a window for it first. */
 async function askCompany(ctx: HandlerContext, id: string | null, startMs: number, call: () => Promise<unknown>): Promise<void> {
   const { host } = ctx.services;
-  try { await call(); return; } catch (error) { if (!away(error) || !host.openCompany) throw error; }
+  try { await call(); return; } catch (error) { if (!notThere(error) || !host.openCompany) throw error; }
   await host.openCompany({ id, background: true });
-  for (const until = Date.now() + startMs; ;) {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    try { await call(); return; } catch (again) { if (!away(again) || Date.now() > until || ctx.signal?.aborted) throw again; }
-  }
+  await onceUp(call, startMs, ctx.signal);
 }
 
 /** An absolute path param (paths on this PC never resolve against the runtime's cwd). */
@@ -69,6 +65,7 @@ function withoutPhoto(entry: CompanyEntry): CompanyEntry {
 }
 
 export function register(table: HandlerTable): void {
+  registerLocalUsers(table);
   const desktop = (ctx: HandlerContext) => ctx.scope.kind === 'owner' && ctx.scope.desktop;
   table.add('profiles.save', { agent: 'person-secure', secure: true, params: {
     type: 'object',
@@ -185,7 +182,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('companies.export', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'exports a company (none = this one; another one exports itself while it runs) into a new folder inside `dir`: a backup (system.backup) plus secrets.csv with the secrets\' values readable (secrets.export), so another Autark opens it with com…',
+    description: 'exports a company (none = this one; another one exports itself while it runs or rests) into a new folder inside `dir`: a backup (system.backup) plus secrets.csv with the secrets\' values readable (secrets.export), so another Autark opens it with com…',
     properties: { id: { type: ['string', 'null'] }, dir: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -197,7 +194,7 @@ export function register(table: HandlerTable): void {
     if (id !== undefined && !entry) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
     if (entry && !entry.current) { // another company exports itself: its data and secrets are its own
       const folder = companyFolder(ctx.services.host.app, entry.id)!;
-      return callCompany(folder, 'companies.export', { dir }, { signal: ctx.signal }) as Promise<{ path: string; bytes: number; secrets: number }>;
+      return callResting(ctx.services.host, { id: entry.id, dir: folder }, 'companies.export', { dir }, { signal: ctx.signal }) as Promise<{ path: string; bytes: number; secrets: number }>;
     }
     const name = entry?.label ?? ctx.services.settings.get().profile?.company ?? '';
     return exportCompany(ctx.services, (folder) => ctx.extras.portability.backup(folder), dir, name);
@@ -247,5 +244,93 @@ export function register(table: HandlerTable): void {
       runId: text(o, 'runId', { max: 200 }), callId: optText(o, 'callId', { max: 200 }), mode: optText(o, 'mode', { max: 200 }), from: optText(o, 'from', { max: 200 }),
     };
     return runCompanyTool(ctx.services, call, ctx.signal);
+  });
+}
+
+/** Main's own port, never the company window or a trusted agent. Only main knows the picker's selection. */
+function pickerHost(ctx: HandlerContext) {
+  const { scope } = ctx;
+  if (!scope || scope.kind !== 'owner' || !fromMain(scope) || scope.person !== true || scope.desktop !== undefined
+    || scope.agentId !== undefined || scope.agentName !== undefined || scope.guest !== undefined) {
+    throw new WorkforceError('forbidden', 'Choose a user in the desktop app.');
+  }
+  const { host } = ctx.services;
+  if (!host.app.companies) throw new WorkforceError('unavailable', 'Local profiles are unavailable on this PC.');
+  return host;
+}
+
+function pickerCard({ id, name, photo }: LocalProfile): LocalUserCard {
+  return { id, name, ...(photo ? { photo } : {}) };
+}
+
+function pickerHome(app: App, profileId: string): LocalUserHome {
+  const { profile, companies } = openLocalUser(app, profileId);
+  return {
+    profile: pickerCard(profile),
+    companies: companies.map(({ id, label, created }) => ({ id, label, ...(created !== undefined ? { created } : {}) })),
+  };
+}
+
+/** A row may have changed since main showed it. The first folder needs the same check as any other. */
+function stillListed(app: App, profileId: string, id: string | null): boolean {
+  const home = openLocalUser(app, profileId);
+  if (!home.companies.some((entry) => entry.id === id)) return false;
+  const dir = companyFolder(app, id);
+  if (!dir) return false;
+  try {
+    return verifiedBindings(app)(dir)?.id === profileId && !statFile(path.join(dir, REMOVED_FILE));
+  } catch { return false; }
+}
+
+function registerLocalUsers(table: HandlerTable): void {
+  const profileId = { type: 'string', minLength: 1, maxLength: 36 };
+  table.add('localUsers.list', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'Users in the desktop picker (main only).',
+    properties: {}, additionalProperties: false,
+  } }, (_params, ctx) => {
+    const { app } = pickerHost(ctx);
+    return { users: listLocalUsers(app).map(pickerCard) };
+  });
+  table.add('localUsers.create', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'Add a local user without creating a company (main only).',
+    properties: { name: { type: 'string', minLength: 1, maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } },
+    required: ['name'], additionalProperties: false,
+  } }, (params, ctx) => {
+    const { app } = pickerHost(ctx);
+    const created = createLocalUser(app, params.name, params.photo);
+    return pickerHome(app, created.id);
+  });
+  table.add('localUsers.home', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'The selected user and their companies here (main only).',
+    properties: { profileId }, required: ['profileId'], additionalProperties: false,
+  } }, (params, ctx) => pickerHome(pickerHost(ctx).app, params.profileId));
+  table.add('localUsers.open', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'Open a listed company of the selected user (main only).',
+    properties: { profileId, id: { type: ['string', 'null'], minLength: 1, maxLength: 40 } },
+    required: ['profileId', 'id'], additionalProperties: false,
+  } }, (params, ctx) => {
+    const host = pickerHost(ctx);
+    if (!host.openCompany) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
+    const id = companyId(params.id);
+    if (!stillListed(host.app, params.profileId, id)) throw new WorkforceError('not_found', 'Choose a listed company.');
+    return host.openCompany({ id });
+  });
+  table.add('localUsers.start', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'Start a new company or Connect for the selected user (main only).',
+    anyOf: [
+      { type: 'object', properties: { profileId, company: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['profileId', 'company'], additionalProperties: false },
+      { type: 'object', properties: { profileId, start: { type: 'string', enum: ['join'] }, code: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['profileId', 'start', 'code'], additionalProperties: false },
+    ],
+  } }, (params, ctx) => {
+    const host = pickerHost(ctx);
+    if (!host.openCompany) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
+    // Main already looked up Connect. Both paths recheck the selected profile when reserving its new folder.
+    const join = 'start' in params;
+    const id = join
+      ? joinForLocalUser(host.app, { profileId: params.profileId, start: 'join', code: pairCode(input(params), 'code') })
+      : createForLocalUser(host.app, params);
+    return host.openCompany({ id, create: true, start: join ? 'join' : 'new' });
   });
 }

@@ -57,7 +57,8 @@ export function pinAudio<T extends AudioRow>(row: T, personId: string): T {
 }
 
 /**
- * A row written (`before` → `after`): a sound whose leg is gone goes to the person's holder when that leg is still in the call (a
+ * A row written (`before` → `after`): a sound whose leg is gone stays where this write gave it (a phone that went on through another
+ * PC took it along, heard-notes.ts), else goes to the person's holder when that leg is still in the call (a
  * leave never splits holder and sound), else to their newest remaining leg, or its entry goes with the last one – in the same
  * write –, and when who has a sound changed, the epoch moves. A leg that gets a sound this way is quiet no more: it may have been
  * the quiet one of its person until now. A holder change touches nothing: the leg is the same leg.
@@ -69,8 +70,9 @@ export function settleAudio<T extends AudioRow>(before: T, after: T): T {
   for (const owner of audioLegs(before)) {
     const person = legs(before).find((leg) => leg.id === owner)?.personId;
     if (!person || now.some((leg) => leg.id === owner)) continue;
-    const rest = now.filter((leg) => leg.personId === person);
-    const next = rest.find((leg) => leg.holder) ?? rest[rest.length - 1];
+    const rest = now.filter((leg) => leg.personId === person), named = after.sound?.[person];
+    const given = named !== before.sound?.[person] ? rest.find((leg) => leg.id === named) : undefined;
+    const next = given ?? rest.find((leg) => leg.holder) ?? rest[rest.length - 1];
     if (next) { sound[person] = next.id; heirs.add(next.id); } else delete sound[person];
   }
   for (const person of Object.keys(sound)) if (!now.some((leg) => leg.personId === person)) delete sound[person];

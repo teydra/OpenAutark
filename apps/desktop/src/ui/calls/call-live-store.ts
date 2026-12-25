@@ -19,7 +19,7 @@ import { RpcError, errorText } from '../lib/rpc-error.ts';
 import { bridge } from '../lib/platform.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { startCall } from '../chat/call/call-start.ts';
+import { startCall, startOpened } from '../chat/call/call-start.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { todayEngines } from './call-sheet-model.ts';
 import type { LiveCall } from '../../shared/model/call.ts';
@@ -228,7 +228,7 @@ export async function startScoped(params: { conversationId: string; scope?: Call
   });
   if (opened.live) putLive(opened.live);
   const home = opened.live?.conversationId ?? params.conversationId;
-  await startCall(home, opened.callId);
+  await startOpened(home, opened.callId);
   return home;
 }
 

@@ -1,0 +1,126 @@
+/* A text document as one page to read (workspace/file-view/word, 24.12.2026). First the narrow screen: edge to edge, sizes and indents
+   drawn together. From 700 px on it is a sheet with margins, in the document's own proportions.
+   looks.ts hands in plain numbers (points, factors) as custom properties; here they become lengths.
+   Owns: that page. Never: takes a theme's colours onto the paper – it is white in every theme, with ink and lines to match. */
+.word-view { display: flex; flex-direction: column; container-type: inline-size; padding: 0; background: var(--sidebar); }
+
+.word-sheet {
+  --word-usual: 11; /* points of the most common text, which gets --word-base */
+  --word-sheet: 454; /* points: the text's width on paper */
+  --word-base: calc(15px * var(--ui-text, 1));
+  --word-pt: calc(var(--word-base) / var(--word-usual));
+  --word-grow: .6; /* how much of a difference in size stays */
+  --word-least: .8;
+  --word-most: 18cqi; /* the furthest indent */
+  --word-quiet: color-mix(in srgb, CanvasText 64%, Canvas);
+  --word-thin: color-mix(in srgb, CanvasText 18%, Canvas);
+  flex: 1 0 auto; box-sizing: border-box; min-width: 0; padding: 18px 16px 32px;
+  background: var(--paper); color: CanvasText; color-scheme: light;
+  font-family: sans-serif; font-size: var(--word-base); line-height: 1.35; overflow-wrap: break-word; user-select: text;
+}
+.word-part, .word-head, .word-tail, .word-notes { display: flow-root; min-width: 0; }
+
+.word-p {
+  --word-in: 0; --word-first: 0; --word-end: 0; --word-before: 0; --word-after: 0; --word-pad: 0; --word-lines: 1;
+  --word-lead: min(calc(var(--word-in) * var(--word-pt)), var(--word-most));
+  --word-hang: max(calc(var(--word-first) * var(--word-pt)), calc(-1 * var(--word-lead)));
+  margin: calc(var(--word-before) * var(--word-pt)) 0 calc(var(--word-after) * var(--word-pt));
+  padding: 0 min(calc(var(--word-end) * var(--word-pt)), var(--word-most)) calc(var(--word-pad) * var(--word-pt)) var(--word-lead);
+  font-size: inherit; font-weight: 400; line-height: max(1.2, calc(var(--word-lines) * 1.25)); letter-spacing: normal; text-indent: var(--word-hang); white-space: pre-wrap; tab-size: 4;
+}
+.word-p:dir(rtl) { padding-right: var(--word-lead); padding-left: min(calc(var(--word-end) * var(--word-pt)), var(--word-most)); }
+.word-framed { box-sizing: border-box; padding-top: .3em; padding-inline-end: .5em; padding-bottom: max(.3em, calc(var(--word-pad) * var(--word-pt))); }
+.word-p.word-framed { padding-inline-start: max(.5em, var(--word-lead)); }
+.word-long { overflow-wrap: anywhere; }
+.word-center { text-align: center; }
+.word-end { text-align: end; }
+
+/* Its size as a factor of the usual one */
+.word-size { --word-k: 1; font-size: max(calc(var(--word-base) * var(--word-least)), min(calc(var(--word-base) * (1 + (var(--word-k) - 1) * var(--word-grow))), 11cqi)); }
+
+/* A list's mark, or the words that stand before a hanging paragraph */
+.word-mark { display: inline-block; box-sizing: border-box; min-width: calc(-1 * var(--word-hang)); margin-inline-start: var(--word-hang); padding-inline-end: .4em; text-indent: 0; }
+.word-p:has(> .word-mark), .word-p:has(> .word-way > .word-mark) { text-indent: 0; }
+
+/* What stands at both ends of a line */
+.word-apart { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 1em; text-align: start; text-indent: 0; }
+.word-keep { flex-wrap: nowrap; }
+.word-piece { min-width: 0; max-width: 100%; }
+.word-piece:empty { display: none; }
+.word-piece:last-child:not(:first-child) { margin-inline-start: auto; text-align: end; }
+.word-keep > .word-piece:last-child { flex: none; }
+
+/* Words */
+.word-super, .word-sub { font-size: .72em; line-height: 0; }
+.word-super { vertical-align: super; }
+.word-sub { vertical-align: sub; }
+.word-link { text-decoration-line: underline; }
+.word-jump, .word-way { cursor: pointer; }
+.word-way { display: flex; flex-direction: column; justify-content: center; min-height: 44px; text-decoration: none; }
+.word-p:has(> .word-way) { margin-block: 0; }
+/* The generous area around a note must never steal a tap on a neighbouring number. */
+.word-p:has(.word-note) { isolation: isolate; }
+.word-note { position: relative; }
+.word-note-mark { position: relative; padding-inline: 1px; color: inherit; font-size: .72em; line-height: 0; text-decoration: none; text-indent: 0; vertical-align: super; white-space: nowrap; cursor: pointer; }
+.word-note-mark > span { position: relative; z-index: 1; }
+.word-note-mark::after { position: absolute; z-index: 0; inset: 50% auto auto 50%; width: 44px; height: 44px; content: ''; transform: translate(-50%, -50%); }
+.word-comment-mark { padding-inline: 4px; border-radius: 4px; background: var(--word-thin); }
+
+/* Pictures: as large as on paper, never wider than the page */
+.word-picture { --word-wide: auto; display: inline-block; width: var(--word-wide); max-width: 100%; vertical-align: bottom; }
+.word-picture > img { display: block; max-width: 100%; }
+.word-sized > img { width: 100%; height: 100%; }
+.word-cropped { position: relative; overflow: hidden; }
+.word-cropped > img { position: absolute; max-width: none; }
+.word-round { overflow: hidden; border-radius: 50%; }
+.word-cell .word-picture { width: min(var(--word-wide), 100%); }
+.word-picture:is(.word-left, .word-right) { display: block; margin-block: .3em .6em; }
+.word-picture.word-right { margin-inline-start: auto; }
+.word-missing { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; box-sizing: border-box; padding: 4px 8px; border: 1px dashed var(--word-thin); border-radius: var(--r-md); color: var(--word-quiet); font-size: calc(13px * var(--ui-text, 1)); font-weight: 400; line-height: 1.3; text-align: start; text-indent: 0; white-space: normal; }
+.word-missing > .icon { flex: none; }
+
+/* A table scrolls in its own box when its words need more width than there is */
+.word-scroll { clear: both; max-width: 100%; margin-block: .2em; overflow-x: auto; overscroll-behavior-x: contain; }
+.word-table { --word-share: 1; width: 100%; border-collapse: collapse; font: inherit; }
+.word-table.word-free { width: auto; }
+.word-table.word-center { margin-inline: auto; text-align: start; }
+.word-table.word-end { margin-inline-start: auto; text-align: start; }
+.word-cell { --word-most: 2em; padding: .25em .5em; font-weight: 400; text-align: start; vertical-align: top; }
+.word-rows-more { position: sticky; inset-inline-start: 0; margin-top: 10px; }
+
+.word-box { --word-wide: auto; box-sizing: border-box; max-width: 100%; margin-block: .5em; }
+.word-box.word-framed { padding: .6em .8em; }
+.word-page { height: 0; margin: 1.6em 0; border: 0; border-top: 1px dashed var(--word-thin); }
+
+/* What the paper has around the text */
+.word-head { margin-bottom: 1.2em; }
+.word-tail, .word-notes { margin-top: 1.8em; padding-top: .8em; border-top: 1px solid var(--word-thin); }
+.word-title { margin-bottom: .5em; color: var(--word-quiet); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
+.word-foot { display: flex; gap: 4px; font-size: .92em; }
+.word-foot-mark { flex: none; min-width: 44px; min-height: 44px; margin-inline-start: -8px; padding: 0 4px 0 8px; color: var(--word-quiet); line-height: 1.5; text-decoration: none; cursor: pointer; }
+.word-foot-words { flex: 1 1 auto; min-width: 0; }
+
+/* Below the paper, on the app's own ground */
+.word-below { display: flex; flex: none; flex-direction: column; align-items: center; gap: 10px; padding: 14px 16px 20px; }
+.word-view .word-below > button.button, .word-view .word-scroll > button.word-rows-more { min-height: 44px; }
+
+@container (max-width: 699px) {
+  /* text set side by side: its cells one below the other */
+  .word-layout, .word-layout > :is(tbody, thead), .word-layout > * > tr, .word-layout > * > tr > .word-cell { display: block; width: auto; }
+  .word-layout > colgroup, .word-layout > * > tr > .word-void { display: none; }
+  .word-layout > * > tr > .word-cell { --word-most: 18cqi; padding: .5em 0; }
+  .word-layout > * > tr > .word-cell[style*='background'] { padding: .8em; }
+}
+
+@container (min-width: 700px) {
+  .word-sheet {
+    --word-base: calc(16px * var(--ui-text, 1)); --word-grow: 1; --word-least: .6; --word-most: 60cqi;
+    flex: none; width: min(calc(100% - 48px), max(620px, calc(var(--word-sheet) * var(--word-pt) + 128px))); margin: 20px auto; padding: 56px 64px 64px; border-radius: 2px; box-shadow: var(--shadow-raised);
+  }
+  .word-justify { text-align: justify; }
+  .word-way { min-height: 28px; }
+  .word-table { width: calc(var(--word-share) * 100%); }
+  .word-box { width: var(--word-wide); }
+  .word-left:is(.word-picture, .word-box) { float: left; margin: .2em 1.1em .6em 0; }
+  .word-right:is(.word-picture, .word-box) { float: right; margin: .2em 0 .6em 1.1em; }
+}
