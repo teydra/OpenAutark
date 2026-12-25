@@ -30,8 +30,8 @@ const settle = async () => {
   }
 };
 const wakesOf = (w: World) => w.wakes.list('ag_ava').length;
-const statusOf = (w: World, id: string) => w.splits.get(id)!.split.status;
-const errorOf = (w: World, id: string) => w.splits.get(id)!.split.error;
+const statusOf = (w: Pick<World, 'splits'>, id: string) => w.splits.get(id)!.split.status;
+const errorOf = (w: Pick<World, 'splits'>, id: string) => w.splits.get(id)!.split.error;
 /** What the last started attempt had in its input. */
 const inputOf = (w: World, lanes = w.lanes) => lanes.turns.at(-1)!.notes.map((note) => note.text).join('\n');
 
@@ -280,7 +280,7 @@ test('6.1.43: "Not finished yet" waits like any other words while a command runs
   const { start } = shell(w);
   const first = await start(a);
   const other = await start(b, 'build b');
-  t.after(async () => { await other.end(0); });
+  t.after(async () => { await first.end(0); await other.end(0); }); // one still open would keep a failed test's process alive
   const says = (one: World, id: string, text: string) => one.runs.item(one.lanes.lanes.get(id)!.runId, { kind: 'note', name: 'Answer', effectStatus: 'none', data: { answer: true, text, visibility: 'internal' } });
   says(w, a, words);
   w.lanes.end(a, 'failed', { unfinished: true, error: words }); // how split-turn.ts reports such an end
