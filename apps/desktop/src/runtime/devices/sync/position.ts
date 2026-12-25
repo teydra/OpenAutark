@@ -12,6 +12,7 @@ import type { KvRepo } from '../../store/kv.ts';
 import type { ChatsPlace } from './chats-first.ts';
 import { CALLS_CLEARED, CLEARED_LIST } from './kinds/calls-cleared.ts';
 import type { Peer } from './kinds/kind.ts';
+import type { Page } from './serve.ts';
 
 /** kv: where this device is in another's list (by its mesh id), and what another has of this one (by its number). */
 export const POSITION_NS = 'sync.pos';
@@ -58,4 +59,15 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
   if (!saved.deviceUse && own?.role === 'ceo' && peer.user.role === 'ceo') asks.push(['settings', 'profile.deviceUse']);
   const again = !saved.back && own?.role === 'ceo' && peer.user.role !== 'ceo';
   return { ...saved, ...(turn ? { planTurn: turn } : {}), ...(again ? { after: 0 } : {}), ownRow: true, cleared: true, terms: true, back: true, deviceUse: true, plans: true, retry: [...asks, ...saved.retry] };
+}
+
+/**
+ * The position once an answer's lines are written. `failed`: those that did not work here; they are asked for again by
+ * their key, like those the other PC could not read. An answer with chats leaves the place in the list as it is.
+ */
+export function moved(position: Position, page: Page, failed: Position['retry'], pageSize: number): Position {
+  const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
+  const retry = (asked: Position['retry']) => [...asked, ...failed, ...skipped].slice(0, 20 * pageSize);
+  if (page.chats) return { ...position, chats: page.chats, retry: retry(position.retry) }; // what was asked for by key comes with the ordinary lines
+  return { ...position, after: page.next, epoch: page.epoch, retry: retry(position.retry.slice(pageSize)), first: position.first && page.more };
 }

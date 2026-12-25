@@ -95,6 +95,7 @@ test('the window hears of it by the PC\'s events, and a lost connection takes th
   const page = globalThis as unknown as Record<string, unknown>;
   const real = { on: rpc.on, subscribe: rpc.subscribe, unsubscribe: rpc.unsubscribe, onOpen: rpc.onOpen, window: page.window, status: rpc.status.peek() };
   t.after(() => { Object.assign(rpc, { on: real.on, subscribe: real.subscribe, unsubscribe: real.unsubscribe, onOpen: real.onOpen }); page.window = real.window; rpc.status.value = real.status; });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] }); // what wireEvents() sets for the day and the to-dos
   const heard = new Map<string, (payload: unknown) => void>();
   Object.assign(rpc, { on: (name: string, fn: (payload: unknown) => void) => { heard.set(name, fn); return () => undefined; }, subscribe: () => undefined, unsubscribe: () => undefined, onOpen: () => () => undefined });
   page.window ??= { addEventListener: () => undefined };
@@ -112,4 +113,5 @@ test('the window hears of it by the PC\'s events, and a lost connection takes th
   heard.get('chats.loading')!({ loading: true });
   heard.get('chats.loading')!({ loading: false });
   assert.equal(chatsLoading.value, false);
+  rpc.status.value = real.status; // while the clocks are still held
 });

@@ -90,6 +90,13 @@ export class OwnEvents {
     return active === work.active ? work : { ...work, active };
   }
 
+  /** chats.loaded, many chats in one event, for a connection of `scope`: the same object when none of them is another CEO's own. */
+  loaded(scope: ClientScope, news: EventMap['chats.loaded']): EventMap['chats.loaded'] {
+    const theirs = this.theirsFor(scope);
+    const chats = theirs ? news.chats.filter((chat) => !theirs(chat.id)) : news.chats;
+    return chats.length === news.chats.length ? news : { chats };
+  }
+
   /** Whether a chat is another CEO's own, for a connection of `scope`; undefined: nothing is kept from it. */
   theirsFor(scope: ClientScope): ((chat: string) => boolean) | undefined {
     const own = showsPerson(scope) ? this.own() : null;

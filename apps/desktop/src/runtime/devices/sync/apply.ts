@@ -128,7 +128,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         else if (counts) took.wire = { ...took.wire, l: line.l + 1 }; // still that person's change, so the company's other PCs know it as one
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
-      const ctx: Ctx = { s, first: first && !took.person, ...(marks ? { marks } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
+      const ctx: Ctx = { s, first: first && !took.person, ...(marks && from.user.n === self.user.n ? { marks } : {}), from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}), overtaken: () => {
         const now = sync.feed.get(took.wire.k, took.wire.id);
         return now !== undefined && !newer(took.wire, now, from, self);
       } };

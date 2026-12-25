@@ -2,7 +2,8 @@
 // stand among a hundred thousand other lines (25.12.2026: 9 % of the lines, and the chat list was right after the last of
 // them). It is the same request ('feed.pull') with the place it has got to in the chats (`chats`); a PC that knows it
 // answers from here while more than one answer is missing, any other sends the ordinary lines, as ever. The position in the
-// list does not move by it: the ordinary run follows and finds these lines here already.
+// list does not move by it: the ordinary run follows, without the chat lines that came this way; one that did not work is
+// asked for by its key (position.ts).
 // First what a chat and its lines name, and which lines were removed; then chat by chat, the newest chat first: its lines in
 // the order they have on this PC, then the owner's read marks of it. So "after the last one read" means the same lines on both.
 // Owns: which of these lines come when, and how far an asker is. Never: who may have a line (serve.ts), what is written (apply.ts).
@@ -10,6 +11,7 @@
 import type { Db } from '../../db/database.ts';
 import { entry, type Entry, type Feed, type FeedRow } from './feed.ts';
 import type { DeviceSync } from './pull.ts';
+import type { Ask } from './serve.ts';
 
 /** The next one to look at: 0 – what chats name, after the place `at` in the list; 1 – the chats made before `at`, and of `chat` what follows its line `line`. */
 export type ChatsNext = [part: 0 | 1, at: number, chat: string, line: number];
@@ -22,7 +24,7 @@ export interface ChatsPlace { epoch: string; since: number; upTo?: number; next?
 
 /** Behind a chat's last line: its read marks went out too. */
 const ENDED = Number.MAX_SAFE_INTEGER;
-const START: ChatsNext = [0, 0, '', 0];
+export const START: ChatsNext = [0, 0, '', 0];
 const NEWEST: ChatsNext = [1, Number.MAX_SAFE_INTEGER, '', 0];
 
 const isPlace = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
@@ -30,16 +32,21 @@ const isNext = (value: unknown): value is ChatsNext =>
   Array.isArray(value) && value.length === 4 && (value[0] === 0 || value[0] === 1) && isPlace(value[1]) && typeof value[2] === 'string' && isPlace(value[3]);
 
 /**
- * The place an asker goes on from, `after` being its position in this list and `epoch` the list's id for it; undefined: it
- * gets an ordinary answer – all it misses fits into one, or its app does not ask for the chats.
+ * What an asker says of its chats, `after` being its position in this list and `epoch` the list's id for it. Undefined: nothing
+ * of this very list – also when the list is behind what the asker had of it (this PC came back from a backup): then the
+ * numbers past there stand for other lines by now, and its chats start over like the rest.
  */
-export function chatsPlace(sync: DeviceSync, asked: unknown, after: number, epoch: string): { epoch: string; since: number; upTo: number; next: ChatsNext } | undefined {
-  if (!asked || typeof asked !== 'object') return undefined;
-  const place = asked as Partial<ChatsPlace>;
-  const since = place.epoch === epoch && isPlace(place.since) ? place.since : undefined;
-  if (since !== undefined && isPlace(place.upTo) && isNext(place.next)) return { epoch, since, upTo: place.upTo, next: place.next };
+export function placeOf(ask: Ask, after: number, epoch: string, latest: number): ChatsPlace | undefined {
+  const place = (ask.chats && typeof ask.chats === 'object' ? ask.chats : {}) as Partial<ChatsPlace>;
+  if (place.epoch !== epoch || (ask.epoch === epoch && ask.after !== after)) return undefined;
+  return [place.since, place.upTo ?? 0].every((at) => isPlace(at) && at <= latest) ? place as ChatsPlace : undefined;
+}
+
+/** The next chat lines for an asker that is at `place` with its chats; undefined: it gets an ordinary answer, as all it misses fits into one. */
+export function chatsNext(sync: DeviceSync, place: ChatsPlace | undefined, after: number, epoch: string): { epoch: string; since: number; upTo: number; next: ChatsNext } | undefined {
+  if (place && place.upTo !== undefined && isNext(place.next)) return { epoch, since: place.since, upTo: place.upTo, next: place.next };
   if (!sync.feed.more(after, sync.pageSize)) return undefined;
-  return { epoch, since: Math.max(after, since ?? 0), upTo: sync.feed.latest(), next: START };
+  return { epoch, since: Math.max(after, place?.since ?? 0), upTo: sync.feed.latest(), next: START };
 }
 
 /** The lines from `next` on that changed after `since`, each with the place behind it; a chat's end is a step of its own, with its read marks if they changed. */

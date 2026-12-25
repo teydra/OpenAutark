@@ -1,14 +1,17 @@
 // The chats come first (devices/sync/chats-first.ts) and the list changes once for them (devices/sync/chat-hold.ts): on a PC
 // that is new and on one that was away for long, all chats are here before the many other lines, each chat's lines in the
 // order of the PC they come from, and the windows hear of them in one event, with the dots that PC shows. A broken link goes
-// on where it stopped; a PC whose app does not know this answers as ever; what is written meanwhile does not wait.
+// on where it stopped; a PC whose app does not know this answers as ever, and so does a member's to a company's; what is
+// written meanwhile does not wait; nothing comes twice and nothing gets lost on the way.
 // Owns: these assertions, over the fake mesh (sync-net.ts). Never: what one chat's row says, the windows' own order.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
-import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
+import { placeOf } from '../../../src/runtime/devices/sync/chats-first.ts';
+import { POSITION_NS, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { Ask, Page } from '../../../src/runtime/devices/sync/serve.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
@@ -36,14 +39,14 @@ function company() {
 }
 
 /** The answers `b` got from now on, with what was asked; `meanwhile` runs behind each before it is used, `older`: `a`'s app does not know the chats. */
-function answers(a: Pc, b: Pc, options: { older?: boolean; meanwhile?: (page: Page, n: number) => void } = {}) {
+function answers(a: Pc, b: Pc, options: { older?: boolean; meanwhile?: (page: Page, n: number) => void | Promise<void> } = {}) {
   const got: Array<{ ask: Ask; page: Page }> = [];
   const serve = a.handlers.get(PULL_METHOD)!;
-  if (options.older) a.handlers.set(PULL_METHOD, async (params, from) => { const { chats: _unknown, ...ask } = params as Ask; return serve(ask, from); });
+  if (options.older) a.handlers.set(PULL_METHOD, async (params, from) => { const { chats: _unknown, chatsFirst: _too, ...ask } = params as Ask; return serve(ask, from); });
   const call = b.h.services.devices.call.bind(b.h.services.devices) as (peer: string, method: string, params?: unknown) => Promise<unknown>;
   b.h.services.devices.call = (async (peer: string, method: string, params?: unknown) => {
     const answer = await call(peer, method, params);
-    if (method === PULL_METHOD) { got.push({ ask: params as Ask, page: answer as Page }); options.meanwhile?.(answer as Page, got.length); }
+    if (method === PULL_METHOD) { got.push({ ask: params as Ask, page: answer as Page }); await options.meanwhile?.(answer as Page, got.length); }
     return answer;
   }) as typeof b.h.services.devices.call;
   return got;
@@ -57,6 +60,7 @@ function heard(pc: Pc) {
   return events;
 }
 
+const files = (pc: Pc) => Number(pc.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM files')!.n);
 const bodies = (pc: Pc, chat: string) => pc.h.chats.messages(chat).map((message) => message.body);
 const unread = (pc: Pc, chats: string[]) => chats.map((id) => pc.h.chats.summary(id).unread);
 const rows = (pages: Array<{ page: Page }>, kind: string) => pages.flatMap(({ page }) => page.rows.filter((row) => row.k === kind));
@@ -87,7 +91,7 @@ test('a new PC has all chats before the other lines, in the order they have ther
   assert.deepEqual(chats.map((id) => all.chats.find((chat) => chat.id === id)!.unread), unread(a, chats), 'with their dots already right');
   for (const { chats: [chat] } of rest) assert.deepEqual(chat, all.chats.find(({ id }) => id === chat.id), 'what follows one by one says the same');
 
-  const files = (pc: Pc) => Number(pc.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM files')!.n);
+  assert.equal(rows(got, 'messages').length, 24, 'the ordinary run does not send them again');
   assert.equal(files(b), files(a), 'and the other lines are all here in the end');
 });
 
@@ -151,13 +155,85 @@ test('an app that does not know the chats answers as ever: the list still change
 });
 
 test('what is written while the other lines still come does not wait for them', async () => {
-  const { a, b, chats, says } = company();
+  const { net, a, b, chats, says } = company();
   let written: string | undefined, filesThen = -1;
-  const files = () => Number(b.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM files')!.n);
-  answers(a, b, { meanwhile: (page) => { if (!page.chats && !written) written = says(chats[1], 'Just now').id; } });
-  b.h.bus.on('message.created', (message) => { if (message.id === written) filesThen = files(); });
+  answers(a, b, { meanwhile: async (page) => {
+    if (page.chats || written) return;
+    const calls = net.calls.length;
+    written = says(chats[1], 'Just now').id;
+    for (let i = 0; i < 100 && net.calls.length === calls; i++) await new Promise((resolve) => setTimeout(resolve, 1)); // until `a` has told `b`, as in a real answer's time
+  } });
+  b.h.bus.on('message.created', (message) => { if (message.id === written) filesThen = files(b); });
   link(a, b);
   await settle();
   assert.ok(filesThen >= 0, 'it is here');
-  assert.ok(filesThen < files() / 2, `with ${filesThen} of ${files()} other lines`);
+  assert.ok(filesThen < files(b) / 2, `with ${filesThen} of ${files(b)} other lines`);
+  assert.equal(files(b), files(a), 'and they all come too');
+});
+
+test('a line that one side cannot read or write now comes later, though its chat is through', async () => {
+  const { a, b, chats } = company();
+  const [garden, house] = chats;
+  const [unread, unwritten] = [a.h.chats.messages(garden)[3].id, a.h.chats.messages(house)[4].id];
+  const broken = { on: true };
+  const theirs = a.sync.core.kinds.get('messages')!, mine = b.sync.core.kinds.get('messages')!;
+  const [read, write] = [theirs.read.bind(theirs), mine.write.bind(mine)];
+  theirs.read = (key) => { if (broken.on && key === unread) throw new Error('the row does not parse'); return read(key); };
+  mine.write = (key, ...rest) => { if (broken.on && key === unwritten) throw new Error('the disk is full'); return write(key, ...rest); };
+  const retry = () => new KvRepo(b.h.db).get<{ retry: Array<[string, string]> }>(POSITION_NS, 'dev_a')!.retry.map(([, id]) => id).sort();
+  link(a, b);
+  await settle();
+  assert.equal(chats.reduce((sum, chat) => sum + bodies(b, chat).length, 0), 22, 'all others are here');
+  assert.deepEqual(retry(), [unread, unwritten].sort(), 'both are kept to be asked for');
+
+  broken.on = false;
+  await b.sync.core.pull('dev_a');
+  await settle();
+  for (const chat of chats) assert.deepEqual(bodies(b, chat).sort(), bodies(a, chat).sort());
+  assert.deepEqual(retry(), []);
+});
+
+test('where only other lines are new there is no answer for the chats, and it says that none is missing', async () => {
+  const { net, a, b } = company();
+  link(a, b);
+  await settle();
+  net.part(a, b);
+  for (let i = 0; i < 30; i++) a.h.db.run('INSERT INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?)', [hex(1_000 + i), 'notes.txt', 'text/plain', 10, a.h.clock.now()]);
+  const got = answers(a, b);
+  net.together(a, b);
+  a.sync.core.online(b.id);
+  b.sync.core.online(a.id);
+  await settle();
+  assert.equal(got[0].page.chats, null);
+  assert.equal(rows([got[0]], 'files').length, PAGE, 'the first answer brings them already');
+  assert.equal(files(b), files(a));
+});
+
+test('a member\'s PC sends the company\'s its lines in their order: there they are weighed by what stands there then', async () => {
+  const net = new Net();
+  const [a, e] = [makePc(net, 'dev_a', { pageSize: PAGE }), makePc(net, 'dev_e', { pageSize: PAGE })];
+  link(a, e, 'per_lena000001');
+  await settle();
+  net.part(a, e);
+  const chat = e.h.chats.create({ agentIds: [], createdBy: 'human', title: 'Hers' });
+  for (let i = 0; i < 20; i++) e.h.chats.send({ conversationId: chat.id, authorId: 'human', body: `Line ${i}` });
+  const [up, down] = [answers(e, a), answers(a, e)];
+  net.together(a, e);
+  a.sync.core.online(e.id);
+  e.sync.core.online(a.id);
+  await settle();
+  assert.ok(up.length > 1 && up.every(({ ask, page }) => 'who' in ask && !page.chats), 'no chats ahead of the rest');
+  assert.ok(up.some(({ ask }) => ask.chatsFirst), 'though they were asked for');
+  assert.ok(down.length > 0);
+});
+
+test('a place among the chats counts for that very list only', () => {
+  const chats = { epoch: 'e1', since: 40 };
+  assert.deepEqual(placeOf({ epoch: 'e1', after: 50, chats }, 50, 'e1', 60), chats);
+  assert.deepEqual(placeOf({ epoch: '', after: 0, chats }, 0, 'e1', 60), chats, 'the chats are through, the ordinary run has not begun');
+  assert.equal(placeOf({ epoch: 'e2', after: 50, chats }, 50, 'e2', 60), undefined, 'another list');
+  assert.equal(placeOf({ epoch: 'e1', after: 50, chats }, 0, 'e1', 45), undefined, 'the list came back from a backup: it starts over, its chats too');
+  assert.equal(placeOf({ epoch: '', after: 0, chats }, 0, 'e1', 30), undefined, 'the same before the ordinary run');
+  assert.equal(placeOf({ epoch: 'e1', after: 20, chats: { ...chats, upTo: 70, next: [1, 5, 'x', 2] } }, 20, 'e1', 60), undefined, 'and on the way through them');
+  for (const odd of [null, 7, 'x', [], {}, { epoch: 'e1', since: -1 }, { epoch: 'e1', since: '40' }]) assert.equal(placeOf({ epoch: 'e1', after: 50, chats: odd as never }, 50, 'e1', 60), undefined);
 });
