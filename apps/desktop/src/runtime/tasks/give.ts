@@ -152,7 +152,7 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
  * `keep` (tasks/keep.ts keepTarget) stands beside the owners as one more option; with a single owner only its own pick counts,
  * any other answer leaves the rules.
  */
-export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files'>>, by: string, team?: string, keep?: Target): Promise<Receiver | Keep> {
+export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | 'notes' | 'spaceId'> & Partial<Pick<Task, 'id' | 'files' | 'createdBy'>>, by: string, team?: string, keep?: Target): Promise<Receiver | Keep> {
   const s = t.s;
   const manager = unsureDecider(t, by, task.spaceId); // unsure work with a space: its lead; else the personal manager
   const personal = task.spaceId ? unsureDecider(t, by) : manager;
