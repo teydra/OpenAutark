@@ -102,9 +102,9 @@ export function plansPc(t: { after(fn: () => void): void }, net: Net, id: string
   });
 }
 
-/** Waits until `check` holds and fails when it never does (`until` alone gives up in silence). */
-export async function soon(check: () => boolean): Promise<void> {
-  await until(check);
+/** Waits until `check` holds, at most `ms`, and fails when it never does (`until` alone gives up in silence). */
+export async function soon(check: () => boolean, ms?: number): Promise<void> {
+  await until(check, ms);
   assert.ok(check(), `never came: ${check}`);
 }
 

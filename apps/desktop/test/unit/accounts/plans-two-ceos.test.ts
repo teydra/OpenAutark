@@ -222,6 +222,9 @@ for (const way of ['straight', 'through her desk'] as const) test(`beside a seco
 
   for (const pc of all) pc.later(10_000);
   await laptop.service.remove('plan-1', { everywhere: true });
+  assert.equal(laptop.accounts.repo.get('plan-1'), undefined);
+  // Her PC takes his row once it has said her removal ten times; between two of them a PC may wait seconds for the next try of a pull.
+  await soon(() => laptop.accounts.repo.get('plan-1') !== undefined, 60_000);
   await atRest(chain);
   assert.deepEqual(chain.map((pc) => pc.accounts.repo.get('plan-1') !== undefined), chain.map(() => true), 'it is his, so it stands');
 });
