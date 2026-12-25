@@ -151,7 +151,8 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   await pc.go('#/settings/plugins');
   const settings = page.locator('#settings-plugins');
   const button = (name) => settings.getByRole('button', { name, exact: true });
-  const row = (title) => settings.locator('.set-row', { hasText: title });
+  // by its whole title: "Board" is also in every row's "Its dashboard shows now"
+  const row = (title) => settings.locator('.set-row').filter({ has: page.getByText(title, { exact: true }) });
   await button('Show Board').waitFor();
   await row('Garden').getByText('Shows now').waitFor();
   await pc.fits('Settings');
