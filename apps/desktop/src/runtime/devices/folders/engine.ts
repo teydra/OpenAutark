@@ -204,7 +204,7 @@ export class Engine {
       } else this.lookAt = now() + RETRY_MS;
     } catch (error) { // a source that broke off: what it left is put right by the next look
       this.o.log('folder sync: a pass broke off', { error: errorText(error) });
-      this.lookAt = Math.min(this.lookAt, now() + RETRY_MS);
+      this.lookAt = this.lookAt > now() ? Math.min(this.lookAt, now() + RETRY_MS) : now() + RETRY_MS; // one that is still due would break off again at once
     }
     if (this.stopped) return;
     this.say();
