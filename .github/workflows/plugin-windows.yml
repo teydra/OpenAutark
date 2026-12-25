@@ -1,0 +1,60 @@
+# A test run of the plugin windows only, on a throwaway branch; not for main.
+name: Plugin windows
+on:
+  push:
+    branches: ['ci/plugins-window-*']
+permissions:
+  contents: read
+jobs:
+  plugin-windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Install Electron test system dependencies
+        run: |
+          node node_modules/playwright/cli.js install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: |
+          node node_modules/electron/install.js
+          node scripts/build.mjs
+      - name: Window tests
+        run: |
+          export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/window-keyring.XXXXXXXX")"
+          export XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$XDG_DATA_HOME/keyrings"
+          printf login > "$XDG_DATA_HOME/keyrings/default"
+          xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -uo pipefail -c '
+            openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
+            printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
+            red=0
+            for name in plugins-window plugin-look-window plugins-loop-window pages-window; do
+              [ -f "test/ui/$name.test.mjs" ] || { echo "no $name"; continue; }
+              SCREENSHOTS="$RUNNER_TEMP/shots/$name" node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-reporter=spec "test/ui/$name.test.mjs" || red=1
+            done
+            exit $red
+          '
+      - name: The plugin's code and the browser page
+        if: always()
+        run: |
+          SCREENSHOTS="$RUNNER_TEMP/shots/e2e" node --test --test-concurrency=1 --test-reporter=spec test/e2e/plugin-code.test.mjs test/e2e/pwa-plugins.test.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 3
