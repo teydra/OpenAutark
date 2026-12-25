@@ -43,10 +43,13 @@ export class KvRepo {
       .map((row) => ({ key: row.key, value: json<T>(row.value, undefined as T), updatedAt: Number(row.updated_at) }));
   }
 
-  /** The keys of `ns` that are the path `root` or lie below it, read from the index: '0' is the character after '/'. */
+  /**
+   * The keys of `ns` that are the path `root` or lie below it: '0' is the character after '/'. Two lookups: for an OR of
+   * the two, SQLite reads every row of `ns`.
+   */
   tree(ns: string, root: string): string[] {
     return this.db
-      .all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND (key = ? OR (key > ? AND key < ?))', [ns, root, `${root}/`, `${root}0`])
+      .all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND key = ? UNION ALL SELECT key FROM kv WHERE ns = ? AND key > ? AND key < ?', [ns, root, ns, `${root}/`, `${root}0`])
       .map((row) => row.key);
   }
 

@@ -9,7 +9,7 @@
 // guard keeps every look, piece served, pull and removal off a path that leads through a link (never a change, never a
 // failure). A change is seen by the data folder watcher's tap (when there is one) and the owners' events within a second,
 // and every root is looked at again before each link-up (refresh); one pass runs and one waits, however many are asked for
-// (scans.ts). Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one goes out only while it is the text the app accepted, its
+// (scans.ts), and both end with the sync. Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one goes out only while it is the text the app accepted, its
 // entry hashes exactly that text, and a pulled one is accepted (security/topics.ts) before it is put in place. The merge
 // rule is in the write: the newer version wins (the unit's version order; at the first sync the older device's); a file
 // saved here since its last look is a change of its own – the later writer wins (over a removal too), and one saved here
@@ -66,6 +66,8 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
   const turns = keyedQueue();
+  /** The sync is switched off and takes no change any more: a pass ends then, and what it has not told is found after the next start. */
+  let ended = false;
   /** One write per path at a time. The one before may hang on a dead link: then this one gives up its turn (TURN_MS). */
   const inTurn = <T>(rel: string, job: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
     let over = false;
@@ -104,12 +106,15 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     return { sha: createHash('sha256').update(accepted).digest('hex'), size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs };
   };
 
-  /** Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. */
-  const check = async (rel: string, guardOf = guards()): Promise<boolean> => {
+  /**
+   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. `heard`: whether the
+   * change is still taken – if not, no entry is written, or no later look would tell of it.
+   */
+  const check = async (rel: string, guardOf = guards(), heard = () => true): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
     const old = kv.get<Seen>(NS, rel);
     const now = await lookAt(rel, old, guardOf(rel));
-    if (now === undefined || now === 'skip') return false;
+    if (now === undefined || now === 'skip' || !heard()) return false;
     if (now === 'gone') {
       if (!old?.sha) return false;
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
@@ -130,6 +135,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
    * tell of it again when the app closes in between.
    */
   const scan = async (root: string, changed: Changed): Promise<void> => {
+    if (ended) return;
     const rels = new Set<string>();
     const guardOf = guards();
     for (const top of DATA.tops.filter((name) => name === root || name.startsWith(`${root}/`) || root.startsWith(`${name}/`))) {
@@ -144,8 +150,9 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     }
     for (const rel of kv.tree(NS, root)) rels.add(rel);
     for (const rel of rels) {
+      if (ended) return;
       try {
-        if (await check(rel, guardOf)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
+        if (await check(rel, guardOf, () => !ended)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
       } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
     }
   };
@@ -225,6 +232,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     emit: () => {}, // the file's owner hears its folder
     refresh: (changed) => scanRoots(DATA.tops, changed),
     listen: (changed: Changed) => {
+      ended = false;
       const queued = new Set<string>();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const soon = (rel: string) => {
@@ -243,7 +251,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         bus.on('agent.upserted', (agent) => soon(`agents/${agent.id}`)),
       ];
       if (options.tap) offs.push(options.tap((name, parts) => soon([name, ...(parts ?? [])].join('/'))));
-      return () => { for (const off of offs) off(); if (timer) clearTimeout(timer); };
+      return () => { ended = true; for (const off of offs) off(); if (timer) clearTimeout(timer); };
     },
   };
 }

@@ -1,35 +1,43 @@
 // The passes through the data files (devices/sync/kinds/files.ts, kinds/scans.ts) when many are asked for at once, as when
 // Windows lost the names of what changed: one runs and one waits, and nothing saved while one runs is lost. What is
-// saved, removed or accepted then lies in a part that pass is past already, so only the next one can find it.
+// saved, removed or accepted then lies in a part that pass is past already, so only the next one can find it. A pass ends
+// with the sync, and what it has not told of by then is told after the next start.
 // Owns: these assertions. Never: a real folder watcher or another PC (sync-files*.test.ts).
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { hashState } from '../../../src/runtime/devices/sync/apply.ts';
 import { securityTopics } from '../../../src/runtime/security/topics.ts';
 import { filesKind, type WatcherTap } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import type { Changed } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import { scanLine } from '../../../src/runtime/devices/sync/kinds/scans.ts';
 import { makePc, Net } from './sync-net.ts';
-import { withFolders } from './sync-kinds-rig.ts';
+import { settled, withFolders, withSettings } from './sync-kinds-rig.ts';
 
 /** What the data folder's watcher names when it lost what changed: every entry, nothing below it. */
 const ENTRIES = ['theme.css', 'prompts', 'modes', 'agents', 'memory', 'connectors', 'security'];
 /** A pass begins at theme.css and ends at the skills. */
 const [FIRST, MIDDLE, LAST] = ['theme.css', 'prompts/x.md', 'skills/s/SKILL.md'];
 
+/** Where a data file of the rig's PC lies, and one saved there. */
+type Folders = ReturnType<typeof withFolders>;
+const fileIn = (folders: Folders, rel: string) => path.join(rel.startsWith('skills/') ? folders.workspace : folders.data, ...rel.split('/'));
+const saveIn = (folders: Folders, rel: string, text: string) => { const file = fileIn(folders, rel); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); };
+
 /** One PC's data files with the watcher's tap in the test's hand, and time that passes only when the test says so. */
 async function watched(t: TestContext) {
   const pc = makePc(new Net(), 'dev_a');
   const folders = withFolders(pc);
+  withSettings(pc, { profile: { name: pc.id } }); // Trust AI mode, which takes an edited security text over
   pc.detach(); // its own looks stay out of this
   t.after(() => { folders.done(); pc.h.db.close(); });
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const fileOf = (rel: string) => path.join(rel.startsWith('skills/') ? folders.workspace : folders.data, ...rel.split('/'));
-  const save = (rel: string, text: string) => { mkdirSync(path.dirname(fileOf(rel)), { recursive: true }); writeFileSync(fileOf(rel), text); };
-  const remove = (rel: string) => rmSync(fileOf(rel), { recursive: true });
+  const save = (rel: string, text: string) => saveIn(folders, rel, text);
+  const remove = (rel: string) => rmSync(fileIn(folders, rel), { recursive: true });
   let notify!: Parameters<WatcherTap>[0];
   const kind = filesKind(pc.h.services, { tap: (listener) => { notify = listener; return () => {}; } });
   const heard: string[] = [];
@@ -108,6 +116,47 @@ test('a change is handed on before the next file is looked at: an app that close
   const known: number[] = [];
   await kind.refresh!(() => known.push(both.filter((rel) => kv.has('sync.files', rel)).length));
   assert.deepEqual(known, [1, 2]);
+});
+
+test('the sync stops while a pass runs and one waits: neither looks at another file, and the next start tells of the rest', async (t) => {
+  const pc = makePc(new Net(), 'dev_a');
+  const folders = withFolders(pc);
+  t.after(() => { pc.detach(); folders.done(); pc.h.db.close(); });
+  const rels = [FIRST, MIDDLE, 'prompts/y.md', LAST]; // two in one folder: the sync stops at the one read first
+  /** Those the change list holds with this text: what the other PCs hear of. */
+  const told = (text: string) => {
+    const { feed, kinds } = pc.sync.core;
+    const h = hashState(kinds.get('file')!, { sha: createHash('sha256').update(text).digest('hex'), size: text.length });
+    return rels.filter((rel) => feed.get('file', `data:${rel}`)?.h === h);
+  };
+  const start = async () => { pc.restart(); await pc.sync.core.ready; await settled(); };
+  for (const rel of rels) saveIn(folders, rel, 'as it was');
+  await start();
+  assert.deepEqual(told('as it was'), rels);
+
+  for (const rel of rels) saveIn(folders, rel, 'new');
+  let waits: Promise<void> | undefined;
+  let stopped = false;
+  const late: unknown[] = [];
+  const { get, all } = pc.h.db;
+  const seen = (params: unknown[]) => {
+    if (params[0] !== 'sync.files') return;
+    if (stopped) late.push(params[1]);
+    if (waits || !String(params[1]).startsWith('prompts/')) return;
+    waits = pc.sync.core.kinds.get('file')!.refresh!(() => {});
+    setImmediate(() => { pc.detach(); stopped = true; }); // FIRST is told of by then, this one is being read
+  };
+  pc.h.db.get = ((sql: string, params: unknown[] = []) => { seen(params); return get.call(pc.h.db, sql, params as never); }) as typeof get;
+  pc.h.db.all = ((sql: string, params: unknown[] = []) => { seen(params); return all.call(pc.h.db, sql, params as never); }) as typeof all;
+  pc.restart();
+  await until(() => stopped);
+  await waits;
+  Object.assign(pc.h.db, { get, all });
+  assert.deepEqual(late, []);
+  assert.deepEqual(told('new'), [FIRST]);
+
+  await start();
+  assert.deepEqual(told('new'), rels);
 });
 
 test('a folder that is gone reports its own files, none of a folder whose name begins alike', async (t) => {
