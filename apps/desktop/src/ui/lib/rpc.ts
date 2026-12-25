@@ -51,8 +51,8 @@ import { onNative } from '../pwa/native-port.ts';
 import { LineWaits, MOVING, MOVING_LIMIT, READING } from './line-waits.ts';
 import { pcFits } from './pc-floor.ts';
 import { bridge, electronWindow, platform } from './platform.ts';
-import { RefusalMemory } from './refusal.ts';
-import type { Refusal } from './refusal.ts';
+import { resetSessionLink } from './session.ts';
+import { RefusalMemory, type Refusal } from './refusal.ts';
 import { CallQueue } from './rpc-queue.ts';
 import { LOST_TEXT as LOST, NOT_SENT_DESKTOP, NOT_SENT_PHONE, RpcError } from './rpc-error.ts';
 import { readToken } from './rpc-token.ts';
@@ -147,6 +147,7 @@ function tell(method: 'events.subscribe' | 'events.unsubscribe', list: Topic[]):
 }
 
 function onOpen(next: Transport): void {
+  resetSessionLink();
   transport = next;
   status.value = 'open';
   everOpen = true;

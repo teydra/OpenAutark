@@ -27,14 +27,25 @@ const hooks = {
   useRef(v: unknown) { return (hooks.useState({ current: v }) as [unknown])[0]; },
   useLayoutEffect() {}, useEffect() {},
 };
-let upload: PromiseWithResolvers<{ name: string; fileId: string }>;
+let upload: { name: string; fileId: string };
+const saved = new Map<string, PromiseWithResolvers<void>>();
+/** What holdChip does with a chip that can't be read: it asks the field to let go of it. */
+const drops = new Map<string, () => boolean>();
 const stub: Record<string, unknown> = {
   'preact/hooks': hooks, '../lib/ui.tsx': { Icon: () => null }, '../lib/store.ts': { todoClock: { value: Date.now() }, isMobile: { value: false } },
   '../lib/day-store.ts': { dayZone: { value: 'UTC' } }, '../lib/field/MicCell.tsx': {}, '../lib/field/auto-height.ts': {},
   './page-state.ts': page, './page-actions.ts': actions,
   './use-dictation.ts': { useFieldDictation: () => ({ transcribing: false, settle: async () => '' }) },
   '../chat/composer/PlusCancel.tsx': { PlusCancel: () => null }, '../lib/field/pick-files.ts': { pickFiles: async () => [upload] },
-  '../lib/platform.ts': { bridge: null }, '../lib/files.ts': { uploadFile: (file: { promise: Promise<unknown> }) => file.promise, toAttachment: (x: unknown) => x },
+  '../lib/platform.ts': { bridge: null },
+  '../lib/local-files.ts': {
+    stageFile(item: typeof upload) {
+      if (item.name === 'refused') throw new Error('refused');
+      saved.set(item.name, Promise.withResolvers());
+      return item;
+    },
+    holdChip: ({ fileId }: typeof upload, drop: () => boolean) => { drops.set(fileId, drop); return saved.get(fileId)!.promise; },
+  },
   '../lib/toasts.ts': { toastError: (e: unknown) => { throw e; } },
 };
 function component(file: string): Record<string, any> {
@@ -108,35 +119,43 @@ test('the first line failed: its files stay for the retry; a later line failing 
   assert.deepEqual(names(), []);
 });
 
-test('two uploads that overlap both stay, in either order of finishing; a refused one adds nothing', async () => {
+test('overlapping picks stand immediately, in pick order; an invalid file adds nothing', async () => {
   start('Send');
-  const picks: PromiseWithResolvers<{ name: string; fileId: string }>[] = [];
-  const busy: number[] = [];
-  const pick = async () => {
-    upload = Promise.withResolvers(); picks.push(upload);
-    nodes(extras.LinePlus({ line, mic: {}, onBusy: (d: number) => busy.push(d) })).find((n) => n.props.label === 'Add files')!.props.onClick();
+  const pick = async (name: string) => {
+    upload = file(name);
+    nodes(extras.LinePlus({ line, mic: {} })).find((n) => n.props.label === 'Add files')!.props.onClick();
     await turn();
   };
-  await pick(); await pick(); await pick();
-  picks[1].resolve(file('two')); await turn();
-  picks[0].resolve(file('one')); await turn();
+  await pick('one'); await pick('two');
+  assert.deepEqual(names(), ['one', 'two']);
+  saved.get('two')!.resolve(); await turn();
+  saved.get('one')!.resolve(); await turn();
   const toasts = stub['../lib/toasts.ts'] as { toastError: (e: unknown) => void };
   const toast = toasts.toastError;
-  toasts.toastError = () => {}; // the refusal is told by a toast, which the other tests make throw
-  picks[2].reject(new Error('refused')); await turn();
-  toasts.toastError = toast;
-  assert.deepEqual(names().sort(), ['one', 'two']);
-  assert.equal(busy.reduce((sum, d) => sum + d, 0), 0);
+  toasts.toastError = () => {};
+  try { await pick('refused'); } finally { toasts.toastError = toast; }
+  assert.deepEqual(names(), ['one', 'two']);
 });
 
-test('a file removed while another one uploads does not come back', async () => {
+test('a file removed while it is being saved does not come back', async () => {
   start('Send');
-  line.files.value = [file('private.pdf')];
-  upload = Promise.withResolvers();
-  nodes(extras.LinePlus({ line, mic: {}, onBusy() {} })).find((n) => n.props.label === 'Add files')!.props.onClick();
+  upload = file('private.pdf');
+  nodes(extras.LinePlus({ line, mic: {} })).find((n) => n.props.label === 'Add files')!.props.onClick();
   await turn();
-  nodes(extras.FileChips({ line, busy: 1 })).find((n) => n.props.onRemove)!.props.onRemove();
+  nodes(extras.FileChips({ line, busy: 0 })).find((n) => n.props.onRemove)!.props.onRemove();
   assert.deepEqual(names(), []);
-  upload.resolve(file('public.pdf')); await turn();
-  assert.deepEqual(names(), ['public.pdf']);
+  saved.get('private.pdf')!.resolve(); await turn();
+  assert.deepEqual(names(), []);
+});
+
+test('a file that cannot be read leaves the field alone, once: the words and the other file stay', async () => {
+  start('Send');
+  for (const name of ['bad', 'good']) {
+    upload = file(name);
+    nodes(extras.LinePlus({ line, mic: {} })).find((n) => n.props.label === 'Add files')!.props.onClick();
+    await turn();
+  }
+  assert.equal(drops.get('bad')!(), true);
+  assert.deepEqual([line.text.peek(), names()], ['Send', ['good']]);
+  assert.equal(drops.get('bad')!(), false, 'gone already: nothing to say');
 });

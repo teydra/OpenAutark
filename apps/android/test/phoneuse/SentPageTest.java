@@ -66,7 +66,7 @@ public final class SentPageTest {
         check(atSend.contains("boolean fromPanel = look == Look.PANEL;"), "a Send without the panel shows none");
         check(todo.contains("if (closed || turn != sendTurn || !busy || look != Look.PANEL) return;"), "a late page of an ended Send is not shown");
         String strip = part(todo, "private void renderStrip() {", "\n    }");
-        check(strip.contains("stripScroll.setVisibility(post.bare() && page == null ? View.GONE : View.VISIBLE);"), "the strip shows for the page alone");
+        check(strip.contains("stripScroll.setVisibility(strip.getChildCount() == 0 ? View.GONE : View.VISIBLE);"), "the strip shows for the page alone");
         check(strip.contains("if (!busy && !draftEmpty()) sentPage.drop();"), "a new draft does not carry the sent page");
         check(strip.contains("seen.setContentDescription(\"Screenshot of this page, sent along\");"), "the page is named for a screen reader");
         check(part(todo, "private void show(Look next) {", "\n    }").contains("if (wakeTake) stopWake();\n            dropSentPage();"), "folding takes it away");

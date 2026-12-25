@@ -58,6 +58,13 @@ public final class ShellWiringTest {
         check(chrome.contains("MediaStore.ACTION_VIDEO_CAPTURE : MediaStore.ACTION_IMAGE_CAPTURE") && chrome.contains("MediaStore.EXTRA_OUTPUT, out"), "photo or video into a CaptureFiles file");
         String capture = source("CaptureFiles.java");
         check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
+        // 25.12.2026 (task 11.1.21): the page's browser never reads a picked file whose date moved after it got the address.
+        String picked = source("PickedFiles.java");
+        check(manifest.contains("android:name=\".PickedFiles\"") && !manifest.substring(manifest.indexOf("android:name=\".PickedFiles\""), manifest.indexOf("/>", manifest.indexOf("android:name=\".PickedFiles\""))).contains("exported=\"true\""), "the provider of the picked copies is private");
+        check(chrome.indexOf("PickedFiles.keep(activity, chosen") > 0 && chrome.indexOf("PickedFiles.keep(activity, chosen") < chrome.indexOf("callback.onReceiveValue(kept)")
+                && !chrome.contains("onReceiveValue(shared)") && !chrome.contains("onReceiveValue(readable"), "picked and shared files are copied before the page gets an address");
+        check(picked.contains("parts.get(0).matches(\"\\\\d+-\\\\d+\")") && picked.contains("!\"r\".equals(mode)") && picked.contains("\"data\""), "the copies: only their own folders, read only, never a path from a name");
+        check(picked.indexOf("if (copied < size) throw") > 0 && picked.indexOf("if (copied < size) throw") < picked.indexOf("return new Uri.Builder()"), "a copy that ended early is never handed to the page as the whole file");
         String port = source("NativePort.java");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
         // 21.12.2026 (task 2.1.75): a 0.3.71/0.3.72 PC answered the phone's "Count my use anonymously" off with on:true, carried:true,
