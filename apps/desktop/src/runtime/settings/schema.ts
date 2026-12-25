@@ -16,6 +16,7 @@ import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUs
 import { providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RINGTONE, RINGTONE_NAMES } from '../../shared/model/ringtone.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
+import { OWN_BAR } from '../../shared/model/plugins.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
@@ -35,9 +36,11 @@ export const NAV_ORDER_MAX = 20;
 /** preferences.declinedLogins: the most keys kept, and the longest key. */
 export const DECLINED_LOGINS_MAX = 100;
 export const DECLINED_LOGIN_CHARS = 200;
-/** settings.plugins: the longest folder name (the file system's own limit) and the most paused ones kept. */
+/** settings.plugins: the longest folder name (the file system's own limit), the most plugins a list names and the most bars kept. */
 export const PLUGIN_NAME_MAX = 255;
-export const PAUSED_MAX = 200;
+export const PLUGIN_LIST_MAX = 200;
+export const PLUGIN_BARS_MAX = 200;
+const PLUGIN_LIST: Plain = { type: 'array', maxItems: PLUGIN_LIST_MAX, items: { type: 'string', minLength: 1, maxLength: PLUGIN_NAME_MAX } };
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 
@@ -192,11 +195,11 @@ export const SECTIONS: readonly SectionDef[] = [
     text('microsoftClientId', 'Your own Microsoft app (client) id for Outlook / Microsoft 365 calendars (a public client, no secret)', 'a GUID, or null (none)', { pattern: PATTERNS.microsoftClientId }),
   ] },
   { key: 'plugins', title: 'Plugins – the folders in plugins/, by name', keys: [
-    flag('showDashboard', 'A dashboard has its place above Tasks (false: none shows; the plugins keep running)', true),
-    text('dashboard', 'The plugin whose dashboard shows', 'a folder name in plugins/, or "" (the oldest one)', { maxLength: PLUGIN_NAME_MAX, default: '' }),
     { key: 'paused', about: 'Plugins that are paused: they do not run and do not show; their files and what they keep stay', type: 'array',
-      allowed: `a list of folder names in plugins/ (up to ${PAUSED_MAX}), or [] (none)`, default: [],
-      schema: { maxItems: PAUSED_MAX, items: { type: 'string', minLength: 1, maxLength: PLUGIN_NAME_MAX } } },
+      allowed: `a list of folder names in plugins/ (up to ${PLUGIN_LIST_MAX}), or [] (none)`, default: [], schema: PLUGIN_LIST },
+    { key: 'bars', about: 'The dashboards in each device\'s icon bar: "off" are unticked there, "order" is your order. A dashboard neither names shows after those, the oldest first', type: 'object',
+      allowed: `{ "<device>": { "off": [folder names], "order": [folder names] } } with "${OWN_BAR}" for this PC's own window or an id from devices.list, or {} (every dashboard on every device)`, default: {},
+      schema: { maxProperties: PLUGIN_BARS_MAX, additionalProperties: { type: 'object', properties: { off: PLUGIN_LIST, order: PLUGIN_LIST }, additionalProperties: false } } },
   ] },
   { key: 'devices', title: 'Linked PCs', keys: [
     choice('peer', 'Where this PC listens for linked PCs: lan = every network, tailscale = the tailnet only, off = never', ['lan', 'tailscale', 'off'], 'lan'),

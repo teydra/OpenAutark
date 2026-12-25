@@ -4,8 +4,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import { shownDashboard } from '../../../src/shared/model/plugins.ts';
 import { appAddress, formatRoute, parseRoute } from '../../../src/ui/lib/router.ts';
 import { mayOpenLink } from '../../../src/ui/plugins/dashboard-link.ts';
 import { frameKey } from '../../../src/ui/plugins/frame-key.ts';
@@ -16,19 +14,6 @@ test('#/dashboard is an address of the app, also as a link on a page', () => {
   assert.deepEqual(parseRoute('#/dashboard'), { view: 'dashboard' });
   assert.equal(formatRoute({ view: 'dashboard' }), '#/dashboard');
   assert.deepEqual(appAddress('#/dashboard'), { view: 'dashboard' });
-});
-
-test('which dashboard shows: the chosen one while it can, else the oldest; none when the person switched it off', () => {
-  const plugin = (id: string, more: Partial<PluginInfo> = {}): PluginInfo => (
-    { id, title: id, path: id, dashboard: 'index.html', paused: false, internet: false, createdAt: 1, updatedAt: 1, ...more });
-  const choice = (dashboard: string, showDashboard = true) => ({ dashboard, showDashboard, paused: [] });
-  const list = [plugin('new', { createdAt: 9 }), plugin('old'), plugin('tool', { dashboard: undefined, createdAt: 0 })];
-  assert.equal(shownDashboard(list, undefined)?.id, 'old', 'the first one shows without a setting');
-  assert.equal(shownDashboard(list, choice('new'))?.id, 'new');
-  assert.equal(shownDashboard([plugin('new', { paused: true }), plugin('old')], choice('new'))?.id, 'old', 'the chosen one is paused');
-  assert.equal(shownDashboard(list, choice('gone'))?.id, 'old', 'the chosen one was removed');
-  assert.equal(shownDashboard(list, choice('new', false)), undefined);
-  assert.equal(shownDashboard([], undefined), undefined);
 });
 
 test('a dashboard without internet opens a website only on a click; the app itself it always reaches', () => {

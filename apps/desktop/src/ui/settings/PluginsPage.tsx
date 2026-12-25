@@ -10,7 +10,6 @@ import { bridge, os } from '../lib/platform.ts';
 import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { settings } from '../lib/store.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { buildWithAi, chooseDashboard, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins, ready, showDashboard, shown } from '../plugins/plugins.ts';
@@ -115,7 +114,7 @@ export function PluginsPage() {
   const [adding, runAdd] = useBusy();
   const program = useInline(); // a chosen folder that has a program: the question before it is copied
   const list = plugins.value;
-  const on = settings.value?.plugins?.showDashboard !== false;
+  const on = shown.value !== undefined || !ready.value.length; // off: every dashboard there is was unticked
   const missing = on && list !== undefined && !shown.value; // the switch is on and there is nothing to show
   const canBuild = can('chats.direct');
   const pickFolder = can('plugins.add') ? bridge?.files.pickFolder : undefined; // the PC's own window: a folder dialog

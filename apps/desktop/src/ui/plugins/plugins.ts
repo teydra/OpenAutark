@@ -6,9 +6,10 @@
 import { computed, signal } from '@preact/signals';
 import '../../shared/api/methods-plugins.ts';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
-import { dashboardsOf, shownDashboard } from '../../shared/model/plugins.ts';
+import type { PluginBar } from '../../shared/model/system.ts';
+import { barChoices, barDashboards, dashboardsOf, OWN_BAR } from '../../shared/model/plugins.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { settings, updatePreferences, updateSettings } from '../lib/store.ts';
 import { runOnOpen, sharedLoad } from '../lib/use-load.ts';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
@@ -30,8 +31,14 @@ export const pluginsLoad = sharedLoad('plugins.list', () => {
   return () => { off(); end(); };
 });
 
-/** The dashboard that shows here; undefined: none, or the person switched it off. */
-export const shown = computed(() => shownDashboard(plugins.value ?? [], settings.value?.plugins));
+/** Whose bar this window shows: its row in devices.list, or the PC's own window. */
+export const barKey = computed(() => session.value?.device ?? OWN_BAR);
+
+/** The dashboards in this device's bar, from first to last. */
+export const bar = computed(() => barDashboards(plugins.value ?? [], settings.value?.plugins, barKey.value));
+
+/** The first of them; undefined: none, or the person unticked them all. */
+export const shown = computed(() => bar.value[0]);
 
 /** The dashboards one can pick from, oldest first. */
 export const ready = computed(() => dashboardsOf(plugins.value ?? []));
@@ -53,9 +60,17 @@ export const barIcon = computed<'dashboard' | 'plus' | undefined>(() => {
 /** OK on the explanation: the plus leaves the bar on every device of this person, the page stays in Settings. */
 export const introDone = (): Promise<void> => updatePreferences({ pluginsIntroSeen: true });
 
-export const chooseDashboard = (id: string): Promise<void> => updateSettings({ plugins: { dashboard: id, showDashboard: true } });
+/** Only this device's entry goes out, so a change another device makes at the same moment stays. */
+const changeBar = (change: PluginBar): Promise<void> => updateSettings({ plugins: { bars: { [barKey.value]: change } } });
 
-export const showDashboard = (on: boolean): Promise<void> => updateSettings({ plugins: { showDashboard: on } });
+/** Ticked here, and the first in the bar. */
+export function chooseDashboard(id: string): Promise<void> {
+  const choice = settings.value?.plugins;
+  const others = barChoices(plugins.value ?? [], choice, barKey.value).map((plugin) => plugin.id).filter((other) => other !== id);
+  return changeBar({ off: (choice?.bars?.[barKey.value]?.off ?? []).filter((other) => other !== id), order: [id, ...others] });
+}
+
+export const showDashboard = (on: boolean): Promise<void> => changeBar({ off: on ? [] : ready.value.map((plugin) => plugin.id) });
 
 /** Paused: its program is stopped and its dashboard does not show. What it saved stays; what it started separately may go on. */
 export function pausePlugin(id: string, paused: boolean): Promise<void> {
