@@ -165,7 +165,7 @@ test('a device without the rights sees the list and what is true, and no control
 
 test('what the page says a dashboard can read and cannot do is what its connection gives it (page-calls.ts)', async () => {
   const text = (await page({ list: [] })).text();
-  assert.match(text, /can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what this PC and Autark's folder on it are called\. The page can't change any of it or write as you\./);
+  assert.match(text, /can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what this PC and Autark's folder on it are called\. On its own, the page can't change any of it or write as you\./);
   assert.match(text, /could also send out what it reads, even one without internet: a click in it can open a website\. So add only plugins you trust\. A plugin with a program of its own can do far more/);
   const may = [...PAGES_MAY] as string[];
   for (const method of ['messages.list', 'tasks.list', 'calendar.list', 'agents.list', 'knowledge.list', 'skills.list', 'files.read']) assert.ok(may.includes(method), method);

@@ -6,8 +6,8 @@
 //   under one line that names the plugin; an answer keeps its lines and loses the signs nobody sees, an error is one line.
 // * Size: an answer may have 8 MB, and the search for secrets in it (tools/outputs.ts) holds everything up for as long as it
 //   takes. So only its first ANSWER_CHARS go on, and the line above it says so.
-// * Secrets: a plugin gets no stored password or key. A call with a secret:// handle anywhere in its arguments is refused before
-//   the code hears of it; a key it needs lies in a file outside its folder.
+// * Secrets: no call here hands on a stored password or key: one with a secret:// handle anywhere in its arguments is refused
+//   before the code hears of it. A key it needs lies in a file outside its folder.
 // * Who asks: the code gets the agent's id, the task's and the chat's; of a turn in another CEO's own chat (chat/own-pair.ts) not
 //   the chat's.
 // * Name: a folder may have any name, a tool may not. Accents go, camelCase is split, everything outside a-z and 0-9 is '_';

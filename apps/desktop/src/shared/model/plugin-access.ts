@@ -6,7 +6,7 @@
 // Owns: these sentences, and which of them a plugin gets. Never: a right itself.
 
 /** What every dashboard reads. `pc`: how the reader calls the PC the plugin is on. */
-export const dashboardReads = (pc: string): string => `A dashboard can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what ${pc} and Autark's folder on it are called. The page can't change any of it or write as you.`;
+export const dashboardReads = (pc: string): string => `A dashboard can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what ${pc} and Autark's folder on it are called. On its own, the page can't change any of it or write as you.`;
 export const DASHBOARD_WEB = 'It could also send out what it reads, even one without internet: a click in it can open a website. So add only plugins you trust.';
 /** Autark keeps such a page out of nothing (test/ui/plugins-network-window.test.mjs shows both); "may": a browser on another device can refuse it. */
 export const NEARBY = 'devices in your home network and other programs on the device it is open on';
