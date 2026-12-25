@@ -34,20 +34,56 @@ test('a renamed or moved file and a renamed folder travel as names only: no piec
 test('one slow answer does not put off the next look for minutes; a folder that is slow every time is looked at less often', async (t) => {
   const net = new Net(t, 'a');
   const a = net.pcs.get('a')!.write('x', 'x');
-  let ms = 0, looks = 0;
-  a.start({ ...a.source, watch: () => () => {}, list: async () => { looks++; await sleep(ms); return a.source.list(); } }, 1000);
+  let time = 0, ms = 0, looks = 0; // a clock of its own: how busy the PC is must not count
+  t.mock.method(performance, 'now', () => time);
+  a.start({ ...a.source, watch: () => () => {}, list: async () => { looks++; time += ms; return a.source.list(); } }, 1000);
   /** One more look; how long the one after it is put off. */
   const look = async () => {
     const before = looks;
+    time = Math.max(time + 100, a.engine['rested']);
     a.engine.look();
     while (looks === before || a.engine['lookAt'] === Infinity) await sleep(10);
-    return a.engine['lookAt'] - performance.now();
+    return a.engine['lookAt'] - time;
   };
   await look(); await look();
   ms = 400; // the phone was on its way from one network to the other
-  assert.ok(await look() < 10_000, 'the next look comes soon');
-  await look();
-  assert.ok(await look() > 20_000, 'slow three times: 60 times as long as a look takes');
+  assert.equal(await look(), 6000, 'the next look comes soon');
+  assert.equal(await look(), 18_000);
+  assert.equal(await look(), 24_000, 'slow three times: 60 times as long as a look takes');
+});
+
+test('a folder whose list alone takes longer than a pass may hash: what is new or changed there is recorded all the same', async (t) => {
+  const net = new Net(t, 'a');
+  const a = net.pcs.get('a')!.write('x', 'one').write('y', 'y');
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, 'now', () => real() + ahead);
+  a.start({ ...a.source, watch: () => () => {}, list: async () => { const all = await a.source.list(); ahead += 31_000; return all; } });
+  /** Until this member's record of `rel` is `text`, or it is clear that it never will be. */
+  const recorded = async (rel: string, text: string) => {
+    for (let i = 0; i < 100 && a.store.row(F, 'a', rel)?.sha !== shaOf(text); i++) { a.engine['rested'] = 0; a.engine.look(); await sleep(50); }
+    return a.store.row(F, 'a', rel)?.sha === shaOf(text);
+  };
+  assert.deepEqual([await recorded('x', 'one'), await recorded('y', 'y')], [true, true]);
+  a.write('x', 'two');
+  assert.ok(await recorded('x', 'two'));
+});
+
+test('a folder where finding out what has to come takes longer than a pass may place: all of it arrives all the same', async (t) => {
+  const [net, a, b] = await setup(t, ['a', 'b'], { x: 'one', y: 'y' });
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, 'now', () => real() + ahead);
+  const { open } = b.store;
+  b.store.open = function* (folder) { yield* open.call(b.store, folder); ahead += 31_000; };
+  a.write('x', 'two').write('z', 'new').remove('y');
+  const there = () => JSON.stringify(b.tree()) === JSON.stringify(a.tree());
+  for (let i = 0; i < 100 && !there(); i++) {
+    a.engine['rested'] = 0; a.engine.look(); await sleep(50);
+    await b.engine['queue']; // never read in the middle of a move
+    net.tell();
+  }
+  assert.deepEqual([b.read('x'), b.read('y'), b.read('z')], ['two', undefined, 'new']);
 });
 
 test('a write-protected file is renamed, replaced and deleted like any other', async (t) => {

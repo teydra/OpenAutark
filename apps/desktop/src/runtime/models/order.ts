@@ -4,18 +4,20 @@
 // provider model id alone, so plans, API keys, gateways and local servers all sort the same way.
 // Owns: the current/older split (the family/version parse is shared/model/family.ts), ModelInfo.newer and the catalog list order.
 // Never: I/O, mutating its input, or reordering the specialists among themselves (media, decision and embedding models
-// stay at the end in provider/name order – the chat menu never shows them).
+// stay at the end in provider/name order – the chat menu never shows them). Call models keep their place by version:
+// a call takes the first of a key's list (calls/realtime/setup.ts), which has to be the newest.
 
 import type { ModelInfo } from '../../shared/model/providers.ts';
 import { byProviderName } from './catalog-merge.ts';
 import { compareVersions, familyOf, type Family } from '../../shared/model/family.ts';
+import { isRealtimeModel } from '../../shared/model/models-uses.ts';
 
 const TIER_RANK: Record<ModelInfo['tier'], number> = { frontier: 0, strong: 1, small: 2, local: 3 };
 /** A chat strength at or below this means "never" (routing/score.ts NEVER): a specialist the chat menu never shows. */
 const NEVER = -0.95;
 
 function isSpecialist(model: ModelInfo): boolean {
-  return Boolean(model.functions?.length) || (model.strengths.chat ?? 0) <= NEVER;
+  return Boolean(model.functions?.length) || ((model.strengths.chat ?? 0) <= NEVER && !isRealtimeModel(model));
 }
 
 function withNewer(model: ModelInfo, newer?: string): ModelInfo {
