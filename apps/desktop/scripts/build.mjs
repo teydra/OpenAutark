@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { swPrecacheDefines } from './sw-precache.mjs';
 import { addLicences } from './bundle-licences.mjs';
+import { pdfFiles } from './pdf-files.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'app');
@@ -130,6 +131,7 @@ const targets = {
     await cp('assets/badge.png', output('badge.png')); // the notices' status-bar badge (ui/pwa/sw.ts)
     await cp('assets/icon.png', output('icon.png'));
     await cp('assets/icon-maskable.png', output('icon-maskable.png'));
+    await pdfFiles(path.join(root, 'node_modules'), output('pdf')); // 24.12.2026: what the PDF view reads (workspace/file-view/pdf)
   },
   // 17.11.2026: the page of main's hidden video preview window (main/media-preview.ts reads it as wf-file://media-preview/page.js), with mediabunny inside.
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),

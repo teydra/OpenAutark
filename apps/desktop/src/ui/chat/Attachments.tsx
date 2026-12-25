@@ -1,8 +1,7 @@
-// Attachment rendering: image thumbnails and file chips in messages, removable chips in the composer. On the
-// desktop an image, a video, a PDF (issue #1, 07.12.2026) or an HTML file (08.12.2026: rendered) of a message opens in the side pane (side-pane.ts); every other file opens with the
-// system app. B-084: on the phone everything the media layer shows (image, video, recording, PDF) opens in the chat's
-// area the same way; any other file is saved – inside the Android app to its Downloads (pwa/phone-download.ts), in a
-// browser as a download (a first tap waits for the bytes, lib/files.ts fileUrlReady; one too big for that read goes the
+// Attachment rendering: image thumbnails and file chips in messages, removable chips in the composer. On the desktop
+// a file with its own view opens in the side pane, where Open still uses the system app. On the phone every message
+// attachment opens in the chat's area. Outside a chat, a tap saves to Android Downloads (pwa/phone-download.ts) or
+// starts a browser download (a first tap waits for the bytes, lib/files.ts fileUrlReady; one too big for that read goes the
 // file's own way, media-save.ts). A file the Android app saved says "Open" on its chip, and the tap opens it. While it saves the chip spins; a picture that cannot load is a chip, not a spinner. B-080: openAttachment and showAttachment (the file in its folder)
 // are also the message menu's "Open <name>" and "Show <name> in folder" (MessageActions.tsx) – one click opens once.
 // B-082 (nothing is lost): a draft's audio chip plays inline (one recording at a time), offers "Transcribe again"
@@ -30,7 +29,8 @@ import { toastError } from '../lib/toasts.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { openable, openSaved } from '../pwa/phone-download.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
-import { durationLabel, textKind, viewKind } from '../workspace/media-facts.ts';
+import { prefersViewer } from '../workspace/file-view/view-file.ts';
+import { durationLabel } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
 import { showMedia, showVideo } from './side-pane.ts';
 import { VoicePlayer } from './VoicePlayer.tsx';
@@ -61,20 +61,16 @@ async function openFile(attachment: Attachment): Promise<void> {
   } catch (error) { toastError(error, 'Could not open file'); } finally { setSaving(attachment.fileId, false); }
 }
 
-/**
- * Whether this attachment of a message opens in the chat's area: on the desktop an image, a video, a PDF or an HTML file; on the phone
- * everything the media layer shows (image, video, recording, PDF – media-facts.ts viewKind; text and Markdown – textKind).
- */
+/** On a phone even a file of unknown type opens in the pane: the view can check its bytes and offers Save. */
 export function opensInPane(attachment: Attachment, desktop = platform === 'desktop'): boolean {
-  if (desktop) return attachment.mime.startsWith('image/') || attachment.mime.startsWith('video/') || viewKind(attachment.mime, attachment.name) === 'pdf' || textKind(attachment.mime, attachment.name) === 'html'; // issue #1: a PDF shows in the pane; 08.12.2026: an HTML file as its page
-  return viewKind(attachment.mime, attachment.name) !== 'file' || textKind(attachment.mime, attachment.name) !== null; // a text or Markdown file reads in the Media tab
+  return !desktop || prefersViewer(attachment.mime, attachment.name);
 }
 
 /** A click: the side pane for what opensInPane names, else the file itself. */
 export function openAttachment(attachment: Attachment, conversationId?: string): void {
   if (isLocalFile(attachment.fileId)) return; // still on this device; no PC file to open
   if (conversationId && opensInPane(attachment)) {
-    if (attachment.mime.startsWith('video/')) showVideo(conversationId, attachment); else showMedia(conversationId, attachment);
+    if (attachment.mime.startsWith('video/') && !isRecording(attachment)) showVideo(conversationId, attachment); else showMedia(conversationId, attachment);
     return;
   }
   void openFile(attachment);
@@ -90,25 +86,27 @@ function ImageThumb(props: { attachment: Attachment; conversationId?: string }) 
   const { fileId } = props.attachment;
   const url = useFileUrl(fileId);
   const [failed, setFailed] = useState<string | null>(null);
+  const [undrawn, setUndrawn] = useState(false); // the page has no decoder for it (HEIC, TIFF): a tap still shows it
   useEffect(() => {
     let alive = true;
     fileUrlReady(fileId).catch((error: unknown) => { if (alive) setFailed(notShownWhy(props.attachment.size, error)); });
     return () => { alive = false; };
   }, [fileId]);
+  if (undrawn) return <FileChip attachment={props.attachment} conversationId={props.conversationId} />;
   if (failed && !url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} why={failed} />; // too large or not here: it says which, and a tap opens it
   return (
     <button type="button" class="attachment-image" title={props.attachment.name} onClick={() => openAttachment(props.attachment, props.conversationId)}>
-      {url ? <img src={url} alt={props.attachment.name} loading="lazy" /> : <Spinner size={14} />}
+      {url ? <img src={url} alt={props.attachment.name} loading="lazy" onError={() => setUndrawn(true)} /> : <Spinner size={14} />}
     </button>
   );
 }
 
 /** `voice`: the recording of a voice message – its own player with bars and seeking (VoicePlayer.tsx, wish 20.12.2026). */
-function AudioPlayer(props: { attachment: Attachment; voice?: boolean }) {
+function AudioPlayer(props: { attachment: Attachment; conversationId?: string; voice?: boolean }) {
   const url = useFileUrl(props.attachment.fileId);
   const big = props.attachment.size > PREVIEW_MAX; // 7-8.1: a recording too large to play here says so
   if (url && props.voice) return <VoicePlayer attachment={props.attachment} url={url} bytes={fileBlob(props.attachment.fileId)} />;
-  return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} why={big ? notShownWhy(props.attachment.size) : undefined} />;
+  return url ? <audio class="attachment-audio" controls src={url} preload="metadata" {...playerGuard(url)} /> : <FileChip attachment={props.attachment} conversationId={props.conversationId} why={big ? notShownWhy(props.attachment.size) : undefined} />;
 }
 
 /** A file's chip; `why`: the picture or recording it stands for could not show itself (7-8.1). */
@@ -152,7 +150,7 @@ const retranscribe = (messageId: string): Promise<unknown> => rpc.call('voice.re
   .catch((error: unknown) => toastError(error, 'Dictation not transcribed'));
 
 /**
- * A message's attachments; with its chat an image or video opens in the side pane. `message`: the caller's own message
+ * A message's attachments; with its chat a supported file opens in the side pane. `message`: the caller's own message
  * (MessageItem) – its recording that was not heard gets "Transcribe again". `spoken`: a voice message's recording (message-rows.ts spokenFile).
  */
 export function AttachmentList(props: { attachments: Attachment[]; conversationId?: string; message?: Message; spoken?: string | undefined }) {
@@ -169,8 +167,8 @@ export function AttachmentList(props: { attachments: Attachment[]; conversationI
     <div class="attachments">
       {images.length > 0 && <div class="attachment-images">{images.map((attachment) => <ImageThumb key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
       {audio.map((attachment) => (attachment.fileId === unheard && message
-        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} voice={attachment.fileId === props.spoken} /><HearAgain hear={() => retranscribe(message.id)} /></div>
-        : <AudioPlayer key={attachment.fileId} attachment={attachment} voice={attachment.fileId === props.spoken} />))}
+        ? <div key={attachment.fileId} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AudioPlayer attachment={attachment} conversationId={props.conversationId} voice={attachment.fileId === props.spoken} /><HearAgain hear={() => retranscribe(message.id)} /></div>
+        : <AudioPlayer key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} voice={attachment.fileId === props.spoken} />))}
       {files.length > 0 && <div class="attachment-files">{files.map((attachment) => <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} />)}</div>}
     </div>
   );
@@ -226,11 +224,13 @@ function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetr
 }
 
 /** 17.12.2026 (the CEO): a draft's picture is a tiny thumbnail in the field, with an x to remove it. */
-function ComposerThumb(props: { attachment: Attachment; onRemove: () => void }) {
+function ComposerThumb(props: { attachment: Attachment; conversationId?: string; onRemove: () => void }) {
   const url = useFileUrl(props.attachment.fileId);
+  const [undrawn, setUndrawn] = useState(false);
+  if (undrawn) return <FileChip {...props} />;
   return (
     <span class="composer-thumb" title={props.attachment.name}>
-      {url ? <img src={url} alt={props.attachment.name} /> : <Spinner size={14} />}
+      {url ? <img src={url} alt={props.attachment.name} onError={() => setUndrawn(true)} /> : <Spinner size={14} />}
       <IconButton icon="x" label={`Remove ${props.attachment.name}`} size="small" iconSize={12} onClick={props.onRemove} />
     </span>
   );
@@ -245,8 +245,8 @@ export function ComposerAttachments(props: { attachments: Attachment[]; conversa
     <div class="composer-attachments">
       {props.attachments.map((attachment) => (isRecording(attachment, kinds)
         ? <AudioChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} onRetry={props.onRetry} />
-        : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />
-        : <FileChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} />))}
+        : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} />
+        : <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} />))}
     </div>
   );
 }
