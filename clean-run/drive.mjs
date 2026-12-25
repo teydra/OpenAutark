@@ -370,8 +370,9 @@ function check(label, before, after, { traceDays, unmarked }) {
   for (const key of ['tasks', 'media']) if (after.numbers[key] < before.numbers[key]) wrong.push({ why: [`${key}: ${before.numbers[key]} before, ${after.numbers[key]} after`] });
   if (after.numbers.messages < before.numbers.messages) wrong.push({ why: [`messages: ${before.numbers.messages} before, ${after.numbers.messages} after`] });
   if (after.numbers.retiring || after.numbers.odd) wrong.push({ why: [`left half way: ${after.numbers.retiring} notes, files ${after.disk.odd.slice(0, 5).join(', ')}`] });
-  const changedRows = [...before.rows].filter(([id, row]) => after.rows.has(id) && after.rows.get(id).hash !== row.hash).length;
-  const summary = { goneFiles: goneFiles.length, goneBytes: goneFiles.reduce((all, id) => all + before.disk.files.get(id), 0), goneRows: goneRows.length, changedRows, wrong: wrong.length };
+  const changed = [...before.rows].filter(([id, row]) => after.rows.has(id) && after.rows.get(id).hash !== row.hash); const changedRows = changed.length;
+  const changedSteps = changed.slice(0, 20).map(([id, row]) => ({ id, kind: row.kind, name: row.name, run: row.run, effect: [row.effect, after.rows.get(id).effect], openGroup: [before.open.has(row.run), after.open.has(row.run)], turn: [before.runs.get(row.run)?.ended_at ? 'ended' : 'not ended', after.runs.get(row.run)?.ended_at ? 'ended' : 'not ended'] }));
+  const summary = { goneFiles: goneFiles.length, goneBytes: goneFiles.reduce((all, id) => all + before.disk.files.get(id), 0), goneRows: goneRows.length, changedRows, ...(changedRows ? { changedSteps } : {}), wrong: wrong.length };
   if (wrong.length) {
     results.violations.push({ label, wrong: wrong.slice(0, 200), more: Math.max(0, wrong.length - 200) });
     fs.writeFileSync(path.join(OUT, `gone-${results.violations.length}.json`), JSON.stringify({ label, wrong, story: story.slice(-400) }, null, 1));
