@@ -210,7 +210,7 @@ export function world({ day = '2027-01-01' } = {}) {
       return json(comments.filter((one) => one.request === Number(hit[1])).slice(at_ * size, (at_ + 1) * size).map(({ id, body: text, by }) => ({ id, body: text, user: { login: by } })));
     }
     if (is('POST', /\/issues\/(\d+)\/comments$/)) { comments.push({ id: ++count, request: Number(hit[1]), body: body.body, by: 'github-actions[bot]' }); return json({}, 201); }
-    if (is('PATCH', /\/issues\/comments\/(\d+)$/)) { comments.find((one) => one.id === Number(hit[1])).body = body.body; return json({}); }
+    if (is('DELETE', /\/issues\/comments\/(\d+)$/)) { comments.splice(comments.findIndex((one) => one.id === Number(hit[1])), 1); return new Response(null, { status: 204 }); }
     return json({ message: 'Not Found' }, 404);
   }
 

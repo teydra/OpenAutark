@@ -201,6 +201,24 @@ test('one comment per request: a new answer replaces ours, and a stranger\'s wit
   assert.match(w.comments[1].body, /let in as/);
 });
 
+test('a new answer is a new comment, because GitHub mails nothing for an edited one; the same answer is not said twice', async () => {
+  const { w, number } = maria({ 'README.md': 'x' });
+  await refused(w, number, /There is no page and no program/);
+  const first = w.comments[0].id;
+  await w.answer(number);
+  assert.deepEqual(w.comments.map(({ id }) => id), [first]);
+  w.push('maria-k/my-day', { 'plugin.json': '{' });
+  await w.answer(number);
+  assert.equal(w.comments.length, 1);
+  assert.notEqual(w.comments[0].id, first);
+  // the old one that cannot be taken away stops nothing, and goes with the next answer
+  w.fault = (address, body, init) => (init.method === 'DELETE' ? new Response('', { status: 502 }) : undefined);
+  w.push('maria-k/my-day', PAGE('My day'));
+  assert.equal(await w.answer(number), 'merged');
+  assert.equal(w.comments.length, 2);
+  assert.match(w.comments[1].body, /let in as/);
+});
+
 test('what a stranger writes pings nobody, draws nothing and closes no comment of ours', async () => {
   const evil = '`@teydra` <!-- --> [x](https://evil.example) ![p](x)\n\n# Listed';
   const { w } = maria({ [`${'a'.repeat(5)}\`@teydra\`.html`]: 'x', '--> @all [a](b)': 'x' });
