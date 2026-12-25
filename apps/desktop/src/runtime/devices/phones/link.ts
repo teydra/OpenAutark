@@ -62,7 +62,7 @@ class PhoneLink {
   readonly channels: SecureChannel[] = [];
   private readonly paths = new WeakMap<SecureChannel, 'direct' | 'relay'>();
   lastSent = 0;
-  private readonly listeners: Array<(data: unknown) => void> = [];
+  private readonly listeners: Array<Parameters<RpcConnection['onMessage']>[0]> = [];
   private readonly closers: Array<() => void> = [];
   private ended = false;
   /** Handshakes of this phone that are under way, and what was said to it while it had no other channel. */
@@ -154,7 +154,11 @@ class PhoneLink {
   }
 
   private receive(channel: SecureChannel, message: unknown): void {
-    if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
+    if (isCall(message)) {
+      const via = { way: this.paths.get(channel), key: Buffer.from(channel.peerPub).toString('base64url') };
+      for (const listener of this.listeners) listener(message, via);
+      return;
+    }
     if (!isReply(message)) return; // enrol and beats are other parts' (rendezvous/phone.ts); an old app's rtc hello goes unanswered
     if ('error' in message && message.error) this.calls.refuse(message.id, new WorkforceError(message.error.code ?? 'conflict', String(message.error.message ?? 'The phone refused it.'), { details: message.error.details }));
     else this.calls.answer(message.id, (message as { result?: unknown }).result);

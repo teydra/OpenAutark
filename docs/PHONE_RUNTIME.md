@@ -119,6 +119,14 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
   needs the list right now asks for it. An address that left ends the connections that hung on it at once (with an empty list
   nobody can tell, and the keepalive ends them); one that came changes nothing (`NetList`, `devices/phone-nets.ts`, `devices/net-change.ts`). `os.networkInterfaces()` stays empty there. No address is logged.
+  A Wi-Fi that ended may leave its address on the interface for a while, and by the interface's name that would be a hotspot. So the app
+  leaves an address out that one of Android's networks had, until Android names a network there again or the address was gone once
+  (`EndedNets`); a hotspot on the same interface has another address and is listed.
+- **A port for seconds.** A phone of the company that is linked over the meeting server may ask for a direct way (`direct.open`, with the
+  networks it is in). The runtime then opens one random port on its own Wi-Fi, cable or hotspot IPv4 address in one of those networks, for
+  20 seconds at most and for that phone's key alone, and closes it once the two are linked; the link stays. It serves the upgrade on
+  `/peer/phone` and answers 404 to everything else. Never on mobile data, in a VPN or on 0.0.0.0; three times without a link, then not
+  until the phone's networks change. The rules and why: `http/door.ts`.
 - **Where the keys lie.** What the runtime stores encrypted (API keys, sign-ins, the company's private key) opens with one key of 32
   bytes. It lies closed with Android's Keystore in `no_backup/phonepc-key/box`, beside the Linux and outside Android's backup
   (`KeyBox`, `KeyLock`). At each start the app opens it and hands it to the runtime as the first line of its stdin (`--key-in`), so no
@@ -783,7 +791,8 @@ anywhere else in the Linux.
 - on Android 16, an agent's own code (`code.mjs`): "Code from agents" is off at first and only the person turns it on, with the PIN or a
   finger. Then code reads a made-up position and pictures, Android asks for each permission itself, an endless loop and a stopped turn end
   it, the examples of the agents' page about `phone.script` run as they stand there, and code that goes for the app's files, databases,
-  screens, services, providers or notifications is refused (`code-attacks.mjs`);
+  screens, services, providers or notifications is refused (`code-attacks.mjs`). Its Wi-Fi is off and mobile data carries it: the emulator's own
+  Wi-Fi ends by itself now and then, and a phone that changes its network in the middle proves something else;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
