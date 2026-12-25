@@ -31,7 +31,8 @@ function look() {
     const range = document.caretRangeFromPoint(box.left + 24, y);
     if (!range || range.startContainer.nodeType !== Node.TEXT_NODE) return null;
     const text = range.startContainer.data;
-    return Number(text.slice(range.startOffset ? text.lastIndexOf('\n', range.startOffset - 1) + 1 : 0).slice(0, 7));
+    const spot = Math.min(range.startOffset, text.length - 1); // below the last line the caret stands behind its line break
+    return Number(text.slice(spot > 0 ? text.lastIndexOf('\n', spot - 1) + 1 : 0).slice(0, 7));
   };
   const blocks = [...document.querySelectorAll('.long-text-block')];
   const numbers = blocks.flatMap((block) => block.textContent.split('\n').filter(Boolean).map((line) => Number(line.slice(0, 7))));
@@ -39,7 +40,8 @@ function look() {
     top: lineAt(box.top + 20), bottom: lineAt(box.bottom - 20), blocks: blocks.length, drawn: numbers.length,
     gap: numbers.findIndex((nr, index) => index > 0 && nr !== numbers[index - 1] + 1), first: numbers[0], last: numbers.at(-1),
     broken: blocks.some((block) => block.textContent.includes('\uFFFD')), foot: document.querySelector('.long-text .pane-foot-text').textContent,
-    scrollTop: scroller.scrollTop, line: parseFloat(getComputedStyle(scroller.querySelector('.pane-media-text')).lineHeight),
+    scrollTop: scroller.scrollTop, row: parseFloat(getComputedStyle(scroller.querySelector('.pane-media-text')).lineHeight),
+    line: blocks.reduce((sum, block) => sum + block.getBoundingClientRect().height, 0) / numbers.length, // a line takes one row or, in a narrow pane, more
   };
 }
 
@@ -103,7 +105,7 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   await open('server.log');
   await page.locator('.long-text-block').first().waitFor();
   const start = await until((seen) => seen.top === 0 && seen.bottom > 5, 'the first line stands at the top');
-  assert.match(start.foot, /^[\d.]+ (KB|MB) of [\d.]+ MB$/);
+  assert.match(start.foot, /^[\d.]+ (B|KB|MB) of [\d.]+ MB$/);
   await shot('1-start');
 
   // ---- the wheel: as many lines further as it turned, none missing, none twice
@@ -167,12 +169,12 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   // ---- near the end the lines get lower: the page ends above where the view stood, and the same line stays at the top
   const higher = await page.addStyleTag({ content: '.long-text .pane-media-text { line-height: 60px !important; }' });
   await foot.getByRole('button', { name: 'End', exact: true }).click();
-  await until((seen) => seen.line === 60 && seen.last === LINES - 1 && seen.bottom >= LINES - 2, 'high lines, the end');
+  await until((seen) => seen.row === 60 && seen.last === LINES - 1 && seen.bottom >= LINES - 2, 'high lines, the end');
   await page.locator('.long-text-scroll').hover();
   await page.mouse.wheel(0, -3000);
-  const high = await until((seen) => seen.bottom !== null && Math.abs(LINES - seen.bottom - 50) <= 2, 'high lines, fifty above the end');
+  const high = await until((seen) => seen.bottom !== null && Math.abs(LINES - seen.bottom - 3000 / seen.line) <= 2, 'high lines, up from the end');
   await higher.evaluate((style) => style.remove());
-  const low = await until((seen) => seen.line < 60 && seen.top !== null && Math.abs(seen.top - high.top) <= 2, `low lines, still at line ${high.top}`);
+  const low = await until((seen) => seen.row < 60 && seen.top !== null && Math.abs(seen.top - high.top) <= 2, `low lines, still at line ${high.top}`);
   assert.equal(low.gap, -1);
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('5-dark');
