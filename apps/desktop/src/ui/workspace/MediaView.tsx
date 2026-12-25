@@ -27,10 +27,10 @@ import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon, Spinner, type MenuSection } from '../lib/ui.tsx';
-import { overLimit } from '../lib/files.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { onPc } from './file-tabs.ts';
 import { HtmlPage } from './HtmlPage.tsx';
+import { LongText } from './long-text/LongText.tsx';
 import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './media-facts.ts';
 import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
@@ -46,7 +46,7 @@ function wayToIt(file: FileRef): string {
   return cantSave(file.size) || `${isPhoneApp() ? 'Save it to your phone' : 'Download it'} to open it.`;
 }
 
-/** 17.11.2026: a stored text file's words – Markdown rendered, other text as it is (files.read, at most TEXT_VIEW_MAX). */
+/** 17.11.2026: a stored text file's words – Markdown rendered, other text as it is (files.read, at most TEXT_VIEW_MAX); a longer file of any size as plain text, read while the person scrolls (25.12.2026, LongText). */
 function TextStage(props: { file: FileRef; kind: TextKind }) {
   const { file, kind } = props;
   const [text, setText] = useState<string | null>(null);
@@ -60,7 +60,7 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
     }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
     return () => { alive = false; };
   }, [file.id, large]);
-  if (large) return file.textPreview && kind !== 'html' ? <pre class="pane-media-text">{file.textPreview}</pre> : <p class="pane-note">This file is too large to show here: {overLimit(file.size, TEXT_VIEW_MAX)}. {wayToIt(file)}</p>;
+  if (large) return <LongText key={file.id} fileId={file.id} name={file.name} notText={`This file is not text. ${wayToIt(file)}`} />;
   if (failed) return <p class="pane-note">{failed}</p>;
   if (text === null) return <Spinner label="Loading file" />;
   if (kind === 'html') return <HtmlPage html={text} title={file.name} />;

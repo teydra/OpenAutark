@@ -1,0 +1,162 @@
+// A long text in blocks of whole lines, read from any place in it, forward or backward. A block ends at a line's end, so
+// blocks drawn one under the other look like the file; only a line longer than a block is cut, and then between two
+// characters, never inside one.
+// Owns: how the bytes are written (UTF-8, UTF-16, Western Windows) and where a block starts and ends. Never: fetches
+// (bytes.ts) or draws.
+
+import type { FileBytes } from './bytes.ts';
+
+/** A block holds at most this many bytes and lines: small enough to draw in one frame. */
+export const BLOCK = 32 * 1024;
+export const LINES = 400;
+/** How much of the start says whether this is text, and how it is written. */
+const HEAD = 64 * 1024;
+
+export interface Block {
+  /** Where its bytes start and end in the file. */
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+  /** The file's first block, and its last. */
+  readonly opens: boolean;
+  readonly closes: boolean;
+}
+
+type Encoding = 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
+const LF = 10;
+const CR = 13;
+/** Control characters a text holds: tab, line feed, carriage return, form feed, escape, backspace. */
+const IN_TEXT = new Set([9, LF, CR, 12, 27, 8]);
+
+/** How the text is written and where it starts (after its mark); null when these bytes are no text. `whole`: nothing follows them. */
+export function encodingOf(head: Uint8Array, whole: boolean): { encoding: Encoding; first: number } | null {
+  if (head[0] === 0xff && head[1] === 0xfe) return { encoding: 'utf-16le', first: 2 };
+  if (head[0] === 0xfe && head[1] === 0xff) return { encoding: 'utf-16be', first: 2 };
+  let high = 0;
+  for (const byte of head) {
+    if (byte < 32 && !IN_TEXT.has(byte)) return null;
+    if (byte > 127) high++;
+  }
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: !whole });
+    return { encoding: 'utf-8', first: head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0 };
+  } catch { /* not UTF-8 */ }
+  // Western text has few letters above 127; mostly such bytes are data, not words
+  return high > head.length * 0.3 ? null : { encoding: 'windows-1252', first: 0 };
+}
+
+/** One block's bytes as text. A long file can start in plain letters and hold older Western ones further on, so this is judged block by block. */
+function decoded(bytes: Uint8Array, encoding: Encoding): string {
+  let text = new TextDecoder(encoding, { ignoreBOM: true }).decode(bytes);
+  if (encoding === 'utf-8' && text.includes('\uFFFD')) {
+    let broken = 0;
+    let good = 0;
+    for (const char of text) if (char === '\uFFFD') broken++; else if (char > '\x7F') good++;
+    if (broken > good) text = new TextDecoder('windows-1252').decode(bytes);
+  }
+  return text.replace(/\r\n?/g, '\n');
+}
+
+export class TextBlocks {
+  /** The text's first byte and the file's size: every block lies between them. */
+  readonly first: number;
+  readonly size: number;
+  readonly #bytes: FileBytes;
+  readonly #encoding: Encoding;
+  /** Bytes per unit of the encoding; every border lies on a whole one. */
+  readonly #unit: 1 | 2;
+
+  constructor(bytes: FileBytes, size: number, found: { encoding: Encoding; first: number }) {
+    this.#bytes = bytes;
+    this.size = size;
+    this.first = Math.min(found.first, size);
+    this.#encoding = found.encoding;
+    this.#unit = found.encoding.startsWith('utf-16') ? 2 : 1;
+  }
+
+  /** The file's text, or null when its start is no text. */
+  static async open(bytes: FileBytes): Promise<TextBlocks | null> {
+    const size = await bytes.size();
+    const found = encodingOf(await bytes.read(0, HEAD), size <= HEAD);
+    return found && new TextBlocks(bytes, size, found);
+  }
+
+  /** The block that starts at the border `from`; null at the file's end. */
+  async after(from: number): Promise<Block | null> {
+    if (from >= this.size) return null;
+    const bytes = await this.#bytes.read(from, from + BLOCK);
+    const ends = this.#lineEnds(bytes);
+    const end = ends.length > LINES ? ends[LINES - 1]!
+      : from + bytes.length >= this.size ? bytes.length
+        : ends.at(-1) ?? this.#lastBorder(bytes);
+    return this.#block(from, bytes.subarray(0, end));
+  }
+
+  /** The block that ends at the border `to`; null at the text's start. */
+  async before(to: number): Promise<Block | null> {
+    if (to <= this.first) return null;
+    const from = this.#aligned(Math.max(this.first, to - BLOCK));
+    const bytes = await this.#bytes.read(from, to);
+    const starts = this.#lineEnds(bytes).filter((end) => end < bytes.length);
+    if (from === this.first) starts.unshift(0);
+    const start = starts.length ? starts[Math.max(0, starts.length - LINES)]! : this.#firstBorder(bytes);
+    return this.#block(from + start, bytes.subarray(start));
+  }
+
+  /** The start of the line around `offset`; inside a line longer than a block, the next character. */
+  async borderAt(offset: number): Promise<number> {
+    const at = this.#aligned(Math.min(Math.max(Math.floor(offset), this.first), this.size));
+    const from = this.#aligned(Math.max(this.first, at - BLOCK));
+    const end = this.#lineEnds(await this.#bytes.read(from, at)).at(-1);
+    if (end !== undefined) return from + end;
+    return from === this.first ? from : at + this.#firstBorder(await this.#bytes.read(at, at + 4));
+  }
+
+  #block(start: number, bytes: Uint8Array): Block {
+    const end = start + bytes.length;
+    return { start, end, text: decoded(bytes, this.#encoding), opens: start <= this.first, closes: end >= this.size };
+  }
+
+  #aligned(offset: number): number { return offset - (offset % this.#unit); }
+
+  /** The code unit at `at` (a byte, or two of them in UTF-16). */
+  #unitAt(bytes: Uint8Array, at: number): number {
+    if (this.#unit === 1) return bytes[at] ?? 0;
+    const [low, high] = this.#encoding === 'utf-16le' ? [bytes[at], bytes[at + 1]] : [bytes[at + 1], bytes[at]];
+    return (low ?? 0) + 256 * (high ?? 0);
+  }
+
+  /** Where the lines in `bytes` end: just after a line feed, or after a carriage return that none follows (old Macs, progress lines). */
+  #lineEnds(bytes: Uint8Array): number[] {
+    const ends: number[] = [];
+    for (let next = this.#unit; next <= bytes.length; next += this.#unit) {
+      const sign = this.#unitAt(bytes, next - this.#unit);
+      if (sign === LF || (sign === CR && next < bytes.length && this.#unitAt(bytes, next) !== LF)) ends.push(next);
+    }
+    return ends;
+  }
+
+  /** The last place in `bytes` between two characters (a line feed stays with its carriage return). */
+  #lastBorder(bytes: Uint8Array): number {
+    let end = this.#aligned(bytes.length);
+    if (this.#unit === 2) {
+      if ((this.#unitAt(bytes, end - 2) & 0xfc00) === 0xd800) end -= 2; // the first half of a pair
+    } else if (this.#encoding === 'utf-8') {
+      let lead = end - 1;
+      while (lead > end - 4 && lead > 0 && (bytes[lead]! & 0xc0) === 0x80) lead--;
+      const byte = bytes[lead]!;
+      const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+      if (lead + length > end) end = lead;
+    }
+    return this.#unitAt(bytes, end - this.#unit) === CR && end > this.#unit ? end - this.#unit : end;
+  }
+
+  /** The first place in `bytes` between two characters. */
+  #firstBorder(bytes: Uint8Array): number {
+    if (this.#unit === 2) return (this.#unitAt(bytes, 0) & 0xfc00) === 0xdc00 ? 2 : 0;
+    if (this.#encoding !== 'utf-8') return 0;
+    let start = 0;
+    while (start < 3 && start < bytes.length - 1 && (bytes[start]! & 0xc0) === 0x80) start++;
+    return start;
+  }
+}
