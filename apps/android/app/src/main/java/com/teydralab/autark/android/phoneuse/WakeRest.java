@@ -1,7 +1,7 @@
 // Owns: when "Hey Autark" rests (the owner, 25.12.2026: listening day and night took 1 to 1.2 % of the battery an hour, and he wants to know
 // at any moment whether it hears him). On a dark phone nobody was at for the time chosen in the bubble's settings (15 minutes at first) it
-// is silent altogether: no microphone, no alarm, no wake lock. The power button, a lift, a walk with the phone or the charger brings it
-// back at once and starts the time anew; so do the words and whatever Autark does with the person. Sound in the room does neither, music
+// is silent altogether: no microphone, no alarm, no wake lock. The power button, a lift or a walk with the phone (where it feels them) or
+// the charger brings it back and starts the time anew; so do the words and whatever Autark does with the person. Sound in the room does neither, music
 // neither: nobody could tell by them whether it hears. Here are the course, the choice and its words, and the phone's log says when a
 // rest began, when and why it ended, and how much of it the processor slept. Pure (WakeRestTest); main thread.
 // Never: the microphone, or who is there (TodoButton.wakeThere, WakeSense).
@@ -40,16 +40,18 @@ final class WakeRest {
 
     /** Each look at the dark phone: whether it rests now. */
     boolean rests(long now, long up, int after) {
-        if (since == NONE && after != ALWAYS && now - seen >= after * 60_000L) {
+        if (since == NONE && after != ALWAYS && now - seen >= time(after)) {
             since = now;
             ran = up;
-            log.accept("nobody was there for " + (now - seen) / 1000 + " s, it rests until the power button, a lift or the charger");
+            log.accept("nobody was there for " + (now - seen) / 1000 + " s, it rests until somebody is there");
         }
         return since != NONE;
     }
 
     /** After rests(): when to look again. */
-    long due(long now, int after) { return since != NONE ? now + CHECK_MS : after == ALWAYS ? Long.MAX_VALUE : seen + after * 60_000L; }
+    static volatile long soon; // THROWAWAY: so many ms in place of the chosen time
+    private static long time(int after) { return soon > 0 ? soon : after * 60_000L; }
+    long due(long now, int after) { return since != NONE ? now + CHECK_MS : after == ALWAYS ? Long.MAX_VALUE : seen + time(after); }
 
     /** The stored choice as one of MINUTES. */
     static int after(int stored) {
@@ -66,5 +68,6 @@ final class WakeRest {
     /** The row, short enough for the 264 dp panel, and what stands under it unless it always listens. */
     static String row(int after) { return "Screen off: listens " + (after == ALWAYS ? "always" : after == 60 ? "1 hour" : after + " minutes"); }
 
-    static final String BACK = "Then the power button or a lift wakes it";
+    /** `lifts`: this phone feels a lift (WakeSense); nothing is promised that it cannot do. */
+    static String back(boolean lifts) { return lifts ? "Power button or a lift wakes it" : "The power button wakes it"; }
 }

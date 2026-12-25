@@ -644,6 +644,23 @@ final class TodoButton {
         UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); main.post(this::cameBack); });
         BubbleTasks.open(tasks);
         sync();
+        if (new File(service.getFilesDir(), "picture").exists()) main.postDelayed(this::testPicture, 1_000); // THROWAWAY
+    }
+
+    /** THROWAWAY (ci/rest-proof-*): keeps the bubble's settings open and says where the row stands. */
+    private void testPicture() {
+        if (closed || !new File(service.getFilesDir(), "picture").exists()) return;
+        main.postDelayed(this::testPicture, 1_000);
+        if (locked()) return;
+        if (look != Look.PANEL) { open(); return; }
+        if (quick == null) return;
+        if (!showingSettings) { toggleQuick(true); return; }
+        for (int i = 0; i < quick.getChildCount(); i++) {
+            if (!(quick.getChildAt(i) instanceof TextView one) || !one.getText().toString().startsWith("Screen off")) continue;
+            int[] at = new int[2];
+            one.getLocationOnScreen(at);
+            android.util.Log.i("autark", "TestRow: " + one.getText() + " at " + (at[0] + one.getWidth() / 2) + " " + (at[1] + one.getHeight() / 2));
+        }
     }
 
     /** The queue, the company or the lock changed (any thread): the page hears it once for all of them. */
@@ -2905,7 +2922,7 @@ final class TodoButton {
         }
     }
 
-    /** The settings: no heading, and no "Hide bubble" row – the dot dropped on the red x hides it (Stanislaus, 20.12.2026). */
+    /** The settings: no heading, and no "Hide bubble" row – the dot dropped on the red x hides it (the owner, 20.12.2026). */
     private void renderSettings() {
         // R27 (#83): the gear's strip changes everything in place – a tap moves the lock-screen choice on, no dialog
         quick.addView(quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true));
@@ -2916,7 +2933,7 @@ final class TodoButton {
         quick.addView(quickRow(Hotword.row(service), this::toggleHotword, true));
         if (!Hotword.ready(service) || !Hotword.locked(service)) return; // it does not listen with the screen off anyway
         quick.addView(quickRow(WakeRest.row(restAfter()), this::cycleRest, true));
-        if (restAfter() != WakeRest.ALWAYS) quick.addView(quickRow(WakeRest.BACK, null, false));
+        if (restAfter() != WakeRest.ALWAYS) quick.addView(quickRow(WakeRest.back(wakeSense.lifts()), null, false));
     }
 
     /** So many minutes "Hey Autark" listens on once the screen is off and nobody is there (WakeRest). */
@@ -4111,7 +4128,7 @@ final class TodoButton {
         if (state == WakeWhen.OFF) return true;
         android.util.Log.i("autark", "Hey Autark: " + line);
         if (wakeLook.rare()) android.util.Log.w("autark", "Hey Autark: only the rare look found that, no event told of it");
-        KeepAlive.hears(state.notice);
+        KeepAlive.hears(state.notice(wakeSense.lifts()));
         return true;
     }
 
@@ -4862,7 +4879,7 @@ final class TodoButton {
         hearLater();
     }
 
-    /** A kept recording needs no line: its chip stands in the strip (Stanislaus, 20.12.2026: no explaining texts). */
+    /** A kept recording needs no line: its chip stands in the strip (the owner, 20.12.2026: no explaining texts). */
     private String heldLine() {
         return null;
     }

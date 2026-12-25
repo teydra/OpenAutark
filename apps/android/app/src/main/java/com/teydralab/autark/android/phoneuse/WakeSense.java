@@ -1,6 +1,7 @@
 // Owns: what tells beside the screen that somebody is at the dark phone, for the rest of "Hey Autark" (WakeRest): it is lifted (tilt), it is
-// carried (significant motion), or its cable goes in or out. Each of them wakes a sleeping phone by itself, where it has the sensor; the
-// processor stays on until `somebody` returned. Only while the phone is dark. Nothing is kept or sent.
+// carried (significant motion), or its cable goes in or out. Each of them wakes a sleeping phone by itself, where it has the sensor – which
+// ones it has the phone's log says, and `lifts` for the words that promise a lift; the processor stays on until `somebody` returned. Only
+// while the phone is dark. Nothing is kept or sent.
 // Never: decides about the rest, or needs a permission.
 package com.teydralab.autark.android.phoneuse;
 
@@ -28,7 +29,8 @@ final class WakeSense {
     private final SensorManager sensors;
     private final Handler main;
     private final Consumer<String> somebody;
-    private boolean on;
+    private final Sensor tilt, walk; // null: this phone has none
+    private boolean on, lifts;
 
     private final SensorEventListener tilts = new SensorEventListener() {
         @Override public void onSensorChanged(SensorEvent event) { if (on) somebody.accept("the phone was lifted"); }
@@ -56,17 +58,26 @@ final class WakeSense {
         this.sensors = context.getSystemService(SensorManager.class);
         this.main = main;
         this.somebody = somebody;
+        WakeRest.soon = 1_000 * new java.io.File(context.getFilesDir(), "soon").length(); // THROWAWAY
+        if (WakeRest.soon > 0) android.util.Log.i("autark", "TestRest: rests after " + WakeRest.soon / 1_000 + " s");
+        Sensor found = null;
+        if (sensors != null) for (Sensor one : sensors.getSensorList(Sensor.TYPE_ALL)) if (found == null && one.getType() == TILT && one.isWakeUpSensor()) found = one;
+        this.tilt = found;
+        this.walk = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
+        this.lifts = tilt != null;
     }
+
+    /** Whether lifting this phone is felt while it sleeps: only then may the row and the notice promise it. */
+    boolean lifts() { return lifts || new java.io.File(context.getFilesDir(), "lifts").exists(); } // THROWAWAY: a phone with the sensor
 
     /** Main thread, each look: whether the phone is dark and "Hey Autark" may rest there. */
     @SuppressLint("UnspecifiedRegisterReceiverFlag") // before Android 13 there is no such flag, and only the system sends these
     void on(boolean dark) {
         if (dark == on) return;
         on = dark;
-        Sensor walk = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
         if (!dark) {
             context.unregisterReceiver(cable);
-            if (sensors != null) sensors.unregisterListener(tilts);
+            if (tilt != null) sensors.unregisterListener(tilts);
             if (walk != null) sensors.cancelTriggerSensor(walks, walk);
             return;
         }
@@ -74,13 +85,10 @@ final class WakeSense {
         power.addAction(Intent.ACTION_POWER_DISCONNECTED);
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(cable, power, Context.RECEIVER_NOT_EXPORTED);
         else context.registerReceiver(cable, power);
-        if (sensors == null) return;
-        for (Sensor one : sensors.getSensorList(Sensor.TYPE_ALL)) {
-            if (one.getType() != TILT || !one.isWakeUpSensor()) continue;
-            sensors.registerListener(tilts, one, SensorManager.SENSOR_DELAY_NORMAL, main);
-            break;
-        }
-        if (walk != null) sensors.requestTriggerSensor(walks, walk);
+        lifts = tilt != null && sensors.registerListener(tilts, tilt, SensorManager.SENSOR_DELAY_NORMAL, main);
+        boolean walked = walk != null && sensors.requestTriggerSensor(walks, walk);
+        android.util.Log.i("autark", "Hey Autark: the dark phone feels: tilt " + (lifts ? "yes" : tilt == null ? "no sensor" : "refused")
+                + ", motion " + (walked ? "yes" : walk == null ? "no sensor" : "refused"));
     }
 
     /** On the charger, by what Android last said of the battery: nothing is registered for it. */

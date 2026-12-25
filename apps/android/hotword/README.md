@@ -43,16 +43,18 @@ used to measure only. Not measured: a phone's battery, and a real voice in a rea
 Listening day and night took 1 to 1.2 % of the battery an hour on the owner's phone with its screen off, 0.2 % without it (25.12.2026).
 So a dark phone on its battery listens on for 15 minutes after somebody was last there, and then rests (`WakeRest`): the
 microphone is closed, and "Hey Autark" has no alarm and no wake lock of its own. **In a rest it hears nothing.** That is on purpose: whoever
-wants to be heard presses the power button or lifts the phone, and always knows whether it listens.
+wants to be heard presses the power button, and always knows whether it listens.
 
-Somebody is there, and it listens at once and for the whole time anew, when the screen goes on, the phone is lifted or carried
+Somebody is there, and it listens for the whole time anew, when the screen goes on, the phone is lifted or carried
 (`WakeSense`: Android's wake-up tilt sensor and its significant motion, which work while the processor sleeps), it is plugged in or unplugged,
 the words were heard, or a call, a take or a question of Autark's is under way. Sound in the room is nobody, and so are music, another app's recording and
 Autark working for the PC. On the charger it always listens. The bubble's settings have one row for the time: 15 minutes, 30 minutes, 1 hour, always.
 
 The time is the clock's, which goes on while the processor sleeps. What can be read as a state (screen, charger, call, take) is read
 at each look and not only told by its event, and during a rest there is a look every 10 s that the processor is awake anyway: a missed
-broadcast does not leave the phone deaf. A phone without a tilt sensor has the power button and significant motion.
+broadcast does not leave the phone deaf. The power button and the cable bring it back at once. A lift takes a moment longer, because
+the tilt sensor averages over about 2 seconds, and carrying takes some steps. Not every phone has that sensor: without it the bubble's
+row and the notice name only the power button. The log says which sensors the phone gave.
 The phone's log has a line when a rest begins and one when it ends: why, how long, and how much of it the processor slept.
 
 Not measured yet: what the rest takes from the battery on a real phone.

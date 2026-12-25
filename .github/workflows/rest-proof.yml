@@ -1,0 +1,93 @@
+name: Rest of the listener (throwaway)
+on:
+  push:
+    branches: ['ci/rest-proof-*']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          cd apps/android && { for i in 1 2 3; do bash gradlew --no-daemon -q :app:assembleSiteDebug > /tmp/build.txt 2>&1 && break; cat /tmp/build.txt; grep -q 'compilation error\|error:' /tmp/build.txt && exit 1; sleep 45; done; }
+          cp "$(find app/build/outputs/apk/site/debug -name '*.apk' | head -1)" "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: apk, path: app.apk, retention-days: 3, if-no-files-found: error }
+  rest:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [R6]
+    env:
+      API: '36'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: KVM and sound
+        run: |
+          for f in probe/run.sh probe/mic.sh; do bash -n $f || exit 1; done
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pulseaudio pulseaudio-utils xvfb libpulse0 libpulse-mainloop-glib0 libxkbfile1 libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libgl1 libegl1 libsm6 libice6 >/dev/null
+          pulseaudio --start --exit-idle-time=-1
+          # room: what the phone hears; away: where its own sounds go
+          pactl load-module module-null-sink sink_name=room; pactl load-module module-null-sink sink_name=away
+          pactl set-default-source room.monitor; pactl set-default-sink away
+          python3 -m venv ~/v; ~/v/bin/pip -q install numpy scipy onnxruntime grpcio grpcio-tools
+          mkdir -p out ~/voice
+          mkdir -p /tmp/scrcpy; curl -sfL https://github.com/Genymobile/scrcpy/releases/download/v3.3.1/scrcpy-linux-x86_64-v3.3.1.tar.gz | tar xz --strip-components=1 -C /tmp/scrcpy
+      - name: Phone
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdkmanager --list 2>/dev/null | grep -oE "system-images;android-$API;google_apis[a-z0-9_]*;x86_64" | sort -u | tee images.txt
+          image=''; for kind in google_apis google_apis_ps16k google_apis_playstore google_apis_playstore_ps16k; do grep -q ";$kind;" images.txt && { image="system-images;android-$API;$kind;x86_64"; break; }; done
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          for try in 1 2 3; do
+            yes | sdkmanager --install "$image" emulator platform-tools >/dev/null || true
+            test -f "$ANDROID_HOME/${image//;/\/}/system.img" && break
+            sleep $((try * 25))
+          done
+          test -f "$ANDROID_HOME/${image//;/\/}/system.img"
+          echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=yes\nhw.audioInput=yes\nhw.sensors.light=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
+      - name: The app
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n apk && ls -l app.apk
+      - name: Nap begins
+        timeout-minutes: 20
+        run: |
+          nohup bash probe/run.sh "${{ matrix.job }}" ~/voice out > nap.log 2>&1 &
+          echo $! > nap.pid
+          for i in $(seq 1 66); do sleep 10; kill -0 "$(cat nap.pid)" 2>/dev/null || break; done; cp nap.log out/early.log; cat nap.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'early-${{ matrix.job }}', path: out, retention-days: 3 }
+      - name: Nap to its end
+        timeout-minutes: 58
+        run: |
+          while kill -0 "$(cat nap.pid)" 2>/dev/null; do sleep 5; done
+          cat nap.log; grep -q '^.*RESULT ' nap.log
+      - if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 60 adb logcat -d -v epoch > out/logcat.txt || true
+          cp emulator.log nap.log out/ || true
+          cat out/table.md >> "$GITHUB_STEP_SUMMARY" || true; cat out/table.md || true
+          grep -E 'autark|AndroidRuntime' out/logcat.txt | tail -60 || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'nap-${{ matrix.job }}', path: out, retention-days: 3 }
