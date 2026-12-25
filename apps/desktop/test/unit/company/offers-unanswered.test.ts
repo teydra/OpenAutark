@@ -244,6 +244,15 @@ test('the company here gives no answer and the other PC that has it is off: the 
   assert.deepEqual(await phone.tap(one, a1Dir, b), NOT_NOW);
 });
 
+test('the company here says no to a phone: that counts, and no other PC is asked', async () => {
+  const { one, a1, b, b2, a1Dir, phone } = await shopOnBoth('here-no');
+  const calls = asks(a1);
+  loopback.before = (method) => { if (method === 'profiles.standing') throw new WorkforceError('forbidden', 'Not this phone.'); };
+  assert.deepEqual(await phone.tap(one, a1Dir, b), NOT_NOW);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(listed(b2, 'phone'), []);
+});
+
 test('a phone taken out while the company here was asked is brought to no other PC', async () => {
   const { one, a1, b, b1Dir, b2, a1Dir, phone } = await shopOnBoth('out-meanwhile');
   const calls = mute(a1);
