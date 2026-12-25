@@ -2,7 +2,7 @@
 // Owns: placement of a scan or photo and the fallback to a labelled thumbnail.
 // Never: sends picture bytes outside the device.
 import { check, checkpoint, fit, type Size } from './bounds.ts';
-import { layout, orient, whole, type Layout } from './geometry.ts';
+import { lay, layout, orient, type Layout } from './geometry.ts';
 import type { Photo } from './heif.ts';
 import { jpeg } from './jpeg.ts';
 import { pixels } from './pixels.ts';
@@ -27,11 +27,11 @@ function prepare(canvas: HTMLCanvasElement, shape: Layout, limit: number) {
   return context;
 }
 
-async function draw(context: CanvasRenderingContext2D, blob: Blob, dimensions: Size, signal: AbortSignal, x = 0, y = 0) {
+async function draw(context: CanvasRenderingContext2D, blob: Blob, dimensions: Size, signal: AbortSignal, x = 0, y = 0, picture = dimensions) {
   const bitmap = await createImageBitmap(blob);
   try {
     signal.throwIfAborted();
-    context.drawImage(bitmap, ...whole(context.getTransform(), x, y, dimensions.width, dimensions.height));
+    lay(context, bitmap, bitmap, x, y, dimensions, picture);
   } finally { bitmap.close(); }
 }
 
@@ -44,7 +44,7 @@ async function drawScan(context: CanvasRenderingContext2D, scan: Scan, limit: nu
       const x = (i % across) * tile.width, y = Math.floor(i / across) * tile.height;
       const frame = jpeg(blocks[i], tables);
       check(frame.width === tile.width && (frame.height === tile.height || frame.height === scan.height - y));
-      await draw(context, frame.blob, frame, signal, x, y);
+      await draw(context, frame.blob, frame, signal, x, y, scan);
     }
     return;
   }

@@ -99,7 +99,7 @@ test('grid in idat, crop, anti-clockwise turn, flip and independent JPEG preview
   assert.throws(() => photo(heif().subarray(0, 90)), /damaged/);
 });
 
-test('the tiles of a scaled photo meet on whole pixels of the canvas, however it is turned: no line shows between them', async (t) => {
+test('the tiles of a scaled photo meet on whole pixels and end with the picture, however it is turned: no line between them, none at the edge', async (t) => {
   t.after(() => { for (const name of ['VideoDecoder', 'EncodedVideoChunk']) Reflect.deleteProperty(globalThis, name); });
   Object.assign(globalThis, {
     EncodedVideoChunk: class { timestamp: number; constructor(of: { timestamp: number }) { this.timestamp = of.timestamp; } },
@@ -109,7 +109,7 @@ test('the tiles of a scaled photo meet on whole pixels of the canvas, however it
       to: { output(frame: object): void };
       constructor(to: { output(frame: object): void }) { this.to = to; }
       configure() {}
-      decode({ timestamp }: { timestamp: number }) { this.to.output({ timestamp, close() {} }); }
+      decode({ timestamp }: { timestamp: number }) { this.to.output({ timestamp, displayWidth: 512, displayHeight: 512, close() {} }); }
       async flush() {}
       close() { this.state = 'closed'; }
     },
@@ -124,11 +124,16 @@ test('the tiles of a scaled photo meet on whole pixels of the canvas, however it
     const [a, b, c, d, e, f] = display.matrix.map((n, i) => n * (i % 2 ? down : across));
     const transformPoint = ({ x, y }: { x: number; y: number }) => ({ x: a * x + c * y + e, y: b * x + d * y + f });
     let covered = 0;
-    const between: number[] = []; // told after the photo is done: what goes wrong while a tile is drawn, video() takes for the device's fault
+    const between: number[] = [], filling: number[][] = []; // told after the photo is done: what goes wrong while a tile is drawn, video() takes for the device's fault
     const context = {
       canvas, getImageData() {}, getTransform: () => ({ a, b, c, d, e, f, transformPoint }),
-      drawImage(_frame: object, x: number, y: number, width: number, height: number) {
+      drawImage(frame: { timestamp: number }, left: number, top: number, wide: number, high: number, x: number, y: number, width: number, height: number) {
         const from = transformPoint({ x, y }), to = transformPoint({ x: x + width, y: y + height });
+        // The last column holds 448 pixels of the photo, the last row 464; what comes after them is filling.
+        const own = [0, 0, frame.timestamp % 8 < 7 ? 512 : 448, frame.timestamp < 40 ? 512 : 464];
+        if ([left, top, wide, high].some((n, i) => n !== own[i])) filling.push([frame.timestamp, left, top, wide, high]);
+        const past = (one: number, other: number, size: number) => Math.min(one, other) < -1e-6 || Math.max(one, other) > size + 1e-6;
+        if (past(from.x, to.x, canvas.width) || past(from.y, to.y, canvas.height)) filling.push([frame.timestamp, from.x, from.y, to.x, to.y]);
         between.push(...[from.x, from.y, to.x, to.y].filter((edge) => Math.abs(edge - Math.round(edge)) > 1e-6));
         const inside = (one: number, other: number, size: number) => Math.min(size, Math.max(one, other)) - Math.max(0, Math.min(one, other));
         covered += Math.round(inside(from.x, to.x, canvas.width)) * Math.round(inside(from.y, to.y, canvas.height));
@@ -136,6 +141,7 @@ test('the tiles of a scaled photo meet on whole pixels of the canvas, however it
     };
     await video({ ...stored, display, columns: 8, tiles }, context as unknown as CanvasRenderingContext2D, signal);
     assert.deepEqual(between, [], `turn ${turn}: edges inside a pixel`);
+    assert.deepEqual(filling, [], `turn ${turn}: filling drawn into the photo`);
     assert.equal(covered, canvas.width * canvas.height, `turn ${turn}`);
   }
 });
