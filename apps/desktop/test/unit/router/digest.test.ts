@@ -92,7 +92,7 @@ test('the input holds new written lines of chats and task rooms, the task change
   assert.match(input.text, /### Task "Review the forks" \(owner Dana\)/);
   assert.match(input.text, /- done: "Ship the update" – Dana: Released/);
   assert.match(input.text, /- new: "Review the forks" – Dana \(from Sam \(person\)\)/);
-  assert.match(input.text, /- new: "Close the roof window"[^\n]*\(from Weather \(plugin\)\)/);
+  assert.match(input.text, /- new: \[words of the plugin "Weather"\] "Close the roof window"[^\n]*\(from Weather \(plugin\)\)/);
   assert.match(input.text, /- "Review the forks" – with Dana/);
   assert.match(input.text, /- Dana – Head of Software\n- Pia – Communication/);
   assert.doesNotMatch(input.text, /noisy tool output|handed over|half a sentence|an old line/);
