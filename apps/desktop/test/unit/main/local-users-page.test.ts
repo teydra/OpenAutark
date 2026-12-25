@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { luhnDigit } from '../../../src/shared/model/remote.ts';
+import { loaderHtml } from '../../../src/shared/brand/loader.ts';
 import type { PickerAction, PickerResult } from '../../../src/shared/model/local-user-picker.ts';
 import { mountLocalUsers } from '../../../src/preload/local-users-page.ts';
 
@@ -11,6 +12,8 @@ class Part {
   tag: string;
   type = '';
   textContent = '';
+  innerHTML = '';
+  ariaLabel?: string;
   disabled = false;
   value = '';
   files: File[] = [];
@@ -76,6 +79,22 @@ function picker() {
     },
   };
 }
+
+test('while something runs the page shows the one loading sign, beside its words or named for a screen reader', async () => {
+  const p = picker();
+  const signs = () => p.body.all().filter(el => el.innerHTML).map(el => [el.innerHTML, el.ariaLabel]);
+  assert.deepEqual(signs(), [[loaderHtml(28), 'Loading']]);
+  await p.reply('list', list);
+  assert.deepEqual(signs(), [], 'gone with the answer');
+  p.click('Add another user');
+  p.type('Pat');
+  p.submit();
+  assert.deepEqual(signs(), [[loaderHtml(14), undefined]]);
+  assert.match(p.body.text, /Saving…/);
+  await p.reply('create', { view: 'home', name: 'Pat', companies: [] });
+  assert.deepEqual(signs(), []);
+  assert.doesNotMatch(p.body.text, /Saving/);
+});
 
 test('Add another user is local; focus during the photo picker keeps the name. No company or second submit', async () => {
   const p = picker();
