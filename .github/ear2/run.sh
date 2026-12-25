@@ -257,13 +257,14 @@ limits|listen|measure)
   READ=yes; case $NEW in *marvin*) READ=no ;; esac # the text check knows only the app's own name
   [ $WHAT != limits ] || READ=no
   space > /dev/null 2>&1 &
-  venv ear sherpa-onnx numpy scipy soundfile pyarrow > venv.log 2>&1 & A=$!
+  venv ear sherpa-onnx==2.0.4 sherpa-onnx-core==2.0.4 numpy==2.5.5 scipy==1.18.1 soundfile==0.14.0 pyarrow==27.0.0 > venv.log 2>&1 & A=$! # the versions of the proof on one machine
   B=; if [ $READ = yes ]; then parakeet > model.log 2>&1 & B=$!; fi
   machine; ears; nets "$NEW"; lap nets there
   mkdir -p said hours work/hits
   for a in "$@"; do case $a in ground:*) fetch "${a#ground:}" ground ;; *) bring "$a" "said/${a#try:}" ;; esac; done; find said -mindepth 1 -type d -empty -delete; lap fetched
   wait $A || { cat venv.log; exit 1; }; cat venv.log
   [ -z "$B" ] || wait $B || { cat model.log; exit 1; }; lap tools there
+  { java -version 2>&1; ear/bin/python -V; ear/bin/python -I -m pip freeze; sha256sum nets/*.bin; } > out/runtime.txt # what this job measured with
   [ -d ground ] || { ground "$PART" "$W/ground"; lap ground made; }
   case $L in *de*) for f in ground/said/*-near.npy; do n=$(basename "$f" -near.npy); mkdir "said/$n"; cp ground/said/"$n"-near.* "said/$n/"; done ;; esac
   { go ear split.py talk "$PART" | grep -E -- "-($L)-"; case $L in en) ;; *) echo "$PART-music -" ;; esac; } > sounds
@@ -304,7 +305,7 @@ limits|listen|measure)
     xargs -P 4 -L 1 bash -c 'set -e; h=$W/work/hits/$0
       if [ "$1" = clips ]; then ear clips "$W/nets/$0.bin" "$BACK" "$W/work/clips" > "$h/clips.tsv"
       else ear stream "$W/nets/$0.bin" "$BACK" 2500 "$W/hours/$1.raw" > "$h/set-$1.tsv"; fi' < jobs; lap listened
-    judge; cp -r work/about out/
+    judge; cp -r work/about out/; cp work/texts.tsv out/ # the texts too: a recount needs no second reading
     cat work/about/*.tsv | awk -F'\t' '$4 == "yes" && !was[$7]++ { print $7 "\t" $8 }' | ear words > out/clear.tsv
   fi
   if [ $WHAT = measure ]; then python3 -I "$HOT/go.py" tally.py count "$W/out" "$(cut -f1 out/units.tsv | paste -sd,)" "$W/out"; fi
@@ -342,7 +343,7 @@ ways) # ways <calls of each way>: each way people say the call (ways.py), by the
   parakeet
   go ear others.py read "$W/parakeet" "$W/out" 30; lap read; ls -la out ;;
 heard) # heard <artifact of ways> <artifact of count for the choice>[,...] <its artifact of ground> <name>=<artifact of train>[,...] [<surroundings>]: misses of each way at the limits of that choice, beside the wrong ones an hour it counted. The names are those it had
-  space; venv ear numpy scipy soundfile; mkdir -p said nets work/scores chosen
+  space; venv ear numpy==2.5.5 scipy==1.18.1 soundfile==0.14.0; mkdir -p said nets work/scores chosen
   fetch "$4" ground; fetch "$2" said; for a in ${3//,/ }; do fetch "$a" "chosen/$a"; done; lap fetched
   ears; cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin
   for pair in ${5//,/ }; do bring "${pair#*=}" "trained/${pair%%=*}"; [ ! -s "trained/${pair%%=*}/hey_autark.bin" ] || cp "trained/${pair%%=*}/hey_autark.bin" "nets/${pair%%=*}.bin"; done

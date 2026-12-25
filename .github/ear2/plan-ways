@@ -1,11 +1,11 @@
 # After the choice in pieces (cut.py, run r2): how often each net misses each way of saying the words. Copy the line over "plan" with the choice
 # and push. The nets have to be named as the choice named them; ways1 comes from the run of the proof.
 # The line stands one round after the count (choice in rounds 1 to 4: use a push of its own, round 1).
-1 heard ways1 table-r2 ground-choose-r2 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small as:heard-r2-ways
+1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small as:heard-r2-ways
 # The same calls over a room's own steady noise, 10 and 5 dB below them and as loud: softly spoken ones. The training so far heard 2 to 32 dB (sounds.py, worn).
-1 heard ways1 table-r2 ground-choose-r2 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small noise10,noise5,noise0 as:heard-r2-ways-soft
+1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small noise10,noise5,noise0 as:heard-r2-ways-soft
 # Wrong hits an hour on quiet noises, the same nets under the same names, each also as INT8 (<name>.8) with the sizes the choice found. A net whose artifact is missing stops the stage: take it out of the line first.
 # Its own table counts every net at the same limits; tools\quiet.py in the lab counts each at its own (limits.tsv of the choice). That one compares.
 # 32 hours, not 8: the score from which the app asks for no voice (SURE, 0.9 with today's net) is reached only about 4 times in 8 hours, too few to set the same number for another net.
-1 still choose 4 as:rows-still-long
-2 quiet rows-still-long small=small1 mid=mid1 plain=two-plain strict=two-strict open=two-open warp=two-warp short=two-short still=two-still lost=two-lost voices=two-voices all=two-all allsmall=two-all-small tops:limits-r2-1+limits-r2-2 as:still-r2
+# rows-still-long comes from the choice's own push (its side line).
+2 quiet rows-still-long small=small1 mid=mid1 plain=two-plain strict=two-strict open=two-open warp=two-warp short=two-short still=two-still lost=two-lost voices=two-voices all=two-all allsmall=two-all-small tops:limits-r2-1+limits-r2-2+limits-r2-3+limits-r2-4 as:still-r2
