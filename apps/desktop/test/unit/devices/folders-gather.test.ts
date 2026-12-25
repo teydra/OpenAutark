@@ -110,7 +110,7 @@ test('a look while that rests is only a look, and what it may have changed is fo
   const { net, b, pass } = await waiting(t, many(3));
   net.off('a');
   const seen = slowly(t, b, 5000);
-  for (let i = 0; i < 3; i++) await pass(b); // counted as about 0.7 s, so it rests for 3.5 s
+  for (let i = 0; i < 4; i++) await pass(b); // counted as about 1.5 s, so it rests for 7.5 s
   const before = b.engine['listing'];
   seen.walks = 0;
   b.engine.look();
@@ -144,7 +144,11 @@ test('an exchange with a PC starts the copy here only when it misses files of a 
   a.write('new.md', 'new');
   for (const one of a.engines) one.look();
   await until(() => why() === SAID.away, 'b misses it');
-  for (let quiet = 0; quiet < 2; quiet = engine['wishAt'] === Infinity ? quiet + 1 : 0) { await settle(); await engine['queue']; } // the exchanges about it are over
+  for (let quiet = 0, rounds = 0; quiet < 2; quiet = engine['wishAt'] === Infinity ? quiet + 1 : 0, rounds++) {
+    assert.ok(rounds < 300, 'the exchanges about it never end');
+    await settle();
+    await engine['queue'];
+  }
   const waits = (what: string) => assert.ok(next(engine) > 5000, what);
   const members = [...store.members(id)], of = (device: string) => members.find(([, member]) => member.device === device)![0];
   assert.deepEqual([engine['bringer'].missed((member) => member === of('a')), engine['bringer'].missed((member) => member === of('c'))], [true, false]);

@@ -54,8 +54,8 @@ export class Engine {
   private unwatch: (() => void) | undefined;
   private stopped = false;
   private lookAt = 0;
+  /** When finding out what has to come is due: `actAt` whatever rests, `wishAt` not before `walkAt`. */
   private actAt = Infinity;
-  /** The same for what can wait until finding out what has to come has rested (walkAt). */
   private wishAt = Infinity;
   /** The earliest next look: a big folder is not read without a pause. */
   private rested = 0;
@@ -95,7 +95,7 @@ export class Engine {
 
   /** Looks at the folder soon. */
   look(ms = 0): void { this.lookAt = Math.min(this.lookAt, now() + ms); this.arm(); }
-  /** Other members' rows arrived, or one can be reached again. With `ms`: then, whether that rests or not. */
+  /** Other members' rows arrived, or one can be reached again. With `ms`: then, even while finding out what has to come rests. */
   poke(ms?: number): void {
     if (ms === undefined) this.wishAt = Math.min(this.wishAt, now() + 200); else this.actAt = Math.min(this.actAt, now() + ms);
     this.arm();
@@ -187,7 +187,7 @@ export class Engine {
     this.timer = unref(setTimeout(() => { void this.run(() => this.pass(at)); }, Math.max(0, at - now())));
   }
 
-  /** What is due at `at`, or by now; without it what has to come is found out in any case. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
+  /** Finds out what has to come when that is due at `at` or by now, without `at` in any case; looks when a look is due by now. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
   private async pass(at = Infinity): Promise<void> {
     if (this.stopped) return;
     const acts = Math.max(at, now()) >= Math.min(this.actAt, this.walkAt);
