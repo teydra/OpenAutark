@@ -116,11 +116,13 @@ export function LongText(props: LongTextProps) {
       {!blocks.length && slow && <div class="long-text-first"><Spinner label="Loading file" /></div>}
       <div class={`pane-foot${failed ? ' is-error' : ''}`} {...props.menu}>
         <span class="pane-foot-text" title={failed}>{failed || (props.reload ? 'Changed on disk' : slow ? 'Loading' : [reached, props.note].filter(Boolean).join(' · '))}</span>
-        {props.reload ? <button type="button" class="button secondary" onClick={props.reload}>Reload</button>
-          : failed && <button type="button" class="button secondary" onClick={() => run.current?.again()}>Try again</button>}
-        <button type="button" class="button secondary" onClick={() => go('start')}>Start</button>
-        <button type="button" class="button secondary" onClick={() => go('end')}>End</button>
-        {props.children}
+        <div class="long-text-buttons">
+          {props.reload ? <button type="button" class="button secondary" onClick={props.reload}>Reload</button>
+            : failed && <button type="button" class="button secondary" onClick={() => run.current?.again()}>Try again</button>}
+          <button type="button" class="button secondary" onClick={() => go('start')}>Start</button>
+          <button type="button" class="button secondary" onClick={() => go('end')}>End</button>
+          {props.children}
+        </div>
       </div>
     </div>
   );

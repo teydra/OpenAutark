@@ -2,8 +2,10 @@
 // here"): a log of 8 MB shows its first lines, scrolls line by line under the wheel without a jump or a gap, goes to its
 // end and back with the buttons and the keys, lands where a quickly pulled scroll bar was let go, keeps its place when the
 // pane gets narrower or its lines get lower near the end, and only a few blocks stand on the page. A file that only calls
-// itself text says so; a text whose name and type say nothing, and one inside a zip, open the same way.
-// Shots: 1-start, 2-scrolled, 3-end, 4-narrow, 5-dark, 6-no-text, 7-unnamed, 8-in-a-zip.
+// itself text says so; a text whose name and type say nothing, and one inside a zip, open the same way. A web page of 10 MB
+// stands as its page with every picture; of a table with half a million cells the start stands, with how much that is. At a
+// phone's width a finger's swing runs through the text without a gap or a step back, and the page fits.
+// Shots: 1-start, 2-scrolled, 3-end, 4-narrow, 5-dark, 6-no-text, 7-unnamed, 8-in-a-zip, 9-phone, 10-page, 11-page-dark, 12-table, 12b-table-text, 13-phone-page, 14-phone-table.
 // Never: touches the person's profile or the network (isolated demo profile, the demo engine).
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
@@ -23,6 +25,20 @@ const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules',
 const LINES = 130_000;
 /** About 65 bytes a line, with letters of two and three bytes, so that pieces of 1 MiB end inside some of them. */
 const log = Array.from({ length: LINES }, (_, nr) => `${String(nr).padStart(7, '0')} Grüße aus Wien – 5 € für jede gefundene Lücke, ok\n`).join('');
+
+/** A picture of 320 × 240 inside the page's code, uncompressed: about 300 KB of it. */
+function picture(nr) {
+  const bytes = Buffer.alloc(54 + 320 * 240 * 3, 200).fill(0, 0, 54);
+  bytes.write('BM');
+  for (const [at, value] of [[2, bytes.length], [10, 54], [14, 40], [18, 320], [22, 240], [26, 1 + (24 << 16)]]) bytes.writeUInt32LE(value, at);
+  for (let at = 54; at < bytes.length; at += 3) bytes[at] = (at * (nr + 1)) >> 8;
+  return `data:image/bmp;base64,${bytes.toString('base64')}`;
+}
+const PICTURES = 35;
+const REPORT = `<!doctype html><html><head><meta charset="utf-8"><title>Report</title><style>body{font:16px sans-serif;margin:32px}img{display:block}</style></head><body><h1>Grüße aus Wien</h1>`
+  + `${Array.from({ length: PICTURES }, (_, nr) => `<p>Picture ${nr + 1}</p><img alt="${nr + 1}" src="${picture(nr)}">`).join('')}<p id="end">The last words.</p><script>document.body.textContent = 'SCRIPT RAN'</script></body></html>`;
+const ROWS = 90_000;
+const TABLE = `<!doctype html><title>Table</title><style>td{padding:2px 12px}</style><table>${Array.from({ length: ROWS }, (_, nr) => `<tr id="r${nr}"><td>${nr}</td><td>Grüße</td><td>5 €</td><td>ok</td><td>${nr * 7}</td></tr>`).join('\n')}</table>`;
 
 /** What the page shows, in its own words: the number of the line at the view's top and bottom, and whether the drawn lines follow on each other. */
 function look() {
@@ -92,6 +108,8 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   await store('up_longtextlog01', 'server.log', Buffer.from(log));
   await store('up_longtextbin01', 'not-really.txt', Buffer.alloc(3 * 1024 * 1024, 1));
   await store('up_longtextold01', 'old journal', Buffer.from(log.replaceAll('€', 'Euro').replaceAll('–', '-'), 'latin1')); // no ending, and no UTF-8: stored without a type
+  await store('up_longtextpage1', 'report.html', Buffer.from(REPORT));
+  await store('up_longtextpage2', 'table.html', Buffer.from(TABLE));
   await store('up_longtextzip01', 'delivery.zip', zip([{ name: 'server.log', data: log }]));
 
   const strip = page.locator('.browser-strip');
@@ -185,7 +203,7 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
 
   // ---- a file that only calls itself text
   await open('not-really.txt');
-  await page.locator('.pane-note', { hasText: 'This file is not text.' }).waitFor();
+  await page.locator('.b-media-note', { hasText: 'This file is not text.' }).waitFor();
   await shot('6-no-text');
 
   // ---- a text nothing names, and one inside a zip: from the first line to the last, too
@@ -205,5 +223,115 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   await page.locator('.archive-row', { hasText: 'server.log' }).click();
   await toItsEnd('a text inside a zip');
   await shot('8-in-a-zip');
+
+  // ---- a web page of 10 MB: the page itself to its last words, every picture in it, and nothing to say about it
+  const frame = page.locator('iframe.pane-html');
+  const inFrame = page.frameLocator('iframe.pane-html');
+  await open('report.html');
+  await inFrame.locator('#end').waitFor();
+  assert.equal(await inFrame.locator('h1').textContent(), 'Grüße aus Wien');
+  assert.equal(await inFrame.locator('#end').textContent(), 'The last words.', 'its script did not run');
+  assert.deepEqual(await inFrame.locator('img').evaluateAll((all) => Promise.all(all.map(async (img) => { await img.decode(); return img.naturalWidth; }))), Array(PICTURES).fill(320));
+  assert.equal(await frame.getAttribute('sandbox'), '', 'the same locked frame as for a short page');
+  assert.equal(await page.locator('.long-text .pane-foot').count(), 0, 'all of it stands there');
+  assert.equal(await page.locator('.long-text-block').count(), 0, 'and none of its code');
+  const fills = await page.evaluate(() => { const [box, view] = [document.querySelector('iframe.pane-html'), document.querySelector('.pane-media')].map((el) => el.getBoundingClientRect()); return { wide: view.width - box.width, high: box.height / view.height }; });
+  assert.ok(Math.abs(fills.wide) <= 2 && fills.high > 0.7, `it fills the pane (${JSON.stringify(fills)})`);
+  await shot('10-page');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('11-page-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  // ---- a page with more in it than one frame can draw: its start, cut between two cells, and how much of the file that is
+  await open('table.html');
+  await inFrame.locator('#r1000').waitFor({ state: 'attached' });
+  assert.match(await page.locator('.long-text .pane-foot-text').textContent(), /^The first [\d.]+ MB of [\d.]+ MB$/);
+  const rows = await inFrame.locator('tr').count();
+  assert.ok(rows > 20_000 && rows < ROWS, `${rows} of ${ROWS} rows`);
+  assert.equal(await inFrame.locator('#r1000').textContent(), '1000Grüße5 €ok7000');
+  await shot('12-table');
+  // the rest of it is one press away, as text, which has no limit – and the page is there again as it was
+  await page.locator('.long-text .pane-foot').getByRole('button', { name: 'Show as text', exact: true }).click();
+  await page.waitForFunction((last) => document.querySelector('.long-text-scroll')?.textContent.includes(`<tr id="r${last}">`), rows + 3);
+  await page.locator('.long-text .pane-foot').getByRole('button', { name: 'End', exact: true }).click();
+  await page.waitForFunction((last) => document.querySelector('.long-text-scroll')?.textContent.includes(`<tr id="r${last}">`), ROWS - 1);
+  await shot('12b-table-text');
+  await page.locator('.long-text .pane-foot').getByRole('button', { name: 'Show as page', exact: true }).click();
+  await inFrame.locator('#r1000').waitFor({ state: 'attached' });
+  assert.equal(await inFrame.locator('tr').count(), rows);
+
+  // ---- a phone: a finger's swing runs on by itself, and no frame of it shows a gap or a step back
+  await strip.locator('.browser-strip-tab', { hasText: 'server.log' }).locator('.browser-strip-choose').click();
+  await size(390, 844);
+  await page.locator('.mobile-top').getByRole('button', { name: 'Browser', exact: true }).click();
+  await page.locator('.phone-pane .long-text-block').first().waitFor();
+  await until((seen) => seen.top === 0 && seen.bottom > 5, 'phone: the first line stands at the top');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await page.evaluate(`window.longTextLook = ${look}`);
+  /** Swings by `px` (up the file when below zero) and gives back what stood there in each frame, until it lies still. */
+  const swing = async (px) => {
+    const frames = page.evaluate(async () => {
+      const seen = [window.longTextLook()];
+      for (let since = performance.now(); performance.now() - since < (seen.at(-1).scrollTop === seen[0].scrollTop ? 2000 : 500);) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.push(window.longTextLook());
+        if (seen.at(-1).scrollTop !== seen.at(-2).scrollTop) since = performance.now();
+      }
+      return seen;
+    });
+    const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 200, y, id: 1 }] });
+    const from = 440 + px / 2;
+    await touch('touchStart', from);
+    for (let step = 1; step <= 5; step++) { await touch('touchMove', from - (px * step) / 5); await page.waitForTimeout(12); }
+    await touch('touchEnd');
+    return await frames;
+  };
+  const swings = async (px, times, what) => {
+    const way = [];
+    let cameIn = 0;
+    for (let nr = 1; nr <= times; nr++) {
+      const frames = await swing(px);
+      cameIn += frames.filter((seen, index) => index > 0 && (px > 0 ? seen.last > frames[index - 1].last : seen.first < frames[index - 1].first)).length;
+      for (const [index, seen] of frames.entries()) {
+        const where = `${what}, swing ${nr}, frame ${index} of ${frames.length}: ${JSON.stringify([frames[index - 1], seen])}`;
+        assert.ok(seen.top !== null && seen.bottom !== null && seen.gap === -1, `a gap: ${where}`);
+        assert.ok(index === 0 || (px > 0 ? seen.top >= frames[index - 1].top : seen.top <= frames[index - 1].top), `a step back: ${where}`);
+      }
+      way.push(Math.abs(frames.at(-1).top - frames[0].top) * frames[0].line);
+    }
+    t.diagnostic(`${what}: ${way.map((far) => Math.round(far)).join(', ')} px; ${cameIn} times new text came in on the way`);
+    assert.ok(cameIn > 0, `${what}: new text came in while it ran`);
+    assert.ok(Math.min(...way) > Math.abs(px) * 1.2, `${what}: each swing ran on after the finger left (${way.map(Math.round).join(', ')} px)`);
+  };
+  await swings(550, 8, 'phone, down');
+  await swings(-550, 8, 'phone, back up');
+  await shot('9-phone');
+  await foot.getByRole('button', { name: 'End', exact: true }).click();
+  await until((seen) => seen.last === LINES - 1 && seen.bottom >= LINES - 2, 'phone: the end');
+  await swings(-550, 8, 'phone, up from the end'); // this text comes in above the view, with heights nobody knew
+  const room = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, foot: document.querySelector('.long-text .pane-foot').getBoundingClientRect().bottom - innerHeight }));
+  assert.ok(room.over <= 1 && room.foot <= 0, `phone: all of it fits the screen (${JSON.stringify(room)})`);
+
+  // ---- the web page there
+  await size(1280, 800);
+  await strip.locator('.browser-strip-tab', { hasText: 'report.html' }).locator('.browser-strip-choose').click();
+  await size(390, 844);
+  if (!await page.locator('.phone-pane').isVisible()) await page.locator('.mobile-top').getByRole('button', { name: 'Browser', exact: true }).click();
+  await page.frameLocator('.phone-pane iframe.pane-html').locator('#end').waitFor();
+  const small = await page.locator('.phone-pane iframe.pane-html').boundingBox();
+  assert.ok(small.x >= 0 && small.x + small.width <= 391 && small.width > 380 && small.height > 500, `the page fits the phone (${JSON.stringify(small)})`);
+  await shot('13-phone-page');
+  await size(1280, 800);
+  await strip.locator('.browser-strip-tab', { hasText: 'table.html' }).locator('.browser-strip-choose').click();
+  await size(390, 844);
+  if (!await page.locator('.phone-pane').isVisible()) await page.locator('.mobile-top').getByRole('button', { name: 'Browser', exact: true }).click();
+  await page.locator('.phone-pane .long-text .pane-foot').getByRole('button', { name: 'Show as text', exact: true }).click();
+  await page.locator('.phone-pane .long-text-block').first().waitFor();
+  await page.waitForFunction(() => / of [\d.]+ MB$/.test(document.querySelector('.phone-pane .pane-foot-text')?.textContent ?? ''));
+  const line = await page.evaluate(() => { const foot = document.querySelector('.phone-pane .long-text .pane-foot'); return { over: foot.scrollWidth - foot.clientWidth, cut: [...foot.querySelectorAll('.pane-foot-text')].map((el) => el.scrollWidth - el.clientWidth), right: Math.max(...[...foot.children].map((el) => el.getBoundingClientRect().right)) }; });
+  await shot('14-phone-table');
+  assert.ok(line.over <= 0 && line.right <= 390, `phone: the line holds its buttons (${JSON.stringify(line)})`);
+  t.diagnostic(`phone: the line under the text ${JSON.stringify(line)}`);
   assert.deepEqual(errors, []);
 });

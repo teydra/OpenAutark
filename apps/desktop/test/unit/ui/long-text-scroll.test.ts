@@ -286,6 +286,64 @@ test('the scroll bar pulled on while a jump is read: the text of the place it wa
   }
 });
 
+test('the scroll bar pulled through a slow file asks for the first place and the last, not for each on the way', async () => {
+  const ask = numbered(HALF_GB);
+  const asked: number[] = [];
+  const held: (() => void)[] = [];
+  let slow = false;
+  const page = new Page(async (offset) => { asked.push(offset); if (slow) await new Promise<void>((done) => { held.push(done); }); return ask(offset); });
+  page.text.go('start');
+  await page.rest();
+  slow = true;
+  asked.length = 0;
+  const total = page.page();
+  for (let part = 0.1; part < 0.8; part += 0.02) await page.scrollTo(total * part);
+  await page.scrollTo(total * 0.8);
+  assert.equal(asked.length, 1, `${asked.length} pieces asked for on the way`);
+  slow = false;
+  held.forEach((done) => done());
+  await page.rest();
+  const line = page.lineAt();
+  assert.ok(line !== null && Math.abs(line / HALF_GB - 0.8) < 0.02, `line ${line}`);
+  assert.ok(asked.length < 8, `${asked.length} pieces in all`);
+});
+
+test('End on a slow connection, scrolled on meanwhile: the end still comes', async () => {
+  const { page, wait, answer } = slowly(HALF_GB);
+  page.text.go('start');
+  await page.rest();
+  wait.on = true;
+  page.text.go('end');
+  await page.rest();
+  await page.scrollTo(page.page() * 0.3);
+  await page.scrollBy(400);
+  await answer();
+  about(page.lineAt(page.height - 1), HALF_GB - 1 / LINE, 'the end');
+});
+
+test('a jump that failed holds up no other one, and does not ask again by itself', async () => {
+  const ask = numbered(HALF_GB);
+  let broken = false;
+  let asked = 0;
+  const page = new Page(async (offset) => { asked++; if (broken) throw new Error('no connection'); return ask(offset); });
+  page.text.go('start');
+  await page.rest();
+  broken = true;
+  await page.scrollTo(page.page() * 0.5);
+  assert.equal(page.phases.at(-1)!.is, 'failed');
+  const once = asked;
+  page.height -= 12; // the line under the text grows by the message and "Try again"
+  page.text.moved();
+  page.height += 12;
+  await page.scrollBy(-3);
+  assert.equal(asked, once, 'the same place is not asked for again');
+  broken = false;
+  await page.scrollTo(page.page() * 0.7);
+  assert.deepEqual(page.phases.at(-1), { is: 'ready' });
+  const line = page.lineAt();
+  assert.ok(line !== null && Math.abs(line / HALF_GB - 0.7) < 0.02, `line ${line}`);
+});
+
 test('the scroll bar pulled away while a read ahead waits for the connection: there at once', async () => {
   const ask = numbered(HALF_GB);
   let stuck = Infinity;

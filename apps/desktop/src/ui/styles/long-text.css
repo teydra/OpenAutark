@@ -1,10 +1,10 @@
-/* A text file of any length in the Media tab and the file tab (workspace/long-text/LongText.tsx): its own scroller, edge
-   to edge in the stage or the page area, over one line with the place in the file. In the file tab it has the font of the
+/* A text file or a web page of any size in the Media tab and the file tab (workspace/long-text: LongText.tsx, LongPage.tsx):
+   its own scroller, edge to edge in the stage or the page area, over one line with the place in the file. In the file tab it has the font of the
    field for editing. The scroller holds nothing but the two spacers and the blocks, so its scroll position is their sum: a
    gap at the file's start and end belongs to the first and last block.
-   Owns: `long-text*`. Never: the text's look (`pane-media-text`) or the line's (`pane-foot`), both workspace-tabs.css. */
+   Owns: `long-text*`, and how the line under it breaks where it is narrow. Never: the text's look (`pane-media-text`) or the line's
+   (`pane-foot`), both workspace-tabs.css. */
 
-.pane-media.kind-text .pane-stage:has(> .long-text) { place-items: stretch; padding: 0; overflow: hidden; }
 .long-text { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
 .pane-file .long-text .pane-media-text { font-family: var(--mono); tab-size: 4; }
 .long-text-scroll {
@@ -14,4 +14,12 @@
 .long-text-scroll:focus-visible { outline-offset: -2px; }
 .long-text-block.opens { padding-top: 14px; }
 .long-text-block.closes { padding-bottom: 14px; }
+.long-text > .pane-html { flex: 1 1 0; min-height: 0; }
 .long-text-first { position: absolute; inset: 0 0 36px; display: grid; place-items: center; }
+/* Where the words and the buttons do not fit side by side, as on a phone, the buttons get a line of their own. The words count
+   with one fixed width for that: they change while a person scrolls, and the line must not jump with them. */
+.long-text > .pane-foot { flex-wrap: wrap; gap: 0 8px; height: auto; min-height: 36px; padding-block: 3px; }
+.mobile-shell .long-text > .pane-foot { height: auto; min-height: 48px; }
+.long-text > .pane-foot > .pane-foot-text { flex-basis: calc(216px * var(--ui-text, 1)); }
+.long-text-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; min-width: 0; margin-left: auto; }
+.long-text-first + .pane-foot { margin-top: auto; } /* nothing above it takes the height yet */

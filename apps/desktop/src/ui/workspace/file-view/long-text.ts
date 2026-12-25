@@ -1,6 +1,6 @@
 // Which stored files are read as text piece by piece, where the person looks (../long-text/LongText.tsx), instead of being
 // loaded whole before their view opens (25.12.2026, the owner: no more "file too large"): every text over TEXT_VIEW_MAX, and
-// a page, a table, a mail or a calendar in plain letters that is too large to load at all – its words are better than a refusal.
+// a table, a mail or a calendar in plain letters that is too large to load at all – its words are better than a refusal.
 // Owns: that choice. Never: reads a file (FileStage.tsx does) or draws one.
 
 import type { FileRef } from '../../../shared/model/system.ts';
@@ -14,7 +14,7 @@ export function isLongText(file: Pick<FileRef, 'name' | 'mime' | 'size'>, most: 
   if (view === null) return 'look';
   if (view === 'text') return true;
   if (file.size <= most) return false;
-  return view === 'markdown' || view === 'html' || view === 'mail' || view === 'cards'
+  return view === 'markdown' || view === 'mail' || view === 'cards'
     || (view === 'sheet' && (/^[ct]sv$/.test(extOf(file.name)) || /^text\//i.test(file.mime)));
 }
 

@@ -3277,11 +3277,11 @@ pointer line (§8).
 main), and the app's own panels: **Tasks** (the one Tasks page, §4.7), **Activity**, **Notes** (a chat's shared notes,
 `NotesView.tsx`/`notes-sync.ts`), **Media** (one stored file or a file on the PC: image, player, PDF head –
 `MediaView.tsx`; a text over 2 MB, also one inside a zip or one whose type nothing names, is read piece by piece where the person
-looks, `long-text/LongText.tsx`, chosen in `file-view/long-text.ts`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
+looks, `long-text/LongText.tsx`, chosen in `file-view/long-text.ts`, and a web page over 2 MB is drawn as a page up to what one frame holds, `long-text/LongPage.tsx`; without a file the searchable library, `MediaLibrary.tsx`), **Video** (a chat's video work with its
 versions v1…vN, `VideoView.tsx`, `video-versions.ts`), **Screen** (this PC's live picture while agents use it,
 `ScreenView.tsx`), an agent's own browser, **a file or folder** by its path (`FileView.tsx`, `FolderView.tsx` over
 `files.readPath/piecePath/writePath/listPath`; a text over 2 MB opens for reading only, `long-text/LongFile.tsx`: just the
-part in view is read, whatever its size, and a log that grew meanwhile offers Reload; Skills & memory and every settings page open their files here; B-081: a path that
+part in view is read, whatever its size (a web page: `LongPage.tsx`), and a log that grew meanwhile offers Reload; Skills & memory and every settings page open their files here; B-081: a path that
 holds nothing shows the not-found page – `PathMissing.tsx`: "<name> was not found[ on <PC>].", the similar paths as
 rows that open as what they are in the tab's place, on a file tab "Create <name>" (Ctrl+S makes the file), in a
 media-by-path tab without Create – while app-own files meant to be made, Settings and an agent's SYSTEM.md, open

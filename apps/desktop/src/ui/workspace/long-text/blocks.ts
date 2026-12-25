@@ -10,7 +10,7 @@ import type { FileBytes } from './bytes.ts';
 export const BLOCK = 32 * 1024;
 export const LINES = 400;
 /** How much of the start says whether this is text, and how it is written. */
-const HEAD = 64 * 1024;
+export const HEAD = 64 * 1024;
 
 export interface Block {
   /** Where its bytes start and end in the file. */
@@ -58,11 +58,34 @@ export function encodingOf(head: Uint8Array): { encoding: Encoding; first: numbe
   return { encoding: 'bytes', first: head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0 };
 }
 
-/** One block's bytes as text. A long log can hold UTF-8 and older Western letters, so each block is judged by its own. */
-function decoded(bytes: Uint8Array, encoding: Encoding): string {
+/** These bytes as text, one block's or a page's. A long log can hold UTF-8 and older Western letters, so each block is judged by its own. */
+export function decoded(bytes: Uint8Array, encoding: Encoding): string {
   const text = encoding === 'bytes' ? utf8(bytes) ?? new TextDecoder('windows-1252').decode(bytes)
     : new TextDecoder(encoding, { ignoreBOM: true }).decode(bytes);
   return text.replace(/\r\n?/g, '\n');
+}
+
+/** The code unit at `at` (a byte, or two of them in UTF-16). */
+function unitAt(bytes: Uint8Array, at: number, encoding: Encoding): number {
+  if (encoding === 'bytes') return bytes[at] ?? 0;
+  const [low, high] = encoding === 'utf-16le' ? [bytes[at], bytes[at + 1]] : [bytes[at + 1], bytes[at]];
+  return (low ?? 0) + 256 * (high ?? 0);
+}
+
+/** The last place in `bytes` between two characters (a line feed stays with its carriage return). */
+export function lastBorder(bytes: Uint8Array, encoding: Encoding): number {
+  const unit = encoding === 'bytes' ? 1 : 2;
+  let end = bytes.length - (bytes.length % unit);
+  if (unit === 2) {
+    if ((unitAt(bytes, end - 2, encoding) & 0xfc00) === 0xd800) end -= 2; // the first half of a pair
+  } else {
+    let lead = end - 1;
+    while (lead > end - 4 && lead > 0 && (bytes[lead]! & 0xc0) === 0x80) lead--;
+    const byte = bytes[lead]!;
+    const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    if (lead + length > end) end = lead;
+  }
+  return unitAt(bytes, end - unit, encoding) === CR && end > unit ? end - unit : end;
 }
 
 export class TextBlocks {
@@ -96,7 +119,7 @@ export class TextBlocks {
     const ends = this.#lineEnds(bytes);
     const end = ends.length > LINES ? ends[LINES - 1]!
       : from + bytes.length >= this.size ? bytes.length
-        : ends.at(-1) ?? this.#lastBorder(bytes);
+        : ends.at(-1) ?? lastBorder(bytes, this.#encoding);
     return this.#block(from, bytes.subarray(0, end));
   }
 
@@ -127,41 +150,19 @@ export class TextBlocks {
 
   #aligned(offset: number): number { return offset - (offset % this.#unit); }
 
-  /** The code unit at `at` (a byte, or two of them in UTF-16). */
-  #unitAt(bytes: Uint8Array, at: number): number {
-    if (this.#unit === 1) return bytes[at] ?? 0;
-    const [low, high] = this.#encoding === 'utf-16le' ? [bytes[at], bytes[at + 1]] : [bytes[at + 1], bytes[at]];
-    return (low ?? 0) + 256 * (high ?? 0);
-  }
-
   /** Where the lines in `bytes` end: just after a line feed, or after a carriage return that none follows (old Macs, progress lines). */
   #lineEnds(bytes: Uint8Array): number[] {
     const ends: number[] = [];
     for (let next = this.#unit; next <= bytes.length; next += this.#unit) {
-      const sign = this.#unitAt(bytes, next - this.#unit);
-      if (sign === LF || (sign === CR && next < bytes.length && this.#unitAt(bytes, next) !== LF)) ends.push(next);
+      const sign = unitAt(bytes, next - this.#unit, this.#encoding);
+      if (sign === LF || (sign === CR && next < bytes.length && unitAt(bytes, next, this.#encoding) !== LF)) ends.push(next);
     }
     return ends;
   }
 
-  /** The last place in `bytes` between two characters (a line feed stays with its carriage return). */
-  #lastBorder(bytes: Uint8Array): number {
-    let end = this.#aligned(bytes.length);
-    if (this.#unit === 2) {
-      if ((this.#unitAt(bytes, end - 2) & 0xfc00) === 0xd800) end -= 2; // the first half of a pair
-    } else {
-      let lead = end - 1;
-      while (lead > end - 4 && lead > 0 && (bytes[lead]! & 0xc0) === 0x80) lead--;
-      const byte = bytes[lead]!;
-      const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
-      if (lead + length > end) end = lead;
-    }
-    return this.#unitAt(bytes, end - this.#unit) === CR && end > this.#unit ? end - this.#unit : end;
-  }
-
   /** The first place in `bytes` between two characters. */
   #firstBorder(bytes: Uint8Array): number {
-    if (this.#unit === 2) return (this.#unitAt(bytes, 0) & 0xfc00) === 0xdc00 ? 2 : 0;
+    if (this.#unit === 2) return (unitAt(bytes, 0, this.#encoding) & 0xfc00) === 0xdc00 ? 2 : 0;
     let start = 0;
     while (start < 3 && start < bytes.length - 1 && (bytes[start]! & 0xc0) === 0x80) start++;
     return start;

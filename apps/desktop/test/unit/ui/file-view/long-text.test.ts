@@ -27,10 +27,14 @@ test('a long file nothing names is looked at first, a short one is not', () => {
 });
 
 test('files in plain letters keep their own view until they are too large to load', () => {
-  for (const name of ['table.csv', 'table.tsv', 'read me.md', 'offer.html', 'letter.eml', 'calendar.ics', 'contacts.vcf']) {
+  for (const name of ['table.csv', 'table.tsv', 'read me.md', 'letter.eml', 'calendar.ics', 'contacts.vcf']) {
     assert.equal(of(name, MOST), false, `${name} opens in its view`);
     assert.equal(of(name, MOST + 1), true, `${name} is still readable`);
   }
+});
+
+test('a web page stays a page, whatever its size', () => {
+  for (const size of [3 * MB, 3000 * MB]) assert.equal(of('offer.html', size), false);
 });
 
 test('a file that is no text is never read as one', () => {

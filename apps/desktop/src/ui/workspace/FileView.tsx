@@ -133,7 +133,7 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   if (state.phase === 'large') return (
     <div class="pane-view pane-file">
       {can('files.piecePath')
-        ? <LongFile key={`${device ?? ''}\n${path}`} path={path} device={device} stamp={doc.stamp} menu={menu} notText={noEditor(`This file is not text (${size}).`)}><SaveHere path={path} device={device} class="button secondary pane-foot-button" /></LongFile>
+        ? <LongFile key={`${device ?? ''}\n${path}`} path={path} device={device} stamp={doc.stamp} page={html} menu={menu} notText={noEditor(`This file is not text (${size}).`)}><SaveHere path={path} device={device} class="button secondary pane-foot-button" /></LongFile>
         : noEditor(`This file is too large to edit here (${size}).`)}
     </div>
   );

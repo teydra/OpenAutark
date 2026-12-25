@@ -1,6 +1,6 @@
 // Real Electron check of the file tab: the "+" page's Files starts at the data folder, a click opens a file in a tab of its
 // own, Up goes up; a typed text gets the dot, Ctrl+S writes it; a change on disk is followed while nothing waits and is a
-// notice with Reload under typed text; a 1 MB file stays usable; a binary says so; a text too large to edit opens for reading; a path that holds
+// notice with Reload under typed text; a 1 MB file stays usable; a binary says so; a text or an HTML page too large to edit opens for reading; a path that holds
 // nothing shows the not-found page with Create; the path slot takes a typed path; a draft survives leaving the tab; Settings' file cell opens the tab (a right click keeps Open with system); Skills &
 // memory opens a skill and a memory; an agent's SYSTEM.md opens; a Markdown file opens as a read page (front matter as a
 // box) and Edit / Read switches in a fixed cell; an HTML file opens as its page, from a path and from a chat attachment, and Print on either makes its PDF in a Media tab; light and dark, 640×480. A temp profile, the demo engine.
@@ -330,6 +330,81 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await long.getByRole('button', { name: 'Reload', exact: true }).click();
   await block.filter({ hasText: '0050000 a' }).waitFor();
   await foot('Read only').waitFor();
+
+  // ---- an HTML file too large to edit stands as its page, for reading; changed on disk it says so, and Reload draws it anew
+  const largePage = path.join(elsewhere, 'large.html');
+  await writeFile(largePage, `<!doctype html><meta charset="utf-8"><style>body{font:16px sans-serif;margin:32px}</style><h1>Viele Zeilen</h1>${`<p>${'Grüße aus Wien. '.repeat(7)}</p>\n`.repeat(25_000)}<p id="end">Ende</p>`);
+  await openPath(largePage);
+  const inLarge = page.frameLocator('.pane-file .long-text iframe.pane-html');
+  await inLarge.locator('#end').waitFor({ state: 'attached' });
+  assert.equal(await inLarge.locator('h1').textContent(), 'Viele Zeilen');
+  assert.match(await long.locator('.pane-foot-text').textContent(), /^[\d.]+ MB · Read only$/);
+  assert.equal(await field.count() + await block.count(), 0, 'the page, not its code');
+  await shot('08d-large-page-light');
+  await appendFile(largePage, '<p id="more">Mehr</p>');
+  await foot('Changed on disk').waitFor();
+  assert.equal(await inLarge.locator('#more').count(), 0, 'it stays as it was opened');
+  await long.getByRole('button', { name: 'Reload', exact: true }).click();
+  await inLarge.locator('#more').waitFor({ state: 'attached' });
+  await foot('Read only').waitFor();
+
+  // ---- a page that starts with more data than a frame draws: it says so at once, over its line, and the text is one press away
+  const heavy = path.join(elsewhere, 'heavy.html');
+  await writeFile(heavy, `<!doctype html><title>Schwer</title><style>\n${'p { color: #123456 }\n'.repeat(1_650_000)}</style><p>Erste Worte</p>`);
+  await openPath(heavy);
+  await long.locator('.b-media-note', { hasText: 'starts with so much data' }).waitFor({ timeout: 60_000 });
+  assert.equal(await page.locator('.pane-file iframe.pane-html').count(), 0, 'no empty page');
+  assert.match(await long.locator('.pane-foot-text').textContent(), /^3\d(\.\d)? MB · Read only$/);
+  const under = await page.evaluate(() => { const [box, line] = ['.pane-file .long-text', '.pane-file .long-text > .pane-foot'].map((el) => document.querySelector(el).getBoundingClientRect()); return box.bottom - line.bottom; });
+  assert.ok(Math.abs(under) <= 1, `its line stands at the bottom (${under} px over it)`);
+  await shot('08e-heavy-page-light');
+  await long.getByRole('button', { name: 'Show as text', exact: true }).click();
+  await block.filter({ hasText: 'Schwer' }).waitFor();
+  assert.equal(await long.getByRole('button', { name: 'Show as page', exact: true }).count(), 0, 'there is no page to go back to');
+  await long.getByRole('button', { name: 'End', exact: true }).click();
+  await block.filter({ hasText: 'Erste Worte' }).waitFor();
+
+  // ---- on a phone's width the words and every button under a large file have their room, and scrolling moves none of it
+  const longPage = path.join(elsewhere, 'long.html');
+  await writeFile(longPage, `<!doctype html><meta charset="utf-8">${'<p>Eine Zeile</p>\n'.repeat(260_000)}`);
+  const narrow = async (target, ready) => {
+    await size(1280, 800);
+    await openPath(target);
+    await ready();
+    await size(390, 844);
+    if (!await page.locator('.phone-pane').isVisible()) await page.locator('.mobile-top').getByRole('button', { name: 'Browser', exact: true }).click();
+    await ready();
+  };
+  /** Where the line's parts stand, with the button a phone has there too. */
+  const lineHolds = async (what) => {
+    const line = await page.evaluate(() => {
+      const foot = document.querySelector('.phone-pane .long-text > .pane-foot');
+      const save = foot.querySelector('.long-text-buttons').appendChild(Object.assign(document.createElement('button'), { className: 'button secondary', textContent: 'Save to phone' }));
+      const words = foot.querySelector('.pane-foot-text');
+      const box = foot.getBoundingClientRect();
+      const buttons = [...foot.querySelectorAll('button')].map((el) => el.getBoundingClientRect());
+      const seen = { text: words.textContent, cut: words.scrollWidth - words.clientWidth, buttons: buttons.length, left: Math.min(...buttons.map((el) => el.left)), right: Math.max(...buttons.map((el) => el.right)),
+        above: Math.min(...buttons.map((el) => el.top)) - box.top, below: box.bottom - Math.max(...buttons.map((el) => el.bottom)), under: innerHeight - box.bottom, height: box.height };
+      save.remove();
+      return seen;
+    });
+    t.diagnostic(`${what}: ${JSON.stringify(line)}`);
+    assert.ok(line.cut <= 0 && line.left >= 0 && line.right <= 390 && line.above >= 0 && line.below >= 0 && line.under >= 0, `${what}: all of the line is there (${JSON.stringify(line)})`);
+    return line.height;
+  };
+  await narrow(longPage, () => foot('The first').waitFor({ timeout: 60_000 }));
+  await lineHolds('a page of which the start stands');
+  await shot('08f-phone-long-page-light');
+  await narrow(large, () => foot('Read only').waitFor());
+  const atStart = await lineHolds('a text at its start');
+  await long.getByRole('button', { name: 'End', exact: true }).click();
+  await block.filter({ hasText: '0050000 a' }).waitFor();
+  assert.equal(await lineHolds('a text at its end'), atStart, 'the line stays as high as it was');
+  await appendFile(large, logLine(50_001));
+  await foot('Changed on disk').waitFor();
+  await lineHolds('a text that changed');
+  await shot('08g-phone-text-light');
+  await size(1280, 800);
 
   // ---- a path that holds nothing is the not-found page (similar paths, the nearest folder last, Create); Create makes a new file; a typed folder opens as a folder
   const fresh = path.join(elsewhere, 'sub', 'new.md');

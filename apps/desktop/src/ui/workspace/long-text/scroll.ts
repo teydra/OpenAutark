@@ -38,6 +38,8 @@ export class TextScroll {
   #busy = false;
   /** What the read on its way, or the one that failed, is for. */
   #doing: Step['do'] | 'go' = 'go';
+  /** Where the view stood when it was asked for. */
+  #askedAt = 0;
   #drawing = false;
   #failed: (() => void) | null = null;
   /** Counts the reads: the answer of one that was overtaken is dropped. */
@@ -65,8 +67,10 @@ export class TextScroll {
     if (this.#drawing || this.#ended || !this.#text || !this.#layout || !view.height) return;
     const step = nextStep(this.#layout, view, this.#text);
     if (this.#busy && this.#doing === 'go') return;
-    // a read that waits for the connection, or failed, gives way to another step only: the text above is there while the one below is not
-    if ((this.#busy || this.#failed) && (!step || step.do === this.#doing)) return;
+    // a read that waits for the connection, or failed, gives way to another step only: the text above is there while the one below is not.
+    // After a jump that failed, a place more than a view away is another one
+    const same = !step || (step.do === this.#doing && (this.#busy || step.do !== 'jump' || Math.abs(view.top - this.#askedAt) <= view.height));
+    if ((this.#busy || this.#failed) && same) return;
     if (step) { void this.#read((text) => this.#step(text, step), () => this.moved(), step.do); return; }
     const [from, to] = near(this.#layout, view);
     if (to - from < this.#blocks.length) this.#draw({ blocks: this.#blocks.slice(from, to), place: null });
@@ -134,6 +138,7 @@ export class TextScroll {
   async #read(work: (text: TextBlocks) => Promise<Found>, retry: () => void, doing: Step['do'] | 'go'): Promise<void> {
     const turn = ++this.#turn;
     this.#doing = doing;
+    this.#askedAt = this.#screen.view().top;
     const overtaken = () => turn !== this.#turn || this.#ended;
     this.#busy = true;
     this.#failed = null;
