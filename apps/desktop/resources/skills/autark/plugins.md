@@ -1,5 +1,5 @@
 ---
-description: "I open this when somebody wants a dashboard, a start page, a widget, an overview of their own, an extension or a plugin in Autark, or a new tool for its agents, something that reacts to what happens in Autark, a line before each turn, another model provider – building one, changing one, or finding out why it stays empty. A folder with one file is enough; the calls, their answers and the check stand here."
+description: "I open this when somebody wants a dashboard, start page, widget, extension or plugin, or a new tool or model provider for Autark – building one, changing one, or why it stays empty; with the calls, their answers and the check."
 ---
 
 <!--
