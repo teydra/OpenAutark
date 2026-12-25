@@ -7,7 +7,8 @@
 //   scope: the phone gets no link here and goes on to its company's next PC; it keeps the company (rendezvous/phone.ts).
 // Without a number yet the row's own person says it (`allow.personId`, pairing by the older ways), as pwa/service.ts did.
 // phoneGone says which of these it is: true only for the first, a phone the company itself let go, so its screen may say so.
-// Owns: these two answers. Never: writes, or decides what a scope may see (rpc/scopes.ts).
+// phoneHeld: a phone that only waits here; it is told neither.
+// Owns: these three answers. Never: writes, or decides what a scope may see (rpc/scopes.ts).
 
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { deviceRow } from '../../numbers/store.ts';
@@ -27,6 +28,14 @@ export function phoneScope(deps: ScopeDeps, deviceId: string): ClientScope | und
   const person = new PeopleRepo(deps.db).get(personId);
   if (!person || person.owner || person.status === 'revoked') return undefined;
   return { kind: 'person', personId: person.id, deviceId, secure: true, role: person.role === 'ceo' ? 'ceo' : 'member' };
+}
+
+/** Whether this phone is held here (company/heard.ts): no scope until it is let go, and no word that it was removed. */
+export function phoneHeld(deps: ScopeDeps, deviceId: string): boolean {
+  const numbers = deps.numbers();
+  const row = numbers && deviceRow(deps.db, 'id', deviceId);
+  const entry = row && (row.key ? numbers.deviceByKey(row.key) : numbers.deviceByRef(deviceId));
+  return Boolean(entry && entry.removedAt === undefined && numbers?.held?.(entry));
 }
 
 /** Whether the company let this phone go: its entry was removed, or its user's access ended. Not so for a phone this device

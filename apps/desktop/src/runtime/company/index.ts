@@ -20,11 +20,11 @@ import { certText, personalIdOf, rowText, type Cert, type RowBody, type SignedRo
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { EVERY_LINK, type LinkKind } from '../devices/mesh-methods.ts';
 import { DevicesRepo } from '../devices/repo.ts';
-import { endedLate } from './heard.ts';
+import { endedLate, noteBrought, restoreHolds, tiesHere } from './heard.ts';
 import { CompanyKeys } from './keys.ts';
 import { CompanyState, STATE_METHOD, type PassedOn } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
-import { isBack, isCeo, isCeoDevice, liveDevice, mayLead, mayRemove } from './rules.ts';
+import { isBack, isCeo, isCeoDevice, listedDevice, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
 import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -44,6 +44,8 @@ export { mayAccept, mayRemove, mayLead, mayShow, relationOf, isCeo, isCeoDevice,
 export const MAX_ANSWERED = 256;
 /** A device that says its own goodbye gets its answer first: ending its row closes the very link it goes out on. */
 const ANSWERED_MS = 250;
+/** Changes of the list that come together are told on as one. */
+const TELL_MS = 1_000;
 
 export interface CompanyDeps {
   db: Db;
@@ -94,6 +96,9 @@ export class Company {
   private readonly listeners = new Set<() => void>();
   private readonly leftListeners = new Set<(leave: Leave, fresh: boolean) => Promise<void> | void>();
   private offs: Array<() => void> = [];
+  /** Who was held and what was said of who came how, by the last change of the list (listChanged). */
+  private last = { held: '', says: '' };
+  private telling?: ReturnType<typeof setTimeout>;
 
   constructor(deps: CompanyDeps) {
     this.deps = deps;
@@ -112,6 +117,8 @@ export class Company {
   /** Loads the key, makes it where this is a CEO user's company without one, and hands it on at every link-up. */
   async start(): Promise<void> {
     this.state.start();
+    this.last = this.listNow();
+    this.offs.push(this.deps.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') this.listChanged(); }));
     await this.keys.load();
     this.deps.mesh.register(STATE_METHOD, async (params, from) => {
       const key = this.keyOf(from) ?? '';
@@ -141,7 +148,40 @@ export class Company {
     await this.takeGone(this.gones.list()); // this app ended between a goodbye and the end of that row
   }
 
-  stop(): void { for (const off of this.offs.splice(0)) off(); }
+  stop(): void {
+    for (const off of this.offs.splice(0)) off();
+    clearTimeout(this.telling);
+    this.telling = undefined;
+  }
+
+  private listNow(): { held: string; says: string } {
+    const numbers = this.deps.numbers();
+    const { listed, former } = this.state.listed();
+    const says = Object.entries({ ...former, ...listed }).map(([key, note]) => (note ? [key, note.at, ...note.by] : [key]).join(' ')); // not what others say of that: two would answer each other for long
+    return { held: [...tiesHere(numbers)].map(([key, tie]) => `${key} ${tie.ref ?? ''}`).sort().join(), says: says.sort().join() };
+  }
+
+  /** A device came, went or changed: who is held is worked out again (heard.ts), and the linked devices hear who came how – they may hold one for want of it. */
+  private listChanged(): void {
+    const numbers = this.deps.numbers();
+    if (!numbers) return;
+    restoreHolds(this.deps.db, numbers);
+    const before = this.last;
+    this.last = this.listNow();
+    if (this.last.held !== before.held) this.changed();
+    if (this.last.says === before.says || this.telling) return;
+    this.telling = setTimeout(() => { this.telling = undefined; this.broadcast(); }, TELL_MS);
+    this.telling.unref?.();
+  }
+
+  /** The device with this key is in the list by a decision made on this device – an Accept, or Keep for one that is held. The others hear that from here. */
+  letIn(key: string): void {
+    const numbers = this.deps.numbers();
+    if (!numbers) return;
+    noteBrought(this.deps.db, numbers, key, [this.selfKey], this.deps.clock.now(), true);
+    this.listChanged();
+    this.broadcast();
+  }
 
   /** Called for each leave this device takes in, and again when a device brings one it has (`fresh`: it is new here); leaving.ts decides what it does. */
   onLeft(listener: (leave: Leave, fresh: boolean) => Promise<void> | void): () => void {
@@ -278,7 +318,7 @@ export class Company {
     const back = (removal: Removal) => numbers !== undefined && liveDevice(numbers, removal.key) !== undefined && isBack(numbers, removal.key, removal.at);
     const removed = new Set(this.state.said().filter((removal) => !back(removal)).map((removal) => fingerprintOf(fromB64url(removal.key))));
     // a phone paired again under its key keeps its old row, removed: the key is in use, so it is not one that left
-    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !liveDevice(numbers!, device.key) && !endedLate(this.deps.db, numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
+    for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !listedDevice(numbers!, device.key) && !endedLate(this.deps.db, numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
     return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
   }
 
@@ -288,7 +328,7 @@ export class Company {
     const refusal = numbers ? mayRemove(numbers, this.selfKey) : 'This device has no numbers yet.';
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
-    const device = liveDevice(numbers!, key);
+    const device = listedDevice(numbers!, key);
     // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn), and only a pairing after it brings a phone back; nor before the oldest of as many as are kept, which no other PC would hear of (state.ts from)
     const at = Math.max(this.deps.clock.now(), (device?.addedAt ?? 0) + 1, this.state.from(key));
     if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, at); // what their person had left then (devices/sync/keep-one.ts)

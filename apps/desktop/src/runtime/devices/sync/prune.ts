@@ -27,8 +27,8 @@ export function pruneGone(db: Db, numbers: Pick<Numbers, 'self' | 'devices'>, no
   if (!me) return 0;
   const kv = new KvRepo(db);
   let upTo = Number.POSITIVE_INFINITY;
-  for (const device of numbers.devices()) {
-    if (device.n === me.device) continue;
+  for (const device of numbers.devices({ withRemoved: true })) {
+    if (device.n === me.device || device.removedAt !== undefined) continue; // one that is held (company/rules.ts) still comes back for its lines
     const has = kv.get<Has>(HAS_NS, String(device.n));
     if (!has || !Number.isSafeInteger(has.after)) return 0;
     // A device being replayed to (restored from a backup) needs the lines up to its replay mark again.

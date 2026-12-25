@@ -8,7 +8,8 @@
 // not out itself by then (state.ts takeOwn). An older app would take the text for a broken
 // handshake and dial again every half minute, so it gets the plain close.
 // On the removed PC: running turns and commands stop, no agent starts, its links end and none is made (devices/removed-here.ts).
-// Not told: a row that ended as another entry of the same device (devices/marks.ts), a goodbye, a PC never known here.
+// Not told: a row that ended as another entry of the same device (devices/marks.ts), a goodbye, a PC never known here, one that is
+// only held (held-links.ts).
 // Owns: these texts, the pins and what a believed removal of this device does. Never: deletes anything here, or signs.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -18,7 +19,7 @@ import { REMOVED_REASON, removedHere, setRemovedHere } from '../devices/removed-
 import { versionOrder } from '../system/update-note.ts';
 import type { Removal } from '../../shared/company/index.ts';
 import type { Company } from './index.ts';
-import { liveDevice, mayRemove } from './rules.ts';
+import { listedDevice, mayRemove } from './rules.ts';
 import { STATE_METHOD, type PassedOn } from './state.ts';
 
 /** The first app that reads a refusal's text. */
@@ -64,7 +65,7 @@ export class Removed {
   /** What a refused dial of the device that claims `key` is told; undefined: nothing (`app`: the version its hello names). */
   refusal(key: string, app: string | undefined): object | undefined {
     const { s } = this.deps;
-    if (!s.numbers || !app || (versionOrder(app, READS_REFUSAL) ?? -1) < 0 || removedHere(s.db) || liveDevice(s.numbers, key)) return undefined;
+    if (!s.numbers || !app || (versionOrder(app, READS_REFUSAL) ?? -1) < 0 || removedHere(s.db) || listedDevice(s.numbers, key)) return undefined;
     const [removal, said] = [this.keptOf(key), this.about(key)];
     const word = removal && this.deps.company.state.wordFor(removal);
     return said && { ...said, ...(word?.through ? { words: [word] } : {}) }; // whose word it was first: it may know that one to be out
@@ -77,7 +78,7 @@ export class Removed {
     if (!numbers || removedHere(s.db) || mayRemove(numbers, company.selfKey)) return [];
     const now = s.clock.now();
     return this.kept()
-      .filter((entry) => Math.abs(now - entry.at) < KEEP_MS && !liveDevice(numbers, entry.key))
+      .filter((entry) => Math.abs(now - entry.at) < KEEP_MS && !listedDevice(numbers, entry.key))
       .map((entry) => ({ fp: fingerprintOf(fromB64url(entry.key)), pub: entry.key, until: entry.at + KEEP_MS }));
   }
 

@@ -23,13 +23,14 @@ import { isCeo, severalCeos } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
-import type { DeviceEntry, Numbers } from '../numbers/types.ts';
+import type { Numbers } from '../numbers/types.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { callCompany, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
 import { createForProfile, profileEntries } from '../root/profiles.ts';
 import { writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
+import { cameByHand } from './by-hand.ts';
 import { heldKey, keysHere, storedKey, type KeyRead } from './company-keys.ts';
 import { freeLock, heldSince, lockFree, lockOf, startCompany, takeLock, type Time } from './follow-lock.ts';
 
@@ -93,18 +94,6 @@ export function ownPc(here: Here, record: Linked): { pub: string; name: string; 
 }
 
 /**
- * Devices of this PC's person that they let in themselves on it, by key: their Accept here, or their tap on one that another
- * company of theirs here has proven. A version before 23.12.2026 kept an Accept for the whole account in the same place.
- */
-const HAND = { pc: 'profile-pc', phone: 'profile-phone' } as const;
-/** How that device came in (accept.ts): `byHand` as above; a new one that came any other way (another device's Accept, an agent's, a join code) has no proof. */
-export function keepHand(db: Db, { kind, key, addedAt }: Pick<DeviceEntry, 'kind' | 'key' | 'addedAt'>, byHand: boolean): void {
-  const ns = HAND[kind === 'pc' ? 'pc' : 'phone'];
-  const kv = new KvRepo(db);
-  if (byHand) kv.set(ns, key, [], addedAt); else kv.delete(ns, key);
-}
-
-/**
  * Whether a device the list has as this person's really is, so that it may hear of their other companies. For the only CEO
  * the list is enough: it takes a device of theirs from their own devices alone (company/rules.ts mayPlace). For a member, or
  * beside another CEO, a CEO's device can bring one in this person's name: then it takes "It is mine", said here about that
@@ -115,7 +104,7 @@ export function proven({ db, numbers }: Pick<Here, 'db' | 'numbers'>, kind: 'pc'
   const word = kind === 'pc' ? kv.get<boolean>(PC_WORD, pub) : undefined;
   if (word !== undefined) return word;
   const onlyCeo = numbers !== undefined && isCeo(numbers.user(numbers.self()?.user ?? 0)) && !severalCeos(numbers);
-  return onlyCeo || kv.has(HAND[kind], pub);
+  return onlyCeo || cameByHand(db, kind, pub);
 }
 
 /** The person's own PC that may hear of their other companies here, and get one. */

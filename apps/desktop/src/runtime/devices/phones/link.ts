@@ -46,6 +46,8 @@ export interface PhoneLinksDeps {
   scope(deviceId: string): ClientScope | undefined;
   /** Whether the company itself let that phone go (scope.ts phoneGone), not only this PC. */
   gone(deviceId: string): boolean;
+  /** It only waits here (scope.ts phoneHeld): its link ends without a word. */
+  held?(deviceId: string): boolean;
   /** This PC itself is out of the company: it serves no phone, and says nothing about them – they go on with another PC. */
   out?(): boolean;
   bus: Pick<Bus, 'on' | 'emit'>;
@@ -236,11 +238,11 @@ export class PhoneLinks {
   }
 
   /** The last frame of a link that ends for its phone's rights: {t:'removed'} when the phone has none here any more, with
-   *  gone:true when the company let it go. Nothing when it has others now (it links again), when this PC is the one that is
-   *  out, and while the PC stops, also when its rows cannot be read any more. */
+   *  gone:true when the company let it go. Nothing when it has others now (it links again), when it is only held here, when
+   *  this PC is the one that is out, and while the PC stops, also when its rows cannot be read any more. */
   private bye(deviceId: string): unknown {
     try {
-      if (this.deps.out?.() || this.deps.scope(deviceId)) return undefined;
+      if (this.deps.out?.() || this.deps.held?.(deviceId) || this.deps.scope(deviceId)) return undefined;
       return this.deps.gone(deviceId) ? { t: 'removed', gone: true } : { t: 'removed' };
     } catch { return undefined; }
   }

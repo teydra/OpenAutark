@@ -39,6 +39,8 @@ export interface MeshCompany {
   refused?(said: unknown): Promise<boolean>;
   /** This device was removed from the company: it links with no PC. */
   removed?(): boolean;
+  /** The PC with this key is held here: no link with it, until it is let go (company/held-links.ts). */
+  held?(key: string): boolean;
 }
 
 /** "last seen 5 min ago" for the not-reachable message (agents and the status line read it). */

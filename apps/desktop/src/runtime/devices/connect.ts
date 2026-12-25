@@ -63,7 +63,7 @@ import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
-import { PhoneLinks, phoneGone, phoneScope } from './phones/index.ts';
+import { PhoneLinks, phoneGone, phoneHeld, phoneScope } from './phones/index.ts';
 import { ownDevice } from './phones/whose.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
@@ -316,7 +316,7 @@ export function createDevices(input: DevicesInput): Devices {
   }
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const whose = { db: s.db, numbers: () => s.numbers };
-  const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), out: () => removedHere(s.db) !== undefined, bus: s.bus, log: s.log });
+  const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), held: (deviceId) => phoneHeld(whose, deviceId), out: () => removedHere(s.db) !== undefined, bus: s.bus, log: s.log });
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;

@@ -81,6 +81,7 @@ export interface Numbers {
   user(n: number): UserEntry | undefined;
   /** The user whose record id is `ref` (a person's or an agent's id). */
   userOf(ref: string): UserEntry | undefined;
+  /** Without `withRemoved` neither the removed ones nor those held here (hold). */
   devices(options?: { withRemoved?: boolean }): DeviceEntry[];
   device(n: number): DeviceEntry | undefined;
   /** The device with this public key (removed ones too – the caller decides). */
@@ -127,6 +128,13 @@ export interface Numbers {
    * takes the arriving one, and the stamps of a moved user or PC are rewritten – one transaction.
    */
   put(entry: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void;
+  /**
+   * The devices this PC holds for now, by key (company/heard.ts restoreHolds), all of them each time: they keep their row and
+   * number and are not removed, but have no say, no link and no place in `devices()` until they are let go. Each one whose
+   * hold changed is announced. `ref`: the pairing of a phone that is held; a later one is not. A fake may have neither.
+   */
+  hold?(devices: ReadonlyMap<string, { ref?: string }>): void;
+  held?(device: Pick<DeviceEntry, 'key' | 'kind' | 'ref'>): boolean;
 }
 
 declare module '../../shared/api/events.ts' {

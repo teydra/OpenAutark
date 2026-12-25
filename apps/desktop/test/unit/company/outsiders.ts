@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { removalText, rowText, type Removal, type RowBody, type SignedRow } from '../../../src/shared/company/index.ts';
+import { noteBrought } from '../../../src/runtime/company/heard.ts';
 import { liveDevice } from '../../../src/runtime/company/rules.ts';
 import type { StateMessage } from '../../../src/runtime/company/state.ts';
 import { admitByRow } from '../../../src/runtime/company/trust.ts';
@@ -45,6 +46,25 @@ export const says = (from: string, to: Dev, message: StateMessage) => to.company
 /** What `from` tells `to` at a link-up about removals. */
 export const tells = (from: Dev, to: Dev) => says(keyOf(from), to, from.company.state.message(undefined, (removal) => from.company.passedOn(removal)));
 export const toldOn = (from: Dev, key: string): boolean => from.company.state.said().some((one) => one.key === key);
+
+/** Each of these tells each other one, `rounds` times. */
+export async function all(rounds: number, ...devs: Dev[]): Promise<void> {
+  for (let round = 0; round < rounds; round++) for (const from of devs) for (const to of devs) if (from !== to) await tells(from, to);
+}
+
+/** `to` takes the device with key `key` from the list of `from`, which may hold it itself, and notes whom it has it from. */
+export function passes(from: Dev, to: Dev, key: string, by = [keyOf(from)]): void {
+  to.numbers.take({ users: from.numbers.users(), devices: from.numbers.devices({ withRemoved: true }).filter((one) => one.key === key && one.removedAt === undefined) });
+  assert.ok(to.numbers.deviceByKey(key), `${to.name} has it from ${from.name}`);
+  noteBrought(to.db, to.numbers, key, by, to.clock.now());
+}
+
+/** How the device with key `key` stands on `on`: in its list, held (company/origin.ts), out, or not known at all. */
+export function how(on: Dev, key: string): 'in' | 'held' | 'out' | undefined {
+  if (live(on, key)) return 'in';
+  const rows = on.numbers.devices({ withRemoved: true }).filter((one) => one.key === key);
+  return rows.length ? rows.some((one) => one.removedAt === undefined) ? 'held' : 'out' : undefined;
+}
 
 /** A device outside the rig, with a key of its own to sign with. */
 export class Fresh {

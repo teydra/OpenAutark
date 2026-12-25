@@ -15,11 +15,12 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
-import { addedInTime, endedByOther, noteBrought } from '../../company/heard.ts';
-import { liveDevice, placeable } from '../../company/rules.ts';
+import { addedInTime, cameNow, endedByOther, noteBrought, noteJoined } from '../../company/heard.ts';
+import { listedDevice, placeable } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
 import { current } from '../../numbers/lists.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { DevicesRepo } from '../repo.ts';
 import { endOfEarlier, mayHave, shapeOut } from './access.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED } from './kinds/assigned.ts';
@@ -82,9 +83,9 @@ async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): 
   if (!sender) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
   const at = core.s.clock.now();
   const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry) && !endOfEarlier(core.numbers, entry));
-  const fresh = devices.filter((entry) => entry.key && !liveDevice(core.numbers, entry.key));
+  const before = new Map(devices.filter((entry) => entry.key).map(({ key }) => [key, listedDevice(core.numbers, key)]));
   renumber(core, core.numbers.take({ users: lists.users, devices }, (entry) => addedInTime(core.s.db, core.numbers, entry, at)));
-  for (const { key } of fresh) if (liveDevice(core.numbers, key)) noteBrought(core.s.db, core.numbers, key, [sender.device.key], at);
+  for (const [key, was] of before) if (cameNow(listedDevice(core.numbers, key), was)) noteBrought(core.s.db, core.numbers, key, [sender.device.key], at);
   const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
   const peer = core.peer(id); // asked again: the merge can move its number
   if (peer && Array.isArray(assigned)) await core.apply(assigned.filter((wire) => (wire as Wire | null)?.k === ASSIGNED), peer, false);
@@ -122,6 +123,7 @@ function joined(core: DeviceSync, id: string, answer: Join): boolean {
   core.s.db.run('DELETE FROM feed WHERE kind = ?', [ASSIGNED]); // decided in a company of its own: the one it joins decides now
   new KvRepo(core.s.db).deletePrefix(ASSIGNED, '');
   const moved = core.numbers.join({ users: answer.users, devices: answer.devices }, answer.me);
+  noteJoined(core.s.db, core.numbers, new DevicesRepo(core.s.db).get(id)!.publicKey!, answer.devices.map((device) => device.key), core.s.clock.now()); // the key mayJoin found there
   renumber(core, moved, true);
   core.onLists?.();
   core.s.log.info('this PC is a device of the company now', { user: answer.me.user, device: answer.me.device, users: moved.users.length, devices: moved.devices.length });

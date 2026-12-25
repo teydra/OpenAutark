@@ -256,7 +256,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   close(): void { this.closed = true; this.retries.clear(); this.unlink(); }
-  unlink(): void { const ids = [...this.links.keys()], ended = [...this.links.values()]; this.retries.cancelAll(); this.links.clear(); for (const link of ended) link.peer.stop(); if (!this.closed) for (const id of ids) { this.unreachable.add(id); this.markSeen(id, 'offline'); } } // every link ends (removed-here.ts)
+  unlink(only?: string): void { const ended = [...this.links].filter(([id]) => only === undefined || id === only); if (only === undefined) this.retries.cancelAll(); else { this.retries.cancel(only); this.unreachable.add(only); } for (const [id] of ended) this.links.delete(id); for (const [, link] of ended) link.peer.stop(); if (!this.closed) for (const [id] of ended) { this.unreachable.add(id); this.markSeen(id, 'offline'); } } // every link ends (removed-here.ts), or this PC's alone (company/held-links.ts)
 
   // ---------------------------------------------------------------- connections
 
@@ -411,9 +411,9 @@ export class DeviceMesh implements DeviceService {
     void link?.peer.call(ADDRESSES_METHOD, { addresses: this.selfInfo().addresses, caps: capsTold(this.self().caps, mine) }, { timeoutMs: 10_000 }).catch(() => undefined);
   }
 
-  /** A linked PC this mesh connects to: not revoked, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
+  /** A linked PC this mesh connects to: not revoked, not held, not this PC, not a colleague's (P5: unlinked until P6); none once this PC was removed. */
   private linkable(record: DeviceRecord): boolean {
-    return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague' && !this.company?.removed?.();
+    return record.kind === 'pc' && !record.self && !record.revokedAt && record.status !== 'revoked' && record.status !== 'pairing' && record.joinedAs !== 'colleague' && !this.company?.removed?.() && !(record.publicKey && this.company?.held?.(record.publicKey));
   }
 
   private retry(deviceId: string, reason: RetryReason): string { // the one way a retry is armed (mesh-retry.ts has the rule); returns what comes next, for the log line

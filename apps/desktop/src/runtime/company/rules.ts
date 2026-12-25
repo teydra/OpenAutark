@@ -24,16 +24,25 @@ import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 /** How a device row is stored here (devices/repo.ts allow column). */
 export interface Relation { personId?: string; joinedAs?: 'employee' | 'colleague' }
 
-/** A local pause in who can speak for this company. It is not a removal of a row and never applies to a new pairing. */
-const held = new WeakMap<Numbers, ReadonlyMap<string, string | undefined>>();
-export function setHolds(numbers: Numbers, rows: ReadonlyMap<string, string | undefined>): void { held.set(numbers, rows); }
+/** The devices held here from now on (heard.ts restoreHolds): a pause on this PC, never a removal, and none for a phone paired again. */
+export function setHolds(numbers: Numbers, devices: ReadonlyMap<string, { ref?: string }>): void { numbers.hold?.(devices); }
 
-/** The listed, not removed device with this key that may speak here. */
-export function liveDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
+/** The entry of this key in the list here, held or not; undefined: none, or it is removed. */
+export function listedDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
   const device = key ? numbers.deviceByKey(key) : undefined;
-  const holds = held.get(numbers);
-  if (key && holds?.has(key) && (device?.kind !== 'phone' || holds.get(key) === device.ref)) return undefined;
-  return device && device.removedAt === undefined ? device : undefined;
+  return device?.removedAt === undefined ? device : undefined;
+}
+
+/** The entry of this key when it is held here: listed, not removed, and without a say until it is let go. */
+export function heldDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
+  const device = listedDevice(numbers, key);
+  return device && numbers.held?.(device) ? device : undefined;
+}
+
+/** The listed device with this key that has a say here: neither removed nor held. */
+export function liveDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
+  const device = listedDevice(numbers, key);
+  return device && !numbers.held?.(device) ? device : undefined;
 }
 
 /** The user of the listed, not removed device with this key. */
@@ -64,10 +73,10 @@ export function relationOf(numbers: Numbers, mine: number, theirs: number): Rela
   return { joinedAs: 'colleague' };
 }
 
-/** A refusal, or undefined: a device for `forUser`, decided by user `by`. A CEO who has a device (a browser is none) adds their own; one without gets the first from another CEO. */
+/** A refusal, or undefined: a device for `forUser`, decided by user `by`. A CEO who has a device (a browser is none; one held here is) adds their own; one without gets the first from another CEO. */
 export function addsOwn(numbers: Numbers, by: number, forUser: number): string | undefined {
   const user = numbers.user(forUser);
-  if (by === forUser || !isCeo(user) || !numbers.devices().some((device) => device.user === forUser && device.kind !== 'web')) return undefined;
+  if (by === forUser || !isCeo(user) || !numbers.devices({ withRemoved: true }).some((device) => device.removedAt === undefined && device.user === forUser && device.kind !== 'web')) return undefined;
   return addsTheirOwn(user!.name);
 }
 const addsTheirOwn = (name: string): string => `${name} is a CEO and adds their own devices: the device joins with ${name}'s My ID. If ${name} has no working device left, remove the lost ones from the company first; then you can add one.`;

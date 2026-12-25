@@ -9,8 +9,8 @@
 
 import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
-import { addedInTime, noteBrought, noteEnded } from '../../../company/heard.ts';
-import { liveDevice } from '../../../company/rules.ts';
+import { addedInTime, cameNow, noteBrought, noteEnded } from '../../../company/heard.ts';
+import { listedDevice } from '../../../company/rules.ts';
 import { heldPairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { assignedKind } from './assigned.ts';
@@ -92,10 +92,10 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const at = fromCeo ? came ?? heldAt : heldAt;
       const kept = held !== undefined && entry.security !== undefined && (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held);
       const securityAt = ceoHere ? Math.max(at, heldAt) : 0;
-      const before = Boolean(entry.key && liveDevice(numbers, entry.key));
+      const before = listedDevice(numbers, entry.key);
       numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
-      const after = Boolean(entry.key && liveDevice(numbers, entry.key));
-      if (after && !before) noteBrought(s.db, numbers, entry.key, [ctx.from.device.key], now); // who brought it, and when (company/heard.ts)
+      const after = listedDevice(numbers, entry.key); // held or not (company/rules.ts): the announcement above can hold it before it is noted
+      if (cameNow(after, before)) noteBrought(s.db, numbers, entry.key, [ctx.from.device.key], now); // who brought it, and when (company/heard.ts)
       if (before && !after) noteEnded(s.db, entry.key, ctx.from.device.key, now);
       return kept ? 'kept' : undefined;
     },

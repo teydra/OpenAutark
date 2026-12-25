@@ -16,11 +16,13 @@ import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { deviceKey, givenAt } from '../devices/sync/kinds/assigned.ts';
+import { followHolds } from './held-links.ts';
 import { Company } from './index.ts';
 import type { Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { Leaving, type LeftHere } from './leaving.ts';
 import { Removed } from './removed.ts';
+import { heldDevice } from './rules.ts';
 import { RemoveSelf } from './remove-self.ts';
 import { dropParcel, isGone, parcelsDir, readParcels, writeParcel, type ParcelTarget, type Parting } from './parcels.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
@@ -30,7 +32,7 @@ import { explicitCompanyName } from '../../shared/model/companies.ts';
 export interface CompanyInput {
   s: RuntimeServices;
   identity: DeviceIdentity;
-  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink'>;
+  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink' | 'linked'>;
   /** This folder is a company (its first run is done). */
   setUp(): boolean;
   /** A removed phone or browser: its tokens and row go (pwa/service.ts revoke). */
@@ -72,7 +74,9 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     refusal: (key, app) => removed.refusal(key, app),
     refused: (said) => removed.hear(said).catch((error: unknown) => { s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) }); return false; }),
     removed: () => removedHere(s.db) !== undefined,
+    held: (key) => s.numbers !== undefined && heldDevice(s.numbers, key) !== undefined,
   });
+  followHolds({ bus: s.bus, numbers: () => s.numbers, mesh }); // before the start, which works out who is held
   void company.start().catch((error: unknown) => s.log.warn('company island not started', { error: String((error as Error)?.message ?? error) }));
   const self = new RemoveSelf({ s, company, mesh });
   return Object.assign(company, { removed, removeSelf: () => self.ask() });

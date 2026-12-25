@@ -26,13 +26,13 @@ import { rowDeviceOf, rowUserOf } from '../company/rows.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { peerInfoOf, type PeerInfo } from '../devices/pair-proof.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
-import { keepHand } from './profile-pc.ts';
+import { keepHand } from './by-hand.ts';
 import type { Accepted } from './requests.ts';
 
 export interface AcceptDeps {
   db: Db;
   log: Logger;
-  company: Pick<Company, 'keys' | 'certFor' | 'sign' | 'state' | 'confirmed'>;
+  company: Pick<Company, 'keys' | 'certFor' | 'sign' | 'state' | 'confirmed' | 'letIn'>;
   numbers(): Numbers | undefined;
   /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add); numbered as `user`'s device. */
   addPc(info: PeerInfo, row: { personId?: string; joinedAs?: 'employee' | 'colleague'; user: number }): void;
@@ -96,6 +96,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   if (!entry || entry.removedAt !== undefined || entry.user !== user) throw new WorkforceError('conflict', 'This device is stored here under someone else. Remove it in Settings › Devices, then ask again.');
   const byHand = accepted.byHand === true && user === self.user;
   if (byHand || !listed) keepHand(deps.db, entry, byHand); // listed: the same device joins again with its key, an earlier proof stays
+  deps.company.letIn(info.pub); // whoever said yes here: the others hear from this device that it let the new one in (company/heard.ts)
   if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
   if (old.length) deps.endPhones?.(old);
