@@ -42,7 +42,7 @@ export interface Offers {
 }
 
 export type ToHost =
-  | { plugin: 'start'; id: string; dir: string; file: string; mark: string; idleMs: number; readyMs: number }
+  | { plugin: 'start'; id: string; dir: string; data: string; settings: Record<string, unknown>; file: string; mark: string; idleMs: number; readyMs: number }
   | { plugin: 'ask'; n: number; kind: AskKind; name: string; input: unknown; context?: Record<string, unknown> }
   | { plugin: 'cancel'; n: number }
   | { plugin: 'stop' };
@@ -150,10 +150,11 @@ export function readOffers(value: unknown): Offers {
 }
 
 /** A problem as the other side sent it, cut to what a person reads. */
-export function readProblem(value: unknown): Problem {
+/** `mask` goes first: a key that the cut would halve is no longer known as one. */
+export function readProblem(value: unknown, mask: (text: string) => string = (text) => text): Problem {
   const o = isRecord(value) ? value : {};
   return {
-    message: word(o.message, 1000) || 'Its code ran into an error without a message.',
+    message: word(typeof o.message === 'string' ? mask(o.message) : o.message, 1000) || 'Its code ran into an error without a message.',
     ...(typeof o.file === 'string' && o.file ? { file: o.file.slice(0, 400) } : {}),
     ...(Number.isSafeInteger(o.line) && Number(o.line) > 0 ? { line: Number(o.line) } : {}),
   };

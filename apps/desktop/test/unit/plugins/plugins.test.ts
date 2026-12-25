@@ -39,7 +39,7 @@ function setup(t: TestContext, options: { watch?: boolean; buildMs?: number } = 
   });
   plugins.start();
   const db = memoryDb();
-  const services = { plugins, db, clock: time, paths: { data: dataDir, temp: path.join(temp.dir, 'tmp') } } as unknown as RuntimeServices;
+  const services = { plugins, db, clock: time, bus: recorder.bus, paths: { data: dataDir, temp: path.join(temp.dir, 'tmp') } } as unknown as RuntimeServices;
   const table = new HandlerTable();
   register(table);
   const call = async <T>(method: string, params: unknown = {}, scope: unknown = PERSON): Promise<T> =>

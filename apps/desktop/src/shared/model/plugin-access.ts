@@ -3,6 +3,7 @@
 // store. For a dashboard it is what runtime/security/page-calls.ts gives a page: change both together
 // (test/unit/ui/plugin-words.test.ts holds every call to a word here). A program has no limit of its own on the PC, so
 // nothing here words one.
+// What a plugin asks the person to fill in is said beside it, since a key the person gives is access too.
 // Owns: these sentences, and which of them a plugin gets. Never: a right itself.
 
 /** What every dashboard reads. `pc`: how the reader calls the PC the plugin is on. */
@@ -29,6 +30,24 @@ export function accessOf(plugin: PluginParts, pc = 'this PC'): string[] {
     ...(plugin.program ? [programCan(pc)] : []),
     ...(plugin.dashboard ? [dashboardReads(pc), plugin.internet ? DASHBOARD_ONLINE : DASHBOARD_OFFLINE] : []),
   ];
+}
+
+/** What happens to a key, said the same before an install and under its field (ui/settings/PluginSettings.tsx). It says what the plugin's code can do with it, and nothing beyond that. */
+export const KEY_KEPT = "Autark keeps the key encrypted, here and on your other linked PCs, and hands it to this plugin's code. The code can use it and send it anywhere.";
+
+/** One thing a plugin asks the person to fill in. `words`: its author's, on one short line. */
+export interface PluginAsk {
+  words: string;
+  key?: true;
+  optional?: true;
+}
+
+/** Those as sentences. The author's words stand in quotation marks, so they never pass for ours. */
+export function asksOf(plugin: { asks?: readonly PluginAsk[]; program: boolean; update?: object }, who = 'you', quote = (words: string): string => `"${words.replace(/["“”„‟]/g, "'")}"`): string[] {
+  const asks = plugin.asks ?? [];
+  if (!asks.length) return [];
+  const list = asks.map(({ words, key, optional }) => `${key ? 'a key ' : ''}${quote(words)}${optional ? ' (optional)' : ''}`).join(', ');
+  return [`It ${plugin.update ? 'now also ' : ''}asks ${who} for: ${list}.`, ...(plugin.program && asks.some(({ key }) => key) ? [KEY_KEPT] : [])];
 }
 
 /** The person ticks once more for these, at install and at every update: a program, or a page with the internet. */

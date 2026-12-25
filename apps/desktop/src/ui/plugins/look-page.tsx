@@ -114,6 +114,7 @@ async function look(): Promise<void> {
         line={line}
         state={{ get: () => state, set: (next) => { state = next ?? undefined; } }}
         call={(name) => { code.add(name); return Promise.reject(new Error('A look does not run the plugin\'s own code.')); }}
+        settings={async () => spec.settings}
         openLink={() => Promise.reject(new Error('A look opens no links.'))}
         onError={(error) => { seen.error ??= error; }}
         onReady={() => { ready = true; }}

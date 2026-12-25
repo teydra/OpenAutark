@@ -7,7 +7,7 @@
 // * Size: an answer may have 8 MB, and the search for secrets in it (tools/outputs.ts) holds everything up for as long as it
 //   takes. So only its first ANSWER_CHARS go on, and the line above it says so.
 // * Secrets: no call here hands on a stored password or key: one with a secret:// handle anywhere in its arguments is refused
-//   before the code hears of it. A key it needs lies in a file outside its folder.
+//   before the code hears of it. A key it needs the person gives it in its settings (settings.ts).
 // * Who asks: the code gets the agent's id, the task's and the chat's; of a turn in another CEO's own chat (chat/own-pair.ts) not
 //   the chat's.
 // * Name: a folder may have any name, a tool may not. Accents go, camelCase is split, everything outside a-z and 0-9 is '_';

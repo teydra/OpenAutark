@@ -1,5 +1,6 @@
 // RPC handlers: the plugins in <data>/plugins (runtime/plugins/service.ts) and what a dashboard keeps (kv 'plugin-state',
-// one value per plugin: it stays while the plugin is paused and when its files change, and goes with its log when it is removed).
+// one value per plugin: it stays while the plugin is paused and when its files change, and goes with its data folder, its log
+// and what the person filled in when it is removed).
 // Who may call: everything about a dashboard that shows is open on a secure connection. Removing one is the same step as
 // writing in that folder, so an agent needs what it needs there ('setup'). Adding one reads any folder of the PC and puts
 // it to work, so only the person does it, at the PC itself; an agent simply writes the folder.
@@ -12,12 +13,15 @@ import path from 'node:path';
 import '../../../shared/api/methods-plugins.ts';
 import '../../contracts/plugins.ts';
 import { LOOK_LIMITS } from '../../../shared/model/plugin-look.ts';
+import { valuesForPage } from '../../../shared/model/plugin-values.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { sandboxTokens } from '../../http/sandbox-token.ts';
 import { sandboxDocument } from '../../http/sandbox.ts';
+import { forgetData } from '../../plugins/data-folder.ts';
 import { forgetLog } from '../../plugins/host/log.ts';
 import { isRecord, problemLine } from '../../plugins/host/protocol.ts';
+import { tellKept } from '../../plugins/kept.ts';
 import { forgetLooks, lookAt, looksDir } from '../../plugins/look.ts';
 import type { Plugins } from '../../plugins/service.ts';
 import { readTheme } from '../../root/theme.ts';
@@ -66,6 +70,7 @@ export function register(table: HandlerTable): void {
       plugins: plugins(services), host: services.host, dir: looksDir(services.paths.temp), css: readTheme(services.paths.data),
       document: async (html) => sandboxDocument(html, await ctx.extras.ui?.sandboxHelper?.()),
       state: (id) => new KvRepo(services.db).get<unknown>(STATE_NS, id) ?? null,
+      settings: (id) => valuesForPage(services.pluginSettings?.view(id).fields ?? []),
     }, { id: idOf(params), width: optNum(o, 'width', { min: LOOK_LIMITS.minWidth, max: LOOK_LIMITS.maxWidth }), dark: optBool(o, 'dark') });
   });
 
@@ -110,14 +115,15 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
 
-  table.add('plugins.remove', { agent: 'setup', secure: true, params: { ...ONE, description: 'Puts a plugin\'s folder into the Recycle Bin, or into <data>/plugins/.removed on a computer without one, and deletes what it kept (autark.state, wf.state) and its log.' } }, async (params, ctx) => {
+  table.add('plugins.remove', { agent: 'setup', secure: true, params: { ...ONE, description: 'Puts a plugin\'s folder into the Recycle Bin, or into <data>/plugins/.removed on a computer without one, and deletes what it kept (autark.state, wf.state, its folder autark.data), its log, what the person filled in for it and the keys made for it.' } }, async (params, ctx) => {
     const id = idOf(params);
     const { db, paths } = ctx.services;
-    await plugins(ctx.services).remove(id); // throws when the folder is still there: then it keeps everything
+    const { kept } = await plugins(ctx.services).remove(id); // throws when the folder is still there: then it keeps everything
     new KvRepo(db).delete(STATE_NS, id);
     if (paths.logs) await forgetLog(path.join(paths.logs, 'plugins'), id);
     await forgetLooks(looksDir(paths.temp), id);
-    return { ok: true };
+    await forgetData(paths.data, id); // last: it may say that a file is still held
+    return { ok: true, ...(kept.length ? { kept } : {}) };
   });
 
   table.add('plugins.state', { agent: 'open', secure: true, params: ONE }, async (params, ctx) => {
@@ -133,6 +139,7 @@ export function register(table: HandlerTable): void {
     capJson('state', o.state, MAX_STATE_JSON);
     const { id } = await plugins(ctx.services).get(idOf(params));
     new KvRepo(ctx.services.db).set(STATE_NS, id, o.state, ctx.services.clock.now());
+    tellKept(ctx.services.bus, id);
     return { ok: true };
   });
 

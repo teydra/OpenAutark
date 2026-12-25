@@ -3,13 +3,15 @@
 // Code that writes a script into its own folder at every start would start itself anew for ever in Trust AI. So changes right
 // after a start are counted: from the third in a row the next start waits until the folder is still, which gives an author who
 // saves often the last version; after the fifth it is off until its code changes. A timer's later write counts as an author's.
-// Owns: the shape of a row, that wait and that count. Never: starts or ends a process, or decides who may run (code.ts).
+// Owns: the shape of a row, that wait and that count, and the names of the calls it makes. Never: starts or ends a process, or decides who may run (code.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
+import type { RpcConnection } from '../rpc/connection.ts';
 import { afterStarts, type CodeFiles } from './fingerprint.ts';
 import type { PluginProcess } from './host/process.ts';
-import type { Offers } from './host/protocol.ts';
+import { isRecord, type Offers } from './host/protocol.ts';
 
+const MAX_CALLS = 60;
 /** A change this soon after a start may be the code's own writing. */
 const SOON_MS = 3000;
 /** After 3 and 4 of them in a row: so long without one before the next start. */
@@ -80,4 +82,16 @@ export async function settled(row: Row, closed: () => boolean, signal?: AbortSig
 /** Those who wait look again. */
 export function wake(row: Row): void {
   for (const go of row.waiting.splice(0)) go();
+}
+
+/** The names of the calls it makes; information for the person, not a limit. */
+export function noted(connection: RpcConnection, calls: Set<string>, changed: () => void): RpcConnection {
+  return {
+    ...connection,
+    onMessage: (listener) => connection.onMessage((frame: unknown) => {
+      const method = isRecord(frame) && typeof frame.method === 'string' ? frame.method.slice(0, 80) : '';
+      if (method && !calls.has(method) && calls.size < MAX_CALLS) { calls.add(method); changed(); }
+      listener(frame as never);
+    }),
+  };
 }

@@ -24,17 +24,20 @@ function time(): string {
 export class PluginLog {
   readonly file: string;
   private readonly max: number;
+  private readonly mask: (text: string) => string;
   private waiting: string[] = [];
   private bytes = 0;
   private leftOut = 0;
   private size: number | undefined;
   private work: Promise<void> | undefined;
 
-  constructor(file: string, max: number = MAX_FILE) { this.file = file; this.max = max; }
+  /** `mask` takes the keys out of a line before it is kept anywhere. */
+  constructor(file: string, max: number = MAX_FILE, mask: (text: string) => string = (text) => text) { this.file = file; this.max = max; this.mask = mask; }
 
-  line(text: string): void {
-    if (!text.trim()) return;
+  line(said: string): void {
+    if (!said.trim()) return;
     if (this.bytes > MAX_WAITING) { this.leftOut++; return; }
+    const text = this.mask(said);
     const row = `${time()} ${text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)} …` : text}\n`;
     this.waiting.push(row);
     this.bytes += Buffer.byteLength(row);

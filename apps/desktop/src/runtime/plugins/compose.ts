@@ -16,6 +16,7 @@ import { PluginRunner } from './code.ts';
 import { pluginProgram } from './host/process.ts';
 import { followPluginProviders } from './provider-login.ts';
 import { Plugins } from './service.ts';
+import { PluginSettingsStore } from './settings.ts';
 import { PluginStore } from './store/service.ts';
 import { PluginTools } from './tools.ts';
 
@@ -25,6 +26,13 @@ const runners = new WeakMap<PluginStore, PluginRunner>();
 /** The store switched a plugin off. A to-do's kind: it always arrives, and waits for the morning in quiet hours, as one with a tag of its own would not. */
 export const offNotice = ({ id, title, body }: { id: string; title: string; body: string }): NotificationInput =>
   ({ kind: 'todo', title, body, route: `#/settings/plugins/${encodeURIComponent(id)}` });
+
+/** Another PC of the person is linked, so it may have the same plugin and use the same key; one that cannot be read counts as one. */
+function otherPcs(s: RuntimeServices): boolean {
+  try {
+    return s.devices.list().some(({ kind, self, status }) => kind === 'pc' && !self && status !== 'revoked' && status !== 'pairing');
+  } catch { return true; }
+}
 
 /** <data>/plugins: one folder each, read where it lies, and the store some of them come from. Stop step 'plugins'. */
 export function createPlugins(s: RuntimeServices): Plugins {
@@ -38,9 +46,15 @@ export function createPlugins(s: RuntimeServices): Plugins {
     trusts: () => modeOf(s.security) === 'trust', trash, forgetChoice, signal: (row) => sendSignal(s, row), log: s.log,
     tell: (notice) => s.notifications?.notify(offNotice(notice)),
   });
+  const settings = new PluginSettingsStore({
+    kv: new KvRepo(s.db), get secrets() { return s.secrets; }, clock: s.clock, log: s.log, plugin: (id) => plugins.asks(id), here: () => plugins.here(),
+    elsewhere: () => otherPcs(s), restart: (id) => runners.get(store)?.restart(id), updated: () => plugins.touched(),
+  });
+  s.pluginSettings = settings;
   const plugins: Plugins = new Plugins({
     dataDir: s.paths.data, root: s.rootWatcher, bus: s.bus, log: s.log, paused: () => s.settings.get().plugins?.paused ?? [],
     webHeld: () => modeOf(s.security) !== 'trust', trash, forgetChoice, store,
+    settings: () => (s.secrets ? settings : undefined), // the catalog of keys is made after the plugins (compose/services.ts)
   });
   store.start(); // first: it ends what a crash cut off, before anyone reads a folder
   s.pluginStore = store;
@@ -50,19 +64,21 @@ export function createPlugins(s: RuntimeServices): Plugins {
 
 /** Their own code. stop() is the step 'plugin code': it waits until every process of theirs is gone. */
 export function startPluginCode(s: RuntimeServices, by: { supervisor: Supervisor; rpc: Pick<RpcServer, 'attach'> }): { stop(): Promise<void> } | undefined {
-  const { plugins } = s;
+  const { plugins, pluginSettings } = s;
   if (!plugins) return undefined;
   const code = new PluginRunner({
     dataDir: s.paths.data, logDir: path.join(s.paths.logs, 'plugins'), bus: s.bus, kv: new KvRepo(s.db), now: () => s.clock.now(), log: s.log,
     supervisor: by.supervisor, attach: by.rpc.attach.bind(by.rpc), own: () => new OwnEvents(() => s),
     trusts: () => modeOf(s.security) === 'trust', paused: () => s.settings.get().plugins?.paused ?? [],
     title: (id) => plugins.title(id), changed: () => plugins.changed(), taken: (id) => s.pluginStore?.taken(id) === true,
+    settings: pluginSettings, mask: (text) => s.secrets.redact(text),
   });
   if (s.pluginStore) runners.set(s.pluginStore, code);
   if (pluginProgram() !== undefined) s.pluginCode = code;
   const tools = new PluginTools(code, s.tools, (message, details) => s.log.warn(message, details));
   plugins.follow(code, tools);
   const endLogins = followPluginProviders(s, code);
+  const endSettings = pluginSettings?.follow();
   void code.start().catch((error: unknown) => s.log.warn('the plugins\' code could not be started', { error: String(error) }));
-  return { stop: () => { endLogins(); return code.stop(); } };
+  return { stop: () => { endLogins(); endSettings?.(); return code.stop(); } };
 }

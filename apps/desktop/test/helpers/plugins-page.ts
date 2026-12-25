@@ -15,7 +15,7 @@ import { Node, tinyDocument } from './dom-node.ts';
 import { build } from './esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
-const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
+const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginSettings|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry|plugin-settings-draft)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
@@ -24,9 +24,10 @@ const STUBS: Record<string, string> = {
     export const settings = signal(globalThis.saved), route = signal({ view: 'settings' });
     const save = (patch) => { settings.value = merged(settings.value, patch); return globalThis.answer('settings.update', patch); };
     export const updateSettings = save, updatePreferences = (preferences) => save({ preferences });`,
-  'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
+  'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => ""; export const blockedNote = () => "";',
   'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false; export const openExternal = (url) => globalThis.answer("openExternal", url);',
   'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
+  'toasts.ts': 'export const pushToast = (toast) => globalThis.answer("toast", toast); export const toastError = () => undefined;',
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
   'router.ts': "import { signal } from '@preact/signals'; export const route = signal({ view: 'settings', section: 'plugins', entry: globalThis.entry });",
@@ -85,6 +86,10 @@ export interface Setup {
   store?: (query: string) => Found | Promise<Found>;
   /** The answers of plugins.install, one after another; a function runs first, as what the step changes. */
   install?: (ResultOf<'plugins.install'> | (() => ResultOf<'plugins.install'>))[];
+  /** The names of the keys plugins.remove leaves behind. */
+  kept?: string[];
+  /** What a plugin asks for, as plugins.settings answers. */
+  fields?: ResultOf<'plugins.settings'>;
   /** The plugin the address names. */
   entry?: string;
   /** The typing rests when the test says so (`rest`), not when time has passed: on a busy PC two letters can be far apart. */
@@ -127,6 +132,8 @@ export async function page(setup: Setup = {}) {
         const next = setup.install?.shift();
         return typeof next === 'function' ? next() : next;
       }
+      if (method === 'plugins.remove') return { ok: true, ...(setup.kept ? { kept: setup.kept } : {}) };
+      if (method === 'plugins.settings') return setup.fields;
       return undefined;
     },
   };

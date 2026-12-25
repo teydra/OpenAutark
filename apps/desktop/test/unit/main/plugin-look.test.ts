@@ -19,7 +19,7 @@ import { LOOK_LIMITS, LOOK_SHOTS, type LookAsk } from '../../../src/shared/model
 import { TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const ask = (more: Partial<LookAsk> = {}): LookAsk => ({
-  id: 'my-day', title: 'My day', html: '<p>Hello</p>', policy: "default-src 'none'", internet: false, css: ':root{--x:1}', state: { seen: 2 }, shots: [...LOOK_SHOTS], ...more,
+  id: 'my-day', title: 'My day', html: '<p>Hello</p>', policy: "default-src 'none'", internet: false, css: ':root{--x:1}', state: { seen: 2 }, settings: { town: 'Linz' }, shots: [...LOOK_SHOTS], ...more,
 });
 
 /** What the page in the window does, given a way to ask main. */
@@ -74,7 +74,7 @@ test('the window gets the page, what it needs to know, and the dashboard under i
     assert.equal(page.headers.get('X-DNS-Prefetch-Control'), 'off');
     assert.match(await page.text(), /data-theme="dark" data-platform="pwa"/);
     assert.equal(await (await get('page.js')).text(), 'SCRIPT');
-    assert.deepEqual(await (await get('spec')).json(), { src: lookSrc('my-day'), title: 'My day', state: { seen: 2 }, css: ':root{--x:1}', internet: false });
+    assert.deepEqual(await (await get('spec')).json(), { src: lookSrc('my-day'), title: 'My day', state: { seen: 2 }, settings: { town: 'Linz' }, css: ':root{--x:1}', internet: false });
     const dashboard = await serve(new Request(lookSrc('my-day')));
     assert.equal(dashboard.headers.get('Content-Security-Policy'), "default-src 'none'");
     assert.equal(dashboard.headers.get('Connection-Allowlist'), '(response-origin)');

@@ -32,7 +32,8 @@ function setup(t: TestContext) {
   const root = new RootWatcher({ root: data, clock: time, watch: false, debounceMs: 1, maxWaitMs: 5 });
   root.start();
   const paused: string[] = [];
-  const plugins = new Plugins({ dataDir: data, root, bus: recordingBus().bus, paused: () => paused, webHeld: () => false, trash: () => undefined, forgetChoice: () => undefined });
+  const { bus } = recordingBus();
+  const plugins = new Plugins({ dataDir: data, root, bus, paused: () => paused, webHeld: () => false, trash: () => undefined, forgetChoice: () => undefined });
   plugins.start();
   const db = memoryDb();
   const asked: LookAsk[] = [];
@@ -42,7 +43,7 @@ function setup(t: TestContext) {
       return { pictures: ask.shots.map((shot, at) => picture({ ...shot, png: new Uint8Array([asked.length, at]) })) };
     },
   } as { lookPlugin?: (ask: LookAsk) => Promise<LookTell> };
-  const services = { plugins, db, clock: time, host, paths: { data, temp: path.join(temp.dir, 'tmp') } } as unknown as RuntimeServices;
+  const services = { plugins, db, clock: time, bus, host, paths: { data, temp: path.join(temp.dir, 'tmp') } } as unknown as RuntimeServices;
   const table = new HandlerTable();
   register(table);
   const call = async <T = PluginLook>(method: string, params: unknown, scope: unknown = AGENT): Promise<T> =>
@@ -56,7 +57,7 @@ test('without width and dark four pictures; the app is asked for the real docume
   await call('plugins.keep', { id: 'my-day', state: { seen: 3 } }, { kind: 'owner', person: true, desktop: true });
   const told = await call('plugins.look', { id: 'my-day' });
   const [{ html, shots, ...rest }] = asked;
-  assert.deepEqual(rest, { id: 'my-day', title: 'My day', policy: SANDBOX_CSP, internet: false, css: ':root { --accent: tomato; }', state: { seen: 3 } });
+  assert.deepEqual(rest, { id: 'my-day', title: 'My day', policy: SANDBOX_CSP, internet: false, css: ':root { --accent: tomato; }', state: { seen: 3 }, settings: {} });
   assert.match(html, /HELPER[\s\S]*<p>Hello<\/p>/);
   assert.deepEqual(shots, [{ width: 360, dark: false }, { width: 360, dark: true }, { width: 1200, dark: false }, { width: 1200, dark: true }]);
   assert.deepEqual(told.pictures.map(({ file, width, dark }) => [path.relative(looks, file), width, dark]), [

@@ -102,6 +102,24 @@ test('Remove asks in the row and says what goes and what stays; a refusal stands
   assert.match(mac.text(), /Its folder goes to the Trash, and/);
 });
 
+test('Remove of a plugin that asks for something says that it goes too; a key that stays is named once it is gone', async () => {
+  const code = { file: 'plugin.ts', status: 'running', mark: 'one' } as const;
+  const at = await page({ list: [plugin('weather', { code, needs: [] })], kept: ['Weather token'], fields: { fields: [], needs: [] } });
+  await at.click('Remove Weather');
+  assert.match(at.text(), /and what it saved is deleted, with what you filled in for it\. A key stays in Settings › Secrets when you chose it there or something else may still use it\. What it wrote/);
+  await at.click('Remove');
+  assert.deepEqual(at.sent('toast'), [{ title: 'Weather is removed', body: 'Weather token stays in Settings › Secrets: something else may still use it.', route: '#/settings/secrets' }]);
+  const two = await page({ list: [plugin('dice', { code })], kept: ['One', 'Two'] });
+  await two.click('Remove Dice');
+  assert.match(two.text(), /what it saved is deleted\. A key stays in/, 'its code can have saved one by itself');
+  await two.click('Remove');
+  assert.match(JSON.stringify(two.sent('toast')), /One, Two stay in Settings › Secrets: something else may still use them\./);
+  const none = await page({ list: [plugin('dice', { code })] });
+  await none.click('Remove Dice');
+  await none.click('Remove');
+  assert.deepEqual(none.sent('toast'), []);
+});
+
 test('Add a folder: the window\'s own dialog, then one call; a closed dialog adds nothing; no dialog, no button', async () => {
   const at = await page({ list: [], picks: 'D:\\garden' });
   await at.click('Choose…');

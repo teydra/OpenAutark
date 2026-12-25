@@ -20,6 +20,8 @@ export interface PluginInfo {
   paused: boolean;
   /** Its own code (plugin.ts or plugin.js), which can do on this PC what any program of the person can; absent: it has none. */
   code?: PluginCodeInfo;
+  /** Its plugin.json asks the person for something: the names of what is still missing, [] when all is there. Absent: it asks for nothing. */
+  needs?: string[];
   /** What is wrong with it, for whoever builds it: what and where, in one line. The last good version stays in use. */
   problem?: string;
   /** Its folder on the PC. */
@@ -75,8 +77,9 @@ declare module '../api/methods.ts' {
      * copied and the answer names the file.
      */
     'plugins.add': { params: { path: string; program?: boolean }; result: { id: string; program?: undefined } | { id?: undefined; program: string } };
-    /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what it saved in Autark is deleted. */
-    'plugins.remove': { params: { id: string }; result: { ok: true } };
+    /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what it saved in Autark is deleted, and what the person
+     *  filled in for it. `kept`: the names of its keys that stay in the catalog, because another PC of the person may still use them. */
+    'plugins.remove': { params: { id: string }; result: { ok: true; kept?: string[] } };
     /** The person's yes to a plugin's code in Secure mode, for the files with this mark (PluginInfo.code.mark). Files that changed meanwhile: `conflict`. */
     'plugins.allow': { params: { id: string; mark: string }; result: { ok: true } };
     /** Calls a method the plugin's own code offers (autark.method), for its dashboard: wf.call. */
@@ -93,5 +96,7 @@ declare module '../api/events.ts' {
   interface EventMap {
     /** Something in <data>/plugins changed, or a plugin was paused, resumed or ran into an error (topic 'system'). */
     'plugins.updated': { plugins: PluginInfo[] };
+    /** What this plugin keeps (plugins.state) was written; the value is asked for. At most four a second for each plugin (topic 'system'). */
+    'plugins.kept': { id: string };
   }
 }

@@ -287,8 +287,9 @@ test('a page hears the events of its list and no other; the window hears them al
   await f.window.call('tasks.create', { title: 'Order the seeds' });
   f.services.settings.update({ profile: { name: 'Ada' } } as SettingsPatch);
   f.bus.emit('remote.updated', { incoming: [{ id: 'req_1', name: 'Phone', code: '4711' }] } as never);
+  f.bus.emit('plugins.kept', { id: 'garden' });
   await settle();
-  for (const event of ['conversation.upserted', 'calendar.upserted', 'settings.updated', 'remote.updated']) {
+  for (const event of ['conversation.upserted', 'calendar.upserted', 'settings.updated', 'remote.updated', 'plugins.kept']) {
     assert.ok(heard(f.window, false, event).length > 0, `the window hears ${event}`);
   }
   for (const event of ['message.created', 'task.upserted']) assert.ok(heard(f.window, true, event).length > 0, `the page hears ${event}`);

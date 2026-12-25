@@ -139,8 +139,8 @@ export class PluginLooks {
       case 'page.js': return body(`${pc ? 'window.workforce = { connect() {} };\n' : ''}${this.deps.script()}`, 'text/javascript; charset=utf-8');
       case 'app.css': return body(this.deps.styles(), 'text/css; charset=utf-8');
       case 'spec': {
-        const { id, title, state, css, internet } = shot.ask;
-        return json({ src: lookSrc(id), title, state, css, internet } satisfies LookSpec);
+        const { id, title, state, settings, css, internet } = shot.ask;
+        return json({ src: lookSrc(id), title, state, settings, css, internet } satisfies LookSpec);
       }
       default: return status(404);
     }

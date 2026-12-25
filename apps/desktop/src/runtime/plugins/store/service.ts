@@ -18,7 +18,7 @@ import { ROOT_PLUGINS } from '../../root/layout.ts';
 import type { KvRepo } from '../../store/kv.ts';
 import type { PluginRunner } from '../code.ts';
 import type { Plugins } from '../service.ts';
-import { accessIn, checkAccess, grown } from './access.ts';
+import { accessIn, asksIn, checkAccess, grown } from './access.ts';
 import { markOf, type StoreFile } from './files-list.ts';
 import { isExactly } from './folder-files.ts';
 import { isStoreId, nameOf, ownerOf, STORE_NS, StoreLists, type StoreEntry, type TakenOut } from './list.ts';
@@ -233,9 +233,10 @@ export class PluginStore {
     const wasSaid = hash === entry.hash && lost <= (seen?.hash === hash ? seen.lost : 0) && (!caller.person || !ask || said.agreed === true);
     if (!wasSaid) {
       this.shown.set(key, { hash: entry.hash, lost, at: this.deps.now() });
+      const asks = asksIn(side.folder, here && path.join(this.root, here.name));
       return {
         step: 'look', id, shown: entry.hash, title: entry.title, owner: ownerOf(entry.repo), url: treeUrl(entry), ...access, access: accessOf(access), ask,
-        files: entry.files, bytes: entry.bytes, since: entry.since,
+        ...(asks.length ? { asks } : {}), files: entry.files, bytes: entry.bytes, since: entry.since,
         ...(here ? { update: { grew: grown(access, here.record), changes: changesUrl(here.record, entry), changedHere: lost } } : {}),
       };
     }

@@ -35,8 +35,8 @@ export const PLUGINS_READ: ReadonlySet<string> = new Set<MethodName>([
   'accounts.list', 'accounts.running', 'models.list', 'models.runnable', 'models.uses', 'routing.preview', 'usage.list',
 ]);
 
-/** The calls that keep something and name nobody: a file to hang on a line, and what the plugin itself keeps. */
-export const PLUGINS_STORE: ReadonlySet<string> = new Set<MethodName>(['files.upload', 'files.uploadChunk', 'files.uploadPath', 'plugins.keep']);
+/** The calls that keep something and name nobody: a file to hang on a line, and what the plugin itself keeps, its own keys too. */
+export const PLUGINS_STORE: ReadonlySet<string> = new Set<MethodName>(['files.upload', 'files.uploadChunk', 'files.uploadPath', 'plugins.keep', 'plugins.secret']);
 
 /** The calls that write under the plugin's own name. */
 export const PLUGINS_SIGN: ReadonlySet<string> = new Set<MethodName>([
@@ -57,7 +57,7 @@ const WAYS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(chats|notes)\./, 'messages.send writes into a chat that is there, under its own name.'],
   [/^blocks\.(answer|state|event|file)$/, 'what a question gets as its answer comes from the person.'],
   [/^calls\./, 'a call is held by the person and the agents; calls.state tells how one stands.'],
-  [/^plugins\./, 'it keeps its own data with autark.state, and plugins are added and removed in Settings › Plugins.'],
+  [/^plugins\./, 'it keeps its own data with autark.state and its own keys with autark.secret, has in autark.settings what the person filled in, and plugins are added and removed in Settings › Plugins.'],
   [/^(accounts|models|routing|usage)\./, 'it brings a model account of its own with autark.provider.'],
   [/^companies\.tool$/, 'it only carries tool calls from one company to another.'],
   [/^(browser|computer|phone|phoneUse|screen|pointers|apps|cloud|voice|media|knowledge|skills|modes|pages|agents|spaces|work|splits)\./, 'a line to an agent (messages.send) or a task for one (tasks.create) asks for it, and the agent decides.'],
@@ -68,6 +68,7 @@ const OTHERWISE = 'rpc.methods marks the calls a plugin has with "plugin"; for t
 /** Why this plugin may not make this call, for whoever writes the plugin; undefined when it is listed (a switch may still be closed). */
 export function pluginRefusal(method: string, params: Record<string, unknown>, plugin: string): string | undefined {
   if ((method === 'plugins.keep' || method === 'plugins.state') && params.id !== plugin) return `A plugin cannot call ${method} for another plugin: it keeps its own data with autark.state.`;
+  if (method === 'plugins.secret' && params.id !== plugin) return 'A plugin cannot call plugins.secret for another plugin: it keeps its own keys with autark.secret.';
   if (method === 'files.uploadPath' && params.device !== undefined && params.device !== null) return 'A plugin cannot call files.uploadPath for another PC: it has the files on this PC, without `device`.';
   if (pluginHas(method)) return undefined;
   return `A plugin cannot call ${method}: ${WAYS.find(([start]) => start.test(method))?.[1] ?? OTHERWISE}`;

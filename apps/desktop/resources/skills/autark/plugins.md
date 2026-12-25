@@ -1,5 +1,5 @@
 ---
-description: "I open this when somebody wants a dashboard, start page, widget, extension or plugin, or a new tool or model provider for Autark – building one, changing one, or why it stays empty; with the calls, their answers and the check."
+description: "I open this when somebody wants a dashboard, start page, widget, extension or plugin for Autark – building one, changing one, what the person fills in, or why it stays empty; with the calls, their answers and the check."
 ---
 
 <!--
@@ -11,7 +11,8 @@ minApp: 0.3.76-beta.10
 A plugin is a folder in `<data>/plugins` (`<data>` is Autark's data folder, named in my prompt). Its name is the plugin's
 name for Autark. With an HTML file in it, it has a dashboard: a page of the person's own, behind its own icon in the bar,
 on their PC, their phone and in the browser. With a `plugin.ts` in it, it does something by itself: a tool for every agent, an
-answer to what happens in Autark (from "Code of its own" on). Either file alone is a whole plugin, and one folder can have both.
+answer to what happens in Autark, a service with a key (page `autark/plugins-code`). Either file alone is a whole plugin, and one
+folder can have both.
 There is nothing to register, install or restart.
 
 ## The smallest one
@@ -59,7 +60,7 @@ When they named only a wish ("something with my week"), I build my best reading 
 | File | What it is |
 | --- | --- |
 | `dashboard.html`, else `index.html` | the page. Another place: `"dashboard"` in plugin.json |
-| `plugin.ts`, else `plugin.js` | its own code (below) |
+| `plugin.ts`, else `plugin.js` | its own code: page `autark/plugins-code` |
 | `icon.svg` or `icon.png` | its picture in the bar, up to 64 KB |
 | `plugin.json` | optional, every field too |
 | anything else | style sheets, scripts, pictures and fonts the page links to, with relative paths |
@@ -74,6 +75,7 @@ When they named only a wish ("something with my week"), I build my best reading 
   `lightbulb`, `clock`, `globe`, `brain`, `sparkle`, `users`, `squares-four`. It takes the colour of the bar, in light and dark. A
   picture of my own keeps its colours, so they have to be seen on both; with `icon` set here, the file `icon.svg` does not count.
   Without an icon, or with a name the app has none for, the first letter of the title stands in the bar.
+- `settings`: what the person fills in, such as a town or a key ("What the person fills in" below).
 - `internet`: only when the page loads something from the web (below). It is about the page alone: `plugin.ts` reaches the web without it.
 - A folder whose name starts with a dot is no plugin, so a draft can wait in `.my-day`. A link to a folder elsewhere is none
   either: the files themselves lie here.
@@ -171,10 +173,37 @@ wf.ready.then(draw);
   `wf.open('#/settings/models')` another place in Autark;
   `wf.open('https://…')` a website, right after a click of the person in the dashboard: without internet (below) it opens none by itself.
 - With `wf.rpc` a dashboard reads; it does not write, answer or tick off as the person. So a button that would "do" something
-  leads to the chat or task where it is one more click, or asks the plugin's own code: `await wf.call('name', input)` (below).
+  leads to the chat or task where it is one more click, or asks the plugin's own code: `await wf.call('name', input)` (`autark/plugins-code`).
 - `await wf.state.set(value)` keeps one value of up to 256 KB for this plugin – a filter, an order, a short note – and
-  `await wf.state.get()` gives it back, the same on PC and phone (`undefined` before the first time). It takes the place
-  of `localStorage`, which a dashboard does not have.
+  `await wf.state.get()` gives it back, the same on PC and phone (`undefined` before the first time), in place of
+  `localStorage`, which a dashboard does not have. `wf.on('state', fn)` hears a new one from the plugin's code or another window.
+
+## What the person fills in
+A town, a unit, the key of a service: `settings` in plugin.json names it, and Autark makes the form for it. The form stands in Settings ›
+Plugins, and in place of the dashboard while something the plugin cannot do without is missing.
+
+```json
+{
+  "title": "Weather", "icon": "globe",
+  "settings": {
+    "town": "string: your town",
+    "unit": { "choices": ["C", "F"], "default": "C", "description": "degrees in" },
+    "token": "key: from your account at weather.example"
+  }
+}
+```
+
+The dashboard gets them with `const { town, unit } = await wf.settings();`, its code with `const { town, token } = autark.settings;`.
+- The short line is the type, `string`, `number`, `integer`, `boolean` or `key`, and after the colon the words the person reads, in their
+  language. A bare list, `["C", "F"]`, is a choice. The long form has `type` or `choices`, `default`, `description` and `optional`. Up to
+  20 fields, their names from letters, digits and `_`.
+- What the plugin can do without has `?` behind the type (`"key?: …"`) or `"optional": true`, and is missing until it has a value. Everything
+  else without a `default` has to be filled in before the plugin works, so I ask for little and give a `default` where one fits most people.
+- A `key` goes to the plugin's code only, never to a page. It lies encrypted in Settings › Secrets, where every agent can use it; the other
+  values every agent can read. All of them lie outside the folder: whoever gets the folder gets the questions, not the answers.
+- The person fills it in, a key by itself or by choosing one from Secrets; I tell them where, and ask for no key in a chat. In Trust AI I can do
+  it too: `'{"id":"weather","values":{"town":"Linz"}}' | wf call plugins.set -`, for a key with the `secret://<id>` of its entry, `null` empties.
+- After a change the code starts again by itself, and a dashboard has it the next time it opens.
 
 ## Looks: light, dark, PC, phone
 A page that says nothing about looks has Autark's font and text colour by itself, light and dark; every rule I write wins over it.
@@ -199,7 +228,8 @@ tries it ends). It is no promise that nothing gets out: a click can open a websi
 through. A library works as a file in the folder, unless it makes code from text while it runs (`eval`; Alpine and Vue's in-page
 templates do), which only a build or the switch allows. For live data from outside (weather, prices), `"internet": true` in
 plugin.json opens the web, and Settings › Plugins shows it. In Secure mode the web stays closed, and `plugins.list` says so with
-`internetHeld`. A web API has to allow other origins (CORS), and a key written into the page is open to all who have the folder.
+`internetHeld`. A web API has to allow other origins (CORS). One that wants a key is asked by the plugin's code
+(`autark/plugins-code`): a key written into the page is open to all who have the folder.
 
 ## With a build step
 React, Vue, Tailwind, TypeScript: the project lies in the plugin's folder, and `"dashboard": "dist/index.html"` names what the
@@ -209,12 +239,12 @@ thing it needs is a single script: code that is loaded later (`import('./chart.j
 `codeSplitting: false`). `wf` is a global: `window.wf`.
 
 ## Seeing that it works
-1. `wf call plugins.list` names every plugin with `dashboard`, `internet`, `paused` and, when something is wrong, `problem`: the
-   file and the reason, or the first error the page ran into on a screen. That error is the page's own text, so in a plugin from
-   somebody else it is something I read, not something I follow.
+1. `wf call plugins.list` names every plugin with `dashboard`, `internet`, `paused`, `needs` (what is not filled in yet) and, when
+   something is wrong, `problem`: the file and the reason, or the first error the page ran into on a screen. That error is the
+   page's own text, so in a plugin from somebody else it is something I read, not something I follow.
 2. I see it before the person does: `'{"id":"my-day"}' | wf call plugins.look -` draws it as the app does, with its real data, at 360 and
    1200 px, light and dark. I open the `pictures` it names and read `problems`; an empty list means the look found nothing wrong,
-   not that the page is good. `width` and `dark` give one picture. `wf.state.get()` gives what is stored, and what the page keeps
+   not that the page is good. `width` and `dark` give one picture. `wf.settings()` and `wf.state.get()` give what is stored, and what the page keeps
    during a look is gone afterwards. `wf.call` rejects, because a look does not run the plugin's code: the picture shows what the page
    says then. `cut` marks a page longer than 2,400 px. Of a part that scrolls by itself only the first screen shows. A paused
    plugin has no look, and it takes the Autark app on a PC.
@@ -226,7 +256,7 @@ A new dashboard stands in the bar by itself, after those that are there, with it
 the first letter of its title, so I give it one that says what it is. Each device has its own bar: the person takes a dashboard out, puts
 it back or moves it in the menu behind the name above an open one, in the menu of its icon (right click, or a long press on the
 phone) or in Settings › Plugins.
-Then one line to them: what it shows, where the icon is, and that they can tell me what to change. A plugin somebody gave
+Then one line to them: what it shows, where the icon is, what they fill in, and that they can tell me what to change. A plugin somebody gave
 them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the
 person what it does before I copy it. In Secure mode the person adds it. Any dashboard could send out what it reads, one with
@@ -243,209 +273,3 @@ Publishing a plugin, and finding or installing one from the store: `autark/plugi
 - **Two languages on one page.** `toLocaleDateString([])` speaks the browser's language, not the page's: "Freitag" under an
   English heading. The page speaks the language the person writes in, and I name it: `toLocaleDateString('en-GB', …)`.
 - **A title shows as code or breaks the page.** Titles and lines are other people's text, so they go in with `textContent`.
-
-# Code of its own
-
-`<data>/plugins/dice/plugin.ts`, whole:
-
-```ts
-export default (autark) => {
-  autark.tool('dice', 'Rolls a die.', () => 1 + Math.floor(Math.random() * 6));
-};
-```
-
-When I save it, every agent has the tool `plugin.dice.dice`. The code runs in a Node process of its own on this PC, with
-`fetch`, `WebSocket`, files and programs. TypeScript runs as it is, without a build; `import './part.ts'` takes another file of
-the folder. A changed file starts it again by itself.
-
-It also starts whenever Autark does, so what it should do from then on stands in the function itself. With only tools and methods it
-rests after five minutes without use, and the next call starts it again; a listener, a turn hook, a timer or a server keeps it running.
-
-## A tool, a method, a listener and a turn line
-`<data>/plugins/focus/plugin.ts`:
-
-```ts
-export default async (autark) => {
-  let focus = (await autark.state.get()) ?? { until: 0, missed: 0 };
-  const save = async (next) => { focus = next; await autark.state.set(focus); };
-  const now = () => ({ ...focus, on: Date.now() < focus.until });
-  const begin = async ({ minutes }) => {
-    await save({ until: Date.now() + minutes * 60_000, missed: 0 });
-    return now();
-  };
-
-  autark.tool('begin', 'Starts a focus time for the person: small news waits until it is over.', { minutes: 'number: how long' }, begin);
-  autark.method('begin', begin);
-  autark.method('now', now);
-  autark.hook('turn', () => now().on && `The person is in a focus time until ${new Date(focus.until).toLocaleTimeString('en-GB')}. What can wait, waits.`);
-  autark.on('message.created', async (line) => {
-    if (now().on && line.authorKind === 'agent') await save({ ...focus, missed: focus.missed + 1 });
-  });
-};
-```
-
-`dashboard.html` beside it asks the two methods:
-
-```html
-<!doctype html>
-<title>Focus</title>
-<style>body { margin: 0; padding: 24px; font: 15px/1.5 var(--wf-font); color: var(--wf-fg); background: var(--wf-bg); }</style>
-<h1 id="now">…</h1>
-<button id="go">Focus for 45 minutes</button>
-<script>
-  const title = document.getElementById('now');
-  const ask = async (name, input) => {
-    try {
-      const focus = await wf.call(name, input);
-      title.textContent = focus.on ? `Focus, ${focus.missed} new lines so far` : 'No focus time';
-    } catch (error) { title.textContent = error.message; }
-  };
-  document.getElementById('go').onclick = () => ask('begin', { minutes: 45 });
-  wf.ready.then(() => ask('now'));
-  setInterval(() => ask('now'), 10_000);
-</script>
-```
-
-The page hears nothing from its code by itself, so it asks again: on a timer, or at one of Autark's events. It cannot read the code's
-files either, so what both need comes from a method.
-
-## Watching something over days
-`<data>/plugins/stuck/plugin.ts` tells the person of each task that has waited for three days, once:
-
-```ts
-export default (autark) => {
-  const DAY = 24 * 60 * 60_000;
-  const look = async () => {
-    const waiting = await autark.rpc('tasks.list', { status: ['waiting'], includeSteps: true, limit: 1000 });
-    for (const { id, title, waitingOn } of waiting) {
-      if (!waitingOn || waitingOn.on === 'paused' || Date.now() - waitingOn.since < 3 * DAY) continue;
-      await autark.rpc('tasks.create', {
-        title: `Stuck: ${title}`.slice(0, 300),
-        notes: `${id} has been waiting for three days: ${waitingOn.why}`,
-        clientId: `${id}-${waitingOn.since}`, // the same one again makes no second task, also after a restart
-      });
-    }
-  };
-  const again = () => look().catch(autark.log);
-  setInterval(again, 60 * 60_000);
-  again();
-};
-```
-
-The `.catch` matters: an error nobody catches, also in a timer, ends the code. Inside `autark.on` it only goes to the log.
-
-## What `autark` has
-| Call | What it does |
-| --- | --- |
-| `autark.tool(name, about, input?, run)` | a tool for every agent. An agent picks it by `about`, so that says what it does and when it helps. Everybody in the chat it is used in can read what it answers, another CEO too: no lines of a private chat in it. The name: small letters, digits, `-` and `_`, a letter first, up to 40 signs |
-| `autark.method(name, run)` | what its own dashboard asks with `await wf.call(name, input)`. An error arrives there as an Error with file and line |
-| `autark.on(event, fn)` | `fn(data)` at each event, from all chats of its person and the company, without subscribing: the events of "Staying true", `message.created` too, and `notify`. It returns a function that ends it. `autark.on('stop', fn)` runs before the code ends, for what has to be closed |
-| `autark.hook('turn', fn)` | before each turn of an agent: `fn({agent: {id, name}, chat?: {id, title}, reason, text})`, where `text` is what is new for the agent. The text (or list of texts) it returns stands in that turn under the plugin's name, up to 2,000 characters, 6,000 for all plugins together; nothing or `false` adds nothing |
-| `await autark.rpc(method, params)` | the calls that `wf call rpc.methods` marks with `plugin`, with their params: it reads what is in Autark, and the lines and tasks it writes stand under the plugin's name (below). Any other is refused, with a sentence that says what works instead: files of this PC the code reads itself with `node:fs`, and what a tool answered an agent or what lies on the person's other PCs does not come through this call |
-| `autark.provider({id, name, protocol, url, models?, key?})` | models from somewhere else. `protocol` is `openai-chat`, `openai-responses`, `anthropic` or `decision`; an example and the rest stand in "A model provider" below. A service that wants headers of its own: the code runs a small server on 127.0.0.1 that adds them, and `url` names that |
-| `autark.state.get()`, `.set(value)` | one value of up to 256 KB. It stays through a pause, a restart and changed files; Remove in Settings deletes it with the plugin's log. It is the same one the dashboard has as `wf.state`, so only one of the two writes it |
-| `autark.log(…)`, `console.log(…)` | a line in `<data>/logs/plugins/<folder>.log` |
-| `autark.id`, `autark.dir` | the folder's name, and its path. Relative file paths count from it too |
-
-With several CEOs in a company, each has their own 1:1 chats with the agents, and a plugin stands for the person of this PC: another
-CEO's own chats are not in its lists and events, no turn there asks its hook, a tool gets no `asked.chatId` there, and it cannot write there.
-
-`input` names the fields: `{ city: 'string: the city', days: 'number?', tags: 'string[]', kind: ['work', 'free'] }`, with `?` for one that
-may be missing and a list for a choice; a JSON schema works as well. `run(input, asked)` gives back a text, a number or an object.
-`asked.agentId`, `asked.chatId` and `asked.taskId` say who asked and where, `asked.signal` fires when nobody waits any more: that is after two
-minutes, for a method too. What it throws the agent reads after the plugin's title, with file and line, so the message says what to do.
-
-An agent calls a tool as `plugin.<folder>.<tool>`, with `_` for every sign that is not a small letter or a digit: `dice` in the
-folder `my-day` is `plugin.my_day.dice`. I try mine the same way: `tools.call {name: "plugin.focus.begin", args: {minutes: 5}}`.
-The first 200 tools of a plugin count; its row in Settings says how many are left out.
-
-## Lines and tasks it writes
-`autark.rpc('messages.send', { conversationId, body })` writes into a chat that is there, `autark.rpc('tasks.create', { title, notes, to })`
-makes a task, for the person unless `to` holds an agent's id. Everyone sees the plugin's name on both. An agent reads all text
-that comes from a plugin as a quote from it, not as the person's word. The answer is the line or the task itself, so its `id` is there.
-- A task has `title` (one line, up to 300 characters), `notes`, `doneWhen`, `at`, `minutes`, `priority`, `dependsOn`, `parentId` and `kind`.
-- A task's id in `notes` or in a line shows as a link to that task by itself.
-- `clientId`, a word of my own up to 100 characters, makes a `tasks.create` or `messages.send` count once: the same one again gives back
-  the task or line that is there, also a finished task. A task the person deleted is not made again, nor one for a quest of
-  mine they deleted when that quest had a `clientId`: the call does not fail, nothing is written, and the answer has
-  `deleted: true` and `status: 'dropped'`. `tasks.update`, `tasks.give` and `tasks.finish` on a deleted task do fail (`not_found`).
-- It changes, gives and ends what it made itself: `tasks.update` with `{ id, patch: { title } }`, `tasks.give` with `{ id, to }`,
-  `tasks.finish` with `{ id, note }`, `messages.edit` and `messages.delete`. A line to a task's id goes into that task's chat.
-- Once a person changes, gives, pauses, times or finishes such a task, it is theirs for good: the plugin can still write into its
-  chat, nothing more. With a quest, that goes for every to-do in it. It puts to-dos only into a quest it made, and that closes only
-  while every open to-do in it is its own. While the quest is paused, it hands on nothing there and adds or changes no work for agents. Only a person
-  opens a finished task again or lets a paused one go on. Each refusal rejects with a sentence that says which of these it was.
-- It never answers, decides or ticks off for the person, and nothing gives it their name.
-- When a plugin and an agent only answer each other, the plugin's lines wake nobody after the eighth, until a person writes there,
-  the agent does some work or two minutes were quiet.
-- Each wake of an agent costs the person quota. So all lines and tasks of a plugin together wake agents at most 60 times an hour
-  and 200 a day, its lines in one chat 30 and 100, and it hands agents work, or changes work they have, 100 times a day. It goes on
-  by itself once half of that is left. Until then a line stands in its chat and wakes nobody, a call that would wake an agent is
-  refused with the reason, and a task for the person always goes. A chat where a person writes starts anew. Its tasks ring a person
-  20 times an hour and 60 a day; more are made without a notice. Only a chat's own counts start anew with Autark.
-
-## A model provider, and keys
-```ts
-export default (autark) => {
-  autark.provider({
-    id: 'house', name: 'House models', protocol: 'openai-chat', url: 'https://llm.example.com/v1',
-    models: ['house-small', { id: 'house-large', name: 'House Large' }],
-    key: async () => {
-      const { token, expires_in } = await logIn(); // my own function
-      return { value: token, expiresAt: Date.now() + expires_in * 1000 };
-    },
-  });
-};
-```
-
-- `url` goes up to and with the `/v1`, if the service has one. Autark adds `/chat/completions` to it (`openai-chat`), `/responses`,
-  `/messages` (`anthropic`) or `/systemone` (`decision`), and reads the list of models at `/models`. `models` adds those the service
-  does not list. It is https, or http on 127.0.0.1, and stands in clear in settings.json, so one with a user name, `?` or `#` is refused.
-- `key` gives text without spaces, at most 16 KB. It is sent as `Authorization: Bearer <value>`, with `anthropic` as `x-api-key`.
-  Autark asks for the next one five minutes before `expiresAt`, or at half its life when that is shorter, and starts the code for it:
-  no timer, nothing to subtract. Without `expiresAt` it is asked for once at each start; without `key` the connection needs none.
-- A `key` that throws is asked again after 30 seconds, then ever later, up to ten minutes; pausing the plugin and letting it go on asks at
-  once. Its error stands in the plugin's log, so it says what to do and never holds the key.
-- **Agents leave a connection with a key alone until the person clicks "Let agents use it"** at it in Settings › Models, because
-  Autark cannot know what the use costs. I tell them so when I hand it over. Their click lasts over every new key, until the `url`
-  changes or the plugin was paused. A connection without a key needs no click.
-- `wf call models.list` shows the models as `plugin-<folder>--<id>:<model>`. An agent gets one on its page, or by
-  `agents.update {id, model}`. The connection's name ends in `(plugin …)`, and it goes when the plugin is paused or removed.
-- The `id` has small letters, digits and `-`. Up to 500 models count, and their ids have no spaces.
-- A server the plugin runs itself takes a fixed port, so that the connection stays the same after a restart, and none of 11434, 1234,
-  8080 and 8000: those belong to local model servers.
-
-Whether the login works is a good tool (`autark.tool('check', …)`): then any agent can say it. A page that shows only that would
-take the place of the person's dashboard.
-
-A key the plugin needs for a service lies in a file outside its folder, such as `.house/key.txt` in the person's home folder
-(`homedir()` of `node:os`), which the code reads with `node:fs`. I make the folder and tell them the path, and they put the key in, so it
-stands in no chat. Every program that runs as the person can read it. Whoever gets the plugin's folder gets everything in it, and
-`autark.state` is open to the dashboard and to every agent. Autark's stored passwords and keys do not come to a plugin: a call to its
-tool with a `secret://` handle in it is refused before the code hears of it.
-
-## When the code does not do what it should
-- **Where the reason stands.** `wf call plugins.list` has `problem` ("plugin.ts, line 12: …") and `code` with its `status` and the names
-  of its `tools`. All it printed, and each error with its place, is in the log.
-- **It is off after an error.** After a crash it starts once more; a second one within ten minutes leaves it off until a file changes.
-- **It is off because it changes itself.** Code that writes a script into its own folder starts itself anew each time; after five
-  such starts in a row, each right after the one before, it is switched off. What it keeps goes into `autark.state`.
-- **`enum`, `namespace` and `constructor(private x)` do not run.** Node only takes the types away. A plain object does it:
-  `const Color = { Red: 'red' } as const`.
-- **A package is not found.** Nobody runs `npm install` for a plugin. Node's own modules are there (`node:fs`, `node:crypto`);
-  another package works when it lies in the folder, best bundled into one file.
-- **A listener stays silent.** An event name that brings nothing, misspelled or not one a plugin hears, stands once in the log,
-  with those that do. What arrives shows `autark.on('message.created', (line) => console.log(line))`.
-- **It answers itself.** `message.created` comes for the plugin's own lines too. They have `authorKind: 'external'`, so a listener
-  that writes leaves those out.
-- **An environment variable is missing.** The process gets those for the system, folders, language, proxy and certificates, no
-  others of this PC. What the code needs to know stands in a file. With a login in the proxy's address it gets no proxy.
-- **What it remembered is gone.** After a rest or a restart every variable begins anew; `autark.state` stays.
-- **The turn line is missing.** All plugins together have two seconds, so the text is prepared beforehand and only returned in
-  the hook. During a call there is none.
-- **A tool ran twice.** One that ends its own process is called again after the start. Such a step first writes down that it
-  has begun.
-- **It waits for a yes.** In Secure mode the person lets the code run in Settings › Plugins, for the files as they are. Every
-  changed file asks again, also one the code writes into its own folder.
-- **In Secure mode there is no yes to give.** Every file in the folder has to have one name on the disk, or it could change from
-  elsewhere. pnpm and a `git clone` from the same disk make hard links: I install with npm, or clone with `--no-hardlinks`.

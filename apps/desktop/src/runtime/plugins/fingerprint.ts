@@ -180,13 +180,13 @@ async function walk(folder: string, limits: CodeLimits, doubt: (text: string) =>
 export function sinceYes(allowed: CodeFiles | undefined, now: CodeFiles): string {
   const one = changedFile(allowed, now);
   if (!one) return 'Its files changed since the last yes, so it waits for a new one.';
-  return `${one.name} ${one.how}, so it waits for a new yes.${one.runs ? '' : ' A plugin keeps its data in autark.state.'}`;
+  return `${one.name} ${one.how}, so it waits for a new yes.${one.runs ? '' : ' A plugin keeps its data in autark.state or in files under autark.data.'}`;
 }
 
 /** Why code that changed right after each of so many starts is off. */
 export function afterStarts(starts: number, before: CodeFiles | undefined, now: CodeFiles): string {
   const one = changedFile(before, now);
-  return `Right after each of its last ${starts} starts its code changed${one ? ` (${one.name} last)` : ''}, and every change starts it anew. So it is off now. If it writes that file itself: a plugin keeps its data in autark.state. A saved change of its code starts it again.`;
+  return `Right after each of its last ${starts} starts its code changed${one ? ` (${one.name} last)` : ''}, and every change starts it anew. So it is off now. If it writes that file itself: a plugin keeps its data in autark.state or in files under autark.data. A saved change of its code starts it again.`;
 }
 
 /** How a file gets a single name: pnpm and a git clone on the same disk give theirs a second one. */

@@ -7,6 +7,7 @@
 import type { AskOptions } from '../plugins/host/process.ts';
 import type { AskKind, Offers } from '../plugins/host/protocol.ts';
 import type { Plugins } from '../plugins/service.ts';
+import type { PluginSettingsStore } from '../plugins/settings.ts';
 import type { PluginStore } from '../plugins/store/service.ts';
 
 /** What the code of one plugin offers now. */
@@ -32,6 +33,8 @@ declare module '../contracts.ts' {
     pluginStore?: PluginStore;
     /** The plugins' own code. Missing = not wired (fakes, a build without the plugin host). */
     pluginCode?: PluginCode;
+    /** What the person gave the plugins, and the keys their code keeps. Missing = not wired (fakes). */
+    pluginSettings?: PluginSettingsStore;
   }
 }
 

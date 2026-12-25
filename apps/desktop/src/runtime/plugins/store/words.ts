@@ -6,6 +6,7 @@
 
 import type { StoreDone, StoreLook, StorePlugin } from '../../../shared/api/methods-plugin-store.ts';
 import { pluginAuthor } from '../../../shared/model/external-contacts.ts';
+import { asksOf } from '../../../shared/model/plugin-access.ts';
 import { said } from '../../../shared/text/plugin-label.ts';
 
 const MAX_TITLE = 80;
@@ -25,7 +26,10 @@ export function plainFor(plugin: StorePlugin): StorePlugin {
   return { ...rest, title: quoted(plugin.id, plugin.title, MAX_TITLE), ...(plugin.about ? { about: quoted(plugin.id, plugin.about, MAX_ABOUT) } : {}) };
 }
 
-export const plainLook = (look: StoreLook): StoreLook => ({ ...look, title: quoted(look.id, look.title, MAX_TITLE) });
+export const plainLook = (look: StoreLook): StoreLook => ({
+  ...look, title: quoted(look.id, look.title, MAX_TITLE),
+  ...(look.asks ? { asks: look.asks.map((ask) => ({ ...ask, words: quoted(look.id, ask.words, MAX_TITLE) })) } : {}),
+});
 
 type Part = 'dashboard' | 'program' | 'internet';
 const PART: Readonly<Record<Part, string>> = { dashboard: 'a dashboard', program: 'a program of its own', internet: 'a dashboard that uses the internet' };
@@ -54,6 +58,7 @@ export function foundText(found: { total: number; plugins: StorePlugin[] }, quer
 export function installText(answer: StoreLook | StoreDone): string {
   if (answer.step === 'done') return `Installed. Its folder is ${JSON.stringify(`plugins/${answer.plugin}`)}; Settings, Plugins shows it and how it runs.`;
   const { update } = answer;
+  const asks = asksOf(answer, 'the person', (words) => quoted(answer.id, words, MAX_TITLE));
   return [
     `Nothing is ${update ? 'updated' : 'installed'} yet. ${answer.id}, by ${answer.owner} on GitHub, the version of ${answer.since}: ${answer.files} ${answer.files === 1 ? 'file' : 'files'}, ${sizeOf(answer.bytes)}. No person has read its code for the store; its files: ${answer.url}`,
     `Title: ${quoted(answer.id, answer.title, MAX_TITLE)}`,
@@ -64,6 +69,7 @@ export function installText(answer: StoreLook | StoreDone): string {
     ] : []),
     'What it can access once it is installed:',
     ...answer.access.map((line) => `- ${line}`),
+    ...(asks.length ? [`${asks.join(' ')} They fill it in under Settings, Plugins, not in a chat.`] : []),
     `The same call again within 30 minutes ${update ? 'updates to' : 'installs'} exactly these files.`,
   ].join('\n');
 }

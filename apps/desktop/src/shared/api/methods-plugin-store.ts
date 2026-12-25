@@ -3,6 +3,8 @@
 // it came from. Days are written 2027-01-05.
 // Owns: these shapes. Never: behaviour, or the sentences about access (shared/model/plugin-access.ts).
 
+import type { PluginAsk } from '../model/plugin-access.ts';
+
 /** One plugin of the store. What it is called and says of itself are its author's words; the rest are facts. */
 export interface StorePlugin {
   /** '<owner>.<name>', lower case. */
@@ -48,6 +50,8 @@ export interface StoreLook {
   internet: boolean;
   /** The same as sentences, for whoever has no window. */
   access: string[];
+  /** What the person has to fill in for it, and every key it would take; in an update only what the installed version does not ask. */
+  asks?: PluginAsk[];
   /** It has a program or uses the internet, so the person ticks that once more (`agreed`). */
   ask: boolean;
   files: number;

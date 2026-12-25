@@ -1,5 +1,5 @@
 // plugins.look: a plugin's dashboard as pictures, for whoever builds it, mostly an agent. The runtime gives the document, its
-// policy, the person's look and what the dashboard kept; the desktop app draws them out of sight (main/plugin-look.ts), where
+// policy, the person's look and what the dashboard kept and is set to; the desktop app draws them out of sight (main/plugin-look.ts), where
 // the dashboard's calls come back here as any page's do. The pictures land in one folder per plugin, the newest look only.
 // They show the person's real data, so they go before the next look, with the plugin (forgetLooks), and when they are old
 // (system/own-leftovers.ts).
@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { PluginLook } from '../../shared/api/methods-plugins.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { LOOK_SHOTS, PHONE_BELOW, type LookCall, type LookPicture, type LookShot } from '../../shared/model/plugin-look.ts';
+import type { PluginValues } from '../../shared/model/plugin-values.ts';
 import { pluginWords } from '../../shared/text/plugin-label.ts';
 import type { Host } from '../host.ts';
 import type { Plugins } from './service.ts';
@@ -26,6 +27,8 @@ export interface LookDeps {
   /** The page with the wf helper in it, as every window gets it. */
   document(html: string): Promise<string>;
   state(id: string): unknown;
+  /** What wf.settings gives. */
+  settings(id: string): PluginValues;
 }
 
 export interface LookRequest { id: string; width?: number; dark?: boolean }
@@ -37,7 +40,7 @@ export async function lookAt(deps: LookDeps, { id, width, dark }: LookRequest): 
   await forgetLooks(deps.dir, id); // first of all: after a look that fails, no older picture passes for this one's
   const { html, policy } = await deps.plugins.open(id);
   const { pictures } = await deps.host.lookPlugin({
-    id, title: info.title, html: await deps.document(html), policy, internet: info.internet && !info.internetHeld, css: deps.css, state: deps.state(id),
+    id, title: info.title, html: await deps.document(html), policy, internet: info.internet && !info.internetHeld, css: deps.css, state: deps.state(id), settings: deps.settings(id),
     shots: shotsOf(width, dark),
   });
   const dir = path.join(deps.dir, id);
@@ -49,8 +52,11 @@ export async function lookAt(deps: LookDeps, { id, width, dark }: LookRequest): 
     await writeFile(file, picture.png);
     files.push({ file, width: picture.width, height: picture.height, dark: picture.dark, ...(picture.cut ? { cut: true } : {}) });
   }
-  return { pictures: files, calls: (pictures[0]?.calls ?? []).map(answered), problems: problemsOf(pictures, info.problem) };
+  return { pictures: files, calls: (pictures[0]?.calls ?? []).map(answered), problems: [...needed(info.needs), ...problemsOf(pictures, info.problem)] };
 }
+
+const needed = (needs: readonly string[] = []): string[] => (needs.length
+  ? [`It still needs: ${needs.map(line).join(', ')}. Until the person fills that in, the app shows the form for it in place of the dashboard.`] : []);
 
 /** The folder of all looks in the company's temp folder; system/own-leftovers.ts clears what is old in it. */
 export const looksDir = (temp: string): string => path.join(temp, 'plugin-looks');

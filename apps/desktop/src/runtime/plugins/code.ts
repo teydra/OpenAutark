@@ -30,14 +30,15 @@ import type { Logger } from '../contracts.ts';
 import { cleanServerText } from '../apps/tools-schema.ts';
 import type { PluginCode, PluginOffers } from '../contracts/plugins.ts';
 import { ROOT_PLUGINS } from '../root/layout.ts';
-import type { RpcConnection } from '../rpc/connection.ts';
 import type { KvRepo } from '../store/kv.ts';
-import { changedAgain, fresh, newRow, settled, STILL_MS, wake, type Row } from './code-row.ts';
+import { changedAgain, fresh, newRow, noted, settled, STILL_MS, wake, type Row } from './code-row.ts';
 import { holdProblem, refusal, type Hold } from './code-words.ts';
+import { dataFolder } from './data-folder.ts';
 import { canRun, readCode, type CodeFiles } from './fingerprint.ts';
 import { pluginFolders } from './folder.ts';
 import { pluginProgram, PluginProcess, type AskOptions, type PluginProcessDeps, type PluginRunState } from './host/process.ts';
 import { isRecord, problemLine, readOffers, type AskKind, type Offers } from './host/protocol.ts';
+import type { PluginSettingsStore, SettingsForCode } from './settings.ts';
 
 const YES = 'plugin-yes';
 const OFFERS = 'plugin-offers';
@@ -47,7 +48,6 @@ const QUIET_MS = 300;
 const AGAIN_MS = 5000;
 /** An ask waits this long for a plugin that is being changed. */
 const CHANGE_MS = 45_000;
-const MAX_CALLS = 60;
 const MAX_KEPT = 1024 * 1024; // larger offers are listed only once its process is up
 
 export interface PluginRunnerDeps {
@@ -65,6 +65,9 @@ export interface PluginRunnerDeps {
   /** The store took it out, and nobody has switched it on again. */
   taken?(id: string): boolean;
   title(id: string): string;
+  /** What it asks the person for (settings.ts): the labels of what is missing, and what its program gets. */
+  settings?: Pick<PluginSettingsStore, 'needs' | 'code'>;
+  mask?: PluginProcessDeps['mask'];
   /** PluginInfo.code or the problem of one may be another now. */
   changed(): void;
   log?: Pick<Logger, 'warn'>;
@@ -347,9 +350,10 @@ export class PluginRunner implements PluginCode {
     const kept = this.deps.kv.get<{ run?: unknown; offers?: unknown }>(OFFERS, row.id);
     if (isRecord(kept) && kept.run === files.run) row.offers = readOffers(kept.offers);
     let before: PluginRunState['status'] = 'off';
-    const process = new PluginProcess({ id: row.id, dir: row.dir, file: files.file }, {
+    const process = new PluginProcess({ id: row.id, dir: row.dir, data: dataFolder(this.deps.dataDir, row.id), file: files.file }, {
       supervisor: this.deps.supervisor, bus: this.deps.bus, logDir: this.deps.logDir, program: this.program, times: this.deps.times,
-      attach: (connection, scope) => this.deps.attach(this.noted(connection, calls), scope), own: () => this.deps.own(),
+      attach: (connection, scope) => this.deps.attach(noted(connection, calls, () => this.deps.changed()), scope), own: () => this.deps.own(),
+      mask: this.deps.mask, settings: () => this.given(row),
       refuse: () => this.changedSince(row).catch(() => this.another(row, 'Its files cannot be read just now.')),
       onChange: (state) => {
         const started = state.status === 'running' && before !== 'running';
@@ -369,6 +373,19 @@ export class PluginRunner implements PluginCode {
     const now = await readCode(row.dir);
     if (now && now.unsure === undefined && now.mark === this.yes(row.id)) return undefined;
     return this.another(row, 'Its files have changed, so it waits for a new yes.');
+  }
+
+  /** What the person gave it. A key that turns out to be unreadable only now is no reason to look again and again. */
+  private async given(row: Row): Promise<SettingsForCode['values'] | string> {
+    const got = await this.deps.settings?.code(row.id);
+    if (!got?.needs.length) return got?.values ?? {};
+    return this.needs(row).length ? this.another(row, refusal(row.id, 'needs', got.needs)) : `This cannot be read just now: ${got.needs.join(', ')}.`;
+  }
+
+  /** What the person gave it is another now: it starts again with that, if it may run. */
+  restart(id: string): void {
+    const row = this.rows.get(id);
+    if (row && !row.removing) this.another(row, '');
   }
 
   /** This process does not start: the row looks again and makes another one. */
@@ -395,18 +412,6 @@ export class PluginRunner implements PluginCode {
     this.tell();
   }
 
-  /** The names of the calls it makes; information for the person, not a limit. */
-  private noted(connection: RpcConnection, calls: Set<string>): RpcConnection {
-    return {
-      ...connection,
-      onMessage: (listener) => connection.onMessage((frame: unknown) => {
-        const method = isRecord(frame) && typeof frame.method === 'string' ? frame.method.slice(0, 80) : '';
-        if (method && !calls.has(method) && calls.size < MAX_CALLS) { calls.add(method); this.deps.changed(); }
-        listener(frame as never);
-      }),
-    };
-  }
-
   // ---- who may run ----
 
   private yes(id: string): string | undefined {
@@ -419,15 +424,18 @@ export class PluginRunner implements PluginCode {
     if (this.deps.taken?.(row.id)) return 'taken';
     if (this.deps.paused().includes(row.id)) return 'paused';
     if (this.program === undefined) return 'unable';
-    if (this.deps.trusts()) return row.loop && row.loop.run === row.files?.run ? 'loop' : undefined;
+    const needs = (): Hold | undefined => (this.needs(row).length ? 'needs' : undefined);
+    if (this.deps.trusts()) return row.loop && row.loop.run === row.files?.run ? 'loop' : needs();
     if (row.files?.unsure !== undefined) return 'unsure';
-    return row.files && row.files.mark === this.yes(row.id) ? undefined : 'waiting';
+    return row.files && row.files.mark === this.yes(row.id) ? needs() : 'waiting';
   }
 
   private refused(row: Row): string | undefined {
     const hold = this.hold(row);
-    return hold && refusal(row.id, hold);
+    return hold && refusal(row.id, hold, hold === 'needs' ? this.needs(row) : []);
   }
+
+  private needs(row: Row): readonly string[] { return this.deps.settings?.needs(row.id) ?? []; }
 }
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });

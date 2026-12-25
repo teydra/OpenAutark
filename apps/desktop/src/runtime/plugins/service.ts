@@ -23,7 +23,9 @@ import { addFolder, binFolder } from './copy.ts';
 import { withLook } from './base-look.ts';
 import { buildDocument } from './document.ts';
 import { PluginFiles } from './files.ts';
-import { dashboardOf, folderTimes, iconOf, isMissing, manifestFile, oneLine, pluginFolders, readableName, titleOf, type FolderTimes, type Manifest } from './folder.ts';
+import { dashboardOf, folderTimes, iconOf, isMissing, manifestFile, oneLine, pluginFolders, pluginFoldersNow, readableName, titleOf, type FolderTimes, type Manifest } from './folder.ts';
+import type { SettingsField } from './settings-fields.ts';
+import type { PluginSettingsStore } from './settings.ts';
 import type { PluginStore } from './store/service.ts';
 import type { PluginTools } from './tools.ts';
 
@@ -52,6 +54,8 @@ export interface PluginsDeps {
   trash(): ((path: string) => Promise<void>) | undefined;
   /** Where a plugin came from, and whether the store took it out. */
   store?: Pick<PluginStore, 'info' | 'taken' | 'removed'>;
+  /** What the person gave them; undefined until the catalog of keys is there: so long no row says what is missing. */
+  settings?(): Pick<PluginSettingsStore, 'needs' | 'check' | 'look' | 'remove'> | undefined;
   /** How long building one page may take (tests). */
   buildMs?: number;
   log?: Pick<Logger, 'warn'>;
@@ -78,6 +82,8 @@ export class Plugins {
   private readonly good = new Map<string, { page: string; html: string }>();
   private readonly errors = new Map<string, { error: string; mark: string }>();
   private readonly titles = new Map<string, string>();
+  /** What each asks the person for, as text: another one may hold its code, or let it go. */
+  private readonly asked = new Map<string, string>();
   private readonly offs: Array<() => void> = [];
   private code?: PluginRunner;
   private tools?: Pick<PluginTools, 'notes'>;
@@ -132,6 +138,21 @@ export class Plugins {
       this.titles.set(id, title);
       return title;
     } catch { return readableName(id); } // the list says what is wrong with the folder
+  }
+
+  /** The folders that are there at this moment; undefined when they cannot be read. */
+  here(): ReadonlySet<string> | undefined { return pluginFoldersNow(this.deps.dataDir); }
+
+  /** What a plugin that is there asks the person for, as its plugin.json says at this moment. */
+  asks(id: string): { title: string; fields: readonly SettingsField[] } | undefined {
+    if (!this.manifests.has(id) && !this.here()?.has(id)) return undefined;
+    return { title: this.title(id), fields: this.manifest(id).read().value.settings };
+  }
+
+  /** The person gave a plugin something: the windows hear of it also when the list reads the same. */
+  touched(): void {
+    this.told = '';
+    this.changed();
   }
 
   stop(): void {
@@ -202,8 +223,8 @@ export class Plugins {
     await this.code.allow(id, mark);
   }
 
-  /** Its code ends first: Windows moves no folder a process works in. */
-  async remove(id: string): Promise<void> {
+  /** Its code ends first: Windows moves no folder a process works in. `kept`: the names of its keys that stay in the catalog. */
+  async remove(id: string): Promise<{ kept: string[] }> {
     const { path: folder } = await this.get(id);
     const held = await this.code?.release(id);
     try { await binFolder(folder, this.deps.trash()); } catch (error) { held?.gone(false); throw error; }
@@ -212,6 +233,7 @@ export class Plugins {
     held?.gone(true);
     this.forget(id);
     this.changed();
+    return await this.deps.settings?.()?.remove(id).catch(this.warn(id)) ?? { kept: [] }; // look() does it a minute later
   }
 
   /** Other files under the same name (an update): its code ends first and starts again, if it may, with what lies there then. */
@@ -239,6 +261,7 @@ export class Plugins {
     this.telling = this.list().then((plugins) => {
       const titled = JSON.stringify([...this.titles]);
       if (titled !== this.titled) { this.titled = titled; this.code?.tell(); } // its tools carry the title
+      if (!this.stopped) this.deps.settings?.()?.look(); // a folder that is gone takes them along
       const text = JSON.stringify(plugins);
       if (this.stopped || text === this.told) return;
       this.told = text;
@@ -279,8 +302,9 @@ export class Plugins {
     const own = this.code?.info(id);
     const now = [...(own?.problem ? [own.problem] : []), ...(error ? [`The dashboard ran into an error: ${error}`] : [])];
     const notes = [...known.notes, ...(this.tools?.notes(id) ?? [])];
+    const needs = this.asked.get(id) === '[]' ? undefined : this.deps.settings?.()?.needs(id);
     return {
-      id, ...known.info, ...(held ? { internetHeld: true as const } : {}), paused: this.deps.paused().includes(id),
+      id, ...known.info, ...(needs ? { needs } : {}), ...(held ? { internetHeld: true as const } : {}), paused: this.deps.paused().includes(id),
       ...(own ? { code: own.code } : {}), ...oneLine([...notes.slice(0, now.length ? 3 - now.length : undefined), ...now]),
       path: folder, createdAt: known.times.createdAt, updatedAt: known.times.updatedAt, ...await this.origin(id),
     };
@@ -299,9 +323,8 @@ export class Plugins {
     if (before?.times.mark === times.mark) return before;
     const files = this.files(folder);
     if (!files) return undefined;
-    let manifest = this.manifests.get(id);
-    if (!manifest) this.manifests.set(id, (manifest = manifestFile(folder, id)));
-    const read = manifest.read();
+    const read = this.manifest(id).read();
+    this.askedAnew(id, JSON.stringify(read.value.settings));
     const notes = [...(read.problem ? [`plugin.json: ${read.problem}.`] : []), ...read.value.notes];
     const found = dashboardOf(read.value, files);
     // Code alone is a whole plugin: it lacks no page.
@@ -325,16 +348,34 @@ export class Plugins {
     return known;
   }
 
+  private manifest(id: string): OpenFile<Manifest> {
+    let file = this.manifests.get(id);
+    if (!file) this.manifests.set(id, (file = manifestFile(path.join(this.deps.dataDir, ROOT_PLUGINS, id), id)));
+    return file;
+  }
+
+  private askedAnew(id: string, now: string): void {
+    const before = this.asked.get(id);
+    this.asked.set(id, now);
+    if (before === undefined || before === now) return;
+    void this.code?.touched(id);
+    void this.deps.settings?.()?.check(id).catch(this.warn(id));
+  }
+
+  private warn(plugin: string): (error: unknown) => undefined {
+    return (error) => { this.deps.log?.warn('the settings of a plugin could not be looked at', { plugin, error: String(error) }); return undefined; };
+  }
+
   private files(folder: string): PluginFiles | undefined {
     try { return new PluginFiles(folder); } catch (error) { if (isMissing(error)) return undefined; throw error; } // gone meanwhile
   }
 
   private forgetGone(here: ReadonlySet<string>): void {
-    for (const id of new Set([...this.known.keys(), ...this.manifests.keys(), ...this.good.keys(), ...this.errors.keys(), ...this.titles.keys()])) if (!here.has(id)) this.forget(id);
+    for (const id of new Set([...this.known.keys(), ...this.manifests.keys(), ...this.good.keys(), ...this.errors.keys(), ...this.titles.keys(), ...this.asked.keys()])) if (!here.has(id)) this.forget(id);
   }
 
   private forget(id: string): void {
     this.manifests.get(id)?.close();
-    for (const map of [this.known, this.manifests, this.good, this.errors, this.titles]) map.delete(id);
+    for (const map of [this.known, this.manifests, this.good, this.errors, this.titles, this.asked]) map.delete(id);
   }
 }

@@ -129,6 +129,18 @@ test('Install first shows what it can access; with a program nothing goes on bef
   assert.doesNotMatch(at.text(), /Install Tides by/);
 });
 
+test('what it asks to be filled in stands in the question, with what happens to a key; an update says what is new', async () => {
+  const asks = [{ words: 'your town' }, { words: 'from your account at example.com', key: true as const }];
+  const at = await page({ list: [], store: () => answer([offered('tides', { program: true })]), install: [look({ program: true, ask: true, asks })] });
+  await at.click('Install Tides');
+  assert.match(at.text(), /It asks you for: "your town", a key "from your account at example\.com"\.Autark keeps the key encrypted, .*The code can use it and send it anywhere\./);
+  const update = { grew: [], changes: REPO, changedHere: 0 };
+  const newer = await page({ list: [fromStore({ update: { since: '2027-01-12' } })], store: () => answer([]), install: [look({ update, asks: asks.slice(0, 1) })] });
+  await newer.click('New version of Tides');
+  assert.match(newer.text(), /It now also asks you for: "your town"\./);
+  assert.doesNotMatch(newer.text(), /keeps the key/);
+});
+
 test('installed in another window while the question stands here: the question goes, and does not come back once it is removed', async () => {
   const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look()] });
   await at.click('Install Tides');

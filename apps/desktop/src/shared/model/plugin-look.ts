@@ -3,6 +3,8 @@
 // ui/plugins/look-page.tsx).
 // Owns: these shapes and their limits. Never: behaviour; the words of the answer (runtime/plugins/look.ts).
 
+import type { PluginValues } from './plugin-values.ts';
+
 export interface LookShot {
   /** The window's width in CSS pixels, which is the picture's too. */
   width: number;
@@ -21,6 +23,8 @@ export interface LookAsk {
   css: string;
   /** What the dashboard kept (wf.state); what it keeps during the look stays in its window. */
   state: unknown;
+  /** What wf.settings gives it. */
+  settings: PluginValues;
   shots: LookShot[];
 }
 
@@ -61,7 +65,7 @@ export interface LookPicture extends LookShot, LookSeen {
 export interface LookTell { pictures: LookPicture[] }
 
 /** What the page asks main for first. */
-export interface LookSpec { src: string; title: string; state: unknown; css: string; internet: boolean }
+export interface LookSpec { src: string; title: string; state: unknown; settings: PluginValues; css: string; internet: boolean }
 
 export const LOOK_LIMITS = {
   minWidth: 240, maxWidth: 2560,

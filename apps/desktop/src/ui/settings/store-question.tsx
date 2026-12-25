@@ -7,7 +7,7 @@
 import { signal, type Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { StoreLook } from '../../shared/api/methods-plugin-store.ts';
-import { accessOf } from '../../shared/model/plugin-access.ts';
+import { accessOf, asksOf } from '../../shared/model/plugin-access.ts';
 import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { readPlugins } from '../plugins/plugins.ts';
@@ -31,6 +31,7 @@ function linesOf(look: StoreLook): string[] {
   if (!update) {
     return [
       ...(access.length ? access : ['It has no program and no dashboard.']),
+      ...asksOf(look),
       ...(look.program ? [`Its program starts as soon as it is installed.${secureMode() ? ` ${SECURE_YES}` : ''}`] : []),
     ];
   }
@@ -38,6 +39,7 @@ function linesOf(look: StoreLook): string[] {
   const added = accessOf({ program: isNew('program'), dashboard: isNew('dashboard') || isNew('internet'), internet: look.internet }, thePc);
   return [
     ...(update.grew.length ? [grewText(update.grew), ...added] : look.ask && !look.program ? access : []), // what the tick is for
+    ...asksOf(look),
     ...(look.program && !isNew('program') ? [NEW_CODE] : []),
     ...(look.program && secureMode() ? [`${SECURE_YES} If files of your own are in its folder, it asks once more.`] : []),
     ...(update.changedHere ? [changedText(update.changedHere)] : []),

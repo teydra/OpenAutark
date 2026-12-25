@@ -8,6 +8,7 @@
 // Owns: which folders are plugins, plugin.json, the icon, the title and that walk. Never: builds the page (document.ts)
 // or keeps anything between two reads (service.ts).
 
+import { readdirSync, type Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
@@ -16,6 +17,7 @@ import { ROOT_PLUGINS } from '../root/layout.ts';
 import { jsonProblem, OpenFile, type Parsed } from '../root/open-file.ts';
 import { dataAddress, targetOf, type PluginFiles } from './files.ts';
 import { MAX_NOTES, short } from './parts.ts';
+import { readSettings, type SettingsField } from './settings-fields.ts';
 
 export const MAX_ENTRIES = 4000;
 const MAX_ICON_BYTES = 64 * 1024;
@@ -30,11 +32,13 @@ export interface Manifest {
   icon?: string;
   dashboard?: string;
   internet: boolean;
+  /** What it asks the person for. */
+  settings: readonly SettingsField[];
   /** Entries that are not used, one sentence each. */
   notes: string[];
 }
 
-export const NO_MANIFEST: Manifest = { internet: false, notes: [] };
+export const NO_MANIFEST: Manifest = { internet: false, settings: [], notes: [] };
 
 /** Whether a read failed because nothing is there. Any other reason (locked, no rights, too many open files) says nothing about that. */
 export const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException | undefined)?.code ?? '');
@@ -47,7 +51,14 @@ const unlessMissing = (error: unknown): undefined => { if (!isMissing(error)) th
  */
 export async function pluginFolders(dataDir: string): Promise<string[]> {
   const entries = await readdir(path.join(dataDir, ROOT_PLUGINS), { withFileTypes: true }).catch(unlessMissing) ?? [];
-  return entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.') && !passedOver(entry.name)).map((entry) => entry.name).sort();
+  return entries.filter(isPlugin).map((entry) => entry.name).sort();
+}
+
+const isPlugin = (entry: Dirent): boolean => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.') && !passedOver(entry.name);
+
+/** The same names at this moment, for whoever cannot wait; undefined when they cannot be read. */
+export function pluginFoldersNow(dataDir: string): ReadonlySet<string> | undefined {
+  try { return new Set(readdirSync(path.join(dataDir, ROOT_PLUGINS), { withFileTypes: true }).filter(isPlugin).map((entry) => entry.name)); } catch (error) { return isMissing(error) ? new Set() : undefined; }
 }
 
 export interface FolderTimes {
@@ -107,12 +118,14 @@ export function parseManifest(text: string): Parsed<Manifest> {
     if (typeof value !== 'string') { notes.push(`plugin.json: "${key}" has to be a text in quotes.`); return undefined; }
     return (key === 'title' || key === 'about' ? shown(value, max) : line(value, max)) || undefined;
   };
-  const value: Manifest = { internet: source.internet === true, notes };
+  const asks = readSettings(source.settings);
+  const value: Manifest = { internet: source.internet === true, settings: asks.fields, notes };
   if (source.internet !== undefined && typeof source.internet !== 'boolean') notes.push('plugin.json: "internet" has to be true or false, without quotes.');
   for (const [key, max] of [['title', 80], ['about', 400], ['icon', 300], ['dashboard', 500]] as const) {
     const text = words(key, max);
     if (text !== undefined) value[key] = text;
   }
+  notes.push(...asks.notes);
   return { value };
 }
 

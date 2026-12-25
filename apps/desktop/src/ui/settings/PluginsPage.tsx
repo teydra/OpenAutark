@@ -1,5 +1,5 @@
 // Settings › Plugins: which dashboards stand in this device's bar (PluginBar.tsx), and every folder of <data>/plugins as a row –
-// what it is, what is true of it now (of its own program: PluginCode.tsx), and Pause, Open folder and Remove. The list, the
+// what it is, what is true of it now (of its own program: PluginCode.tsx), what it asks for (PluginSettings.tsx), and Pause, Open folder and Remove. The list, the
 // choice and the actions are the ones the bar uses (plugins/plugins.ts), so both always say the same. Without a dashboard the
 // ways to get one stand right under that; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
 // Those from the store have a list of their own, with what only they have (PluginFromStore.tsx), and the search in the store ends
@@ -12,6 +12,7 @@ import { bridge } from '../lib/platform.ts';
 import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { pushToast } from '../lib/toasts.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { bar, buildWithAi, choicesOf, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
@@ -22,6 +23,7 @@ import { isEntry, usePluginEntry, type PluginEntry } from './plugin-entry.ts';
 import { PluginBar } from './PluginBar.tsx';
 import { codeState, PluginCode } from './PluginCode.tsx';
 import { againQuestion, ByLine, StoreLines, TakenOut } from './PluginFromStore.tsx';
+import { PluginSettings, useSettingsOpen } from './PluginSettings.tsx';
 import { PluginStore } from './PluginStore.tsx';
 import { thePc } from './place.ts';
 import { askToInstall } from './store-question.tsx';
@@ -35,7 +37,23 @@ const PAUSE = `What you pause here counts for this company on ${thePc}, not on o
 /** What the sentences on dashboards do not cover. */
 const PROGRAM_MORE = 'A plugin with a program of its own can do far more, and its row says so.';
 
-const GOES = `Its folder goes to ${BIN}, and what it saved is deleted. What it wrote in chats and tasks stays, and so does everything it put or started elsewhere on ${thePc}.`;
+/** What Remove takes along. Only a plugin that asks for something, or whose code can save a key, may leave one behind. */
+function goes(plugin: PluginInfo): string {
+  return [
+    `Its folder goes to ${BIN}, and what it saved is deleted${plugin.needs ? ', with what you filled in for it' : ''}.`,
+    ...(plugin.needs || plugin.code ? ['A key stays in Settings › Secrets when you chose it there or something else may still use it.'] : []),
+    `What it wrote in chats and tasks stays, and so does everything it put or started elsewhere on ${thePc}.`,
+  ].join(' ');
+}
+
+const KEYS_MS = 15_000; // names to read
+
+/** The keys that stayed, by name, once it is gone: nobody would look for them otherwise. */
+function tellKeys(title: string, keys: readonly string[] = []): void {
+  if (!keys.length) return;
+  const [stay, them] = keys.length === 1 ? ['stays', 'it'] : ['stay', 'them'];
+  pushToast({ title: `${title} is removed`, body: `${keys.join(', ')} ${stay} in Settings › Secrets: something else may still use ${them}.`, route: '#/settings/secrets' }, KEYS_MS);
+}
 
 const showsLine = (plugin: PluginInfo): string => `Its dashboard is ${bar.value.some(({ id }) => id === plugin.id) ? '' : 'not '}in the bar`;
 
@@ -53,7 +71,7 @@ function webLine(plugin: PluginInfo): string {
 /** What is true of a plugin now, in one quiet line. With a program of its own, what is said of the web is said of its dashboard alone. */
 function stateLine(plugin: PluginInfo): string {
   if (plugin.code) {
-    const state = plugin.paused ? `Paused on ${thePc}` : codeState(plugin.code);
+    const state = plugin.paused ? `Paused on ${thePc}` : codeState(plugin.code, Boolean(plugin.needs?.length));
     if (plugin.dashboard === undefined) return state;
     return [state, plugin.paused ? '' : showsLine(plugin), webLine(plugin)].filter(Boolean).join(' · ');
   }
@@ -66,6 +84,9 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
   const { store } = plugin;
   const out = store?.out; // taken out of the store: switched off until the person says otherwise, so nothing else is offered
   const inline = useInline();
+  const asks = !out && plugin.needs !== undefined;
+  const missing = asks ? plugin.needs! : [];
+  const [settingsOpen, toggleSettings] = useSettingsOpen(missing.length > 0);
   const canChange = mayChange();
   const canPause = !out && canChange && (plugin.paused || plugin.dashboard !== undefined || plugin.code !== undefined); // without either there is nothing to pause
   const canOpen = can('files.listPath');
@@ -78,14 +99,15 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
   const pause = () => void inline.run(() => pausePlugin(plugin.id, !plugin.paused));
   const open = () => void openPathHere(plugin.path);
   const remove = () => inline.ask({
-    title: `Remove ${plugin.title}?`, body: GOES, yes: 'Remove',
-    run: () => rpc.call('plugins.remove', { id: plugin.id }),
+    title: `Remove ${plugin.title}?`, body: goes(plugin), yes: 'Remove',
+    run: async () => tellKeys(plugin.title, (await rpc.call('plugins.remove', { id: plugin.id })).kept),
   });
   const update = () => void askToInstall(inline, store!.id);
   const again = () => inline.ask(againQuestion(plugin, store!, out!));
   const lands = isEntry(plugin, entry.id);
   const menu = () => {
     const items: MenuItem[] = [];
+    if (asks) items.push({ label: 'Settings', onSelect: toggleSettings });
     if (canUpdate) items.push({ label: 'New version', onSelect: update });
     if (canAgain) items.push({ label: 'Switch on again', onSelect: again });
     if (canPause) items.push({ label: pauseLabel, onSelect: pause });
@@ -96,22 +118,27 @@ function PluginRow(props: { plugin: PluginInfo; entry: PluginEntry }) {
     <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${label} ${plugin.title}`} disabled={inline.busy} onClick={onClick}>{label}</button>
   );
   return (
-    <Row class={`${lands ? 'plugin-here' : ''}${store && (inline.asking || (plugin.code && !out)) ? ' plugin-wide' : ''}`} menu={menu} inline={inline}
-      label={<><PluginIcon plugin={plugin} /><span ref={lands ? entry.land : undefined} tabIndex={lands ? -1 : undefined}>{plugin.title}</span></>}
-      hint={<>
-        {store && <ByLine title={plugin.title} owner={store.owner} url={store.url} />}
-        {plugin.about && <div>{saysOfItself(plugin.about)}</div>}
-        {out ? <TakenOut out={out} /> : <div>{stateLine(plugin)}</div>}
-        {!out && plugin.problem && <div><Note tone="error">{told ? '' : 'Ask an agent to fix this: '}{plugin.problem}</Note></div>}
-        {!out && plugin.code && <PluginCode plugin={plugin} code={plugin.code} />}
-        {store && <StoreLines plugin={plugin} store={store} inline={inline} />}
-      </>}>
-      {canUpdate && <ActionButton label="New version" name={`New version of ${plugin.title}`} busy={inline.busy} onClick={update} />}
-      {canAgain && action('Switch on again', again)}
-      {canPause && action(pauseLabel, pause)}
-      {canOpen && action('Open folder', open)}
-      {canRemove && action('Remove', remove, true)}
-    </Row>
+    <>
+      <Row class={`${lands ? 'plugin-here' : ''}${store && (inline.asking || (plugin.code && !out)) ? ' plugin-wide' : ''}`} menu={menu} inline={inline}
+        label={<><PluginIcon plugin={plugin} /><span ref={lands ? entry.land : undefined} tabIndex={lands ? -1 : undefined}>{plugin.title}</span></>}
+        hint={<>
+          {store && <ByLine title={plugin.title} owner={store.owner} url={store.url} />}
+          {plugin.about && <div>{saysOfItself(plugin.about)}</div>}
+          {out ? <TakenOut out={out} /> : <div>{stateLine(plugin)}</div>}
+          {missing.length > 0 && <div><Note tone="error">Needs: {missing.join(', ')}</Note></div>}
+          {!out && plugin.problem && <div><Note tone="error">{told ? '' : 'Ask an agent to fix this: '}{plugin.problem}</Note></div>}
+          {!out && plugin.code && <PluginCode plugin={plugin} code={plugin.code} />}
+          {store && <StoreLines plugin={plugin} store={store} inline={inline} />}
+        </>}>
+        {asks && action('Settings', toggleSettings)}
+        {canUpdate && <ActionButton label="New version" name={`New version of ${plugin.title}`} busy={inline.busy} onClick={update} />}
+        {canAgain && action('Switch on again', again)}
+        {canPause && action(pauseLabel, pause)}
+        {canOpen && action('Open folder', open)}
+        {canRemove && action('Remove', remove, true)}
+      </Row>
+      {asks && settingsOpen && <PluginSettings key={plugin.id} plugin={plugin} />}
+    </>
   );
 }
 

@@ -73,7 +73,7 @@ function tell(): void {
 
 async function load(begin: Start): Promise<void> {
   use();
-  const autark = createAutark({ id: begin.id, dir: begin.dir, call, log: note, changed }, own);
+  const autark = createAutark({ id: begin.id, dir: begin.dir, data: begin.data, settings: begin.settings, call, log: note, changed }, own);
   const done = (): void => { if (!ready && !ending) { ready = true; use(); tell(); } };
   try {
     const module = await import(pathToFileURL(path.join(begin.dir, begin.file)).href) as { default?: unknown };

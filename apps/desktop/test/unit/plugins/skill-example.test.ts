@@ -1,18 +1,21 @@
-// The code half of the skill page "plugins": its three whole examples run as they stand there, in real processes.
+// The skill pages "plugins-code" and "plugins": the whole examples of a plugin's code run as they stand there, in real processes.
 // An AI builds from exactly these lines, so a change of the interface that breaks them has to break here first.
 // Owns: that the page's examples work. Never: the interface itself (host.test.ts) or the page's wording.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { readSettings } from '../../../src/runtime/plugins/settings-fields.ts';
 import { createSecurity } from '../../../src/runtime/security/service.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import type { SettingsPatch } from '../../../src/shared/model/system.ts';
 import { agent } from '../chat/harness.ts';
 import { plugin, until } from './host-helpers.ts';
 
-const page = readFileSync(new URL('../../../resources/skills/autark/plugins.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-const examples = [...page.matchAll(/```ts\n([\s\S]*?)```/g)].map((found) => found[1]);
+const pageOf = (name: string): string => readFileSync(new URL(`../../../resources/skills/autark/${name}.md`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const examples = [...pageOf('plugins-code').matchAll(/```ts\n([\s\S]*?)```/g)].map((found) => found[1]);
 
 test('the smallest example gives its tool', { timeout: 120_000 }, async (t) => {
   const { plugin: dice } = plugin(t, { 'plugin.ts': examples[0] }, {}, 'dice');
@@ -71,4 +74,34 @@ test('the watching example tells the person of a long wait, once, also after a r
     assert.deepEqual([task.assigneeKind, task.createdBy], ['human', 'ext:plugin:stuck:Stuck']);
     assert.ok(task.notes.startsWith(task.title.includes('printer') ? later : old), 'the notes name the task, so its link stands there');
   }
+});
+
+test('the example with a key asks the service with what the person filled in, and its plugin.json has these fields', { timeout: 120_000 }, async (t) => {
+  const manifest = [...pageOf('plugins').matchAll(/```json\n([\s\S]*?)```/g)].map((found) => JSON.parse(found[1]) as { settings?: unknown }).find((one) => one.settings);
+  const read = readSettings(manifest?.settings);
+  assert.deepEqual(read.fields.map((field) => [field.name, field.type, field.optional, field.default]), [
+    ['town', 'string', false, undefined], ['unit', 'string', false, 'C'], ['token', 'key', false, undefined],
+  ]);
+  assert.deepEqual(read.notes, []);
+
+  const asked: string[] = [];
+  const service = createServer((request, response) => {
+    asked.push(`${request.url} ${request.headers.authorization}`);
+    if (request.headers.authorization !== 'Bearer tok-1') { response.writeHead(401).end(); return; }
+    response.setHeader('content-type', 'application/json');
+    response.end('{"degrees":3}');
+  });
+  await new Promise<void>((resolve) => { service.listen(0, '127.0.0.1', resolve); });
+  t.after(() => { service.close(); service.closeAllConnections(); });
+  const code = examples[3].replace('https://api.weather.example', `http://127.0.0.1:${(service.address() as AddressInfo).port}`);
+  assert.notEqual(code, examples[3]);
+  let token = 'tok-1';
+  const { plugin: weather, again } = plugin(t, { 'plugin.ts': code }, {}, 'weather', { settings: async () => ({ town: 'Bad Ischl', unit: 'C', token }) });
+
+  assert.deepEqual(await weather.ask('tool', 'now', {}), { degrees: 3 });
+  assert.deepEqual(await weather.ask('method', 'now', null), { degrees: 3 });
+  assert.deepEqual(asked, Array(2).fill('/now?q=Bad%20Ischl&unit=C Bearer tok-1'));
+  await weather.stop();
+  token = 'tok-2';
+  await assert.rejects(again().ask('tool', 'now', {}), /The weather service answered 401\./);
 });
