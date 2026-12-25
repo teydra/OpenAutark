@@ -1,0 +1,14 @@
+{
+  "shows": "A well-formed name stays, also when no set of icons has it.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "icon": "purple-elephant-9",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 86,
+  "hash": "bc2113ce8f82ab672424f2952813ec9a35176466005a68fad8f1335dee3f267b"
+}

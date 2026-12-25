@@ -1,0 +1,73 @@
+# Owns: the answer to a request that lists, changes or takes out a plugin. services/plugins/answer.mjs of OpenAutark reads
+# the request, writes one comment, and merges it when it keeps the rules. After a merge the second job starts the daily run
+# once, because a merge made with a workflow's own token starts no other workflow.
+# pull_request_target runs with this repository's rights on something a stranger sent, so of the request only its number
+# comes in here, by the environment. Its title, its branch and its names stand nowhere in this file: GitHub puts an
+# expression into a script as plain text before the shell reads it, and then a title is a command.
+# Never: checks out the request or runs anything of it, runs a program from a branch (OpenAutark is taken at the commit
+# below; a new one comes in by changing that line on main), or holds a secret beside this repository's own token.
+# Each request has its own line of answers, one after another. One line for all would lose requests: GitHub keeps only one
+# run waiting per group. Two requests that pass each other are settled by the daily run, which judges main again.
+# This is a template: it works in .github/workflows/ of the store's repository, under this file name.
+name: Answer a request
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: request-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  answer:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      result: ${{ steps.answer.outputs.result }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: teydra/OpenAutark
+          ref: '0000000000000000000000000000000000000000'
+          path: program
+          sparse-checkout: |
+            services/plugins
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+
+      - name: Answer
+        id: answer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORE: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          node program/services/plugins/answer.mjs --request "$NUMBER"
+
+  list:
+    needs: answer
+    if: ${{ needs.answer.outputs.result == 'merged' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORE: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run run.yml --repo "$STORE" --ref main

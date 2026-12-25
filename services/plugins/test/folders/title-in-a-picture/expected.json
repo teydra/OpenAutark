@@ -1,0 +1,13 @@
+{
+  "shows": "A title inside a picture, a script or a comment is not the title of the page.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 1,
+  "bytes": 140,
+  "hash": "e8ea441730119cfc599c25c8f7b4d57b029b2cd4e7ef52e8314961e64e51f475"
+}

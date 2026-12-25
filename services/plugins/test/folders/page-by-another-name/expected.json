@@ -1,0 +1,13 @@
+{
+  "shows": "The page plugin.json names wins over index.html and dashboard.html.",
+  "name": "garden",
+  "read": {
+    "title": "View",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 4,
+  "bytes": 108,
+  "hash": "7dfc46c3af64d4ee5794bbfd09f75064f3d0a6435e5d0dc8d2fa78173a2f53cc"
+}

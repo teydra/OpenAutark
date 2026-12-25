@@ -1,0 +1,13 @@
+{
+  "shows": "An icon that is a picture is left out of the list.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 3,
+  "bytes": 170,
+  "hash": "87c731fcb93bb19f2b98322ff8798c1251052311c1ff179803bead0aa017b485"
+}

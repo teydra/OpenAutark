@@ -1,0 +1,13 @@
+{
+  "shows": "A byte order mark in front of the JSON is no mistake; its three bytes count in the hash.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": true
+  },
+  "files": 2,
+  "bytes": 75,
+  "hash": "5488f87c165556e678cd701cc2e92ba209def5b772c4ddcdd47c8d5705eddee6"
+}

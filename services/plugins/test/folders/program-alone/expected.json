@@ -1,0 +1,13 @@
+{
+  "shows": "A program without a page is a whole plugin.",
+  "name": "night-watch",
+  "read": {
+    "title": "Night watch",
+    "dashboard": false,
+    "program": true,
+    "internet": false
+  },
+  "files": 1,
+  "bytes": 25,
+  "hash": "b36daf7f5c226224f8dc3f77d1e3f76ccc410a2f554109156104a3126f0dbb31"
+}

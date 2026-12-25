@@ -1,0 +1,13 @@
+{
+  "shows": "When the cut falls into an emoji, the whole emoji goes, never half of it.",
+  "name": "garden",
+  "read": {
+    "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 138,
+  "hash": "e8113fa8306d11627c8c8e38bd15c15f34b1c4f2c20897641305f96de7073da9"
+}
