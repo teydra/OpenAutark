@@ -255,3 +255,18 @@ test('5: the open lines the caller read are the ones shown; any other part has n
   endStay(w.s, 'sp_1', 'Backups');
   assert.equal(w.fresh(mine), '', 'nor has this one once its stay is over');
 });
+
+test('5: a session of the part that goes on is told only what it does not hold yet: a new line of its place, or an edited one', () => {
+  const w = answered();
+  const session = openOrders(w.s, AVA, undefined, undefined, undefined, 'sp_1').all!;
+  const told = () => readOrders(w.s, { agentId: AVA, forPart: 'sp_1' }, session)!.whole.map((line) => line.message.body);
+  assert.deepEqual(told(), [], 'the line it answered stands in its session');
+  const photos = w.says(PHOTOS);
+  assert.deepEqual(told(), [], 'one it has not read yet comes as a new line');
+  w.partRead(photos.seq, 'They are safe too.');
+  assert.deepEqual(told(), [PHOTOS]);
+  w.clock.advance(1000);
+  w.chats.edit(w.asked.id, 'Did last night really work?', 'human');
+  assert.deepEqual(told(), ['Did last night really work?', PHOTOS], 'an edited line comes again as it reads now');
+  assert.deepEqual(w.open(), [RULE, PRESS], 'and the main part is told of neither');
+});

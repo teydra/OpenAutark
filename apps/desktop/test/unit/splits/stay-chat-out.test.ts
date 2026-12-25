@@ -6,7 +6,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
+import { chatBlocks, ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { stayOf } from '../../../src/runtime/splits/stays.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { mail, TITLE, TOM, type MailWorld } from './stay-mail-rig.ts';
@@ -45,7 +45,7 @@ test('while the turn works: it reads who stays there, none of the lines there, a
   await out.done();
   assert.deepEqual(h.room(), before, 'held');
   assert.equal(h.notes.length, 1);
-  assert.ok(h.notes[0].startsWith(`[chat delivery] My <chat to="${h.w.task}"> block is held: my part #1 “Backups” (group ${h.groupId}) stays there and answers there.`), h.notes[0]);
+  assert.ok(h.notes[0].startsWith(`[chat delivery] My chat block to ${h.w.task} is held: my part #1 “Backups” (group ${h.groupId}) stays there and answers there.`), h.notes[0]);
   assert.doesNotMatch(h.notes[0], /old disk/, 'the line is the part\'s');
   assert.ok(out.blocksClosing(h.w.task), 'no closing words post in its place');
   assert.deepEqual(h.r.told, [], 'the turn decides, so the part hears nothing yet');
@@ -82,11 +82,11 @@ test('the turn can no longer be told: the resting part starts with the words, th
   assert.deepEqual(h.w.wakeNotes(), before.wakes);
   assert.equal(h.w.starts(h.id), before.starts + 1);
   const first = h.given().at(-1)!;
-  assert.ok(first.startsWith(`My origin ended its turn with a <chat to="${h.w.task}"> block. I stay there, so it came to me and was not posted.`), first);
+  assert.ok(first.startsWith(`My origin ended its turn with a chat block to ${h.w.task}. I stay there, so it came to me and was not posted.`), first);
   assert.ok(first.endsWith(`Its words:\n${WORDS}`), first);
   assert.equal(h.r.told.length, 1, 'the second block reaches the part in the turn the first one started');
   assert.ok(h.r.told[0].text.endsWith('Its words:\nAnd the old one is out.'), h.r.told[0].text);
-  const handed = `My <chat to="${h.w.task}"> block went to my part #1 “Backups” (group ${h.groupId}) and not into the chat: it stays there and answers there.`;
+  const handed = `My chat block to ${h.w.task} went to my part #1 “Backups” (group ${h.groupId}) and not into the chat: it stays there and answers there.`;
   assert.deepEqual(out.notes, [handed, handed], 'the next turn of the main part reads where they went');
   assert.ok(out.blocksClosing(h.w.task));
 });
@@ -114,6 +114,21 @@ test('the turn ended without its note: the part gets the words then, unless the 
   await second.done();
   assert.equal(again.room().filter((line) => line === WORDS).length, 1);
   assert.equal(again.w.starts(again.id), starts, 'it went out: nothing is left for the part');
+});
+
+test('an answer that repeats one of these notes opens no block with it', async () => {
+  const h = rig();
+  const told = h.outbox();
+  told.text(h.block(WORDS));
+  await told.done();
+  const last = h.outbox({ tell: 'refuses' });
+  last.segment(h.block('And the old one is out.'), true);
+  await last.done();
+  const notes = [h.notes[0], h.given().at(-1), last.notes[0]];
+  for (const note of notes) {
+    assert.ok(note);
+    assert.deepEqual(chatBlocks(`I read: ${note} And lunch is at one.`, { final: true }).blocks, [], note);
+  }
 });
 
 test('one block to two chats: the free chat has it at once, the part the other one', async () => {
@@ -149,7 +164,7 @@ test('another part writes there: it is told the same, and its words come with it
   h.lost[0]();
   await out.done();
   assert.deepEqual(h.room(), before);
-  assert.match(h.given().at(-1) ?? '', /^My other part #2 “Reports” ended its turn with a <chat to="/);
+  assert.match(h.given().at(-1) ?? '', /^My other part #2 “Reports” ended its turn with a chat block to \S+\. I stay there/);
 });
 
 // --- the whole way ----------------------------------------------------------------------------------------------------

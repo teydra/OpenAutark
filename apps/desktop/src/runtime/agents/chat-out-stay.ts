@@ -4,6 +4,8 @@
 // stand in that note: they are the part's. Once the turn can no longer be told (its final text), the part gets the words and
 // decides. A wake for the turn's own thread, as for other held blocks, would go round without end: its next final block there
 // would be held again, because the lines there never count as read by it.
+// The words name the block without its tag: an answer that repeats them would open a block to that chat, and what follows the
+// tag would go there instead of to whoever asked.
 // Owns: these words and which block they are for. Never: posts, or holds a block itself.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -25,17 +27,17 @@ export function otherPartIn(services: RuntimeServices, agentId: string, conversa
 
 /** What the turn reads while it still works. */
 export const staysNote = (to: string, part: StayingPart): string =>
-  `My <chat to="${to}"> block is held: my ${partName(part)} stays there and answers there. What it should know I tell it (agents.split_tell {to: ${part.split.idx}, group: "${part.group.id}", text}). If my words should go out all the same, I write the block again.`;
+  `My chat block to ${to} is held: my ${partName(part)} stays there and answers there. What it should know I tell it (agents.split_tell {to: ${part.split.idx}, group: "${part.group.id}", text}). If my words should go out all the same, I write the block again.`;
 
 /** What the next turn reads of a block its part got. */
 export const handedNote = (to: string, part: StayingPart): string =>
-  `My <chat to="${to}"> block went to my ${partName(part)} and not into the chat: it stays there and answers there.`;
+  `My chat block to ${to} went to my ${partName(part)} and not into the chat: it stays there and answers there.`;
 
 /** Gives the part the words of a block that did not go out. False: it takes none any more. */
 export async function handWords(services: RuntimeServices, agentId: string, splitId: string | undefined, part: StayingPart, to: string, block: ChatBlock): Promise<boolean> {
   const writer = splitId ? services.splits?.get(splitId)?.split : undefined;
   const from = writer ? `My other part #${writer.idx} “${excerpt(writer.title, 80)}”` : 'My origin';
   const files = block.files.length ? ` Its files: ${block.files.join(', ')}.` : '';
-  const note = `${from} ended its turn with a <chat to="${to}"> block. I stay there, so it came to me and was not posted.${files} If it adds something for whoever reads there, I say it myself; if not, I let it be. Its words:\n${block.body}`;
+  const note = `${from} ended its turn with a chat block to ${to}. I stay there, so it came to me and was not posted.${files} If it adds something for whoever reads there, I say it myself; if not, I let it be. Its words:\n${block.body}`;
   return (await notePart(services, agentId, part.split.id, note)) !== undefined;
 }
