@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createRelay } from '../src/relay.ts';
 import { sourceOf } from '../src/limits.ts';
 import { connect, device, settle, type Client } from './clients.ts';
@@ -43,7 +44,7 @@ test('fresh keys from one source: registrations, lookups and request messages st
   assert.deepEqual(results, ['found', 'delivered', 'found', 'delivered', 'found', 'delivered', 'rate_limited', 'rate_limited'], 'per-key limits alone would have let all four through');
   assert.equal(tags.size, 1, 'requests from one source carry one tag');
   assert.match([...tags][0], /^[0-9a-f]{16}$/);
-  assert.ok(![...tags][0].includes('127'), 'the tag is not the address');
+  for (const plain of [Buffer.from('127.0.0.1'), createHash('sha256').update('127.0.0.1').digest()]) assert.notEqual([...tags][0], plain.toString('hex').slice(0, 16), 'the tag is not the address, nor a hash anybody could look up');
 
   const extra = await connect(relay.port); // the 6th registration from this source in a minute
   open.push(extra);

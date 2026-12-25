@@ -29,7 +29,14 @@ test('7-8.1: a small file that did not load says it is not on this device', () =
 test('7-8.1: the picture and recording fallbacks put the reason on the chip', () => {
   const source = readFileSync(path.join(ROOT, 'src/ui/chat/Attachments.tsx'), 'utf8');
   assert.match(source, /setFailed\(notShownWhy\(props\.attachment\.size, error\)\)/);
-  assert.match(source, /why=\{failed\}/);
-  assert.match(source, /why=\{big \? notShownWhy\(props\.attachment\.size\) : undefined\}/);
+  assert.match(source, /why=\{failed \?\? why\}/);
+  assert.match(source, /<FileChip attachment=\{props\.attachment\} conversationId=\{props\.conversationId\} why=\{why\} \/>/);
   assert.match(source, /<span class="file-chip-why">\{props\.why\}<\/span>/);
+});
+
+test('both players tell when their recording cannot be played, so that its chip can say so', () => {
+  const read = (file: string) => readFileSync(path.join(ROOT, 'src/ui/chat', file), 'utf8');
+  assert.match(read('Attachments.tsx'), /<audio class="attachment-audio" [^>]*onError=\{failed\}/);
+  assert.match(read('Attachments.tsx'), /<VoicePlayer [^>]*onError=\{failed\} \/>/);
+  assert.match(read('VoicePlayer.tsx'), /<audio [^>]*class="voice-player-audio" [^>]*onError=\{props\.onError\}/);
 });

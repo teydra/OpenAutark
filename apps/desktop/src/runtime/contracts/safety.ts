@@ -171,8 +171,17 @@ export interface NotificationInput {
  * `tag` is only the notice's own tag (NotificationInput.tag); the push tag of a to-do or chat comes from pwa/push.ts pushTarget. */
 export type NotificationChannel = (input: NotificationInput & { id: string; silent: boolean }) => void | Promise<void>;
 
+/** How a notice travels, for a caller that knows more than its kind says (a request to join, devices/join-notices.ts).
+ *  Never part of the notice itself, so no receiver sees it. */
+export interface NoticeWay {
+  /** The phones hear it at once, also while the person is at this PC: it can only be answered for a few minutes. */
+  now?: boolean;
+  /** Web push: 'all' (default) also to the phones of my other PCs, 'own' only to this PC's, 'none' because another PC pushes it. */
+  push?: 'all' | 'own' | 'none';
+}
+
 export interface NotificationService {
-  notify(input: NotificationInput): void;
+  notify(input: NotificationInput, way?: NoticeWay): void;
   /** Registers an extra push channel (web push …); returns a function that removes it.
    * Optional so simple fakes stay valid; the shipped implementation (notify/service.ts) has it. */
   addChannel?(channel: NotificationChannel): () => void;

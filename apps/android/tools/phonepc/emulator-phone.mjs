@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs and calls.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs, screen.mjs, calls.mjs and asks.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -20,7 +20,7 @@ const MAIN = 'Agents may work on this phone'; // the phone's own switch, and wha
 const SCREEN = 'Use its screen and apps';
 export const TITLE = 'Run agents on this phone';
 const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
-const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
+export const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
 const SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
 
 export class EmulatorPhone {
@@ -144,6 +144,8 @@ export class EmulatorPhone {
   async killed(then = '') { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})${then && `; ${then}`}`); await sleep(3000); }
   /** How often this Android has drawn the app's own window, by its own count. Unchanged: nobody opened the app, and Android did not either. */
   async drawn() { return Number(await look("logcat -d -b events | grep -c 'on_create_called.*autark.android.MainActivity'")); }
+  /** Android's newest line that it closed the app because it gave no answer for 5 s; empty: it never did. */
+  frozen() { return look(`logcat -d -v epoch -s ActivityManager | grep -E 'ANR in ${APP}( |$)' | tail -n 1`); }
   /** The process numbers of the phone's Linux. */
   async linux() { return (await look("ps -A -o PID,ARGS | grep -E '[p]root|[r]untime-cli'")).split('\n').map((line) => /^\s*(\d+)/.exec(line)?.[1]).filter(Boolean); }
   /** Its runtime is on again, and the app was not opened for it: its window was not drawn since `drawn`, and is not in front. */
@@ -219,8 +221,8 @@ export class EmulatorPhone {
     this.fact(`Android ${await shell('getprop ro.build.version.release')} (API ${await shell('getprop ro.build.version.sdk')}), WebView ${webview?.[2] ?? 'unknown'}: ${this.withPage ? drawn : old}`);
   }
   /** Paired with the company, accepted on its PC, and closed. */
-  async pair(pc) {
-    await this.browser('the switch is tapped on Autark’s page', 'too old for Autark’s page, the switch is flipped behind it');
+  async pair(pc, drawn = 'the switch is tapped on Autark’s page') {
+    await this.browser(drawn, 'too old for Autark’s page, the switch is flipped behind it');
     const relay = `ws://127.0.0.1:${this.relayPort}`;
     await this.launch();
     const paired = this.tell('pair', { relay, code: (await pc.call('remote.state')).self.myId }, (said) => said !== 'waits', 120_000);
@@ -268,6 +270,20 @@ export class EmulatorPhone {
   }
   /** Whether the phone shows its person the request "Let the AI use this phone" (EnablePrompt's notification). */
   async asked() { return new RegExp(`NotificationRecord\\([^\\n]*pkg=${APP.replaceAll('.', '\\.')} [^\\n]*\\bid=4107\\b`).test(await shell('dumpsys notification')); }
+  /** Whether Android shows the app's notification with this tag (AppNotices); only their number leaves the phone, never what one says. */
+  async notified(tag) { return Number(await look(`dumpsys notification --noredact | grep -cE 'NotificationRecord[(].*pkg=${APP.replaceAll('.', '[.]')} .* tag=${tag} '`)) > 0; }
+  /** How often the app gave Android the notification with this tag, and how often Android sounded, buzzed or lit for it (its event log). */
+  async rang(tag) {
+    const lines = async (pattern) => Number(await look(`logcat -b events -d | grep -cE '${pattern}'`));
+    return { given: await lines(`notification_enqueue.*,${tag},`), alerts: await lines(`notification_alert.*[|]${tag}[|]`) };
+  }
+  /** How many notices of the PC the app has given Android so far, under whatever tag (AppNotices.ID). */
+  async notices() { return Number(await look(`logcat -b events -d | grep -cE 'notification_enqueue.*,${APP.replaceAll('.', '[.]')},4120,'`)); }
+  /** The home screen in front, the app behind it; `still`: it has to be so already. */
+  async home(still = false) {
+    if (!still) await shell('input keyevent HOME');
+    await this.until(() => look(FRONT), (text) => /launcher/i.test(text), 'the home screen in front', still ? 1000 : 60_000);
+  }
   /** The same request as a card over the open page: seen, then closed with Back, which leaves the notification. */
   async askedOnThePage(name) { await sleep(1500); await this.picture(name); await shell('input keyevent BACK'); await sleep(1000); await this.openSettings(); }
   async letScreen(on) {
@@ -307,7 +323,7 @@ export class EmulatorPhone {
   async ways() {
     const way = (there, here) => adb('reverse', `tcp:${there}`, `tcp:${here}`).catch(async (error) => { throw new Error(`${error.message}; on the phone that port is held by: ${await look(`netstat -tanp | grep ':${there} '`) || 'nothing now'}`); });
     if (this.relayPort) await way(this.relayPort, this.cablePort); // own.mjs has no meeting server
-    await way(this.modelPort, this.modelPort);
+    if (this.modelPort) await way(this.modelPort, this.modelPort); // asks.mjs has no model
   }
   /** adbd without root, as on a phone one buys: what an app of ours starts through it is the user shell then, and no more than that.
    *  The proof's own looks as root go through su from here on. */

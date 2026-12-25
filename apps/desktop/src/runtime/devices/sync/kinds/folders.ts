@@ -124,12 +124,12 @@ export async function serveFolders(core: DeviceSync, params: unknown, from: stri
 const ownPc = (core: DeviceSync, id: string): boolean => isOwnPc(core.s.db, id) && core.peer(id) !== undefined && core.peer(id)!.user.n === core.self()?.user.n;
 
 /**
- * After a pull from `peer`: a transfer that broke off goes on. And an app version without these kinds passes their lines
- * over, so a PC that has them asks each own PC once for all of them. One whose app does not know the question has none, and
- * is asked again after its update.
+ * After a pull from `peer`: a transfer from there that broke off goes on. And an app version without these kinds passes
+ * their lines over, so a PC that has them asks each own PC once for all of them. One whose app does not know the question has
+ * none, and is asked again after its update.
  */
 export async function pulledFolders(core: DeviceSync, peer: string): Promise<void> {
   if (!ownPc(core, peer)) return;
-  foldersOf(core.s).resume();
+  foldersOf(core.s).resume(peer);
   await foldersOf(core.s).once(peer, () => core.s.devices.call(peer, FOLDER_METHOD, { op: 'again' }, undefined, 30_000));
 }

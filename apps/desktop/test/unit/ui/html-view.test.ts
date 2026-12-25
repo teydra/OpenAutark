@@ -37,8 +37,9 @@ test('a click on an .html attachment opens the pane on the desktop too; both tab
   assert.doesNotMatch(frame.replace(/^\/\/.*$/gm, ''), /allow-/, 'no script, no origin');
   const media = read('src/ui/workspace/MediaView.tsx');
   assert.match(media, /if \(kind === 'html'\) return <HtmlPage /);
-  assert.match(media, /file\.textPreview && kind !== 'html' \? <pre/, 'a large page is not shown as its code either');
+  assert.match(media, /return kind === 'html' \? <LongPage /, 'a large page is not shown as its code either');
   assert.match(read('src/ui/workspace/FileView.tsx'), /html \? <HtmlPage html=\{doc\.text\}/);
+  assert.match(read('src/ui/workspace/FileView.tsx'), /<LongFile [^>]*page=\{html\}/, 'nor in the file tab');
 });
 
 test('the frame\'s page is parsed, not patched: PAGE_STRIP names every target and hint, the policy is the printer\'s one (window test: file-tab-window)', () => {

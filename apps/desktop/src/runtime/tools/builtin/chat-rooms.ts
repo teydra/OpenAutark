@@ -7,6 +7,8 @@
 //  - A list: a chat (work group) of the agent and those named, even of two; the agent leads it. `hidden` keeps it out of
 //    the person's list from its creation on. No one else, but a title: a work room of the agent alone, which others join
 //    later. B-078: `parent` places the new chat under one of my chats (chat/children.ts).
+//  With two CEOs "human" is the one whose own chat this turn is in, else this PC's (chat/own-pair.ts); a later CEO named by
+//  their record gets the 1:1 their own PC opens, whose row says `human` too.
 //  An old chat.create call with one member and nothing else still opens the pair's 1:1, as it did (fromCreate).
 //  Both answer the chat id and the title the agent sees (shared/text/chat-names.ts displayTitle).
 // Owns: this tool definition. Never: adds a member the org or the people register does not know, or finds the
@@ -17,9 +19,11 @@ import { failure, json } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { findDirect, findOrCreateDirect } from '../../chat/direct.ts';
+import { humanAliases } from '../../chat/mentions.ts';
+import { ownChats } from '../../chat/own-pair.ts';
 import { setParent } from '../../chat/children.ts';
 import { namedMembers, scopeRefusal } from './chat-joins.ts';
-import { defineTool, internal, memberIds, viewTitle } from './util.ts';
+import { defineTool, internal, memberIds, readChat, viewTitle } from './util.ts';
 
 const MEMBER = { type: 'string', minLength: 1, maxLength: 200 };
 
@@ -30,13 +34,32 @@ function answer(ctx: ToolContext, chatId: string): ReturnType<typeof json> {
   return json({ ok: true, chatId, title: viewTitle(ctx, ctx.services.chats.get(chatId)!, ctx.services.chats.members(chatId)) });
 }
 
+/** Words for the person of a chat; any other word that stands for `human` is the name of this PC's CEO (chat-joins.ts namedOne). */
+const ANY_CEO = new Set([HUMAN_ID, ...humanAliases(undefined)].map((word) => word.toLowerCase()));
+
+/**
+ * With two CEOs, which one `other` is: by their record, or as `human` the one whose own chat this turn is in; undefined: this PC's, or no CEO.
+ * `said`, the agent's own word for them: this PC's CEO called by name is that CEO in every chat.
+ */
+export function ceoMeant(ctx: ToolContext, other: string, said: string = HUMAN_ID): string | undefined {
+  const own = other === HUMAN_ID || isPersonId(other) ? ownChats(ctx.services) : undefined;
+  if (!own?.several) return undefined;
+  if (other !== HUMAN_ID) return own.isCeo(other) ? other : undefined;
+  if (!ANY_CEO.has(said.trim().toLowerCase())) return own.me;
+  const room = readChat(ctx);
+  return room === undefined ? undefined : own.inChat(room);
+}
+
 /** The agent's default 1:1 with `other`: an existing one as it is (nothing new is opened), else checked and made (findOrCreateDirect). */
 function openDirect(ctx: ToolContext, other: string): ReturnType<typeof json> | ReturnType<typeof failure> {
-  const found = findDirect(ctx.services, ctx.agent.id, other);
+  const whose = ceoMeant(ctx, other);
+  const row = whose === undefined ? other : HUMAN_ID; // both CEOs' own rows say `human`
+  const found = findDirect(ctx.services, ctx.agent.id, row, false, whose)
+    ?? (row === other ? undefined : findDirect(ctx.services, ctx.agent.id, other)); // one that names them by their record, from before
   if (found) return answer(ctx, found); // already shared: nothing new is opened
   const why = scopeRefusal(ctx, [], [ctx.agent.id, other]);
   if (why) return failure(`Nothing was opened. ${why}`);
-  return answer(ctx, findOrCreateDirect(ctx.services, ctx.agent.id, other, { createdBy: ctx.agent.id }));
+  return answer(ctx, findOrCreateDirect(ctx.services, ctx.agent.id, row, { createdBy: ctx.agent.id, whose }));
 }
 
 /** ChatService.create's member fields for the caller plus `ids` (already checked). */
@@ -60,7 +83,8 @@ function newChat(ctx: ToolContext, ids: string[], args: OpenArgs, nothing: strin
   const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
   if (why) return failure(`${nothing} ${why}`);
   const hidden = args.hidden || testTitle(args.title); // audit 20.12.2026: an agent's test chat ("Test by Sara …") stays out of the person's list
-  const settings = hidden || args.room ? { ...(hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined;
+  const ownOf = ids.length === 1 && ids[0] === HUMAN_ID && !args.room ? ceoMeant(ctx, HUMAN_ID) : undefined;
+  const settings = { ...(hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}), ...(ownOf ? { ownOf } : {}) };
   const conversation = ctx.services.chats.create({ title: args.title?.trim() || undefined, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings });
   if (args.parent) {
     try { setParent(ctx.services, conversation.id, args.parent, ctx.agent.id); } catch (error) {

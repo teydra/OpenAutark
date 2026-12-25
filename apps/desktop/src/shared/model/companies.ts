@@ -300,7 +300,7 @@ declare module '../api/methods.ts' {
     'localUsers.start': { params: LocalUserStart; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
     /**
-     * 23.12.2026: the companies the person has on their other devices and not on this PC (Settings › Devices, "Companies", and the profile menu's tiles).
+     * 23.12.2026: the companies the person has on their other devices and not on this PC (the profile menu's tiles).
      * Nothing of a company but its name and picture is here before the tap (runtime/remote/company-offers.ts).
      */
     'companies.offers': { params: void; result: { offers: Offer[] } };

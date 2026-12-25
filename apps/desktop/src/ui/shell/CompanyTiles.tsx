@@ -1,14 +1,16 @@
 // The companies that lie only on the person's other devices, as small tiles under the companies of this device in the profile
 // menu (ProfileMenu.tsx; Stanislaus 23.12.2026), the same on the PC and the phone: two in a row, each with its picture and name
 // only, grey because it is not here. A press marks one and opens a strip under its row of two: the device that has it and "Add to
-// this device" – or, where that cannot be pressed now, only the line that says why. One that is in offers "Open".
-// They are the rows of "Companies" in Settings › Devices (settings/CompaniesField.tsx), with the same steps and sentences.
+// this device" – or, where that cannot be pressed now, only the line that says why. One that is in offers "Open". One that failed,
+// or needs an Accept or its device turned on, stands open with that line if the answer came while the menu was closed.
+// The one place for them (Stanislaus 24.12.2026: Settings › Devices belongs to the open company), so without a tile one quiet
+// line says how it stands: looking, none found, or why the look failed – it looks again by itself.
 // Owns: the tiles' look and which one is open. Never: who may add, what adding does or the words (settings/company-offers.ts).
 
 import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { Button } from '../lib/ui.tsx';
-import { addingOne, addOffer, canAdd, offerLine, offerSteps, openAdded, type OfferRow } from '../settings/company-offers.ts';
+import { Button, Spinner } from '../lib/ui.tsx';
+import { addingOne, addOffer, canAdd, missedOffer, offerLine, offersFailed, offerSteps, openAdded, type OfferRow } from '../settings/company-offers.ts';
 import { act } from '../settings/controls.tsx';
 import { Badge } from './LocalProfile.tsx';
 
@@ -17,17 +19,18 @@ const STRIP_ID = 'company-strip';
 /** As the strip opens the menu grows upwards, and the second press of a double click lies on its button: one that soon is none. */
 const SETTLE_MS = 400;
 
-/** `close`: closes the menu, before a company opens. */
-export function CompanyTiles(props: { rows: OfferRow[]; close: () => void }) {
-  const [opened, setOpened] = useState<string>();
+/** `rows`: none before the first answer. `close`: closes the menu, before a company opens. */
+export function CompanyTiles(props: { rows: OfferRow[] | undefined; close: () => void }) {
+  const [opened, setOpened] = useState(missedOffer);
   const tile = useRef<HTMLButtonElement>(null); // the opened one
-  const { rows } = props;
+  const rows = props.rows ?? [];
   const at = rows.findIndex((row) => row.key === opened);
   const under = at < 0 ? -1 : Math.min(at | 1, rows.length - 1); // the last tile of its row of two
   return (
     <>
       <div class="menu-title" id={TITLE_ID}>On your other devices</div>
-      <div class="company-tiles" role="group" aria-labelledby={TITLE_ID}>
+      {!rows.length && <p class="company-tiles-none" role="status">{offersFailed.value ?? (props.rows ? 'No other companies found.' : <><Spinner inline label="" /> Looking on your other devices</>)}</p>}
+      {rows.length > 0 && <div class="company-tiles" role="group" aria-labelledby={TITLE_ID}>
         {rows.map((row, index) => (
           <Fragment key={row.key}>
             <button ref={index === at ? tile : undefined} type="button" role="menuitem" class="company-tile" title={row.name}
@@ -38,7 +41,7 @@ export function CompanyTiles(props: { rows: OfferRow[]; close: () => void }) {
             {index === under && <Strip key={opened} row={rows[at]!} close={props.close} onAdd={() => tile.current?.focus({ preventScroll: true })} />}
           </Fragment>
         ))}
-      </div>
+      </div>}
     </>
   );
 }

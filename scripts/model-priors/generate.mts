@@ -2,7 +2,8 @@
 // the app loads it every two hours, apps/desktop/src/runtime/models/priors-feed.ts): our judgement from
 // apps/desktop/resources/model-priors.json – tier, strengths, smarts, efforts, caps, prices, unchanged – and beside it
 // the table scores (20.12.2026): model base → the model table of table.mts (overall score of all sources on one 0–100
-// scale, each open source's score on it, each test's own cost per task and per solved task, people's votes) – from
+// scale, each open source's score on it, each test's own cost per task and per solved task, what SWE-rebench would roughly
+// cost where it has not measured a model (`estimated`, apart from the measured figures), people's votes) – from
 // --table <table.json>, by default the last good model-table.json beside this file; models.list and the prompt's model
 // table show it. No figure of Artificial Analysis stands in it on its own: its index counts only inside the table's averages,
 // and its list prices, per-effort figures and cost per task are not carried (21.12.2026, Stanislaus: the public feed
@@ -75,10 +76,12 @@ export function scoresTable(json: unknown): Record<string, FeedScores> {
       return at && at !== effort && score !== undefined ? [{ effort: at, overall: tenth(score), ...(smart !== undefined ? { intelligence: tenth(smart) } : {}) }] : [];
     });
     const note = noteText(row.note), firsts = noteText(row.firsts);
-    const taskCosts = list(row.taskCosts).flatMap((cost): ModelScores['taskCosts'] => {
-      const dollars = price(cost.dollars), at = normalizeEffort(cost.effort), test = COST_TESTS.find((id) => id === cost.test);
+    const costsOf = <Test extends string>(items: unknown, tests: readonly Test[]) => list(items).flatMap((cost) => {
+      const dollars = price(cost.dollars), at = normalizeEffort(cost.effort), test = tests.find((id) => id === cost.test);
       return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars: cents(dollars) }];
     });
+    const taskCosts = costsOf(row.taskCosts, COST_TESTS);
+    const estimated = { taskCosts: costsOf(record(row.estimated).taskCosts, COST_TESTS), solved: costsOf(record(row.estimated).solved, SCORE_SOURCES) };
     table[row.key] = {
       overall,
       ...(intelligence !== undefined ? { intelligence } : {}),
@@ -89,10 +92,8 @@ export function scoresTable(json: unknown): Record<string, FeedScores> {
       by: Object.fromEntries(SCORE_SOURCES.flatMap((id) => (num(scaled[id]) !== undefined ? [[id, tenth(num(scaled[id])!)]] : []))),
       taskCosts,
       costs: taskCosts.flatMap(({ test, ...cost }) => (test === 'arena' ? [cost] : [])),
-      solved: list(row.solved).flatMap((entry) => {
-        const dollars = price(entry.dollars), at = normalizeEffort(entry.effort), test = SCORE_SOURCES.find((id) => id === entry.test);
-        return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars: cents(dollars) }];
-      }),
+      solved: costsOf(row.solved, SCORE_SOURCES),
+      ...(estimated.taskCosts.length || estimated.solved.length ? { estimated } : {}),
       ...(votes !== undefined ? { votes: Math.round(votes) } : {}),
       ...(firsts ? { firsts } : {}),
     };

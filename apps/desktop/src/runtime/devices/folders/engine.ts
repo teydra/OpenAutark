@@ -54,10 +54,11 @@ export class Engine {
   private unwatch: (() => void) | undefined;
   private stopped = false;
   private lookAt = 0;
+  /** When finding out what has to come is due: `actAt` whatever rests, `wishAt` not before `walkAt`. */
   private actAt = Infinity;
-  /** The earliest next look: a big folder is not read without a pause. */
-  private rested = 0;
-  private began = 0;
+  private wishAt = Infinity;
+  private rested = 0; // the earliest next look: a big folder is not read without a pause
+  private began = 0; // when this pass began to hash, or to place
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
   private behind = false;
@@ -66,10 +67,14 @@ export class Engine {
   /** Why a version could not be brought or placed. */
   private troubles = new Map<string, string>();
   private wrote = false;
+  private broke = 0; // passes in a row that broke off
   /** Linked anew, and not every file has been read since. */
   private fresh = false;
   /** How long the last look took. */
   private took = 0;
+  /** How long finding out what has to come took last, and until when it rests: with thousands of files that wait it takes seconds. */
+  private walk = 0;
+  private walkAt = 0;
   private tidyAt = 0;
   /** Contents others' versions still want here, and where one of them was set aside a moment ago. */
   private wants: ReadonlySet<string> = new Set();
@@ -89,12 +94,16 @@ export class Engine {
 
   /** Looks at the folder soon. */
   look(ms = 0): void { this.lookAt = Math.min(this.lookAt, now() + ms); this.arm(); }
-  /** Other members' rows arrived, or one can be reached again. */
-  poke(ms = 200): void { this.actAt = Math.min(this.actAt, now() + ms); this.arm(); }
-  /** A device that may hold what is missing here can be reached: no waiting for the next try. */
-  resume(): void {
+  /** Other members' rows arrived, or one can be reached again. With `ms`: then, even while finding out what has to come rests. */
+  poke(ms?: number): void {
+    if (ms === undefined) this.wishAt = Math.min(this.wishAt, now() + 200); else this.actAt = Math.min(this.actAt, now() + ms);
+    this.arm();
+  }
+  /** No waiting for the next try: one of these members can be reached, and could not in the last pass. Without `of`: a phone has a better way now. */
+  resume(of?: (member: string) => boolean): void {
+    if (of) { if (this.bringer.missed(of)) this.poke(); return; }
     if (this.behind) { this.rested = 0; this.look(); }
-    if ([...this.troubles.values()].some((why) => why === SAID.away || why === SAID.internet)) this.poke(0);
+    if ([...this.troubles.values()].some((why) => why === SAID.away || why === SAID.internet)) this.poke();
   }
 
   async stop(): Promise<void> {
@@ -173,25 +182,29 @@ export class Engine {
   private arm(): void {
     if (this.timer) clearTimeout(this.timer);
     if (this.stopped) return;
-    const at = Math.min(this.actAt, Math.max(this.lookAt, this.rested));
-    this.timer = unref(setTimeout(() => { void this.run(() => this.pass()); }, Math.max(0, at - now())));
+    const at = Math.min(this.actAt, Math.max(this.wishAt, this.walkAt), Math.max(this.lookAt, this.rested));
+    this.timer = unref(setTimeout(() => { void this.run(() => this.pass(at)); }, Math.max(0, at - now())));
   }
 
-  private async pass(): Promise<void> {
+  /** Finds out what has to come when, at `at` or by now, that is due or no longer rests, and without `at` or a list in any case; looks when a look is due by now, or there is no list. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
+  private async pass(at = Infinity): Promise<void> {
     if (this.stopped) return;
-    this.began = now();
-    this.actAt = Infinity;
+    const acts = Math.max(at, now()) >= Math.min(this.actAt, this.walkAt);
+    if (acts) this.actAt = this.wishAt = Infinity;
     try {
       if (await this.enter()) {
-        if (!this.listing || now() >= Math.max(this.lookAt, this.rested)) await this.lookNow();
-        await this.act();
+        const first = !this.listing, looks = first || now() >= Math.max(this.lookAt, this.rested);
+        if (looks && !acts) this.wishAt = Math.min(this.wishAt, now()); // what the look changes for that comes after the rest
+        if (looks) await this.lookNow();
+        if (acts || first) await this.act();
         await this.remark();
         this.lookAt = Math.min(this.lookAt, now() + (this.pending.size ? this.settleMs : Math.max(this.o.everyMs, 60 * this.took)));
-        if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + RETRY_MS);
+        if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + Math.max(RETRY_MS, 60 * this.walk));
       } else this.lookAt = now() + RETRY_MS;
+      this.broke = 0;
     } catch (error) { // a source that broke off: what it left is put right by the next look
       this.o.log('folder sync: a pass broke off', { error: errorText(error) });
-      this.lookAt = Math.min(this.lookAt, now() + RETRY_MS);
+      this.lookAt = Math.min(this.broke++ && this.lookAt <= now() ? Infinity : this.lookAt, now() + RETRY_MS); // one still due, perhaps asked for meanwhile, is tried at once, but not again and again
     }
     if (this.stopped) return;
     this.say();
@@ -265,8 +278,10 @@ export class Engine {
     this.took = Math.min(now() - began, 2 * this.took + 100); // one slow answer is no large folder: it counts whole only when it stays slow
     this.rested = now() + 5 * this.took;
     await this.finishNotes(listing);
+    this.began = now(); // the list is no part of the time to hash: one that takes longer than that would leave none, look after look
 
     const mine = store.mine();
+    this.bringer.own(mine);
     const next: typeof this.pending = new Map();
     const ready: string[] = [];
     const differs = (rel: string, stamp: string) => {
@@ -335,18 +350,17 @@ export class Engine {
   private async act(): Promise<void> {
     if (!this.listing) return;
     const { store, source } = this.o;
-    this.began = now();
     const giveWay = givingWay(); // files that only wait cost no real wait, and there may be thousands
     const notes = store.notes();
     const todo: Array<{ rel: string; size: number; sha: string; holders: string[] }> = [];
     const wanted = new Map<string, string>();
+    const began = now();
     for (const open of store.open()) {
       await giveWay(); // also past a stretch where nothing is open
       if (this.stopped) return;
-      for (const rel of open) {
+      for (const [rel, rows] of open) {
         await giveWay();
         if (this.stopped) return;
-        const rows = store.rows(rel);
         const next = step(rows, store.me);
         if (next.do !== 'take' && next.do !== 'remove') continue;
         const { sha, size } = next.head;
@@ -355,6 +369,8 @@ export class Engine {
         todo.push(next.do === 'take' ? { rel, size, sha, holders: this.bringer.holders(rows, sha) } : { rel, size: -1, sha, holders: [] });
       }
     }
+    this.walk = Math.min(now() - began, 2 * this.walk + 100); // like a look: whole only when it stays slow
+    this.walkAt = now() + 5 * this.walk;
     const due = new Set(todo.map(({ rel }) => rel));
     for (const rel of this.troubles.keys()) if (!due.has(rel)) this.troubles.delete(rel); // the others stay said until their turn
     this.wants = new Set(wanted.values());
@@ -362,6 +378,7 @@ export class Engine {
     for (const sha of this.spare.keys()) if (!this.wants.has(sha)) this.spare.delete(sha);
     this.bringer.begin(this.wants);
     let moved = false;
+    this.began = now(); // gathering is no part of the time to place: where it takes longer than that, nothing would ever arrive
     for (const { rel, size, sha, holders } of todo.sort((a, b) => a.size - b.size)) {
       await giveWay();
       if (this.stopped) return;
