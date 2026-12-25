@@ -19,7 +19,7 @@ import type { Device, DeviceCaps } from '../../shared/model/devices.ts';
 import { acceptSecure, type SocketLike } from './channel.ts';
 import type { DeviceIdentity } from './identity.ts';
 import { b64url, fingerprintOf, fromB64url } from './keys.ts';
-import { validAddress, type PeerInfo } from './pair-proof.ts';
+import { deviceName, validAddress, type PeerInfo } from './pair-proof.ts';
 import { DevicesRepo, publicDevice, type DeviceRecord } from './repo.ts';
 import { MAX_ADDRESSES, addressesPatch, openChannel, seenText, waysTo, type MeshCompany, type MeshMeeting, type Via } from './reach.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -204,7 +204,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   rename(id: string, name: string): Device {
-    const clean = name.trim().slice(0, 60);
+    const clean = deviceName(name);
     if (!clean) throw new WorkforceError('bad_request', 'Name is empty.');
     const next = this.repo.patch(id, { name: clean });
     if (!next) throw new WorkforceError('not_found', 'Device not found.');

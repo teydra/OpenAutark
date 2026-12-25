@@ -352,6 +352,8 @@ export class ClaudeEngine implements Engine {
     return ref;
   }
 
+  keeps(ref: string): boolean { return this.kept.has(ref); }
+
   /** KI-Runde 17.11.2026: the call ended – its voice's kept process ends by itself (kept.ts). */
   async unload(_account: Account, ref: string): Promise<void> { this.kept.close(ref); }
 
