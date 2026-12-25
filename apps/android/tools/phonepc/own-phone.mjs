@@ -137,6 +137,15 @@ export class OnAndroid {
     await this.running(240_000);
     await this.phone.open();
   }
+  /** The page's own process ends, as when something on the page brings it down; where the page stands that the app opened after it. */
+  async pageStops() {
+    void this.page.ask('Page.crash').catch(() => undefined); // it can give no answer
+    await sleep(2000); await this.phone.picture('page-stopped'); // what the app says about it goes away again
+    await this.phone.attach();
+    await until(() => this.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'a new page after the old one stopped', 90_000);
+    await sleep(3000); // the place it is sent to comes after its first words
+    return this.page.eval('location.hash');
+  }
   async network(on) {
     await shell(`svc wifi ${on ? 'enable' : 'disable'}; svc data ${on ? 'enable' : 'disable'}`);
     await until(() => this.finds('dl-cdn.alpinelinux.org'), (found) => found === on, `the network to be ${on ? 'back' : 'gone'}`, 90_000, 2000);

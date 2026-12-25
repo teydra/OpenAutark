@@ -118,6 +118,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private String origin;
     private boolean setup;
     private boolean pageUp;
+    private final PageEnds pageEnds = new PageEnds();
     private boolean resetHistory;
     private PhoneConnection.Pairing pairing;
     private String pendingRoute;
@@ -976,13 +977,21 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (pendingRoute != null) { toPage(pendingRoute, pendingSince); pendingRoute = null; }
     }
 
-    /** The renderer crashed or was killed: a new WebView on the same place. */
+    /** The renderer crashed or was killed: a new WebView on the same place, or on the start page when that place ended it again (PageEnds). */
     @Override public void rendererGone(WebView view) {
         if (view != web) return;
         String place = PhoneRoutes.place(view.getUrl());
         freshWeb();
         if (setup) return;
-        pendingRoute = place;
+        pendingRoute = pageEnds.next(place, SystemClock.elapsedRealtime());
+        if (place != null && pendingRoute == null) Toast.makeText(this, "This page stopped twice. Autark opened Tasks instead.", Toast.LENGTH_LONG).show();
+        long pause = pageEnds.pause(place);
+        if (pause == 0) { openAgain(); return; }
+        WebView fresh = web;
+        keys.postDelayed(() -> { if (web == fresh && fresh.getUrl() == null && !setup) openAgain(); }, pause); // unless something else opened a page meanwhile
+    }
+
+    private void openAgain() {
         PhoneConnection.Paired paired = companies.current();
         if (paired != null) open(paired); else showPair(null, false);
     }

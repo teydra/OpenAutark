@@ -7,7 +7,8 @@
 //                 over stdin): the company without Android, for a quick look on any Linux; there the first questions go over its door,
 //                 all but the terms, which only a person accepts
 // What it goes through: the size is asked before anything is fetched, the phone's Linux, the first questions, the Manager works
-// (shell: a file, a git commit, read back), the app ended and opened again, the app's process ended by Android and nobody opening it,
+// (shell: a file, a git commit, read back), the app ended and opened again, the page's own process ended again and again at one place
+// (the app leaves that place and never opens it in a circle), the app's process ended by Android and nobody opening it,
 // a to-do that comes due while the phone sleeps and no agent works, the same as the first with no network at all, what must not be there (a key file, or a key or the company's keys in a log), and with
 // --apk the end of it: Delete and Cancel change nothing, Delete and yes leave nothing of the company on the phone.
 // A turn counts only when each of its steps gave what it should and its own file and commit lie on the phone.
@@ -138,6 +139,19 @@ async function main() {
     const took = seconds(began);
     await theSame('first');
     fact(`ended, then opened again: the same company and chat after ${took} s without a question; one more turn (${await turn('again')} s)`);
+  });
+
+  if (apk) await part('a page that stops again and again', async () => {
+    const chat = `#/chat/${encodeURIComponent(phone.chat)}`, ends = [];
+    const stops = () => { ends.push(Date.now()); return phone.pageStops(); };
+    await phone.page.go(chat);
+    need(await stops() === chat, 'after its first stop the page does not stand at the chat again');
+    let at = await stops();
+    while (at === chat && ends.at(-1) - ends.at(-2) > 60_000 && ends.length < 5) at = await stops(); // a slow emulator: only stops within a minute belong together
+    need(at !== chat, `stopped ${ends.length} times at the chat, and the app opened it there once more`);
+    const left = at || 'the start page', apart = Math.round((ends.at(-1) - ends.at(-2)) / 1000), waits = [];
+    for (let end = 0; end < 3; end += 1) { const began = Date.now(); need(await stops() !== chat, 'the start page stopped, and the app went back to the chat'); waits.push(seconds(began)); }
+    fact(`the page's process ended at the chat: open there again; ended there once more ${apart} s later: ${left} instead; three more ends there: a new page each time, after ${waits.join(', ')} s; the Manager works on (${await turn('page')} s)`);
   });
 
   if (apk) await part('ended by Android, and nobody opens the app', async () => {
