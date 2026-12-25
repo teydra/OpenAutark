@@ -340,7 +340,7 @@ export class AccountOffers {
     return pc.publicKey ? readOffers({ offers: new KvRepo(this.deps.here().db).get(KEPT, pc.publicKey) }, pc.name) : [];
   }
 
-  /** The person's other PCs. The list holds this one too: asked again, it gave the same silence as an answer, and the tap ended there. */
+  /** The person's other PCs. The list holds this one too: asked again, it gives the same silence once more, and the time of the tap goes by. */
   private pcs(): DeviceRecord[] {
     const here = this.deps.here();
     return this.deps.records().filter((record) => !record.self && ownPc(here, record) !== undefined);

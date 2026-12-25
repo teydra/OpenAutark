@@ -2,7 +2,7 @@
 // other not. And it's like only ask for one"; runtime/remote/company-offers.ts): what is on comes first, however slow it is, and only
 // when every PC that has a company is off does the line send the person to them, by name. No answer lets nobody in, and a real no
 // stays one. What answers comes before what does not, and a phone has its answer while it still waits, however many PCs hang.
-// Two or three made-up PCs and a phone (account-rig.ts).
+// Two to four made-up PCs and a phone (account-rig.ts).
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -67,26 +67,30 @@ async function shopOnBoth(label: string) {
   share(a1, a2);
   return { ...pcs, b2: two.dev('company-2'), phone };
 }
+/** The company at `dir` of the PC `by` is in the folder `own` of the PC `pc` too, let in there by the person's My ID. */
+async function joins(pc: Pc, own: string, by: Pc, dir: string): Promise<Dev> {
+  const dev = await pc.run(own, { setUp: false });
+  await settle();
+  await pc.world.ask(dev, by.devs.get(dir)!.company.ids().myId!);
+  await accept(by, dir);
+  assert.equal(dev.remote.state().outgoing?.status, 'accepted');
+  return dev;
+}
+/** One more PC of the person, in Desk's first company. */
+async function another(one: Pc, a1Dir: string, label: string, name: string, host: string) {
+  const pc = new Pc(one.world, label, name, host), dir = pc.folder(null);
+  profileLogins(pc.app(dir));
+  return { pc, dev: await joins(pc, dir, one, a1Dir) };
+}
 /** A third PC of the person, Tower, and their company "Garden" on Laptop and Tower only; Desk has heard so, and has the phone. */
 async function gardenElsewhere(label: string) {
   const pcs = await twoPcs(label);
-  const { world, one, two, a1, a2, a1Dir } = pcs;
-  const three = new Pc(world, `${label}-3`, 'Tower', 'http://10.0.0.3');
-  const a3Dir = three.folder(null);
-  profileLogins(three.app(a3Dir));
-  const a3 = await three.run(a3Dir, { setUp: false });
-  await settle();
-  await world.ask(a3, a1.company.ids().myId!);
-  await accept(one, a1Dir);
-  assert.equal(a3.remote.state().outgoing?.status, 'accepted');
+  const { one, two, a1, a2, a1Dir } = pcs;
+  const { pc: three, dev: a3 } = await another(one, a1Dir, `${label}-3`, 'Tower', 'http://10.0.0.3');
   const gardenDir = two.later('Garden');
   const garden = await two.run(gardenDir);
   const towerDir = three.later('Garden');
-  const joining = await three.run(towerDir, { setUp: false });
-  await settle();
-  await world.ask(joining, garden.company.ids().myId!);
-  await accept(two, gardenDir);
-  assert.equal(joining.remote.state().outgoing?.status, 'accepted');
+  const joining = await joins(three, towerDir, two, gardenDir);
   await settle(20);
   const phone = new Phone('Pixel');
   await phone.accepted(a1);
@@ -383,6 +387,21 @@ test('a PC whose link breaks while another one is asked is not dialed for the ta
   assert.deepEqual(await phone.tap(one, a1Dir, g), NOT_NOW);
   assert.deepEqual(taps(calls), ['Laptop account.phone']);
   assert.deepEqual(await phone.tap(one, a1Dir, g), { off: true, on: 'Tower' }, 'the next tap knows that it is off');
+});
+
+test('a PC whose link breaks while another one is asked counts as on for that tap: nobody is sent to a third one that is off', async () => {
+  const { one, two, a1, a3, a1Dir, dirs, g, phone } = await gardenElsewhere('breaks-beside-off');
+  const { pc: four, dev: a4 } = await another(one, a1Dir, 'breaks-beside-off-4', 'Attic', 'http://10.0.0.4');
+  await joins(four, four.later('Garden'), two, dirs.Laptop);
+  await settle(20);
+  await one.list(a1Dir); // what Attic has is kept
+  off(a1, a4);
+  const calls = asks(a1, (call) => { if (call === 'Laptop account.phone') { off(a1, a3); throw new WorkforceError('internal', 'Something broke there.'); } });
+  assert.deepEqual(await phone.tap(one, a1Dir, g), NOT_NOW);
+  assert.deepEqual(taps(calls), ['Laptop account.phone']);
+  const next = await phone.tap(one, a1Dir, g);
+  assert.ok('off' in next, 'now both are known to be off');
+  assert.deepEqual(next.on.split(' or ').sort(), ['Attic', 'Tower']);
 });
 
 test('the company here used up the time of the tap: no other PC is asked', async () => {
