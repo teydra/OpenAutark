@@ -77,7 +77,9 @@ final class Awake {
     private void hold() { hold(charging()); }
 
     private void hold(boolean charging) {
-        if (UseConsent.agreed(context)) reach.acquire(AwakeRule.reach(charging));
+        if (!UseConsent.agreed(context)) return;
+        if (new java.io.File(context.getFilesDir(), "soon").exists() && !new java.io.File(context.getFilesDir(), "holds").exists()) { reach.acquire(7_000); return; } // THROWAWAY (ci/nap-proof-*): as WakeNap.soon
+        reach.acquire(AwakeRule.reach(charging));
     }
 
     private boolean charging() {

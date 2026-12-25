@@ -19,6 +19,9 @@ final class WakeRest {
      *  screen that went on without its broadcast is found soon – unseen, the phone would stay deaf in the person's hand. */
     static final long CHECK_MS = 10_000;
     private static final long NONE = -1;
+    static volatile long soon; // THROWAWAY (ci/rest-proof-*): so many ms in place of the chosen time
+
+    private static long time(int after) { return soon > 0 ? soon : after * 60_000L; }
 
     private final Consumer<String> log;
     private long seen, since = NONE, ran;
@@ -40,7 +43,7 @@ final class WakeRest {
 
     /** Each look at the dark phone: whether it rests now. */
     boolean rests(long now, long up, int after) {
-        if (since == NONE && after != ALWAYS && now - seen >= after * 60_000L) {
+        if (since == NONE && after != ALWAYS && now - seen >= time(after)) {
             since = now;
             ran = up;
             log.accept("nobody was there for " + (now - seen) / 1000 + " s, it rests until the power button, a lift or the charger");
@@ -49,7 +52,7 @@ final class WakeRest {
     }
 
     /** After rests(): when to look again. */
-    long due(long now, int after) { return since != NONE ? now + CHECK_MS : after == ALWAYS ? Long.MAX_VALUE : seen + after * 60_000L; }
+    long due(long now, int after) { return since != NONE ? now + CHECK_MS : after == ALWAYS ? Long.MAX_VALUE : seen + time(after); }
 
     /** The stored choice as one of MINUTES. */
     static int after(int stored) {

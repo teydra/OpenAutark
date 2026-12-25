@@ -56,6 +56,8 @@ final class WakeSense {
         this.sensors = context.getSystemService(SensorManager.class);
         this.main = main;
         this.somebody = somebody;
+        WakeRest.soon = 1_000 * new java.io.File(context.getFilesDir(), "soon").length(); // THROWAWAY
+        if (WakeRest.soon > 0) android.util.Log.i("autark", "TestRest: rests after " + WakeRest.soon / 1_000 + " s");
     }
 
     /** Main thread, each look: whether the phone is dark and "Hey Autark" may rest there. */

@@ -110,7 +110,7 @@ public final class UseLink {
     String origin() { return origin; }
 
     /** Whether the paired company has a live device link now. */
-    boolean reachable() { return !stopped && link.linked(); }
+    boolean reachable() { return !stopped && (link.linked() || TestLink.up()); } // THROWAWAY: TestLink
 
     /** This phone's device id in the paired company: the bubble keeps its recipient per company under it (BubbleTarget). */
     public String deviceId() { return deviceId; }
@@ -159,6 +159,7 @@ public final class UseLink {
         link.onUnlinked(UseLink::tellReach);
         if (link.linked()) steps.post(this::attach);
         linked = this;
+        TestLink.begin(UseLink::tellReach); // THROWAWAY
         tellLinked();
     }
 
@@ -180,6 +181,7 @@ public final class UseLink {
     /** One request to the PC with this phone's rights (any thread: the write goes out on the link's own); `answer` hears its result or error once. */
     public void call(String method, Map<String, Object> params, Answer answer) {
         if (stopped) { answer.error(UNLINKED); return; }
+        if (TestLink.up()) { TestLink.call(method, params, answer); return; } // THROWAWAY
         link.appCall(method, params, new PageLink.Answer() {
             @Override public void result(Object result) { answer.result(result); }
             @Override public void error(String message, String code) { answer.error(message, code); }
@@ -334,6 +336,18 @@ public final class UseLink {
         }
         Events ear = events;
         if (ear != null) ear.event(event, data);
+    }
+
+    /** THROWAWAY (ci/nap-proof-*): a step as the device would send it, taken the same way; its answer goes to the log. */
+    static void testStep(Map<String, Object> request) {
+        UseLink mine = linked;
+        String op = Json.str(request, "op");
+        if (mine == null) { android.util.Log.i("autark", "TestStep " + op + ": no link"); return; }
+        android.util.Log.i("autark", "TestStep " + op + ": begins");
+        mine.received(request, new PageLink.Reply() {
+            @Override public void result(Object result) { android.util.Log.i("autark", "TestStep " + op + ": done " + result); }
+            @Override public void error(String code, String message) { android.util.Log.i("autark", "TestStep " + op + ": refused " + code + " " + message); }
+        });
     }
 
     /** The device's phoneUse.request (the link's thread): 'done' at once, every other step in order on the step thread. */

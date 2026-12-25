@@ -644,6 +644,23 @@ final class TodoButton {
         UseLink.onReach(() -> { voiceChanged(); main.post(this::waitsChanged); main.post(this::cameBack); });
         BubbleTasks.open(tasks);
         sync();
+        if (new File(service.getFilesDir(), "picture").exists()) main.postDelayed(this::testPicture, 1_000); // THROWAWAY
+    }
+
+    /** THROWAWAY (ci/rest-proof-*): keeps the bubble's settings open and says where the row stands. */
+    private void testPicture() {
+        if (closed || !new File(service.getFilesDir(), "picture").exists()) return;
+        main.postDelayed(this::testPicture, 1_000);
+        if (locked()) return;
+        if (look != Look.PANEL) { open(); return; }
+        if (quick == null) return;
+        if (!showingSettings) { toggleQuick(true); return; }
+        for (int i = 0; i < quick.getChildCount(); i++) {
+            if (!(quick.getChildAt(i) instanceof TextView one) || !one.getText().toString().startsWith("Screen off")) continue;
+            int[] at = new int[2];
+            one.getLocationOnScreen(at);
+            android.util.Log.i("autark", "TestRow: " + one.getText() + " at " + (at[0] + one.getWidth() / 2) + " " + (at[1] + one.getHeight() / 2));
+        }
     }
 
     /** The queue, the company or the lock changed (any thread): the page hears it once for all of them. */
