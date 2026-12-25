@@ -77,8 +77,8 @@ function dashboardLine(on: boolean, list: readonly PluginInfo[] | undefined): st
   if (!on) return 'No dashboard shows';
   if (!list) return listError.value ? 'Your plugins could not be read' : 'Loading…';
   if (shown.value) return `${shown.value.title} shows now`;
-  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one' : 'Paused';
-  return mayChange() ? 'You have none yet. The first one you add shows by itself' : 'There is none yet';
+  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one.' : 'Paused';
+  return mayChange() ? 'You have none yet. The first one you add shows by itself.' : 'There is none yet';
 }
 
 export function PluginsPage() {
@@ -106,7 +106,7 @@ export function PluginsPage() {
           </Row>
         )}
         {missing && pickFolder && (
-          <Row label="Add a folder" hint="A plugin you already have on this PC. Autark makes its own copy">
+          <Row label="Add a folder" hint="A plugin you already have on this PC. Autark makes its own copy.">
             <ActionButton label="Choose…" busy={adding} onClick={() => void add()} />
           </Row>
         )}

@@ -11,6 +11,8 @@ const NO_TOOL = new Set([
   'models.list', // only for {"refresh":true}: the tool has no refresh
   'agents.get', 'rpc.methods',
   'voice.localModels', 'voice.pullLocal',
+  'todos.list', // the rows as a plugin's dashboard gets them (autark/plugins); tasks.list writes them out for an agent
+  'plugins.list', // a plugin is a folder, so it has no tool of its own; this says what the app makes of it
   'agents.voices', // a tool now; stays only while team/portrait (was agent-portrait) still says `wf call` (#527 / #541 change that line)
 ]);
 
