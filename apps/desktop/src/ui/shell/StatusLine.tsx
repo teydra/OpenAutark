@@ -19,10 +19,10 @@ import { can } from '../lib/session.ts';
 import { voicePhase, voiceSessions } from '../lib/shell-state.ts';
 import { dismissToast, toasts } from '../lib/toasts.ts';
 import { IconButton, Spinner } from '../lib/ui.tsx';
-import { focusVoice, stopVoice } from '../chat/composer/voice.ts';
+import { focusVoice } from '../chat/composer/voice.ts';
 import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
-import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
 import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
@@ -65,7 +65,7 @@ function voiceNotices(): Notice[] {
     const actions: NoticeAction[] = [];
     if (open !== id) actions.push({ label: 'Open', run: () => navigate({ view: 'chat', id }) });
     else if (session.listening === false) actions.push({ label: 'Talk', run: () => focusVoice(id) });
-    actions.push({ label: 'End', run: () => stopVoice(id) });
+    actions.push({ label: 'End', run: () => hangUp(id) });
     return { id: `voice:${id}`, tone: 'info', text: phase ? `${chatName(id)} · ${phase}` : chatName(id), actions, priority: NOTICE_PRIORITY.voice };
   });
 }

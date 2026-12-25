@@ -65,6 +65,11 @@ class PhoneLink {
   private readonly listeners: Array<(data: unknown) => void> = [];
   private readonly closers: Array<() => void> = [];
   private ended = false;
+  // A process can open both ways, in either order. Never let a late marker of an older channel replace a newer one.
+  private opened = 0;
+  private marked = 0;
+  private run: string | undefined;
+  private onRun: ((run: string) => void) | undefined;
   /** Handshakes of this phone that are under way, and what was said to it while it had no other channel. */
   private expected = 0;
   /** Its rights changed or the PC stops: it waits for nothing and takes no channel any more. */
@@ -123,6 +128,7 @@ class PhoneLink {
       send: (frame) => { this.send(frame); },
       close: () => { this.end(bye()); }, // removed or new rights: it links again or is refused
       onMessage: (listener) => { this.listeners.push(listener); },
+      onCallRun: (listener) => { this.onRun = listener; if (this.run) listener(this.run); },
       onClose: (listener) => { if (this.ended) listener(); else this.closers.push(listener); },
     };
   }
@@ -130,7 +136,8 @@ class PhoneLink {
   add(channel: SecureChannel, path?: 'direct' | 'relay'): void {
     if (path) this.paths.set(channel, path);
     this.channels.push(channel);
-    channel.onMessage((message) => this.receive(channel, message));
+    const order = ++this.opened;
+    channel.onMessage((message) => this.receive(channel, order, message));
     channel.onClose((_code, why) => this.drop(channel, why?.error === 'relay daily limit'));
     if (channel.closed) this.drop(channel);
     for (const frame of this.kept.splice(0)) this.send(frame);
@@ -153,7 +160,14 @@ class PhoneLink {
     return () => { if (!over) { over = true; this.expected--; this.settle(); } };
   }
 
-  private receive(channel: SecureChannel, message: unknown): void {
+  private receive(channel: SecureChannel, order: number, message: unknown): void {
+    const marker = message as { t?: unknown; run?: unknown } | null;
+    if (marker?.t === 'callRun') {
+      if (order <= this.marked || channel.closed || this.over || typeof marker.run !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(marker.run)) return;
+      this.marked = order;
+      if (marker.run !== this.run) { this.run = marker.run; this.onRun?.(this.run); }
+      return;
+    }
     if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
     if (!isReply(message)) return; // enrol and beats are other parts' (rendezvous/phone.ts); an old app's rtc hello goes unanswered
     if ('error' in message && message.error) this.calls.refuse(message.id, new WorkforceError(message.error.code ?? 'conflict', String(message.error.message ?? 'The phone refused it.'), { details: message.error.details }));
