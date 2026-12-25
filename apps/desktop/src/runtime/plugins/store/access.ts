@@ -16,7 +16,8 @@ export const hasProgram = (files: ReadonlyArray<Pick<StoreFile, 'path'>>): boole
 export function accessIn(folder: string, files: ReadonlyArray<Pick<StoreFile, 'path'>>): PluginParts {
   const inside = new PluginFiles(folder);
   const read = inside.bytes('plugin.json');
-  const manifest = ('bytes' in read ? parseManifest(read.bytes.toString('utf8').replace(/^\ufeff/, '')).value : undefined) ?? NO_MANIFEST;
+  const parsed = 'bytes' in read ? parseManifest(read.bytes.toString('utf8').replace(/^\ufeff/, '')) : undefined;
+  const manifest = parsed && 'value' in parsed ? parsed.value : NO_MANIFEST;
   return { dashboard: !('problem' in dashboardOf(manifest, inside)), program: hasProgram(files), internet: manifest.internet };
 }
 
