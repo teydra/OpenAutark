@@ -3,9 +3,9 @@
 // AudioEncoder as Opus, in a minimal Ogg stream (RFC 7845: an OpusHead page, an OpusTags page, then audio pages of about a
 // second with their CRC and granule positions in 48 kHz samples; the last page trims the encoder's padding).
 // CompactTake encodes while the person still speaks: each piece of the take goes to the encoder as it is cut, so a Send
-// waits only for the last one: 0.4 to 0.9 s after ten minutes of speech on a PC at full load, where encoding all of it
-// after the Stop took 7.4 s (Chrome 159, 25.12.2026). Out of view is another matter: Chrome gives a hidden tab the lowest
-// priority, and on such a PC the last piece was not done after 45 s, but 1 s after the page was shown again (see file()).
+// waits only for the last one, not for the whole take (measured times: PR #1112). Out of view is another matter: Chrome
+// gives a hidden tab the lowest priority, and on a PC at full load the last piece was not done after 45 s, but 1 s after
+// the page was shown again (Chrome 159, 25.12.2026, at 32 kbit/s; see file()).
 // The file carries its own bar heights as a comment (AUTARK_LEVELS), so the player draws them without decoding an hour of
 // sound (chat/voice-peaks.ts).
 // Only the finished message is compact, never the pieces a dictation is heard from: every way of hearing reads those as
@@ -18,11 +18,15 @@
  *  hears gets it as it is, and so does a runtime without a window, which has no decoder for Ogg. A longer WAV was neither
  *  played in the chat (files.ts PREVIEW_MAX) nor, over 20 MB, a voice message at all. */
 export const COMPACT_FROM = 8 * 1024 * 1024;
-/** Opus bit rate for wideband speech: a minute is about a quarter of a megabyte instead of the WAV's 1.92 MB. */
-export const OPUS_BITRATE = 32_000;
-/** libopus' effort, 0 to 10. Chrome's own 9 takes almost four times as long (five minutes of sound: 11 s against 3 s on a
- *  PC at full load) without coming closer to the original's spectrum, in clean or in noisy speech. */
+/** What the encoder aims at. Spoken German came out at 34 to 36 kbit/s: a minute is about 0.27 MB instead of the WAV's 1.92 MB. */
+export const OPUS_BITRATE = 40_000;
+/** libopus' effort, 0 to 10. Chrome's own 9 takes longer, and this is the one the recognizers were asked about (below). */
 export const OPUS_COMPLEXITY = 5;
+/** The last two say that it is speech; without them libopus coded a voice in its mode for music. Rate and mode were chosen
+ *  together, by how well two recognizers hear the file (300 sentences, PR #1112): like this at most 0.06 words in a hundred
+ *  more came out wrong than from the WAV. At 32 kbit/s it was up to 1.5 in noisy speech, and 2.1 when told that it is speech.
+ *  TypeScript's own types do not know the two; a browser from before they existed passes over them. */
+export const OPUS_SPEECH = { complexity: OPUS_COMPLEXITY, application: 'voip', signal: 'voice' };
 /** How long a finished take waits for its compact file in a page that is in view. */
 export const COMPACT_WITHIN_MS = 20_000;
 /** How long out of view when the message has no other sound: shown again, the page is done in a moment. */
@@ -190,7 +194,7 @@ async function* seconds(pcm: Sound, rate: number): AsyncGenerator<Uint8Array<Arr
 /** PCM16 mono as an Ogg Opus blob, or undefined when this page cannot encode it (see the header) or `signal` ended it. */
 export async function oggOpus(pcm: Sound, rate: number, signal?: AbortSignal): Promise<Blob | undefined> {
   if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') return undefined;
-  const config: AudioEncoderConfig = { codec: 'opus', sampleRate: rate, numberOfChannels: 1, bitrate: OPUS_BITRATE, opus: { complexity: OPUS_COMPLEXITY } };
+  const config: AudioEncoderConfig = { codec: 'opus', sampleRate: rate, numberOfChannels: 1, bitrate: OPUS_BITRATE, opus: OPUS_SPEECH };
   let encoder: AudioEncoder | undefined;
   const close = () => { try { if (encoder && encoder.state !== 'closed') encoder.close(); } catch { /* closed by its error */ } };
   const packets: Uint8Array[] = [];

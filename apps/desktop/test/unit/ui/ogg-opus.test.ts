@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPACT_FROM, COMPACT_WITHIN_MS, CompactTake, HIDDEN_WITHIN_MS, LEVELS, OPUS_BITRATE, OPUS_COMPLEXITY, oggOpus, oggPages, opusHead, opusSamples, writtenLevels } from '../../../src/ui/lib/ogg-opus.ts';
+import { COMPACT_FROM, COMPACT_WITHIN_MS, CompactTake, HIDDEN_WITHIN_MS, LEVELS, oggOpus, oggPages, opusHead, opusSamples, writtenLevels } from '../../../src/ui/lib/ogg-opus.ts';
 
 /** Ogg's CRC bit by bit (polynomial 0x04c11db7, no reflection, start 0): independent of the table in the code. */
 function crcBits(bytes: Uint8Array): number {
@@ -175,7 +175,7 @@ test('oggOpus encodes the sound a second per AudioData with the page\'s own enco
     const blob = await oggOpus(take(40_000), 16_000);
     assert.ok(blob);
     assert.equal(blob.type, 'audio/ogg');
-    assert.deepEqual(codecs.seen.config, { codec: 'opus', sampleRate: 16_000, numberOfChannels: 1, bitrate: OPUS_BITRATE, opus: { complexity: OPUS_COMPLEXITY } });
+    assert.deepEqual(codecs.seen.config, { codec: 'opus', sampleRate: 16_000, numberOfChannels: 1, bitrate: 40_000, opus: { complexity: 5, application: 'voip', signal: 'voice' } }, 'the setting speech recognition was measured with (PR #1112): another one needs that measurement again');
     assert.deepEqual(codecs.seen.data.map((data) => [data.frames, data.timestamp]), [[16_000, 0], [16_000, 1_000_000], [8001, 2_000_000]], '2.5 s plus one whole sample of the odd block');
     assert.ok(codecs.seen.data.every((data) => data.format === 's16' && data.rate === 16_000 && data.bytes === data.frames * 2));
     const read = pages(new Uint8Array(await blob.arrayBuffer()));
