@@ -1,6 +1,6 @@
 // Which dashboards stand in a bar: the one rule the bars, the dashboards, Settings and the runtime read.
 // Every dashboard shows by itself, beside the others. Each device has its own bar; it keeps what the person unticked there
-// and their order, by the plugins' names, so a dashboard that was paused or away comes back to its place. A plugin that was
+// and their order, by the plugins' names, so a dashboard that was paused, away or taken out of the store comes back to its place. A plugin that was
 // installed for some devices only, or that says it is not for this kind of device, is no choice on the others.
 // Owns: this rule and what a removed plugin takes with it. Never: storage (runtime/settings), the folders (runtime/plugins) or views.
 
@@ -16,7 +16,7 @@ export const OWN_BAR = 'self';
 /** The dashboards that can show now, oldest first. */
 export function dashboardsOf(plugins: readonly PluginInfo[]): PluginInfo[] {
   return plugins
-    .filter((plugin) => plugin.dashboard !== undefined && !plugin.paused)
+    .filter((plugin) => plugin.dashboard !== undefined && !plugin.paused && !plugin.store?.out)
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
 }
 

@@ -20,6 +20,8 @@ export const ENDED = 'No longer in the store. It keeps working here and gets no 
 export const MOVED = 'A new version came out in the meantime, so nothing was installed. Here is the new one.';
 const LIMITED = 'GitHub is limiting downloads from this network. Try again in an hour.';
 const UNREACHED = `The store can't be reached. Check that ${thePc} is online, then try again.`;
+/** GitHub did answer, so this PC is online. */
+const GITHUB = "GitHub has a problem just now, so the store can't be read. Try again in a few minutes.";
 
 /** The PC's own window always has a bin; a phone or a browser may be on a runtime without one (runtime/plugins/copy.ts). */
 export const BIN = !bridge ? 'the Recycle Bin, or to plugins/.removed on a computer without one' : os === 'windows' ? 'the Recycle Bin' : 'the Trash';
@@ -87,6 +89,7 @@ export async function asked<T>(call: Promise<T>): Promise<T> {
   } catch (error) {
     if (!(error instanceof RpcError) || connectionFailure(error)) throw error; // this window's own connection: said as it is
     if (error.code === 'rate_limited') throw new Error(LIMITED);
+    if (typeof error.data.details?.answered === 'number') throw new Error(GITHUB);
     if (error.code === 'unavailable' || error.code === 'timeout') throw new Error(UNREACHED);
     throw error;
   }

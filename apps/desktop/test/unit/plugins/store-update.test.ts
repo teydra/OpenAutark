@@ -54,6 +54,17 @@ test('an update keeps what the store did not bring, and the old folder goes to t
   assert.deepEqual([info.store?.id, info.store?.since, info.store?.update], ['ada.hi', '2026-12-24', undefined]);
 });
 
+test('an open window hears of a new version as soon as any request brought the newer list', async (t) => {
+  const { s, w } = await market(t);
+  const told: Array<string | undefined> = [];
+  w.fixture.bus.on('plugins.updated', ({ plugins }) => { told.push(plugins.find((plugin) => plugin.id === 'hi')?.store?.update?.since ?? 'none'); });
+  s.put('ada.hi', ONE);
+  await install(w, 'ada.hi');
+  await until('the window has it', () => told.includes('none'));
+  await until('nothing more is told', async () => { const { length } = told; await new Promise((done) => { setTimeout(done, 600); }); return told.length === length; });
+  await next(s, w); // a search, and no window asks for the list of plugins
+  await until('the new version is told', () => told.at(-1) === '2026-12-24');
+});
 test('a file that is changed while the update is under way stops it', async (t) => {
   const { s, w } = await market(t);
   s.put('ada.hi', ONE);

@@ -93,7 +93,7 @@ test('nothing found, more than is shown, and a list older than three days are sa
 });
 
 test('a store that does not answer says what to do, keeps the rest of the page and can be asked again', async () => {
-  const fails: Record<string, { code: string; message: string }> = { 'plugins.find': { code: 'unavailable', message: 'fetch failed' } };
+  const fails: Record<string, { code: string; message: string; details?: Record<string, unknown> }> = { 'plugins.find': { code: 'unavailable', message: 'fetch failed' } };
   const at = await page({ list: [plugin('garden')], store: () => answer([offered('tides')]), fails });
   assert.match(at.text(), /The store could not be openedThe store can't be reached\. Check that this PC is online, then try again\./);
   assert.match(at.text(), /Garden/);
@@ -101,6 +101,10 @@ test('a store that does not answer says what to do, keeps the rest of the page a
   fails['plugins.find'] = { code: 'rate_limited', message: '429' };
   await at.click('Try the store again');
   assert.match(at.text(), /GitHub is limiting downloads from this network\. Try again in an hour\./);
+  fails['plugins.find'] = { code: 'unavailable', message: '503', details: { answered: 503 } };
+  await at.click('Try the store again');
+  assert.match(at.text(), /GitHub has a problem just now, so the store can't be read\. Try again in a few minutes\./);
+  assert.doesNotMatch(at.text(), /is online/, 'the PC is not at fault');
   delete fails['plugins.find'];
   await at.click('Try the store again');
   assert.match(at.text(), /Tides/);
@@ -123,6 +127,24 @@ test('Install first shows what it can access; with a program nothing goes on bef
   assert.match(at.group('settings-plugins-store'), /Tides/, 'it stands in the list of the store at once');
   assert.match(at.group('settings-plugin-search'), /Installed$/);
   assert.doesNotMatch(at.text(), /Install Tides by/);
+});
+
+test('installed in another window while the question stands here: the question goes, and does not come back once it is removed', async () => {
+  const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look()] });
+  await at.click('Install Tides');
+  assert.match(at.text(), /Install Tides by maria-k\?/);
+  await at.hear([fromStore()]);
+  assert.doesNotMatch(at.text(), /Install Tides by/);
+  assert.match(at.group('settings-plugin-search'), /Installed$/);
+  await at.hear([]);
+  assert.doesNotMatch(at.text(), /Install Tides by/);
+  assert.equal(at.sent('plugins.install').length, 1);
+});
+
+test('the only dashboard was taken out: none shows, and the line under the switch says why instead of "none yet"', async () => {
+  const at = await page({ list: [fromStore({ out: 'broken' })], store: () => answer([]) });
+  assert.doesNotMatch(at.text(), /Tides shows now|You have none yet/);
+  assert.match(at.text(), /Switched off, because the store took it out\. Its row below says more\./);
 });
 
 test('without a program and internet there is no box, Cancel installs nothing, and in Secure mode one more yes is announced', async () => {

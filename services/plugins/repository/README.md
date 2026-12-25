@@ -84,6 +84,8 @@ The program holds every version against them.
   or in a folder is named in `plugin.json`: `"dashboard": "dist/index.html"`.
 - It works as it is. Nothing is built and no `npm install` runs when somebody installs it. So built files, such as `dist`,
   belong in the repository, and `node_modules` does not.
+- Have it in your own Autark first. Settings › Plugins says there in red what does not work, such as a script that cannot run.
+  The store's program does not look for that.
 - At most 500 files and 25 MB. The page has at most 8 MB.
 - File names use only `a` to `z`, `A` to `Z`, digits, blank, dot, hyphen and underscore. With its folders a name has at
   most 180 characters, and a file lies at most 7 folders deep.

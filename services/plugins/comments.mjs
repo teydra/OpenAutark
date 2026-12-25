@@ -3,7 +3,7 @@
 // The sentences come from rules.mjs and hold a stranger's text only as code spans; nothing else of theirs gets in here.
 // `node comments.mjs --notes <file>` writes what the daily run left to say, after the list was pushed, so that nobody
 // hears of something that did not happen. A comment that fails stops nothing; the next run says it once more.
-// Owns: finding, changing and adding these comments. Never: decides, or edits what somebody else wrote.
+// Owns: finding, adding and taking away these comments. Never: decides, or touches what somebody else wrote.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -27,16 +27,16 @@ async function ownComment(hub, store, request, mark) {
   return undefined;
 }
 
-/** One comment per request for the answer: the newest answer replaces the one before. */
+/** One comment per request for the answer. A new answer is a new comment, because GitHub mails nothing for an edited one, and then the old one goes. */
 export async function answerWith(hub, store, request, text) {
   const mark = '<!-- autark-plugins:answer -->';
   const own = await ownComment(hub, store, request, mark);
-  const body = { body: `${mark}\n${text}` };
-  if (own?.body === body.body) return;
-  const { status } = own ? await hub.rest('PATCH', `/repos/${store}/issues/comments/${own.id}`, { body }) : await hub.rest('POST', `/repos/${store}/issues/${request}/comments`, { body });
+  const body = `${mark}\n${text}`;
+  if (own?.body === body) return;
+  const { status } = await hub.rest('POST', `/repos/${store}/issues/${request}/comments`, { body: { body } });
   if (status >= 300) throw new Error(`the comment was not taken (${status})`);
+  if (own) await hub.rest('DELETE', `/repos/${store}/issues/comments/${own.id}`).catch(() => {}); // else it goes with the next answer
 }
-
 /** The daily run's notes [{request, id, mark, sentences}]: each once, known by its mark. Returns how many did not get through. */
 export async function sayNotes(hub, store, notes) {
   let failed = 0;

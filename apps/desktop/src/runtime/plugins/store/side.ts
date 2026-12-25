@@ -71,7 +71,7 @@ export class SideFolders {
   }
 
   private async fetch(entry: StoreEntry): Promise<Side> {
-    const list = await fetchRaw(filesUrl(entry.hash), STORE_LIMITS.listBytes);
+    const list = await fetchRaw(filesUrl(entry.hash), STORE_LIMITS.listBytes, { kind: 'file' });
     if (list.status === 'missing') throw new FilesGone();
     const files = list.status === 'new' ? readFilesList(list.bytes, entry) : undefined;
     if (!files) throw new WorkforceError('conflict', WRONG);
