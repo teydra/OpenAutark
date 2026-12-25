@@ -1,7 +1,7 @@
 // Ids move to a new device number (runtime/numbers) while the sync is under way: an answer that names the old ids is asked for
 // once more (devices/sync/pull.ts), a chat whose new id stands on the other side of a chat of the very same time still arrives
-// whole (feed.ts renamed), a read mark that waits for its line waits under the chat's new id, and a chat kept back while the
-// list is held stays kept back (chat-hold.ts).
+// whole (feed.ts renamed), a read mark that waits for its line waits on under the new ids of both, and the list stays held until
+// all is here, with the chats kept back under the ids they have now (chat-hold.ts).
 // Owns: these assertions, over the fake mesh (sync-net.ts). Never: who gives out numbers and when they change (numbers/*).
 
 import { test } from 'node:test';
@@ -16,22 +16,25 @@ import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const LINES = 12;
 
-/** Two PCs of one person whose answers hold five lines each; `chat` makes a chat on `a`, `fill` gives it twelve lines whose ids are stamps of the chat's device, as in the app. */
+/** Two PCs of one person whose answers hold five lines each; `chat` makes a chat on `a`, `fill` gives it twelve lines; `stamped` gives a line a stamp of its chat's device as its id, as in the app. */
 function pair() {
   const net = new Net();
   const [a, b] = [makePc(net, 'dev_a', { pageSize: 5 }), makePc(net, 'dev_b', { pageSize: 5 })];
   for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
   let count = 1_000;
+  const stamped = (id: string, line: { id: string }): string => {
+    const stamp = `${id.slice(0, id.lastIndexOf('.'))}.${count++}`;
+    for (const table of ['feed', 'messages']) a.h.db.run(`UPDATE ${table} SET id = ? WHERE id = ?`, [stamp, line.id]);
+    return stamp;
+  };
   const fill = (id: string) => {
     for (let i = 0; i < LINES; i++) {
       a.h.clock.advance(1_000);
-      const line = a.h.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body: `${id} line ${i}` });
-      const stamp = `${id.slice(0, id.lastIndexOf('.'))}.${count++}`;
-      for (const table of ['feed', 'messages']) a.h.db.run(`UPDATE ${table} SET id = ? WHERE id = ?`, [stamp, line.id]);
+      stamped(id, a.h.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body: `${id} line ${i}` }));
     }
   };
   const chat = (id: string) => a.h.chats.create({ id, agentIds: ['ag_mara'], createdBy: 'human', title: id });
-  return { net, a, b, chat, fill };
+  return { net, a, b, chat, fill, stamped };
 }
 
 /** The ids device `from` made become ones of device `to`, as a new number does it (numbers/restamp.ts, lists.ts). */
@@ -69,6 +72,25 @@ test('the ids move while an answer that names the old ones is in hand: no chat a
   assert.deepEqual(lines(b), lines(a));
 });
 
+test('the ids move while the last answer of the chats is in hand: the list changes once, when all lines are here', async () => {
+  const { a, b, chat, fill } = pair();
+  for (const id of ['1.1.100', '1.1.101']) { a.h.clock.advance(1_000); chat(id); fill(id); }
+  let once = false;
+  behind(b, (page) => {
+    if (once || !page.chats || page.chats.next) return;
+    once = true;
+    move([a, b], 1, 6);
+    b.h.bus.emit('ids.moved', { sources: [['1.1', '1.6']] });
+  });
+  const told: Array<[chats: string[], lines: number]> = [];
+  b.h.bus.on('chats.loaded', (event) => { told.push([event.chats.map((one) => one.id).sort(), lines(b).length]); });
+  link(a, b);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.ok(once, 'they moved meanwhile');
+  assert.deepEqual(told, [[['1.6.100', '1.6.101'], 2 * LINES]]);
+  assert.deepEqual(lines(b), lines(a));
+});
+
 test('two chats of the very same time, and the ids of one move while the other is on its way: both arrive whole', async () => {
   const { a, b, chat, fill } = pair();
   a.h.clock.advance(1_000);
@@ -88,20 +110,21 @@ test('two chats of the very same time, and the ids of one move while the other i
   assert.deepEqual(lines(b), lines(a));
 });
 
-test('a read mark that waits for its line waits under the new id of its chat, also when another chat takes the old one', async () => {
-  const { net, a, b, chat } = pair();
+test('a read mark that waits for its line waits on under the new ids of the chat and the line, also when another chat takes the old one', async () => {
+  const { net, a, b, chat, stamped } = pair();
   for (const id of ['1.1.100', '1.6.100']) { a.h.clock.advance(1_000); chat(id); }
   link(a, b);
   for (let i = 0; i < 2; i++) await settle();
   net.part(a, b);
-  const says = (id: string) => { a.h.clock.advance(1_000); return a.h.chats.send({ conversationId: id, authorId: 'ag_mara', authorKind: 'agent', body: `News in ${id}` }); };
+  const says = (id: string) => { a.h.clock.advance(1_000); return stamped(id, a.h.chats.send({ conversationId: id, authorId: 'ag_mara', authorKind: 'agent', body: `News in ${id}` })); };
   const [first, second] = ['1.1.100', '1.6.100'].map(says);
   const mark = (id: string, line: string, l: number) => ({ k: 'reads', id, l, at: a.h.clock.now(), by: a.id, s: { reads: [['human', line]] } });
-  await b.sync.receive([mark('1.1.100', first.id, 9_000), mark('1.6.100', second.id, 9_001)], a.id);
+  await b.sync.receive([mark('1.1.100', first, 9_000), mark('1.6.100', second, 9_001)], a.id);
   for (const pc of [a, b]) pc.sync.core.feed.renamed([...pc.h.db.tx(() => restamp(pc.h.db, new Map(), new Map([[6, 7], [1, 6]]))).moved]);
   assert.deepEqual(chats(b).sort(), ['1.6.100', '1.7.100']);
   const waiting = b.h.db.all<{ key: string; value: string }>("SELECT key, value FROM kv WHERE ns = 'sync.read' ORDER BY key").map((row) => [row.key, JSON.parse(row.value) as string]);
-  assert.deepEqual(waiting, [['1.6.100/human', first.id], ['1.7.100/human', second.id]]);
+  assert.deepEqual([first, second], ['1.1.1000', '1.6.1001']);
+  assert.deepEqual(waiting, [['1.6.100/human', '1.6.1000'], ['1.7.100/human', '1.7.1001']]);
   net.together(a, b);
   a.sync.core.online(b.id);
   b.sync.core.online(a.id);

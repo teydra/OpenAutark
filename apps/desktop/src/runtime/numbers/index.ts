@@ -15,7 +15,7 @@ import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import { newId, type IdPrefix } from '../../shared/ids.ts';
-import { parseStamp, stampOf, type Stamp } from '../../shared/stamp.ts';
+import { movedSources, parseStamp, stampOf, type Stamp } from '../../shared/stamp.ts';
 import { deviceEntries, deviceEntry, memberHere, userEntries } from './entries.ts';
 import { numberMissing, type Given } from './ensure.ts';
 import { join, moveFolders, put, take } from './lists.ts';
@@ -29,8 +29,6 @@ export { selfNumbers } from './store.ts';
 export { mergeNumbers } from './merge.ts';
 
 type Announce = (list: 'users' | 'devices', n: number) => void;
-/** A stamp's source, `u.d` (shared/stamp.ts). */
-const sourceOf = (id: string): string => id.slice(0, id.lastIndexOf('.'));
 
 /**
  * Per database (runtimes in one process never share them): whether new synced things take stamps as ids, and who hears a
@@ -135,8 +133,7 @@ export function createNumbers(deps: NumbersDeps): Numbers {
   const followed = (ids: Renumbered['ids']): void => {
     if (!ids.length) return;
     moveFolders(roots, ids, deps.log);
-    const sources = [...new Map(ids.map(([from, to]): [string, string] => [sourceOf(from), sourceOf(to)]))];
-    try { deps.bus?.emit('ids.moved', { sources }); } catch (error) { deps.log?.warn('numbers: an announcement failed', { error: String(error) }); }
+    try { deps.bus?.emit('ids.moved', { sources: movedSources(ids) }); } catch (error) { deps.log?.warn('numbers: an announcement failed', { error: String(error) }); }
   };
   /** After take or join: the moved ids are followed, every moved number is announced. */
   const settled = (result: Renumbered, what: string): Renumbered => {

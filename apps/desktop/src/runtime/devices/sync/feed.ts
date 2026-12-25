@@ -8,6 +8,7 @@
 // Owns: the table and its triggers. Never: sends, applies or decides access.
 
 import { createHash, randomUUID } from 'node:crypto';
+import { movedSources, stampMover } from '../../../shared/stamp.ts';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
@@ -172,15 +173,10 @@ export class Feed {
     this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
     if (!ids.length) return;
     for (const [from, to] of ids) this.db.run("UPDATE OR REPLACE feed SET id = ? WHERE id = ? AND kind NOT IN ('users', 'devices')", [to, from]);
-    const now = new Map(ids);
-    const kv = new KvRepo(this.db);
-    const waiting = kv.list(READ_WAITS).flatMap((mark) => {
-      const cut = mark.key.indexOf('/'), chat = now.get(mark.key.slice(0, cut));
-      return chat === undefined ? [] : [{ ...mark, moved: chat + mark.key.slice(cut) }];
-    });
+    const kv = new KvRepo(this.db), waiting = kv.list(READ_WAITS), now = stampMover(movedSources(ids)); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
     for (const { key } of waiting) kv.delete(READ_WAITS, key); // all first: an old id can be another chat's new one
-    for (const { moved, value, updatedAt } of waiting) kv.set(READ_WAITS, moved, value, updatedAt);
-    const arrived = new Set(now.values());
+    for (const { key, value, updatedAt } of waiting) kv.set(READ_WAITS, key.split('/').map(now).join('/'), now(String(value)), updatedAt);
+    const arrived = new Set(ids.map(([, to]) => to));
     const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
     for (const { id } of twins) if (arrived.has(id)) this.bumpChat(id);
   }

@@ -32,6 +32,12 @@ export function parseStamp(value: unknown): StampParts | undefined {
   return { user: Number(match[1]), device: Number(match[2]), counter: Number(match[3]) };
 }
 
+/** The sources (`u.d`) that moved with these stamps, each once: a stamp keeps its counter, so they say it for every id of theirs, also one that is no row here. */
+export function movedSources(ids: Iterable<readonly [from: string, to: string]>): Array<[from: string, to: string]> {
+  const sourceOf = (id: string): string => id.slice(0, id.lastIndexOf('.'));
+  return [...new Map([...ids].map(([from, to]): [string, string] => [sourceOf(from), sourceOf(to)]))];
+}
+
 /** The way from an id to the one it has after its user and PC took other numbers (`sources`: "1.1" → "1.6"); its counter stays, and any other text comes back as it is. */
 export function stampMover(sources: Iterable<readonly [from: string, to: string]>): (id: string) => string {
   const by = new Map(sources);
