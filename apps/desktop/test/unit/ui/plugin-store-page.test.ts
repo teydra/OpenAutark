@@ -48,8 +48,8 @@ test('an entry says whose it is, its own words as its own, what it is made of, s
   ]) });
   const text = at.group('settings-plugin-search');
   assert.match(text, /3 plugins, newest first/);
-  assert.match(text, /Tidesby maria-k on GitHubIt says about itself: “High and low water”Has a dashboard that uses the internetIn the store since Jan 5, 2027 · 12 installs, 4 stars from 3 people, not checkedA newer version comes out on Jan 12, 2027/);
-  assert.match(text, /Dice.*?Has a program that can do everything on this PC that you canIn the store since Jan 5, 2027 · 1 install, 1 star from 1 person, not checked/);
+  assert.match(text, /Tidesby maria-k on GitHubIt says about itself: “High and low water”Has a dashboard that uses the internetIn the store since Jan 5, 2027 · 12 installs, 4 of 5 stars from 3 people, not checkedA newer version comes out on Jan 12, 2027/);
+  assert.match(text, /Dice.*?Has a program that can do everything on this PC that you canIn the store since Jan 5, 2027 · 1 install, 1 of 5 stars from 1 person, not checked/);
   assert.match(text, /Plainby maria-k on GitHubHas a dashboardIn the store since Jan 5, 2027Install$/, 'no counts, no empty words');
   assert.doesNotMatch(at.text(), /verified|\bsafe\b|trusted by/i);
   assert.deepEqual(at.links()[0], ['Tides by maria-k on GitHub', REPO]);
@@ -59,13 +59,17 @@ test('an entry says whose it is, its own words as its own, what it is made of, s
 
 test('the search asks once when the typing rests, and an answer that comes late never replaces a newer one', async () => {
   const waiting: Record<string, (found: ReturnType<typeof answer>) => void> = {};
-  const at = await page({ list: [], store: (query) => (query ? new Promise((resolve) => { waiting[query] = resolve; }) : answer([offered('newest')])) });
+  const at = await page({ list: [], restsByHand: true, store: (query) => (query ? new Promise((resolve) => { waiting[query] = resolve; }) : answer([offered('newest')])) });
   assert.deepEqual(at.sent('plugins.find'), [{}]);
   for (const text of ['w', 'wa', 'wat', 'water']) { at.type(text); await settle(20); } // each letter is drawn, as when a person types
+  assert.deepEqual(at.sent('plugins.find'), [{}], 'nothing while the typing goes on');
+  at.rest();
   await until(() => 'water' in waiting);
   assert.deepEqual(at.sent('plugins.find'), [{}, { query: 'water' }], 'not once per letter');
   assert.match(at.text(), /Looking….*Newest/, 'what was found stays until the answer is here');
   at.type('water plants');
+  await settle();
+  at.rest();
   await until(() => 'water plants' in waiting);
   waiting['water plants']!(answer([offered('garden')]));
   await settle();
@@ -164,8 +168,8 @@ test('a new version: what grew, the changes, the files changed here, new code; n
   const at = await page({ list: [fromStore({ update: { since: '2027-01-12' } })], store: () => answer([offered('tides')]), install: [look({ program: true, ask: true, update }), done] });
   assert.deepEqual(at.sent('plugins.install'), []);
   await at.click('New version of Tides');
-  assert.match(at.text(), /Update Tides by maria-k\? New in this version: a program of its own\..*It has a program of its own.*A new version is new code\. It can do everything on this PC that your own programs can\.2 of its files were changed here\. They go to the Recycle Bin, with the old folder\. Files added here stay\./);
-  assert.doesNotMatch(at.text().split('Update Tides by')[1]!, /A dashboard can read/, 'what it could do before is not read out again');
+  assert.match(at.text(), /Update Tides by maria-k\? New in this version: a program of its own\..*It has a program of its own.*2 of its files were changed here\. They go to the Recycle Bin, with the old folder\. Files added here stay\./);
+  assert.doesNotMatch(at.text().split('Update Tides by')[1]!, /A dashboard can read|A new version is new code/, 'neither what it could do before nor the new program a second time');
   await at.follow('What changed, on GitHub');
   assert.deepEqual(at.sent('openExternal'), [update.changes]);
   assert.equal(at.off('Update'), true);
@@ -177,6 +181,9 @@ test('a new version: what grew, the changes, the files changed here, new code; n
   await small.click('New version of Tides');
   assert.doesNotMatch(small.text(), /New in this version|new code|changed here|I trust/);
   assert.equal(small.off('Update'), false);
+  const had = await page({ list: [fromStore({ update: { since: '2027-01-12' } })], store: () => answer([]), install: [look({ program: true, ask: true, update: { grew: [], changes: update.changes, changedHere: 0 } })] });
+  await had.click('New version of Tides');
+  assert.match(had.text(), /Update Tides by maria-k\? ?A new version is new code\. It can do everything on this PC that your own programs can\./, 'a program it had before is new code too');
   const online = await page({ list: [fromStore({ update: { since: '2027-01-12' } })], store: () => answer([]), install: [look({ internet: true, ask: true, update: { grew: [], changes: update.changes, changedHere: 0 } })] });
   await online.click('New version of Tides');
   assert.match(online.text(), /Update Tides by maria-k\?[^?]*internet[^?]*I trust maria-k with this/, 'the box says what it is for, also when nothing grew');

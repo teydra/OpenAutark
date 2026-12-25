@@ -85,11 +85,18 @@ export interface Setup {
   install?: (ResultOf<'plugins.install'> | (() => ResultOf<'plugins.install'>))[];
   /** The plugin the address names. */
   entry?: string;
+  /** The typing rests when the test says so (`rest`), not when time has passed: on a busy PC two letters can be far apart. */
+  restsByHand?: true;
 }
 
 export async function page(setup: Setup = {}) {
   const calls: [string, unknown][] = [];
   const landed: string[] = [];
+  /** The page's long timers while `restsByHand`; short ones belong to the drawing and run by themselves. */
+  const held = new Map<number, () => void>();
+  let timers = 0;
+  const later = (run: () => void, ms = 0) => { if (!setup.restsByHand || ms < 200) return setTimeout(run, ms); held.set(timers += 1, run); return timers; };
+  const never = (timer: number | NodeJS.Timeout | undefined) => { if (typeof timer === 'number') held.delete(timer); else clearTimeout(timer); };
   /** An element as the switch's button, a picture and the address need it. */
   const element = (name: string): Node => {
     const node = new Node(name);
@@ -98,7 +105,7 @@ export async function page(setup: Setup = {}) {
   const body = new Node('body');
   const context: Record<string, unknown> = {
     document: Object.assign(new Node('#document'), tinyDocument, { body, activeElement: body, querySelector: () => null, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
-    console, URL, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
+    console, URL, setTimeout: later, clearTimeout: never, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows', entry: setup.entry,
     may: (method: string) => !setup.not?.includes(method) && (method !== 'plugins.find' || setup.store !== undefined),
     shell: setup.picks === false ? undefined : { files: { pickFolder: async (purpose: string) => { calls.push(['pickFolder', purpose]); return setup.picks ?? null; } } },
@@ -167,6 +174,8 @@ export async function page(setup: Setup = {}) {
     search: () => root.all('input').find((one) => one.attributes['aria-label'] === 'Search the store') as (Node & { value?: string }) | undefined,
     /** Types into the search without waiting for anything. */
     type(text: string) { this.search()!.fire('input', { currentTarget: { value: text }, target: { value: text } }); },
+    /** The typing rests: what waited for it goes on. */
+    rest() { const runs = [...held.values()]; held.clear(); for (const run of runs) run(); },
     async tick(checked = true) {
       const box = root.all('input').find((one) => (one.attributes.type ?? (one as unknown as { type?: string }).type) === 'checkbox' && one.parentNode?.attributes.class?.includes('store-line'));
       assert.ok(box, 'a box to tick');

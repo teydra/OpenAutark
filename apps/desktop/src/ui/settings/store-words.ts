@@ -42,11 +42,11 @@ export function madeOf(plugin: Pick<StorePlugin, 'dashboard' | 'program' | 'inte
   return plugin.dashboard ? `Has a dashboard${online}` : '';
 }
 
-/** "12 installs, 4 stars from 3 people, not checked": keys anybody can make stand behind them, so the last words stay. */
+/** "12 installs, 4.3 of 5 stars from 3 people, not checked": keys anybody can make stand behind them, so the last words stay. */
 export function counts(plugin: Pick<StorePlugin, 'installs' | 'stars' | 'votes'>): string {
   const said = [
     ...(plugin.installs ? [many(plugin.installs, 'install', 'installs')] : []),
-    ...(plugin.stars !== undefined && plugin.votes ? [`${many(plugin.stars, 'star', 'stars')} from ${many(plugin.votes, 'person', 'people')}`] : []),
+    ...(plugin.stars !== undefined && plugin.votes ? [`${plugin.stars.toLocaleString('en-US')} of 5 stars from ${many(plugin.votes, 'person', 'people')}`] : []),
   ];
   return said.length ? [...said, 'not checked'].join(', ') : '';
 }
@@ -73,7 +73,7 @@ export const changedText = (count: number): string => (count === 1
   ? `1 of its files was changed here. It goes to ${BIN}, with the old folder. Files added here stay.`
   : `${count} of its files were changed here. They go to ${BIN}, with the old folder. Files added here stay.`);
 
-/** Said of every update of a plugin with a program. */
+/** Said of an update of a plugin that had a program before; of a new program its own sentence says it already. */
 export const NEW_CODE = `A new version is new code. It can do everything on ${thePc} that your own programs can.`;
 
 const REASON: Record<Out, string> = { harmful: ' because it does harm', broken: ' because it does not work', name: ' because of its name', other: '' };

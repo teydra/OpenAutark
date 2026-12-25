@@ -35,7 +35,7 @@ function linesOf(look: StoreLook): string[] {
   const added = accessOf({ program: isNew('program'), dashboard: isNew('dashboard') || isNew('internet'), internet: look.internet }, thePc);
   return [
     ...(update.grew.length ? [grewText(update.grew), ...added] : look.ask && !look.program ? access : []), // what the tick is for
-    ...(look.program ? [NEW_CODE] : []),
+    ...(look.program && !isNew('program') ? [NEW_CODE] : []),
     ...(look.program && secureMode() ? ['It runs only after a new yes on this page.'] : []),
     ...(update.changedHere ? [changedText(update.changedHere)] : []),
   ];
