@@ -431,7 +431,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
   const bubble: BubbleWiring = wireBubble({ BrowserWindow, session, screen, globalShortcut, nativeImage }, {
-    rpc: link.rpc, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line),
+    rpc: link.rpc, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line), loaderCss: () => readFileSync(paths.loaderCss, 'utf8'),
     file: testMode ? path.join(paths.data, 'float-bar.json') : bubblePlaceFile(app.getPath('appData'), productName, app.isPackaged), // 18.12.2026: one place per person, as there is one bubble
     oldFile: path.join(companies?.first ?? paths.data, 'float-bar.json'), // the one from before
     lock: { platform, home: os.homedir(), product: productName, packaged: app.isPackaged }, first: !company, wayland, testMode,

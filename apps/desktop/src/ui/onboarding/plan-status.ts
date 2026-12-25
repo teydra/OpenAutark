@@ -9,7 +9,7 @@ import { isPlanSignedIn, type PlanProvider, type PlanView } from './plan-setup.t
 export const planFlow = signal<{ view?: PlanView; running: PlanProvider | null }>({ running: null });
 
 /**
- * A plan's button waits (disabled, "Working…") only while its flow installs or starts the sign-in. Once the sign-in waits for
+ * A plan's button waits (disabled, the loader) only while its flow installs or starts the sign-in. Once the sign-in waits for
  * the browser it works again: Stanislaus 20.12.2026 closed the browser by accident and wants "wenn ich auf den Button klicke
  * einfach ein neuer Browser aufgeht" – the click starts the flow over and the runtime opens a fresh sign-in.
  */

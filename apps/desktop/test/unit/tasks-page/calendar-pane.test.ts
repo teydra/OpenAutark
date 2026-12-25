@@ -12,7 +12,7 @@ const stubs: Record<string, string> = {
   'lib/store.ts': 'export const isMobile = { value: false }, todoClock = { value: 0 };',
   'lib/header.tsx': 'export const Header = () => null;',
   'lib/ui.tsx': `import { h } from 'preact';
-    export const Icon = () => null, IconButton = p => h('button', { 'aria-label': p.label, onClick: p.onClick });`,
+    export const Icon = () => null, IconButton = p => h('button', { 'aria-label': p.label, onClick: p.onClick }), Spinner = () => h('span', {}, 'LOADER');`,
   'shell/connection-line.ts': 'export const notLoaded = { value: globalThis.waiting };',
   'tasks/TaskInput.tsx': 'export const TaskInput = () => null;',
   'tasks/TodoRow.tsx': 'export const TodoRow = () => null;',
@@ -78,10 +78,10 @@ function fixture(desktop = false, waiting: string | null = null) {
   return { page, mount, show, act, windowOf, calls, answer };
 }
 
-test('an empty list says "Nothing to do." only once data was shown; before that it says what it waits for', () => {
+test('an empty list says "Nothing to do." only once data was shown; before that it loads or says what it waits for', () => {
   const said = (waiting: string | null) => fixture(false, waiting).mount().root.all('p').find((p) => p.attributes.class === 'tasks-empty')?.textContent;
   assert.equal(said('Waiting for Office-PC…'), 'Waiting for Office-PC…');
-  assert.equal(said('Loading…'), 'Loading…');
+  assert.equal(said(''), 'LOADER');
   assert.equal(said(null), 'Nothing to do.');
 });
 
