@@ -62,7 +62,7 @@ import type { AcpLaunch } from '../engines/acp/process.ts';
 import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { applySwitches } from './switches.ts';
+import { applySwitches, firstWord, noteRemoved, ownAtFirst, reusable } from './switches.ts';
 import { offersDefault, SignerMarks } from './signer.ts';
 import { claimDefault, recordHome, withdrawHome } from './home-access.ts';
 
@@ -120,13 +120,13 @@ export class AccountServiceImpl implements AccountServiceContract {
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, db: deps.db, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, db: deps.db, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), reusable: (account) => reusable(account, deps.numbers), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
     });
-    if (!deps.demo) this.signers.recover(this.repo.list());
+    if (!deps.demo) { this.signers.recover(this.repo.list()); for (const account of ownAtFirst(deps, this.repo.list())) this.repo.save(account); } // whose alone the plans from before are
     this.removed = new RemovedLogins({
       db: deps.db, app: deps.demo ? undefined : deps.app, numbers: deps.numbers, accounts: deps.paths.accounts, list: () => this.repo.list(), drop: async (id) => { if (this.repo.get(id)) await this.remove(id); }, move: async (id) => { await this.forSignIn(id, {}); void this.monitor.checkNow(id); },
       env: () => this.env(), homeDir: () => deps.homeDir ?? os.homedir(), now: () => this.now(), log: deps.log, call: deps.callCompany,
@@ -239,7 +239,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       id: newId('acc', this.now()), provider, label: PROVIDER_NAMES[provider] ?? provider, auth: 'none', state: 'unknown',
       priority: samePriority, enabled: true, detected: false, createdAt: this.now(),
       // U14: a new plan is its user's alone (all of their PCs) until they choose "Everyone".
-      ...(patch.auth === 'cli' ? { thisPcOnly: true } : {}), ...patch,
+      ...(patch.auth === 'cli' ? firstWord(this.deps, this.now()) : {}), ...patch,
     };
   }
 
@@ -274,7 +274,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `credits` (B-083): a plan's monthly API credits; on an API key it frees the key of the paid lock (repo.ts), so rpc/handlers/providers.ts decides who sets it. */
-  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>>): Account {
+  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { ceos?: boolean }): Account {
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {
@@ -282,7 +282,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.file?.has(id)) this.file.rename(id, next.label);
     }
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
-    applySwitches(account, next, patch); // credits, extra usage, this PC only, plan voice (switches.ts)
+    applySwitches(account, next, patch, this.deps, this.now()); // credits, extra usage, who uses a plan (switches.ts)
     if (typeof patch.enabled === 'boolean') { next.enabled = patch.enabled; if (!patch.enabled) next.state = 'disabled'; else if (next.state === 'disabled') next.state = 'unknown'; }
     const saved = this.save(next);
     // switched back on: checked again at once ('unknown' until the check answers – Settings says "Checking…")
@@ -337,20 +337,20 @@ export class AccountServiceImpl implements AccountServiceContract {
     const account = this.require(id);
     if (this.file?.has(id)) { this.file.remove(id); return; } // the file's sync takes the account out; its key stays in the catalog
     const everywhere = options.everywhere === true && this.removed.note(account); // first: when that cannot be kept, nothing is removed
-    await this.signIns.cancel(id);
+    const ended = this.signIns.cancel(id); if (!options.synced) await ended; // a synced one goes within the sync's own write (apply.ts), else its line would say this PC removed it
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
     if (options.synced && account.home) { // first, and whether or not its files can go (devices/sync/login-cleanup.ts)
       try { withdrawHome(this.deps.app, this.homes.itself(account).home!); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
     }
     this.forget(account, options);
-    if (everywhere) await this.removed.spread([account]).then(() => void this.otherPcs?.tellRemoved());
+    await (everywhere ? this.removed.spread([account]).then(() => void this.otherPcs?.tellRemoved()) : ended);
   }
 
   /** `twinOf`: the row that stays for this login (twins.ts) – no linked PC loses its row. */
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
     this.resets.forget(account.id);
-    this.repo.remove(account.id);
+    this.repo.remove(account.id); if (!synced && !twinOf) noteRemoved(this.deps, account.id);
     // detection must not add it back; a twin's login is the kept row's
     this.dismissed.addAccount(this.homes.itself(account), twinOf ? undefined : { who: () => planWho(account, this.env(), this.deps.homeDir), everywhere: !synced });
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });

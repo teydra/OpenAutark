@@ -4,6 +4,7 @@
 // Never: imports electron (index.ts passes app.getAppPath()/getPath values in), creates files.
 
 import path from 'node:path';
+import { REST_ONLY_FLAG } from './launcher.ts';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
 import { thisSandbox } from '../host/linux-sandbox.ts';
 
@@ -11,6 +12,7 @@ export interface AppPaths {
   /** Directory holding package.json, app/, resources/, assets/ (app.asar when packaged). */
   root: string;
   preload: string;
+  localUsersPreload: string; // the private user picker, not the company window
   meetingPreload: string; // an agent's meeting window (main/meeting-window.ts)
   sitePreload: string; // the person's website tabs (main/workspace-browser.ts)
   runtime: string;
@@ -21,6 +23,7 @@ export interface AppPaths {
   previewPage: string;
   picturePage: string; // what an agent shows in a call (main/picture-window.ts)
   bridgePage: string; // the page that carries a call's sound into an outside meeting (main/bridge-window.ts)
+  loaderCss: string; // the loader's movement for the bubble's page (main/float-bar-page.ts)
   data: string; // userData
   /** Main's folder for the preview copies being written (the runtime stores each and removes it). */
   previews: string;
@@ -41,6 +44,7 @@ export function appPaths(input: PathInput): AppPaths {
   return {
     root,
     preload: path.join(build, 'preload.cjs'),
+    localUsersPreload: path.join(build, 'local-users.cjs'),
     meetingPreload: path.join(build, 'meeting.cjs'),
     sitePreload: path.join(build, 'site.cjs'),
     runtime: path.join(build, 'runtime.mjs'),
@@ -50,6 +54,7 @@ export function appPaths(input: PathInput): AppPaths {
     previewPage: path.join(build, 'media-preview-page.js'),
     bridgePage: path.join(build, 'meeting-bridge-page.js'),
     picturePage: path.join(build, 'call-picture-page.js'),
+    loaderCss: path.join(build, 'loader.css'),
     data,
     previews: path.join(data, 'previews'),
     blobs: path.join(data, 'blobs'),
@@ -90,19 +95,20 @@ export function appInfo(input: AppInfoInput): AppInfo {
  * Command-line flags main understands. `--background`: start with tray and runtime, no window;
  * `--launcher` (B-044): started by the OS launcher – launcher.ts decides at once whether to go on;
  * `--restarted`: the Windows task's start after an unexpected close handed over to this one (its notice);
- * `--sign-in`: started by the Linux autostart entry.
+ * `--sign-in`: started by the Linux autostart entry; `--rest-only`: an automatic wake, never an explicit start.
  */
-export function launchFlags(argv: readonly string[]): { background: boolean; launcher: boolean; restarted: boolean; signIn: boolean } {
-  return { background: argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted'), signIn: argv.includes('--sign-in') };
+export function launchFlags(argv: readonly string[]): { background: boolean; launcher: boolean; restarted: boolean; signIn: boolean; restOnly?: true } {
+  const restOnly = argv.includes(REST_ONLY_FLAG);
+  return { ...(restOnly ? { restOnly: true as const } : {}), background: restOnly || argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted'), signIn: argv.includes('--sign-in') };
 }
 
 /**
  * A start that found this company's app already here. One that comes while it is ending starts it anew afterwards (shutdown.ts
  * startAgain) – not the launcher's: there the wake helper does. Any other shows the window, unless it is a background start.
  */
-export function secondStart(argv: readonly string[], running: { startAgain(window: boolean): boolean } | null, show: () => void): void {
-  const { background, launcher } = launchFlags(argv);
-  if (!launcher && running?.startAgain(!background)) return;
+export function secondStart(argv: readonly string[], running: { startAgain(window: boolean | 'rest'): boolean } | null, show: () => void): void {
+  const { background, launcher, restOnly } = launchFlags(argv);
+  if (!launcher && running?.startAgain(restOnly ? 'rest' : !background)) return;
   if (!background) show();
 }
 

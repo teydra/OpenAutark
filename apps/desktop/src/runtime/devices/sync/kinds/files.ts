@@ -8,13 +8,14 @@
 // entry) says what this PC holds; the one scanner (files/scan.ts) finds changes by size, mtime and ctime, then by hash, and its
 // guard keeps every look, piece served, pull and removal off a path that leads through a link (never a change, never a
 // failure). A change is seen by the data folder watcher's tap (when there is one) and the owners' events within a second,
-// and every root is looked at again before each link-up (refresh). Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one
-// goes out only while it is the text the app accepted, its entry hashes exactly that text, and a pulled one is accepted
-// (security/topics.ts) before it is put in place. The merge rule is in the write: the newer version wins (the unit's
-// version order; at the first sync the older device's); a file saved here since its last look is a change of its own –
-// the later writer wins (over a removal too), and one saved here while its pull ran stays – what stays travels back ('kept'). A pull that
-// failed is answered as failed and comes again (engine retry, then the next link-up). What arrives for one path is written
-// one after the other: two runs side by side (a link that moved, two PCs) never take each other's file for a save here.
+// and every root is looked at again before each link-up (refresh); one pass runs and one waits, however many are asked for
+// (scans.ts), and both end with the sync. Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one goes out only while it is the text the app accepted, its
+// entry hashes exactly that text, and a pulled one is accepted (security/topics.ts) before it is put in place. The merge
+// rule is in the write: the newer version wins (the unit's version order; at the first sync the older device's); a file
+// saved here since its last look is a change of its own – the later writer wins (over a removal too), and one saved here
+// while its pull ran stays – what stays travels back ('kept'). A pull that failed is answered as failed and comes again
+// (engine retry, then the next link-up). What arrives for one path is written one after the other: two runs side by side
+// (a link that moved, two PCs) never take each other's file for a save here.
 // One that waits too long for its turn is answered as failed, so nothing else waits with it.
 // Owns: the manifest, the scans and the pulls of the root `data`. Never: writes outside the root or through a link.
 
@@ -35,6 +36,7 @@ import { linkOf } from '../home.ts';
 import { Waits, bring } from '../lane.ts';
 import { homePiece } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
+import { scanLine } from './scans.ts';
 import { SHA256, unref } from '../../basics.ts';
 
 const DATA = ROOTS.data;
@@ -63,8 +65,9 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
-  let scanning: Promise<unknown> = Promise.resolve();
   const turns = keyedQueue();
+  /** The sync is switched off and takes no change any more: a pass ends then, and what it has not told is found after the next start. */
+  let ended = false;
   /** One write per path at a time. The one before may hang on a dead link: then this one gives up its turn (TURN_MS). */
   const inTurn = <T>(rel: string, job: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
     let over = false;
@@ -103,12 +106,15 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     return { sha: createHash('sha256').update(accepted).digest('hex'), size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs };
   };
 
-  /** Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. */
-  const check = async (rel: string, guardOf = guards()): Promise<boolean> => {
+  /**
+   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. `heard`: whether the
+   * change is still taken – if not, no entry is written, or no later look would tell of it.
+   */
+  const check = async (rel: string, guardOf = guards(), heard = () => true): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
     const old = kv.get<Seen>(NS, rel);
     const now = await lookAt(rel, old, guardOf(rel));
-    if (now === undefined || now === 'skip') return false;
+    if (now === undefined || now === 'skip' || !heard()) return false;
     if (now === 'gone') {
       if (!old?.sha) return false;
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
@@ -123,8 +129,13 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const savedLater = async (rel: string, at: number, guardOf = guards()): Promise<boolean> =>
     await check(rel, guardOf) && Math.floor(kv.get<Seen>(NS, rel)?.mtime ?? 0) >= at;
 
-  /** Every file under `root` (a top of the root, a folder in one, or one file) plus the removed ones it had: those that changed. */
-  const scan = async (root: string): Promise<string[]> => {
+  /**
+   * Every file under `root` (a top of the root, a folder in one, or one file) plus the removed ones it had. Each that
+   * changed goes to the engine before the next is looked at: its new entry stands here already, so no later look would
+   * tell of it again when the app closes in between.
+   */
+  const scan = async (root: string, changed: Changed): Promise<void> => {
+    if (ended) return;
     const rels = new Set<string>();
     const guardOf = guards();
     for (const top of DATA.tops.filter((name) => name === root || name.startsWith(`${root}/`) || root.startsWith(`${name}/`))) {
@@ -137,22 +148,15 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
       if (!info?.isDirectory() || rels.size >= MAX_FILES) continue; // a link to a folder is none: never followed
       for (const rel of await walk(file, { carries: (below) => DATA.carries(`${start}/${below}`) }, MAX_FILES - rels.size)) rels.add(`${start}/${rel}`);
     }
-    for (const row of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND (key = ? OR substr(key, 1, ?) = ?)', [NS, root, [...root].length + 1, `${root}/`])) rels.add(row.key);
-    const changed: string[] = [];
+    for (const rel of kv.tree(NS, root)) rels.add(rel);
     for (const rel of rels) {
-      try { if (await check(rel, guardOf)) changed.push(rel); } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
+      if (ended) return;
+      try {
+        if (await check(rel, guardOf, () => !ended)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
+      } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
     }
-    return changed;
   };
-
-  /** Scans `roots` one job at a time and hands every change to the engine. */
-  const scanRoots = (roots: readonly string[], changed: Changed): Promise<void> => {
-    const run = scanning.then(async () => {
-      for (const root of roots) for (const rel of await scan(root)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
-    });
-    scanning = run.catch(() => undefined);
-    return run;
-  };
+  const scanRoots = scanLine(scan);
 
   /** Whether the file changed here since `mine` was stored (a save while its pull ran): told by its bytes, not its times. */
   const changedHere = (rel: string, file: string, mine: Seen | undefined): boolean => {
@@ -228,6 +232,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     emit: () => {}, // the file's owner hears its folder
     refresh: (changed) => scanRoots(DATA.tops, changed),
     listen: (changed: Changed) => {
+      ended = false;
       const queued = new Set<string>();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const soon = (rel: string) => {
@@ -246,7 +251,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         bus.on('agent.upserted', (agent) => soon(`agents/${agent.id}`)),
       ];
       if (options.tap) offs.push(options.tap((name, parts) => soon([name, ...(parts ?? [])].join('/'))));
-      return () => { for (const off of offs) off(); if (timer) clearTimeout(timer); };
+      return () => { ended = true; for (const off of offs) off(); if (timer) clearTimeout(timer); };
     },
   };
 }

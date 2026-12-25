@@ -36,6 +36,8 @@ public final class ShellDoor extends ContentProvider {
         IBinder before;
         try {
             came.linkToDeath(() -> gone(came), 0);
+            long off = extras.getLong(ShellHelper.OFF, -1);
+            if (off >= 0) ShellState.helperSwitchedOff(context, off); // before the helper counts as here: a look may wait for just this word
             synchronized (LOCK) { before = helper; helper = came; LOCK.notifyAll(); }
         } catch (RemoteException dead) { return Bundle.EMPTY; }
         if (before != null && before != came) tell(before);
@@ -83,12 +85,19 @@ public final class ShellDoor extends ContentProvider {
         ask(ShellHelper.TRUST, in -> { in.writeString(bssid); in.writeString(ssid); }, out -> "");
     }
 
-    /** Opens Android's pairing without its window, for the one who knows the code: its port, 0 when it did not open. */
-    static int pairing(String name, String code) throws IOException {
-        return ask(ShellHelper.PAIR, in -> { in.writeString(name); in.writeString(code); }, Parcel::readInt);
+    /** Opens Android's pairing without its window, for the one who knows the code: its port, 0 when none showed. `search`: the app then looks
+     *  for the announced one, so it opens also where the helper cannot read the ports. */
+    static int pairing(String name, String code, boolean search) throws IOException {
+        return ask(ShellHelper.PAIR, in -> { in.writeString(name); in.writeString(code); in.writeInt(search ? 1 : 0); }, Parcel::readInt);
     }
 
     static void pairingEnds() throws IOException { ask(ShellHelper.PAIRED, in -> { }, out -> ""); }
+
+    /** The app has wireless debugging on for some seconds, or off again: should it end in between, the helper switches it off. A helper from
+     *  before an update may not know this yet, and the app does it all the same. */
+    static void lend(boolean on) {
+        try { ask(ShellHelper.LEND, in -> in.writeInt(on ? 1 : 0), out -> ""); } catch (IOException old) { /* the note on disk stays (ShellState.wirelessOurs) */ }
+    }
 
     static void unpair(String fingerprint) throws IOException { ask(ShellHelper.UNPAIR, in -> in.writeString(fingerprint), out -> ""); }
 

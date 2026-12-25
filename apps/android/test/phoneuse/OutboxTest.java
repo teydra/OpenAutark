@@ -96,6 +96,7 @@ public final class OutboxTest {
             lift(new File(root, "lift"));
             lostAnswer(new File(root, "lost"));
             offlineTask(new File(root, "offline"));
+            offlinePick(new File(root, "pick"));
             refusals(new File(root, "refused"));
             refusedAfterUpload(new File(root, "refused-upload"));
             order(new File(root, "order"));
@@ -505,6 +506,53 @@ public final class OutboxTest {
 
     /** 2#19 (#56 "where are the tasks I gave via the bubble?"): a task sent with no link waits on the disk, survives the
      *  process, and becomes exactly one to-do from the phone once the link stands again. */
+    private static void offlinePick(File folder) throws Exception {
+        Outbox box = new Outbox(folder);
+        File cache = new File(folder.getParentFile(), "picked-copy");
+        Files.write(cache.toPath(), new byte[] { 7, 4 });
+        File file = box.pick(cache);
+        Outbox.Part part = new Outbox.Part("photo.png", "image/png", file);
+        try {
+            box.put("a", "", List.of(part, new Outbox.Part("gone", "text/plain", cache)), 1);
+            throw new AssertionError("a missing file must abort the Send");
+        } catch (java.io.IOException failed) {
+            check(file.isFile() && box.isEmpty(), "a failed handover leaves the private copy");
+        }
+        Outbox.Draft before = new Outbox.Draft("caption", 7, null, null, Json.map("place", "a",
+                "picks", List.of(Json.map("file", file.getName(), "size", 2, "chat", "private"))));
+        box.keepDraft(before);
+        Outbox.Entry entry = box.put("a", "caption", List.of(part), 2, Json.map("chat", "private"));
+        Link link = new Link();
+        link.up = false;
+        check(!file.exists() && box.round(link, "a").waiting, "offline Send takes ownership");
+        // Simulate process death at both sides of unlink, before draftSent() gets its turn.
+        for (boolean sourceRemains : List.of(true, false)) {
+            if (sourceRemains) Files.write(file.toPath(), new byte[] { 7, 4 });
+            new Outbox(folder).keepDraft(before);
+            Outbox restart = new Outbox(folder);
+            Outbox.Draft clean = restart.draft();
+            check(clean.text.isEmpty() && !clean.sync.containsKey("picks") && !file.exists()
+                    && restart.picked(file.getName(), 2) == null, "claimed bytes and caption never return to the draft");
+            check("caption".equals(restart.entries().get(0).text), "the queue still owns the caption");
+        }
+        Outbox again = new Outbox(folder);
+        link.up = true;
+        check(again.round(link, "b").sent.isEmpty() && link.calls.isEmpty(), "not the other company's link");
+        link.refuseCode = "forbidden";
+        check(again.round(link, "a").held.size() == 1, "a refusal keeps the whole entry for a manual retry");
+        Outbox fresh = new Outbox(folder);
+        Outbox.Entry held = fresh.waiting("a").get(0);
+        check(held.clientId.equals(entry.clientId) && !fresh.has("a"), "same entry, no retry loop");
+        fresh.release(held);
+        link.refuseCode = null;
+        Outbox.Round result = fresh.round((method, params) -> {
+            check("private".equals(params.get("conversationId")), "upload and send both scoped to the chat");
+            if (method.equals("files.uploadChunk")) check("BwQ=".equals(params.get("dataBase64")), "original bytes");
+            return link.call(method, params);
+        }, "a");
+        check(result.sent.size() == 1 && link.stored == 1 && fresh.isEmpty(), "confirmed delivery clears the private copy");
+    }
+
     private static void offlineTask(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
         Outbox.Entry entry = outbox.put(HERE, "Book the dentist", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1, 2})), 1);

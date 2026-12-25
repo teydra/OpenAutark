@@ -9,6 +9,7 @@ import android.os.Process;
 import android.util.Log;
 import android.webkit.WebView;
 import com.teydralab.autark.android.phonepc.PhonePc;
+import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -50,6 +51,7 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();
                 said(no, "agreed"); return;
             case "bubble-call": said(no, bubbleCall()); return;
+            case "bubble-early": early(no); return;
             case "bubble-end": said(no, bubbleEnd()); return;
             default: said(no, "failed: unknown");
         }
@@ -67,6 +69,22 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             press(bubble, "call");
             return "calls " + chat;
         } catch (ReflectiveOperationException error) { return "failed: " + error; }
+    }
+
+    /** Time the two real button handlers on the phone, not two adb round trips. Only a pending End counts. */
+    private static void early(String no) {
+        String call = bubbleCall();
+        if (!call.startsWith("calls ")) { said(no, call); return; }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                DotCall dot = DotCall.PHONE;
+                long ms = android.os.SystemClock.elapsedRealtime() - own(dot, "askedAt").getLong(dot);
+                boolean pending = own(dot, "asked").getBoolean(dot) && !own(dot, "pageCall").getBoolean(dot);
+                String end = bubbleEnd();
+                if (pending && end.equals("ended") && own(dot, "unwanted").getBoolean(dot)) said(no, call + " pending " + ms);
+                else said(no, "failed: not a pending End at " + ms + " ms: " + end);
+            } catch (ReflectiveOperationException error) { said(no, "failed: " + error); }
+        }, 1000);
     }
 
     /** The bubble's Call pressed while its call runs: End. */

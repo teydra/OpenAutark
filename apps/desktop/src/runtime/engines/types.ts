@@ -241,6 +241,8 @@ export interface Engine {
    * prompt and waits; the first line brings the ref it answers. Absent: the first line opens the session.
    */
   keepOpen?(input: KeepOpenInput): Promise<{ ref: string; generation: number }>;
+  /** Whether the process of such a conversation still runs: memory relief, room for another one or a new version may have ended it. Absent: not known. */
+  keeps?(ref: string): boolean;
   /** Free processes (idle kill / shutdown). */
   dispose(): Promise<void>;
   /**

@@ -68,6 +68,8 @@ export interface PhoneBridgeDeps {
 /** How long a live phone has to answer that it heard the leave (an older app does not answer). */
 const HEARD_MS = 3_000;
 
+const keyOf = (pub: Uint8Array): string => Buffer.from(pub).toString('base64url');
+
 /** The device id behind a key, when it is a phone that may link here. */
 type Trust = (pub: Uint8Array, id: string, rows: unknown[]) => string | undefined | Promise<string | undefined>;
 
@@ -110,9 +112,12 @@ export class PhoneBridge {
     await this.serve(tunnel, 'relay', (pub) => (Buffer.compare(pub, expected) === 0 && (this.deps.links.may?.(record.id) !== false || this.deps.left?.(record.publicKey!) !== undefined) ? record.id : undefined));
   }
 
-  /** F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone (P5: or one its row admits); its device id. */
-  async acceptDirect(socket: SocketLike): Promise<string> {
-    return (await this.serve(socket, 'direct', (pub, id, rows) => this.acceptedOrRow(pub, id, rows))).peerId;
+  /**
+   * F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone (P5: or one its row admits); its device id.
+   * `only` (a door, http/door.ts) refuses every other key in the handshake itself: afterwards the channel would serve already.
+   */
+  async acceptDirect(socket: SocketLike, only?: (key: string) => boolean): Promise<string> {
+    return (await this.serve(socket, 'direct', (pub, id, rows) => (only && !only(keyOf(pub)) ? undefined : this.acceptedOrRow(pub, id, rows)), only)).peerId;
   }
 
   /** P5: a tunnel of a phone unknown here – its row signed by a device of my list admits it, then the same channel. */
@@ -174,24 +179,25 @@ export class PhoneBridge {
     return this.deps.left?.(record.publicKey) ? record.id : undefined;
   }
 
-  private async serve(socket: SocketLike, path: PhonePath, trust: Trust): Promise<SecureChannel> {
+  private async serve(socket: SocketLike, path: PhonePath, trust: Trust, only?: (key: string) => boolean): Promise<SecureChannel> {
     let done: (() => void) | undefined;
     const known: Trust = async (pub, id, rows) => {
       const deviceId = await trust(pub, id, rows);
       if (deviceId !== undefined) done ??= this.deps.links.expect?.(deviceId);
       return deviceId;
     };
-    try { return await this.proven(socket, path, known, trust); } finally { done?.(); }
+    try { return await this.proven(socket, path, known, trust, only); } finally { done?.(); }
   }
 
-  private async proven(socket: SocketLike, path: PhonePath, known: Trust, trust: Trust): Promise<SecureChannel> {
+  private async proven(socket: SocketLike, path: PhonePath, known: Trust, trust: Trust, only?: (key: string) => boolean): Promise<SecureChannel> {
     const meter = { id: '', early: 0 };
     const measured = counted(socket, (bytes) => { if (meter.id) this.traffic.add(meter.id, path, bytes); else meter.early += bytes; });
     const channel = await acceptSecure(measured, this.deps.identity, known);
-    // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only
-    if ((this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
+    // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only –,
+    // and so is one whose door closed meanwhile
+    if (only?.(keyOf(channel.peerPub)) === false || (this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
       measured.close(REFUSED_CLOSE, 'unknown device');
-      throw new Error('The phone was removed during the handshake');
+      throw new Error('The phone was removed, or its door closed, during the handshake');
     }
     if (channel.peerVersion.p < FRAMES_PROTOCOL) { // a phone app older than this PC links with: it hears why, then updates
       this.deps.log.info('phone app too old for this PC: it has to update', { deviceId: channel.peerId, protocol: channel.peerVersion.p, ...(channel.peerVersion.app ? { app: channel.peerVersion.app } : {}) });

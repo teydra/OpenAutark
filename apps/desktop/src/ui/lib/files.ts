@@ -21,6 +21,7 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
+import { isLocalFile, localFileBlob } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
 import { fileSize } from './format.ts';
 import { rpc, RpcError } from './rpc.ts';
@@ -70,6 +71,15 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
     }
   }
   throw new UploadRefused('Upload did not finish.');
+}
+
+/** What one chunked upload may carry (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES): a larger file is refused before it goes. */
+export const MEDIA_MAX_BYTES = 300 * 1024 * 1024;
+
+/** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1. */
+export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc): Promise<Attachment> {
+  if (blob.size > MEDIA_MAX_BYTES) throw new Error(`${name} is larger than 300 MB.`);
+  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined));
 }
 
 /** Where an upload goes: the chat it is for (a person's device sends it with the upload). */
@@ -187,6 +197,11 @@ export async function readOverLink(fileId: string, max: number, progress?: (rati
 }
 
 async function readBlob(fileId: string, max: number, progress: (ratio: number) => void): Promise<Blob> {
+  if (isLocalFile(fileId)) {
+    const blob = await localFileBlob(fileId);
+    if (!blob) throw new Error('This file is no longer on this device.');
+    return blob;
+  }
   if (onPhoneLink()) return readOverLink(fileId, max, progress);
   const { dataBase64, mime } = await rpc.call('files.read', { id: fileId, maxBytes: max }).catch((error: unknown) => {
     const size = error instanceof RpcError ? (error.data.details as { size?: unknown } | undefined)?.size : undefined;

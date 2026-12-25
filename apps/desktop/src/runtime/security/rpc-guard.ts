@@ -18,6 +18,8 @@
 // 02.12.2026 (task_52zcqqxn): while a running turn of the calling agent works on a task someone else ended or gave away
 // (tasks/taken.ts), its `wf` makes no change that is not open – the same stop as the tool registry's (tools/task-taken.ts):
 // in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.
+// 25.12.2026: a page of <data>/pages (scope `page`, rpc/page-client.ts) names nobody and is asked for nobody: it has the calls
+// listed in page-calls.ts, in both modes and whatever the switches say, and no other.
 // rpc/table.ts wraps every method's handler with checkCall. answerAs() is the one rule for an answer to a security request
 // (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only from the owner's window or phone, else 'once'.
 // Owns: the person test, the refusals' words and answerAs. Never: a method's need (its registration declares it) or a
@@ -29,6 +31,7 @@ import { SECURITY_LABELS, type ApprovalAnswer } from '../../shared/model/securit
 import { securityOf } from '../../shared/model/system.ts';
 import type { HandlerContext } from '../rpc/table.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
+import { PAGES_MAY, pageRefusal } from './page-calls.ts';
 import { asideScope, clickDue, clickRefusal, PAID_STEP } from './person-click.ts';
 import { fingerprintOf, modeOf, personName } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
@@ -106,7 +109,11 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // Refuse in Secure before the generic gate can create an approval request.
   if (method === 'security.saveTrustAgreement') requireTrustAgreementActor(ctx);
   if (!ctx.scope || ctx.scope.kind !== 'owner' || !notPerson(ctx.scope)) return; // no scope: the runtime itself (an internal call)
-  const agentId = ctx.scope.agentId;
+  const { agentId, page } = ctx.scope;
+  if (page) {
+    if (declared !== 'open' || !PAGES_MAY.has(method)) throw new WorkforceError('forbidden', pageRefusal(method));
+    return;
+  }
   const p = params && typeof params === 'object' && !Array.isArray(params) ? params as Record<string, unknown> : {};
   if (method === 'companies.tool') return companyTool(ctx);
   if (approvalTodo(method, p, ctx)) throw new WorkforceError('forbidden', `This to-do is ${personName(ctx)}'s answer to a security request; it ends when they answer it – on their Tasks page or in Settings › Security –, and their answer reaches me as a wake.`);

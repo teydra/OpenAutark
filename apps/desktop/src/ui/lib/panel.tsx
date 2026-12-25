@@ -6,7 +6,7 @@
 // error or a note, so Save never moves. Without a host (the repair screen) a panel renders in place.
 // Owns: the area, its stack, focus, Escape and the phone's Back. Never: what a panel shows.
 
-import { createContext, type ComponentChildren } from 'preact';
+import { createContext, type ComponentChildren, type JSX } from 'preact';
 import { createPortal } from 'preact/compat';
 import { computed, signal } from '@preact/signals';
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -126,12 +126,12 @@ export function Panel(props: PanelProps) {
 
 /** A form's buttons with the message line beside them – always there (empty = blank). A form that never passes
  *  `message` marks the line `unused`. Outside a Panel both render in place, in a foot of their own. */
-export function PanelActions(props: { message?: string; tone?: 'error' | 'ok' | 'muted'; children: ComponentChildren }) {
+export function PanelActions(props: { message?: string | JSX.Element; tone?: 'error' | 'ok' | 'muted'; children: ComponentChildren }) {
   const slot = useContext(FooterSlot);
   const text = props.message ?? '';
   const parts = (
     <>
-      <p class={`dialog-message${text ? ` ${props.tone ?? 'error'}` : ''}${'message' in props ? '' : ' unused'}`} role="status" title={text || undefined}>{text}</p>
+      <p class={`dialog-message${text ? ` ${props.tone ?? 'error'}` : ''}${'message' in props ? '' : ' unused'}`} role="status" title={typeof text === 'string' && text ? text : undefined}>{text}</p>
       <div class="dialog-actions">{props.children}</div>
     </>
   );

@@ -1,0 +1,9 @@
+/* Every edge follows the same zoom, keeping the point between the fingers in place.
+   Owns: fitted photos, the stack of scans and the preview label. Never: changes the surrounding pane. */
+.picture-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; touch-action: pan-x pan-y; background: var(--sidebar); }
+.picture-pages { display: flex; flex-direction: column; width: calc(100% * var(--zoom, 1)); height: calc(100% * var(--zoom, 1)); gap: calc(10px * var(--zoom, 1)); }
+.picture-slot { position: relative; display: grid; place-items: center; flex: none; width: 100%; min-height: 38%; max-height: 100%; }
+.picture-slot:only-child { height: 100%; }
+.picture-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.picture-preview { position: absolute; bottom: 10px; padding: 6px 12px; border-radius: var(--r-md); color: var(--text); background: var(--surface); font-size: calc(13px * var(--ui-text, 1)); }
+.picture-slot > .file-view-none { min-width: 0; max-height: 100%; overflow: auto; }

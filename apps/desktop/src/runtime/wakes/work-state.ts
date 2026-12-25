@@ -22,7 +22,7 @@ import { quietAt, stays } from '../splits/stays.ts';
 import { SplitRepo } from '../store/splits.ts';
 import { backgroundAgents } from '../tools/builtin/background.ts';
 
-type Word = Pick<WorkState, 'open' | 'next' | 'removed'>;
+type Word = Pick<WorkState, 'open' | 'next' | 'removed' | 'filesAt'>;
 type Held = ReturnType<NonNullable<RuntimeServices['dispatcher']['heldWork']>>;
 
 /** The file's word from the facts – the one place for a rule about this device. */
@@ -108,10 +108,11 @@ export class WorkStateFile {
   }
 
   /** The runtime stops: the word as it is now, before anything is cut. After it only `last` writes. */
-  async stop(): Promise<void> {
+  async stop(filesAt?: number): Promise<void> {
     if (!this.closed && this.offs.length) {
       this.held.clear();
-      this.save(this.first = this.word() ?? this.wanted ?? this.written);
+      const word = this.word() ?? this.wanted ?? this.written;
+      this.save(this.first = word && withFiles(word, filesAt));
     }
     this.closed = true;
     this.timers.clear(this.timer);
@@ -124,7 +125,7 @@ export class WorkStateFile {
    * first. It adds to that one and never takes back, because what has ended by now (a turn, a service) can say no more what it
    * had open. `due`: the clock's earliest time now (RuntimeClock.earliest). Without a first word, a start that failed, none.
    */
-  async last(due: number | undefined): Promise<void> {
+  async last(due: number | undefined, filesAt?: number): Promise<void> {
     const { first } = this;
     if (!first) return;
     this.due = due;
@@ -133,7 +134,8 @@ export class WorkStateFile {
     else if (word) { // a time that passed in between is in `word` by itself: as a due wake, or as the task time's next try
       const before = first.next !== null && first.next > this.s.clock.now() ? first.next : Infinity;
       const next = Math.min(before, word.next ?? Infinity);
-      this.save({ open: first.open || word.open, next: next === Infinity ? null : next });
+      // Unlike a cut turn, the file queue still gives its exact last word: even a late arrival or a finished transfer.
+      this.save(withFiles({ open: first.open || word.open, next: next === Infinity ? null : next }, filesAt));
     }
     await this.flush();
   }
@@ -196,7 +198,10 @@ export class WorkStateFile {
   }
 }
 
-const same = (a: Word, b: Word | undefined): boolean => a.open === b?.open && a.next === b.next && a.removed === b.removed;
+const withFiles = (word: Word, filesAt?: number): Word =>
+  word.removed || filesAt === undefined ? word : { ...word, filesAt };
+
+const same = (a: Word, b: Word | undefined): boolean => a.open === b?.open && a.next === b.next && a.removed === b.removed && a.filesAt === b.filesAt;
 
 /** The whole file or the old one, also after a power cut: a temp file, on the disk before it takes the name (wakes/next-due.ts). */
 async function writeWhole(file: string, text: string): Promise<void> {
