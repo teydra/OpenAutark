@@ -198,7 +198,7 @@
    room they scroll here, one and a part of the next in view at least, so the destinations and the profile keep their place.
    Each entry brings the room around its button: 42px, or --entry while more exist than fit. The stretch's own height comes
    from their number alone, so it stands still when --entry follows it. They give way long before the plans do (9999): the
-   plans' badges were there first and stay whole. */
+   plans' badges were there first and shrink only once the dashboards cannot. */
 .rail-dashboards {
   display: flex; flex-direction: column; align-items: center; align-self: stretch; flex: 0 9999 calc(var(--dashboards) * 42px + 2px);
   min-height: calc(min(var(--dashboards), 1.7) * 42px + 2px); margin: -4px 0 2px; padding: 1px 0;

@@ -154,7 +154,7 @@ async function open(setup: Setup = {}) {
       (phone ? button : button.parentNode!).fire('ContextMenu');
       const sections = context.menu as Section[];
       return {
-        lines: linesOf(sections),
+        lines: linesOf(sections), titles: Array.from(sections, ({ title }) => title ?? ''),
         async pick(name: string) { sections.flatMap(({ items }) => items).find((item) => item.label === name)!.onSelect(); await settle(); },
       };
     },
@@ -218,6 +218,7 @@ test('the menu of an entry ticks each dashboard on and off; the one that is open
   const at = await open({ list: THREE });
   await at.press('Garden');
   assert.deepEqual(at.menu('Garden').lines, [['Move up (off)', 'Move down'], ['[x] Garden', '[x] Weather', '[x] Sales'], ['More dashboards…']]);
+  assert.deepEqual(at.menu('Garden').titles, ['Garden', 'Tick what you want in the bar', ''], 'whose moves these are, and what a click below does');
   await at.menu('Garden').pick('Garden');
   assert.deepEqual(at.calls(), [saves({ off: ['garden'] })]);
   assert.deepEqual(at.bar(), { rail: ['Weather', 'Sales'], tab: ['Weather', 'Sales'] });

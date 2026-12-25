@@ -103,7 +103,7 @@ function useStretch(sideways: boolean, list: readonly PluginInfo[]) {
     const [start, end, size, room] = sideways
       ? [inner.left - outer.left, inner.right - outer.right, inner.width, outer.width]
       : [inner.top - outer.top, inner.bottom - outer.bottom, inner.height, outer.height];
-    const peek = Math.min(size * (1 + PEEK) / 2, room - size); // the room is whole entries and PEEK: shared by the two edges
+    const peek = Math.min(size * (1 + PEEK), room - size) / 2; // the room is whole entries and PEEK: shared by the two edges
     const shift = start < peek ? start - peek : end > -peek ? end + peek : 0;
     if (shift) element[sideways ? 'scrollLeft' : 'scrollTop'] += shift;
   };
