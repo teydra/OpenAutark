@@ -152,6 +152,58 @@ async function main() {
     fact('a quiet room, and an unknown sentence that reached the voice service by call and by dictation: no answer, no text, no line in the chat');
   });
 
+  // Throwaway (ci/phone-voice-16): the microphone of a call with a loudspeaker behind it (old) and without (new), on one phone in one run.
+  if (!onProcess && !broken) await part('compared: a call\'s microphone with a loudspeaker behind it and without', async () => {
+    const { look, shell } = await import('./emulator-page.mjs');
+    const way = (name) => phone.page.eval(`(() => { const real = window.realAudioContext ??= window.AudioContext; window.sinksDropped = 0;
+      window.AudioContext = ${name === 'old'} ? class extends real { constructor(options = {}) { const { sinkId, ...rest } = options; if (sinkId) window.sinksDropped++; super(rest); } } : real; })()`);
+    const mark = (text) => shell(`log -t autark-compare '${text}'`);
+    await shell('logcat -G 16M');
+    const rows = [];
+    for (let at = 0; at < 20; at++) {
+      const name = at % 2 ? 'new' : 'old', row = { call: at + 1, way: name }, before = service.seen.calls.length;
+      rows.push(row);
+      try {
+        await phone.inTheChat(); await way(name); await mark(`call ${at + 1} ${name}`);
+        const { sound: back } = await phone.talk(speak(sound.asked), 8000), { like, loud } = heardIn(sound.answer, back);
+        Object.assign(row, { answerLike: Number(like.toFixed(2)), answerLoud: loud, dropped: await phone.page.eval('window.sinksDropped') });
+      } catch (error) { row.fault = String(error?.message ?? error).slice(0, 200); }
+      const seen = service.seen.calls.length > before ? service.seen.calls.at(-1) : undefined;
+      Object.assign(row, seen && { ms: seen.ms, loudMs: seen.loudMs, answered: seen.answered });
+      log(`   compared: ${JSON.stringify(row)}`);
+    }
+    const alone = { old: { moved: 0, stood: 0 }, new: { moved: 0, stood: 0 } }, stood = [];
+    await phone.page.eval('void (window.AudioContext = window.realAudioContext)');
+    for (let at = 0; at < 100; at++) {
+      const name = at % 2 ? 'new' : 'old';
+      await mark(`graph ${at + 1} ${name}`);
+      const is = await phone.page.eval(`(async () => {
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms)), context = new AudioContext(${name === 'new' ? `{ sinkId: { type: 'none' } }` : ''});
+        const from = performance.now();
+        await context.audioWorklet.addModule('pcm-worklet.js');
+        const ready = Math.round(performance.now() - from), node = new AudioWorkletNode(context, 'workforce-pcm-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { blockFrames: 4096 } });
+        node.connect(context.destination);
+        await Promise.race([context.resume(), wait(600)]); await wait(300);
+        const began = context.currentTime; await wait(500);
+        const moved = context.currentTime - began, state = context.state;
+        await Promise.race([context.close(), wait(1000)]);
+        return { ready, moved, state };
+      })()`);
+      alone[name][is.moved > 0.1 ? 'moved' : 'stood']++;
+      if (is.moved <= 0.1) stood.push({ graph: at + 1, way: name, ...is });
+    }
+    await mark('end');
+    const told = (await look("logcat -d -v time | grep -E 'autark-compare|already started|AudioContext encountered|AAudioStream_requestSt|AAudioStream_openStream|setCommunicationRouteForClient'")).split('\n');
+    writeFileSync(path.join(out, 'compare-log.txt'), told.join('\n'));
+    let here; const refused = {};
+    for (const line of told) { const at = /autark-compare\S*\s*:? *(.*)$/.exec(line)?.[1]; if (at) here = at; else if (/already started|AudioContext encountered/.test(line) && here) refused[here] = (refused[here] ?? 0) + 1; }
+    writeFileSync(path.join(out, 'compare.json'), JSON.stringify({ rows, alone, stood, refused }, null, 1));
+    const deaf = (name) => rows.filter((row) => row.way === name && !(row.loudMs > 500)), mute = (name) => rows.filter((row) => row.way === name && row.answered && !(row.answerLike >= least));
+    for (const name of ['old', 'new']) fact(`compared, ${name} way: ${deaf(name).length} of 10 calls heard nothing (ms at the service: ${rows.filter((row) => row.way === name).map((row) => row.ms ?? row.fault).join(', ')}); ${mute(name).length} answered without a sound; of 50 graphs opened alone ${alone[name].stood} stood still`);
+    fact(`compared, what Android refused: ${JSON.stringify(refused)}`);
+    need(rows.filter((row) => row.way === 'old').every((row) => row.dropped > 0), 'an old call did not run the old way');
+    need(!deaf('new').length && !alone.new.stood, 'the new way failed too');
+  });
   if (!onProcess) await part(named, async () => {
     const todos = async () => (await phone.call('tasks.list', { limit: 200 })).filter((task) => JSON.stringify(task).includes(bare(TEXTS.request)));
     await phone.locked();
@@ -174,4 +226,4 @@ async function main() {
   if (broken) fact(as[broken] ? `--break ${broken}: red where it should be` : `--break ${broken}: NOT as it should be; failed: ${[...failed].join('; ') || 'nothing'}; the service was reached by a call: ${reached[0]}, by a dictation: ${reached[1]}`);
 }
 
-await run(main, onProcess ? 20 : 45);
+await run(main, 66);
