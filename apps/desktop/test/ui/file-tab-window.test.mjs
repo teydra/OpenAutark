@@ -388,7 +388,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
 
   // ---- on a phone's width the words and every button under a large file have their room, and scrolling moves none of it
   const longPage = path.join(elsewhere, 'long.html');
-  await writeFile(longPage, `<!doctype html><meta charset="utf-8">${'<p>Eine Zeile</p>\n'.repeat(260_000)}`);
+  await writeFile(longPage, `<!doctype html><meta charset="utf-8"><script>let a = 1;</script>${'<p>Eine Zeile</p>\n'.repeat(260_000)}`);
   const narrow = async (target, ready) => {
     await size(1280, 800);
     await openPath(target);
@@ -405,18 +405,22 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
       const words = foot.querySelector('.pane-foot-text');
       const box = foot.getBoundingClientRect();
       const buttons = [...foot.querySelectorAll('button')].map((el) => el.getBoundingClientRect());
-      const seen = { text: words.textContent, cut: words.scrollWidth - words.clientWidth, buttons: buttons.length, left: Math.min(...buttons.map((el) => el.left)), right: Math.max(...buttons.map((el) => el.right)),
+      const seen = { text: words.textContent, wide: innerWidth, cut: words.scrollWidth - words.clientWidth, buttons: buttons.length, left: Math.min(...buttons.map((el) => el.left)), right: Math.max(...buttons.map((el) => el.right)),
         above: Math.min(...buttons.map((el) => el.top)) - box.top, below: box.bottom - Math.max(...buttons.map((el) => el.bottom)), under: innerHeight - box.bottom, height: box.height };
       save.remove();
       return seen;
     });
     t.diagnostic(`${what}: ${JSON.stringify(line)}`);
-    assert.ok(line.cut <= 0 && line.left >= 0 && line.right <= 390 && line.above >= 0 && line.below >= 0 && line.under >= 0, `${what}: all of the line is there (${JSON.stringify(line)})`);
+    assert.ok(line.cut <= 0 && line.left >= 0 && line.right <= line.wide && line.above >= 0 && line.below >= 0 && line.under >= 0, `${what}: all of the line is there (${JSON.stringify(line)})`);
     return line.height;
   };
   await narrow(longPage, () => foot('The first').waitFor({ timeout: 60_000 }));
-  await lineHolds('a page of which the start stands');
+  await lineHolds('a page with a script, of which the start stands');
   await shot('08h-phone-long-page-light');
+  await size(360, 800);
+  assert.match(await long.locator('.pane-foot-text').textContent(), /^The first [\d.]+ MB of [\d.]+ MB · Scripts don't run here · Read only$/);
+  await lineHolds('the same on a narrow phone');
+  await shot('08h-phone-360-long-page-light');
   await narrow(drawing, () => why.waitFor({ timeout: 60_000 }));
   await shot('08i-phone-chart-light');
   await why.getByRole('button', { name: 'Show as page', exact: true }).click();
