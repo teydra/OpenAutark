@@ -5,6 +5,7 @@
 // and which one out of reach is asked again (cloud/look-again.ts).
 // Owns: this wiring, which plan a new machine runs on, which homes may hold left copies and what of a job's output is kept. Never: behaviour.
 
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { jobWakeKey, OPEN_JOB, type CloudJob } from '../../shared/model/cloud-machine.ts';
@@ -48,11 +49,18 @@ export function cloudAccount(s: Pick<RuntimeServices, 'accounts' | 'clock'>): st
     .sort((a, b) => Number(Boolean(holdOf(a, now))) - Number(Boolean(holdOf(b, now))) || a.priority - b.priority)[0]?.id;
 }
 
-/** Every Claude Code home on this PC: the plans', those that plans removed since left here, and the CLI's own, where a sign-in found on this PC runs. */
-const claudeHomes = (s: Pick<RuntimeServices, 'accounts' | 'paths'>): string[] => [
-  ...[{ provider: 'claude' as const }, ...s.accounts.list().filter((one) => one.provider === 'claude')].flatMap((one) => loginDir(one) ?? []),
-  ...[...loginStores(s.paths.accounts), ...homeRoots(s.paths)].flatMap((root) => storedHomes(root, 'claude').map(({ home }) => home)),
-];
+/** Every Claude Code home on this PC: the plans', those that plans removed since left here, and the CLI's own, where a sign-in found
+ *  on this PC runs. Other companies' plans lie in the same logins folders, an old one in its company's own folder (homeRoots). */
+function claudeHomes({ accounts, paths, host }: Pick<RuntimeServices, 'accounts' | 'paths' | 'host'>): string[] {
+  const companies = host.app?.companies;
+  const others = companies ? [companies.first] : [];
+  try { if (companies) others.push(...readdirSync(companies.dir).map((name) => path.join(companies.dir, name))); } catch { /* only the first company was ever here */ }
+  return [
+    ...[{ provider: 'claude' as const }, ...accounts.list().filter((one) => one.provider === 'claude')].flatMap((one) => loginDir(one) ?? []),
+    ...[...loginStores(paths.accounts), ...homeRoots(paths), ...others.map((data) => path.join(data, 'accounts'))]
+      .flatMap((root) => storedHomes(root, 'claude').map(({ home }) => home)),
+  ];
+}
 
 /** What a job printed, as it may be kept and shown: no stored secret, no key by its shape, no colours or hidden characters. */
 export function cleanOutput(text: string, redact: (text: string) => string): string {

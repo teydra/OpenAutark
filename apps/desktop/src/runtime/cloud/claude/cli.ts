@@ -106,7 +106,7 @@ export async function readText(deps: CloudCliDeps, account: Account, group: stri
   const file = await findTranscript(nodeFiles, home, id);
   if (!file) throw new CloudError('other', 'Claude Code left no transcript to read.');
   try { return Buffer.from(await nodeFiles.readFile(file)).toString('utf8'); } finally {
-    await nodeFiles.rm(file);
-    await nodeFiles.rmDir(file.slice(0, -'.jsonl'.length));
+    // The folder first: a transcript that stays, because another program holds it, is found again by the next clearLeft.
+    try { await nodeFiles.rmDir(file.slice(0, -'.jsonl'.length)); await nodeFiles.rm(file); } catch { /* what was read counts all the same */ }
   }
 }

@@ -2,7 +2,7 @@
 // app's own wiring, compose/cloud.ts), without a machine, a look or a plan that still stands in Autark. All files are real ones.
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
@@ -10,7 +10,7 @@ import { projectFolder } from '../../../src/runtime/engines/claude/stale.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
-import { FakeClock } from './fake.ts';
+import { FakeClock, T0 } from './fake.ts';
 
 const SESSION = '11111111-0000-4000-8000-000000000000';
 const DAY = 24 * 60;
@@ -55,10 +55,10 @@ function pc(t: TestContext) {
 
 const there = (file: string): [boolean, boolean] => [existsSync(file), existsSync(file.slice(0, -'.jsonl'.length))];
 
-/** Until the first pass is over: the clock is asked for the next one. */
+/** Until the two passes soon after the start are over: the clock is asked for the one a day later. */
 async function passed(clock: FakeClock): Promise<void> {
-  for (const end = Date.now() + 10_000; clock.naps < 2 && Date.now() < end;) await new Promise((resolve) => { setTimeout(resolve, 5); });
-  assert.equal(clock.naps, 2, 'the first pass ended');
+  for (const end = Date.now() + 10_000; clock.naps < 3 && Date.now() < end;) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  assert.equal(clock.naps, 3, 'both passes ended');
 }
 
 test('after the start the copies go from every login on this PC, with no cloud machine and no look', async (t) => {
@@ -73,6 +73,9 @@ test('after the start the copies go from every login on this PC, with no cloud m
     p.session(p.accounts[0].home!, cwd), p.session(p.accounts[1].home!, cwd), p.session(p.own, cwd),
     p.session(p.login('acc_removed'), cwd), // its plan is no longer in Autark; the login's home stays on the PC
     p.session(path.join(p.companies.dir, 'logins', '.profiles', 'prf_one', 'claude', 'acc_theirs'), cwd),
+    // homes of before 16.11.2026 that never moved to the logins folder, of companies that do not run
+    p.session(path.join(p.companies.dir, 'company-4', 'accounts', 'claude', 'acc_old'), p.cwdOf(path.join(p.companies.dir, 'company-4'))),
+    p.session(path.join(p.companies.first, 'accounts', 'claude', 'acc_older'), p.cwdOf(p.companies.first)),
   ];
   p.start();
   await passed(p.clock);
@@ -89,6 +92,40 @@ test('each company of the PC has a cloud folder of its own: those of the others 
   p.start();
   await passed(p.clock);
   assert.deepEqual(copies.map(there), copies.map(() => [false, false]));
+});
+
+test('a removed company is found by the real path when the companies folder is a link', async (t) => {
+  const p = pc(t);
+  const really = path.join(path.dirname(p.companies.dir), 'other drive');
+  mkdirSync(really, { recursive: true });
+  symlinkSync(really, p.companies.dir, 'junction');
+  const copy = p.session(p.login('acc_one'), p.cwdOf(path.join(realpathSync(really), 'company-4')));
+  p.start();
+  await passed(p.clock);
+  assert.deepEqual(there(copy), [false, false]);
+});
+
+test('what the restart itself cut off is too young at first and goes 20 minutes later', async (t) => {
+  const p = pc(t);
+  const copy = p.session(p.login('acc_one'), p.cwdOf(path.join(p.companies.dir, 'company-3')), 1);
+  const seen: unknown[] = [];
+  p.clock.during = () => {
+    seen.push([p.clock.naps, (p.clock.at - T0) / 60_000, there(copy)]);
+    if (p.clock.naps === 2) { const at = new Date(Date.now() - 23 * 60_000); utimesSync(copy, at, at); }
+  };
+  p.start();
+  await passed(p.clock);
+  assert.deepEqual([seen, there(copy)], [[[1, 2, [true, true]], [2, 22, [true, true]]], [false, false]]);
+});
+
+test('a profile without companies (a test, a server) clears only its own', async (t) => {
+  const p = pc(t);
+  delete p.services.host.app;
+  const home = p.login('acc_one');
+  const [own, theirs] = ['company-3', 'company-4'].map((id) => p.session(home, p.cwdOf(path.join(p.companies.dir, id))));
+  p.start();
+  await passed(p.clock);
+  assert.deepEqual([there(own), there(theirs)], [[false, false], [true, true]]);
 });
 
 test('everything else in a login stays: a look that may still run, other names, and every other project folder', async (t) => {
@@ -119,9 +156,14 @@ test('an Autark that ends before that deletes nothing any more, and plans that c
   for (let round = 0; round < 20; round++) await new Promise((resolve) => { setImmediate(resolve); });
   assert.deepEqual([there(copy), p.clock.naps], [[true, true], 1]);
 
+  p.services.accounts.list = () => { stopCloud(p.services); return []; }; // it ends while the homes are gathered
+  p.start();
+  for (let round = 0; round < 40; round++) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual([there(copy), p.log.entries.length], [[true, true], 0]);
+
   p.services.accounts.list = () => { throw new Error('database is locked'); };
   p.clock.naps = 0;
   p.start();
   await passed(p.clock);
-  assert.deepEqual([there(copy), p.log.entries.map(({ level, data }) => [level, data])], [[true, true], [['warn', { error: 'Error: database is locked' }]]]);
+  assert.deepEqual([there(copy), p.log.entries.map(({ level, data }) => [level, data])], [[true, true], [1, 2].map(() => ['warn', { error: 'Error: database is locked' }])]);
 });

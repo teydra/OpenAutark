@@ -39,7 +39,8 @@ function belongs(folder: string, cwds: readonly string[]): boolean {
   });
 }
 
-const real = (dir: string): string => { try { return realpathSync(dir); } catch { return dir; } };
+/** `dir` without links in it; as it is when it is not there. */
+export const real = (dir: string): string => { try { return realpathSync(dir); } catch { return dir; } };
 
 /** 'kept': it lies elsewhere, was written since, or is needed (`needed`: a fork that has not started reads it). */
 export async function deleteStale(files: FileOps, home: string, ref: string, stale: StaleSession, needed: () => boolean): Promise<'deleted' | 'missing' | 'kept'> {

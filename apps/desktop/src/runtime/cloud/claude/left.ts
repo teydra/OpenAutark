@@ -1,7 +1,7 @@
 // 2.1.272 (25.12.2026, owner: the three gigabytes cleared by hand on one PC have to go on every customer's PC with the next
 // update): a look at a cloud machine that was cut off leaves its copy of the session under the plan's sessions, 38 MB each
 // (cli.ts readText). The next look at a machine of that plan deletes them – on a PC whose cloud machines are gone, or whose
-// plan was removed, none ever comes. So they also go by themselves: soon after each start and then once a day.
+// plan was removed, none ever comes. So they also go by themselves: twice soon after each start and then once a day.
 // The logins are shared by the companies of this PC, and each company's calls run in a folder of its own, so one company
 // clears the copies of all of them: also of one that does not run any more or was removed from this PC.
 // Owns: when this happens, in which homes and for which folders. Never: decides which session goes (stale.ts deleteLeft: only
@@ -11,12 +11,14 @@ import path from 'node:path';
 import type { AppInfo } from '../../../shared/api/host-bridge.ts';
 import type { Logger } from '../../contracts.ts';
 import { nodeFiles } from '../../engines/claude/files.ts';
+import { real } from '../../engines/claude/stale.ts';
 import type { CloudClock } from '../machines.ts';
 import { clearLeft } from './cli.ts';
 
-/** The start is through, and somebody who opens Autark for a moment only is still there. */
-const FIRST_MS = 2 * 60_000;
-/** For what was too young then, on a PC that runs for weeks. */
+/** First when the start is through and somebody who opens Autark for a moment only is still there. Then for a look that this
+ *  very restart cut off, too young at first (cli.ts LEFT_MS), and before a company may rest (shared/model/company-rest.ts). */
+const SOON_MS = [2 * 60_000, 20 * 60_000];
+/** On a PC that runs for weeks. */
 const AGAIN_MS = 24 * 60 * 60_000;
 /** The project folder of another company's cloud calls (cloudCwd of <companies.dir>/company-3). */
 const OTHERS = /-(company-\d+)-cloud-cwd$/i;
@@ -42,8 +44,8 @@ export function clearLeftCopies(deps: LeftCopiesDeps): () => void {
 }
 
 async function run(deps: LeftCopiesDeps, signal: AbortSignal): Promise<void> {
-  for (let wait = FIRST_MS; ; wait = AGAIN_MS) {
-    try { await deps.clock.sleep(wait, signal); } catch { return; }
+  for (let pass = 0; ; pass += 1) {
+    try { await deps.clock.sleep(SOON_MS[pass] ?? AGAIN_MS, signal); } catch { return; }
     try {
       let gone = 0;
       for (const home of new Set(deps.homes())) {
@@ -57,9 +59,10 @@ async function run(deps: LeftCopiesDeps, signal: AbortSignal): Promise<void> {
   }
 }
 
-/** Whose cloud calls may have left something in `home`: this company, the first one, and each whose folder name stands there. */
+/** Whose cloud calls may have left something in `home`: this company, the first one, and each whose folder name stands there.
+ *  Claude Code names it by the real path. That of a removed company is known only through the folder it lay in. */
 async function dataFolders({ data, companies }: LeftCopiesDeps, home: string): Promise<Set<string>> {
   if (!companies) return new Set([data]);
   const ids = (await nodeFiles.folders(path.join(home, 'projects'))).flatMap((name) => OTHERS.exec(name)?.[1].toLowerCase() ?? []);
-  return new Set([data, companies.first, ...ids.map((id) => path.join(companies.dir, id))]);
+  return new Set([data, companies.first, ...[companies.dir, real(companies.dir)].flatMap((dir) => ids.map((id) => path.join(dir, id)))]);
 }
