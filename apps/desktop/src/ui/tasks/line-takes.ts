@@ -18,8 +18,8 @@ import type { TakeFile } from '../lib/dictation.ts';
 import { spokenFrom } from '../lib/spoken-from.ts';
 import { micKey, type Line } from './page-state.ts';
 
-/** `words`: how the take reads in the line now; `best`: this phone asked the hearing model itself, no PC needs to. */
-interface LineTake extends TakeSound { words: string; best?: true }
+/** `words`: how the take reads in the line now; `heard`: told before other words stand for them; `best`: this phone asked the hearing model itself, no PC needs to. */
+interface LineTake extends TakeSound { words: string; best?: true; heard?: ((from: string, to: string) => void) | undefined }
 
 let takes: LineTake[] = [];
 
@@ -35,10 +35,10 @@ const place = (text: string, take: LineTake): { start: number; end: number } | u
 };
 
 /** A take whose words are about to stand in the line: its sound is kept, and better words are asked for. */
-export function keepLineTake(line: Line, sound: TakeFile, words: string): void {
+export function keepLineTake(line: Line, sound: TakeFile, words: string, heard?: LineTake['heard']): void {
   if (!words.trim()) return;
   takes = takes.filter((take) => place(line.text.peek(), take));
-  const take: LineTake = { name: sound.name, blob: sound.blob, words: words.trim() };
+  const take: LineTake = { name: sound.name, blob: sound.blob, words: words.trim(), heard };
   takes.push(take);
   setTimeout(() => void better(line, take), 0); // the words are in the line by then
 }
@@ -64,6 +64,7 @@ function replace(line: Line, take: LineTake, words: string): void {
   if (next.length > LINE_TEXT_MAX) return;
   take.words = next.slice(at.start, at.end + by);
   if (next === before) return;
+  take.heard?.(before.slice(at.start, at.end), take.words);
   const move = (caret: number) => (caret <= at.start ? caret : caret >= at.end ? caret + by : Math.min(caret, at.end + by));
   for (const scope of ['main', 'pane'] as const) swapWords(micKey(scope), before, next, move);
   line.choice.value = choiceAfterEdit(before, next, line.choice.peek(), Date.now(), dayZone.peek()); // a picked time stays with its line
