@@ -208,6 +208,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     @objc private func pullToRefresh(_ control: UIRefreshControl) {
         pullMark.rootView = AutarkLoader(moves: true)
         reload()
+        // The refresh ends here and nowhere else: a page that is back sooner would take the mark away half drawn.
         // 1.7 s: the dot has drawn the A and landed in its middle, so the mark stops as the whole logo (LoaderMotion, 60 % of a round)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
             MainActor.assumeIsolated {
@@ -418,9 +419,8 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard ConnectionAddress.sameOrigin(origin, webView.url?.absoluteString) else { return }
         if let path = webView.url?.path, path.hasPrefix("/files/") { return } // a stored file opened as the page: the person's content, no port
-        if mainFrameRefused { webView.scrollView.refreshControl?.endRefreshing(); return } // an error answer stays an error, the page is not "online"
+        if mainFrameRefused { return } // an error answer stays an error, the page is not "online"
         onOffline?(nil)
-        webView.scrollView.refreshControl?.endRefreshing()
         startHello()
         attachPage()
         if let route = pendingRoute { open(url: route) }

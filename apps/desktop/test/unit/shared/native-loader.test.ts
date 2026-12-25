@@ -108,9 +108,14 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
   }
   // iOS brings its own spinner with a pull. The control is masked whole (a clear tint colour did not hide the spinner), and
   // Autark's loader stands under the safe area: at the control's own place it would be behind the status bar or Dynamic Island.
-  const pull = read('ios/Autark/App/PageBridge.swift');
+  const pull = code('ios/Autark/App/PageBridge.swift');
   assert.match(pull, /refresh\.layer\.mask = CALayer\(\)/);
   assert.match(pull, /webView\.addSubview\(mark\)[\s\S]{0,400}mark\.topAnchor\.constraint\(equalTo: webView\.safeAreaLayoutGuide\.topAnchor\)/);
+  // Unseen at rest, seen while the page is pulled down, and kept until the dot has landed however soon the page is back.
+  assert.match(pull, /mark\.alpha = 0\n/);
+  assert.match(pull, /observe\(\\\.contentOffset\)[^\n]*\n[^\n]*mark\?\.alpha = min\(1, max\(0, \(-scroll\.contentOffset\.y/);
+  assert.equal(pull.match(/endRefreshing\(\)/g)?.length, 1);
+  assert.match(pull, /\.now\(\) \+ 1\.7\)[\s\S]{0,120}endRefreshing\(\)/);
 });
 
 test('the native screens that wait show it', () => {
