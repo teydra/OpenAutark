@@ -17,7 +17,6 @@ import { dueText, todoWhen } from './time.ts';
 import { attachmentLines } from './render.ts';
 import { notesBlock, said } from '../../shared/text/plugin-label.ts';
 import { externalName, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { endedBy } from '../tasks/taken.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { originChat } from '../../shared/model/origin.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
@@ -82,8 +81,8 @@ export function doneCommandHint(task: Pick<Task, 'doneWhen' | 'status'> & Partia
 }
 
 /** How sure a result is, as the row records it. A plugin that ends its own to-do is no agent: nobody has looked at it. */
-export function resultWord(task: Pick<Task, 'createdBy' | 'ledger' | 'result'>): string {
-  const by = endedBy(task);
+export function resultWord(task: Pick<Task, 'result'>): string {
+  const by = task.result?.plugin;
   if (task.result?.verification === 'claimed_by_agent' && isPluginAuthor(by)) return `claimed by the plugin "${externalName(by)}", not checked`;
   return (task.result?.verification ?? '').replace(/_/g, ' ');
 }
@@ -119,7 +118,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.result) {
     const evidence = task.result.evidence.map((item) => item.label).slice(0, 6).join('; ');
     const note = task.result.verificationNote?.trim();
-    lines.push(`Result: ${said(endedBy(task), task.result.summary, 300)} (${resultWord(task)})${evidence ? ` · evidence: ${evidence}` : ''}${note ? ` – ${note}` : ''}`);
+    lines.push(`Result: ${said(task.result.plugin, task.result.summary, 300)} (${resultWord(task)})${evidence ? ` · evidence: ${evidence}` : ''}${note ? ` – ${note}` : ''}`);
   }
   return lines.join('\n');
 }

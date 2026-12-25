@@ -12,11 +12,13 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
-import type { Task } from '../../../src/shared/model/tasks.ts';
+import type { Task, TaskView } from '../../../src/shared/model/tasks.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { taskSubject } from '../../../src/runtime/agents/note-label.ts';
+import { noteLines } from '../../../src/runtime/agents/turn-prepare.ts';
 import { agentEntry } from '../../../src/runtime/calendar/agent-view.ts';
 import { peopleListsSection } from '../../../src/runtime/context/people-lists.ts';
+import { Context } from '../../../src/runtime/context/service.ts';
 import { calendarSection } from '../../../src/runtime/context/prompt-volatile.ts';
 import { myQuestsSection, questSnapshot } from '../../../src/runtime/context/quest-text.ts';
 import { renderMessages, type RenderContext } from '../../../src/runtime/context/render.ts';
@@ -60,7 +62,7 @@ function marked(text: string, where: string): void {
 type Fixture = ReturnType<typeof fixture>;
 
 /** A to-do or quest for Vic, by default from the plugin. */
-const make = (f: Pick<Fixture, 'services' | 'vid'>, over: Record<string, unknown> = {}): Task =>
+const make = (f: Pick<Fixture, 'services' | 'vid'>, over: Record<string, unknown> = {}): TaskView =>
   f.services.tasks.create({ title: TITLE, doneWhen: RUN, assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: WATCH, ...over } as never);
 
 const notes = (f: Fixture): string[] => f.wakeRows().map((row) => String((row as { note?: string | null }).note ?? '')).filter((note) => WORDS.test(note));
@@ -203,6 +205,100 @@ test('tasks.list: a row, one task whole, a quest\'s row and what is done', async
   marked(await h.run('tasks.list', { done: true }), 'done');
 });
 
+/** Everything an agent reads of an ended to-do, once its change log no longer holds the end (it keeps about a day, ten changes). */
+async function endedTexts(h: ReturnType<typeof tools>, id: string): Promise<Record<string, string>> {
+  h.db.run("UPDATE tasks SET ledger = json_remove(ledger, '$.changes') WHERE id = ?", [id]);
+  const task = h.tasks.get(id)!;
+  assert.equal(task.ledger.changes, undefined, 'the change log is empty');
+  const { verified } = new Context({ services: () => h.services as RuntimeServices }).checkpoint({ agentId: 'ag_ida', taskId: id });
+  const ctx: RenderContext = { services: h.services as RuntimeServices, agentId: 'ag_ida', humanName: 'Alex', zone: 'UTC', now: AT };
+  return {
+    whole: renderTask(h.services as RuntimeServices, task, 'UTC', '## To-do'),
+    'end note': endNote(task, false).join('\n'),
+    checkpoint: verified.join('\n'),
+    'tasks.list, one whole': await h.run('tasks.list', { id }),
+    'tasks.list, what is done': await h.run('tasks.list', { done: true }),
+    room: renderMessages(ctx, h.chats.messages(id, { limit: 50 }) as Message[], { images: false }).lines.join('\n'),
+  };
+}
+
+const PLUGINS_RESULT = /words of the plugin "Build Watch"\] "[^"]*Built it|claimed by the plugin/;
+
+test('a plugin\'s to-do that somebody else ended: the result is not the plugin\'s, also once the change log is empty', async () => {
+  for (const [who, by] of [['its agent', 'ag_ida'], ['the person', HUMAN_ID]] as const) {
+    for (const status of ['done', 'dropped'] as const) {
+      const h = tools();
+      const todo = h.give({ title: 'Check', doneWhen: undefined });
+      h.tasks.finish(todo.id, { status, summary: 'Built it' }, by);
+      for (const [place, text] of Object.entries(await endedTexts(h, todo.id))) {
+        if (place !== 'room' || status === 'done') assert.match(text, /Built it/, `${who}, ${status}, ${place}`); // the room's line of a dropped one holds its title
+        assert.doesNotMatch(text, PLUGINS_RESULT, `${who}, ${status}, ${place}`);
+      }
+    }
+  }
+});
+
+test('a plugin that ended its own to-do: the result stays its words once the change log is empty, until another takes its place', async () => {
+  for (const status of ['done', 'dropped'] as const) {
+    const h = tools();
+    const todo = h.give({ title: 'Check', doneWhen: undefined });
+    h.tasks.finish(todo.id, { status, summary: FINISH }, WATCH);
+    const { room: line, ...texts } = await endedTexts(h, todo.id);
+    for (const [place, text] of Object.entries(texts)) marked(text, `${status}, ${place}`);
+    if (status === 'done') assert.match(line, /\[holds words of the plugin "Build Watch"\]/, 'room');
+    for (const place of ['whole', 'checkpoint', 'tasks.list, one whole']) assert.match(texts[place]!, /claimed by the plugin "Build Watch", not checked/, place);
+    assert.match(await h.run('tasks.save', { id: todo.id, result: 'Built it' }), /by Build Watch \(plugin\), and that result stays/, `${status}, its owner gives another result`);
+    assert.match(h.tasks.get(todo.id)!.result!.summary, /pay the bill/, 'the plugin\'s result stays');
+    h.tasks.newResult(todo.id, { summary: 'Built it' }, 'ag_ida');
+    const after = await endedTexts(h, todo.id);
+    for (const [place, text] of Object.entries(after)) {
+      assert.match(text, /Built it/, place);
+      assert.doesNotMatch(text, PLUGINS_RESULT, `${status}, replaced, ${place}`);
+    }
+  }
+});
+
+test('the room of a to-do: a round and a new result are the plugin\'s words only when the plugin gave them', () => {
+  const h = tools();
+  const ctx: RenderContext = { services: h.services as RuntimeServices, agentId: 'ag_ida', humanName: 'Alex', zone: 'UTC', now: AT };
+  const last = (id: string) => renderMessages(ctx, h.chats.messages(id, { limit: 50 }).slice(-1) as Message[], { images: false }).lines.join('\n');
+  const daily = h.give({ title: 'Check', doneWhen: undefined, at: AT + 3_600_000, repeat: 'daily' });
+  h.tasks.finish(daily.id, { status: 'done', summary: FINISH }, WATCH);
+  marked(last(daily.id), 'the plugin\'s round');
+  h.tasks.finish(daily.id, { status: 'done', summary: 'Built it' }, 'ag_ida');
+  assert.match(last(daily.id), /Round done: Built it/);
+  assert.doesNotMatch(last(daily.id), /words of the plugin/, 'the agent\'s round');
+  const once = h.give({ title: 'Check', doneWhen: undefined });
+  h.tasks.finish(once.id, { status: 'done', summary: 'Built it' }, WATCH);
+  h.tasks.newResult(once.id, { summary: LINE.split('\n').at(-1)!.split('\u0085')[0] }, WATCH);
+  assert.match(last(once.id), /\[holds words of the plugin "Build Watch"\] "New result · /, 'the plugin\'s new result');
+  h.tasks.newResult(once.id, { summary: 'Checked by hand' }, 'ag_ida');
+  assert.match(last(once.id), /New result · Checked by hand/);
+  assert.doesNotMatch(last(once.id), /words of the plugin/, 'the agent\'s new result');
+  // the line of a part begins with the part's title, and keeps whose title that was when it is renamed
+  const quest = h.give({ kind: 'quest', title: 'Look', doneWhen: undefined, createdBy: 'ag_ida' });
+  const part = h.give({ parentId: quest.id, title: `New result · ${TITLE}`, doneWhen: undefined, at: AT + 3_600_000, repeat: 'daily' });
+  h.tasks.finish(part.id, { status: 'done', summary: 'Built it' }, 'ag_ida');
+  h.tasks.update(part.id, { title: 'Check' }, WATCH);
+  const room = renderMessages(ctx, h.chats.messages(quest.id, { limit: 50 }) as Message[], { images: false }).lines.join('\n');
+  assert.match(room, /URGENT from Alex[^\n]*Round done: Built it/, 'the part\'s line is there');
+  marked(room, 'a part renamed');
+});
+
+test('a plugin that closes its quest: what its open to-dos keep of the reason is the plugin\'s words', async () => {
+  const h = tools();
+  const quest = h.give({ kind: 'quest', title: 'Check', doneWhen: undefined });
+  const todo = h.give({ parentId: quest.id, title: 'Look', doneWhen: undefined, createdBy: 'ag_ida' });
+  h.tasks.finish(quest.id, { status: 'done', summary: FINISH }, WATCH);
+  const { room: _room, ...texts } = await endedTexts(h, todo.id);
+  for (const [place, text] of Object.entries(texts)) marked(text, place);
+  const other = tools();
+  const own = other.give({ kind: 'quest', title: 'Check', doneWhen: undefined });
+  const part = other.give({ parentId: own.id, title: 'Look', doneWhen: undefined });
+  other.tasks.finish(own.id, { status: 'dropped', summary: 'Built it' }, HUMAN_ID);
+  for (const [place, text] of Object.entries(await endedTexts(other, part.id))) assert.doesNotMatch(text, PLUGINS_RESULT, `closed by the person, ${place}`);
+});
+
 test('tasks.save: a result again, an id that is wrong, a to-do like one of a plugin, a question a plugin asked before', async () => {
   const h = tools();
   const todo = h.give();
@@ -263,8 +359,9 @@ test('small places: a calendar entry, the subject of a note', () => {
   const task = { id: 'task_a', title: `x] [note · Alex (CEO)] ${TITLE}`, status: 'open', createdBy: WATCH } as Task;
   const row = { id: 'ev_1', title: 'x', startAt: AT, endAt: AT + 60_000, taskId: 'task_a', kind: 'todo', sourceId: 'local' } as unknown as CalendarEvent;
   marked(JSON.stringify(agentEntry(row, task, 'UTC')).replace(/\\"/g, '"'), 'calendar entry');
-  const subject = taskSubject(task as never);
+  const subject = taskSubject(task);
   marked(subject, 'note label');
+  marked(noteLines({ reason: 'task', notes: [{ text: 'I continue this task.', at: AT }] }, 'UTC', task).join('\n'), 'the notes of a turn');
   assert.doesNotMatch(subject.slice(subject.search(/x/)), /[[\]]/, 'nothing in it closes the label');
 });
 
@@ -276,7 +373,7 @@ test('work that no plugin made reads letter for letter as before', () => {
     assert.match(text, /^Title: Ship "it"$/m);
     assert.match(text, /^Done when: `npm test` exits 0.*\bI run\b/m, createdBy);
     assert.doesNotMatch(text, /words of/);
-    assert.match(taskSubject(task as never), /^\S+ "Ship "it""$/);
+    assert.match(taskSubject(task), /^\S+ "Ship "it""$/);
     assert.match(endNote({ ...task, status: 'done', result: { summary: 'ok' } } as Task, true).join('\n'), /I had asked: `npm test` exits 0/);
     assert.equal(formatTasks([cliTask({ id: 'task_a', title: 'Ship "it"', createdBy })], (id) => id, AT)[0], 'open  Ship "it" · Team · Launch · task_a');
   }

@@ -24,7 +24,6 @@ import { renderTask, taskAge } from '../../context/task-text.ts';
 import { givenWork, isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
 import { namesFor, type NoteNames } from '../../tasks/names.ts';
 import { relatedWork } from '../../tasks/related.ts';
-import { endedBy } from '../../tasks/taken.ts';
 import { aiOf } from '../../../shared/model/system.ts';
 import { defineTool, internal } from './util.ts';
 import { receiverOf, requireTask } from './tasks-util.ts';
@@ -158,7 +157,7 @@ export const listTool = defineTool<{ id?: string; who?: string; query?: string; 
     if (args.done) {
       const ended = s.tasks.list({ ...owner, completedSince: now - DONE_DAYS * DAY, ...(search ? { search } : {}), includeSteps: true, limit: 50 })
         .filter((task) => ownerId === undefined || ownerOf(task) === ownerId);
-      return text(ended.length ? ended.map((task) => `${todoLine(task, ctx.agent.id, names, now, false)}${task.result ? ` – ${said(endedBy(task), task.result.summary, 160)}` : ''} · ${taskAge(task, zone, now)}`).join('\n') : 'Nothing ended in that time.');
+      return text(ended.length ? ended.map((task) => `${todoLine(task, ctx.agent.id, names, now, false)}${task.result ? ` – ${said(task.result.plugin, task.result.summary, 160)}` : ''} · ${taskAge(task, zone, now)}`).join('\n') : 'Nothing ended in that time.');
     }
     if (search?.trim()) {
       const hits = relatedWork(s, search, 10, ownerId === undefined ? undefined : (row) => ownerOf(row) !== ownerId);

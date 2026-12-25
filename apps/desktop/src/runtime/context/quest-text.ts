@@ -22,7 +22,6 @@ import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { taskAge, renderTask } from './task-text.ts';
 import { said, saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
-import { endedBy } from '../tasks/taken.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 
 export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db'>>;
@@ -243,7 +242,7 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const ended = todos.filter((todo) => isFinished(todo.status)).sort((a, b) => (a.completedAt ?? a.updatedAt) - (b.completedAt ?? b.updatedAt));
   const shown = showAge ? ended : ended.slice(-ENDED_MAX);
   if (ended.length) lines.push(`Ended (${ended.length}${shown.length < ended.length ? `, newest ${shown.length}` : ''}):`, ...shown.map((todo) =>
-    `  - ${saidTitle(todo.createdBy, todo.title, 100)} · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}${todo.result?.summary ? `: ${said(endedBy(todo), todo.result.summary, 120)}` : ''}`));
+    `  - ${saidTitle(todo.createdBy, todo.title, 100)} · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}${todo.result?.summary ? `: ${said(todo.result.plugin, todo.result.summary, 120)}` : ''}`));
   const ids = [quest.id, ...todos.filter((todo) => !isFinished(todo.status)).map((todo) => todo.id)];
   const news = threadSince(s, ids, new Map([quest, ...todos].map((item) => [item.id, item])), readerId, names, now);
   lines.push(`Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news);

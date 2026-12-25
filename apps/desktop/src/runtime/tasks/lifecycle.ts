@@ -17,6 +17,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { saidTitle } from '../../shared/text/plugin-label.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -115,8 +116,10 @@ export class TaskLifecycle {
       const ended = closing ? ` · ${closing} open to-do${closing === 1 ? '' : 's'} ended` : '';
       // one line with its proof (16.12.2026): how it ended, what came out, the check that says so (ui/chat/MessageItem.tsx links it)
       const proof = proofOf(task.result);
-      const short = excerpt((done && task.result?.summary.split('\n')[0]) || task.title, 80);
-      this.t.line(task, { type: done ? 'task_done' : 'note', text: `${stateWord(task)} · ${short}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification, ...(proof ? { proof: { label: proof.label, ref: proof.ref } } : {}) } }, by);
+      const came = done ? task.result?.summary.split('\n')[0] : undefined;
+      const short = excerpt(came || task.title, 80);
+      const plugin = came ? task.result?.plugin : isPluginAuthor(task.createdBy) ? task.createdBy : undefined; // whose words that is
+      this.t.line(task, { type: done ? 'task_done' : 'note', text: `${stateWord(task)} · ${short}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification, ...(plugin ? { plugin } : {}), ...(proof ? { proof: { label: proof.label, ref: proof.ref } } : {}) } }, by);
     }
     s.wakes.cancelTask(task.id, ['retry', 'review', 'task', 'schedule']);
     withdrawWait(s, before);

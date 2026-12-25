@@ -25,7 +25,6 @@ import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { said } from '../../shared/text/plugin-label.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { endedBy } from '../tasks/taken.ts';
 import { goalChain, resultWord, waitWhy } from './task-text.ts';
 import { roomOf } from '../tasks/thread.ts';
 
@@ -155,11 +154,11 @@ function buildCheckpoint(services: RuntimeServices, input: { agentId: string; ta
   const verified: string[] = [];
   const open: string[] = [];
   for (const piece of task.steps) {
-    if (piece.status === 'done') verified.push(`Piece done: ${said(piece.createdBy, piece.title, 160)}${piece.result?.summary ? ` – ${said(endedBy(piece), piece.result.summary, 160)}` : ''}`);
+    if (piece.status === 'done') verified.push(`Piece done: ${said(piece.createdBy, piece.title, 160)}${piece.result?.summary ? ` – ${said(piece.result.plugin, piece.result.summary, 160)}` : ''}`);
     else if (piece.status !== 'dropped') open.push(`Piece: ${said(piece.createdBy, piece.title, 160)}${piece.status !== 'open' ? ` (${piece.status})` : ''}`);
   }
   if (task.result) {
-    verified.push(`Result (${resultWord(task)}): ${said(endedBy(task), task.result.summary, 300)}`);
+    verified.push(`Result (${resultWord(task)}): ${said(task.result.plugin, task.result.summary, 300)}`);
     for (const item of task.result.evidence.slice(0, 8)) verified.push(`Evidence – ${item.kind}: ${excerpt(item.label, 160)}${item.ref ? ` (${item.ref})` : ''}`);
   }
   const done = task.status === 'done' || task.status === 'dropped';

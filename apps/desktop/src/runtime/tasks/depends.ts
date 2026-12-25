@@ -12,7 +12,6 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { said, saidTitle } from '../../shared/text/plugin-label.ts';
-import { endedBy } from './taken.ts';
 import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { Db } from '../db/database.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -163,7 +162,7 @@ function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
 
 /** The owner hears how `ended` went and which of its tasks are free now: one task – with that task; several – in one wake. */
 function tellOpened(t: TaskServiceImpl, owner: string, ended: Task, how: 'done' | 'dropped' | 'removed', opened: Task[]): void {
-  const word = how === 'done' ? `done${ended.result?.summary ? `: ${said(endedBy(ended), ended.result.summary, 400)}` : ''}` : how;
+  const word = how === 'done' ? `done${ended.result?.summary ? `: ${said(ended.result.plugin, ended.result.summary, 400)}` : ''}` : how;
   const title = (task: Task) => saidTitle(task.createdBy, task.title, 80);
   const [first] = opened;
   if (opened.length === 1) {

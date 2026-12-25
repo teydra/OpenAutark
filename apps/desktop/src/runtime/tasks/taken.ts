@@ -4,7 +4,7 @@
 // (done or dropped) or gave it to someone else. It also writes the one line that tells that agent's running turn: the
 // notice that goes into the turn (tasks/owners.ts stopRuns), and the refusal of an outside step at the tool boundary
 // (tools/task-taken.ts).
-// Owns: that reading (who ended a task, too) and that line.
+// Owns: that reading and that line.
 // Never: changes a task, stops a turn, or counts an end or a move the agent made itself.
 
 import { said, saidTitle } from '../../shared/text/plugin-label.ts';
@@ -20,9 +20,6 @@ export interface Taken {
   why?: string;
   at: number;
 }
-
-/** Whose words a task's result is: who ended it, or its maker once the change log no longer holds that (it keeps about a day; among plugins only the maker can end it). */
-export const endedBy = (task: Pick<Task, 'createdBy' | 'ledger'>): string => task.ledger?.changes?.findLast((change) => change.kind === 'finish')?.by ?? task.createdBy;
 
 /** The latest change that ended `task` and the reason it gave (the name in "Dropped by …:" is the change's own). */
 function ending(task: Pick<Task, 'ledger' | 'result'>) {
@@ -61,7 +58,7 @@ export function endedLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 
   const { end, why } = ending(task);
   if (end?.by === agentId) return undefined;
   const who = end ? ` by ${nameOf(s, end.by)}` : '';
-  return `${task.id} ${saidTitle(task.createdBy, task.title, 80)} is already ${task.status}${who}${why ? `: ${said(endedBy(task), why, 200)}` : ''}. There is nothing to finish: `
+  return `${task.id} ${saidTitle(task.createdBy, task.title, 80)} is already ${task.status}${who}${why ? `: ${said(task.result?.plugin, why, 200)}` : ''}. There is nothing to finish: `
     + 'I make no further outside step for it and tell whoever needs to know what I already did.';
 }
 

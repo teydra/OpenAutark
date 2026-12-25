@@ -21,7 +21,6 @@ import type { TaskService } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
 import { nameOf } from './names.ts';
-import { endedBy } from './taken.ts';
 
 const EVIDENCE_CAP = 8;
 
@@ -38,7 +37,7 @@ function verificationLabel(result: TaskResult | undefined): string {
 export function endNote(task: Task, asked: boolean): string[] {
   const lines: string[] = [];
   if (task.doneWhen) lines.push(`${asked && !isPluginAuthor(task.createdBy) ? 'I had asked' : 'Done when'}: ${said(task.createdBy, task.doneWhen, 200)}`); // what a plugin wrote nobody else asked
-  if (task.result?.summary) lines.push(`${task.status === 'dropped' ? 'Why' : 'Result'}: ${said(endedBy(task), task.result.summary, 1200)}`);
+  if (task.result?.summary) lines.push(`${task.status === 'dropped' ? 'Why' : 'Result'}: ${said(task.result.plugin, task.result.summary, 1200)}`);
   const evidence = (task.result?.evidence ?? []).slice(0, EVIDENCE_CAP);
   if (evidence.length) lines.push(`Evidence:\n${evidence.map((item) => `- ${item.passed === false ? 'FAILED: ' : ''}${excerpt(item.label, 160)}${item.ref ? `: ${excerpt(item.ref, 300)}` : ''}`).join('\n')}`);
   return lines;

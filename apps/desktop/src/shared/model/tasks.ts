@@ -66,6 +66,8 @@ export interface TaskResult {
   answer?: unknown; // structured answer from a human widget (record/choice/form …)
   /** Why a claimed result is not 'verified' ("Not independently checked: …"), one muted line under the result. */
   verificationNote?: string;
+  /** The plugin (its author id) whose words the summary holds; absent for everyone else's result (runtime/tasks/service.ts finish). */
+  plugin?: string;
   /** Finished quietly (a quest closing its to-dos, a removed message) – nobody gets a notice. */
   quiet?: true;
 }

@@ -16,6 +16,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { giverOf, isFinished, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
 import { nextRepeat } from '../../shared/model/repeat.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
@@ -261,13 +262,15 @@ export class TaskServiceImpl implements TaskService {
     if (input.status === 'done' && before.ledger.repeat && before.at !== undefined && before.kind !== 'quest') return this.nextRound(before, input, by);
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
+    // whose words the summary holds: a plugin's own, or those its quest closed with (quests.ts closeTodos)
+    const plugin = isPluginAuthor(by) ? by : by === SYSTEM_ID && before.parentId ? this.repo.get(before.parentId)?.result?.plugin : undefined;
     const now = this.s.clock.now();
     const task = this.mutate(id, draft => {
       draft.status = input.status;
       draft.result = {
         summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : agentsWord(input.status, input.evidence ?? []),
         ...(input.alsoHandled?.length ? { alsoHandled: input.alsoHandled } : {}), ...(input.followUps?.length ? { followUps: input.followUps } : {}),
-        ...(input.answer !== undefined ? { answer: input.answer } : {}), ...(input.quiet ? { quiet: true as const } : {}),
+        ...(input.answer !== undefined ? { answer: input.answer } : {}), ...(input.quiet ? { quiet: true as const } : {}), ...(plugin ? { plugin } : {}),
       };
       draft.completedAt = now;
       delete draft.waitingOn;
@@ -289,7 +292,7 @@ export class TaskServiceImpl implements TaskService {
   private nextRound(before: Task, input: FinishInput, by: string): TaskView {
     const now = this.s.clock.now();
     const checks = (input.evidence ?? []).filter((item) => item.kind === 'check').map((item) => ` · ${item.label}: ${item.passed === undefined ? 'noted' : item.passed ? 'passed' : 'failed'}${item.ref?.trim() ? ` (${item.ref.trim()})` : ''}`);
-    this.line(before, { type: 'note', text: `Round done: ${input.summary!.trim()}${checks.join('')}`, details: { taskId: before.id, round: (before.ledger.doneCount ?? 0) + 1 } }, by);
+    this.line(before, { type: 'note', text: `Round done: ${input.summary!.trim()}${checks.join('')}`, details: { taskId: before.id, round: (before.ledger.doneCount ?? 0) + 1, ...(isPluginAuthor(by) ? { plugin: by } : {}) } }, by);
     return this.emit(this.mutate(before.id, (draft) => {
       if (draft.assigneeKind === 'human') {
         const from = draft.ledger.repeatFrom ?? draft.at!;

@@ -205,7 +205,7 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
  * note of a time or a watch, in the note's own text – buildTurn gives it when this turn's live block leaves the
  * quest's "## Current quest" out (a resumed session whose section did not change; FIXREAL 5), so it comes once.
  */
-export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title'>, snapshot?: string): string[] {
+export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title' | 'createdBy'>, snapshot?: string): string[] {
   const reminder = task && snapshot ? request.notes.findLastIndex((note) => (note.reason ?? request.reason) === 'schedule') : -1;
   return request.notes.map((note, index) => {
     const subject = task ? taskSubject(task) : undefined;

@@ -17,6 +17,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatAccess, readsTask } from '../people/access.ts';
@@ -210,8 +211,10 @@ export function threadEvent(s: ThreadDeps, taskId: string, line: string | Status
   try {
     const room = threadOf(s, taskId).id;
     const status: StatusLine = typeof line === 'string' ? { type: 'note', text: line, details: { taskId } } : line;
-    const title = room === taskId || status.details?.quote ? '' : excerpt(s.tasks.get(taskId)?.title ?? '', 60);
-    const named = title && !status.text.includes(title) ? { ...status, text: `${title} · ${status.text}` } : status;
+    const task = room === taskId || status.details?.quote ? undefined : s.tasks.get(taskId);
+    const title = excerpt(task?.title ?? '', 60);
+    const plugin = isPluginAuthor(task?.createdBy) ? { plugin: task?.createdBy } : {}; // the title in front is its words (context/plugin-lines.ts)
+    const named = title && !status.text.includes(title) ? { ...status, text: `${title} · ${status.text}`, details: { ...plugin, ...status.details } } : status;
     return s.chats.status(room, named, { authorId: by, taskId });
   } catch (error) {
     s.log?.warn('task thread event failed', { taskId, error: String(error) });
