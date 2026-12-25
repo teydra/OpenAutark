@@ -5,7 +5,7 @@
 
 import { until } from './company.mjs';
 import { APP, look, quoted, run as adbRun, shell } from './emulator-page.mjs';
-import { EmulatorPhone, PRIVATE, TITLE } from './emulator-phone.mjs';
+import { EmulatorPhone, FRONT, PRIVATE, TITLE } from './emulator-phone.mjs';
 import { clip, sleep } from './stand-in.mjs';
 
 export const need = (ok, what) => { if (!ok) throw new Error(what); };
@@ -145,6 +145,21 @@ export class OnAndroid {
     await until(() => this.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'a new page after the old one stopped', 90_000);
     await sleep(3000); // the place it is sent to comes after its first words
     return this.page.eval('location.hash');
+  }
+  /** The same twice behind the home screen, as Android ends the page of an app nobody looks at when memory is short: how many seconds
+   *  lay between the two, whether the app opened no page after the second, and where the page stands once the person is back. */
+  async pageStopsBehind() {
+    await shell('input keyevent HOME'); await until(() => look(FRONT), (text) => /launcher/i.test(text), 'the home screen in front', 60_000); // see Person.home
+    await sleep(1000);
+    const ends = [], end = () => { ends.push(Date.now()); void this.page.ask('Page.crash').catch(() => undefined); return sleep(2000); };
+    await end();
+    await this.phone.attach(); await sleep(5000);
+    await end(); await sleep(3000);
+    const rests = !await this.page.there();
+    await this.phone.open();
+    await until(() => this.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'a page once the person is back', 90_000);
+    await sleep(3000);
+    return { apart: Math.round((ends[1] - ends[0]) / 1000), rests, at: await this.page.eval('location.hash') };
   }
   async network(on) {
     await shell(`svc wifi ${on ? 'enable' : 'disable'}; svc data ${on ? 'enable' : 'disable'}`);

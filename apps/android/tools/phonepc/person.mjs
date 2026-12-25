@@ -108,6 +108,18 @@ export class Person {
     await until(() => phone.agents(), (state) => state?.on === true && state.screen === 'on', 'the app to say that agents may use its screen', 20_000);
   }
 
+  /** "Turn on" on the page "Full access", and the finger once Android asks for it. A tap can get lost while Android's own interface
+   *  stands still: the finger then met no question (25.12.2026, twice). A person taps again. */
+  async turnsOn() {
+    const asks = () => mine('dumpsys window windows | grep -c "BiometricPrompt}"');
+    for (let go = 1; ; go += 1) {
+      await this.taps(/^Turn on$/);
+      try { await until(asks, (count) => Number(count) > 0, 'Android to ask for the finger after "Turn on"', 8000, 500); } catch (error) { if (go === 3) throw error; continue; }
+      if (go > 1) this.fact(`"Turn on" of Full access: Android asked for the finger after tap ${go}, the one before got lost`);
+      break;
+    }
+    await sleep(1000); await finger();
+  }
   /** Settings › Devices › Full access › Manage, and there what the page asks for, once: Turn on with the finger, Wireless debugging, the pairing. */
   async givesFullAccess() {
     const { phone } = this, began = Date.now();
@@ -121,7 +133,7 @@ export class Person {
     })()`), (there) => there === true, 'Manage beside "Full access"', 20_000);
     await phone.touch(() => phone.page.spot('[data-proof="full-access"]'), 'Manage beside "Full access"');
     await this.comes(SETUP, 15_000);
-    await this.taps(/^Turn on$/); await sleep(2500); await finger();
+    await this.turnsOn();
     await this.sees(/^Turn off$/, 15_000);
     await this.taps(/^Open Wireless debugging$/); await this.comes('com.android.settings/', 30_000); await sleep(2500);
     await this.tapsRow(/^Wireless debugging$/); await sleep(2000);

@@ -780,7 +780,8 @@ anywhere else in the Linux.
   have no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
   a server of one's own, and the Manager writes, commits and reads back a file – then again after the page's own process ended several
-  times at one place (the app opens that place once more, then leaves it for the start page and never goes round in a circle), after
+  times at one place (in front the app opens that place once more, then leaves it for the start page and never goes round in a
+  circle; behind the home screen it keeps the place and opens it when the person is back), after
   the app's process was ended and nobody opened the app, and with no network at all. Once the phone lies dark, off its charger and in deep sleep, with no agent working:
   a to-do due in three minutes (`--minutes` for longer) begins within a minute of its time, and Android's alarm goes off in that sleep and reaches the runtime. How long the
   emulator's processor stood still is only reported; that the alarm begins the work while the runtime's own timer stands behind shows

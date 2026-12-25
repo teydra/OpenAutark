@@ -119,6 +119,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private boolean setup;
     private boolean pageUp;
     private final PageEnds pageEnds = new PageEnds();
+    private boolean pageRests; // it ended again and again behind another app: resumed() opens it, at pendingRoute
     private boolean resetHistory;
     private PhoneConnection.Pairing pairing;
     private String pendingRoute;
@@ -504,6 +505,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (setup) freshWebView(); // WebView 91 never hands a port to a page that follows about:blank: the chat stayed loading after a pairing (3.1.59)
         setup = false;
         pageUp = false;
+        pageRests = false;
         feedbackLeft.pageLoads();
         content.removeAllViews();
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -983,6 +985,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String place = PhoneRoutes.place(view.getUrl());
         freshWeb();
         if (setup) return;
+        if (paused) {
+            if (place != null) pendingRoute = place; // none while it still loads: the place it was on its way to stays
+            pageRests = !pageEnds.openBehind(SystemClock.elapsedRealtime());
+            if (!pageRests) openAgain();
+            return;
+        }
         pendingRoute = pageEnds.next(place, SystemClock.elapsedRealtime());
         if (place != null && pendingRoute == null) Toast.makeText(this, "This page stopped twice. Autark opened Tasks instead.", Toast.LENGTH_LONG).show();
         long pause = pageEnds.pause(place);
@@ -1392,6 +1400,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> LeaveJob.front(this, true));
         optional(() -> LeaveLook.look(this, EVENTS));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
+        if (pageRests && !setup) openAgain();
         if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));

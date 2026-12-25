@@ -64,6 +64,12 @@ public final class PhoneRoutesTest {
         check(start.next(null, 900) == null && start.pause(null) == PageEnds.PAUSE_MS, "it goes on ending: each further try waits");
         check(chat.equals(start.next(chat, 1_000)) && start.pause(chat) == 0, "a chat's first end waits for nothing");
         check(start.next(null, 900 + PageEnds.AGAIN_MS + 1) == null && start.pause(null) == 0, "a minute later the start page opens at once again");
+
+        PageEnds behind = new PageEnds();
+        check(behind.openBehind(1_000), "behind another app: open again at once");
+        check(!behind.openBehind(9_000) && !behind.openBehind(9_000 + PageEnds.AGAIN_MS), "ended there again within a minute: it rests until the person is back");
+        check(chat.equals(behind.next(chat, 9_500)), "ends behind count for no place: in front it is a first end");
+        check(behind.openBehind(9_001 + 2 * PageEnds.AGAIN_MS), "a minute later it opens behind at once again");
     }
 
     /** 18.11.2026: the to-do button opens exactly two more forms – a chat that starts a call, and one task – and a notice never does. */

@@ -145,6 +145,10 @@ async function main() {
     const chat = `#/chat/${encodeURIComponent(phone.chat)}`, ends = [];
     const stops = () => { ends.push(Date.now()); return phone.pageStops(); };
     await phone.page.go(chat);
+    const behind = await phone.pageStopsBehind(); // counts for no place: the first stop in front is still a first one
+    need(behind.rests || behind.apart > 60, `stopped twice within ${behind.apart} s behind the home screen, and the app opened it there once more`);
+    need(behind.at === chat, `stopped twice behind the home screen, and back in the app the page stands at ${behind.at || 'the start page'}, not at the chat`);
+    fact(`the page's process ended twice behind the home screen, ${behind.apart} s apart: ${behind.rests ? 'no page until the app was opened' : 'a new page at once'}, and then the chat again`);
     need(await stops() === chat, 'after its first stop the page does not stand at the chat again');
     let at = await stops();
     while (at === chat && ends.at(-1) - ends.at(-2) > 60_000 && ends.length < 5) at = await stops(); // a slow emulator: only stops within a minute belong together
