@@ -6,6 +6,14 @@ import { codec, type Photo } from './heif.ts';
 
 const unavailable = 'This device cannot open this kind of photo.';
 
+// On Android a frame only points into the decoder's buffer, and the canvas would draw it later, when another tile may be there.
+// Reading one pixel of the tile makes it draw now. The place is in canvas pixels, so it goes through the turn and scale.
+function settle(context: CanvasRenderingContext2D, x: number, y: number) {
+  const { width, height } = context.canvas, at = context.getTransform().transformPoint({ x, y });
+  const inside = (value: number, size: number) => Math.min(size - 1, Math.max(0, Math.floor(value)));
+  context.getImageData(inside(at.x, width), inside(at.y, height), 1, 1);
+}
+
 export async function video(photo: Photo, context: CanvasRenderingContext2D, signal: AbortSignal) {
   check(typeof VideoDecoder !== 'undefined', unavailable);
   const { columns, tiles } = photo;
@@ -18,7 +26,9 @@ export async function video(photo: Photo, context: CanvasRenderingContext2D, sig
       const i = frame.timestamp, tile = tiles[i];
       check(tile && !seen.has(i) && !signal.aborted);
       const { width, height } = tile;
-      context.drawImage(frame, (i % columns) * width, Math.floor(i / columns) * height, width, height);
+      const x = (i % columns) * width, y = Math.floor(i / columns) * height;
+      context.drawImage(frame, x, y, width, height);
+      settle(context, x + width / 2, y + height / 2);
       seen.add(i);
     } catch (error) { failure = error; }
     finally { frame.close(); }
