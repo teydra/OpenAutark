@@ -138,7 +138,11 @@ export class Feed {
     );
   }
 
-  /** Sends the lines of a chat's messages again (same version), in their order. */
+  /**
+   * Sends the lines of a chat's messages again (same version), in their order. Also for a chat that gets a later time (tables.ts):
+   * it stands where a round through the chats (chats-first.ts) may have passed already, and the ordinary run leaves its lines
+   * to that round; at the end of the list they are sent whatever the round has seen.
+   */
   bumpChat(chat: string): void {
     this.db.run(
       `UPDATE feed SET seq = n.s FROM (
