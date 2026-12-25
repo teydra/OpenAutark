@@ -220,8 +220,7 @@ const PULL_TRIES = 4;
  * Once per link-up, after the pull, it lets go what the PC removed as old meanwhile (the change list names no such line).
  * It asks the browser to keep the store (16.12.2026): a "best-effort" store may be evicted, and the chats with it.
  */
-function keepPhoneStore(): void {
-  const page = localPage();
+export function keepPhoneStore(page = localPage()): void {
   if (!page) return;
   const { units } = page;
   void navigator.storage?.persist?.().catch(() => false);
