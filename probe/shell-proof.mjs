@@ -100,6 +100,8 @@ const evidence = () => {
 const SAYS = {
   idle12: /A restart ends it\. On Wi-Fi, tap Connect\. If Android asks, tap Allow\./,
   idle: /A restart ends it\. It comes back by itself on a Wi-Fi where you used it before\. On another one, tap Connect\./,
+  tried13: /A restart ends it\. It comes back by itself on a Wi-Fi where you used it before\. On another one, tap Connect\.|Android starts it, but it does not come up\. On Wi-Fi, tap Connect\./,
+  new13: /It is not allowed on this Wi-Fi yet\. Tap Connect\. If Android asks, tap Allow\. From then on it comes back by itself here too\./,
   onlyYou: AFTER ? /switch on Wireless debugging( once more)?\. On Wi-Fi: open it and switch it on\. Autark connects, brings you back here and switches it off again\./ : /Android lets only you switch on Wireless debugging\. On Wi-Fi: open it, switch it on, come back here and tap Connect\./,
   elsewhere: /The phone is on a Wi-Fi where the person has not allowed it yet/,
   debuggingOff: /Debugging is off on this phone/,
@@ -359,11 +361,11 @@ async function needsPerson(label) {
   if (tapped) check(await until(() => front().includes('ShellSetup'), 8000), `a tap on the notice opens the page (${front()})`); else say('LOOK the notice is there, but its words are not on the open shade');
   sh('cmd statusbar collapse'); await sleep(1000); return false;
 }
-/** The page then: what the person has to do and the button for it, and no word that it comes back by itself. */
+/** The page then: what the person has to do and the button for it. Where only they can bring it back, no word that it comes by itself. */
 async function pageAsks(label) {
   await awake(label); check(await openFullAccess(), 'the page opens'); await sleep(1500); shot(`${label}page`); const page = words();
-  const asks = hand ? SAYS.onlyYou : SAYS.idle12;
-  check(asks.test(page) && page.split(' / ').includes('Connect') && !/by itself/.test(page), `the page says what the person has to do: ${page.slice(page.indexOf('stays.') + 6)}`);
+  const alone = SDK >= 33 && !hand, asks = hand ? SAYS.onlyYou : !alone ? SAYS.idle12 : /^locked-/.test(label) ? SAYS.new13 : SAYS.tried13;
+  check(asks.test(page) && page.split(' / ').includes('Connect') && (alone || !/by itself/.test(page)), `the page says what the person has to do: ${page.slice(page.indexOf('stays.') + 6)}`);
 }
 /** Android 12 asks after every restart: the page's Connect, then Android's Allow. */
 async function byConnect(label, there) {
@@ -950,7 +952,7 @@ const spans = () => { const all = sh('cat /data/local/tmp/wire.txt').split('\n')
 async function back(label) {
   if (helper()) return true;
   await awake(label);
-  if (SDK >= 33) { await question(`${label}back`); if (await until(() => helper() !== '', hand ? 30_000 : 90_000, 1000)) return true; }
+  if (SDK >= 33) for (let i = 0; i < (hand ? 1 : 2); i += 1) { await question(`${label}back`); if (await until(() => helper() !== '', hand ? 30_000 : 65_000, 1000)) return true; }
   return byPerson(label);
 }
 const ended = async () => { plain(); if (setting('adb_wifi_enabled') === '1' && !helper()) sh('settings put global adb_wifi_enabled 0'); sh('input keyevent 3'); };
@@ -1081,6 +1083,7 @@ await step('14g a helper that Android starts and that does not come up', async (
     check(page, `the page says that it did not work: ${(page ?? words()).slice(0, 300)}`); check(!/still on/.test(page ?? '') && setting('adb_wifi_enabled') !== '1', 'wireless debugging is off, and the page does not say otherwise');
     marker('no-helper', false); await tapText(/^Connect$/); check(await until(() => helper() !== '', 60_000, 1000), 'once Android lets it come up, Connect brings it back'); await sleep(8000); wired('in all'); taken();
     await sleep(1000); wire(); await sleep(1000); await nobody(); const anew = await question('lost-anew'); check(STARTING.test(anew), `after it was there the count begins anew: ${anew.slice(0, 200)}`); check(await until(() => spans().length > 0, 10_000, 500), 'and it tries at once'); await sleep(25_000); wired('for this try');
+    marker('no-helper', false); await sleep(45_000); say('asked again:', (await question('lost-later')).slice(0, 200)); check(await until(() => helper() !== '', 30_000, 1000), 'asked again a minute later, it comes back without the person');
   } finally { marker('no-helper', false); await back('lost-'); await ended(); }
 }, 18);
 
