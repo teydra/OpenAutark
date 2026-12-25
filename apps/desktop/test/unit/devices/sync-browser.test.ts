@@ -4,7 +4,8 @@
 // same state does not travel twice; at home on one device nothing is read, kept or sent (a
 // row that names no homes is at home on all own PCs); a state that cannot be put in is
 // dropped after three tries and the profile's own state goes then; a home that was off hears a sign-out; a leave sends the
-// open profile's state; a piece goes only to one of the agent's homes; nothing of it reaches a log or a unit.
+// open profile's state; a piece goes only to one of the agent's homes; nothing of it reaches a log or a unit; a browser that
+// never answers does not hold back the states that come.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +20,8 @@ import { Net, link, unitCalls } from './sync-net.ts';
 import { MARA, calm, cookie, homePc, profile, sessionOf, tmp, until, type HomePc } from './home-rig.ts';
 
 const SECRET = 'session-token-4711';
+/** How long kinds/browser.ts gives the browser for one answer. */
+const ANSWER_MS = 60_000;
 const state = (...cookies: Array<Record<string, unknown>>): StorageStateLike => ({ cookies, origins: [] });
 const hooks = (pc: HomePc) => profileHooks.get(pc.h.services.paths)!;
 const waiting = (pc: HomePc) => existsSync(path.join(pc.data, 'share', `browser-${MARA}.in.bin`));
@@ -160,6 +163,38 @@ test('a leave sends the open browser\'s state now; a piece goes only to one of t
   await assert.rejects(servePiece(a.h.services, { op: 'browser', agentId: '../x', sha: 'x', offset: 0 }, 'B'), /at home on/);
   await assert.rejects(servePiece(a.h.services, { op: 'browser', agentId: MARA, sha: 'not-kept', offset: 0 }, 'B'), /not here/);
 });
+
+for (const [call, says] of [['storageState', 'browser state not kept'], ['setStorageState', 'browser state not put in']] as const) {
+  test(`a browser that never answers (${call}) ends its job: the next state is still written here`, async (t) => {
+    const { a, b } = await pair();
+    const onA = profile(state(cookie('sid', 'one')));
+    const onB = profile(state());
+    if (call === 'setStorageState') { // a state waits on B, and putting it in hangs
+      await hooks(a).closing(sessionOf(onA));
+      await arrived(b, 'the first state on B');
+    }
+    let asked = 0;
+    const real = onB[call];
+    (onB as unknown as Record<string, unknown>)[call] = () => { asked++; return new Promise(() => {}); };
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const hook = call === 'storageState' ? hooks(b).closing(sessionOf(onB)) : hooks(b).opened(sessionOf(onB));
+    while (!asked) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(ANSWER_MS - 1);
+    await hook; // whoever opens or closes the browser waited for less than that
+    assert.ok(!b.logged.some((line) => line.includes(says)), 'a slow browser keeps its whole time');
+    t.mock.timers.tick(1);
+    t.mock.timers.reset();
+    (onB as unknown as Record<string, unknown>)[call] = real;
+
+    onA.state = state(cookie('sid', 'two'));
+    await hooks(a).closing(sessionOf(onA));
+    await until(() => b.logged.filter((line) => line.includes('browser state came')).length === (call === 'storageState' ? 1 : 2), 'the next state on B', 5_000);
+    assert.ok(b.logged.some((line) => line.includes(says) && line.includes('timeout')), 'the log names what ended it');
+    await calm();
+    await hooks(b).opened(sessionOf(onB));
+    assert.deepEqual(onB.state.cookies, [cookie('sid', 'two')]);
+  });
+}
 
 test('the browser tells a profile\'s opening before its first page and its closing before the window goes', async () => {
   const data = await tmp('home-hooks-');
