@@ -299,3 +299,19 @@ test('only when nothing connected can run does the turn wait, for whichever is b
   await assert.rejects(route(), (error: Error & { retryAfterMs?: number }) => /Waiting for Claude Opus 5\.5/.test(error.message) && error.retryAfterMs === 2 * HOUR);
   assert.equal(choose(h.services, { agent: agent('ag_x'), mode: MODE }).route, undefined);
 });
+
+// 25.12.2026: a key that lists GPT Realtime beside a small or unrated model ran an agent's written turn on it, and OpenAI refused the turn.
+test('a model made for calls never runs a written turn: not on auto, not standing in, not as the only one', async () => {
+  const routed = async (work: string, ...models: string[]) => {
+    const h = setup({ priors: PRIORS });
+    h.settings.update({ routing: { allowPaidFallback: true, work } });
+    h.accounts.upsert(entered('key_1', 'openai'), false);
+    h.engine('openai').lists.set('openai', listed(...models));
+    await h.catalog.refresh({ force: true });
+    return h.router.route({ agent: agent('ag_x'), mode: MODE });
+  };
+  assert.equal((await routed('auto', 'gpt-6-luna', 'gpt-realtime', 'gpt-realtime-2.1')).modelId, 'openai:gpt-6-luna');
+  assert.equal((await routed('auto', 'my-chat-7b', 'gpt-realtime-2.1')).modelId, 'openai:my-chat-7b');
+  assert.equal((await routed('openai:gpt-5-gone', 'gpt-6-luna', 'gpt-realtime-2.1')).modelId, 'openai:gpt-6-luna');
+  await assert.rejects(routed('auto', 'gpt-realtime-2.1'), /No model is connected/);
+});

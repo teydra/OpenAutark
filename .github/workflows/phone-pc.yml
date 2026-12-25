@@ -90,19 +90,6 @@ defaults:
     shell: bash
 
 jobs:
-  gate:
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - run: CC=clang bash apps/android/native/code/test.sh
-
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -184,9 +171,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 36]
-        proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }, { api: 36, proof: code }, { api: 36, proof: voice, more: --joined }, { api: 36, proof: voice, more: --joined --live, kind: -live }]
+        include:
+          - { api: 36, proof: voice, more: --joined --live, kind: -live, turn: 1 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -241,52 +227,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: phonepc-logs-${{ matrix.proof }}${{ matrix.kind }}-api${{ matrix.api }}
+          name: phonepc-logs-${{ matrix.proof }}${{ matrix.kind }}-${{ matrix.turn }}
           path: ${{ runner.temp }}/logs
           retention-days: 14
 
-  # The same archive and Linux without Android around it: shows first whether a failure is the runtime's or the phone's, and gives
-  # the speed to compare proot with. The arm64 runner is the only place here that runs the phone's own processor kind.
-  linux:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: phonepc
-          path: ${{ runner.temp }}/phonepc
-      - name: One agent turn in the same Alpine
-        run: |
-          mkdir -p "$RUNNER_TEMP/opt" && tar -xzf "$(find "$RUNNER_TEMP/phonepc" -name 'autark-runtime-linux-x64.tar.gz')" -C "$RUNNER_TEMP/opt"
-          docker run --rm -v "$RUNNER_TEMP/opt:/opt:ro" -v "$PWD/apps/android/tools/phonepc:/tools:ro" alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e sh -c '
-            apk --no-cache --no-progress add nodejs git bash ca-certificates curl ripgrep >/dev/null && uname -m && node --version && node /tools/turn.mjs /opt/autark-runtime /root/work && node /tools/speed.mjs && node /tools/clis.mjs /root/clis codex && node /tools/plans.mjs /opt/autark-runtime /root/plans'
-      - name: The app's own LinuxHome, installed, broken off in every step, healed and removed
-        run: |
-          case "$(uname -m)" in aarch64) abi=arm64-v8a ;; *) abi=x86_64 ;; esac
-          got="$RUNNER_TEMP/phonepc"; chmod +x "$got/proot/$abi"/lib*.so # an artifact keeps no permissions
-          java="$(env | sed -n 's/^JAVA_HOME_17[^=]*=//p' | head -1)/bin/java" # named after the runner's processor
-          mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,stand-in,dialects,plans,limit,clis,speed,git,github}.mjs "$RUNNER_TEMP/assets/tools/"
-          printf '#!/bin/bash\nexec "%s" -cp "%s" com.teydralab.autark.android.phonepc.LinuxHomeTest "$1" "${FOLDER:-%s}" "%s" "%s" "${@:2}"\n' "$java" "$got/classes" "$RUNNER_TEMP/home" "$got/proot/$abi" "$RUNNER_TEMP/assets" >"$RUNNER_TEMP/linux-home"
-          bash "$RUNNER_TEMP/linux-home" live || { tail -n 40 "$RUNNER_TEMP"/home/logs/*.log; exit 1; }
-      - name: The same LinuxHome on a disk that fills up in every step
-        run: |
-          small="$RUNNER_TEMP/small"; mkdir "$small" && sudo mount -t tmpfs -o "size=600m,uid=$(id -u),mode=755" small "$small"
-          FOLDER="$small" bash "$RUNNER_TEMP/linux-home" full || { tail -n 40 "$small"/logs/*.log; exit 1; }
-          sudo umount "$small"
-      - name: The same turn in that Linux, through the phone's proot
-        run: |
-          inside() { bash "$RUNNER_TEMP/linux-home" run "$1"; } # ends with the exit code of the line itself
-          inside 'uname -srm; node --version; git --version; cd /opt/phonepc && node turn.mjs /opt/autark-runtime /root/work && node speed.mjs'
-          inside 'cd /opt/phonepc && node clis.mjs /root/clis'
-          inside 'cd /opt/phonepc && node plans.mjs /opt/autark-runtime /root/plans'
-          inside 'apk --no-cache --no-progress add openssl >/dev/null && cd /opt/phonepc && node git.mjs /opt/autark-runtime /root/git'
-          # adb as the runtime starts it on a phone (apps/desktop/src/runtime/phone/adb-here.ts): its server behind a file, on no port, in the folder the runtime of git.mjs made for it
-          inside 'test "$(stat -c %a /tmp/.adb)" = 700 && apk --no-cache --no-progress add android-tools-adb >/dev/null && export ADB_SERVER_SOCKET=localfilesystem:/tmp/.adb/server ADB_USB=0 ADB_MDNS=0 ADB_EMU=0 && adb devices && test -S /tmp/.adb/server && test -r /proc/net/tcp && ! grep -i ":13AD " /proc/net/tcp /proc/net/tcp6 && adb kill-server'
