@@ -135,4 +135,12 @@ export class Page {
     return this.eval('document.activeElement?.value ?? null');
   }
   close() { this.socket.close(); }
+  /** Once the app has closed this page: DevTools offers it until then and ends its socket with it. */
+  ended(ms = 60_000) {
+    return new Promise((resolve, reject) => {
+      if (this.socket.readyState === WebSocket.CLOSED) { resolve(); return; }
+      const late = setTimeout(() => reject(new Error(`the page did not end within ${ms / 1000} s`)), ms);
+      this.socket.addEventListener('close', () => { clearTimeout(late); resolve(); }, { once: true });
+    });
+  }
 }
