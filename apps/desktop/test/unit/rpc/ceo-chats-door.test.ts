@@ -4,49 +4,13 @@
 // Owns: rpc/actor.ts (listed, mayAct, readOnly), the chat and message calls that ask it, and rpc/own-events.ts, through the
 // real server. Never: whose a chat is across PCs, or what a phone copies (devices/ceo-directs.test.ts).
 
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ConversationSettings, Message } from '../../../src/shared/model/chat.ts';
+import type { Message } from '../../../src/shared/model/chat.ts';
 import type { NowList } from '../../../src/shared/model/now-list.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
-import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
-import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { agent } from '../chat/harness.ts';
-import { FakeNumbers, OWNER as FIRST } from '../devices/sync-net.ts';
-import { OWNER, PHONE, rpcFixture, settle, TestClient } from './s1-helpers.ts';
-
-const LENA = 'per_lena000001';
-const SECOND: UserEntry = { n: 2, kind: 'human', name: 'Lena', role: 'ceo', ref: LENA, status: 'active' };
-const [OTTO, MARA] = ['ag_office', 'ag_mara'];
-
-/** The PC of the first CEO (1) or of Lena (2), with a chat of each, both holding a line of their CEO and an answer. */
-function pc(t: TestContext, user: 1 | 2, users: UserEntry[] = [FIRST, SECOND]) {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(f.cleanup);
-  f.org.add(agent(OTTO, 'Otto'));
-  f.org.add(agent(MARA, 'Mara'));
-  const own = (ownOf: string, word: string) => {
-    const settings: ConversationSettings = { direct: true, directPair: [OTTO, 'human'], ownOf };
-    const { id } = f.chats.create({ agentIds: [OTTO], createdBy: 'human', settings });
-    const line = f.chats.send({ conversationId: id, authorId: 'human', authorKind: 'human', body: `question ${word}` });
-    f.clock.advance(1000);
-    const answer = f.chats.send({ conversationId: id, authorId: OTTO, authorKind: 'agent', body: `answer ${word}` });
-    f.clock.advance(1000);
-    return { id, line, answer };
-  };
-  const [first, second] = [own('human', 'walrus'), own(LENA, 'zebra')];
-  // Only now does this PC know its CEOs: a chat made here would name its own one, and the other's comes by sync.
-  const numbers = new FakeNumbers(f.bus, { user, device: user });
-  for (const entry of users) numbers.know({ list: 'users', entry });
-  for (const n of [1, 2]) numbers.know({ list: 'devices', entry: { n, user: n, kind: 'pc', name: `PC ${n}`, key: `key_${n}`, commOnly: false, addedAt: 0 } });
-  f.services.numbers = numbers;
-  const [mine, theirs] = user === 1 ? [first, second] : [second, first];
-  return { ...f, mine, theirs, window: new TestClient(f.server, OWNER), phone: new TestClient(f.server, PHONE) };
-}
-type At = ReturnType<typeof pc>;
-
-const listed = async (client: TestClient) => (await client.call<{ id: string }[]>('chats.list', { includeHidden: true })).map((chat) => chat.id);
-const code = async (client: TestClient, method: string, params: unknown) => (await client.request(method, params)).error?.code;
+import { type At, code, FIRST, LENA, listed, MARA, OTTO, pc, SECOND } from './ceo-pc.ts';
+import { settle, TestClient } from './s1-helpers.ts';
 
 /** Every call that would change the other CEO's chat, or something in it. */
 const changes = ({ theirs: { id, line, answer } }: At): [string, Record<string, unknown>][] => [
@@ -159,6 +123,8 @@ test('a search finds no line of the other CEO\'s chat; the first CEO finds it wh
   assert.deepEqual(new Set(await found(hers, { text: 'zebra' })), new Set([hers.mine.id]), 'control: her own');
   assert.deepEqual([await found(his, { text: 'zebra' }), await found(hers, { text: 'walrus' })], [[], []]);
   assert.deepEqual(await found(his, { text: 'question', limit: 1 }), [his.mine.id], 'her newer line does not take the place of his');
+  for (let n = 0; n < 12; n++) his.chats.send({ conversationId: his.theirs.id, authorId: OTTO, authorKind: 'agent', body: `question ${n}` }); // more than one look brings
+  assert.deepEqual(await found(his, { text: 'question', limit: 2 }), [his.mine.id], 'nor do many of them');
   assert.deepEqual(new Set(await found(his, { text: 'zebra', conversationId: his.theirs.id })), new Set([his.theirs.id]));
   assert.deepEqual(await found(hers, { text: 'walrus', conversationId: hers.theirs.id }).catch(() => []), []);
 });

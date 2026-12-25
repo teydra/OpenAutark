@@ -33,7 +33,7 @@ import { systemEnvironment } from '../../settings/defaults.ts';
 import { fromMain } from './security.ts'; // 16.11.2026: system.prepareRestart answers main's own link only
 import { actingAs, actorOf, readSecurityChanges } from '../../settings/security-log.ts'; // 16.11.2026: Settings › Security's change log
 import { topicsOf } from '../scopes.ts';
-import { mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
+import { actorOf as callerOf, mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
 import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsReply } from '../settings-reply.ts';
@@ -276,6 +276,8 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     const draft = text(o, 'text', { max: MAX_DRAFT, allowEmpty: true, multiline: true });
+    const who = callerOf(ctx);
+    if (who.others(conversationId)) who.reads(conversationId); // what they type stays here; a chat they do not have is not found
     ctx.services.chats.saveDraft(conversationId, draft, draftAttachments(o.attachments), attachedSecrets(ctx.services, conversationId, o.secrets));
     rememberConversation(ctx, conversationId);
     if (draft && isPersonScope(ctx.scope)) ctx.extras.system.personTyped(); // 2.1.190: no update restarts Autark while they type, on whichever device

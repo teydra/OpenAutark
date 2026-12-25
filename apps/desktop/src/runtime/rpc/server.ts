@@ -104,6 +104,7 @@ export class RpcServer {
     services: () => this.deps.services(),
     send: (client, frame) => this.send(client, frame),
     whole: (client, work, shared) => this.deliver(client, 'org', 'agent.activity', work, shared),
+    own: (scope, work) => this.ownEvents.work(scope, work),
     failed: (error) => this.log()?.warn('rpc open-work refresh failed', { error: error instanceof Error ? error.message : String(error) }),
   });
 
@@ -325,6 +326,7 @@ export class RpcServer {
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
+      : event === 'agent.activity' ? this.ownEvents.work(client.scope, data as { active: AgentActivity[] })
       : joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }

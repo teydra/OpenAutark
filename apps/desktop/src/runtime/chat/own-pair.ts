@@ -1,13 +1,15 @@
 // Two CEOs in one company: a row says `human` for whichever of them it means, so a chat of `human` and one agent does not
 // say whose it is. This names the CEO it belongs to: settings.ownOf, written when the chat is made (direct.ts, create.ts),
-// else what the chat's id shows – the device it was made on, and whose that device was then. What cannot be told stays
-// unknown, and an unknown chat is treated as before: every CEO has it. With one CEO nothing here changes anything.
+// else what the chat's id shows – the device it was made on, and whose that device was then –, unless somebody left it: then
+// it was a group, which both CEOs may have used. What cannot be told stays unknown, and an unknown chat is treated as before:
+// every CEO has it. With one CEO nothing here changes anything.
 // Owns: whose own chat with one agent a chat is. Never: writes, guesses, or speaks about groups, people's chats, a voice room, a task's room.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Conversation, Member } from '../../shared/model/chat.ts';
+import type { Conversation, ConversationSettings, Member } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { json } from '../db/database.ts';
 import { deviceKey, giftOf, givenAt } from '../devices/sync/kinds/assigned.ts';
 import '../contracts/numbers.ts';
 
@@ -22,6 +24,12 @@ export interface OwnChats {
   several: boolean;
   /** Whose own chat with one agent this is, by their record; undefined: nobody's own, or not known. */
   of(chat: Chat, members: readonly InChat[]): string | undefined;
+  /** The same for a stored chat, by its id. */
+  inChat(id: string): string | undefined;
+  /** The stored chat `id` is another CEO's own. */
+  theirs(id: string): boolean;
+  /** This record is a CEO of the company now. */
+  isCeo(ref: string): boolean;
   /** It is known to be another CEO's own. */
   others(chat: Chat, members: readonly InChat[]): boolean;
   /** The same for the CEO `ref`, whose phone asks this PC (devices/sync/phone-chats.ts). */
@@ -72,6 +80,8 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
   };
 
   const isTaskRoom = (id: string): boolean => s.db.get('SELECT 1 AS found FROM tasks WHERE id = ?', [id]) !== undefined;
+  const wasGroup = (id: string): boolean =>
+    s.db.get('SELECT 1 AS found FROM members WHERE conversation_id = ? AND left_at IS NOT NULL AND kind <> \'external\' LIMIT 1', [id]) !== undefined;
 
   const whose: OwnChats['of'] = (chat, members) => {
     if (chat.settings.system || chat.settings.room) return undefined; // a voice room is open to the whole company
@@ -79,7 +89,9 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
     const person = active.find((member) => member.kind === 'human');
     if (!person || active.length > 2 || active.some((member) => member !== person && member.kind === 'human')) return undefined;
     if (person.memberId !== HUMAN_ID) return people.find((user) => user.ref === person.memberId)?.role === 'ceo' ? person.memberId : undefined;
-    return chat.settings.ownOf ?? (several ? byId(chat) : undefined);
+    if (chat.settings.ownOf !== undefined || !several) return chat.settings.ownOf;
+    const maker = byId(chat);
+    return maker !== undefined && wasGroup(chat.id) ? undefined : maker;
   };
   const hiddenFrom: OwnChats['hiddenFrom'] = (ref, chat, members) => {
     const owner = whose(chat, members);
@@ -90,7 +102,18 @@ export function ownChats(s: OwnDeps): OwnChats | undefined {
     const owner = whose(chat, members);
     return owner === me || others(chat, members) ? owner : undefined;
   };
-  return { me, several, of, others, hiddenFrom };
+  const inChat: OwnChats['inChat'] = (id) => {
+    const row = s.db.get<{ createdBy: string; createdAt: number; settings: string }>(
+      'SELECT created_by AS createdBy, created_at AS createdAt, settings FROM conversations WHERE id = ?', [id]);
+    return row && of({ ...row, id, settings: json<ConversationSettings>(row.settings, {}) },
+      s.db.all<Pick<Member, 'memberId' | 'kind'>>('SELECT member_id AS memberId, kind FROM members WHERE conversation_id = ? AND left_at IS NULL', [id]));
+  };
+  const theirs: OwnChats['theirs'] = (id) => {
+    const owner = inChat(id);
+    return owner !== undefined && owner !== me;
+  };
+  const isCeo: OwnChats['isCeo'] = (ref) => people.some((user) => user.ref === ref && user.role === 'ceo' && user.status === 'active');
+  return { me, several, of, inChat, theirs, isCeo, others, hiddenFrom };
 }
 
 /** `chats` without the own ones of another CEO: what a list for the person at this PC shows. */

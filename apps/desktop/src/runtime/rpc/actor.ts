@@ -83,6 +83,8 @@ export interface Actor {
   listed(chats: ConversationSummary[]): ConversationSummary[];
   /** Throws when the chat is another CEO's own: only they write, stop, file or change something there. */
   mayAct(conversationId: string): void;
+  /** The chat is another CEO's own (false for a person of the organisation and for an agent's session). */
+  others(conversationId: string | undefined): boolean;
   /** A stored chat line, list row or member as this caller sees it. */
   message(message: Message): Message;
   summary(summary: ConversationSummary): ConversationSummary;
@@ -108,8 +110,15 @@ export function actorOf(ctx: Pick<HandlerContext, 'scope' | 'services'>): Actor 
     if (!chat || !own()?.others(chat, s.chats.members(conversationId))) return chat && { chat, from: 0 };
     return own()?.me === HUMAN_ID ? { chat, from: 0, readOnly: true } : undefined;
   };
+  const known = new Map<string, boolean>(); // one call asks for many runs of the same few chats
+  const others = (id: string | undefined): boolean => {
+    if (!id || !own()) return false;
+    let theirs = known.get(id);
+    if (theirs === undefined) known.set(id, (theirs = own()!.theirs(id)));
+    return theirs;
+  };
   return {
-    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole,
+    kind: 'owner', id: HUMAN_ID, real: same, view: same, member: same, message: same, summary: same, access: whole, others,
     reads: (conversationId) => whole(conversationId) ?? chatNotFound(conversationId),
     listed: (chats) => (own() ? chats.filter((chat) => !own()?.others(chat, chat.members)) : chats),
     mayAct: (conversationId) => {
@@ -135,7 +144,7 @@ function personActor(s: RuntimeServices, person: Person): Actor {
   return {
     kind: 'person', id: self, person,
     access, reads: (conversationId) => access(conversationId) ?? chatNotFound(conversationId),
-    listed: same, mayAct: () => {}, // a person's calls check their membership themselves
+    listed: same, others: () => false, mayAct: () => {}, // a person's calls check their membership themselves
     real: (id) => realId(self, id),
     view: (id) => viewId(self, id),
     member: (member) => viewMember(self, member),

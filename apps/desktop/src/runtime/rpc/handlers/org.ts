@@ -42,6 +42,7 @@ import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
 import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
+import { withoutTheirs } from '../own-events.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.ts';
 import { personActivity } from '../../people/events.ts';
@@ -108,7 +109,7 @@ export function register(table: HandlerTable): void {
   });
   // Everything the model reads, the owner's chats with it included: the owner, and an agent in Trust AI mode.
   table.add('agents.context', { agent: 'person-secure', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, summary: { type: 'boolean' } } } }, async (params, ctx) =>
-    ({ parts: await agentContext(ctx.services, ctx.services.org.require(id(input(params))).id, optBool(input(params), 'summary')) }));
+    ({ parts: await agentContext(ctx.services, ctx.services.org.require(id(input(params))).id, optBool(input(params), 'summary'), actorOf(ctx).others) }));
   // 3.4.24: the voices this company's calls can speak, each with who has it now (agents.update voice "auto" picks one).
   table.add('agents.voices', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => voiceList(ctx.services));
   table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
@@ -159,9 +160,9 @@ export function register(table: HandlerTable): void {
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, (params, ctx) => { const who = actorOf(ctx); return seenBy(who, ctx.services.org.restore(id(input(params)), { by: who.id })); });
   table.add('agents.activity', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
-    const person = personOf(ctx);
+    const who = actorOf(ctx);
     const all = allActivity(ctx.services.bus, ctx.services.dispatcher.activity()); // F10: with the runs of the person's other PCs
-    return person ? personActivity(ctx.services, person.id, all) : all; // a person: status lines only in their chats (as the event)
+    return who.person ? personActivity(ctx.services, who.person.id, all) : withoutTheirs(all, who.others); // status lines only in their chats (as the event)
   });
   table.add('agents.follow', { agent: 'open', person: 'member', params: {
     type: 'object',
@@ -187,7 +188,8 @@ export function register(table: HandlerTable): void {
     const limit = optNum(o, 'limit', { min: 1, max: 200 }) ?? 50;
     // B-057: the agent's own turns – its splits' runs are listed under their groups (splits.list).
     const runs = ctx.services.runs.listTopLevel?.(agentId, limit) ?? ctx.services.runs.list(agentId, limit);
-    return runs.filter((run) => !run.splitId); // a journal without listTopLevel
+    const who = actorOf(ctx);
+    return runs.filter((run) => !run.splitId && !who.others(run.conversationId)); // splitId: a journal without listTopLevel
   });
   table.add('agents.log', { agent: 'open', params: {
     type: 'object',
@@ -199,11 +201,13 @@ export function register(table: HandlerTable): void {
     const agentId = id(o);
     ctx.services.org.require(agentId);
     const before = optNum(o, 'before', { min: 0 });
-    return readAgentLog(ctx.services.db, agentId, before === undefined ? {} : { before });
+    return readAgentLog(ctx.services.db, agentId, { hides: actorOf(ctx).others, ...(before === undefined ? {} : { before }) });
   });
   table.add('runs.items', { agent: 'open', params: { type: 'object', properties: { runId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const runId = id(input(params), 'runId');
-    if (!ctx.services.runs.get(runId)) notFound('Run', { runId });
+    const who = actorOf(ctx);
+    const run = ctx.services.runs.get(runId);
+    if (!run || (who.others(run.conversationId) && !who.access(run.conversationId!))) notFound('Run', { runId });
     return ctx.services.runs.items(runId);
   });
   table.add('runs.cancel', { agent: 'open', params: {

@@ -2,21 +2,34 @@
 // the agents.log tool; the agent's page shows them under the parent's "Split" line instead), as one page (shared/api/methods-log.ts AgentLogPage). Nothing is written for it: every turn is journaled anyway
 // (runs/journal.ts), so the log is there for everyone who looks – the person on the agent's page (agents.log RPC, rpc/handlers/org.ts) and any
 // agent (the agents.log tool). A page holds whole turns, as many as fit about MAX_ITEMS items (at least one).
-// Owns: the paging. Never: writes, filters by viewer (the callers check access), or reshapes items.
+// `hides`: turns in these chats are left out and the page fills up with older ones (another CEO's own chat, rpc/actor.ts).
+// Owns: the paging. Never: writes, decides who may see what (the callers do), or reshapes items.
 
 import type { Db } from '../db/database.ts';
 import type { AgentLogPage } from '../../shared/api/methods-log.ts';
-import type { RunItem } from '../../shared/model/runs.ts';
+import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { RunItemRepo, RunRepo } from '../store/runs.ts';
 
 const MAX_RUNS = 15;
 const MAX_ITEMS = 400;
+/** How many turns are read at once behind the first page, where turns are left out. */
+const FURTHER = 200;
 
 /** The turns before `before` (absent: the latest), oldest first, with their items. */
-export function readAgentLog(db: Db, agentId: string, options: { before?: number; maxRuns?: number; maxItems?: number; splits?: boolean } = {}): AgentLogPage {
+export function readAgentLog(db: Db, agentId: string, options: {
+  before?: number; maxRuns?: number; maxItems?: number; splits?: boolean; hides?: (conversationId: string | undefined) => boolean;
+} = {}): AgentLogPage {
   const maxRuns = options.maxRuns ?? MAX_RUNS;
   const maxItems = options.maxItems ?? MAX_ITEMS;
-  const listed = new RunRepo(db).listByAgent(agentId, maxRuns + 1, { topLevel: options.splits !== true, ...(options.before === undefined ? {} : { before: options.before }) });
+  const { hides } = options;
+  const runsRepo = new RunRepo(db);
+  const listed: Run[] = [];
+  for (let before = options.before, size = maxRuns + 1; ; size = FURTHER) {
+    const page = runsRepo.listByAgent(agentId, size, { topLevel: options.splits !== true, ...(before === undefined ? {} : { before }) });
+    listed.push(...(hides ? page.filter((run) => !hides(run.conversationId)) : page));
+    if (!hides || listed.length > maxRuns || page.length < size) break;
+    before = page[page.length - 1].startedAt;
+  }
   const itemsRepo = new RunItemRepo(db);
   const runs = [];
   const parts: RunItem[][] = [];

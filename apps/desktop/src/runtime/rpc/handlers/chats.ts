@@ -262,10 +262,16 @@ export function register(table: HandlerTable): void {
       if (!chats.has(chatId)) { const access = who.access(chatId); chats.set(chatId, access && (!access.readOnly || conversationId) ? { title: chatTitleFor(ctx.services, chatId, who.id), from: access.from } : null); }
       return chats.get(chatId);
     };
-    return ctx.services.chats.search(query, { conversationId, limit: limit * 4 }) // more than asked for: some are in chats this caller does not have
-      .filter(({ message }) => { const chat = reads(message.conversationId); return !!chat && message.createdAt >= chat.from; })
-      .slice(0, limit)
-      .map(({ message, snippet }) => ({ message: who.message(message), conversationTitle: reads(message.conversationId)!.title, snippet }));
+    // More than asked for: some are in chats this caller does not have. Another CEO's own chats are full of the same words, so
+    // where their hits left too few of the caller's own, it searches again without those chats.
+    const without = new Set<string>();
+    for (;;) {
+      const found = ctx.services.chats.search(query, { conversationId, limit: limit * 4, ...(without.size ? { excludeConversations: [...without] } : {}) });
+      const seen = found.filter(({ message }) => { const chat = reads(message.conversationId); return !!chat && message.createdAt >= chat.from; }).slice(0, limit);
+      const left = without.size;
+      if (seen.length < limit && !conversationId) for (const { message } of found) if (who.others(message.conversationId)) without.add(message.conversationId);
+      if (without.size === left) return seen.map(({ message, snippet }) => ({ message: who.message(message), conversationTitle: reads(message.conversationId)!.title, snippet }));
+    }
   });
 
   registerMessages(table); // messages.* (messages.ts)

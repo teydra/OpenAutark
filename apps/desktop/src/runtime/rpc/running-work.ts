@@ -36,6 +36,8 @@ export interface WorkHost<C extends WorkClient> {
   send(client: C, frame: RpcEvent): void;
   /** agent.activity to one client; `shared` reuses one frame. */
   whole(client: C, work: SeenWork, shared?: { frame?: RpcEvent }): void;
+  /** The running work without what another CEO's own chats say (rpc/own-events.ts). */
+  own(scope: ClientScope, work: SeenWork): SeenWork;
   failed(error: unknown): void;
 }
 
@@ -136,8 +138,8 @@ export class RunningWork<C extends WorkClient> {
     if (change) this.host.send(client, { event: 'activity.changed', data: change });
   }
 
-  /** The running work as this client may see it: a person's device as people/events.ts lets through (no `open`). */
+  /** The running work as this client may see it: a person's device as people/events.ts lets through (no `open`), a CEO's without the other CEO's own chats. */
   private seenBy(client: C, work: SeenWork): SeenWork {
-    return client.scope.kind === 'person' ? personView(this.host.services(), client.scope, 'agent.activity', work) as SeenWork : work;
+    return client.scope.kind === 'person' ? personView(this.host.services(), client.scope, 'agent.activity', work) as SeenWork : this.host.own(client.scope, work);
   }
 }

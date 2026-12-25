@@ -121,8 +121,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
  * This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined), any
  * device when it became another person's or its person's role changed – what was held back for the one is due to the other.
  * A company's PC asks a member's from the start once more with the app that lets them take a to-do back ('.back'; '.areas'
- * before it): what they deleted or made private until then goes from there too. A CEO's phone starts over when the other
- * CEO's own chats, which it does not get, become others: servePage puts their mark (phone-chats.ts) behind this id.
+ * before it): what they deleted or made private until then goes from there too. A CEO's phone starts over whenever one of
+ * the other CEO's own chats is left out for it or comes back: servePage puts their mark (phone-chats.ts) behind this id.
  */
 function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
   if (peer.user.n === self.user.n) return sync.feed.epoch();
