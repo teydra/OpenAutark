@@ -296,6 +296,13 @@ const names = (at, picked) => at.notes.some((note) => note.includes(picked.shown
 const way = (at, words, picked) => (at.lines === 1 && at.files.length === 1 && at.files[0].includes(picked.shown) && at.field !== words ? 'waits' : at.field === words && names(at, picked) ? 'held' : undefined);
 /** What Android holds of the picture: the time and size of the file, and its row in the media store. */
 const facts = async (picked) => { const where = picked.path ?? `/sdcard/DCIM/Camera/${picked.name}`; return `now ${await sh('date +%s.%N')} | file: ${await sh(`stat -c '%Y %y %s' ${where}`)} | ${await sh(`content query --uri content://media/external/images/media --projection _id:_size:date_modified:datetaken:generation_modified:is_pending --where "_display_name='${picked.name}'"`)}`; };
+/** Can Android itself read the picture now: from its media store, and by the picker's address, as the app does? And the picker's own file of it, with its date. */
+const androidReads = async (picked) => {
+  const id = /_id=(\d+)/.exec(await facts(picked))?.[1]; if (!id) { say('   Android itself: no row for the picture'); return; }
+  const size = (uri) => sh(`content read --uri ${uri} 2>&1 | wc -c`);
+  say(`   Android itself reads (picked ${picked.size} bytes): media store ${await size(`content://media/external/images/media/${id}`)}, picker ${await size(`content://media/picker/0/com.android.providers.media.photopicker/media/${id}`)}`);
+  say('   the page noted the date', String(await page.eval('window.proof.files[0]?.changed')), '| the picker’s own file:', await sh(`find /data/media/0/.transforms/synthetic -type f -name '${id}.*' -exec stat -c '%n %y %s' {} + 2>&1`));
+};
 const again = async (when) => say(`   READ AGAIN ${when}, ${(await page.eval('(performance.now() - window.proof.given) / 1000')).toFixed(1)} s after the pick:`, await page.eval("(async () => { try { return 'ok ' + (await window.readRaw.call(window.proofKept)).byteLength; } catch (error) { return error.name + ': ' + error.message; } })()"));
 const untilAge = (seconds) => until(() => page.eval(`performance.now() - window.proof.given > ${seconds * 1000}`), 60_000, 200);
 /** Did the page's own code get no bytes of the pick? Then: the error, what Android says, and whether the same file reads 5 and 15 s after the pick. */
@@ -304,15 +311,14 @@ const unread = async (picked) => {
   const reads = await page.eval('window.reads'); if (!reads.length || reads.some((one) => one.ok)) return false;
   say(`UNREADABLE (${cable.off ? 'cut' : 'connected'}): ${JSON.stringify(reads)}`);
   say('   Android says:', (await sh("logcat -d -t 2500 | grep -iE 'MediaProvider|PhotoPicker|FileNotFound|ContentUri|cr_|FuseDaemon|UriGrants|SecurityException' | grep -v CONSOLE | tail -30")).slice(0, 6000));
-  const at = await facts(picked); say('   after it:', at); const id = /_id=(\d+)/.exec(at)?.[1];
-  if (id) say('   Android itself reads the picture:', await sh(`content read --uri content://media/external/images/media/${id} | wc -c`), 'bytes');
+  say('   after it:', await facts(picked)); await androidReads(picked);
   await untilAge(5); await again(cable.off ? 'still cut' : 'connected'); await untilAge(15); await again(cable.off ? 'still cut' : 'connected');
   return true;
 };
 
 // ===== 8. measuring only: can the page read a picked picture, with the connection up and with it cut?
-await step('8 measuring: reading a picked picture, connection up and cut', async () => {
-  const kinds = (process.env.MEASURE ?? '').split(',').filter(Boolean), tally = {}; let n = 0;
+const measuring = (name, list, from) => step(name, async () => {
+  const kinds = (list ?? '').split(',').filter(Boolean), tally = {}; let n = from;
   const once = async (kind, picked, during) => {
     say(`[${kind}] before the pick:`, await facts(picked));
     if (!(await pick(picked, 'photo', during))) return undefined;
@@ -320,6 +326,7 @@ await step('8 measuring: reading a picked picture, connection up and cut', async
     const { given, reads } = await page.eval('({ given: window.proof, reads: window.reads })'), first = reads.findIndex((one) => one.ok);
     const how = first === 0 ? 'ok' : first > 0 ? `ok-at-read-${first + 1}` : 'UNREADABLE'; (tally[kind] ??= []).push(how);
     say(`[${kind}] ${how}: ${JSON.stringify(reads)} the page got ${JSON.stringify(given.files)}`);
+    if (how === 'ok') await androidReads(picked);
     if (how !== 'ok') {
       await sleep(1500); await shot(`8-${kind}`); say('   the page shows:', JSON.stringify(await standing('nothing of the kind'))); await unread(picked);
       if (cable.off) { await back(); await sleep(2500); await again('connection back'); } await sleep(12_000); await again('later, connected');
@@ -340,6 +347,8 @@ await step('8 measuring: reading a picked picture, connection up and cut', async
         await sh(`am start -n ${MAIN}`); await sleep(800); if (!file) { say('the camera took no picture'); continue; }
         picked = { name: path.posix.basename(file), path: file, size: Number(await sh(`stat -c %s ${file}`)) };
       } else { n += 1; picked = await fresh(`m-${n}.jpg`, 200 + n); }
+      if (kind.endsWith('emptied')) say('the picker’s own files are removed:', await sh('rm -rf /data/media/0/.transforms/synthetic; ls -a /data/media/0/.transforms 2>&1 | tr "\\n" " "'));
+      if (kind.endsWith('restarted')) { say('Android’s media process is started anew:', await sh('for n in com.google.android.providers.media.module com.android.providers.media.module; do p=$(pidof $n); [ -n "$p" ] && echo was $p && kill -9 $p; done; sleep 15; pidof com.google.android.providers.media.module com.android.providers.media.module | tr "\\n" " "')); await openApp(); }
       await inChat(); await line();
       if (kind.endsWith('untouched')) await sleep(65_000);
       if (kind.endsWith('changed')) during = async () => { await sh(`touch ${where(picked)}`); };
@@ -352,6 +361,7 @@ await step('8 measuring: reading a picked picture, connection up and cut', async
   }
   for (const [kind, all] of Object.entries(tally)) say(`MEASURED ${kind}: ${all.join(' ')}`);
 });
+if (process.env.MEASURE) await measuring('8 measuring: reading a picked picture, connection up and cut', process.env.MEASURE, 0);
 
 for (let n = 1; n <= Number(process.env.A ?? 0); n += 1) await step(`A${n} chat, cut: photo, words, Send, the app ended, opened while still cut, then the connection back`, async () => {
   const quick = n % 2 === 0, words = `Heron at the lake, number ${n}`; // every second try has its words first and sends as soon as the picture stands there
@@ -377,6 +387,8 @@ for (let n = 1; n <= Number(process.env.A ?? 0); n += 1) await step(`A${n} chat,
   check(last.field === words && sent === 0, `connected again: the words still stand in the field and nothing went out without the picture (${JSON.stringify({ ...last, sent })})`);
   await shot(`A${n}-end`); tell(`no bytes from the browser, words in the field, ${early ? 'note before Send' : 'note after Send'}`);
 });
+
+if (process.env.LATE) await measuring('9 measuring: the picker’s own files removed, Android’s media process started anew', process.env.LATE, 50);
 
 await step('1a chat, cut: sent, the app ended, opened while still cut, then the connection back', async () => {
   const picked = await bring('chat-one.jpg'), words = 'Heron at the lake'; await inChat(); await cut();

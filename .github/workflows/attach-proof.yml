@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { of: change, only: '^(0|A[0-9]+|8|6) ', a: 6, b: 0, measure: 'cut-recent,up-recent,cut-recent,up-recent,cut-recent,up-recent,cut-camera,up-camera,cut-changed,up-changed,cut-recent,up-recent' }
-          - { of: change-b, only: '^(0|A[0-9]+|B[0-9]+|1b|2|3|3b|7|5|4|6) ', a: 2, b: 5, measure: '' }
+          - { of: change, only: '^(0|8|A[0-9]+|9|6) ', a: 6, b: 0, measure: 'cut-recent,up-recent,cut-recent,up-recent', late: 'cut-emptied,up-emptied,cut-emptied,up-emptied,cut-restarted,up-restarted,cut-restarted,up-restarted' }
+          - { of: change-b, only: '^(0|8|A[0-9]+|B[0-9]+|1b|2|3|3b|7|5|4|6) ', a: 2, b: 5, measure: 'up-recent,cut-recent', late: '' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -75,6 +75,7 @@ jobs:
           OF: ${{ matrix.of }}
           ONLY: ${{ matrix.only }}
           MEASURE: ${{ matrix.measure }}
+          LATE: ${{ matrix.late }}
           A: ${{ matrix.a }}
           B: ${{ matrix.b }}
         run: |
