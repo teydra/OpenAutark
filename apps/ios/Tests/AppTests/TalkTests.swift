@@ -157,13 +157,18 @@ final class TalkTests: XCTestCase {
     func testARefusedLiveActivityNeverStopsTheRecording() async throws {
         let rig = try Rig()
         defer { rig.close() }
-        var asked = 0, recorder: FakeRecorder?
-        rig.phone.activity = { _ in asked += 1; throw AutarkError("Target is not foreground") }
+        var asked = 0, relevance = 0.0, recorder: FakeRecorder?
+        rig.phone.activity = { content in
+            asked += 1
+            relevance = content.relevanceScore
+            throw AutarkError("Target is not foreground")
+        }
         rig.phone.mic = { TalkMic(attempt: { file in recorder = try FakeRecorder.at(file); return recorder }) }
         let talk = rig.talk()
 
         try await talk.talk()
         XCTAssertGreaterThan(asked, 0)
+        XCTAssertGreaterThan(relevance, 0, "an agent's activity, begun earlier, must not hide it")
         XCTAssertEqual(rig.center.shown.map(\.title), [TalkWords.title(.listening)])
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         XCTAssertEqual(rig.phases, [.listening])

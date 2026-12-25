@@ -21,6 +21,9 @@ final class TalkCenter: ObservableObject {
     /// true: iOS sees it as running until the request was heard.
     static let actionWaitsForTheEnd = false
     static let offerSeconds = TalkLook.offerSeconds
+    /// Of two activities of one app iOS shows the more relevant one in the island, and of equal ones the older: without this, an agent
+    /// at work on this iPhone (LiveController, 0) would hide "Listening" with its Done and Discard. Once it is over, it is 0 again.
+    static let relevance = 100.0
 
     /// The iPhone as this sees it; a test puts its own answers in.
     @MainActor
@@ -306,7 +309,8 @@ final class TalkCenter: ObservableObject {
             TalkMic.layTapSound()
             if await phone.model().talkNotice(.tap, sound: true) { return true }
         }
-        let content = ActivityContent(state: next, staleDate: TalkCenter.holds(phase).map { Date().addingTimeInterval($0) })
+        let content = ActivityContent(state: next, staleDate: TalkCenter.holds(phase).map { Date().addingTimeInterval($0) },
+                                      relevanceScore: TalkCenter.relevance)
         let isNew = run.activity == nil
         if isNew { run.activity = try? phone.activity(content) }
         if let activity = run.activity, alert || !isNew { // iOS lets only an update make itself heard, not the first showing

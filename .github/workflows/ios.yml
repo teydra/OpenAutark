@@ -190,7 +190,8 @@ jobs:
           lock
           xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-04-lock-working.png"
           home
-          # "Talk to Autark": a sample of its Live Activity, and its setup page
+          # "Talk to Autark": a sample of its Live Activity, and its setup page. The agent's sample above still runs: the pictures
+          # show whether "Listening" goes before it.
           talk listening
           xcrun simctl io "$UDID" screenshot "$SHOTS/hey-sim-01-island-listening.png"
           lock
