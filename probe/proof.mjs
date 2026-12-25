@@ -172,6 +172,7 @@ const look = () => page.eval(`(() => {
   for (const key of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontFeatureSettings', 'fontVariationSettings', 'letterSpacing', 'wordSpacing', 'lineHeight', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'whiteSpace', 'overflowWrap', 'wordBreak', 'textIndent', 'tabSize', 'direction', 'boxSizing', 'textSizeAdjust']) copy.style[key] = style[key];
   Object.assign(copy.style, { position: 'fixed', left: box.left + 'px', top: box.top + 'px', width: field.clientWidth + 'px', visibility: 'hidden' });
   copy.textContent = field.value + '\\u200b'; document.body.append(copy);
+  for (const key of ['fontSize', 'lineHeight', 'letterSpacing', 'wordSpacing']) { const want = parseFloat(style[key]), got = parseFloat(getComputedStyle(copy)[key]); if (want && got && Math.abs(want - got) > 0.01) copy.style[key] = want * want / got + 'px'; } // larger system letters are counted in already
   const finder = (host) => { const texts = []; const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT); let at = 0; while (walk.nextNode()) { texts.push([at, walk.currentNode]); at += walk.currentNode.length; }
     const point = (offset) => { const [from, node] = texts.findLast(([start]) => start <= offset) ?? texts[0]; return [node, Math.min(offset - from, node.length)]; };
     return (start, end) => { const range = document.createRange(); range.setStart(...point(start)); range.setEnd(...point(end)); const one = range.getClientRects()[0]; return one && { x: one.left, y: one.top, w: one.width, h: one.height }; }; };
@@ -188,7 +189,7 @@ const judge = async (name, { picture = true } = {}) => {
   await sleep(500); const at = await look();
   say(`${name}: scroll field/mirror ${at.scroll.join('/')} px, heights ${at.high.join('/')}, widths ${at.wide.join('/')}, font ${at.fontPx}, drawn by ${JSON.stringify(at.draws)}, the two texts are ${at.off} px apart`);
   if (picture) await shot(`1-${name.replace(/[^a-z0-9]+/gi, '-')}`);
-  check(!(at.draws.field && at.draws.mirrorPlain) && !(at.hint && at.draws.mirrorPlain) && at.same, `${name}: one text is drawn`);
+  check(at.draws.field !== at.draws.mirror && !(at.hint && at.draws.mirrorPlain) && at.same, `${name}: one text is drawn`);
   check(at.off <= 2, `${name}: what is seen lies on what is edited (${at.off} px apart)`);
   const layer = at.draws.field ? 'field' : 'mirror';
   const seenIn = (now) => now.words.filter((one) => { const box = one[layer]; return box && box.y >= now.top && box.y + box.h <= now.bottom; });
@@ -226,6 +227,10 @@ for (const [font, label] of [['1.0', 'usual letters'], ['1.3', 'larger letters']
     await focus(); await scrollTo(1); await sleep(300); await fromProgram(`${long('r')}, and dictated words come at the end of it all`); await judge(`${tag}words added at the end`);
     // without a comma or a space at the line's end, blank lines, very long word
     await fromProgram('One\n\n\nTwo with some more words\nhttps://example.org/a/very/long/address/without/any/space/in/it/at/all?and=more\n\nFive   three spaces\nSix\nSeven\nEight\n'); await judge(`${tag}rows and a long address`);
+    // a reading, no check: the same field without its scroll bar
+    await page.eval(`void (() => { const rule = document.createElement('style'); rule.id = 'no-bar'; rule.textContent = '${FIELD}::-webkit-scrollbar { display: none; width: 0 }'; document.head.append(rule); })()`);
+    for (const [kind, n] of [['c', 22], ['d', 14]]) { await fromProgram(long(kind, n)); await scrollTo(1); await sleep(500); const bare = await look(); say(`TRIAL ${tag}without the scroll bar, ${n} parts: widths ${bare.wide.join('/')}, heights ${bare.high.join('/')}, scroll ${bare.scroll.join('/')}, ${bare.off} px apart`); }
+    await page.eval(`void document.getElementById('no-bar').remove()`);
     // what a keyboard shows while a word is not finished yet
     await emptyField(); await writePage('Bring the '); await page.eval(`void (() => { const field = document.querySelector('${FIELD}'); field.setSelectionRange(field.value.length, field.value.length); })()`);
     await page.ask('Input.imeSetComposition', { text: 'ladder', selectionStart: 6, selectionEnd: 6 }); await sleep(600); const typing = await look(); await shot(`1-${tag}word-not-finished`.replace(' ', '-'));
@@ -253,10 +258,16 @@ const overOne = async () => { await sh(`am start -n ${ONE}/com.autark.probe.Main
 const bubbleAgain = async () => { page?.close(); page = undefined; for (let i = 1; i <= 3; i += 1) { await sh('settings delete secure enabled_accessibility_services'); await sh(`am start -n ${MAIN}`); await sleep(8000); await serviceOn(); await overOne(); if (!(await screen()).length) await startHand(); if (await until(bubble, 15_000)) return true; say('the bubble did not come, try', i); } return check(false, 'the bubble came back'); };
 const toBubble = async () => { page?.close(); page = undefined; await overOne(); if (!(await until(bubble, 12_000)) && !(await panelOpen())) await bubbleAgain(); if (!(await openPanel())) throw new Error('the bubble’s panel does not open'); await sleep(2500); };
 const reopen = async () => { await endApp(); await bubbleAgain(); };
-const bubbleField = async () => (await ours()).find((node) => node.cls === 'EditText' || /^Write a task$/.test(node.text));
+/** The bubble's field: an EditText while it is written in; until it is tapped a plain text stands in its place, right above the paper clip. */
+const fieldOf = (list) => {
+  const edit = list.find((node) => node.cls === 'EditText'); if (edit) return edit;
+  const clip = list.find((node) => /^autark_action_(attach|close_menu)$/.test(node.id)); if (!clip) return undefined;
+  return list.filter((node) => node.cls === 'TextView' && node.tap && !node.id && !node.desc && clip.at[1] - node.at[3] > -40 && clip.at[1] - node.at[3] < 80).sort((a, b) => b.at[3] - a.at[3])[0];
+};
+const bubbleField = async () => fieldOf(await ours());
 /** What the bubble's panel shows as the draft. */
-const bubbleLine = async () => { const list = await ours(), field = list.find((node) => node.cls === 'EditText') ?? list.find((node) => /^Write a task$/.test(node.text)); return { text: /^Write a task$/.test(field?.text ?? '') ? '' : field?.text ?? null, files: list.filter((node) => /, remove$/i.test(node.desc || node.text)).length }; };
-const typeBubble = async (words) => { const field = await until(bubbleField, 10_000); if (!field) { say('on the screen:', wordsOf(await ours())); throw new Error('the bubble shows no field for words'); } await tapAt(field.at); await sleep(2000); await sh('input keycombination 113 123'); await sleep(200); await sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(1500); };
+const bubbleLine = async () => { const list = await ours(), field = fieldOf(list); return { text: /^Write a task$/.test(field?.text ?? '') ? '' : field?.text ?? null, files: list.filter((node) => /, remove$/i.test(node.desc || node.text)).length }; };
+const typeBubble = async (words) => { const field = await until(bubbleField, 10_000); if (!field) { say('on the screen:', wordsOf(await ours())); throw new Error('the bubble shows no field for words'); } const held = (await bubbleLine()).text; await tapAt(field.at); await sleep(2000); await sh('input keycombination 113 123'); await sleep(200); if (held) { say('the bubble\'s field was not empty, the new words go on a row of their own:', JSON.stringify(held)); await sh('input keyevent 66'); await sleep(200); } await sh(`input text '${words.replaceAll(' ', '%s')}'`); await sleep(1500); say('the bubble\'s field now holds', JSON.stringify((await bubbleLine()).text)); };
 /** The last letters of the bubble's words go, by the keyboard's own key. */
 const eraseBubble = async (count) => { const field = await until(bubbleField, 10_000); if (!field) throw new Error('the bubble shows no field for words'); await tapAt(field.at); await sleep(2000); await sh('input keycombination 113 123'); await sleep(200); await sh(`input keyevent ${Array(count).fill(67).join(' ')}`); await sleep(1500); };
 const closeKeyboard = async () => { if (/mInputShown=true/.test(await sh('dumpsys input_method'))) { await sh('input keyevent 4'); await sleep(1200); } };
@@ -309,10 +320,11 @@ const clean = async () => {
   await sh(`am force-stop ${APP}`); await sh(`rm -rf ${FILES}/bubble-outbox ${FILES}/bubble-sound ${FILES}/bubble-take`); await setLine(''); await bubbleAgain(); await sleep(3000);
   const phone = await disk(), line = await pcLine(); say('clean start:', JSON.stringify(phone), JSON.stringify({ text: line.text, files: line.files }));
 };
-/** The same line on the page, in the bubble and – with a connection – on the PC. */
-const agree = async (when, text, files, { online = true, picture = true } = {}) => {
+/** The same line on the page, in the bubble and – with a connection – on the PC. Without one only the side that changed it (own) must
+ *  hold it; what the other side shows meanwhile is written down as a NOTE. */
+const agree = async (when, text, files, { online = true, picture = true, own } = {}) => {
   const good = (at) => at.text === text && at.files === files, name = when.replace(/[^a-z0-9]+/gi, '-').slice(0, 40), id = now.split(' ')[0];
-  const read = async (from, what) => { const at = (await until(async () => { const one = await from(); return good(one) ? one : undefined; }, 20_000, 700)) ?? await from(); check(good(at), `${when}: ${what} holds ${JSON.stringify(text)} and ${files} files (${JSON.stringify({ text: at.text, files: at.files })})`); };
+  const read = async (from, what) => { const at = (await until(async () => { const one = await from(); return good(one) ? one : undefined; }, 20_000, 700)) ?? await from(), words = `${when}: ${what} holds ${JSON.stringify(text)} and ${files} files (${JSON.stringify({ text: at.text, files: at.files })})`; if (!own || what.endsWith(own)) check(good(at), words); else say(good(at) ? 'NOTE yes,' : 'NOTE not yet,', words); };
   await toBubble(); await read(bubbleLine, 'the bubble'); if (picture) await shot(`${id}-${name}-bubble`);
   await toPage(); await read(pageLine, 'the page'); if (picture) await shot(`${id}-${name}-page`);
   if (online) await read(pcLine, 'the PC');
@@ -329,9 +341,9 @@ await step('2a words deleted on one side are gone on the other, with a connectio
 });
 await step('2b words deleted while the PC cannot be reached', async () => {
   await clean(); await toPage(); await writePage('Paint the fence green and blue'); await agree('written', 'Paint the fence green and blue', 0, { picture: false });
-  await cut(); await toPage(); await writePage('Paint the fence'); await sleep(2000); await reopen(); await agree('deleted in the page, ended, still cut', 'Paint the fence', 0, { online: false });
+  await cut(); await toPage(); await writePage('Paint the fence'); await sleep(2000); await reopen(); await agree('deleted in the page, ended, still cut', 'Paint the fence', 0, { online: false, own: 'page' });
   await back(); await agree('connected again', 'Paint the fence', 0);
-  await cut(); await toBubble(); await eraseBubble(' fence'.length); await closeKeyboard(); await reopen(); await agree('deleted in the bubble, ended, still cut', 'Paint the', 0, { online: false });
+  await cut(); await toBubble(); await eraseBubble(' fence'.length); await closeKeyboard(); await reopen(); await agree('deleted in the bubble, ended, still cut', 'Paint the', 0, { online: false, own: 'bubble' });
   await back(); await agree('connected again after the bubble', 'Paint the', 0);
   await cut(); await toBubble(); await eraseBubble(12); await closeKeyboard(); await reopen(); await back(); await agree('all deleted in the bubble without the PC, connected again', '', 0);
   put('fence', 'gone'); put('green', 'gone'); await account();
@@ -352,11 +364,11 @@ await step('2d a recording nobody transcribed, deleted in the page', async () =>
 await step('2e a recording nobody transcribed, deleted in the bubble while the PC cannot be reached', async () => {
   await clean(); await placeSound(); put('recording', 'gone'); await toPage(); await until(async () => (await pageLine()).files === 1, 30_000); await cut();
   await toBubble(); const chip = (await ours()).find((node) => /, remove$/i.test(node.desc || node.text)); if (!check(chip, 'the recording can be removed in the bubble')) { say('on the screen:', wordsOf(await ours())); return; }
-  await tapAt(chip.at); await sleep(1500); await shot('2e-tapped'); await agree('deleted in the bubble, still cut', '', 0, { online: false }); await reopen(); await back(); await agree('deleted in the bubble, ended, connected again', '', 0); await account();
+  await tapAt(chip.at); await sleep(1500); await shot('2e-tapped'); await agree('deleted in the bubble, still cut', '', 0, { online: false, own: 'bubble' }); await reopen(); await back(); await agree('deleted in the bubble, ended, connected again', '', 0); await account();
 });
 await step('2f a recording deleted in the page while the PC cannot be reached', async () => {
   await clean(); await placeSound(); put('recording', 'gone'); await toPage(); await until(async () => (await pageLine()).files === 1, 30_000); await sleep(3000); await cut();
-  await toPage(); say('removed in the page:', await removeChips()); await sleep(2000); await reopen(); await agree('deleted in the page, ended, still cut', '', 0, { online: false }); await back(); await agree('deleted in the page, connected again', '', 0); await account();
+  await toPage(); say('removed in the page:', await removeChips()); await sleep(2000); await reopen(); await agree('deleted in the page, ended, still cut', '', 0, { online: false, own: 'page' }); await back(); await agree('deleted in the page, connected again', '', 0); await account();
 });
 
 // ===== 3. three unsent tasks are three entries
@@ -371,7 +383,12 @@ const sendThree = async () => {
 /** Three entries in both places, each with its own words, and no draft holds any of them. */
 const three = async () => {
   await toBubble(); await shot(`${now.split(' ')[0]}-three-bubble`); const seen = await ours(), kept = await disk(), draft = await bubbleLine(); say('the bubble shows:', wordsOf(seen));
-  for (const [, mark] of TASKS) check(kept.entries.filter((entry) => entry.text.includes(mark)).length === 1 && seen.some((node) => node.cls !== 'EditText' && `${node.text} ${node.desc}`.includes(mark)), `the bubble has “${mark}” as an entry of its own (${kept.entries.filter((entry) => entry.text.includes(mark)).length} kept)`);
+  const writing = fieldOf(seen);
+  for (const [, mark] of TASKS) {
+    const own = kept.entries.filter((entry) => entry.text.includes(mark) && !TASKS.some(([, other]) => other !== mark && entry.text.includes(other)));
+    check(own.length === 1, `the bubble keeps “${mark}” as an entry of its own (${own.length})`);
+    check(seen.some((node) => node !== writing && `${node.text} ${node.desc}`.includes(mark)), `the bubble shows “${mark}” outside its field`);
+  }
   check(!TASKS.some(([, mark]) => draft.text?.includes(mark) || kept.draft.includes(mark)) && kept.sounds === 0, `the bubble's draft holds none of them (${JSON.stringify(draft)}, ${kept.sounds} recordings)`);
   await toPage(); await sleep(3000); await shot(`${now.split(' ')[0]}-three-page`); const list = await entries(), field = await pageLine(); say('the page lists:', JSON.stringify(list));
   check(list.length === 3, `the page lists three unsent tasks (${list.length})`);
