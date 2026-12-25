@@ -103,7 +103,7 @@ export class Person {
     const asked = await until(words, (there) => typeof there === 'string' && there !== '', 'Android to ask who it is', 15_000, 700).catch(() => '');
     const windows = async () => (await mine('dumpsys window windows')).match(/Window\{\w+ u\d+ BiometricPrompt\}/g) ?? [], first = asked ? await windows() : [];
     for (let go = 1; asked; go += 1) {
-      need(go === 1 || (await windows()).every((one) => first.includes(one)), `the ${byFinger ? 'finger' : 'PIN'} was taken, and Android asks who it is a second time; there stands: ${clip(await this.words(), 400)}`);
+      need(go === 1 || !first.length || (await windows()).every((one) => first.includes(one)), `the ${byFinger ? 'finger' : 'PIN'} was taken, and Android asks who it is a second time; there stands: ${clip(await this.words(), 400)}`);
       if (byFinger) await finger(); else { if (go > 1) await key('DEL '.repeat(8).trim()); await this.typesPin(); } // what is left of a try goes first
       if (await until(words, (there) => there === '', 'that page to go', 8000, 700).catch(() => 'still there') === '') { if (go > 1) this.fact(`Android's page took the ${byFinger ? 'finger' : 'PIN'} at try ${go}`); break; }
       need(go < 3, `the ${byFinger ? 'finger' : 'PIN'} was not taken three times; there stands: ${clip(await this.words(), 400)}`); // after five Android makes one wait
