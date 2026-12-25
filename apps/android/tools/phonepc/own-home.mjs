@@ -41,7 +41,10 @@ export class OwnHome {
   async peerPort() { return (await until(() => this.said.findLast((line) => line.peer), Boolean, 'the port for the app’s own link', 30_000)).peer; }
   /** The app closes its pipe: the runtime ends by itself, in order. */
   async end() {
-    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+    if (this.child.exitCode !== null || this.child.signalCode !== null) { // it crashed before: never an orderly end
+      this.errors += this.stderr(); this.stderr = () => '';
+      throw new Error(`the runtime had already ended with ${this.child.exitCode ?? this.child.signalCode}`);
+    }
     const gone = new Promise((resolve) => this.child.once('exit', resolve));
     this.child.stdin.end();
     const code = await Promise.race([gone, sleep(30_000).then(() => 'nothing')]);
