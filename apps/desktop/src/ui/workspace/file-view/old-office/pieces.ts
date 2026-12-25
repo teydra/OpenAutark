@@ -168,7 +168,10 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
     parts.push(step === 1 ? ansi(letters) : wide(letters));
     const beside = u16(list, 4 * (count + 1) + 8 * i + 6);
     let edit = edits.get(beside);
-    if (!edit) edits.set(beside, edit = editOf(beside, clx, long, far));
+    if (!edit) {
+      edits.set(beside, edit = editOf(beside, clx, long, far));
+      spend(far, 9 * edit.found.length); // kept until the end, and thousands of edits may name the same long list
+    }
     let c = find(chars, start);
     let b = find(paras, start);
     for (let cp = first; cp < last;) {

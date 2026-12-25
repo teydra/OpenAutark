@@ -8,11 +8,11 @@ import type { Bytes } from '../../../../src/ui/workspace/file-view/old-office/bi
 import { parseOld } from '../../../../src/ui/workspace/file-view/old-office/parse.ts';
 import { paragraphsOf, wordsOf, type FlowDocument } from '../../../../src/ui/workspace/file-view/word/model.ts';
 import { word } from './old-office-files.ts';
-import { entry, says, wordFile, type Extras, type Line, type Run } from './old-word-files.ts';
+import { entry, says, Store, wordFile, type Extras, type Line, type Run } from './old-word-files.ts';
 import { styles } from './old-word-list-files.ts';
 
-async function open(lines: Line[], extras: Extras = {}): Promise<FlowDocument> {
-  const bytes = wordFile(lines, undefined, extras);
+async function open(lines: Line[], extras: Extras = {}, store?: Store): Promise<FlowDocument> {
+  const bytes = wordFile(lines, store, extras);
   const page = await parseOld(bytes, { name: 'a.doc', mime: '', blob: new Blob([bytes]) });
   assert(page.kind === 'word');
   return page.doc;
@@ -81,6 +81,19 @@ test('an edit laid over a whole piece counts like one at the letters', async () 
   assert.deepEqual(first.inlines.map((one) => one.kind === 'text' && [one.text, !!one.look.bold, !!one.look.italic, !!one.look.underline]),
     [['one ', false, false, false], ['four ', true, false, false], ['five ', false, true, true], ['six', false, false, false]]);
   assert.deepEqual([head.level, rest.level], [1, undefined]);
+});
+
+test('a file in which many edits name one long list is refused, and one with a short list opens', async () => {
+  const store = new Store();
+  const edited = (...list: Bytes[]) => {
+    const beside = [store.list(0x6646, ...list)];
+    return open([says('x'.repeat(300) + '\r')], { pieces: Array.from({ length: 300 }, () => ({ letters: 1, beside })) }, store);
+  };
+  const bold = entry(0x0835, 1);
+  await assert.rejects(edited(...Array(1300).fill(bold)), /too large/);
+  const doc = await edited(...Array(30).fill(bold));
+  assert.deepEqual(read(doc), ['x'.repeat(300)]);
+  assert([...paragraphsOf(doc.blocks)][0].inlines.every((one) => one.kind === 'text' && one.look.bold));
 });
 
 test('letters show the signs of a font that only their style names, or say that they cannot be read', async () => {
