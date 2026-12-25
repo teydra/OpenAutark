@@ -246,7 +246,7 @@ test('a picture in an agent’s block takes no more of the day than it is big, a
   assert.deepEqual([b1, b2, big, no, cut].map(holdsFile), [true, true, false, false, true], 'the next connection brings what broke');
 });
 
-test('a day’s pictures, a third bigger on their way, take at most half of what marks a phone at the meeting server', () => {
+test('the pictures of one share, a third bigger on their way, take at most half of what marks a phone at the meeting server', () => {
   assert.ok(AHEAD_BYTES * 4 / 3 <= RELAY_DAY_BUDGET * PHONE_RELAY_SHARE / 2, `${AHEAD_BYTES} bytes`);
 });
 

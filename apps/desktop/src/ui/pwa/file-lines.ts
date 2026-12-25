@@ -25,9 +25,10 @@ import type { PhoneUnits, UnitChange } from './units.ts';
 
 /** A picture of an older line is loaded when it is drawn. */
 export const AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
-/** The most fetched ahead in AHEAD_DAY_MS, whatever became of it (a very busy week held 40 pictures, 17 MB). A phone is
- *  marked once 64 MiB of a day went through the meeting server (runtime/devices/rendezvous/phone-traffic.ts), and bytes grow by
- *  about a third on that way: 24 MiB are 32 there, so half stays for the chats and voice. */
+/** The most fetched ahead in AHEAD_DAY_MS, whatever became of it (a very busy week held 40 pictures, 17 MB). Bytes grow by
+ *  about a third on their way through the meeting server, so 24 MiB are 32 there: half of the 64 MiB after which a PC marks a
+ *  phone for the day (runtime/devices/rendezvous/phone-traffic.ts). That day begins at midnight, ours with its first fetch:
+ *  two of ours can reach into one of the PC's, and then nothing of it is sure to stay for the chats and voice. */
 export const AHEAD_DAY_MS = 24 * 60 * 60 * 1000;
 export const AHEAD_FILES = 60;
 export const AHEAD_BYTES = 24 * 1024 * 1024;
