@@ -113,7 +113,7 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
   const plugin = agent ? undefined : pluginBy(props.agentId);
   if (plugin) {
     return <Avatar name={plugin.title} title={pluginLabel(props.agentId)} size={props.size} onClick={props.onClick} class="plugin"
-      icon={<PluginIcon plugin={plugin} size={Math.round((props.size ?? 28) * 0.62)} />} />;
+      icon={<PluginIcon plugin={{ icon: plugin.icon }} size={Math.round((props.size ?? 28) * 0.62)} />} />;
   }
   // A person not loaded here, or an outside contact: round like a person, named for screen readers (task 1.1.9).
   if (!agent && (isHumanActor(props.agentId) || props.agentId.startsWith('ext:'))) {

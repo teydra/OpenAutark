@@ -1,6 +1,6 @@
-// RPC contract part: the plugins in <data>/plugins (runtime/plugins), one folder each, and the dashboard a plugin shows.
-// Which dashboard shows and which plugins are paused is the settings section `plugins` (shared/model/system.ts); which one
-// that means for the plugins there are is shared/model/plugins.ts.
+// RPC contract part: the plugins in <data>/plugins (runtime/plugins), one folder each, and the dashboard a plugin brings.
+// Which dashboards stand in which device's bar and which plugins are paused is the settings section `plugins` (shared/model/system.ts);
+// which ones that means for the plugins there are is shared/model/plugins.ts.
 // Owns: these shapes. Never: behaviour.
 
 export interface PluginInfo {

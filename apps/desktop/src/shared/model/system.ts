@@ -153,14 +153,22 @@ export interface Settings {
   /** Opt in to matching and ranking partial queries of the agent's chat.read with a query (chat.search before 19.12.2026). */
   chat?: { rankedSearch: boolean };
   /**
-   * The plugins of <data>/plugins, by their folder's name: whether a dashboard shows at all, which one ('' = the oldest;
-   * shared/model/plugins.ts shownDashboard) and which plugins are paused.
+   * The plugins of <data>/plugins, by their folder's name: which are paused, and what the person changed in each device's
+   * bar, by its row in devices.list ('self' = this PC's own window). Read a bar with barDashboards (shared/model/plugins.ts).
    */
-  plugins?: { showDashboard: boolean; dashboard: string; paused: string[] };
+  plugins?: { paused: string[]; bars?: Record<string, PluginBar> };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
   calls?: CallSettings;
+}
+
+/** One device's bar. A dashboard that neither list names shows there, after the arranged ones. */
+export interface PluginBar {
+  /** The dashboards the person unticked there. */
+  off?: string[];
+  /** The person's order; an unticked dashboard keeps its place in it. */
+  order?: string[];
 }
 
 // CEO 14.12.2026: English only – the team-language choice (ai.language) is gone. 19.12.2026: no text tells an agent which language to use.

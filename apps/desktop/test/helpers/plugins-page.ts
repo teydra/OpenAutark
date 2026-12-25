@@ -10,19 +10,21 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import type { PluginInfo } from '../../src/shared/api/methods-plugins.ts';
 import type { ResultOf } from '../../src/shared/api/methods.ts';
+import type { PluginChoice } from '../../src/shared/model/plugins.ts';
 import { Node, tinyDocument } from './dom-node.ts';
 import { build } from './esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
-const REAL = /(settings[\\/]((PluginsPage|PluginCode|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry)\.ts)|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
+const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
   'store.ts': `import { signal } from '@preact/signals';
-    export const settings = signal(globalThis.saved);
-    const save = (patch) => { settings.value = { ...settings.value, plugins: { ...settings.value.plugins, ...patch.plugins } }; return globalThis.answer('settings.update', patch); };
+    import { merged } from '../../test/helpers/settings-merge.ts';
+    export const settings = signal(globalThis.saved), route = signal({ view: 'settings' });
+    const save = (patch) => { settings.value = merged(settings.value, patch); return globalThis.answer('settings.update', patch); };
     export const updateSettings = save, updatePreferences = (preferences) => save({ preferences });`,
-  'session.ts': 'export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
+  'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
   'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false; export const openExternal = (url) => globalThis.answer("openExternal", url);',
   'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
@@ -65,7 +67,7 @@ type Found = ResultOf<'plugins.find'>;
 
 export interface Setup {
   list?: PluginInfo[];
-  saved?: { showDashboard?: boolean; dashboard?: string; paused?: string[] };
+  saved?: Partial<PluginChoice>;
   /** What this device may not call. */
   not?: string[];
   /** The window's own folder dialog and what it answers; false: a phone or a browser, which has none. */
@@ -160,7 +162,14 @@ export async function page(setup: Setup = {}) {
     text: () => root.textContent,
     /** The text of one group of the page, by its id; empty when it is not there. */
     group: (id: string) => everything(root).find((node) => node.attributes.id === id)?.textContent ?? '',
-    toggle: () => everything(root).find((node) => node.attributes.role === 'switch'),
+    /** The switches, as their names. */
+    switches: () => everything(root).filter((node) => node.attributes.role === 'switch').map((node) => node.attributes['aria-label']),
+    async flip(label: string, checked: boolean) {
+      const toggle = everything(root).find((node) => node.attributes.role === 'switch' && node.attributes['aria-label'] === label);
+      assert.ok(toggle, `a switch "${label}"`);
+      toggle.fire(toggle.localName === 'input' ? 'Change' : 'Click', { currentTarget: { checked }, target: { checked }, preventDefault() {}, stopPropagation() {} });
+      await settle();
+    },
     /** Whether a button cannot be pressed now. */
     off: (label: string) => Boolean(find(label).attributes.disabled ?? (find(label) as unknown as { disabled?: boolean }).disabled),
     pressed: () => root.all('button').filter((one) => one.attributes['aria-pressed'] === 'true').map(nameOf),

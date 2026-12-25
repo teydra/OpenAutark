@@ -141,9 +141,9 @@ test('installed in another window while the question stands here: the question g
   assert.equal(at.sent('plugins.install').length, 1);
 });
 
-test('the only dashboard was taken out: none shows, and the line under the switch says why instead of "none yet"', async () => {
+test('the only dashboard was taken out: none can stand in the bar, and the line there says why instead of "none yet"', async () => {
   const at = await page({ list: [fromStore({ out: 'broken' })], store: () => answer([]) });
-  assert.doesNotMatch(at.text(), /Tides shows now|You have none yet/);
+  assert.doesNotMatch(at.text(), /Tides in the bar|You have none yet/);
   assert.match(at.text(), /Switched off, because the store took it out\. Its row below says more\./);
 });
 
@@ -228,7 +228,7 @@ test('taken out of the store: why, nothing but the way back on and Remove, and t
 
 test('no longer in the store: it keeps working, gets no updates and takes no stars', async () => {
   const at = await page({ list: [fromStore({ ended: true })], store: () => answer([]) });
-  assert.match(at.text(), /Its dashboard shows nowNo longer in the store\. It keeps working here and gets no updates\./);
+  assert.match(at.text(), /Its dashboard is in the barNo longer in the store\. It keeps working here and gets no updates\./);
   assert.ok(at.buttons().includes('Pause Tides'));
   assert.ok(!at.buttons().includes('5 stars'));
 });
