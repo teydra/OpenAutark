@@ -34,7 +34,7 @@ export function watchLostPc(gone: () => void): () => void {
 
 /**
  * Tells the PC that this device left the call; one that the connection lost is said again, once, when the link is back.
- * `dropped`: nobody hung up, this device's start failed – a hang-up would end a call of two people for the other one.
+ * `dropped`: nobody hung up, this device's start failed or its link stayed away – a hang-up would end a call of two people for the other one.
  */
 export async function leaveCall(call: typeof rpc.call, callId: string, dropped = false): Promise<unknown> {
   const over = { ...leaving(callId), ...(dropped ? { dropped: true as const } : {}) }; // said again it means this stay, also when the person is back by then
@@ -54,7 +54,7 @@ export async function whyGone(call: typeof rpc.call, callId: string): Promise<st
   const recent = await call('calls.recent', { limit: 100 }).catch((error) => (connectionFailure(error) ? undefined : { calls: [] }));
   const row = recent?.calls.find((one) => one.callId === callId);
   if (recent && row?.state !== 'running') return row?.lost ? CALL_LOST : undefined;
-  void leaveCall(call, callId).catch(() => undefined);
+  void leaveCall(call, callId, true).catch(() => undefined);
   return CALL_LOST;
 }
 
@@ -72,6 +72,9 @@ export async function heldElsewhere(call: typeof rpc.call, callId: string, holde
 export const START_LOST = 'The connection dropped, so the call did not start here. Please try again.';
 /** A given-up start's error as the person reads it: the toast layer keeps quiet about the connection's own errors (rpc-error.ts). */
 export const startError = (error: unknown): unknown => (connectionFailure(error) ? new Error(START_LOST) : error);
+/** What the person reads when the chat's voice conversation did not start; `goesOn`: a call whose live voice ended was to go on in it, so that call is over (7.1.19). */
+export const notStarted = (error: unknown, goesOn: boolean): { error: unknown; title: string; stays: boolean } => (goesOn && error instanceof Error && error.message === START_LOST
+  ? { error: new Error(CALL_LOST), title: 'Call ended', stays: true } : { error, title: 'Conversation could not start', stays: false });
 
 /** How often what a line needs sent goes out again: a line that brings the PC down must not do it for ever. */
 const REPEATS = 2;
@@ -95,8 +98,8 @@ export async function throughBreak<T>(send: () => Promise<T>, over: () => boolea
 /** throughBreak for what a start asks: while that start has time (start-turn.ts startLeft). */
 export const startThroughBreak = <T>(send: () => Promise<T>, over: () => boolean): Promise<T> => throughBreak(send, over, startLeft);
 
-/** Whether the link that broke with `error` came back, within `longest` ms. */
-function linkedAgain(error: unknown, longest?: number): Promise<boolean> {
+/** Whether the link that broke with `error` came back, within `longest` ms (without: whenever it does). */
+export function linkedAgain(error: unknown, longest?: number): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = longest === undefined ? undefined : setTimeout(() => { stop(); resolve(false); }, longest);
     const stop = onceLinked(error, () => { clearTimeout(timer); resolve(true); });

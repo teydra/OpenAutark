@@ -9,6 +9,10 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 
 let turn = 0;
+let hungThrough = 0; // the newest turn a hang-up ended, and with it all before
+/** Whether a start still counts: nobody hung up and no newer start came. `hungUp`: the person ended it; one that a newer start in the same chat overtook is not, its call goes on (7.1.19). */
+export interface Still { (): boolean; hungUp(): boolean }
+const stillAt = (mine: number): Still => Object.assign(() => turn === mine, { hungUp: () => mine <= hungThrough });
 const starting = signal<string | null>(null);
 /** The chat whose start is on its way now (null: none). */
 export const startingChat: ReadonlySignal<string | null> = starting;
@@ -19,13 +23,14 @@ export const START_ASK_MS = 30_000;
 let began = 0;
 let longest = START_ASK_MS;
 
-/** Runs a start of `conversationId` from its tap; `still` says whether it counts: nobody hung up and no newer start came. `askMs`: how long its questions may wait for the link, in all. */
-export async function inTurn<T>(conversationId: string, run: (still: () => boolean) => Promise<T>, askMs = START_ASK_MS): Promise<T> {
+/** Runs a start of `conversationId` from its tap. It ends one on its way in another chat like a hang-up there. `askMs`: how long its questions may wait for the link, in all. */
+export async function inTurn<T>(conversationId: string, run: (still: Still) => Promise<T>, askMs = START_ASK_MS): Promise<T> {
+  if (starting.peek() !== null && starting.peek() !== conversationId) hungThrough = turn;
   const mine = ++turn;
   began = Date.now();
   longest = askMs;
   starting.value = conversationId;
-  try { return await run(() => turn === mine); } finally { if (turn === mine) starting.value = null; }
+  try { return await run(stillAt(mine)); } finally { if (turn === mine) starting.value = null; }
 }
 
 /** How long the start on its way may still wait for the link, in ms; a voice that starts outside a turn has START_ASK_MS for each break. */
@@ -34,10 +39,7 @@ export function startLeft(): number {
 }
 
 /** Whether the start that asks now still counts later, for a step inside it. */
-export function sameTurn(): () => boolean {
-  const mine = turn;
-  return () => turn === mine;
-}
+export const sameTurn = (): Still => stillAt(turn);
 
 /** A start of this chat is on its way. */
 export function startsNow(conversationId: string): boolean { return starting.peek() === conversationId; }
@@ -62,6 +64,6 @@ export async function startOnce(chatId: string, start: () => Promise<void>): Pro
 export function cancelStart(conversationId?: string): void {
   if (conversationId === undefined) asked.clear(); else asked.delete(conversationId);
   if (conversationId !== undefined && conversationId !== starting.peek()) return;
-  turn++;
+  hungThrough = turn++;
   starting.value = null;
 }
