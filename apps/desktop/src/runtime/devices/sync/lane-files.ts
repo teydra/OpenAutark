@@ -123,7 +123,7 @@ export class Lane {
 
   get transferring(): boolean { return this.busy; }
 
-  filesAt(): number | undefined { return this.items.size ? visitFiles(this.s, this.visits()) : undefined; }
+  filesAt(): number | undefined { return this.items.size ? visitFiles(this.s, this.visits(), false, this.looked.clock) : undefined; }
 
   private *visits(): Iterable<Visit> {
     for (const item of this.items.values()) {

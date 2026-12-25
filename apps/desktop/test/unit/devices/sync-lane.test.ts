@@ -33,7 +33,7 @@ const HOUR = 60 * 60_000;
 /** Bytes of files that leave only about 100 KB of a day's share. */
 const NEARLY_ALL = 49_600_000;
 /** Shorter than the 30 seconds after which a failed try is repeated anyway: what a new way starts at once must be there by then. */
-const SOON_MS = 20_000;
+const SOON_MS = 25_000;
 
 type Way = 'tunnel' | 'direct' | 'none';
 /** `bytes` is what a piece weighed on the way. Text travels packed, so only `last` says that the file ends with it. */

@@ -277,6 +277,7 @@ test('a large file whose day is over while the lane looks takes the tunnel a sec
   t.mock.timers.tick(1500);
   await r.idle();
   assert.deepEqual(r.pulls, [], 'its day was not over yet');
+  assert.equal(r.at(), r.clock.now(), 'a company that rests in this very second names the file as due, not as tried');
   r.clock.advance(1000);
   t.mock.timers.tick(1000);
   await r.idle();
