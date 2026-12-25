@@ -856,8 +856,8 @@
    ]
   },
   "skills/splitting/SKILL.md": {
-   "v": 10,
-   "sha256": "162148307aa8ffe93ec82a2868ce2a900638a989f88319ce4cb01093ec2cc4f8",
+   "v": 13,
+   "sha256": "73bd5349f7d0927814bcab941e6349722467a6bca8181e854a47eeea9383908b",
    "minApp": "0.3.76",
    "uses": [
     "agents.split",

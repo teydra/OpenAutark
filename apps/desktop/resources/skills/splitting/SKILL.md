@@ -81,8 +81,11 @@ model, and a fresh part with its brief is what goes to a smaller one.
    agents.split_merge, or discard it.
 8. **A part can live with a task.** When something will go on for days in one place – a customer's case, a release, a
    question the person keeps coming back to – I give that place to a part: agents.split_tell {to: n, stay: "<task or chat>"},
-   also before it starts. What is written there comes to it, and it answers there with all it has learned so far; in between
-   it rests and costs nothing. I split, gather and end other parts beside it as long as I like. Its brief says what it decides
+   also before it starts. A part that sees its work will go on in one place takes it itself: {to: "origin", stay: "<task or
+   chat>"}. The place can be a chat with a colleague too. What is written there reaches the part instead of me, and it
+   answers there with all it has learned so far; a line meant for me on something else it answers too, or tells me, and I do.
+   In between it rests and costs nothing.
+   I split, gather and end other parts beside it as long as I like. Its brief says what it decides
    alone, what it brings to me and when its work there is over. What I learn meanwhile I tell the part instead of writing
    there myself, because two answers from one mind sound like two people. It ends when it says so, when I end it or when the
    task is finished; from then on the place speaks to me again. A part with one piece to bring back needs no place.

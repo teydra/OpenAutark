@@ -56,10 +56,11 @@ export function splitFacts(services: StayServices & Pick<RuntimeServices, 'log'>
 }
 
 const TELLS = 'What would change another\'s piece I tell them as soon as I see it (`agents.split_tell`).';
-/** Where a part's work goes when it ends with this turn … */
-const ENDS = 'My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is `agents.split_tell` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself.';
+/** Where a part's work goes when it ends with this turn, and that it may take a place itself (owner 25.12.2026: "or when they self want to") … */
+const ENDS = 'My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is `agents.split_tell` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself.'
+  + ' Only when my piece goes on in one task or chat for days do I stay there instead of ending: `agents.split_tell` {to: "origin", stay: "<its id>"}, and new lines there come to me.';
 /** … and when it stays with a task or chat. */
-const staysOn = (place: string) => `I stay with ${place}: new lines there come to me, and my answer goes out there with \`chat.send\`, because nobody reads my last words. When a turn is over I rest until something new comes. `
+const staysOn = (place: string) => `I stay with ${place}: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. A line meant for me on something else than my piece waits for an answer too: I give it, or tell my origin (\`agents.split_tell\` {to: "origin", text}), which answers there. When a turn is over I rest until something new comes. `
   + 'When the work there is over I end myself: `agents.split_tell` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.';
 
 /** The 'split' section of a part's turn: which piece of the whole is mine, who has the rest, and where my work goes. */

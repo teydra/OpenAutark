@@ -1,6 +1,6 @@
 // Piece C: what the agent reads of a part that stays with a task or chat: the part itself in its section, the main part in
 // "My parts" (always by name, also from an old or a big group), in "My chats" and in its quest's thread. A part without a
-// stay reads and is read as before.
+// stay reads how it comes back and that it can take a place itself; it is read as before.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -20,16 +20,16 @@ test('the staying part reads where it stays, how it answers there and how it end
   const w = stayWorld();
   const { id } = resting(w);
   const text = section(w, id);
-  assert.ok(text.includes(`${TOLD} I stay with “Backups” (${w.task}) since Thu 29 Oct: new lines there come to me, and my answer goes out there with \`chat.send\`, because nobody reads my last words. When a turn is over I rest until something new comes. When the work there is over I end myself: \`agents.split_tell\` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.`), text);
+  assert.ok(text.includes(`${TOLD} I stay with “Backups” (${w.task}) since Thu 29 Oct: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. A line meant for me on something else than my piece waits for an answer too: I give it, or tell my origin (\`agents.split_tell\` {to: "origin", text}), which answers there. When a turn is over I rest until something new comes. When the work there is over I end myself: \`agents.split_tell\` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.`), text);
   assert.doesNotMatch(text, /My last step is/);
 });
 
-test('a part without a stay reads word for word what it read before', () => {
+test('a part without a stay reads how it comes back, and in one sentence that it can take a place itself', () => {
   const w = stayWorld();
   const groupId = w.split([{ title: 'Release', brief: 'Check the release.' }]);
   const text = section(w, w.row(groupId).id);
-  assert.ok(text.includes(`${TOLD} My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is \`agents.split_tell\` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself.`), text);
-  assert.doesNotMatch(text, /stay/);
+  assert.ok(text.includes(`${TOLD} My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is \`agents.split_tell\` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself. Only when my piece goes on in one task or chat for days do I stay there instead of ending: \`agents.split_tell\` {to: "origin", stay: "<its id>"}, and new lines there come to me.`), text);
+  assert.equal(text.split('stay').length - 1, 2, 'nothing else about staying');
   const facts = { split: w.splits.get(w.row(groupId).id)!.split, group: w.splits.get(w.row(groupId).id)!.group };
   assert.equal(splitSection(facts), text);
 });

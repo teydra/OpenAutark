@@ -124,6 +124,23 @@ test('a staying part outlives the chat it was split in: its note to its origin w
   const noted = w.wakeNotes('child').filter((wake) => wake.note?.includes('Which nights count?'));
   assert.deepEqual(noted.map((wake) => wake.conversation_id), [null], 'the origin still hears it, in no chat');
 });
+
+test('while its origin\'s task is paused, a staying part hears that its note wakes nobody', async () => {
+  const w = stayWorld();
+  const r = wordsRig(w);
+  const id = w.row(w.split(one, { taskId: w.task })).id;
+  await r.tell({ to: 'origin', stay: w.home }, { split: r.turnOf(id) });
+  const noted = () => w.wakeNotes('child').filter((wake) => wake.note?.includes('Who asks for 17 times 3?')).length;
+  w.s.tasks.pause(w.task, 'human');
+  const paused = await r.tell({ to: 'origin', text: 'Who asks for 17 times 3?' }, { split: r.turnOf(id) });
+  assert.match(paused.text, /this wakes nobody: what someone waits for I answer myself/);
+  assert.equal(noted(), 0, 'a wake on a paused task would be dropped unread');
+  w.s.tasks.resume(w.task, 'human');
+  const open = await r.tell({ to: 'origin', text: 'Who asks for 17 times 3?' }, { split: r.turnOf(id) });
+  assert.match(open.text, /it wakes my origin/);
+  assert.equal(noted(), 1);
+});
+
 test('a resting part is called back like one at work', async () => {
   const w = stayWorld();
   const r = wordsRig(w);

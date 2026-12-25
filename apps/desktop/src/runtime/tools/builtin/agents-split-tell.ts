@@ -32,6 +32,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { newId } from '../../../shared/ids.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
+import { isPaused } from '../../../shared/model/tasks.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, TOLD_ORIGIN, type Split, type SplitGroupView, type SplitView } from '../../../shared/model/splits.ts';
 import { askEnd } from '../../agents/chat-tool.ts';
 import { lineTarget } from '../../agents/chat-line.ts';
@@ -75,10 +76,11 @@ const DESCRIPTION = 'Writes to my split parts while they work, steers them, call
 
 /**
  * A note for my origin: it rides in the result of the call that waits for me (decision 10) – else the origin's running
- * main turn folds it in, and else, or when that turn ends without it, the origin wakes there with it.
+ * main turn folds it in, and else, or when that turn ends without it, the origin wakes there with it. On a paused task
+ * nothing wakes (turn-prepare.ts), so a part that stays elsewhere hears that nobody reads its note.
  */
 async function toOrigin(ctx: ToolContext, group: SplitGroupView, note: string): Promise<string> {
-  const { chats, db, dispatcher, wakes, splits } = ctx.services;
+  const { chats, db, dispatcher, wakes, splits, tasks } = ctx.services;
   if (ctx.split && splits?.tellWaiting?.(ctx.split.splitId, note)) return 'my origin reads it in the result of the call it waits in';
   // A part that stays can outlive the chat it was split in: its note then wakes no turn in a chat that is deleted.
   const outlived = ctx.split && group.conversationId && db && stayOf(db, ctx.split.splitId) && !chats.get(group.conversationId);
@@ -89,10 +91,11 @@ async function toOrigin(ctx: ToolContext, group: SplitGroupView, note: string): 
   });
   const running = dispatcher.activity().find((item) => item.agentId === ctx.agent.id && !item.split); // my one main turn
   if (running && (await dispatcher.tell?.(ctx.agent.id, running.runId, note, wake) ?? 'held') !== 'held') return 'my origin reads it at its next step';
+  const task = group.taskId ? tasks.get(group.taskId) : undefined;
+  if (task && isPaused(task)) return 'the task of my origin is paused, so this wakes nobody: what someone waits for I answer myself';
   wake();
   return 'it wakes my origin';
 }
-
 
 /** Gives a part the place `stay` names (a chat of mine, a task's room), or with '' lets go of the one it has. `error`: why not, with my way on. */
 function settle(ctx: ToolContext, splitId: string, stay: string): { place?: string; error?: string } {
