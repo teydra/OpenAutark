@@ -32,7 +32,7 @@ const silent = new Float32Array(512);
 const ends = (f: ReturnType<typeof setup>) => f.calls.filter((call) => call.method === 'calls.end').map(({ params }) => [params.callId, params.dropped]);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[] } = {}) {
+function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[] } = {}) {
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const observers: Array<(message: Message) => void> = [];
@@ -46,6 +46,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   let feed: ((samples: Float32Array, rate: number) => void) | null = null;
   const heldMics: Array<() => void> = [];
   const heldChats: Array<() => void> = [];
+  const heldStarts: Array<() => void> = [];
   let clock = 1000;
   let seq = 0;
   /** The link breaks under the next call that `lost` names: it rejects as lib/rpc.ts rejects it. */
@@ -66,6 +67,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
         if (method === 'chats.get' && options.holdChat) await new Promise<void>((resolve) => { heldChats.push(resolve); });
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, title: `Chat ${String(params?.id)}` }; }
         if (method === 'voice.transcribe') return { text: options.named ? `take ${String(params?.fileId)}` : 'Call Teydra tomorrow' };
+        if (method === 'calls.start' && options.holdStart) await new Promise<void>((resolve) => { heldStarts.push(resolve); });
         if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}` };
         if (method === 'messages.send' && options.sendError) throw new Error(options.sendError);
         if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: {} };
@@ -111,7 +113,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   const release = (held: Array<() => void>) => () => { for (const resolve of held.splice(0)) resolve(); };
   const reconnect = () => { for (const listener of opened) listener(); };
   const list = (...callIds: string[]) => { for (const listener of lists) listener({ calls: callIds.map((callId) => ({ callId })) } as unknown as Message); };
-  return { conversation, reconnect, list, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
+  return { conversation, reconnect, list, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), releaseStart: release(heldStarts), now: () => clock };
 }
 
 test('one utterance: microphone first, then record → upload → voice.transcribe (the device language) → messages.send marked spoken live', async () => {
@@ -457,9 +459,28 @@ test('7.1.13: the link goes away while a conversation starts: it starts once the
     assert.equal(f.log.filter((entry) => entry === lost).length, 2, `${lost}: once more`);
     assert.equal(f.log.filter((entry) => entry === 'microphone').length, 1, lost);
     assert.deepEqual(f.conversation.chats().map((entry) => entry.conversationId), ['ch_1'], lost);
-    f.conversation.stopAll();
+    f.conversation.stop('ch_1');
     await tick();
-    assert.equal(f.calls.find((call) => call.method === 'calls.end')?.params.callId, 'call_ch_1', `${lost}: hanging up ends its call`);
+    assert.deepEqual(ends(f), [['call_ch_1', undefined]], `${lost}: hanging up ends its call`);
+  }
+});
+
+test('7.1.19: only End hangs a call up: a voice that a dictation or a hidden page ended leaves it as one nobody hung up, also while the PC still opens it', async () => {
+  const ways = [
+    ['End', (f: ReturnType<typeof setup>) => f.conversation.stop('ch_1'), undefined],
+    ['a dictation takes the microphone', (f: ReturnType<typeof setup>) => f.conversation.stopAll(), true],
+    ['the page hides', (f: ReturnType<typeof setup>) => f.hide[0]!(), true],
+  ] as const;
+  for (const [what, end, dropped] of ways) for (const holdStart of [false, true]) {
+    const f = setup({ holdStart });
+    const started = f.conversation.start('ch_1').then(() => 'talks', (error: Error) => error.name);
+    await tick();
+    assert.equal(f.calls.filter((call) => call.method === 'calls.start').length, 1, what);
+    end(f);
+    f.releaseStart();
+    assert.equal(await started, holdStart ? 'ConversationCancelled' : 'talks', what);
+    await tick();
+    assert.deepEqual([ends(f), f.conversation.active], [[['call_ch_1', dropped]], false], `${what}, the call ${holdStart ? 'on its way' : 'open'}`);
   }
 });
 
@@ -694,6 +715,7 @@ test('7.1.19: a chat that talks although its start was given up knows its call o
   rpc.status.value = 'open';
   await tick(12);
   assert.deepEqual(ends(f), [], 'it talks on');
+  assert.deepEqual(f.calls.filter((call) => call.method === 'calls.start').map(({ params }) => params.handoff), [undefined, undefined, undefined, false], 'asked late, it takes the sound from no other device of the person');
   f.conversation.stop('ch_1');
   await tick();
   assert.deepEqual(ends(f), [['call_ch_1', undefined]]);
