@@ -6,15 +6,16 @@
 // While the page asks, the ring is taken: the call row stays 'ringing' until the voice stands, and the page must not show
 // its own ring card, line or tone over the call the person just accepted (10.12.2026).
 // The same holds for a call that starts (23.12.2026): '#/chat/<id>?call=1' always opens the chat, and its call starts only when
-// the Android app, asked {t:'call.opened'}, names this chat ({t:'call.opened', chat}, once): its own bubble opened it.
-// 'status' callOpened says that the app answers this.
+// the Android app, asked {t:'call.opened'}, names this chat ({t:'call.opened', chat, left}, once): its own bubble opened it and
+// waits `left` ms more. 'status' callOpened says that the app answers this. A page that has only just started may not know yet
+// what this phone may do (7.1.28): the call waits for that (settled), and never longer than the bubble does.
 // Which PC answers (21.1.69): only the PC that rang holds the call live – its agent speaks there, its call.say reaches it – and
 // the phone's page is on whichever PC of the company its link came up on first. So the answer asks the PC that rang
 // (calls.start `there`); another PC refuses, naming it, and the app moves the page there (atRingingPc: {t:'call.pc', pc} →
 // the same with `on`: the page rides that PC now, or the app gave up).
 // Owns: these checks, their waits, the app's move and the set of taken rings. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
 
-import { signal, type ReadonlySignal } from '@preact/signals';
+import { effect, signal, type ReadonlySignal } from '@preact/signals';
 import { RING_MS } from '../../shared/model/call.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
@@ -45,27 +46,30 @@ export function appAccepted(callId: string, waitMs: number = APP_WAIT_MS): Promi
   });
 }
 
-/** The Android app opened the call of exactly this chat itself. False in a browser, a PC window and the iPhone app. */
-export function appOpenedCall(chatId: string, waitMs: number = OPENED_WAIT_MS, android: boolean = isAndroidApp()): Promise<boolean> {
-  if (!android) return Promise.resolve(false);
+/** How long, in ms, the call of exactly this chat may still start, because the Android app opened it itself: as long as its
+ *  bubble waits, or the rest of `waitMs` when an older app does not say. 0: no call – so in a browser, a PC window and the iPhone app. */
+export function openedCallLeft(chatId: string, waitMs: number = OPENED_WAIT_MS, android: boolean = isAndroidApp()): Promise<number> {
+  if (!android) return Promise.resolve(0);
+  const until = Date.now() + waitMs;
+  const rest = (left: unknown) => Math.max(0, Math.min(typeof left === 'number' ? left : waitMs, until - Date.now()));
   return new Promise((resolve) => {
     let done = false;
     const offs: Array<() => void> = [];
-    const finish = (value: boolean) => {
+    const finish = (value: number) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       for (const off of offs) off();
       resolve(value);
     };
-    const timer = setTimeout(() => finish(false), waitMs);
+    const timer = setTimeout(() => finish(0), waitMs);
     const listen = (type: string, fn: (msg: Record<string, unknown>) => void) => {
       if (done) return;
       const off = onNative(type, fn);
       if (done) off(); else offs.push(off); // a replayed message may have settled it already
     };
-    listen('call.opened', (msg) => finish(msg.chat === chatId));
-    listen('status', (msg) => { if (msg.callOpened !== true) finish(true); });
+    listen('call.opened', (msg) => finish(msg.chat === chatId ? rest(msg.left) : 0));
+    listen('status', (msg) => { if (msg.callOpened !== true) finish(rest(undefined)); });
     listen('port', () => { sendNative({ t: 'call.opened' }); });
   });
 }
@@ -85,8 +89,8 @@ export function atRingingPc(pc: string, waitMs: number = MOVE_WAIT_MS): Promise<
   });
 }
 
-/** The call rings now. Waits for it to show in the list (empty until the runtime answered); false once it is anything else. */
-export function stillRinging(callId: string, calls: ReadonlySignal<readonly RingFacts[]>, waitMs: number = RING_WAIT_MS): Promise<boolean> {
+/** Waits until `check` says true or false (undefined: not yet), asked again whenever a signal it read changes; false after `waitMs`. */
+export function settled(check: () => boolean | undefined, waitMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     let done = false;
     let off: (() => void) | undefined;
@@ -98,12 +102,20 @@ export function stillRinging(callId: string, calls: ReadonlySignal<readonly Ring
       resolve(value);
     };
     const timer = setTimeout(() => finish(false), waitMs);
-    off = calls.subscribe((list) => {
-      const call = list.find((one) => one.callId === callId);
-      if (call) finish(call.state === 'ringing' && (call.until ?? 0) > Date.now());
+    off = effect(() => {
+      const value = done ? undefined : check();
+      if (value !== undefined) finish(value);
     });
     if (done) off();
   });
+}
+
+/** The call rings now. Waits for it to show in the list (empty until the runtime answered); false once it is anything else. */
+export function stillRinging(callId: string, calls: ReadonlySignal<readonly RingFacts[]>, waitMs: number = RING_WAIT_MS): Promise<boolean> {
+  return settled(() => {
+    const call = calls.value.find((one) => one.callId === callId);
+    return call && call.state === 'ringing' && (call.until ?? 0) > Date.now();
+  }, waitMs);
 }
 
 // Hold a ring through the whole tap (including the Android check). Keep a success only for the lifetime

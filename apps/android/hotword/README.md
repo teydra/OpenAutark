@@ -38,6 +38,36 @@ rooms, 13 scenes at both limits: every clip heard without the gate was heard wit
 0.7). A row costs 29 µs for the numbers and 53 for the net on that PC. The rooms are DEMAND's (Zenodo 1227121, CC BY-SA 3.0),
 used to measure only. Not measured: a phone's battery, and a real voice in a real room.
 
+### The nap: a phone nobody is at
+
+A locked phone on its battery, its screen off, where nobody was for 30 minutes and nothing was heard or moved it for 10, closes the
+microphone and opens it for one look every 5 s (`WakeNap`, `WakeRhythm`; Android wakes nobody sooner). It does that at hours when hardly
+anybody was there in the weeks before (`WakeHabit`). It never does at hours in which the phone is normally used, three weeks of four, or in
+which somebody called it in the last four weeks. At the hours between, and at those it does not know yet, it naps only in darkness: 3 lux or less
+(`WakeSense`); in a lit room, and on a phone without a light sensor, not at all then.
+
+Full listening comes back at once, and stays for 30 minutes after somebody was there: the screen, the power button, a lifted phone, the
+words; and for 10 minutes after what may be nothing: a sound of about 0.4 s in a look, or a phone that was moved a little. The
+accelerometer's small movements arrive with the next look, up to 5 s later, and so does the charger.
+
+While Autark itself keeps the processor up for the PC (`Awake`: 10 minutes from the screen going off and from each step of the PC, on a
+phone the AI may use), or while music or a podcast plays, there is no nap. That is nobody at the phone, so the 30 minutes run on
+meanwhile; the nap goes on with the app's first check after it, at most 5 minutes later.
+
+What it misses: a look listens for 1 s, so of the calls into a nap 23 % are heard at once, 20 % are cut off but end the nap or keep the look
+open for 5 s, and **57 % lie between two looks and leave no trace**. Whether the next call is heard depends on how long after the first
+it comes. One of the two is heard in 63 to 67 % of the cases when they begin 2 to 4 s apart, and in 43 % at 5 to 6 s: exactly 5 s later
+it falls into the same gap again. (Replay through the app's own classes, three computer voices, one quiet room, a beginning every
+0.1 s of the round, 24.12.2026.) Uneven looks (5 and 6, 5 and 6.5, 5 and 7, 5 and 5 and 6.5 s) and 6 s were tried the same way: each
+closes that gap in part and hears less at 2.5 to 4 s, on average over 2 to 7 s 49 to 52 % against 56 %. So the looks stay regular.
+Played voices on emulators, 10 calls into a nap: 3 heard at the first call, 3 of the other 7 at the second, 4 not at all. After the power
+button, the screen or a lift the microphone is open again within 0.03 to 0.62 s (38 times, about 0.25 s in the middle). Whoever wants to be
+sure does one of these first, and then speaks.
+
+What it saves is calculated, not measured: about 12 % of the battery in a night of 8 hours always listening, 6 to 7 % with the nap, if
+the phone really sleeps between the looks. The phone checks that itself and gives the nap up for three days if it does not (`WakeRhythm.TRIAL_MS`,
+`POOR_MS`), or if its alarms come too late. Then it tries again by itself, without a new start of the app.
+
 ## How well it hears
 
 Both nets heard the same sounds, through the app's own `WordEar`, `WakeCheck` and `WakeWord` (`Ear.java`), each at its own limits.
@@ -134,6 +164,53 @@ The calls and sounds lay over the quiet of a real phone, at a loudness of 120, 5
 and faster ones). The sounds are 570 clips of FSD50K (Zenodo 4060432) under CC0 or CC BY, used to measure only; the one hiss in the tests is
 CC0. Not measured: a real person's whisper, breath by breath beside the phone, and the time on a phone.
 
+## Soft calls
+
+The net sets every sound against the room around it, so in a quiet room it knows a very soft call. The word check behind it asked for a
+fixed loudness: `SpokenAudio.voicedSpan` finds nobody below -48 dBFS. So the phone started, heard no voice and folded away again
+(24 December 2026). Since then a take that began with a soft call is made louder from its first sample on (`Lift`), by as much as the call
+lacked to -34 dBFS, 30 dB at most. The net, its two gates and the limits hear the sound as it is, so nothing starts more often, and a
+call of ordinary loudness is not touched at all.
+
+37 calls of the owner, played softer and softer into even noise, with the app's own classes and the locked phone's limit. The last column says
+in how many of the starts the word check got a voice to look at, before → with the lift:
+
+| Room | Call | Started | With a voice |
+|---|---|---|---|
+| -54 dBFS | -24 dBFS | 36 | 36 → 36 |
+| -54 | -44 | 34 | 34 → 34 |
+| -66 | -46 | 36 | 30 → **36** |
+| -66 | -56 | 32 | 0 → **32** |
+| -78 | -48 | 36 | 15 → **36** |
+| -78 | -58 | 34 | 0 → **34** |
+| -78 | -68 | 30 | 0 → **30** |
+| -90 | -70 | 34 | 0 → **34** |
+| -90 | -80 | 17 | 0 → **5** |
+
+A voice is not yet a name: a recognizer has to write it. 45 calls of computer voices, read by Parakeet TDT 0.6b v3, kept by the word check
+before → with the lift. In brackets those that were only near the name, about which the phone asks the PC:
+
+| Call | Room -78 dBFS | Room -66 dBFS |
+|---|---|---|
+| -30 dBFS | 44 → 44 | 42 → 42 (2) |
+| -50 | 1 → **43** (1) | 0 → **38** (4) |
+| -55 | 0 → **41** (3) | 0 → **25** (14) |
+| -60 | 0 → **39** (5) | 0 → **12** (14) |
+| -65 | 0 → **35** (8) | 0 → **0** (1) |
+
+So what is left to lose is no matter of loudness any more but of the room: a call less than about 10 dB above it is started for, and not
+understood.
+
+A soft sigh is louder behind the listener now too. Two sighs, a cough, a sneeze and a whispered sentence, at three speeds and six loudnesses
+from -61 to -24 dBFS, played 720 times into both rooms: 164 started, the same number with the lift and without, and the word check kept none of
+them either way. The whispered sentence, no name in it, counted as near the name 55 times instead of 39, and then the PC is asked.
+
+The lift follows the person, by the fifth loudest 32 ms of the last second and a half. When he speaks up it goes at once. It comes back by 2 dB in
+a second of sound, and only for sound that is within 6 dB of his call and stands out of the room as `voicedSpan` asks it. Without the first
+condition a television grew as loud as him and his turn did not end. Without the second an even room, climbing by itself in a long pause,
+passed for a voice. While the phone itself speaks the lift stays as it is.
+
+Not measured: a real person's soft voice across a room, and a television other than a made one.
 ## A real voice
 
 Nothing of this leaves the person's own PC. About ten minutes:
