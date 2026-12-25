@@ -91,6 +91,23 @@ export class Person {
     await this.home();
   }
   async typesPin() { await mine(`input text ${PIN}`); await sleep(400); await key('ENTER'); }
+  /** Android's own page that asks who it is, answered; back come its words. On a busy emulator it stood there only after three seconds, and of
+   *  the PIN typed before that a part was lost: the page stayed, and every step after it failed (25.12.2026). So it is waited for, and
+   *  answered again while it stands (after a finger it did not know, its picture says "Try again"). '' when it does not come: then nothing is
+   *  typed into whatever is there instead. */
+  async proves(byFinger) {
+    const words = async () => {
+      const nodes = await this.nodes(); need(nodes.length, 'the screen could not be read');
+      return nodes.some((node) => of(node, 'password') === 'true' || says(node, /^(PIN area|Fingerprint sensor|Try again)$/)) ? nodes.map((node) => of(node, 'text') || of(node, 'content-desc')).filter(Boolean).join(' / ') : '';
+    };
+    const asked = await until(words, (there) => typeof there === 'string' && there !== '', 'Android to ask who it is', 15_000, 700).catch(() => '');
+    for (let go = 1; asked; go += 1) {
+      if (byFinger) await finger(); else { if (go > 1) await key('DEL '.repeat(8).trim()); await this.typesPin(); } // what is left of a try goes first
+      if (await until(words, (there) => there === '', 'that page to go', 8000, 700).catch(() => 'still there') === '') { if (go > 1) this.fact(`Android's page took the ${byFinger ? 'finger' : 'PIN'} at try ${go}`); break; }
+      need(go < 3, `the ${byFinger ? 'finger' : 'PIN'} was not taken three times; there stands: ${clip(await this.words(), 400)}`); // after five Android makes one wait
+    }
+    return asked;
+  }
 
   /** Agents may work on this phone and use its screen; the phone's service for that is the one Android runs. */
   async letsAgentsUseIt() {
@@ -118,7 +135,7 @@ export class Person {
       if (go > 1) this.fact(`"Turn on" of Full access: Android asked for the finger after tap ${go}, the one before got lost`);
       break;
     }
-    await sleep(1000); await finger();
+    await this.proves(true);
   }
   /** Settings › Devices › Full access › Manage, and there what the page asks for, once: Turn on with the finger, Wireless debugging, the pairing. */
   async givesFullAccess() {
