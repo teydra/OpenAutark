@@ -70,16 +70,26 @@ test('a rename whose set-aside content is gone or was altered: the content comes
   for (const spoil of ['gone', 'altered'] as const) {
     const [net, a, b] = await setup(t, ['a', 'b'], { old: 'the content', stays: 's' });
     await b.engine.stop();
+    let damaged = 0;
     b.start({
       ...b.source,
       put: async (rel, change) => {
-        if (change.from) { const at = b.file(`${OWN}/${change.from}`); if (spoil === 'gone') rmSync(at); else writeFileSync(at, 'something'); }
+        if (change.from) {
+          damaged++;
+          const at = b.file(`${OWN}/${change.from}`);
+          if (spoil === 'gone') rmSync(at); else writeFileSync(at, 'something');
+        }
         return b.source.put(rel, change);
       },
     });
     quiet(a, b);
+    // B must hear both names together. With only the new one it can copy the old file before it is set aside.
+    net.off('b');
     renameSync(a.file('old'), a.file('new'));
     await net.calm();
+    net.off();
+    await net.calm();
+    assert.equal(damaged, 1, spoil);
     assert.deepEqual([b.read('new'), b.read('old'), a.asked], ['the content', undefined, [0]], spoil);
     assert.equal(b.trash().join(), spoil === 'altered' ? 'something' : '', 'what is not that content stays where it lay');
   }
