@@ -20,7 +20,7 @@ test('the staying part reads where it stays, how it answers there and how it end
   const w = stayWorld();
   const { id } = resting(w);
   const text = section(w, id);
-  assert.ok(text.includes(`${TOLD} I stay with “Backups” (${w.task}) since Thu 29 Oct: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. A line meant for me on something else than my piece waits for an answer too: I give it, or tell my origin (\`agents.split_tell\` {to: "origin", text}), which answers there. When a turn is over I rest until something new comes. When the work there is over I end myself: \`agents.split_tell\` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.`), text);
+  assert.ok(text.includes(`${TOLD} I stay with “Backups” (${w.task}) since Thu 29 Oct: new lines there come to me and not to my origin, and my answer goes out there with \`chat.send\`, because nobody reads my last words. Whoever writes there writes to all of me, and only I see it. So a line beside my piece gets its answer too, also when my brief holds me to one job: I give it myself, or where I cannot, I ask my origin (\`agents.split_tell\` {to: "origin", text}) and say there what comes of it. When a turn is over I rest until something new comes. When the work there is over I end myself: \`agents.split_tell\` {to: "origin", end, text}, end "wake" when my origin can start or decide something with it now, else "quiet"; text is my result and names the lines there that hold for longer.`), text);
   assert.doesNotMatch(text, /My last step is/);
 });
 

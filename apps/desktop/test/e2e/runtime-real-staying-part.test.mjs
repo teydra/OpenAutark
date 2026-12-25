@@ -212,23 +212,25 @@ test(`real ${provider ?? 'provider'}: a part takes the chat with a colleague and
   const mainThere = async () => (await runs(manager.id)).filter((run) => !settled.has(run.id) && run.conversationId === place.id).map((run) => run.id);
 
   /** Lea writes the number to the Manager; the part answers her there with the total, once. */
-  const day = async (weekday, number, total) => {
+  const day = async (ago, number, total) => {
+    const date = new Date(Date.now() - ago * 86_400_000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const known = new Set((await client.call('messages.list', { conversationId: place.id, limit: 200 })).map((message) => message.id));
     const fresh = async () => (await client.call('messages.list', { conversationId: place.id, limit: 200 })).filter((message) => !known.has(message.id) && message.kind !== 'status' && message.state === 'final');
-    await client.call('messages.send', { conversationId: desk.id, body: `On ${weekday} ${number} visitors came to the garden. Please write the day and that number to the Manager in the chat you two have, in one line. When he answers, there is nothing more to do.` });
+    await client.call('messages.send', { conversationId: desk.id, body: `On ${date}, ${number} visitors came to the garden. Please write the date and that number to the Manager in the chat you two have, in one line. When he answers, there is nothing more to do.` });
     const said = new RegExp(`\\b${total}\\b`);
     await until(`the total ${total}`, async () => ((await fresh()).some((message) => message.authorId === manager.id && said.test(message.body)) ? true : undefined));
     await resting();
     await quiet();
     const lines = await fresh();
-    t.diagnostic(`${weekday} with ${number}: ${lines.map((message) => `${message.authorId === lea.id ? 'Lea' : 'Manager'}: ${message.body.replace(/\s+/g, ' ').slice(0, 140)}`).join(' | ')}`);
+    t.diagnostic(`${date} with ${number}: ${lines.map((message) => `${message.authorId === lea.id ? 'Lea' : 'Manager'}: ${message.body.replace(/\s+/g, ' ').slice(0, 140)}`).join(' | ')}`);
     const own = new Set(ofPart(keeper.id));
     for (const message of lines.filter((one) => one.authorId === manager.id)) assert.ok(message.runId && own.has(message.runId), `the part wrote "${message.body.slice(0, 80)}", not the main turn`);
     assert.equal(new Set(lines.filter((message) => message.authorId === manager.id && said.test(message.body)).map((message) => message.runId)).size, 1, 'one turn answered it');
     assert.deepEqual(await mainThere(), [], 'no main turn ran in their chat');
   };
-  await day('Monday', 14, 14);
-  await day('Tuesday', 9, 23);
+  // A whole date, else both hold the number back until the person confirms the day; totals no date can hold.
+  await day(2, 140, 140);
+  await day(1, 90, 230);
 
   // ---- a line there on something else comes to the part too: it answers, or has its origin answer
   const known = new Set((await client.call('messages.list', { conversationId: place.id, limit: 200 })).map((message) => message.id));
