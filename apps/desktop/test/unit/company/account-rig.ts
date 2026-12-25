@@ -55,15 +55,17 @@ const running = (dir: string): { pc: Pc; dev: Dev } | undefined => {
 /**
  * The methods the companies of one PC called at each other; the folder of one whose linkPc fails, as if it went offline meanwhile, and of one that refuses to remove a device.
  * `standing`: the company in `dir` answers how a device stands with this error, once `first` has run; every other call still works.
+ * `before`: runs before each call, with the time the caller gives it; what it throws is the answer.
  */
-export const loopback: { calls: string[]; linkFails?: string; refuses?: string; standing?: { dir: string; code: ErrorCode; first?: () => void } } = { calls: [] };
+export const loopback: { calls: string[]; linkFails?: string; refuses?: string; standing?: { dir: string; code: ErrorCode; first?: () => void }; before?: (method: string, dir: string, ms: number) => void } = { calls: [] };
 const REMOVALS = ['profiles.holds', 'profiles.takeRemoval', 'profiles.removeDevice'];
-export async function call(dir: string, method: string, params: unknown): Promise<unknown> {
+export async function call(dir: string, method: string, params: unknown, options: { timeoutMs?: number } = {}): Promise<unknown> {
   const at = running(dir);
   if (!at) throw new Error('That company does not run right now.');
   const app = at.pc.app(dir);
   const { ticket, folder, device } = params as { ticket: string; folder: string; device?: unknown };
   loopback.calls.push(method);
+  loopback.before?.(method, dir, options.timeoutMs ?? 0);
   if (method === 'profiles.standing' && dir === loopback.standing?.dir) {
     loopback.standing.first?.();
     throw new WorkforceError(loopback.standing.code, 'No answer.');

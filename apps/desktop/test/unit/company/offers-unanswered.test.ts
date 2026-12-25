@@ -1,7 +1,8 @@
 // "Add to this device" when a company or a PC gives no answer (CEO 25.12.2026: "the company is on two PCs and one is online, but the
 // other not. And it's like only ask for one"; runtime/remote/company-offers.ts): what is on comes first, however slow it is, and only
 // when every PC that has a company is off does the line send the person to them, by name. No answer lets nobody in, and a real no
-// stays one. Two or three made-up PCs and a phone (account-rig.ts).
+// stays one. What answers comes before what does not, and a phone has its answer while it still waits, however many PCs hang.
+// Two or three made-up PCs and a phone (account-rig.ts).
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,14 +12,15 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { storedPerson } from '../../../src/runtime/remote/company-keys.ts';
-import { merged } from '../../../src/runtime/remote/company-offers.ts';
+import { outdatedError, tooOldHere } from '../../../src/runtime/devices/floor.ts';
+import { merged, type OffersDeps } from '../../../src/runtime/remote/company-offers.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError, type ErrorCode } from '../../../src/shared/errors.ts';
 import { OWNER, Pc, Phone, SHOP, WINERY, accept, listed, loopback, share, tmp, twoPcs } from './account-rig.ts';
 import { World, settle, type Dev } from './rig.ts';
 
 const NOT_NOW = { error: 'This company could not be added now. Try again in a moment.' };
-afterEach(() => { loopback.standing = undefined; });
+afterEach(() => { loopback.standing = undefined; loopback.before = undefined; });
 
 /** For the PC `at`, the PC `dev` is off: its row stays. */
 function off(at: Dev, dev: Dev): void {
@@ -37,6 +39,21 @@ function mute(at: Dev, dev?: Dev, code: ErrorCode = 'timeout'): string[] {
   }) as typeof at.mesh.call;
   return calls;
 }
+const silence = (): never => { throw new WorkforceError('timeout', 'No answer.'); };
+/** The same calls as "PC method", in their order. What `say` throws or gives back for one is that PC's answer; it sees the time the PC is given, and what it is sent. */
+function asks(at: Dev, say: (one: string, ms: number, params: Record<string, unknown>) => unknown = () => undefined): string[] {
+  const calls: string[] = [], call = at.mesh.call.bind(at.mesh);
+  at.mesh.call = (async (...args: Parameters<typeof call>) => {
+    if (!args[1].startsWith('account.')) return call(...args);
+    const one = `${at.repo.get(args[0])?.name} ${args[1]}`;
+    calls.push(one);
+    return await say(one, args[4] ?? 0, args[2] as Record<string, unknown>) ?? call(...args);
+  }) as typeof at.mesh.call;
+  return calls;
+}
+const taps = (calls: string[]) => calls.filter((one) => one.endsWith(' account.phone'));
+/** How the offers of the company at `dir` start another one on this PC. */
+const starts = (pc: Pc, dir: string, how: Partial<OffersDeps>) => { Object.assign((pc.offers(dir) as unknown as { deps: OffersDeps }).deps, how); };
 /** Both PCs have "Side Shop", and Desk has heard so; the phone is linked with Desk's first company. */
 async function shopOnBoth(label: string) {
   const pcs = await twoPcs(label);
@@ -64,7 +81,8 @@ async function gardenElsewhere(label: string) {
   assert.equal(a3.remote.state().outgoing?.status, 'accepted');
   const gardenDir = two.later('Garden');
   const garden = await two.run(gardenDir);
-  const joining = await three.run(three.later('Garden'), { setUp: false });
+  const towerDir = three.later('Garden');
+  const joining = await three.run(towerDir, { setUp: false });
   await settle();
   await world.ask(joining, garden.company.ids().myId!);
   await accept(two, gardenDir);
@@ -74,7 +92,9 @@ async function gardenElsewhere(label: string) {
   await phone.accepted(a1);
   const seen = await one.list(a1Dir);
   assert.deepEqual([Object.keys(seen), seen.Garden?.off], [['Garden'], undefined], 'both are on, and what they have is kept');
-  return { ...pcs, a3, garden, g: garden.company.keys.pub()!, phone };
+  share(a1, a2);
+  share(a1, a3);
+  return { ...pcs, a3, gardens: { Laptop: garden, Tower: joining }, dirs: { Laptop: gardenDir, Tower: towerDir }, g: garden.company.keys.pub()!, phone };
 }
 
 // ---------------------------------------------------------------- the list
@@ -231,4 +251,192 @@ test('a phone taken out while the company here was asked is brought to no other 
   assert.deepEqual(await phone.tap(one, a1Dir, b), NOT_NOW);
   assert.deepEqual(calls.filter((method) => method === 'account.phone'), []);
   assert.deepEqual(listed(b2, 'phone'), []);
+});
+
+test('a PC that answers comes before one that gives no answer: in the list, at a phone\'s tap and for this PC', async () => {
+  const { one, a1, a1Dir, g, gardens, phone } = await gardenElsewhere('answers-first');
+  const calls = asks(a1, (call) => { if (call.startsWith('Laptop')) silence(); }); // Laptop stands first in Desk's list
+  const offer = { key: g, name: 'Garden', on: 'Tower' };
+  assert.deepEqual(await one.list(a1Dir), { Garden: offer });
+  assert.deepEqual((await phone.list(one, a1Dir)).Garden, offer);
+  assert.ok('grant' in await phone.tap(one, a1Dir, g));
+  assert.deepEqual(taps(calls), ['Tower account.phone'], 'the one that hangs is not waited for');
+  assert.deepEqual(listed(gardens.Tower, 'phone'), ['Pixel']);
+  assert.ok('ok' in await one.offers(a1Dir).addHere(g));
+  assert.deepEqual(calls.filter((call) => call.endsWith(' account.grant')), ['Tower account.grant']);
+});
+
+test('what a PC says now counts more than what another one said before it hung', async () => {
+  const { one, a1, a1Dir, g } = await gardenElsewhere('says-now');
+  asks(a1, (call) => {
+    if (call === 'Laptop account.offers') silence();
+    return call === 'Tower account.offers' ? { offers: [{ key: g, name: 'Garden', ask: true, code: '123456789' }] } : undefined;
+  });
+  assert.deepEqual(await one.list(a1Dir), { Garden: { key: g, name: 'Garden', on: 'Tower', ask: true, code: '123456789' } });
+  assert.deepEqual(await one.offers(a1Dir).addHere(g), { ask: true, code: '123456789' });
+});
+
+test('this PC takes a company from the next PC when one does not give it, and asks no other one when it fails here', async () => {
+  const { one, a1, a1Dir, g } = await gardenElsewhere('here-next');
+  const calls = asks(a1, (call) => { if (call === 'Laptop account.grant') silence(); });
+  loopback.before = (method) => { if (method === 'profiles.followPc') throw new Error('The new folder cannot join.'); };
+  const before = loopback.calls.length;
+  await assert.rejects(one.offers(a1Dir).addHere(g), { message: NOT_NOW.error });
+  assert.equal(loopback.calls.slice(before).filter((method) => method === 'profiles.followPc').length, 1);
+  loopback.before = undefined;
+  const added = await one.offers(a1Dir).addHere(g);
+  assert.ok('ok' in added);
+  assert.deepEqual(calls.filter((call) => call.endsWith(' account.grant')), ['Laptop account.grant', 'Tower account.grant']);
+  assert.equal(one.dev(added.id).company.keys.pub(), g);
+  assert.deepEqual(await one.list(a1Dir), {}, 'it is here, once');
+});
+
+test('two PCs whose company gives no answer and a third one that has it: the tap comes in there', async () => {
+  const { one, a1, a2, a1Dir, g, gardens, dirs, phone } = await gardenElsewhere('third-has-it');
+  const added = await one.offers(a1Dir).addHere(g);
+  assert.ok('ok' in added);
+  await settle(20);
+  const hang = [one.dir(added.id), dirs.Laptop];
+  loopback.before = (method, dir) => { if (method === 'profiles.standing' && hang.includes(dir)) silence(); };
+  let sent: unknown;
+  const calls = asks(a1, (call, _, params) => { if (call === 'Laptop account.phone') sent = params; });
+  assert.ok('grant' in await phone.tap(one, a1Dir, g));
+  assert.deepEqual(taps(calls), ['Laptop account.phone', 'Tower account.phone']);
+  assert.ok(listed(gardens.Tower, 'phone').includes('Pixel'));
+  await assert.rejects(a1.mesh.call(a2.identity.deviceId, 'account.phone', sent), { code: 'unavailable' }, 'Laptop passes the silence on as silence, also to a PC with an older version');
+});
+
+test('a PC that fails at the tap ends nothing: the next one that has the company gives it, and nobody is sent to one that is off', async () => {
+  const { one, a1, a2, a3, a1Dir, g, gardens } = await gardenElsewhere('fails-first');
+  let fails = (): unknown => { throw new WorkforceError('internal', 'Something broke there.'); };
+  const calls = asks(a1, (call) => (call === 'Laptop account.phone' ? fails() : undefined));
+  for (const name of ['Pixel 2', 'Fold']) {
+    const phone = new Phone(name);
+    await phone.accepted(a1);
+    share(a1, a2);
+    share(a1, a3);
+    assert.ok('grant' in await phone.tap(one, a1Dir, g), name);
+    assert.deepEqual(taps(calls.splice(0)), ['Laptop account.phone', 'Tower account.phone']);
+    assert.ok(listed(gardens.Tower, 'phone').includes(name));
+    fails = () => NOT_NOW; // an older version says so when its company gives no answer
+  }
+  off(a1, a3);
+  const last = new Phone('Moto');
+  await last.accepted(a1);
+  share(a1, a2);
+  assert.deepEqual(await last.tap(one, a1Dir, g), NOT_NOW, 'Laptop is on and has it: no reason to turn on Tower');
+});
+
+for (const [label, error] of [
+  ['it unlinked this one', new WorkforceError('unavailable', 'Laptop is not reachable.', { details: { reachable: false, refused: true } })],
+  ['its version is too old', outdatedError('dev_laptop', 'Laptop', '0.3.21')],
+  ['this version is too old for it', tooOldHere('Laptop', '0.3.76')],
+] as const) {
+  test(`a PC that says no in the words of one out of reach is a no: ${label}`, async () => {
+    const { one, a1, a3, a1Dir, g, phone } = await gardenElsewhere(`no-${label.replaceAll(' ', '-')}`);
+    off(a1, a3);
+    const calls = asks(a1, (call) => { if (call.startsWith('Laptop')) throw error; });
+    const tower = { key: g, name: 'Garden', on: 'Tower', off: true };
+    assert.deepEqual(await one.list(a1Dir), { Garden: tower });
+    assert.deepEqual((await phone.list(one, a1Dir)).Garden, tower);
+    assert.deepEqual(await phone.tap(one, a1Dir, g), { off: true, on: 'Tower' });
+    assert.deepEqual(taps(calls), []);
+  });
+}
+
+// ---------------------------------------------------------------- how long a tap may take
+
+test('a phone has its answer within 7 minutes, however many PCs hang: each gets only what is left, and with too little left none is asked', async () => {
+  const { one, a1, a1Dir, g, phone } = await gardenElsewhere('whole-tap');
+  const cases: Array<[hangs: number, asked: number[], whole: number]> = [[Infinity, [390], 390], [200, [390, 190], 390], [385, [390], 385]];
+  for (const [hangs, asked, whole] of cases) {
+    const given: number[] = [], told: unknown[] = [], start = a1.clock.now(), call = a1.mesh.call;
+    asks(a1, (one, ms, params) => {
+      if (!one.endsWith(' account.phone')) return;
+      given.push(ms / 1000);
+      told.push(params.ms);
+      a1.clock.advance(Math.min(ms, hangs * 1000));
+      silence();
+    });
+    assert.deepEqual(await phone.tap(one, a1Dir, g), NOT_NOW);
+    assert.deepEqual(given, asked, `each hangs for ${hangs} s`);
+    assert.deepEqual(told, asked.map((s) => (s - 5) * 1000), 'the other PC ends before this one stops waiting');
+    assert.equal(a1.clock.now() - start, whole * 1000);
+    assert.ok(whole < 7 * 60, 'the phone still waits');
+    a1.mesh.call = call;
+  }
+});
+
+test('the company here used up the time of the tap: no other PC is asked', async () => {
+  const { one, a1, a1Dir, b, phone } = await shopOnBoth('used-up');
+  const calls = asks(a1);
+  loopback.before = (method) => { if (method === 'profiles.standing') { a1.clock.advance(385_000); silence(); } };
+  assert.deepEqual(await phone.tap(one, a1Dir, b), NOT_NOW);
+  assert.deepEqual(calls, []);
+});
+
+test('once the time of a tap is over nobody is let in, also when the company says yes then', async () => {
+  const { one, a1, b1, a1Dir, b } = await twoPcs('too-late');
+  const phone = new Phone('Pixel');
+  await phone.accepted(a1);
+  const waits: Record<string, number> = {};
+  const late = (at: string, ms: number) => (method: string, _: string, given: number) => { waits[method] = given; if (method === at) a1.clock.advance(ms); };
+  let before = loopback.calls.length;
+  loopback.before = late('profiles.standing', 390_000);
+  assert.deepEqual(await phone.tap(one, a1Dir, b), NOT_NOW);
+  assert.ok(!loopback.calls.slice(before).includes('profiles.linkLater'), 'it is not even asked to let the phone in');
+  before = loopback.calls.length;
+  loopback.before = late('profiles.takePhone', 390_000);
+  assert.deepEqual(await phone.tap(one, a1Dir, b), NOT_NOW);
+  assert.ok(loopback.calls.slice(before).includes('profiles.takePhone'), 'its ticket came back too late');
+  assert.deepEqual(listed(b1, 'phone'), []);
+  loopback.before = late('profiles.standing', 100_000);
+  assert.ok('grant' in await phone.tap(one, a1Dir, b), 'within the time');
+  assert.deepEqual([waits['profiles.standing'], waits['profiles.linkLater']], [30_000, 290_000], 'once it is asked to let the phone in, it has all the time that is left');
+  assert.deepEqual(listed(b1, 'phone'), ['Pixel']);
+});
+
+test('a PC asked for another one\'s phone ends with the time that one gives it, or before an older one stops waiting', async () => {
+  const { two, a1, a2, b1, a2Dir, b } = await twoPcs('through-late');
+  let given: number | undefined, passes = 0;
+  const waits: Record<string, number> = {};
+  asks(a2, (call, _, params) => { if (call === 'Desk account.phone') { if (given === undefined) delete params.ms; else params.ms = given; } });
+  loopback.before = (method, _, ms) => { waits[method] = ms; if (method === 'profiles.takePhone') a1.clock.advance(passes); };
+  for (const [name, ms, after, comes] of [
+    ['A', 60_000, 60_000, false], ['B', 60_000, 59_000, true], ['C', 385_000, 384_000, true], ['D', undefined, 365_000, false], ['E', undefined, 364_000, true], ['F', 1e12, 390_000, false],
+  ] as const) {
+    const phone = new Phone(name);
+    await phone.accepted(a2);
+    share(a2, a1);
+    [given, passes] = [ms, after];
+    const got = await phone.tap(two, a2Dir, b);
+    assert.equal('grant' in got, comes, `${name}: ${JSON.stringify(got).slice(0, 80)}`);
+    assert.equal(listed(b1, 'phone').includes(name), comes);
+  }
+  [given, passes] = [12_000, 0];
+  const phone = new Phone('G');
+  await phone.accepted(a2);
+  share(a2, a1);
+  assert.ok('grant' in await phone.tap(two, a2Dir, b));
+  assert.deepEqual([waits['profiles.standing'], waits['profiles.linkLater']], [12_000, 12_000], 'each wait ends with it');
+});
+
+test('a company that has to start for a tap is waited for only as long as the phone waits, and one that does not start is taken from the next PC', async () => {
+  const { one, two, a1, a2, b1Dir, a1Dir, a2Dir, b, phone } = await shopOnBoth('starts');
+  one.quit(b1Dir);
+  two.quit(two.dir('company-2'));
+  const fold = new Phone('Fold');
+  await fold.accepted(a2);
+  share(a2, a1);
+  starts(two, a2Dir, { open: async () => { throw new WorkforceError('unavailable', 'It does not start.'); } });
+  starts(one, a1Dir, { startMs: undefined, open: async () => undefined, time: { now: () => a1.clock.now(), wait: async (ms) => { a1.clock.advance(ms); } } });
+  asks(a2, (call, _, params) => { if (call === 'Desk account.phone') params.ms = 60_000; });
+  const start = a1.clock.now();
+  assert.deepEqual(await fold.tap(two, a2Dir, b), NOT_NOW);
+  const took = a1.clock.now() - start;
+  assert.ok(took >= 60_000 && took < 62_000, `Desk waited ${took} ms for it`);
+  starts(one, a1Dir, { open: async () => { throw new WorkforceError('unavailable', 'It does not start.'); } });
+  starts(two, a2Dir, { open: async (input) => { await two.run(two.dir(input.id)); } });
+  assert.ok('grant' in await phone.tap(one, a1Dir, b), 'Laptop has it, and it starts there');
+  assert.deepEqual(listed(two.dev('company-2'), 'phone'), ['Pixel']);
 });
