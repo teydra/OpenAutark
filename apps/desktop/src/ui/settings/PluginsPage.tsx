@@ -1,0 +1,132 @@
+// Settings › Plugins: whether a dashboard shows, and every folder of <data>/plugins as a row – what it is, what is true of it
+// now, and Show, Pause, Open folder and Remove. The list, the choice and the actions are the ones the bar uses
+// (plugins/plugins.ts), so both always say the same. With the switch on and nothing to show, the ways to get a dashboard
+// stand right under it; otherwise they are the list's own actions. What a dashboard can read is said in plugins/words.ts.
+// Owns: these rows and their words. Never: decides which dashboard shows (shared/model/plugins.ts) or reads a plugin's file.
+
+import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
+import { bridge } from '../lib/platform.ts';
+import type { MenuItem } from '../lib/popover.tsx';
+import { rpc } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
+import { settings } from '../lib/store.ts';
+import { PluginIcon } from '../plugins/PluginIcon.tsx';
+import { buildWithAi, chooseDashboard, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins, ready, showDashboard, shown } from '../plugins/plugins.ts';
+import { DASHBOARD_READS, DASHBOARD_WEB } from '../plugins/words.ts';
+import { act, ActionButton, Group, Note, Row, Toggle, useBusy, useInline } from './controls.tsx';
+import { openPathHere } from './open-file.ts';
+import { thePc } from './place.ts';
+
+const WHAT = 'A plugin is a folder you add to Autark. It brings a dashboard: a page of your own, one click away next to Tasks.';
+/** settings.plugins counts for one PC and one company (shared/model/settings-scope.ts). */
+const WHERE = `What you show or pause here counts for this company on ${thePc}, not on other PCs.`;
+
+/** The PC's own window always has a bin; a phone or a browser may be on a runtime without one (runtime/plugins/copy.ts). */
+const BIN = bridge ? 'Its folder goes to the Recycle Bin.' : 'Its folder goes to the Recycle Bin, or to plugins/.removed on a computer without one.';
+
+/** What is true of a plugin now, in one quiet line. */
+function stateLine(plugin: PluginInfo): string {
+  const state = plugin.paused ? `Paused on ${thePc}` : plugin.dashboard === undefined ? 'No dashboard' : plugin.id === shown.value?.id ? 'Shows now' : 'Not shown';
+  const web = plugin.internetHeld ? 'Secure mode keeps it off the internet' : plugin.internet ? 'Can use the internet' : '';
+  return [state, web].filter(Boolean).join(' · ');
+}
+
+function PluginRow(props: { plugin: PluginInfo }) {
+  const { plugin } = props;
+  const inline = useInline();
+  const canChange = mayChange();
+  const canShow = canChange && ready.value.some((one) => one.id === plugin.id) && plugin.id !== shown.value?.id;
+  const canPause = canChange && (plugin.paused || plugin.dashboard !== undefined); // without a dashboard there is nothing to pause
+  const canOpen = can('files.listPath');
+  const canRemove = can('plugins.remove');
+  const pauseLabel = plugin.paused ? 'Resume' : 'Pause';
+  const show = () => void inline.run(() => chooseDashboard(plugin.id));
+  const pause = () => void inline.run(() => pausePlugin(plugin.id, !plugin.paused));
+  const open = () => void openPathHere(plugin.path);
+  const remove = () => inline.ask({
+    title: `Remove ${plugin.title}?`, body: BIN, yes: 'Remove',
+    run: () => rpc.call('plugins.remove', { id: plugin.id }),
+  });
+  const menu = () => {
+    const items: MenuItem[] = [];
+    if (canShow) items.push({ label: 'Show', onSelect: show });
+    if (canPause) items.push({ label: pauseLabel, onSelect: pause });
+    if (canOpen) items.push({ label: 'Open folder', onSelect: open });
+    return [...(items.length ? [{ items }] : []), ...(canRemove ? [{ items: [{ label: 'Remove', danger: true, onSelect: remove }] }] : [])];
+  };
+  const action = (label: string, onClick: () => void, danger = false) => (
+    <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${label} ${plugin.title}`} disabled={inline.busy} onClick={onClick}>{label}</button>
+  );
+  return (
+    <Row label={<><PluginIcon plugin={plugin} /><span>{plugin.title}</span></>} menu={menu} inline={inline}
+      hint={<>
+        {plugin.about && <div>{plugin.about}</div>}
+        <div>{stateLine(plugin)}</div>
+        {plugin.problem && <div><Note tone="error">Needs a fix: {plugin.problem}</Note></div>}
+      </>}>
+      {canShow && action('Show', show)}
+      {canPause && action(pauseLabel, pause)}
+      {canOpen && action('Open folder', open)}
+      {canRemove && action('Remove', remove, true)}
+    </Row>
+  );
+}
+
+/** The line under the switch: what shows, or why nothing does. */
+function dashboardLine(on: boolean, list: readonly PluginInfo[] | undefined): string {
+  if (!on) return 'No dashboard shows';
+  if (!list) return listError.value ? 'Your plugins could not be read' : 'Loading…';
+  if (shown.value) return `${shown.value.title} shows now`;
+  if (list.some((plugin) => plugin.paused && plugin.dashboard !== undefined)) return mayChange() ? 'Paused. Resume one in the list below, or get a new one' : 'Paused';
+  return mayChange() ? 'You have none yet. The first one you add shows by itself' : 'There is none yet';
+}
+
+export function PluginsPage() {
+  pluginsLoad.use();
+  const switching = useInline();
+  const [adding, runAdd] = useBusy();
+  const list = plugins.value;
+  const on = settings.value?.plugins?.showDashboard !== false;
+  const missing = on && list !== undefined && !shown.value; // the switch is on and there is nothing to show
+  const canBuild = can('chats.direct');
+  const pickFolder = can('plugins.add') ? bridge?.files.pickFolder : undefined; // the PC's own window: a folder dialog
+  const add = async () => {
+    const path = pickFolder && await act(() => pickFolder('plugin'), 'Could not choose a folder');
+    if (path) await runAdd(() => rpc.call('plugins.add', { path }), 'Could not add the plugin');
+  };
+  return (
+    <>
+      <Group title="Dashboard" id="settings-dashboard" hint={mayChange() ? `${WHAT} ${WHERE}` : WHAT}>
+        <Row label="Show a dashboard" hint={dashboardLine(on, list)} inline={switching}>
+          {mayChange() && <Toggle label="Show a dashboard" checked={on} onChange={(next) => void switching.run(() => showDashboard(next))} />}
+        </Row>
+        {missing && canBuild && (
+          <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">
+            <ActionButton label="Build" onClick={() => void buildWithAi()} />
+          </Row>
+        )}
+        {missing && pickFolder && (
+          <Row label="Add a folder" hint="A plugin you already have on this PC. Autark makes its own copy">
+            <ActionButton label="Choose…" busy={adding} onClick={() => void add()} />
+          </Row>
+        )}
+      </Group>
+      <Group title="Your plugins" id="settings-plugins" hint={`${DASHBOARD_READS} ${DASHBOARD_WEB}`}
+        actions={!missing && (canBuild || pickFolder) ? (
+          <>
+            {canBuild && <button type="button" class="button ghost small" onClick={() => void buildWithAi()}>Build one with AI</button>}
+            {pickFolder && <button type="button" class="button ghost small" disabled={adding} onClick={() => void add()}>Add a folder…</button>}
+          </>
+        ) : undefined}>
+        {!list && !listError.value && <Row label={<Note>Loading…</Note>} />}
+        {!list && listError.value && (
+          <Row label="Your plugins could not be read" hint={<Note tone="error">{listError.value}</Note>}>
+            <ActionButton label="Try again" onClick={() => void readPlugins()} />
+          </Row>
+        )}
+        {list && !list.length && <Row label="No plugins yet" hint="Every folder in Autark's plugins folder shows here by itself" />}
+        {list?.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} />)}
+      </Group>
+    </>
+  );
+}

@@ -36,7 +36,7 @@ declare module '../api/methods.ts' {
     'plugins.link': { params: { id: string }; result: { url: string; expiresAt: number } };
     /** Copies a plugin's folder from anywhere on the PC into <data>/plugins; a taken name gets a number. */
     'plugins.add': { params: { path: string }; result: { id: string } };
-    /** Takes a plugin away: its folder goes to the Recycle Bin; what its dashboard kept stays for a folder of the same name. */
+    /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what its dashboard kept stays for a folder of the same name. */
     'plugins.remove': { params: { id: string }; result: { ok: true } };
     /** What a dashboard keeps (wf.state): one value per plugin, the same on every device. */
     'plugins.state': { params: { id: string }; result: { state: unknown } };

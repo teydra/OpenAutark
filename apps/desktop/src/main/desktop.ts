@@ -371,10 +371,8 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       await link.rpc.ready(15_000);
       return (await link.rpc.call('blocks.appHtml', { messageId, blockIndex })).html;
     },
-    pageHtml: async (name) => {
-      await link.rpc.ready(15_000);
-      return (await link.rpc.call('pages.read', { name })).html;
-    },
+    pageHtml: async (name) => { await link.rpc.ready(15_000); return (await link.rpc.call('pages.read', { name })).html; },
+    pluginDocument: async (id) => { await link.rpc.ready(15_000); return link.rpc.call('plugins.open', { id }); },
   }));
   installSessionGuards(session.defaultSession, {
     media,

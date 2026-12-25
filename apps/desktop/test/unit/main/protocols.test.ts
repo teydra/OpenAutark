@@ -31,6 +31,11 @@ const handlers = new ProtocolHandlers({
   sandboxLibDir: path.join(ui, 'sandbox'),
   blobsDir: blobs,
   pageHtml: async () => '',
+  pluginDocument: async (id) => {
+    if (id === 'down') throw new WorkforceError('unavailable', 'The runtime is not running.');
+    if (id !== 'My day') throw new WorkforceError('not_found', 'This plugin is not there any more.');
+    return { html: '<!doctype html><p>Day</p>', policy: "default-src 'none'; sandbox allow-scripts" };
+  },
   appHtml: async (messageId, blockIndex) => {
     htmlCalls.push([messageId, blockIndex]);
     if (blockIndex === 9) throw new WorkforceError('not_found', 'Mini-app not found.');
@@ -83,8 +88,20 @@ test('wf-sandbox:// wraps ```app HTML with the sandbox CSP and the helper script
   assert.equal((await handlers.sandbox(get('wf-sandbox://lib/other.js'))).status, 404);
 });
 
-test('wf-sandbox:// knows only lib, app and page hosts', () => {
+test('wf-sandbox://plugin/<id> is the runtime\'s document as it is, under the policy it names', async () => {
+  const response = await handlers.sandbox(get('wf-sandbox://plugin/My%20day'));
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '<!doctype html><p>Day</p>', 'the helper is in it already');
+  assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; sandbox allow-scripts");
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal((await handlers.sandbox(get('wf-sandbox://plugin/gone'))).status, 404);
+  assert.equal((await handlers.sandbox(get('wf-sandbox://plugin/down'))).status, 503);
+});
+
+test('wf-sandbox:// knows only lib, app, page and plugin hosts', () => {
   assert.deepEqual(routeSandboxUrl('wf-sandbox://lib/wf.js'), { kind: 'lib', file: 'wf.js' });
+  assert.deepEqual(routeSandboxUrl('wf-sandbox://plugin/My%20day'), { kind: 'plugin', id: 'My day' });
+  for (const path of ['', 'a%2Fb', 'a/b', 'a%5Cb', '%00', '%']) assert.equal(routeSandboxUrl(`wf-sandbox://plugin/${path}`), null, path);
   assert.equal(routeSandboxUrl('wf-sandbox://plugin-clock/clock/'), null, 'overlay plugins are gone');
   assert.equal(routeSandboxUrl('wf-sandbox://other/x'), null);
 });

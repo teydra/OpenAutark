@@ -44,6 +44,7 @@ import { register as splits } from './splits.ts'; // B-057: splits.list/get/stop
 import { register as abilities } from './abilities.ts'; // B-058: abilities.status – the abilities overview
 import { register as rpcMethods } from './rpc-methods.ts'; // rpc.methods: what can be called, with its params
 import { register as pages } from './pages.ts'; // the views in <data>/pages
+import { register as plugins } from './plugins.ts'; // the plugins in <data>/plugins and their dashboards
 import { register as companies } from './companies.ts'; // B-072: the companies on this PC (companies.list / companies.open)
 import { register as sideTabs } from './side-tabs.ts'; // B-076: the phone's side pane (tabs.get/set) and tab view positions
 import { register as phoneUse } from './phone-use.ts'; // B-078: phoneUse.attach (the owner's Android phone; P8: its steps are calls on its link)
@@ -63,7 +64,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts registers system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, myId, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, githubGit, rpcMethods, screen, session];
+const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, myId, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, companies, sideTabs, phoneUse, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, githubGit, rpcMethods, screen, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

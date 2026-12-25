@@ -1,6 +1,7 @@
 // protocol.handle implementations for app://, wf-sandbox:// and wf-file://.
 //   app://app/<path>          shipped UI (app/ui) · app://app/turn/<name> → the turn detector's fixed files (B-082), streamed
 //   wf-sandbox://lib/<x>.js   sandbox helpers · wf-sandbox://app/<messageId>/<n> → ```app document · wf-sandbox://page/<name> → a view in <data>/pages
+//   wf-sandbox://plugin/<id>  a plugin's dashboard: the runtime's finished document under the policy it names
 //   wf-file://<sha256>        blob store file, streamed, with single-range support (media seeking)
 // Owns: turning a Request into a Response with the right headers (CSP, MIME, ranges).
 // Never: decides URL → file mapping or CSP itself (rules.ts does), reads outside its
@@ -35,6 +36,8 @@ export interface ProtocolDeps {
   appHtml(messageId: string, blockIndex: number): Promise<string>;
   /** The document of a view in <data>/pages (RpcClient `pages.read`). */
   pageHtml(name: string): Promise<string>;
+  /** A plugin's dashboard, helper included, with its Content-Security-Policy (RpcClient `plugins.open`). */
+  pluginDocument(id: string): Promise<{ html: string; policy: string }>;
 }
 
 const BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff' };
@@ -128,22 +131,26 @@ export class ProtocolHandlers {
         headers: { ...BASE_HEADERS, 'Content-Type': mimeForPath(file), 'Cache-Control': 'no-cache', 'Content-Length': String(body.byteLength) },
       });
     }
-    let html: string;
+    let document: string;
+    let policy: string;
     try {
-      html = await (route.kind === 'page' ? this.deps.pageHtml(route.name) : this.deps.appHtml(route.messageId, route.blockIndex));
+      if (route.kind === 'plugin') ({ html: document, policy } = await this.deps.pluginDocument(route.id));
+      else {
+        document = wrapSandboxHtml(await (route.kind === 'page' ? this.deps.pageHtml(route.name) : this.deps.appHtml(route.messageId, route.blockIndex)));
+        // `sandbox` in the header keeps the document in an opaque origin even outside our iframe.
+        policy = `${route.kind === 'page' ? PAGE_CSP : SANDBOX_CSP}; sandbox allow-scripts allow-forms`;
+      }
     } catch (error) {
       const code = errorCode(error);
       if (code === 'not_found' || code === 'bad_request') return plain(404, 'This app is not available.');
       return plain(503, 'The runtime is not available.');
     }
-    const document = wrapSandboxHtml(html);
     return new Response(verb === 'HEAD' ? null : document, {
       status: 200,
       headers: {
         ...BASE_HEADERS,
         'Content-Type': 'text/html; charset=utf-8',
-        // `sandbox` in the header keeps the document in an opaque origin even outside our iframe.
-        'Content-Security-Policy': `${route.kind === 'page' ? PAGE_CSP : SANDBOX_CSP}; sandbox allow-scripts allow-forms`,
+        'Content-Security-Policy': policy,
         'Cache-Control': 'no-store',
       },
     });

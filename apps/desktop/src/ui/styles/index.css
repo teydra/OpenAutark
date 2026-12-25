@@ -51,3 +51,4 @@
 @import "./remote.css";
 @import "./repair.css"; /* the start notice when a start could not open the company (D2, 20.12.2026) */
 @import "./skill-editor.css"; /* Settings › Skills, a copy's text on the phone (SkillView.tsx) */
+@import "./plugins.css"; /* a plugin's dashboard, its icon in the bar and the ways to one (ui/plugins) */

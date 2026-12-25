@@ -3491,6 +3491,8 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
 * **Self-change machinery**: customize/overlay/Builder agent, `app.change` and change requests, overlay versions and
   revert, plugins and the plugin sandbox, protected-UI guard, safe start, preview windows, `ui.json`, the undo button,
   `settings.get/set` agent tools with approval cards, the settings table as a store, data-folder/workspace/home guards.
+  (Plugins are back in a much smaller form: a folder in `<data>/plugins` whose HTML page shows as a dashboard. It
+  reads through the calls a page has and changes nothing in the app itself – `runtime/plugins`, `docs/OPEN_API.md`.)
 * **Brakes and ladders in task work**: the task center (router, route records, subscriptions), competing attempts,
   the never-give-up ladder and escalation, reopen cycles, turn guard, repeat and rate brakes, push brake, failure
   digest ("why failed"), task guards, "Did this happen?" to-dos, dependency graph, urgent-task preemption, reviewer

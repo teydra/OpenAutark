@@ -148,6 +148,7 @@ const METHOD_LABEL: Record<string, string> = {
   [APP_METHODS.displayMode]: 'Asked for another view size',
   [APP_METHODS.sizeChanged]: 'Resized',
   [APP_METHODS.ping]: 'Pinged the host',
+  [APP_METHODS.scriptError]: 'Reported a script error',
   'ui/open-link': 'Asked to open a link',
 };
 const TOOL_LABEL: Record<string, string> = {

@@ -6,7 +6,11 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
+import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { forPage, PAGES_HEAR, PAGES_MAY, pageView } from '../../../src/runtime/security/page-calls.ts';
 import { checkCall, isPersonScope, isTrustAgent, trustsCaller } from '../../../src/runtime/security/rpc-guard.ts';
@@ -216,7 +220,7 @@ test('a page reads the chats and appointments without a link that lets someone i
   await f.window.call('calendar.move', { id: event.id, startAt: at, endAt: at + HOUR, rev: event.rev, notes: `Join: ${link}` });
   await settle();
 
-  const chats = (await pageRequest(f.window, 'chats.list')).result as Array<Record<string, unknown>>;
+  const chats = (await pageRequest(f.window, 'chats.list', { includeHidden: true })).result as Array<Record<string, unknown>>;
   assert.deepEqual(chats.map(({ title }) => title).sort(), ['Garden', 'Weekly']);
   assert.ok(chats.every((chat) => Array.isArray(chat.members) && typeof chat.unread === 'number' && !('settings' in chat) && !('draft' in chat)));
   const { events, tz } = (await pageRequest(f.window, 'calendar.list', { from: at, to: at + 2 * HOUR })).result as { events: Array<Record<string, unknown>>; tz: string };
@@ -240,6 +244,38 @@ test('a calendar row a page sees has the named fields alone, whatever a connecte
   assert.deepEqual(pageView('calendar.list', { events: [row], tasks: [], tz: 'UTC', staleSources: [] }), { events: [seen], tasks: [], tz: 'UTC', staleSources: [] });
 });
 
+test('the appointments of the person\'s other company here show in their window and on their phone, and in no page of either', async (t) => {
+  const f = filled(t);
+  const first = path.join(f.paths.data, 'pc', 'Autark');
+  const dir = `${first} Companies`;
+  const second = path.join(dir, 'company-2');
+  for (const [folder, company] of [[first, 'Garden'], [second, 'Bakery']] as const) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane', company } }));
+  }
+  const app = { dataDir: first, companies: { first, dir } };
+  profileLogins(app); // one person in both companies
+  const at = f.clock.now();
+  const db = new DatabaseSync(path.join(second, 'workforce.db'));
+  db.exec(`CREATE TABLE devices(name TEXT, self INTEGER, revoked_at INTEGER, kind TEXT, allow TEXT);
+    CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
+    CREATE TABLE calendar_events(id TEXT, owner_id TEXT, kind TEXT, start_at INTEGER, end_at INTEGER, source_id TEXT, title TEXT, external_id TEXT);
+    INSERT INTO calendar_events VALUES ('ev_b', 'human', 'event', ${at}, ${at + HOUR}, 'local', 'Bake', NULL)`);
+  db.close();
+  Object.assign(f.services, {
+    host: { app },
+    numbers: { self: () => ({ user: 1, device: 1 }), deviceByRef: () => ({ kind: 'phone', user: 1 }) },
+  });
+  await f.window.call('calendar.add', { text: 'Fair', kind: 'event', startAt: at });
+  const time = { from: at, to: at + HOUR };
+  const titles = (response: RpcResponse) => (response.result as { events: Array<{ title: string }> }).events.map(({ title }) => title).sort();
+  const phone = new TestClient(f.server, { kind: 'device', deviceId: 'dev_phone', secure: true });
+  for (const [name, client] of [['window', f.window], ['phone', phone]] as const) {
+    assert.deepEqual(titles(await client.request('calendar.list', time)), ['Bake', 'Fair'], `the ${name} itself has both`);
+    assert.deepEqual(titles(await pageRequest(client, 'calendar.list', time)), ['Fair'], `a page in the ${name} has this company's alone`);
+  }
+});
+
 test('a page hears the events of its list and no other; the window hears them all', async (t) => {
   const f = filled(t);
   const topics = ['chats', 'tasks', 'org', 'providers', 'system', `chat:${f.chat.id}`, 'runs:ag_ava'];
@@ -258,6 +294,31 @@ test('a page hears the events of its list and no other; the window hears them al
   for (const event of ['message.created', 'task.upserted']) assert.ok(heard(f.window, true, event).length > 0, `the page hears ${event}`);
   assert.deepEqual([...new Set(heard(f.window, true).map(({ event }) => event))].filter((event) => !(PAGES_HEAR as ReadonlySet<string>).has(event)), []);
   assert.ok(JSON.stringify(heard(f.window, false, 'remote.updated')).includes('4711'), 'the window shows the code of a request');
+});
+
+test('a page hears of the calendar what it reads there: the person\'s and the company\'s appointments, no colleague\'s', async (t) => {
+  const f = filled(t);
+  await f.window.call('events.subscribe', { topics: ['tasks'] });
+  await pageRequest(f.window, 'events.subscribe', { topics: ['tasks'] });
+  const at = f.clock.now() + HOUR;
+  await f.window.call('calendar.add', { text: 'Fair', kind: 'event', startAt: at });
+  const { event } = await f.services.calendar!.add({ text: 'Dentist', kind: 'event', startAt: at }, 'per_anna0001');
+  f.services.calendar!.remove(event.id, 'per_anna0001');
+  await settle();
+  const titles = (page: boolean) => heard(f.window, page, 'calendar.upserted').map(({ data }) => (data as { title: string }).title);
+  assert.deepEqual([...new Set(titles(false))].sort(), ['Dentist', 'Fair'], 'the window hears both');
+  assert.deepEqual([...new Set(titles(true))], ['Fair']);
+  assert.equal(heard(f.window, false, 'calendar.removed').length, 1);
+  assert.equal(heard(f.window, true, 'calendar.removed').length, 0);
+});
+
+test('a page reads the usage as it is known; asking the providers again stays the window\'s', async (t) => {
+  const f = filled(t);
+  const asked: unknown[] = [];
+  Object.assign(f.services, { accounts: { usage: (refresh: unknown) => { asked.push(refresh); return []; } } });
+  assert.equal((await pageRequest(f.window, 'usage.list', { refresh: true })).error, undefined);
+  await f.window.call('usage.list', { refresh: true });
+  assert.deepEqual(asked, [false, true]);
 });
 
 test('a task that waits for another program\'s call shows a page that it does, without the token', async (t) => {

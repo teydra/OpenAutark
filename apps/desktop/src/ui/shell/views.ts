@@ -32,6 +32,7 @@ import { PersonView } from '../team/PersonView.tsx';
 import { SplitView } from '../splits/SplitView.tsx'; // B-057: #/team/<agentId>/split/<splitId>
 import { Settings, settingsSectionTitle } from '../settings/Settings.tsx';
 import { SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
+import { DashboardView, dashboardTitle } from '../plugins/DashboardView.tsx'; // #/dashboard: a plugin's dashboard
 import { chatRouteAllowed } from './gates.ts';
 import { MeetingView } from '../meeting/MeetingView.tsx'; // 3.1.184: #/meeting/<chatId>
 import { CallsPage, MeetingsEmpty, callsListHeader } from '../calls/CallsPage.tsx'; // Calls rebuilt 07.12.2026: #/calls; 3.1.91: the list beside the chat it opens
@@ -107,6 +108,7 @@ function mainView(current: Route): ZoneView {
     case 'meeting': return meetingBody(current, false);
     case 'chats': return { key: 'chats', body: h('div', { class: 'main-empty' }), header: EMPTY_CHATS };
     case 'team': return teamBody(current);
+    case 'dashboard': return { key: 'dashboard', body: h(DashboardView, null), header: () => ({ title: dashboardTitle() }) };
     case 'settings': return { key: 'settings', body: h(Settings, null) };
     case 'calls': return current.chat ? chatBody(current.chat) : { key: 'calls', body: h(MeetingsEmpty, null), header: EMPTY_CHATS }; // 3.1.91: the chat a call opened
     default: return current.task ? taskBody(current.task) : tasksBody();
@@ -135,6 +137,7 @@ export function desktopViews(current: Route): DesktopViews {
 export function tabTitle(current: Route): string {
   if (current.view === 'settings') return 'Settings';
   if (current.view === 'tasks' && firstRunActive()) return FIRST_RUN_TITLE; // the computer's header says the same
+  if (current.view === 'dashboard') return dashboardTitle();
   const key: NavKey = current.view === 'chat' ? 'chats' : current.view === 'meeting' ? 'calls' : current.view;
   return DESTINATIONS[key];
 }
@@ -169,6 +172,7 @@ export function phoneView(current: Route): PhoneView {
     case 'settings': return current.section
       ? { key: 'settings', body: h(Settings, null), pushed, title: settingsSectionTitle(current.section), back: 'settings', header: settingsNavHeader } // F20: the settings search, not the palette
       : { key: 'settings-list', body: h(SettingsNav, null), pushed, title: tabTitle(current), back: 'tasks', header: settingsNavHeader };
+    case 'dashboard': return { key: 'dashboard', body: h(DashboardView, null), pushed, title: tabTitle(current) };
     case 'team': return { ...teamBody(current), pushed, title: pushed ? '' : tabTitle({ view: 'settings' }) };
   }
 }

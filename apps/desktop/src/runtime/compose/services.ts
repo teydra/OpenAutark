@@ -9,6 +9,7 @@
 // side effects, never for references.
 
 import path from 'node:path';
+import { withoutPlugin } from '../../shared/model/plugins.ts';
 import type { DetectionReport } from '../../shared/model/providers.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { wasInjected } from '../computer/injected.ts';
@@ -24,12 +25,14 @@ import { SettingsStore } from '../settings/service.ts';
 import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
+import '../contracts/plugins.ts';
+import { Plugins } from '../plugins/service.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
 import { sharePcSecurity } from '../security/pc-security.ts';
 import { endFullAutark } from '../security/full-autark.ts';
-import { isPayment, vaultRefusal } from '../security/policy.ts';
+import { isPayment, modeOf, vaultRefusal } from '../security/policy.ts';
 import { Blobs } from '../files/store.ts';
 import { needBlob, onArrival } from '../devices/sync/blobs.ts';
 import { relayNotification } from '../devices/sync/notify.ts';
@@ -204,6 +207,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
+  // <data>/plugins: one folder each, read where it lies (plugins/service.ts). Stop step 'plugins'.
+  s.plugins = new Plugins({
+    dataDir: paths.data, root: s.rootWatcher, bus, log, paused: () => settings.get().plugins?.paused ?? [],
+    webHeld: () => modeOf(s.security) !== 'trust', trash: () => host.trash?.bind(host),
+    forgetChoice: (id) => {
+      const patch = withoutPlugin(settings.get().plugins, id);
+      if (patch) settings.update({ plugins: patch });
+    },
+  });
+  s.plugins.start();
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
   const secrets = new SecretVault({
     db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined), // Secure mode: no card data for agents

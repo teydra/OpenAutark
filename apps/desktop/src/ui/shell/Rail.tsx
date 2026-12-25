@@ -1,4 +1,4 @@
-// Left rail: global destinations in the order of the phone tabs (by default Tasks – the one task page, with the
+// Left rail: global destinations in the order of the phone tabs (first a plugin's dashboard, plugins/BarIcon.tsx; by default Tasks – the one task page, with the
 // For-you badge – · Chats · Calls; feedback 20031F6D: the person arranges them by drag, Alt+Arrow or the
 // right-click menu, rail-order.ts) and, from the bottom up, Profile → weekly quotas → Update (only when relevant).
 // Owns: rail layout and destination highlighting. Never: sidebar content or the order rule (nav-order.ts, rail-order.ts).
@@ -16,6 +16,7 @@ import { dropSide, isDragged, navDrag, navMenu, navOrder, onNavKey } from './rai
 import { UpdateButton } from './UpdateButton.tsx';
 import { QuotaRail } from './QuotaRail.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
+import { RailDashboard } from '../plugins/BarIcon.tsx';
 import { DesktopBubbleHandle, desktopBubble } from './DesktopBubbleHandle.tsx';
 import { SidebarToggle } from './WindowBar.tsx';
 import { useEffect } from 'preact/hooks';
@@ -71,6 +72,7 @@ export function Rail() {
       <div class="rail-header">{bubble ? <DesktopBubbleHandle /> : <SidebarToggle />}</div>
       <div class="rail-top">
         {bubble && !preferences.value.sidebarOpen && <SidebarToggle />}
+        <RailDashboard />
         {navOrder.value.map((id) => <RailItem key={id} id={id} />)}
       </div>
       <div class="rail-bottom">

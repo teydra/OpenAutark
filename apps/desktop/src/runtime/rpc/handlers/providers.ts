@@ -171,9 +171,9 @@ function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolea
   throw new WorkforceError('forbidden', `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
 }
 
-/** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
-function mayRefresh(params: unknown): boolean {
-  return optBool(input(params), 'refresh') ?? false;
+/** A refresh asks providers / the catalog again: the owner and their phones may, a page (security/page-calls.ts) reads what is known. */
+function mayRefresh(params: unknown, { scope }: HandlerContext): boolean {
+  return !(scope.kind === 'owner' && scope.page) && (optBool(input(params), 'refresh') ?? false);
 }
 
 export function register(table: HandlerTable): void {
@@ -351,11 +351,11 @@ export function register(table: HandlerTable): void {
     return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
-  table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));
+  table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params, ctx)));
 
   // ---------------------------------------------------------------- models & routing
   table.add('models.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, async (params, ctx) => {
-    if (mayRefresh(params)) await ctx.extras.catalogRefresh();
+    if (mayRefresh(params, ctx)) await ctx.extras.catalogRefresh();
     return ctx.services.catalog.list();
   });
   // 3.4.60: what the router could run now (routing/pool.ts runnableNow) – the "too small" card lists only these

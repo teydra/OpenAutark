@@ -15,6 +15,14 @@ export function dashboardsOf(plugins: readonly PluginInfo[]): PluginInfo[] {
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
 }
 
+/** What changes in the choice when a plugin is removed; undefined: it was neither chosen nor paused. */
+export function withoutPlugin(choice: PluginChoice | undefined, id: string): Partial<PluginChoice> | undefined {
+  const chosen = choice?.dashboard === id;
+  const paused = choice?.paused.includes(id);
+  if (!chosen && !paused) return undefined;
+  return { ...(chosen ? { dashboard: '' } : {}), ...(paused ? { paused: choice!.paused.filter((name) => name !== id) } : {}) };
+}
+
 /** The dashboard that shows; undefined when there is none or the person switched the dashboard off. */
 export function shownDashboard(plugins: readonly PluginInfo[], choice: PluginChoice | undefined): PluginInfo | undefined {
   if (choice?.showDashboard === false) return undefined;

@@ -10,7 +10,8 @@
 
 import type { EventName } from '../../shared/api/events.ts';
 import type { MethodName } from '../../shared/api/methods.ts';
-import type { CalendarEvent, CalendarList } from '../../shared/model/calendar.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { COMPANY_CALENDAR, type CalendarEvent, type CalendarList } from '../../shared/model/calendar.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 
 /** The calls a page may make. Each only reads, except for the page's own topics (events.*). */
@@ -32,6 +33,14 @@ export const PAGES_HEAR: ReadonlySet<EventName> = new Set<EventName>([
   'knowledge.upserted', 'knowledge.removed', 'skills.changed', 'modes.changed', 'media.upserted',
   'usage.updated', 'models.updated', 'work.state', 'theme.updated', 'pages.updated',
 ]);
+
+/** Whether a page hears this event: one of the list, and of the calendar the rows calendar.list answers it, the person's own and the company's. */
+export function pageHears(event: EventName, data: unknown): boolean {
+  if (!PAGES_HEAR.has(event)) return false;
+  if (event !== 'calendar.upserted' && event !== 'calendar.removed') return true;
+  const { ownerId } = data as { ownerId?: string };
+  return ownerId === HUMAN_ID || ownerId === COMPANY_CALENDAR;
+}
 
 /** The refusal of a page's call, for whoever writes the page. */
 export function pageRefusal(method: string): string {

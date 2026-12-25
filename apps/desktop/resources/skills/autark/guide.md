@@ -44,8 +44,9 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
 Everything else is a file in the Autark data folder (its `README.md` maps every folder):
 - `settings.json` – profile (name, company, language, time zone), appearance, notifications, voice details, model
   choice and routing, working hours and more; the watcher applies a change at once (page `autark/settings`).
-- `theme.css` – how the app looks. `pages/<name>.html` – a view of my own as a tab. `side-tabs.json` – the tabs of the
-  global pane and of every chat's area.
+- `theme.css` – how the app looks. `plugins/<name>/` – a dashboard of the person's own on PC and phone (page
+  `autark/plugins`). `pages/<name>.html` – a view of my own as a tab. `side-tabs.json` – the tabs of the global pane and of
+  every chat's area.
 - `agents/<id>/SYSTEM.md` and `agent.json` – each agent's standing instructions and settings; `agents/<id>/context.md`
   holds the agent's whole context as the app sent it – system prompt, each turn's input and answer, appended turn by turn.
 - `prompts/` – own versions of the shipped prompts (rules, identity, onboarding …); `modes/` – own modes.
