@@ -33,7 +33,8 @@ const offlines = (node: Node, other: Node) => node.events.filter(({ event, data 
 /** How often `node` told its own runtime that a new link to `other` is in use: then whatever catches up at a link does it again. */
 const linkUps = (node: Node, other: Node) => node.events.filter(({ event, data }) => event === 'link.up' && (data as { deviceId: string }).deviceId === idOf(other)).length;
 /** The links `node` holds beside the one it uses to `other` (none on a PC from before: `older`). */
-const heldBy = (node: Node, other: Node): RpcPeer[] => [...((inner(node).direct as unknown as { spares?: Map<string, Map<RpcPeer, unknown>> }).spares?.get(idOf(other))?.keys() ?? [])];
+const heldBy = (node: Node, other: Node): RpcPeer[] => [...sparesOf(node, other).keys()];
+const sparesOf = (node: Node, other: Node) => (inner(node).direct as unknown as { spares?: Map<string, Map<RpcPeer, { handles: unknown[] }>> }).spares?.get(idOf(other)) ?? new Map<RpcPeer, { handles: unknown[] }>();
 
 type Line = { level: string; text: string; fields: Record<string, unknown> };
 function recordingLog(): { log: Logger; lines: Line[]; of(text: string, about: Node): Line[] } {
@@ -73,9 +74,17 @@ async function moves(home: Node, away: Node, rounds = 3): Promise<void> {
   for (let i = 0; i < rounds && viasOf(home, away).join() !== 'direct,direct'; i++) { away.timers.fire(5_000); home.timers.fire(5_000); await settle(); }
 }
 
+/**
+ * Waits until each link held beside the one in use has the timers of its end. They start only when the direct link has
+ * answered a ping, and on a busy PC `settle` can end before that: no frame moves for 30 ms while one is still being opened.
+ */
+const timed = (x: Node, y: Node) => until(() => [...sparesOf(x, y), ...sparesOf(y, x)].every(([, spare]) => spare.handles.length > 0), 'the timers of what is held beside the link');
+
 /** Both PCs use the two ends of one and the same link, and nothing is left beside it: its end is heard on the other side. */
 async function oneLink(x: Node, y: Node): Promise<void> {
+  await timed(x, y);
   x.timers.fire(GRACE_MS); y.timers.fire(GRACE_MS);
+  await until(() => heldBy(x, y).length + heldBy(y, x).length === 0, 'the end of what is held beside the link');
   await settle();
   const [mine, theirs] = [linkOf(x, y).peer, linkOf(y, x).peer];
   assert.deepEqual([heldBy(x, y).length, heldBy(y, x).length], [0, 0], 'nothing is held beside the link');
@@ -164,6 +173,7 @@ test('16.1.4: the move cuts no call: one that runs ends on the tunnel, new ones 
   await until(() => viasOf(home, away).join() === 'direct,direct', 'the move');
   assert.deepEqual(await home.mesh.call(idOf(away), 'device.caps', null), away.mesh.self().caps);
   await settle();
+  await timed(home, away);
   home.timers.fire(GRACE_MS); away.timers.fire(GRACE_MS);
   await settle();
   assert.deepEqual(tunnels.map((peer) => [peer.channel.closed, peer.idle()]), [[false, false], [false, false]], 'the tunnel stays for the call');
@@ -180,7 +190,9 @@ test('16.1.4: the move cuts no call: one that runs ends on the tunnel, new ones 
 test('16.1.4: after a move the bytes count as direct on both sides, and the tunnel counts no more', async () => {
   const { home, away } = await onTunnel();
   await moves(home, away);
+  await timed(home, away);
   for (const node of [home, away]) node.timers.fire(GRACE_MS);
+  await until(() => heldBy(home, away).length + heldBy(away, home).length === 0, 'the end of the tunnel');
   await settle();
   const bytes = (way?: { out: number; in: number }) => (way ? way.out + way.in : 0);
   const counted = () => [home, away].map((node) => { const { ways } = node.traffic.today()[0]!; return { tunnel: bytes(ways.tunnel), direct: bytes(ways.direct) }; });
@@ -202,6 +214,7 @@ test('16.1.4: a call that never ends does not hold the tunnel for ever', async (
   away.timers.fire(QUIET_MS);
   await until(() => viasOf(home, away).join() === 'direct,direct', 'the move');
   await settle();
+  await timed(home, away);
   home.timers.fire(DRAIN_MS);
   assert.equal(await running, LINK_DROPPED);
   assert.deepEqual(viasOf(home, away), ['direct', 'direct']);
@@ -422,6 +435,7 @@ test('16.1.4: the held tunnel closes only once a ping over it came back: all tha
   peer.call = async (method, params, options) => { if (method === 'ping') await arrived; return ask(method, params, options); };
   await moves(home, away);
   assert.deepEqual(viasOf(home, away), ['direct', 'direct']);
+  await timed(home, away);
   away.timers.fire(GRACE_MS);
   await settle();
   assert.equal(peer.channel.closed, false, 'something may still be on its way');
@@ -439,6 +453,30 @@ test('16.1.4: a PC that said goodbye is offline at once: the tunnel held beside 
   linkOf(home, away).peer.channel.close();
   await settle();
   assert.deepEqual([statusOf(away, home), away.mesh.online(idOf(home)), offlines(away, home), held[0]!.channel.closed], ['offline', false, 1, true]);
+});
+
+test('16.1.36: a tunnel held while the direct link ends unheard is looked after again as soon as the next direct link is there', async () => {
+  const { a, b } = await linkedPair(); // b dialed
+  const first = linkOf(b, a).peer, ask = first.call.bind(first);
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  first.call = async (method, params, options) => { const reply = await ask(method, params, options); if (method === 'ping') await answered; return reply; };
+  await tunnelArrives(a, b); // b holds it and pings over the direct link
+  // The wire ended: closed at once, but the end is told only after what had arrived is opened (channel.ts). The answer is in it.
+  b.cut!();
+  (first.channel as { closed: boolean }).closed = true;
+  answer();
+  await until(() => viaOf(a, b) === 'tunnel', 'the end on the other side');
+  await settle();
+  a.timers.fire(); // it dials directly again
+  await until(() => linkOf(b, a).peer !== first, 'the next direct link');
+  first.channel.close(); // now the end is told
+  await until(() => viasOf(a, b).join() === 'direct,direct', 'the move');
+  assert.equal(heldBy(b, a).length, 1, 'b still holds the tunnel');
+  await timed(a, b);
+  b.timers.fire(GRACE_MS); // b alone: it does not need the other side for this
+  await until(() => heldBy(b, a).length === 0, 'the end of the tunnel');
+  await oneLink(a, b);
 });
 
 test('16.1.4: of two tunnels beside a direct link only the newer one is held', async () => {
