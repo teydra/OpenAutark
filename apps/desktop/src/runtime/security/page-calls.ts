@@ -24,7 +24,7 @@ export const PAGES_MAY: ReadonlySet<string> = new Set<MethodName>([
 
 /** The events a page may hear, on the topics it asked for. */
 export const PAGES_HEAR: ReadonlySet<EventName> = new Set<EventName>([
-  'message.created', 'message.updated', 'message.removed',
+  'message.created', 'message.updated', 'message.removed', 'messages.oldRemoved',
   'task.upserted', 'task.removed',
   'agent.upserted', 'agent.removed', 'agent.activity', 'run.upserted', 'space.upserted', 'person.upserted', 'person.removed',
   'knowledge.upserted', 'knowledge.removed', 'skills.changed', 'modes.changed', 'media.upserted',

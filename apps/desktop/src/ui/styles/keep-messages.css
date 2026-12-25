@@ -1,0 +1,17 @@
+/* How long a chat's messages stay (ui/chat/KeepMessages.tsx): the orange bar under the header row, in the look of pc-off.css, and
+   the line at the very top of the chat. Owns: .keep-bar*, .keep-note. Never: colours outside tokens.css. */
+.keep-bar {
+  --col-inset: clamp(16px, 5cqi, 24px);
+  flex: 0 0 auto; box-sizing: border-box; width: min(var(--message-max), calc((100cqi - 2 * var(--col-inset)) / var(--chat-zoom, 1)));
+  margin: 10px auto 0; padding: 8px 12px; display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
+  border: 1px solid var(--warn); border-radius: var(--r-lg); background: color-mix(in srgb, var(--warn) 6%, var(--surface));
+}
+.keep-bar-text { flex: 1 1 220px; }
+.keep-bar-actions { display: flex; gap: 10px; margin-left: auto; }
+.mobile-shell .keep-bar { width: auto; margin: 10px 10px 0; }
+
+.keep-note {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 8px; padding: 6px 0 16px;
+  color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-align: center;
+}
+.keep-note .set-select { width: auto; border-color: transparent; background: transparent; }

@@ -8,12 +8,16 @@
 // Here the chat is walked once in this PC's order, and the numbers fall out of it. A line the other PC did not know stands for
 // itself: unread. Where one stands before a line that was read there, no bookmark can say both; the read one is kept by name
 // (`came`), so it is answered once.
+// Each PC removes a chat's old messages by itself (chat/old-lines.ts), so the other PC cannot name what went there and still stands
+// here: `gone` says up to which time that is, and only what it names as unread from before then is unread here.
 // Not a cursor's one id: with "read up to X" the lines that stand before X only here would be lost, those after X only here
 // answered twice.
 // Owns: what of a place travels and its numbers here. Never: which parts travel or go on (handover.ts), nor when.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
+import { OLD_GONE } from '../chat/lifecycle.ts';
+import { KvRepo } from '../store/kv.ts';
 import { keepStay, type Stay } from './stays.ts';
 
 /** At most this many lines of each kind travel, the newest; what is older than all of them counts as they do. */
@@ -23,7 +27,7 @@ const NOTES = 100;
 const NOTE_CHARS = 20_000;
 
 type Place = Pick<Stay, 'splitId' | 'conversationId' | 'taskId' | 'since' | 'rests' | 'goesOn' | 'restedAt' | 'notes' | 'called' | 'owner'>;
-export interface StayWire extends Place { main: string[]; owed: string[]; read: string[]; open: string[] }
+export interface StayWire extends Place { main: string[]; owed: string[]; read: string[]; open: string[]; gone?: number }
 
 /** The agent's read mark in this chat here; undefined while it is no member. */
 const markOf = (db: Db, agentId: string, conversationId: string): number | undefined =>
@@ -35,11 +39,13 @@ export function placeOut(db: Db, stay: Stay): StayWire {
   const lines = (after: number, upTo: number) => db.all<{ id: string }>(
     `SELECT id FROM messages WHERE conversation_id = ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming' AND seq > ? AND seq <= ?
      ORDER BY seq DESC LIMIT ?`, [conversationId, agentId, after, upTo, LINES]).map((line) => line.id);
+  const gone = new KvRepo(db).get<number>(OLD_GONE, conversationId);
   return {
     splitId, conversationId, since, rests, notes: notes.slice(-NOTES),
     ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), ...(goesOn ? { goesOn } : {}), ...(restedAt !== undefined ? { restedAt } : {}), ...(called !== undefined ? { called } : {}),
     main: lines(0, from), owed: lines(Math.min(markOf(db, agentId, conversationId) ?? from, from), from),
     read: [...came, ...lines(from, seen)].slice(0, LINES), open: lines(seen, rung).filter((id) => !came.includes(id)),
+    ...(gone !== undefined ? { gone } : {}),
   };
 }
 
@@ -60,7 +66,7 @@ export function placesIn(wire: unknown): Map<string, StayWire> | undefined {
       ...(isText(row.taskId) ? { taskId: row.taskId } : {}), ...(isText(row.owner) ? { owner: row.owner } : {}),
       ...(row.goesOn === true ? { goesOn: true as const } : {}),
       ...(isTime(row.restedAt) ? { restedAt: row.restedAt } : {}), ...(typeof row.called === 'boolean' ? { called: row.called } : {}),
-      main: ids(row.main), owed: ids(row.owed), read: ids(row.read), open: ids(row.open),
+      main: ids(row.main), owed: ids(row.owed), read: ids(row.read), open: ids(row.open), ...(isTime(row.gone) ? { gone: row.gone } : {}),
     });
   }
   return found;
@@ -75,7 +81,7 @@ const firstOf = (db: Db, conversationId: string, list: string[]): number => (lis
  * since it came (its hand-over was owed), so what its main part has read here meanwhile is answered too.
  */
 export function placeHere(s: RuntimeServices, agentId: string, wire: StayWire, late: boolean): void {
-  const { main, owed, read, open, ...place } = wire;
+  const { main, owed, read, open, gone = 0, ...place } = wire;
   const { conversationId } = wire;
   const mark = markOf(s.db, agentId, conversationId);
   const here = late ? mark ?? 0 : 0;
@@ -87,12 +93,12 @@ export function placeHere(s: RuntimeServices, agentId: string, wire: StayWire, l
   let unread = 0; // the first line the main part still owes
   let step: 'main' | 'read' | 'open' = 'main';
   const came: string[] = [];
-  for (const line of s.db.all<{ id: string; seq: number; own: number; streams: number }>(
-    `SELECT id, seq, (author_id = ? OR kind = 'status') AS own, state = 'streaming' AS streams FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq`,
+  for (const line of s.db.all<{ id: string; seq: number; at: number; own: number; streams: number }>(
+    `SELECT id, seq, created_at AS at, (author_id = ? OR kind = 'status') AS own, state = 'streaming' AS streams FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq`,
     [agentId, conversationId, from])) {
     const { id, seq } = line;
     const owe = owes.has(id) && seq > here;
-    const answered = !line.streams && !owe && (mains.has(id) || seq <= here);
+    const answered = !line.streams && !owe && (mains.has(id) || seq <= here || (line.at < gone && !opens.has(id)));
     const had = answered || (!line.streams && !owe && (reads.has(id) || seq < readsFrom));
     if (step === 'main' && (line.own || answered || owe)) { from = seen = seq; if (owe) unread ||= seq; continue; }
     if (step !== 'open' && (line.own || had)) { step = 'read'; seen = seq; continue; }

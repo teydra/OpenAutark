@@ -581,6 +581,22 @@ watcher's ring and morning-pass timers §4.3).
   mode (§4.6, §11). Text only: the runtime keeps no attachments or secrets for a scheduled message.
 * **Notes**: one shared Markdown text per chat (`notes/store.ts`, `chat_notes`), last write wins; agents use
   `chat.notes.read/append/write`, the person a Notes tab (§10).
+* **Old messages go by themselves** (2.1.278, 25.12.2026; `chat/old-lines.ts`, `chat/keep.ts`): `settings.keep` of a chat says how
+  long its messages stay (`week`, `month`, `year`, `always`). A new chat starts with a month; one from before has no `keep` and loses
+  nothing until somebody sets it. Once a day every PC works out for itself what is old in a chat, as a time, because `messages.seq`
+  differs per PC, and removes its own rows in portions of 500. Four things move that border back, and with it everything after them:
+  the chat's time, the tenth newest message a person sees, the oldest one a person who reads on this PC has not read, and the oldest one
+  an open question to a person hangs on. A task's room is made with `always` (`tasks/thread.ts`). The first removal comes a day after
+  the last change of `keep` (`keepSince`), so setting it back within that day undoes it.
+  Only the pair `keep` and `keepSince` travels, and of two PCs' pairs the later one stays; no PC tells another what it removed. The
+  message's line in the change list stays without its row (`Feed.keptOld`, `h` = `old`), and `devices/sync/apply.ts` passes over a message
+  known by such a line, so a PC that was off never brings it back. A file goes with its last message the same way, but comes again when
+  somebody sends it again. Pages hear `messages.oldRemoved` with the time before which lines are gone; a phone that was away asks
+  `chats.oldRemoved` after its next successful pull (`ui/pwa/local-page.ts dropOld`).
+  The person meets it in three places (`ui/chat/KeepMessages.tsx`): the orange bar in a chat without `keep` that holds at least 200
+  messages older than a month, "Keep messages" in the chat's details under Advanced, and the line at the very top of a chat with a time.
+  Agents set it with `keep` in `chat.update`, in a chat with a person only when that person asked. Who looks for a message that went reads
+  that it is gone for good and that its number was right (`context/gone-lines.ts`).
 * **Notifications** (`notify/service.ts`): the one path for "the person should know"; per-chat level; pushes by
   default for to-dos, blockers and important messages; web push to paired devices (§8). The desktop host
   (`main/host-services.ts`) plays a sound by default (`notifications.sound`): one per 3 s across all notifications, a

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { createNumbers, type DeviceEntry, type UserEntry } from '../../../src/runtime/numbers/index.ts';
+import { Feed, OLD } from '../../../src/runtime/devices/sync/feed.ts';
 import { SEED, T, clock, company, pcId } from './rig.ts';
 
 const NEW_PC = pcId(T + 500_000);
@@ -57,6 +58,23 @@ test("join (My ID): the CEO's new PC is device 3 of user 1; its first-run agent 
   assert.equal(numbers.next(), '1.3.2', 'the counter goes on under the new device number');
   assert.equal(numbers.next(4), '4.3.2');
   assert.ok(heard.includes('users 4') && heard.includes('devices 3'), 'every moved number is announced');
+});
+
+test("join: what this PC knows of a message it removed as old moves with its ids, so the company's message of that id is no removed one", () => {
+  const db = freshPc();
+  const numbers = createNumbers({ db, clock });
+  const feed = new Feed(db, () => T);
+  const unwatch = feed.watch();
+  const chat = numbers.next(), gone = numbers.next();
+  db.run(`INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES (?, 'Mine', 'human', ?, ?)`, [chat, T, T]);
+  db.run(`INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, body, created_at) VALUES (?, ?, 1, 'human', 'human', 'old', ?)`, [gone, chat, T]);
+  db.tx(() => { db.run('DELETE FROM messages WHERE id = ?', [gone]); feed.keptOld('messages', [gone]); });
+  assert.equal(gone, '1.1.2');
+
+  numbers.join(company3(device(3, NEW_PC, 'key_new', 'pc', 1, 1)), { user: 1, device: 3 });
+  assert.equal(feed.get('messages', '1.1.2'), undefined, "1.1.2 is the tower's message now");
+  assert.equal(feed.get('messages', '1.3.2')?.h, OLD);
+  unwatch();
 });
 
 test("join (Company ID): a member's device is device 4 of user 3; its devices and counter are that member's; the lists are the company's", () => {

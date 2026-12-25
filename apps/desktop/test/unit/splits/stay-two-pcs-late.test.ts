@@ -1,11 +1,13 @@
 // Piece D: what can be different when the place of a part that stays comes to the new PC (src/runtime/agents/move.ts,
-// splits/stay-move.ts): the old PC's lines cannot be had, the old PC answers only days later, the task there is over by then, or
-// the part was told something it has not read. In each case every line still gets one answer.
+// splits/stay-move.ts): the old PC's lines cannot be had, the old PC answers only days later, the task there is over by then,
+// the part was told something it has not read, or old messages went there and not yet here (chat/old-lines.ts). In each case
+// every line still gets one answer.
 // Owns: these assertions, on the two real PCs of two-pcs.ts. Never: an engine, a real channel, real waiting.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { stayOf, stays } from '../../../src/runtime/splits/stays.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -119,4 +121,46 @@ test('its origin called it back and the move cut its last turn: it has that turn
   assert.deepEqual(by(two, 'All ten reports are written.'), ['b main'], 'its last words reach its origin');
   await says(two, b, chat, 'And one more.');
   assert.deepEqual(by(two, 'And one more.'), ['b main']);
+});
+
+/** The person asks for a report on each of 20 days, the part answers, and then the chat's time takes the oldest on PC a alone. */
+async function weeks(two: Two, chat: string): Promise<string[]> {
+  const { a, b } = two;
+  a.w.chats.update(chat, { settings: { keep: 'week' } }, HUMAN_ID);
+  const asked = Array.from({ length: 20 }, (_, day) => `Report ${day + 1}, please.`);
+  for (const words of asked) { a.w.clock.advance(86_400_000); await says(two, a, chat, words); }
+  await removeOldLines(a.w.services);
+  assert.deepEqual([holds(a, chat, asked[0]!), holds(a, chat, asked[19]!)], [false, true]);
+  assert.deepEqual(asked.map((words) => by(two, words)), asked.map(() => ['a part']));
+  return asked.filter((words) => holds(b, chat, words));
+}
+const holds = (pc: TwoPc, chat: string, body: string) => pc.w.chats.messages(chat, { limit: 200 }).some((line) => line.body === body);
+
+test('old messages went on the old PC and not yet on the new one: the part is given none of them as new', async (t) => {
+  const { two, b, chat, part } = await staying(t);
+  const asked = await weeks(two, chat);
+  assert.equal(asked.length, 20, 'the new PC still has them all');
+  two.clear();
+  two.move(b);
+  await two.settle();
+  await says(two, b, chat, 'And one more.');
+  assert.deepEqual([by(two, 'And one more.'), asked.filter((words) => two.got(words).length)], [['b part'], []]);
+  assert.equal(stayOf(b.w.db, part)?.came, undefined, 'and it keeps no names of them');
+  assert.equal(b.w.answers('main'), 0);
+});
+
+test('a line from before that time came late, and the move cut its turn: the part reads it at the new PC', async (t) => {
+  const { two, a, b, chat } = await staying(t);
+  await two.link(false);
+  await says(two, b, chat, 'Written long ago, with no link.');
+  await weeks(two, chat);
+  two.think(async () => ({ hang: true }));
+  two.net.up = true;
+  a.core.online('dev_b'); b.core.online('dev_a');
+  await beats(200);
+  assert.deepEqual([by(two, 'Written long ago'), a.w.dispatcher.activity().length], [['a part'], 1]);
+  two.think(done);
+  two.move(b);
+  await two.settle();
+  assert.deepEqual(by(two, 'Written long ago'), ['a part', 'b part']);
 });
