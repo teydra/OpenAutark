@@ -319,7 +319,7 @@ test('an agent that answers the recording has understood it: the note goes', asy
   assert.equal(t.voice.sessions()[0].unheard, undefined, 'answered is answered');
 });
 
-// Call Builder's reading of the first version (25.12.2026): one failed voice.transcribe is not the end, the runtime hears the
+// A second reading of the first version (25.12.2026): one failed voice.transcribe is not the end, the runtime hears the
 // recording itself – the screen must not say "can't be understood" over words that stand in the chat a moment later.
 test('a recording the runtime then understands: the call never says that the words were not understood', async () => {
   const t = setup();
