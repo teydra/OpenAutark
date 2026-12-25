@@ -59,8 +59,7 @@ export class Engine {
   private wishAt = Infinity;
   /** The earliest next look: a big folder is not read without a pause. */
   private rested = 0;
-  /** When this pass began to hash, or to place. */
-  private began = 0;
+  private began = 0; // when this pass began to hash, or to place
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
   private behind = false;
@@ -69,6 +68,7 @@ export class Engine {
   /** Why a version could not be brought or placed. */
   private troubles = new Map<string, string>();
   private wrote = false;
+  private broke = 0; // passes in a row that broke off
   /** Linked anew, and not every file has been read since. */
   private fresh = false;
   /** How long the last look took. */
@@ -187,7 +187,7 @@ export class Engine {
     this.timer = unref(setTimeout(() => { void this.run(() => this.pass(at)); }, Math.max(0, at - now())));
   }
 
-  /** Finds out what has to come when that is due at `at` or by now, without `at` in any case; looks when a look is due by now. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
+  /** Finds out what has to come when that is due at `at` or no longer rests by then, and without `at` or a list in any case; looks when a look is due by now, or there is no list. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
   private async pass(at = Infinity): Promise<void> {
     if (this.stopped) return;
     const acts = Math.max(at, now()) >= Math.min(this.actAt, this.walkAt);
@@ -202,9 +202,10 @@ export class Engine {
         this.lookAt = Math.min(this.lookAt, now() + (this.pending.size ? this.settleMs : Math.max(this.o.everyMs, 60 * this.took)));
         if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + Math.max(RETRY_MS, 60 * this.walk));
       } else this.lookAt = now() + RETRY_MS;
+      this.broke = 0;
     } catch (error) { // a source that broke off: what it left is put right by the next look
       this.o.log('folder sync: a pass broke off', { error: errorText(error) });
-      this.lookAt = this.lookAt > now() ? Math.min(this.lookAt, now() + RETRY_MS) : now() + RETRY_MS; // one that is still due would break off again at once
+      this.lookAt = Math.min(this.broke++ && this.lookAt <= now() ? Infinity : this.lookAt, now() + RETRY_MS); // one still due, perhaps asked for meanwhile, is tried at once, but not again and again
     }
     if (this.stopped) return;
     this.say();

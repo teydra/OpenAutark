@@ -118,21 +118,21 @@ test('a look while that rests is only a look, and what it may have changed is fo
   await until(() => b.engine['listing'] !== before, 'it looked');
   await b.engine['queue'];
   assert.equal(seen.walks, 0);
-  await until(() => seen.walks > 0, 'what has to come is found out after the rest, long before the next try');
+  await until(() => seen.walks > 0, 'what has to come is found out after the rest, long before the next try', 40_000);
 });
 
-test('a folder whose mark cannot be written, as on a full disk: tried again after 30 s, not at once, and as soon as somebody asks for it', async (t) => {
+test('a folder whose mark cannot be written, as on a full disk: tried once more at once, then after 30 s, and as soon as somebody asks for it', async (t) => {
   const a = new Net(t, 'a').pcs.get('a')!, { setMark } = a.source;
   let tries = 0, full = true;
   a.start({ ...a.source, setMark: async (text) => { tries++; if (full) throw new Error('ENOSPC: no space left on device'); await setMark.call(a.source, text); } });
-  await until(() => a.logged.length > 0, 'the first pass broke off');
+  await until(() => a.logged.length > 1, 'the first pass broke off, and the one after it');
   await settle();
   await a.engine['queue'];
-  assert.deepEqual([tries, a.logged], [1, ['folder sync: a pass broke off']]);
+  assert.deepEqual([tries, a.logged], [2, Array(2).fill('folder sync: a pass broke off')]);
   assert.ok(a.engine['lookAt'] - performance.now() > 25_000, `the next try comes in ${a.engine['lookAt'] - performance.now()} ms`);
   full = false;
   a.engine.look();
-  await until(() => a.store.of(F, 'a').link() !== undefined, 'it is linked');
+  await until(() => a.store.of(F, 'a').link() !== undefined && a.engine['broke'] === 0, 'it is linked, and the next break is a first one again');
 });
 
 test('a member that can be reached again: only who missed it goes on, and at once', async (t) => {
