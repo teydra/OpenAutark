@@ -292,8 +292,8 @@ Stopped in the moment before the helper runs, the app leaves the switch on until
 ### Who may use it
 
 - Off until the person switches it on, on the phone, per company, with a strong biometric or [without one](#without-a-fingerprint)
-  in two steps. An agent cannot do that: it has no finger and no hand on the phone, the page gives no picture (`FLAG_SECURE`), and
-  Android drops touches for such a page on an agent's screen.
+  in two steps. An agent has no finger and no hand on the phone. The approval page closes on a second screen.
+  Autark does not take pictures of the page for agents. The person can still take a screenshot with the phone.
 - Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
   company gone ends at once what is open.
 - What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every

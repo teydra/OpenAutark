@@ -59,6 +59,7 @@ public final class BubbleTyping extends Activity {
     private static Panel waiting;
     private static BubbleTyping open;
     private EditText focusOnOpen;
+    private int heldOffset = -1;
     private final java.util.ArrayList<Runnable> onFocus = new java.util.ArrayList<>();
     private Panel owner;
     private int[] corner = new int[4];
@@ -162,6 +163,8 @@ public final class BubbleTyping extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        ScreenShare.privateWindow(this, true);
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false); // not the person's own screenshot
         if (waiting == null || getIntent().getLongExtra("launch", -1) != launch) { finish(); return; }
         if (!protectEditor()) {
             end(waiting);
@@ -176,7 +179,7 @@ public final class BubbleTyping extends Activity {
         Window window = getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
         content = new ScrollView(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 // In landscape a tall panel must scroll all the way to Send above a docked IME.
@@ -215,7 +218,36 @@ public final class BubbleTyping extends Activity {
     }
 
     /** The reply line opens for immediate typing. The task panel waits for a tap. */
-    void focusOnOpen(EditText editor) { focusOnOpen = editor; }
+    void focusOnOpen(EditText editor) {
+        focusOnOpen = editor;
+        if (hasWindowFocus()) focusEditor();
+    }
+
+    /** Hand a hold in the stand-in to Android's editor. It needs the down position to choose the word or show
+     *  insertion actions. Only this view sees the gesture; no touch goes to the app behind it. */
+    void holdOnOpen(EditText editor, int offset) {
+        heldOffset = Math.min(offset, editor.length());
+        editor.setSelection(heldOffset);
+    }
+
+    private void hold(EditText editor, int at) {
+        if (!editor.isEnabled() || editor.getSelectionStart() != at || editor.getSelectionEnd() != at) return;
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null) return;
+        int row = layout.getLineForOffset(at);
+        float x = editor.getTotalPaddingLeft() + layout.getPrimaryHorizontal(at) - editor.getScrollX();
+        float y = editor.getTotalPaddingTop() + (layout.getLineTop(row) + layout.getLineBottom(row)) / 2f - editor.getScrollY();
+        long now = SystemClock.uptimeMillis();
+        MotionEvent touch = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+        try {
+            touch.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            editor.dispatchTouchEvent(touch);
+            editor.cancelLongPress();
+            editor.performLongClick(x, y);
+            touch.setAction(MotionEvent.ACTION_UP);
+            editor.dispatchTouchEvent(touch);
+        } finally { touch.recycle(); }
+    }
 
     /** Android shows the clipboard only to the window with the focus, which a new window gets a moment later (or, on some
      *  screens, never: then it goes on without). */
@@ -233,13 +265,24 @@ public final class BubbleTyping extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) focusCame();
-        if (!focused || focusOnOpen == null) return;
+        if (focused) {
+            focusCame();
+            focusEditor();
+        }
+    }
+
+    /** The clipboard can time out. A hold, like the keyboard, must wait for actual window focus. */
+    private void focusEditor() {
         EditText editor = focusOnOpen;
+        if (editor == null) return;
+        int at = heldOffset;
+        heldOffset = -1;
         focusOnOpen = null;
         editor.requestFocus();
         editor.post(() -> {
-            if (open == this && editor.hasWindowFocus()) getSystemService(InputMethodManager.class).showSoftInput(editor, 0);
+            if (open != this || !editor.hasWindowFocus()) return;
+            if (at >= 0) hold(editor, at);
+            getSystemService(InputMethodManager.class).showSoftInput(editor, 0);
         });
     }
 
@@ -367,6 +410,11 @@ public final class BubbleTyping extends Activity {
     EditText editor() {
         // Android 10 and older give no keyboard insets: TodoButton.watchKeyboard sees the keyboard go however it closes.
         EditText input = new EditText(this);
+        // TodoButton measures the panel before the window is attached. At that first text layout Android
+        // finds no window for selection handles and leaves them disabled. Show the cursor after attachment
+        // so EditText checks the real window and enables its own handles and editing menu.
+        input.setCursorVisible(false);
+        input.post(() -> input.setCursorVisible(true));
         input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
@@ -431,5 +479,6 @@ public final class BubbleTyping extends Activity {
     @Override protected void onDestroy() {
         release();
         super.onDestroy();
+        ScreenShare.privateWindow(this, false);
     }
 }

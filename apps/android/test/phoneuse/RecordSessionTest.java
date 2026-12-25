@@ -5,7 +5,7 @@
 // screen only the last try (a drawing, or taps up to the confirm key) is kept; a screen that turns off or locks is not a way to
 // end it; one recording per phone. Plus, read from the sources (the windows need Android): no window takes a touch meant for
 // the phone – the bar is its own small window, the frame cannot be touched, no trail –, the windows keep the screen on, show
-// over the lock screen and stay out of screenshots, the recorder passes no stroke on and never asks whether the screen is on,
+// over the lock screen and allow screenshots, the recorder passes no stroke on and never asks whether the screen is on,
 // and the event reader never logs a dot or a label.
 // Never: a device test (a finger on a phone checks the feel).
 package com.teydralab.autark.android.phoneuse;
@@ -249,8 +249,8 @@ public final class RecordSessionTest {
                 && watch.contains("unlockedAt >= 0) { padDown(); return; }"), "the pad is up only on the lock screen while the take records, and down after the unlock");
         check(pad.contains("PatternGrid.replay(got, grid, box)") && pad.contains("service.dispatchGesture(") && pad.contains("remove();\n        listener.lifted();"),
                 "the pad leaves at finger up and its try is replayed through the dots' centres");
-        check(pad.contains("if (closed || round != shotRound) return;") && pad.contains("secure = true;\n        shotRound++;") && pad.contains("private void down(MotionEvent event) {\n        state = State.DRAWING;\n        secure();"),
-                "the pad leaves screenshots from the first touch on, and a picture after it is ignored");
+        check(pad.contains("if (closed || round != shotRound) return;") && pad.contains("picturesDone = true;\n        shotRound++;") && pad.contains("private void down(MotionEvent event) {\n        state = State.DRAWING;\n        stopPictures();"),
+                "the pad takes no pictures from the first touch on, and a picture after it is ignored");
         check(pad.contains("ShotFail.LOCKED stays for every other caller") && service.contains("if (locked() || !interactive()) throw ShotFail.of(ShotFail.Why.LOCKED);"),
                 "only the pad's own picture is taken while locked");
         check(watch.contains("if (padHeard(time)) return;") && watch.contains("&& !padHeard(time)) {")
@@ -272,9 +272,11 @@ public final class RecordSessionTest {
         check(pad.contains("if (closed) { state = State.HIDDEN; return; }") && pad.contains("if (locked.getAsBoolean()) {"), "no replay after the end or after another unlock");
         check(service.contains("RecordSession.busy() && RecordRule.TOUCHING.contains(op)"), "no touch of the AI mixes into the person's recording");
 
-        // the windows show over the lock screen, keep it on, stay out of screenshots
+        // the windows show over the lock screen, keep it on, allow screenshots
         check(overlay.contains("TYPE_ACCESSIBILITY_OVERLAY, BAR_FLAGS"), "the bar sits in the accessibility layer, which shows over the lock screen");
-        check(overlay.contains("FLAG_KEEP_SCREEN_ON") && overlay.contains("FLAG_SECURE") && overlay.contains("int SHARED ="), "every recording window keeps the screen on and stays out of screenshots");
+        check(overlay.contains("FLAG_KEEP_SCREEN_ON") && !(overlay + pad).contains("FLAG_SECURE") && overlay.contains("int SHARED ="), "every recording window keeps the screen on and allows screenshots");
+        check(!pad.contains("onDraw(") && !pad.contains("drawPath(") && !pad.contains("drawCircle("), "no unlock pattern drawn into screenshots or screen recordings");
+        check(service.contains("RecordRule.whileRecording(RecordSession.busy(),\"screenshots\")"), "agent screenshots stay blocked during recording");
 
         // the bar and the flow
         check(overlay.contains("button(\"Save\", \"Save\", true, listener::stop)") && !overlay.contains("\"Stop\""), "the end button is Save");
