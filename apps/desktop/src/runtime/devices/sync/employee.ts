@@ -7,7 +7,8 @@
 // the person's PC unless the line is their own.
 // Back: only what the person did in what came from that PC – their own lines in those chats, their changes of tasks
 // assigned to them (origin marks, kv 'sync.origin') – checked like a line from their phone; anything else is left out
-// quietly. An agent moved to that PC runs there with its setup; its finished lines come back like the person's. Every
+// quietly. An agent moved to that PC runs there with its setup; its finished lines come back like the person's, and so do
+// those of the person's plugins, under the plugin's name. Every
 // company agent reaches that PC without its setup; a chat started there with company agents goes to the company once
 // (startedWith). On a PC that is only the person's seat (seat.ts) their shared open to-dos go to the company as tasks
 // assigned to them, and a status change runs the task service there (heldStatus, moveStatus). One they delete or make
@@ -16,7 +17,7 @@
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { authorFrom, isPluginAuthor } from '../../../shared/model/external-contacts.ts';
+import { authorFrom, isPluginAuthor, pluginOf, pluginOwner } from '../../../shared/model/external-contacts.ts';
 import { OWNER_ALIAS } from '../../../shared/model/people.ts';
 import { COMPANY_ROOM_ID } from '../../chat/company-room.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -215,6 +216,8 @@ export function goesBack(item: Unit, peer: string, db: Db, now: number): boolean
     if (row.author_kind === 'human') return row.author_id === HUMAN_ID && Boolean(membership(db, HUMAN_ID, chat));
     // Konrad 26.11.2026 (company move, point 2): the finished lines of a company agent the company moved here go back too.
     const author = String(row.author_id);
+    // A line of a plugin of this person: a plugin is no member, so it goes where the person may write.
+    if (row.author_kind === 'external') return pluginOf(author) !== undefined && row.kind === 'text' && row.state === 'final' && Boolean(membership(db, HUMAN_ID, chat));
     return row.author_kind === 'agent' && row.kind === 'text' && row.state === 'final' && Boolean(membership(db, author, chat))
       && fromEmployer(db, author) && Boolean(db.get('SELECT 1 FROM agents WHERE id = ? AND device_id IS NULL AND archived_at IS NULL', [author]));
   }
@@ -302,7 +305,8 @@ export function moveStatus(s: Pick<RuntimeServices, 'tasks' | 'log'>, move: Stat
 
 /**
  * On the CEO's PC: whether a row from the PC of `personId` (`from`; already in this PC's ids) is that person's to change –
- * or (Konrad 26.11.2026, company move point 2) a finished line of an agent of this company that runs on that very PC.
+ * or (Konrad 26.11.2026, company move point 2) a finished line of an agent of this company that runs on that very PC, or one
+ * of a plugin of that person in a chat they are in.
  */
 export function takenFrom(item: Unit, personId: string, db: Db, from: string): boolean {
   const row = item.row;
@@ -319,10 +323,11 @@ export function takenFrom(item: Unit, personId: string, db: Db, from: string): b
     const chat = String(row.conversation_id);
     const here = db.get<{ author_id: string; conversation_id: string; kind: string }>('SELECT author_id, conversation_id, kind FROM messages WHERE id = ?', [item.id]);
     const author = String(row.author_id);
-    const theirs = row.author_kind === 'human' ? author === personId
-      : row.author_kind === 'agent' && Boolean(db.get('SELECT 1 FROM agents WHERE id = ? AND device_id = ? AND archived_at IS NULL', [author, from]));
+    const plugin = row.author_kind === 'external' && pluginOwner(author) === personId; // theirPlugins has put its owner into the id
+    const theirs = row.author_kind === 'human' ? author === personId : plugin
+      || row.author_kind === 'agent' && Boolean(db.get('SELECT 1 FROM agents WHERE id = ? AND device_id = ? AND archived_at IS NULL', [author, from]));
     return theirs && row.kind === 'text' && row.state === 'final'
-      && Boolean(membership(db, author, chat)) && !db.get('SELECT 1 FROM conversations WHERE id = ? AND archived_at IS NOT NULL', [chat])
+      && Boolean(membership(db, plugin ? personId : author, chat)) && !db.get('SELECT 1 FROM conversations WHERE id = ? AND archived_at IS NOT NULL', [chat])
       && (!here || (here.author_id === author && here.conversation_id === chat && here.kind === 'text'));
   }
   // A task stays theirs on both sides (what hangs on it: hangs.ts). A new one is a shared open to-do of their own –
