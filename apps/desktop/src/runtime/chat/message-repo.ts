@@ -33,6 +33,11 @@ export function messageIdFor(conversationId: string, clientId: string | undefine
   return `msg_${createHash('sha256').update(`${conversationId}\n${clientId}`).digest('hex').slice(0, 32)}`;
 }
 
+/** What counts as unread for a reader (twice its id): not silent, not streaming, not its own, no call's line (3.1.91). */
+const UNREAD_SQL = `(silent = 0 OR ${taskDoneNewsSql('messages', '?')}) AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`;
+/** What a person sees: a non-silent line that is no call's, or a call's own item (3.1.91). */
+const VISIBLE_SQL = `((silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL})`;
+
 /** A row as its Message – the one reading every device uses (shared/model/from-row.ts). */
 export { toMessage };
 
@@ -129,7 +134,7 @@ export class MessageRepo {
   unreadCounts(conversationId: string, readerId: string, readSeq: number): { unread: number; important: number } {
     const row = this.db.get<{ n: number; important: number | null }>(
       `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' THEN 1 ELSE 0 END) AS important FROM messages
-       WHERE conversation_id = ? AND seq > ? AND (silent = 0 OR ${taskDoneNewsSql('messages', '?')}) AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`,
+       WHERE conversation_id = ? AND seq > ? AND ${UNREAD_SQL}`,
       [conversationId, readSeq, readerId, readerId],
     );
     return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0) };
@@ -138,10 +143,24 @@ export class MessageRepo {
   /** Last visible message, for list previews: a non-silent one that is no call's line, or a call's own item (3.1.91). */
   last(conversationId: string): Message | undefined {
     const row = this.db.get<Row>(
-      `SELECT * FROM messages WHERE conversation_id = ? AND ((silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL}) ORDER BY seq DESC LIMIT 1`,
+      `SELECT * FROM messages WHERE conversation_id = ? AND ${VISIBLE_SQL} ORDER BY seq DESC LIMIT 1`,
       [conversationId],
     );
     return row ? toMessage(row) : undefined;
+  }
+
+  /** When the oldest message a reader has not read was written. */
+  oldestUnread(conversationId: string, readerId: string, readSeq: number): number | undefined {
+    const row = this.db.get<{ at: number | null }>(
+      `SELECT MIN(created_at) AS at FROM messages WHERE conversation_id = ? AND seq > ? AND ${UNREAD_SQL}`, [conversationId, readSeq, readerId, readerId]);
+    return row?.at == null ? undefined : Number(row.at);
+  }
+
+  /** When the oldest of the last `count` messages was written: those a person sees, and quiet ones only where there are fewer. */
+  oldestOfLast(conversationId: string, count: number): number | undefined {
+    const row = this.db.get<{ at: number | null }>(
+      `SELECT MIN(created_at) AS at FROM (SELECT created_at FROM messages WHERE conversation_id = ? ORDER BY ${VISIBLE_SQL} DESC, seq DESC LIMIT ?)`, [conversationId, count]);
+    return row?.at == null ? undefined : Number(row.at);
   }
 
   /** Streaming rows of this PC (no run, or a run in its own journal) – a synced row of another PC's run is that PC's to end (B-075). */

@@ -25,6 +25,7 @@ import { createCore, type Core } from './compose/services.ts';
 import { createNetwork, type Network } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
+import { startOldLines } from './chat/old-lines.ts';
 import { recordStart } from './system/install-record.ts';
 import { clearBrowserTmp } from './secrets/browser-copy.ts';
 import { clearBodies } from './engines/claude/bodies.ts';
@@ -207,6 +208,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
 
   // ---- start the event-driven parts
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
+  const offOldLines = startOldLines(s); // once a day, messages older than their chat's time (chat/old-lines.ts)
   const offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); // a company opened from a backup waits for its Start
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
   core.accountMonitor.start(firstPulled(s, sync.core));
@@ -273,6 +275,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       s.github?.cancel();
       offPicture?.();
       offHeld();
+      offOldLines();
       watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });

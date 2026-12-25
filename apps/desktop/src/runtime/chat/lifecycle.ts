@@ -45,7 +45,7 @@ export interface ChatCore {
 
 const OPEN: TaskStatus[] = ['open', 'waiting'];
 /** Saved mini-app state (rpc/handlers/blocks.ts STATE_NS). */
-const BLOCK_STATE = 'block_state';
+export const BLOCK_STATE = 'block_state';
 
 export function archiveConversation(core: ChatCore, conversation: Conversation): void {
   conversation.archivedAt = core.s.clock.now();

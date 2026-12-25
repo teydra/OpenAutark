@@ -1,0 +1,114 @@
+// Messages older than their chat's time (`settings.keep`, chat/keep.ts) go once a day. Every PC works out for itself what is old in
+// a chat and removes its own rows: `messages.seq` differs per PC, so the border is a time, and no other PC is told. A row that went
+// stays known by its line in the change list (Feed.keptOld), so it never comes back from a PC that still has it.
+// What holds a message back, and with it everything after it: it is one of the last ten, a person who reads on this PC has not read
+// it, or a question to a person hangs on it that is still open. The room of an open task keeps everything.
+// A chat's first removal comes a day after its time was set, so setting it back within that day undoes it.
+// Owns: that border and the removal. Never: touches a chat without `keep`, or cancels a task.
+
+import type { ConversationSettings, KeepTime, Message } from '../../shared/model/chat.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import { json, type Db } from '../db/database.ts';
+import { Feed, OLD } from '../devices/sync/feed.ts';
+import { DAY_MS } from '../knowledge/age.ts';
+import { isKeepTime } from './keep.ts';
+import { BLOCK_STATE } from './lifecycle.ts';
+import { MessageRepo } from './message-repo.ts';
+import { canReclaim, messageAppTakes, messageFileIds, ofMessages, queueReclaim } from './reclaim.ts';
+import { APP_FILES_NS } from '../tasks/app-files.ts';
+
+type Services = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'scheduler' | 'log'> & Partial<Pick<RuntimeServices, 'files'>>;
+
+const DAYS: Record<Exclude<KeepTime, 'always'>, number> = { week: 7, month: 30, year: 365 };
+/** This many messages always stay, so a quiet chat still shows what it is about. */
+const STAY = 10;
+/** Rows per transaction: the runtime answers between two of them. */
+const PORTION = 500;
+/** The first look after a start, when the app has settled. */
+const FIRST_MS = 10 * 60_000;
+
+/** Messages of the chat from before this time are old now; undefined: none are. */
+export function oldBefore(db: Db, id: string, settings: ConversationSettings, now: number): number | undefined {
+  const { keep, keepSince = 0 } = settings;
+  if (!isKeepTime(keep) || keep === 'always' || now < keepSince + DAY_MS) return undefined;
+  if (db.get(`SELECT 1 FROM tasks WHERE id = ? AND status IN ('open', 'waiting')`, [id])) return undefined; // a task's room has its id
+  const messages = new MessageRepo(db);
+  const held = [
+    messages.oldestOfLast(id, STAY),
+    ...readersHere(db, id).map((reader) => messages.oldestUnread(id, reader.member_id, Number(reader.read_seq))),
+    openQuestion(db, id),
+  ].filter((at) => at !== undefined);
+  return Math.min(now - DAYS[keep] * DAY_MS, ...held);
+}
+
+/**
+ * The people of a chat whose read mark is right on this PC: its own person, and one who signs in here and has no PC of
+ * their own. Only this PC's own person's mark travels (conversation-repo.ts syncMembers): another's stands still here,
+ * and a chat they read on their own PC would never be cleaned.
+ */
+function readersHere(db: Db, conversationId: string): Array<{ member_id: string; read_seq: number }> {
+  return db.all(
+    `SELECT member_id, read_seq FROM members WHERE conversation_id = ? AND kind = 'human' AND left_at IS NULL AND (member_id = 'human' OR (
+       EXISTS (SELECT 1 FROM tokens WHERE kind = 'person' AND revoked_at IS NULL AND json_extract(scope, '$.personId') = member_id)
+       AND NOT EXISTS (SELECT 1 FROM devices JOIN users ON users.n = devices.user_n WHERE devices.kind = 'pc' AND devices.revoked_at IS NULL AND users.ref = member_id)))`,
+    [conversationId]);
+}
+
+/** When the oldest message was written that an open question to a person hangs on. */
+function openQuestion(db: Db, conversationId: string): number | undefined {
+  const row = db.get<{ at: number | null }>(
+    `SELECT MIN(messages.created_at) AS at FROM tasks JOIN messages ON messages.id = tasks.message_id
+      WHERE messages.conversation_id = ? AND tasks.assignee_kind = 'human' AND tasks.status IN ('open', 'waiting')`, [conversationId]);
+  return row?.at == null ? undefined : Number(row.at);
+}
+
+/** Did this message go as an old one here? */
+export function wentOld(db: Db, messageId: string): boolean {
+  return Boolean(db.get(`SELECT 1 FROM feed WHERE kind = 'messages' AND id = ? AND h = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE id = feed.id)`, [messageId, OLD]));
+}
+
+/** The daily run; returns its end. */
+export function startOldLines(s: Services): () => void {
+  let stopped = false;
+  const off = s.scheduler.every(DAY_MS, s.clock.now() + FIRST_MS, () => removeOldLines(s, () => stopped));
+  return () => { stopped = true; off(); };
+}
+
+/** One run over every chat with a time. Cut off in between, the next run works the border out again and goes on. */
+export async function removeOldLines(s: Services, stopped: () => boolean = () => false): Promise<void> {
+  const chats = s.db.all<{ id: string; settings: string }>(`SELECT id, settings FROM conversations WHERE json_extract(settings, '$.keep') IN ('week', 'month', 'year')`);
+  for (const chat of chats) {
+    if (stopped()) return;
+    try {
+      const before = oldBefore(s.db, chat.id, json<ConversationSettings>(chat.settings, {}), s.clock.now());
+      if (before === undefined) continue;
+      let removed = 0;
+      for (let portion = PORTION; portion === PORTION && !stopped(); removed += portion) {
+        portion = removePortion(s, chat.id, before);
+        await new Promise((next) => setImmediate(next)); // calls and messages get their turn between two portions
+      }
+      if (!removed) continue;
+      s.bus.emit('messages.oldRemoved', { conversationId: chat.id, before });
+      s.log.info('old messages removed', { conversationId: chat.id, removed });
+    } catch (error) {
+      s.log.warn('old messages not removed', { conversationId: chat.id, error: String(error) });
+    }
+  }
+}
+
+function removePortion(s: Services, conversationId: string, before: number): number {
+  const rows = s.db.all<{ id: string; kind: Message['kind']; body: string; attachments: string }>(
+    'SELECT id, kind, body, attachments FROM messages WHERE conversation_id = ? AND created_at < ? ORDER BY created_at LIMIT ?', [conversationId, before, PORTION]);
+  if (!rows.length) return 0;
+  const ids = rows.map((row) => row.id);
+  const these = `(${ids.map(() => '?').join(', ')})`;
+  s.db.tx(() => {
+    // The clean-up looks for other uses of a file only after this transaction.
+    if (canReclaim(s.files)) queueReclaim(s.files, [...new Set([...rows.flatMap((row) => messageFileIds({ ...row, attachments: json(row.attachments, []) })), ...messageAppTakes(s.db, ids)])]);
+    for (const ns of [BLOCK_STATE, APP_FILES_NS]) s.db.run(`DELETE FROM kv WHERE ns = ? AND ${ofMessages(ids.length)}`, [ns, ...ids]);
+    s.db.run(`DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE id IN ${these})`, ids);
+    s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids);
+    new Feed(s.db, () => s.clock.now()).keptOld('messages', ids);
+  });
+  return rows.length;
+}

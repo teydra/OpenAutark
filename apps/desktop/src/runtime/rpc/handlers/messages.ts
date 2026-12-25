@@ -31,6 +31,7 @@ import { stayIn } from '../../calls/stay.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { drivenBy } from '../../chat/driven-input.ts';
+import { wentOld } from '../../chat/old-lines.ts';
 import { saidHere } from '../../person/said.ts';
 import { todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
@@ -152,6 +153,7 @@ export function registerMessages(table: HandlerTable): void {
     // phone-local 02.12.2026: a phone that reads its local store names its oldest line by id (its seqs are its own) – this PC's seq of it
     const before = optId(o, 'before');
     const at = before === undefined ? undefined : ctx.services.chats.message(before);
+    if (before !== undefined && !at && wentOld(ctx.services.db, before)) return []; // its oldest line went as an old one: nothing older is left
     if (before !== undefined && at?.conversationId !== chat.id) notFound('Line');
     return ctx.services.chats.messages(chat.id, { beforeSeq: at ? at.seq : optNum(o, 'beforeSeq', { min: 0 }), limit: optNum(o, 'limit', { min: 1, max: 200 }) ?? 60 })
       .filter((message) => message.createdAt >= from).map(who.message);

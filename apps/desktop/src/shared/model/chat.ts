@@ -293,4 +293,11 @@ export interface ConversationSettings {
    * also used it are plain sub-chats now (migration 119 dropped their anchorId).
    */
   parentId?: string;
+  /** How long this chat keeps its messages; absent (a chat from before) or 'always': all of them (runtime/chat/keep.ts). */
+  keep?: KeepTime;
+  /** When `keep` was last changed – runtime only, never from a client. The first removal comes a day later. */
+  keepSince?: number;
 }
+
+/** Older messages go once a day, the last ten always stay. */
+export type KeepTime = 'week' | 'month' | 'year' | 'always';
