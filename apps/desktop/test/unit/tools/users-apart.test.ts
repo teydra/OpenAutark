@@ -249,6 +249,23 @@ test('a company whose record cannot be read is on its own until it can; a regist
   assert.deepEqual([of(studio), of(garden), of(works)], [['Blue Studio'], ['Blue Garden'], ['Green Works']], 'two unreadable records do not make one user');
 });
 
+test('an added user whose card is gone is still a user: their company does not count among the older ones', BOUNDED, async (t) => {
+  const { studio, works, garden, companies, blue, green } = await twoUsers(t);
+  const card = (id: string) => path.join(companies.dir, '.profiles', 'local', id, 'profile.json');
+  rmSync(card(green));
+  studio.belongsTo(randomUUID());
+  garden.belongsTo(randomUUID());
+  assert.deepEqual([await studio.listed(), await garden.listed(), await works.listed()], [BLUES, BLUES, ['Green Works']]);
+  assert.equal(await works.into('Blue Garden'), 'There is no other company on this PC, so "Blue Garden" names none (companies.list).');
+  const call = sent({ from: 'Green Works' });
+  assert.equal((await failed(callCompany(garden.dataDir, 'companies.tool', { ...call, ...signedAs(works.app, garden.dataDir, call) }))).message, NO_COMPANY);
+  assert.deepEqual(garden.ran, []);
+
+  rmSync(card(blue));
+  assert.equal(severalUsers(studio.app), true, 'also with no card left at all');
+  assert.deepEqual([await studio.listed(), await works.listed()], [BLUES, ['Green Works']]);
+});
+
 test('with the switch off nothing changes: the same list, texts and calls, nothing signed and nothing asked for', BOUNDED, async (t) => {
   const { studio, works } = await twoUsers(t, false);
   assert.equal(severalUsers(studio.app), false);

@@ -152,9 +152,10 @@ function homes(app: App, only?: string): Map<string, LocalHome> {
 /** On with the picker of this PC's users (shared/model/local-user-picker.ts); a test sets it. */
 export const usersApart: { on: boolean } = { on: LOCAL_USERS_ON };
 
-/** A registration that cannot be read is still somebody's. */
+/** Whether this id was given to a user added here. Its folder says so: a card that is gone or cannot be read is still
+ * somebody's, although the picker cannot show them (homes). */
 function registered(registry: string, id: string): boolean {
-  try { return !!registration(registry, id); } catch { return true; }
+  try { return CREATED.test(id) && directory(path.join(registry, id)); } catch { return true; }
 }
 
 /** Whether this PC has a registered user, so that its companies may be different users'. */
