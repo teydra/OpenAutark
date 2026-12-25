@@ -12,6 +12,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/kinds/index.ts';
+import type { Kind, State } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from '../../../src/runtime/devices/sync/kinds/folders.ts';
 import { startLane } from '../../../src/runtime/devices/sync/lane.ts';
@@ -112,8 +113,23 @@ export const quietWatch = () => Object.assign(new EventEmitter(), { close() {} }
 /** The kinds' options when a test gives none: no CLI's default home of this machine is ever read, written or watched. */
 const SAFE: KindOptions = { logins: { homeDir: path.join(os.tmpdir(), 'autark-rig-no-home'), env: {}, watch: quietWatch } };
 
-/** One device on `net`; `kind` 'phone' or 'web' pulls only by itself; `dataDir`: a folder for the files beside its companies. */
-export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string } = {}) {
+/** A promise and what ends it. */
+export function gate() {
+  let open = () => {};
+  const passed = new Promise<void>((resolve) => { open = resolve; });
+  return { passed, open };
+}
+
+/** A kind that is no table row; `over` replaces what a test is about. */
+export function slow(name: string, over: Partial<Kind>): Kind {
+  return {
+    name, async: true, keys: () => ['one'], has: () => true, read: async () => ({ v: 1 }) as unknown as State,
+    write: async () => true, drop: async () => undefined, emit: () => undefined, ...over,
+  };
+}
+
+/** One device on `net`; `kind` 'phone' or 'web' pulls only by itself; `dataDir`: a folder for the files beside its companies; `more`: kinds beside the real ones. */
+export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number; dataDir?: string; more?: Kind[] } = {}) {
   options = { ...options, kinds: { ...SAFE, ...options.kinds } };
   const h = harness();
   if (options.dataDir) Object.assign(h.services.host, { app: { dataDir: options.dataDir } });
@@ -146,12 +162,12 @@ export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind
       return back;
     },
   } as unknown as DeviceService;
-  const started = startSync(h, numbers, handlers, options.kinds, options.pageSize);
+  const started = startSync(h, numbers, handlers, options.kinds, options.pageSize, options.more);
   h.scheduler.start();
   const pc = {
     id, h, repo, handlers, numbers, device, sync: started.sync, detach: started.detach,
     /** The device restarts: its sync stops and starts again on the same database (links come up when asked); a service a test added brings its kind. */
-    restart: (kinds: KindOptions | undefined = options.kinds) => { pc.detach(); const again = startSync(h, numbers, handlers, kinds, options.pageSize); pc.sync = again.sync; pc.detach = again.detach; return again.sync; },
+    restart: (kinds: KindOptions | undefined = options.kinds, more: Kind[] | undefined = options.more) => { pc.detach(); const again = startSync(h, numbers, handlers, kinds, options.pageSize, more); pc.sync = again.sync; pc.detach = again.detach; return again.sync; },
   };
   net.pcs.set(id, pc);
   nets.set(pc, net);
@@ -159,8 +175,8 @@ export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind
 }
 
 /** The sync of one device on its harness: the change list, the wakes' hand-over and the peer methods. */
-function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, options?: KindOptions, pageSize?: number) {
-  const core = new DeviceSync(h.services, numbers, syncKinds(h.services, numbers, options), { pokeMs: 0, ...(pageSize ? { pageSize } : {}) });
+function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, options?: KindOptions, pageSize?: number, more: Kind[] = []) {
+  const core = new DeviceSync(h.services, numbers, [...syncKinds(h.services, numbers, options), ...more], { pokeMs: 0, ...(pageSize ? { pageSize } : {}) });
   cores.add(core);
   const wakes = new WakeHandOver(h.services, core);
   handlers.set(PULL_METHOD, async (params, from) => core.serve(params, from));

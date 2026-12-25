@@ -2383,7 +2383,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   kind's merge rule is in its write (`kinds/*`; one that keeps something here answers 'kept' and what is here goes back as
   this device's change, to the sender too). A pull goes on from its saved position (`pull.ts`, kv `sync.pos`); what an older
   app left out behind it is asked for by its key: since the agents switch of a member's PC is taken (up to 0.3.75 a CEO's PC
-  left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). **Live work** (16.11.2026,
+  left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). What is no table row
+  has to be looked through first (`pull.ts look`), so a pull between PCs waits for that look, at the start and after each
+  link-up: one at a time, at most one waiting (`looks.ts`), and one that stands at a kind for 60 s says so in the log. A phone
+  or browser takes only kinds that are noted at once and is answered without it (25.12.2026). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
   running runs – the one source of who is working (§4.2). The receiving PC asks (`sync.live.follow` `{look}`, 24.12.2026)
   and gets the whole list with a number; from then on `feed.changed` `{live}` brings the changed runs and the ids of ended
