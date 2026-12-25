@@ -1,4 +1,9 @@
-# How often each of the 13 nets misses each way of saying the words, and the same calls over a room's own steady noise (10 and 5 dB below them, and as loud).
-# Limits and wrong hits come from table-r2 (run 51701140181). The quiet noises run on their own as 51713007604.
-1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small as:heard-r2-ways
-1 heard ways1 table-r2 ground-choose-proof1 wide=wide1,small=small1,mid=mid1,plain=two-plain,strict=two-strict,open=two-open,warp=two-warp,short=two-short,still=two-still,lost=two-lost,voices=two-voices,all=two-all,allsmall=two-all-small noise10,noise5,noise0 as:heard-r2-ways-soft
+# The third training: the second one's sounds, and once more every clip in a room about as loud as the voice, because soft calls over a room's noise
+# got worse in the second. Also "Hey Alter" as a look-alike. The recipes are those of two-short and two-lost, the last one also 64 wide.
+1 mix 1 loud talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-75 clean1 as:rows-loud-a
+1 mix 1 loud talk-train-3-10 talk-choose-2-10 turn-de-1-400-1500-9500 turn-en-0-400-1500-9500 foreign-300 pocket-0-40 joined-20 others-supertonic-de others-supertonic-en others-supertonic-xx clean1 as:rows-loud-b
+1 mix 1 loud talk-train-3-10 talk-choose-2-10 voices-de-short voices-en-short turn-de-short voices-lost turn-de-lost clean-short as:rows-loud-c
+1 voices de 12 alter as:voices-alter
+2 train 16000 128 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-loud-a rows-loud-b rows-loud-c voices-alter as:three-short
+2 train 16000 128 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-still-train rows-still-choose rows-loud-a rows-loud-b rows-loud-c voices-alter as:three-lost
+2 train 16000 64 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 rows-old-2 rows-short-2 rows-lost rows-still-train rows-still-choose rows-loud-a rows-loud-b rows-loud-c voices-alter as:three-lost-small

@@ -138,14 +138,20 @@ SLOW = dict(whole="", gap=[", ", ", ", " "], pace=(1.25, 1.9), least=.85, most=1
 DE_SLOW = dict(DE, **SLOW) | dict(hey=["hˈeɪ", "hˈeːɪ", "hˈɛːɪ", "hˈeː", "hˈaɪ"], name=["ˈaʊtaːk", "ˈaʊtaːɾk", "ˈaʊtaːɾk", "aʊtˈaːɾk", "aʊtˈaːk", "ˈaʊtaɾk", "ˈoːtaːk", "oːtˈaːk"])
 EN_SLOW = dict(EN, **SLOW) | dict(hey=["hˈeɪ", "hˈeːɪ", "hˈeɪ", "hˈeː"], name=["ˈɔːtɑːɹk", "ˈaʊtɑːɹk", "aʊtˈɑːɹk", "ɔːtˈɑːɹk", "oʊtˈɑːɹk", "ˈoʊtɑːɹk", "ˈɔːtɑːk", "ˈɑːtɑːɹk"])
 
+# "Hey Alter" is what German friends call each other all day, and a net takes many of them for its name. The calls beside them are
+# the usual ones. "Hey Alta" is left out: a swallowed call sounds the same.
+DE_ALTER = dict(DE, other=["Hey Alter!", "Hey Alter!", "Hey Alter.", "Ey Alter!", "Hey, Alter!", "Hey Alter, was geht?", "Ey Alter, hör auf.", "Hey Alter, komm mal her.",
+                           "Alter!", "Alter, was ist das denn?", "He Alter!", "Hey Alter, hast du das gesehen?", "Was geht, Alter?", "Hey Alte!", "Hey Walter!", "Hey Eltern!",
+                           "Hey Falter.", "Hey, älter!", "Hey Alter, echt jetzt?", "Hey Halter."])
+
 
 def lists(which, german):
-    """(words, right parts, wrong parts) of a word set: "autark", "short", "hurried", "slow" or "marvin"."""
+    """(words, right parts, wrong parts) of a word set: "autark", "short", "hurried", "slow", "alter" (German only) or "marvin"."""
     if which == "marvin":
         return MARVIN, RIGHT_MARVIN, WRONG_MARVIN
     if which == "short":
         return (DE_SHORT, RIGHT_SHORT, WRONG) if german else (EN_SHORT, RIGHT_SHORT, WRONG_EN)
-    de, en = dict(autark=(DE, EN), hurried=(DE_HURRIED, EN_HURRIED), slow=(DE_SLOW, EN_SLOW))[which]
+    de, en = dict(autark=(DE, EN), hurried=(DE_HURRIED, EN_HURRIED), slow=(DE_SLOW, EN_SLOW), alter=(DE_ALTER, None))[which]
     return (de, RIGHT, WRONG) if german else (en, RIGHT, WRONG_EN)
 
 

@@ -161,8 +161,9 @@ class Draw:
         self.rows, self.about = [p[1][0] for p in parts], [p[1][1] for p in parts]
         self.first = np.cumsum([0] + [len(a) for a in self.about])
         # name_2 and name_3 are pieces of one voice that were spoken side by side: together they count once
-        root = [re.sub(r"_[a-z0-9]+", "", p[0]) for p in parts]
-        share = np.array([len(a) if even else max(3, len(np.unique(a[:, 1])) ** .5) / root.count(r) for a, r in zip(self.about, root)], np.float64)
+        # the same voices in a loud room ("_loud", sounds.py) count half as much beside them, so that a third of all clips is loud
+        root = [re.sub(r"_(?!loud)[a-z0-9]+", "", p[0]) for p in parts]
+        share = np.array([len(a) if even else max(3, len(np.unique(a[:, 1])) ** .5) / root.count(r) * (.5 if "_loud" in r else 1) for a, r in zip(self.about, root)], np.float64)
         for tongue, much in (("de-", 1), ("en-", 1), ("xx-", .5)) if not even else ():
             mine = np.array([p[0].startswith(tongue) for p in parts])
             share[mine] *= much / max(share[mine].sum(), 1e-9)

@@ -46,10 +46,10 @@ blend() { # blend <copies> <artifact>...: rows/ for a training. talk-* and rows*
   for a in "$@"; do case ${a#try:} in talk-*) bring "$a" sound ;; rows*) bring "$a" rows ;; others-*) bring "$a" dry/choose ;; air) "$W/net/bin/python" -I "$HERE/air.py" "$HERE/air" "$W/dry/train" 8 ;; *) bring "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
   for part in train choose; do
     find sound -maxdepth 1 \( -name "$part-*.u8" -o -name "$part-*.npy" \) -exec mv -t "rows/$part" {} +
-    c=$copies; [ $part = train ] || c=2
+    c=$copies; [ $part = train ] || c=$((copies < 2 ? copies : 2))
     # a list whose sound was left out ("try:") is no set
     find "dry/$part" -name '*.npy' -printf '%s %f\n' | sort -rn | cut -d' ' -f2 | sed 's/\.npy$//' | xargs -P 4 -I{} bash -c 'set -e; [ -s "$W/dry/'$part'/{}.pcm" ] || { echo "no sound for {}"; exit 0; }
-      go net sounds.py mix "$W/dry/'$part'" "$W/sound" '$part' {} '"$c"' "$W/rows/'$part'"'
+      go net sounds.py mix "$W/dry/'$part'" "$W/sound" '$part' {} '"$c"' "$W/rows/'$part'" ${LOUD:-}'
   done; lap mixed; du -sh rows/* dry sound; rm -r dry sound
 }
 APP=6494a0a6b30d74bab413e5213bdaba9c24adce7f # the app a measurement listens with: the one that hears the name once more by itself (WakeCheck.CUTS)
@@ -137,7 +137,7 @@ talk) # talk <part> <copies> <hours of each archive>
   go plain split.py talk "$2" > list; head -2 list | awk -v h="$4" '{ print $0, 1, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   tail -n +3 list | awk -v c="$3" -v h="$4" '{ print $0, c, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   rm out/{rooms,music,noise}-*; ls -la out ;;
-voices) # voices <de|en|de,en> <percent of the full count> [marvin | short,hurried,slow]: Piper's voices, for the training and for the choice. short ("Hey 'tark" in one breath), hurried and slow are for the training only; the sets of each count together as one more voice
+voices) # voices <de|en|de,en> <percent of the full count> [marvin | short,hurried,slow,alter]: Piper's voices, for the training and for the choice. short ("Hey 'tark" in one breath), hurried and slow are for the training only; the sets of each count together as one more voice
   say; : > jobs
   for L in ${2//,/ }; do for part in train choose; do for kind in $(echo "${4:-autark}" | tr , ' '); do
     case $kind in autark|marvin) ;; *) [ $part = train ] || continue ;; esac
@@ -358,8 +358,8 @@ alike) # alike <artifact of dry clips>...: how many clips of each set remain whe
     if ! fetch "$a" dry; then echo "LEFT OUT $a"; rm -rf dry; continue; fi
     rm -f dry/*/*-mls*; go say alike.py count "$W/dry" "$W/out" "$a"; rm -r dry; lap "$a"
   done; go say alike.py table "$W/out" ;;
-mix) # mix <copies> <artifact>...: as in train, but only the mixing, once for many trainings: they name what comes out (as:rows...) beside the talk-*, which is needed here too
-  space; shift; venv net numpy scipy soundfile
+mix) # mix <copies> [loud] <artifact>...: as in train, but only the mixing, once for many trainings: they name what comes out (as:rows...) beside the talk-*, which is needed here too. loud: in rooms about as loud as the voice, as sets of their own
+  space; shift; venv net numpy scipy soundfile; LOUD=; if [ "$2" = loud ]; then LOUD=loud; set -- "$1" "${@:3}"; fi; export LOUD
   blend "$@"; rm -f rows/train/train-* rows/choose/choose-*; mv rows/* out/; for part in train choose; do echo "$part: $(find "out/$part" -name '*.u8' | wc -l) sets"; done ;;
 train) # train <steps> <wide> <back> <copies> <artifact, or word of train.py>...: rooms and noise over the clips, then the training. from= and teach= name artifacts of train.
   # A training that was cut goes on with its own line and on=<its artifact> behind it, under the same name, in a run of its own

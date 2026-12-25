@@ -5,9 +5,10 @@ Never: the voices (speak.py), or which source belongs to which part (split.py; t
 sounds.py rooms <SLR28 .zip> <out folder>                         rooms-<part>.npy: one second of each room, the direct sound first
 sounds.py musan <musan .tar.gz> <out folder>                      music-<part>.pcm and noise-<part>.pcm
 sounds.py talk <archive> <out folder> <name> <copies> <hours>     <name>.u8/.npy: rows of the talk; talk-<name>.pcm: some of it as it is
-sounds.py mix <dry folder> <sound folder> <part> <name> <copies> <out folder>   the clips of speak.py in rooms, as rows
+sounds.py mix <dry folder> <sound folder> <part> <name> <copies> <out folder> [loud]   the clips of speak.py in rooms, as rows; loud: in rooms
+                                                                  about as loud as the voice, as sets of their own (<name>_loud-yes)
 """
-import glob, io, os, sys, tarfile, zipfile
+import glob, io, os, re, sys, tarfile, zipfile
 import numpy as np
 from scipy.signal import fftconvolve, resample_poly
 from front import RATE, HOP, WINDOW, features
@@ -36,6 +37,14 @@ def noise(rng, size):
             n = min(size - at, int(rng.integers(40, 1200)))
             out[at:at + n] += rng.standard_normal(n) * np.exp(-np.arange(n) / (n / 5)) * top
     return out.astype(np.float32)
+
+
+def steady(rng, size):
+    """A room's own noise that does not stop (a fan, a hood, the street, rain), each time of another colour, as loud as 1."""
+    f = np.maximum(np.fft.rfftfreq(size, 1 / RATE), 20)
+    colour = np.interp(np.log(f), np.linspace(np.log(20), np.log(RATE / 2), 6), np.cumsum(rng.uniform(-14, 3, 6)))
+    x = np.fft.irfft(np.fft.rfft(rng.standard_normal(size)) * 10 ** (colour / 20), size)
+    return (x / loud(x)).astype(np.float32)
 
 
 class Place:
@@ -78,8 +87,9 @@ class Place:
         return x / loud(x)
 
 
-def worn(rng, sound, place, said=None, far=.75, back=.85):
-    """The same sound as a phone in a room would hear it. said: the stretch whose loudness counts against the background."""
+def worn(rng, sound, place, said=None, far=.75, back=.85, over=(2, 32), still=0):
+    """The same sound as a phone in a room would hear it. said: the stretch whose loudness counts against the background, which is
+    over[0] to over[1] dB softer. still: how often the room itself hums on, up to as loud as the voice."""
     x, (a, b) = sound, said or (0, len(sound))
     if rng.random() < far:
         x = fftconvolve(x, place.room(rng))[:len(x)]
@@ -89,7 +99,9 @@ def worn(rng, sound, place, said=None, far=.75, back=.85):
     x = np.fft.irfft(np.fft.rfft(x) * 10 ** (curve / 20), len(x))
     level = loud(x[a:b])
     if rng.random() < back:
-        x = x + place.behind(rng, len(x)) * level * 10 ** (-rng.uniform(2, 32) / 20)
+        x = x + place.behind(rng, len(x)) * level * 10 ** (-rng.uniform(*over) / 20)
+    if still and rng.random() < still:
+        x = x + steady(rng, len(x)) * level * 10 ** (-rng.uniform(0, 18) / 20)
     x = x / level * 10 ** (rng.uniform(-52, -14) / 20)
     x = x + rng.standard_normal(len(x)) * 10 ** (rng.uniform(-90, -66) / 20)
     return np.clip(np.round(x * 32768), -32768, 32767).astype(np.float32) / 32768
@@ -111,9 +123,11 @@ class Out:
         np.save(self.name, np.array(self.about, np.int32).reshape(-1, 2))
 
 
-def mix(dry, folder, part, name, copies, out):
-    rng, place = np.random.default_rng(sum(map(ord, name + part))), Place(folder, part)
+def mix(dry, folder, part, name, copies, out, room=""):
     sound, about = np.memmap(f"{dry}/{name}.pcm", "<i2", mode="r"), np.load(f"{dry}/{name}.npy")
+    how = dict(over=(0, 20), still=.5) if room == "loud" else {}
+    name = re.sub(r"-([^-]*)$", r"_loud-\1", name) if how else name
+    rng, place = np.random.default_rng(sum(map(ord, name + part))), Place(folder, part)
     rows = Out(out, name)
     for _ in range(int(copies)):
         for a, n, end, who in about:
@@ -123,7 +137,7 @@ def mix(dry, folder, part, name, copies, out):
                 begin = int(rng.integers(0, CLIP // 2))
                 x = x[:CLIP - begin]
                 full[begin:begin + len(x)] = x
-                rows.add(worn(rng, full, place, (begin, begin + len(x))), -1, who)
+                rows.add(worn(rng, full, place, (begin, begin + len(x)), **how), -1, who)
                 continue
             at = int(rng.integers(75, 150)) * HOP
             begin = at - int(end)
@@ -132,7 +146,7 @@ def mix(dry, folder, part, name, copies, out):
             stop = begin - int(rng.uniform(.02, .5) * RATE)
             if stop > 2000 and rng.random() < .4:  # somebody was already talking
                 full[:stop] = place.some(rng, "talk", stop) * loud(x) * rng.uniform(.2, 1.1)
-            rows.add(worn(rng, full, place, (s, at)), at // HOP, who)
+            rows.add(worn(rng, full, place, (s, at), **how), at // HOP, who)
     rows.close()
     print(name, part, len(rows.about), flush=True)
 
