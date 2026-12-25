@@ -33,7 +33,7 @@ keys and calls for one kind of question and loads when I open it: `knowledge.ope
 - Notion, GitHub, Slack, Home Assistant, any MCP server, a mailbox, sending or reading mail, a REST API:
   `autark/connected-apps`.
 - A dashboard, a start page, a widget, an overview of their own, an extension or plugin (`plugins/<name>/`), also one that
-  stays empty: `autark/plugins`.
+  stays empty: `autark/plugins`. Publishing one, or finding and installing one others made: `autark/plugins-store`.
 - A script, bridge, report or tab on top of the app – RPC, events, message formats, `side-tabs.json`,
   `pages/<name>.html`: `autark/building-on-autark`.
 - A turn fails; an account, PC, phone, connector, bridge or voice is silent; a setting has no effect; the app starts
