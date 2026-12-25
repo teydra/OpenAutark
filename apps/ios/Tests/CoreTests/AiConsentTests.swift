@@ -21,7 +21,7 @@ final class AiConsentTests: XCTestCase {
     }
 
     func testAnAnswerToAnotherTextOrABrokenOneCountsAsNone() {
-        for kept in ["0:agreed", "agreed", "1:", "1:yes", ""] {
+        for kept in ["0:agreed", "1:agreed", "agreed", "2:", "2:yes", ""] {
             let store = MemoryStore()
             store.put("ai.consent", kept)
             XCTAssertNil(AiConsent(store: store).answer, kept)

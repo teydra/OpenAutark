@@ -135,6 +135,10 @@ public enum QuickSend {
     /// Stores `file` on the PC (one call or pieces; `chat`: the chat it is for, nil for a task) and returns its attachment.
     public static func store(_ caller: RpcCaller, _ file: OutFile, chat: String?) throws -> JSONObject {
         try validateFiles([file])
+        return try keep(caller, file, chat: chat)
+    }
+
+    private static func keep(_ caller: RpcCaller, _ file: OutFile, chat: String?) throws -> JSONObject {
         var ref: Any?
         if file.data.count <= pieceBytes {
             ref = try caller.request("files.upload", upload(file), timeoutMs: callMs * 2)
@@ -173,13 +177,30 @@ public enum QuickSend {
         var attachments = [JSONObject]()
         for file in files { attachments.append(try store(caller, file, chat: nil)) }
         #if !APP_STORE
-        if body.isEmpty, files.count == 1, files[0].mime == "audio/wav", let fileId = Json.str(attachments[0], "fileId"),
-           let heard = (try? caller.request("voice.transcribe", ["fileId": fileId], timeoutMs: hearMs)) as? JSONObject,
-           let words = Json.str(heard, "text")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
+        if body.isEmpty, files.count == 1, files[0].mime == "audio/wav", let words = heard(caller, attachments[0]) {
             return try caller.request("tasks.addLine", line(text: words, attachments: [], clientId: clientId), timeoutMs: callMs)
         }
         #endif
         return try caller.request("tasks.addLine", line(text: body, attachments: attachments, clientId: clientId), timeoutMs: callMs)
+    }
+
+    /// The words of a stored recording as the PC heard them; nil when it heard none.
+    private static func heard(_ caller: RpcCaller, _ stored: JSONObject) -> String? {
+        guard let fileId = Json.str(stored, "fileId"),
+              let answer = (try? caller.request("voice.transcribe", ["fileId": fileId], timeoutMs: hearMs)) as? JSONObject,
+              let words = Json.str(answer, "text")?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return nil }
+        return words
+    }
+
+    /// A request spoken to "Talk to Autark" as one task: its words, or the recording when nobody could hear them. The one way a
+    /// recording leaves the App Store build; only VoiceInbox can make a `Recording`, so no other draft gets here.
+    @discardableResult
+    static func postSpoken(_ caller: RpcCaller, _ spoken: VoiceInbox.Recording) throws -> Any? {
+        let stored = try keep(caller, spoken.file, chat: nil)
+        let words = heard(caller, stored)
+        var params = line(text: words ?? "", attachments: words == nil ? [stored] : [], clientId: spoken.clientId)
+        params["from"] = "phone"
+        return try caller.request("tasks.addLine", params, timeoutMs: callMs)
     }
 }
 

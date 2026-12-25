@@ -8,7 +8,8 @@ import UserNotifications
 @testable import Autark
 @testable import AutarkCore
 
-private final class FakeCenter: NoticeCenter {
+/// Also TalkTests' stand-in.
+final class FakeCenter: NoticeCenter {
     private let lock = NSLock()
     private var openList = [OpenNotice]()
     private var shownList = [NoticeContent]()
@@ -22,6 +23,9 @@ private final class FakeCenter: NoticeCenter {
     func openNotices(_ done: @escaping ([OpenNotice]) -> Void) { lock.lock(); let current = openList; lock.unlock(); done(current) }
 
     func requestAuthorization(_ done: @escaping (Bool) -> Void) { lock.lock(); asked += 1; lock.unlock(); done(true) }
+
+    var state = PushAuthorization.allowed
+    func authorization(_ done: @escaping (PushAuthorization) -> Void) { done(state) }
 
     func show(_ content: NoticeContent) {
         lock.lock()
@@ -52,6 +56,41 @@ final class NotifierTests: XCTestCase {
         XCTAssertEqual(center.shown[1].count, 2, "the second message of a chat is counted with the first")
         XCTAssertEqual(center.shown[1].badge, 2)
         XCTAssertEqual(center.shown[1].url, "/#/chat/c1")
+    }
+
+    /// "Talk to Autark" while iOS shows no Live Activity: one notice for all its states, never in the badge, gone when it is over.
+    func testTalkingToAutarkIsOneNoticeOutsideTheBadge() {
+        let center = FakeCenter()
+        let notifier = Notifier(center: center)
+        func say(_ phase: TalkPhase?, sound: Bool = false) -> Bool {
+            let answered = expectation(description: "answered")
+            var shown = false
+            notifier.talk(phase, sound: sound) { shown = $0; answered.fulfill() }
+            wait(for: [answered], timeout: 5)
+            return shown
+        }
+        notifier.receive(PushPayload(title: "Anna", tag: "chat:c1", id: "m1"))
+        wait("a chat's notice") { center.shown.count == 1 }
+        XCTAssertTrue(say(.listening))
+        XCTAssertTrue(say(.kept, sound: true))
+        XCTAssertEqual(center.shown.map(\.tag), ["chat:c1", "talk", "talk"])
+        XCTAssertEqual(center.shown.map(\.badge), [1, 1, 1])
+        XCTAssertEqual(center.shown.map(\.silent), [false, true, false])
+        XCTAssertEqual(center.shown[2].title, TalkWords.title(.kept))
+        XCTAssertTrue(say(.tap, sound: true))
+        XCTAssertEqual(center.shown[3].url, "autark://talk")
+        XCTAssertFalse(center.shown[3].silent, "the app itself may play nothing then")
+        XCTAssertEqual(center.shown[3].sound, TalkLook.tapSound, "its own tone: tap first")
+        XCTAssertNil(center.shown[2].sound, "every other state keeps iOS's sound")
+        XCTAssertTrue(say(.sending))
+        XCTAssertTrue(say(nil))
+        XCTAssertEqual(center.closed, ["talk", "talk"])
+        notifier.receive(PushPayload(title: "Anna", tag: "chat:c1", id: "m2"))
+        wait("the chat's next notice") { center.shown.count == 5 }
+        XCTAssertEqual(center.shown[4].badge, 2)
+        center.state = .denied
+        XCTAssertFalse(say(.kept), "switched off: the caller has to know that nothing shows")
+        XCTAssertEqual(center.shown.count, 5)
     }
 
     func testAClearClosesItsTag() {

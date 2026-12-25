@@ -51,6 +51,7 @@
 // SCREEN 19.12.2026: page → app screen.start, screen.next, screen.stop; app → page screen.started, screen.frame, screen.failed,
 // screen.stopped, each with the share's id; 'status' says screenShare:true (chat/call/phone-screen.ts).
 // AI DATA 18.12.2026: page → app ai.consent (the iPhone app shows its AI data question again); its 'status' says aiConsent:true.
+// HEY AUTARK 25.12.2026: page → app hey.setup (the iPhone app shows how to set up "Hey Autark"); its 'status' says heyAutark:true (iOS 18+).
 // LEAVE 21.12.2026: page → app leave {id, all} – the person asked in the profile sheet's ⋯ (shell/ProfileMenu.tsx): all false
 // is "Delete from this phone" (23.12.2026: gone at once, and the app keeps this phone's signed goodbye until a PC of the company
 // has it, so that the phone leaves its device list), all true first asks a PC of it to carry the leave (phone.leave); when none

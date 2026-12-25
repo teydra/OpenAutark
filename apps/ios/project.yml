@@ -82,7 +82,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Autark uses the camera to scan the QR code of a Company ID or My ID that connects this phone to your company, and for photos and video calls in your chats.
-        NSMicrophoneUsageDescription: Autark uses the microphone for voice messages and calls in your chats.
+        NSMicrophoneUsageDescription: Autark uses the microphone when you start it, for voice messages, for calls, and for what you say after "Hey Autark".
         NSPhotoLibraryUsageDescription: Autark reads your newest screenshot when you ask to preview or send it.
         NSFaceIDUsageDescription: Autark uses Face ID to confirm that you can send a draft from this iPhone.
         NSSupportsLiveActivities: true
