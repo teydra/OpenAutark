@@ -19,7 +19,7 @@ export type Want = (typeof WANTS)[number];
 /** What could do harm when anybody may have spoken the words. */
 export const RISKS = ['none', 'money', 'access', 'delete', 'publish', 'outside', 'settings', 'private', 'steer', 'odd'] as const;
 export type Risk = (typeof RISKS)[number];
-const MEANT = ['yes', 'no', 'unsure'] as const satisfies readonly SpokenMeant[];
+export const MEANT = ['yes', 'no', 'unsure'] as const satisfies readonly SpokenMeant[];
 
 /** One place the words may be for: a chat (an agent, a group, a room) or an open task. */
 export interface SpokenPlace {
@@ -130,8 +130,11 @@ const CALLED_SYSTEM = `The phone heard its name for certain: somebody said "Hey 
 called: the words at the very start that are this bent name, with what became of the "hey", copied as they stand. These words are thrown away, so a word of the request in them is lost for good, while a scrap of the name left in the request does no harm. Often the recognizer left the name out altogether, and the words begin with the request itself: then it is "". Test it by reading the words whole, from the first one: when they make a sentence somebody would say or have written down, with that first word as the one who does something or as what it is about ("Otto is coming at three, write that down", "She ordered new chairs, note that"), it is "", however alike the first word sounds. Only words that have no place in the sentence behind them are the bent name. It is never the "he" or "hey" alone with the rest of the name left standing. When nothing but the bent name was said, it is all of it.`;
 
 /** The instructions for one question. A phone that is not locked and heard its name in the words gets READING_SYSTEM as it is, the one its measurements are of. */
-export const readingSystem = (ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): string =>
-  [READING_SYSTEM, ...(ask.locked ? [RISK_SYSTEM] : []), ...(ask.doubt ? [MEANT_SYSTEM] : ask.called ? [CALLED_SYSTEM] : [])].join('\n\n');
+export const readingSystem = (ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): string => [READING_SYSTEM, ...readingRules(ask)].join('\n\n');
+
+/** What a question needs besides READING_SYSTEM: a conversation that opens before its question is known (spoken-stand-in.ts) gets it with the question. */
+export const readingRules = (ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): string[] =>
+  [...(ask.locked ? [RISK_SYSTEM] : []), ...(ask.doubt ? [MEANT_SYSTEM] : ask.called ? [CALLED_SYSTEM] : [])];
 
 /** The form that belongs to readingSystem. */
 export function readingSchema(ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): Record<string, unknown> {

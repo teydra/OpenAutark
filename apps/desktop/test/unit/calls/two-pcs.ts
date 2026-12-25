@@ -128,12 +128,14 @@ class PhoneApp {
   private holder: Pc | undefined;
   page: Pc | undefined;
   onOpen: () => Promise<void> = async () => undefined;
-  async open(to: Pc): Promise<void> {
+  async open(to: Pc, run?: string): Promise<Channel> {
     const channel = new Channel();
     channel.toPhone = (frame) => this.heard(to, frame);
     this.channels.set(to, channel);
     to.links.add(channel as never, PHONE);
+    if (run) channel.fromPhone({ t: 'callRun', run });
     await this.pick();
+    return channel;
   }
   async break(from: Pc): Promise<void> { this.channels.get(from)?.close(); this.channels.delete(from); await this.pick(); }
   /** PcLinks.held: the PC the page is on as a live voice begins holds it, until that voice is over. */
@@ -180,7 +182,7 @@ class PhoneApp {
 }
 
 /** Both PCs with the same chat (`room`: a meeting room's), the phone linked to both, its page on A. */
-export async function world({ room = false } = {}) {
+export async function world({ room = false, run }: { room?: boolean; run?: string } = {}) {
   const time = new Time();
   const a = pc('dev_a', time), b = pc('dev_b', time);
   const start = a.h.clock.now();
@@ -192,8 +194,8 @@ export async function world({ room = false } = {}) {
   const { hold } = synced(a, b);
   const phone = new PhoneApp();
   phone.topics = [...TOPICS.slice(0, 2), `chat:${chat.id}`];
-  await phone.open(a);
-  await phone.open(b);
+  await phone.open(a, run);
+  await phone.open(b, run);
   assert.equal(phone.page, a);
   const record = (on: Pc, callId: string) => on.log.record(chat.id, callId)!;
   return {
