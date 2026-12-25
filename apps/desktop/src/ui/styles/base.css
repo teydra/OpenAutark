@@ -285,6 +285,9 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .avatar.pending, .avatar.human.pending { background: var(--hover); color: transparent; }
 /* B-041: people round, AI agents a rounded square – images and emoji included (lib/avatar.tsx AGENT_RADIUS) */
 .avatar.agent, .avatar.agent img { border-radius: 30%; }
+/* a plugin: its icon on a quiet square – a program, neither a person's circle nor an agent's colour */
+.avatar.plugin { border-radius: 20%; background: var(--hover); color: var(--secondary); }
+.avatar.plugin img { width: 62%; height: 62%; border-radius: 4px; object-fit: contain; }
 button.avatar:hover { box-shadow: 0 0 0 2px var(--field); }
 /* working (visual pass, round 3): one calm ring inside the avatar's own box and in its shape (round for
    people and chats, the rounded square of an agent – border-radius: inherit), breathing in the avatar's

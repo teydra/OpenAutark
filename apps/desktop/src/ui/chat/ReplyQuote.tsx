@@ -9,6 +9,7 @@
 import type { Message } from '../../shared/model/chat.ts';
 import { quotedIn } from '../../shared/model/message-changes.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
+import { personLabel } from '../lib/chat-naming.ts';
 import { agentName, historyComplete, messagesFor } from '../lib/store.ts';
 import { IconButton } from '../lib/ui.tsx';
 import { jumpToMessage } from '../tasks/jump.ts';
@@ -18,7 +19,7 @@ function authorOf(message: Message): string {
   const side = messageSide(message);
   if (side === 'own') return 'You';
   if (side === 'person') return agentName(message.authorId);
-  if (message.authorKind === 'external') return message.authorId.split(':').pop() || 'External contact';
+  if (message.authorKind === 'external') return personLabel(message.authorId); // a plugin with its mark, an outside contact by its label
   return message.authorKind === 'system' ? 'System' : agentName(message.authorId);
 }
 
