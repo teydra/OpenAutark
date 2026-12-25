@@ -27,7 +27,7 @@ import { MIN_UPGRADE_SCHEMA, migrate, OLD_FOLDER, olderData, SCHEMA_VERSION } fr
 import { listQuarantine, noteLegacyFolder, salvage, type QuarantineReason } from './quarantine.ts';
 import { backupDir, KEEP_BACKUPS, listUpgradeBackups, message, needRoom, pruneBackups, writeManifest } from './upgrade-copies.ts';
 
-export { finishPreUpdateCopy, preUpdateCopyWaiting } from './later-copy.ts';
+export { finishPreUpdateCopy, pendingCopies, preUpdateCopyWaiting, type FailingCopy } from './later-copy.ts';
 export { backupDir, listUpgradeBackups, upgradeBackupFile } from './upgrade-copies.ts';
 
 type UpgradeStage = 'schema_newer' | 'migration_failed' | 'backup_failed' | 'data_unreadable';

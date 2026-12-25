@@ -94,13 +94,14 @@ export function upgradeBackupFile(dataDir: string, id: string): string | undefin
   return listUpgradeBackups(dataDir).some((info) => info.id === id) ? path.join(backupDir(dataDir), `${id}.db`) : undefined;
 }
 
-/** Throws when the disk has no room for a copy of the database. */
-export function needRoom(options: CopyOptions, dir: string): void {
-  const needed = fileSize(options.file) + fileSize(`${options.file}-wal`);
+/** The free bytes a copy of `bytes` asks for. */
+const roomFor = (bytes: number): number => bytes * 1.1 + SPARE_BYTES;
+export const roomForMb = (bytes: number): number => Math.ceil(roomFor(bytes) / 1048576);
+
+/** Throws when the disk has no room for `bytes` more: by default a copy of the database with its WAL folded in. */
+export function needRoom(options: CopyOptions, dir: string, bytes = fileSize(options.file) + fileSize(`${options.file}-wal`)): void {
   const free = (options.freeBytes ?? defaultFree)(dir);
-  if (free !== undefined && free < needed * 1.1 + SPARE_BYTES) {
-    throw new Error(`not enough free disk space (about ${Math.ceil((needed * 1.1 + SPARE_BYTES) / 1048576)} MB needed, ${Math.floor(free / 1048576)} MB free)`);
-  }
+  if (free !== undefined && free < roomFor(bytes)) throw new Error(`not enough free disk space (about ${roomForMb(bytes)} MB needed, ${Math.floor(free / 1048576)} MB free)`);
 }
 
 /** Keeps the newest `keep` copies, always `current`, and always the newest clean copy (the real rollback point). */

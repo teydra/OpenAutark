@@ -151,8 +151,8 @@ jobs:
           node-version: '24.22.2'
           package-manager-cache: false
       - run: npm ci --no-fund --no-audit
-      - name: A backup opens as a new company (real files, folders and locks on Windows)
-        run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts
+      - name: A backup opens as a new company, and the copy before an update (real files, folders and locks on Windows)
+        run: node --test test/unit/portability/new-company.test.ts test/unit/db/replacement-durability.test.ts test/unit/db/held-copy.test.ts
       - name: Restart sign-in unit tests (no real login)
         run: node --test test/unit/computer/signin.test.ts
       - name: Ending a sign-in spares the browser (real processes under the name chrome.exe)

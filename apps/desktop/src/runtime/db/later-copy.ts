@@ -4,7 +4,7 @@
 // the database.
 // Owns: the pending notes, when a held file is copied, tried again and released. Never: lists or counts a pending copy as
 // one that is there (the note is no manifest), keeps a copy that is not the old state, releases the hold without a copy
-// while the app runs.
+// while the app runs, fills the disk with a copy that does not fit.
 
 import { readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -12,9 +12,9 @@ import { isInside } from '../../host/inside-process.ts';
 import type { UpgradeBackupInfo } from '../../shared/model/repair.ts';
 import type { Db } from './database.ts';
 import { copyNow, dropPart, fileSize, HeldFile, isOldState, type OldState } from './held-copy.ts';
-import { backupDir, KEEP_BACKUPS, listUpgradeBackups, message, needRoom, pruneBackups, writeFlushed, writeManifest, type CopyOptions } from './upgrade-copies.ts';
+import { backupDir, KEEP_BACKUPS, listUpgradeBackups, message, needRoom, pruneBackups, roomForMb, writeFlushed, writeManifest, type CopyOptions } from './upgrade-copies.ts';
 
-/** A copy beside the running app that failed is tried again after this long; the hold stays until one is finished. */
+/** A copy beside the running app that failed is tried again after this long, or up to half as long again; the hold stays until one is finished. */
 const AGAIN_MS = [60_000, 10 * 60_000];
 const PENDING = '.pending';
 
@@ -25,6 +25,15 @@ export interface LaterOptions extends CopyOptions {
 
 /** What <id>.pending holds: the copy to be made and what the held file must still look like. */
 interface Pending { info: UpgradeBackupInfo; old: OldState }
+
+/** A copy that failed beside the running app more than once. */
+export interface FailingCopy {
+  id: string;
+  /** Where it belongs, and the free room it needs there. */
+  folder: string;
+  needMb: number;
+  error: string;
+}
 
 /** The notes of copies still to be finished. */
 export function pendingFiles(dataDir: string): string[] {
@@ -42,6 +51,11 @@ function readPending(file: string): Pending | undefined {
     if (!info || !old || `${info.id}${PENDING}` !== path.basename(file)) return undefined;
     return [info.schema, info.createdAt, old.schema, old.mark, old.size].every(Number.isFinite) && typeof info.appVersion === 'string' ? { info, old } : undefined;
   } catch { return undefined; }
+}
+
+/** The copies still to be finished: no way back yet (listUpgradeBackups names those). */
+export function pendingCopies(dataDir: string): UpgradeBackupInfo[] {
+  return pendingFiles(dataDir).flatMap((name) => readPending(path.join(backupDir(dataDir), name))?.info ?? []);
 }
 
 /** The finished, checked copy `part` becomes the listed one; only then its pending note goes. */
@@ -82,7 +96,7 @@ export function finishPending(options: LaterOptions): void {
     try {
       for (const left of readdirSync(dir)) if (left.endsWith('.part')) rmSync(path.join(dir, left), { force: true });
       if (fileSize(options.file) === pending.old.size) {
-        needRoom(options, dir);
+        needRoom(options, dir, pending.old.size); // the file alone is copied; its WAL nobody could make smaller now
         copyNow(options.file, part);
         whole = isOldState(part, pending.old);
         if (whole) keepCopy(options, pending, part);
@@ -100,6 +114,9 @@ export function finishPending(options: LaterOptions): void {
 
 /** The copy of a held file: made beside the running app, or at the latest before its connection closes. */
 class LaterCopy {
+  /** Hears of every failed try beside the app but the first. */
+  onFailing?: (copy: FailingCopy) => void;
+  private readonly db: Db;
   private readonly options: LaterOptions;
   private readonly held: HeldFile;
   private pending: Pending;
@@ -108,7 +125,8 @@ class LaterCopy {
   private running?: Promise<void>;
   private timer?: NodeJS.Timeout;
 
-  constructor(options: LaterOptions, held: HeldFile, info: UpgradeBackupInfo) {
+  constructor(db: Db, options: LaterOptions, held: HeldFile, info: UpgradeBackupInfo) {
+    this.db = db;
     this.options = options;
     this.held = held;
     this.pending = { info, old: held.old };
@@ -127,8 +145,12 @@ class LaterCopy {
     if (this.done || this.closing) return Promise.resolve();
     return this.running ??= this.beside().catch((error: unknown) => {
       if (this.closing) return;
-      const again = AGAIN_MS[Math.min(attempt, AGAIN_MS.length - 1)];
-      this.options.log?.warn('pre-update copy not finished; the old data stays held and it is tried again', { id: this.pending.info.id, error: message(error), againMs: again });
+      // Spread out: the companies of one PC share its disk, and all at once again they would fail together again.
+      const again = Math.round(AGAIN_MS[Math.min(attempt, AGAIN_MS.length - 1)] * (1 + Math.random() / 2));
+      const failing: FailingCopy = { id: this.pending.info.id, folder: backupDir(this.options.dataDir), needMb: roomForMb(this.held.old.size), error: message(error) };
+      this.options.log?.warn('pre-update copy not finished; the old data stays held and it is tried again', { id: failing.id, error: failing.error, againMs: again });
+      this.flushEachCommit(true);
+      if (attempt > 0) try { this.onFailing?.(failing); } catch (problem) { this.options.log?.warn('pre-update copy: nobody could be told', { error: message(problem) }); }
       this.timer = setTimeout(() => { void this.start(attempt + 1); }, again);
       this.timer.unref();
     }).finally(() => { this.running = undefined; });
@@ -137,8 +159,10 @@ class LaterCopy {
   private async beside(): Promise<void> {
     const started = Date.now();
     const part = this.part('later');
+    const room = (bytes: number): void => { needRoom(this.options, path.dirname(part), bytes); };
     try {
-      if (!await this.held.copyBeside(part) || this.closing) return;
+      room(this.held.old.size);
+      if (!await this.held.copyBeside(part, () => { room(this.held.old.size - fileSize(part)); }) || this.closing) return;
       this.keep(part);
     } finally { dropPart(part); } // kept, it has its own name by now
     this.log('beside the app', started);
@@ -154,6 +178,7 @@ class LaterCopy {
     const started = Date.now();
     const part = this.part('closing'); // its own name: the last piece of the other one may still be on its way
     try {
+      needRoom(this.options, path.dirname(part), this.held.old.size);
       copyNow(this.held.file, part);
       this.keep(part);
       this.log('before closing', started);
@@ -173,6 +198,16 @@ class LaterCopy {
     keepCopy(this.options, this.pending, part);
     this.done = true;
     this.held.release();
+    this.flushEachCommit(false);
+  }
+
+  /**
+   * SQLite flushes the WAL only at a checkpoint, and while the file is held there is none: a power cut could take back
+   * everything since the hold. For the minute a copy takes that is let be (database.ts: NORMAL, without a flush per
+   * commit); held on after a failure, every commit is flushed.
+   */
+  private flushEachCommit(on: boolean): void {
+    try { this.db.exec(`PRAGMA synchronous = ${on ? 'FULL' : 'NORMAL'}`); } catch { /* only how soon a commit is on the disk */ }
   }
 
   private log(how: string, started: number): void {
@@ -200,7 +235,7 @@ export function copyLater(db: Db, options: LaterOptions, info: UpgradeBackupInfo
   const held = (options.holdFn ?? HeldFile.hold)(db, options.file, info.schema);
   if (!held) return undefined;
   try {
-    const later = new LaterCopy(options, held, info);
+    const later = new LaterCopy(db, options, held, info);
     laterCopies.set(db, later);
     db.guardClose({ before: () => later.beforeClose(), after: () => later.afterClose() });
     return info;
@@ -212,9 +247,15 @@ export function copyLater(db: Db, options: LaterOptions, info: UpgradeBackupInfo
   }
 }
 
-/** After 'runtime ready': makes the copy this start still owes, beside the running app. Nothing to do: resolves at once. */
-export function finishPreUpdateCopy(db: Db): Promise<void> {
-  return laterCopies.get(db)?.start() ?? Promise.resolve();
+/**
+ * After 'runtime ready': makes the copy this start still owes, beside the running app. Nothing to do: resolves at once.
+ * `onFailing` hears of every try that fails but the first.
+ */
+export function finishPreUpdateCopy(db: Db, onFailing?: (copy: FailingCopy) => void): Promise<void> {
+  const later = laterCopies.get(db);
+  if (!later) return Promise.resolve();
+  later.onFailing = onFailing;
+  return later.start();
 }
 
 /** True while the old file is held for its copy: until then no checkpoint can empty the WAL. */

@@ -11,9 +11,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
-import { openDatabase, storedSchema } from '../../../src/runtime/db/upgrade.ts';
+import { finishPreUpdateCopy, listUpgradeBackups, openDatabase, storedSchema } from '../../../src/runtime/db/upgrade.ts';
 import { listQuarantine, quarantineDir, salvage } from '../../../src/runtime/db/quarantine.ts';
-import { CLEANUP_SINCE_SCHEMA, giveCleanupTask, giveQuarantineTasks, type Services } from '../../../src/runtime/db/quarantine-task.ts';
+import { CLEANUP_SINCE_SCHEMA, giveCleanupTask, giveCopyTask, giveQuarantineTasks, type Services } from '../../../src/runtime/db/quarantine-task.ts';
 
 function tempData(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-quarantine-'));
@@ -105,7 +105,7 @@ test('a busy file moves nothing: no copy stays behind, the data is untouched and
   } finally { raw.close(); }
 });
 
-interface Created { clientId: string; input: { title: string; assigneeId?: string } }
+interface Created { clientId: string; input: { title: string; assigneeId?: string; notes?: string; doneWhen?: string } }
 
 function services(dir: string, agents: Array<Record<string, unknown>>): { s: Services; created: Created[] } {
   const created: Created[] = [];
@@ -165,4 +165,29 @@ test('after an update from older data the Manager suggests a new company or a cl
   const fresh = tempData(t);
   openDatabase({ file: path.join(fresh, 'workforce.db'), dataDir: fresh, version: '0.3.71' }).close();
   assert.equal(giveCleanupTask(services(fresh, [mira]).s, '0.3.71'), false, 'a new company has no old history');
+});
+
+test('the copy of a large database is still to be made: the cleanup task does not wait for it', async (t) => {
+  const dir = tempData(t);
+  const file = path.join(dir, 'workforce.db');
+  const old = new Db(file);
+  migrate(old, { until: 113 });
+  old.close();
+  const db = openDatabase({ file, dataDir: dir, version: '0.3.71', wholeBytes: 0 });
+  try {
+    assert.deepEqual(listUpgradeBackups(dir), [], 'held, not copied yet');
+    assert.equal(giveCleanupTask(services(dir, [mira]).s, '0.3.71'), true);
+    await finishPreUpdateCopy(db);
+  } finally { db.close(); }
+});
+
+test('a safety copy that keeps failing gives the Manager one task with the room it needs', () => {
+  const copy = { id: '0.9.0-s113', folder: 'D:/data/backups/pre-upgrade', needMb: 2123, error: 'not enough free disk space (about 2123 MB needed, 40 MB free)' };
+  assert.equal(giveCopyTask(services('D:/data', []).s, copy), false, 'no Manager yet: the next failed try asks again');
+  const { s, created } = services('D:/data', [mira]);
+  assert.equal(giveCopyTask(s, copy), true);
+  giveCopyTask(s, copy);
+  assert.deepEqual(created.map((c) => [c.clientId, c.input.assigneeId]), [['upgrade:copy:0.9.0-s113', 'ag_mira']], 'one task, however often it fails');
+  for (const part of ['2123 MB', copy.folder, '0.9.0-s113.json', 'workforce.db-wal']) assert.ok(created[0].input.notes?.includes(part), part);
+  assert.equal(created[0].input.doneWhen, `0.9.0-s113.json stands in ${copy.folder}.`);
 });

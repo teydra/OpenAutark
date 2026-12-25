@@ -23,6 +23,9 @@ Until then `<version>-s<schema>.pending` says that the copy is still owed, and *
 - An orderly quit and a failed migration finish the copy before the connection closes.
 - After a kill the next start finishes it before it opens the database. Without enough disk space that start stops
   (`backup_failed`) and changes nothing.
+- A copy beside the running app that fails (no room, a disk fault) is tried again after a minute, then every 10 to 15
+  minutes, and stops before it fills the disk. The file stays held meanwhile, every commit is flushed, and from the second
+  failure on the Manager has a task with the room it needs.
 - Do not open `workforce.db` with an older version or another tool while a `.pending` file is there: the last close of a
   writing connection writes the WAL into the database file, and the old state is gone. The next start notices this (another
   size, schema or `user_version`, which the hold raised in the WAL), logs "pre-update copy lost" and keeps no false copy.

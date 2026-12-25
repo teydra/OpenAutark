@@ -14,7 +14,8 @@ import { pathToFileURL } from 'node:url';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
 import { listQuarantine } from '../../../src/runtime/db/quarantine.ts';
-import { backupDir, finishPreUpdateCopy, isUpgradeError, listUpgradeBackups, openDatabase, preUpdateCopyWaiting, storedSchema, upgradeBackupFile, upgradePending } from '../../../src/runtime/db/upgrade.ts';
+import { roomForMb } from '../../../src/runtime/db/upgrade-copies.ts';
+import { backupDir, type FailingCopy, finishPreUpdateCopy, isUpgradeError, listUpgradeBackups, openDatabase, preUpdateCopyWaiting, storedSchema, upgradeBackupFile, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 
 const OLD = 113;
 const ID = `0.9.0-s${OLD}`;
@@ -204,6 +205,62 @@ test('a copy beside the app that fails: the old file stays held, the next try ma
   } finally { db.close(); }
 });
 
+test('no room for the copy beside the app: none is begun or it stops midway, every commit is flushed, the second failure is told, and it is made once there is room', async (t) => {
+  const dir = tempData(t);
+  const file = oldDb(dir);
+  const before = bytes(file);
+  const size = statSync(file).size;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { all, log } = lines();
+  const enough = 1024 ** 4;
+  let free = (): number => enough;
+  const db = openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, log, freeBytes: () => free() });
+  const flushed = (): number => Number(db.get<{ synchronous: number }>('PRAGMA synchronous')?.synchronous);
+  const settled = async (failures: number): Promise<void> => {
+    while (all.filter((line) => /tried again/.test(line.message)).length < failures) await new Promise((resolve) => { setImmediate(resolve); });
+    await new Promise((resolve) => { setImmediate(resolve); });
+  };
+  const told: FailingCopy[] = [];
+  try {
+    free = () => size; // the file itself would fit, the spare room would not
+    await finishPreUpdateCopy(db, (copy) => { told.push(copy); throw new Error('told, and that failed'); });
+    assert.deepEqual([told, partsLeft(dir), flushed()], [[], [], 2], 'the first failure may pass by itself; from now on every commit is flushed');
+
+    const looks = [enough, 1024]; // room at the start, and then somebody else fills the disk
+    free = () => looks.shift() ?? 1024;
+    t.mock.timers.tick(90_000);
+    await settled(2);
+    assert.deepEqual(told.map(({ id, folder, needMb }) => ({ id, folder, needMb })), [{ id: ID, folder: backupDir(dir), needMb: roomForMb(size) }]);
+    assert.match(told[0].error, /free disk space/);
+    assert.deepEqual([partsLeft(dir), pendingLeft(dir).length, listUpgradeBackups(dir)], [[], 1, []], 'the half of it gave its room back');
+    for (const line of all.filter((entry) => /tried again/.test(entry.message))) assert.ok(Number(line.data?.againMs) >= 60_000 && Number(line.data?.againMs) <= 900_000);
+
+    db.exec(agent('ag_new', 'New here'));
+    db.exec('PRAGMA wal_checkpoint(PASSIVE)');
+    assert.equal(bytes(file), before, 'held on');
+    free = () => enough;
+    t.mock.timers.tick(15 * 60_000);
+    while (preUpdateCopyWaiting(db)) await new Promise((resolve) => { setImmediate(resolve); t.mock.timers.tick(10); });
+    assert.deepEqual([told.length, flushed()], [1, 1], 'back to the usual');
+  } finally { db.close(); }
+  assertCopy(dir, before);
+});
+
+test('no room at the quit either: no copy is begun, the next start makes it', (t) => {
+  const dir = tempData(t);
+  const file = oldDb(dir);
+  const before = bytes(file);
+  let free = 1024 ** 4;
+  const { all, log } = lines();
+  const db = openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, log, freeBytes: () => free });
+  free = statSync(file).size;
+  db.close();
+  assert.match(String(all.find((line) => /not finished before closing/.test(line.message))?.data?.error), /free disk space/);
+  assert.deepEqual([bytes(file), partsLeft(dir), pendingLeft(dir).length], [before, [], 1]);
+  openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0 }).close();
+  assertCopy(dir, before);
+});
+
 /** Starts the update in its own process, writes on, and kills it hard before the copy. */
 async function killedWhileHeld(file: string, dir: string): Promise<void> {
   const upgrade = pathToFileURL(path.resolve(import.meta.dirname, '../../../src/runtime/db/upgrade.ts')).href;
@@ -289,6 +346,18 @@ test('no room to finish the copy at the next start: it stops before opening, and
   assert.equal(bytes(file), before);
   assert.equal(pendingLeft(dir).length, 1);
   openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0 }).close();
+  assertCopy(dir, before);
+});
+
+test('the next start asks only for the room of the old file, not for that of a WAL nobody can make smaller', async (t) => {
+  const dir = tempData(t);
+  const file = oldDb(dir);
+  const before = bytes(file);
+  await killedWhileHeld(file, dir);
+  const [size, wal] = [statSync(file).size, statSync(`${file}-wal`).size];
+  const enough = Math.ceil(size * 1.1) + 64 * 1024 * 1024;
+  assert.ok(wal > 0 && enough < (size + wal) * 1.1 + 64 * 1024 * 1024);
+  openDatabase({ file, dataDir: dir, version: '0.9.0', wholeBytes: 0, freeBytes: () => enough }).close();
   assertCopy(dir, before);
 });
 

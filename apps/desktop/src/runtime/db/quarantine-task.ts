@@ -4,6 +4,7 @@
 // the tables kept there and the rules for going carefully; an update from data older than CLEANUP_SINCE_SCHEMA gives it ONE
 // task to suggest a new company or a cleanup of the old history to the person. No question to the person from the app, no
 // buttons: the Manager talks with them. Given once there is a Manager (onboarding first), each exactly once (clientId).
+// 25.12.2026 (3.1.8): a pre-update copy that keeps failing beside the running app (later-copy.ts) gives it ONE task too.
 // Owns: these tasks and the report's taskId. Never: reads, moves or deletes a quarantined file, or gives a task twice.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -11,12 +12,13 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { SCHEMA_VERSION } from './migrate.ts';
 import { listQuarantine, writeReport, type QuarantineReport } from './quarantine.ts';
-import { listUpgradeBackups } from './upgrade.ts';
+import { listUpgradeBackups, pendingCopies, type FailingCopy } from './upgrade.ts';
 
 export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>;
 
 export const QUARANTINE_ORIGIN = { source: 'autark', label: 'Data kept aside' } as const;
 export const CLEANUP_ORIGIN = { source: 'autark', label: 'System changed' } as const;
+export const COPY_ORIGIN = { source: 'autark', label: 'Safety copy' } as const;
 /** Data from before this schema (Autark 0.3.71) meets a changed system: the Manager suggests a fresh company or a cleanup once. */
 export const CLEANUP_SINCE_SCHEMA = 149;
 const START_DELAY_MS = 3000;
@@ -61,6 +63,17 @@ export function cleanupBrief(fromSchema: number): string {
   ].join('\n\n');
 }
 
+export function copyBrief(copy: FailingCopy): string {
+  return [
+    `Autark updated its data, but the copy of the data as it was before the update is still missing: making it beside the running app failed more than once (last: ${copy.error}). It needs about ${copy.needMb} MB free on the disk of ${copy.folder}.`,
+    'Nothing is lost and the app works on. But until the copy is there, workforce.db stays as it was and every change collects beside it in workforce.db-wal: that file grows, and the app gets slower with it.',
+    'How I go:',
+    `1. I look at the free space on that disk and at the lines "pre-update copy" in logs/runtime.log. Autark tries again by itself every 10 to 15 minutes; as soon as ${copy.id}.json stands in that folder, the copy is there and I close this task.`,
+    '2. If room is missing, I tell the person in one short message how much and what could go. I delete nothing of theirs without their word.',
+    '3. I never open, move or delete workforce.db, its -wal and -shm, or the .pending file: until the copy is there they are the only old state.',
+  ].join('\n\n');
+}
+
 function manager(s: Services) {
   return managerAgent(s.org.list().filter((agent) => agent.archivedAt === undefined));
 }
@@ -86,7 +99,7 @@ export function giveQuarantineTasks(s: Services): number {
 
 /** 5B12: after an update from data older than CLEANUP_SINCE_SCHEMA, the Manager suggests a new company or a cleanup (once). */
 export function giveCleanupTask(s: Services, version: string): boolean {
-  const own = listUpgradeBackups(s.paths.data).find((info) => info.appVersion === version && info.migratedAt !== undefined);
+  const own = [...listUpgradeBackups(s.paths.data), ...pendingCopies(s.paths.data)].find((info) => info.appVersion === version && info.migratedAt !== undefined);
   if (!own || own.schema >= CLEANUP_SINCE_SCHEMA || CLEANUP_SINCE_SCHEMA > SCHEMA_VERSION) return false;
   const to = manager(s);
   if (!to) return false;
@@ -95,6 +108,18 @@ export function giveCleanupTask(s: Services, version: string): boolean {
     createdBy: SYSTEM_ID, origin: { ...CLEANUP_ORIGIN },
     doneWhen: 'The person chose a new company, a cleanup or neither, and what they chose is done.',
   }, { clientId: `upgrade:cleanup:${CLEANUP_SINCE_SCHEMA}` });
+  return true;
+}
+
+/** 3.1.8: a pre-update copy keeps failing beside the running app – the Manager sees to it (once per copy). */
+export function giveCopyTask(s: Services, copy: FailingCopy): boolean {
+  const to = manager(s);
+  if (!to) return false; // the next failed try asks again
+  s.tasks.create({
+    title: 'Get the safety copy of the last update finished', notes: copyBrief(copy), assigneeKind: 'agent', assigneeId: to.id,
+    createdBy: SYSTEM_ID, origin: { ...COPY_ORIGIN },
+    doneWhen: `${copy.id}.json stands in ${copy.folder}.`,
+  }, { clientId: `upgrade:copy:${copy.id}` });
   return true;
 }
 

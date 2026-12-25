@@ -35,7 +35,7 @@ import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
 import { endSecondOnes } from './tasks/once.ts';
-import { startDataTasks } from './db/quarantine-task.ts';
+import { giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
 import { finishPreUpdateCopy } from './db/upgrade.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
@@ -284,7 +284,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   core.dispatcher.start();
   core.scheduler.arm(); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
   log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
-  void finishPreUpdateCopy(s.db); // 25.12.2026 (3.1.8): the pre-update copy of a large database, now that the window has its app
+  void finishPreUpdateCopy(s.db, (copy) => { giveCopyTask(s, copy); }); // 25.12.2026 (3.1.8): the pre-update copy of a large database, now that the window has its app
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
   if (process.platform === 'win32') {

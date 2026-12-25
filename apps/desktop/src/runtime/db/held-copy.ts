@@ -22,11 +22,15 @@ const PIECE_BYTES = 4 * 1024 * 1024;
 /** Flushed this often, so that the disk never gets the whole file at once at the end. */
 const FLUSH_BYTES = 64 * 1024 * 1024;
 const PAUSE_MS = 5;
-const CP_LIMIT_MS = 10 * 60_000;
+/** How often the room on the disk is looked at while `cp` copies. */
+const WATCH_MS = 250;
 
 export function fileSize(file: string): number {
   try { return statSync(file).size; } catch { return 0; }
 }
+
+/** When a `cp` is taken for hung: after 10 minutes and what 5 MB/s need on top (a large file on a slow disk takes hours). */
+const cpLimitMs = (file: string): number => Math.round(10 * 60_000 + fileSize(file) / 5000);
 
 /**
  * Runs `act` while the database file alone is the data as it is now: the WAL emptied into it and this connection holding
@@ -61,7 +65,7 @@ export function withWholeFile<T>(db: Db, file: string, act: () => T): T | undefi
  */
 function copyLiveFile(file: string, part: string): void {
   if (process.platform === 'win32') copyFileSync(file, part);
-  else execFileSync('cp', [file, part], { stdio: 'ignore', timeout: CP_LIMIT_MS });
+  else execFileSync('cp', [file, part], { stdio: 'ignore', timeout: cpLimitMs(file) });
 }
 
 /**
@@ -144,10 +148,13 @@ export class HeldFile {
     }
   }
 
-  /** Copies the held file to `part` beside the running app; false when stop() ended it. Throws when it fails. */
-  async copyBeside(part: string): Promise<boolean> {
-    if (process.platform === 'win32') await this.inPieces(part);
-    else await this.withCp(part); // never a descriptor of the live file in this process (copyLiveFile)
+  /**
+   * Copies the held file to `part` beside the running app; false when stop() ended it. Throws when it fails, and as soon
+   * as `room` does: asked again and again on the way, because others write to the same disk.
+   */
+  async copyBeside(part: string, room: () => void): Promise<boolean> {
+    if (process.platform === 'win32') await this.inPieces(part, room);
+    else await this.withCp(part, room); // never a descriptor of the live file in this process (copyLiveFile)
     if (this.stopped) return false;
     const handle = await open(part, 'r+');
     try {
@@ -168,7 +175,7 @@ export class HeldFile {
     try { this.reader.close(); } catch { /* closed before */ }
   }
 
-  private async inPieces(part: string): Promise<void> {
+  private async inPieces(part: string, room: () => void): Promise<void> {
     const source = await open(this.file, 'r');
     try {
       if (this.stopped) return; // no new file once the closing copy cleared up
@@ -178,6 +185,7 @@ export class HeldFile {
         for (let at = 0; !this.stopped;) {
           const { bytesRead } = await source.read(buffer, 0, buffer.length, at);
           if (bytesRead === 0) break;
+          room();
           for (let written = 0; written < bytesRead;) written += (await target.write(buffer, written, bytesRead - written, at + written)).bytesWritten;
           const flushed = Math.floor(at / FLUSH_BYTES);
           at += bytesRead;
@@ -188,12 +196,21 @@ export class HeldFile {
     } finally { await source.close(); }
   }
 
-  private async withCp(part: string): Promise<void> {
-    await new Promise<void>((resolve, reject) => {
-      this.child = execFile('cp', [this.file, part], { timeout: CP_LIMIT_MS }, (error) => {
-        if (error && !this.stopped) reject(error); else resolve();
+  private async withCp(part: string, room: () => void): Promise<void> {
+    let full: Error | undefined;
+    let watch: NodeJS.Timeout | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const child = execFile('cp', [this.file, part], { timeout: cpLimitMs(this.file) }, (error) => {
+          const failed = full ?? error;
+          if (failed && !this.stopped) reject(failed); else resolve();
+        });
+        this.child = child;
+        const look = (): void => { try { room(); } catch (error) { full = error as Error; child.kill(); } };
+        look();
+        watch = setInterval(look, WATCH_MS);
       });
-    });
+    } finally { clearInterval(watch); }
   }
 }
 
