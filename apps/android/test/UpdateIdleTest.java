@@ -24,6 +24,7 @@ public final class UpdateIdleTest {
         check(!idle.allow(4, 21_002, true, true), "no reuse of the reply");
         checkPhoneRace();
         checkIdleMessage();
+        checkRestingPage();
         System.out.println("UpdateIdleTest: " + assertions + " assertions passed");
     }
 
@@ -65,6 +66,17 @@ public final class UpdateIdleTest {
         check(port.contains("case \"update.idle\": listener.updateIdle(in.optLong(\"id\")"), "the page's reply id is read as a long");
         check(page.contains("onNative('update.idle', ({ id }) => {") && page.contains("typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return;"), "the page answers only a number id (the contract the app keeps)");
         check(page.contains("sendNative({ t: 'update.idle', id, ready });"), "the page echoes the same id");
+    }
+
+    /** A page Android ended again and again behind another app rests until the person is back: it holds nothing an update could lose and
+     *  answers no question, so the app decides alone; and where it stood outlives a new screen of the app (MainActivity.placeNow). */
+    private static void checkRestingPage() {
+        String main = read("app/src/main/java/com/teydralab/autark/android/MainActivity.java");
+        check(between(main, "boolean updateIdleNow(long now) {", "\n    }\n").contains(": pageRests || pageUp && web != null && web.getProgress() == 100)"), "a resting page does not hold the update up");
+        check(main.contains("boolean updateNeedsPage() { return !setup && !pageRests; }"), "a resting page is not asked: nobody would answer");
+        check(main.contains("private String placeNow() { return pageUp ? PhoneRoutes.place(web.getUrl()) : PhoneRoutes.opened(pendingRoute, false); }"), "while no page is up, its place is the one the next page opens at");
+        check(between(main, "private void screenMoved() {", "\n    }\n").contains("ownPlace = setup ? null : placeNow();"), "an agent takes the app to its screen: the person's place is kept");
+        check(between(main, "protected void onSaveInstanceState(Bundle out) {", "\n    }\n").contains("companies.screen() != null ? null : placeNow();"), "Android keeps the place for the app's next start");
     }
 
     private static String read(String path) {

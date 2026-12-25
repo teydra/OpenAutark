@@ -113,6 +113,7 @@ public final class ForgetWipeTest {
         check(settle.contains("shown.forgetNote()"), "what was not confirmed is said on the open screen");
 
         String forget = between(main, "private void forgetCurrent(", "private void reopen()");
+        check(forget.contains("pendingShare = null;") && forget.indexOf("pendingRoute = null;") > 0 && forget.indexOf("pendingRoute = null;") < forget.indexOf("reopen();"), "what waited for its page, a share or a place, is gone before the next company opens");
         check(forget.contains("PhoneWeb.forgetOrigin(web, gone, companies.size() == 0)") && forget.indexOf("leaveWeb()") < forget.indexOf("PhoneWeb.forgetOrigin("), "the origin's IndexedDB still goes natively, after the page left");
         check(forget.contains("boolean kept = forgetKept(this, gone, journal(this), companies, company, true);") && forget.contains("boolean saved = companies.removeNow(company);"), "what it kept and the pairing go");
         check(!forget.contains("companies.remove(company)"), "B2: the pairing goes with removeNow (commit), never remove (apply) – a process ending between would bring the company back");
