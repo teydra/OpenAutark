@@ -21,6 +21,7 @@ import { FOLLOW_METHOD } from './live-wire.ts';
 import { chatLiveOf } from '../../chat/live.ts';
 import { cancelRunHere } from '../../rpc/handlers/org.ts';
 import { UPDATE_METHOD, serveUpdate } from './update.ts';
+import { WAKE_NEAR_METHOD, serveWake } from './wake-near.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, running } from './pull.ts';
 import { startLane } from './lane.ts';
 import { syncKinds } from './kinds/index.ts';
@@ -98,6 +99,7 @@ export function startSync(input: SyncInput): Sync {
   const paths = new RemotePaths(s, core ? { item: (id) => core.itemOf('files', id), take: (item, from) => { const peer = core.peer(from); return peer ? core.apply([item], peer, false) : undefined; } } : undefined, PATH_OPS);
   mesh.register('files.path', async (params, from) => { if (isCeoPc(s.db, from)) await core?.agree(from); return paths.serve(params, from); }, EVERY_LINK); // other people's PCs get only what is shared with them (paths.ts)
   mesh.register(UPDATE_METHOD, (_params, from) => serveUpdate(s, from), ['ceo'], { floor: true }); // Update pressed on another own PC – also over an update-only link (floor.ts)
+  mesh.register(WAKE_NEAR_METHOD, (params, from) => serveWake(s, params, from), ['ceo'], { floor: true }); // another own PC asks for a wake-up packet into this network
   const chatLive = chatLiveOf(s.bus);
   const live = chatLive ? new LiveSync(s, chatLive, (runId) => cancelRunHere(s, runId)) : undefined;
   if (live) {

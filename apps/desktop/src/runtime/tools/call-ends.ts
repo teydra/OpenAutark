@@ -12,6 +12,7 @@ import { safeRedact } from './outputs.ts';
 import { callCompany } from '../root/companies.ts';
 import { missed } from '../devices/back-wake.ts';
 import { wakeResting } from '../devices/rest-wake.ts';
+import { askNearOnce } from '../devices/sync/wake-near.ts';
 
 /** A known error as it is; a plain throw by its own words, masked and logged ("Something went wrong" leaves nothing to fix). */
 export function thrownText(services: RuntimeServices, name: string, error: unknown): string {
@@ -36,6 +37,7 @@ export function backLater(ctx: ToolContext, error: unknown, forwardedTo?: string
   if (!id || id === safeSelfId(ctx.services)) return '';
   // 8-L3: my own linked PC may sleep – a Wake-on-LAN packet by its learned MACs (devices/wol.ts), at most once per RESEND_MS
   void (ctx.services.devices as { lanWake?: (deviceId: string) => Promise<boolean> } | undefined)?.lanWake?.(id).catch(() => false);
+  if (ctx.services.devices) void askNearOnce(ctx.services, id); // the same from my other PCs, one of which may stand in its network
   if (ctx.services.devices) wakeResting(ctx.services, id); // perhaps its company stood still and ended itself: asked to start for this
   return missed(ctx.services, id, { agentId: ctx.agent.id, conversationId: ctx.conversationId, taskId: ctx.taskId }) ? ' I hear it here when it is back.' : '';
 }

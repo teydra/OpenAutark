@@ -102,7 +102,8 @@ export interface Waker {
   request(fp: string, box: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
 }
 
-const unavailable = (message: string, deviceId?: string) => new WorkforceError('unavailable', message, deviceId ? { details: { deviceId } } : undefined);
+/** `more`: `silent` – no helper waits there; `answered` – its helper did, so that PC is on (wol.ts wakeOwn, sync/wake-near.ts). */
+const unavailable = (message: string, deviceId: string, more: { silent?: true; answered?: true } = {}) => new WorkforceError('unavailable', message, { details: { deviceId, ...more } });
 
 /** The helper of a linked own PC at the meeting server, found under its key; `entry` is undefined when none waits there. */
 async function findHelper(waker: Waker | undefined, record: DeviceRecord | undefined, signal?: AbortSignal) {
@@ -134,9 +135,9 @@ export async function startResting(record: DeviceRecord | undefined, online: boo
 /** One wake to a linked own PC's helper: found at the meeting server under its key, then the signed wake, sealed; `auto`: this PC asks by itself. */
 export async function sendWake(waker: Waker | undefined, device: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number, auto = false): Promise<void> {
   const { record, fp, entry } = await findHelper(waker, device);
-  if (!entry) throw unavailable(`${record.name} does not answer: it is off, asleep or offline, or Autark was not closed normally there.`, record.id);
+  if (!entry) throw unavailable(`${record.name} does not answer: it is off, asleep or offline, or Autark was not closed normally there.`, record.id, { silent: true });
   const reply = await waker!.request(fp, entry.box, signWake(sign, fp, entry.box, now, b64url(randomBytes(18)), auto), { timeoutMs: WAKE_REPLY_MS }) as { ok?: unknown; error?: { code?: unknown } } | undefined;
   if (reply?.ok === true) return;
-  if (reply?.error?.code === WAKE_CLOSED) throw new WorkforceError('unavailable', `Autark was closed on ${record.name}.`, { details: { deviceId: record.id, closed: true } });
-  throw unavailable(`${record.name} did not accept the start.`, record.id);
+  if (reply?.error?.code === WAKE_CLOSED) throw new WorkforceError('unavailable', `Autark was closed on ${record.name}.`, { details: { deviceId: record.id, closed: true, answered: true } });
+  throw unavailable(`${record.name} did not accept the start.`, record.id, { answered: true });
 }
