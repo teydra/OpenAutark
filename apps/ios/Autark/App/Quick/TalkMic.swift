@@ -28,7 +28,7 @@ final class TalkMic {
     typealias Attempt = @MainActor (URL) throws -> AVAudioRecorder?
     private let attempt: Attempt
 
-    init(attempt: Attempt? = nil) { self.attempt = attempt ?? { file in try TalkMic.record(file) } }
+    init(attempt: Attempt? = nil) { self.attempt = attempt ?? { file in try Lab.mic { try TalkMic.record(file) } } }
 
     /// Records into `file` from the first real sound on; false when iOS did not give the microphone (nothing runs then). A refusal is
     /// known at once. One second try covers a moment in which something else let go of it; on a real iPhone trying for 15 seconds never
@@ -42,8 +42,9 @@ final class TalkMic {
             recorder = next
             for _ in 0..<(TalkMic.firstSoundMs / 50) {
                 try? await Task.sleep(nanoseconds: 50_000_000)
-                if isRecording, level > TalkMic.digitalSilence { return true }
+                if isRecording, level > TalkMic.digitalSilence { Lab.log("MIC real sound \(Int(level)) dB"); return true }
             }
+            Lab.log("MIC only silence")
             close()
             return false
         }
@@ -51,7 +52,7 @@ final class TalkMic {
     }
 
     /// Without `mixWithOthers` a real iPhone refused every start from the background ('!int').
-    static let sessionOptions: AVAudioSession.CategoryOptions = [.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetooth]
+    static var sessionOptions: AVAudioSession.CategoryOptions { Lab.options([.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetooth]) }
 
     private static func record(_ file: URL) throws -> AVAudioRecorder? {
         let session = AVAudioSession.sharedInstance()
