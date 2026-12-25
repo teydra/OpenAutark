@@ -16,7 +16,7 @@ import { outdatedError, tooOldHere } from '../../../src/runtime/devices/floor.ts
 import { merged, type OffersDeps } from '../../../src/runtime/remote/company-offers.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError, type ErrorCode } from '../../../src/shared/errors.ts';
-import { OWNER, Pc, Phone, SHOP, WINERY, accept, listed, loopback, share, tmp, twoPcs } from './account-rig.ts';
+import { OWNER, Pc, Phone, SHOP, WINERY, accept, listed, loopback, share, tmp, twoPcs, withBea } from './account-rig.ts';
 import { World, settle, type Dev } from './rig.ts';
 
 const NOT_NOW = { error: 'This company could not be added now. Try again in a moment.' };
@@ -70,7 +70,7 @@ async function shopOnBoth(label: string) {
 /** A third PC of the person, Tower, and their company "Garden" on Laptop and Tower only; Desk has heard so, and has the phone. */
 async function gardenElsewhere(label: string) {
   const pcs = await twoPcs(label);
-  const { world, one, two, a1, a1Dir } = pcs;
+  const { world, one, two, a1, a2, a1Dir } = pcs;
   const three = new Pc(world, `${label}-3`, 'Tower', 'http://10.0.0.3');
   const a3Dir = three.folder(null);
   profileLogins(three.app(a3Dir));
@@ -163,6 +163,7 @@ test('what a PC that gives no answer said about this PC still holds for this PC,
   await phone.accepted(a2);
   await two.offers(a2Dir).addHere(b);
   await settle(20);
+  withBea(b1); // who took the Laptop out is not known, and it can have been her: it asks
   b1.company.remove(two.dev('company-2').company.selfKey);
   two.stop(two.dir('company-2'));
   await settle();

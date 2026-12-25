@@ -130,7 +130,8 @@ test('the person\'s word goes on from one of their PCs to the next, and to nobod
   const phone = await withPhone(rig, rig.a2);
   const third = await tower(rig.world, 'own-chain', rig.one, rig.a1Dir);
   const bea = await beaJoins(rig, rig.a2, third);
-  const sent = [between(rig.a1), between(rig.a2), between(third)];
+  const direct = ({ to, params }: { to: string; params: unknown }) => (to === third.identity.deviceId ? cut() : params); // Laptop does not reach Tower: only Desk can tell it
+  const sent = [between(rig.a1), between(rig.a2, direct), between(third)];
   await pressRemove(rig.two, rig.a2Dir, phone.idIn(rig.a2));
   await settle(20);
   for (const dev of [rig.a1, rig.a2, third]) assert.equal(stands(dev, phone), 'tap', dev.name);
@@ -487,8 +488,10 @@ test('the words kept are bounded, and one of a phone that is in again is dropped
   a1.clock.advance(MINUTE);
   await phone.again(a1);
   const many = Array.from({ length: MAX_NOTES + 20 }, (_, i) => ({ key: Phone.pub(phoneKeys()), at: a1.clock.now() + i }));
-  for (const part of [many.slice(0, 40), many.slice(40)]) await a2.mesh.call(a1.identity.deviceId, OWN_REMOVALS_METHOD, { removals: part });
+  const say = (part: typeof many) => a2.mesh.call(a1.identity.deviceId, OWN_REMOVALS_METHOD, { removals: part });
+  await say(many.slice(0, 40));
+  assert.deepEqual([notes(a1).length, notes(a1).some((one) => one.key === keyOf(phone, a1))], [40, false], 'the phone is in again, and there was room for its word');
+  await say(many.slice(40));
   assert.equal(notes(a1).length, MAX_NOTES);
-  assert.equal(notes(a1).some((one) => one.key === keyOf(phone, a1)), false, 'the phone is in again');
   assert.equal(notes(a1)[0]!.at, many.at(-1)!.at, 'the newest stay');
 });
