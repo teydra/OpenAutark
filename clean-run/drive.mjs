@@ -1,6 +1,6 @@
 // Runs the automatic cleanup in a really running headless Autark: a test company with 60 days of work, then real rounds,
 // each started by the end of a real turn, and after every round a check that does not ask the product's own rules.
-//   node drive.mjs --old <apps/desktop of the build before> --new <apps/desktop of the build under test> --work <empty folder> --out <folder> [--small]
+//   node drive.mjs --old <apps/desktop of the build before> --new <apps/desktop of the build under test> --work <empty folder> --out <folder> [--small | --big [--trial]]
 // No account, no key, no network: the runtime's own fake engine answers. The clock of the runtime is moved by clock.cjs.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -14,7 +14,7 @@ const arg = (name) => { const at = process.argv.indexOf(`--${name}`); return at 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OLD = path.resolve(arg('old')); const NEW = path.resolve(arg('new'));
 const WORK = path.resolve(arg('work')); const OUT = path.resolve(arg('out'));
-const SMALL = process.argv.includes('--small');
+const SMALL = process.argv.includes('--small'); const BIG = process.argv.includes('--big'); // big: the size rules at 2.6 GB, in big.mjs
 const DATA = path.join(WORK, 'company'); const DB = path.join(DATA, 'workforce.db'); const BLOBS = path.join(DATA, 'blobs');
 const CLOCK = path.join(WORK, 'clock'); const LOG = path.join(DATA, 'logs', 'runtime.log'); const SETTINGS = path.join(DATA, 'settings.json');
 const SEC = 1000; const MIN = 60 * SEC; const HOUR = 60 * MIN; const DAY = 24 * HOUR;
@@ -89,7 +89,7 @@ async function start(app, why) {
   const child = spawn(process.execPath, args, { cwd: app, stdio: ['ignore', 'pipe', 'pipe'], env: testNetworkEnv(DATA, { CLEAN_RUN_CLOCK: CLOCK, AUTARK_NO_COUNT: '1' }) }); // a test must not be counted as a user
   const errors = fs.createWriteStream(path.join(WORK, `stderr-${starts}.log`)); child.stderr.pipe(errors);
   const info = await new Promise((resolve, reject) => {
-    let out = ''; const timer = setTimeout(() => reject(new Error('the runtime did not start within 120 s')), 120_000);
+    let out = ''; const timer = setTimeout(() => reject(new Error('the runtime did not start in time')), BIG ? 900_000 : 120_000); // the update copies the database first
     child.stdout.on('data', (chunk) => {
       out += chunk; const line = out.split('\n').find((entry) => entry.trim().startsWith('{') && entry.trim().endsWith('}'));
       if (line) { clearTimeout(timer); resolve(JSON.parse(line)); }
@@ -590,16 +590,21 @@ function unproven({ settings, rounds: done, finish }) {
 
 let failed;
 try {
-  await fill(); await prepare(); await rounds();
+  if (BIG) {
+    failed = await (await import('./big.mjs')).big({
+      results, say, save, sleep, DB, DATA, BLOBS, LOG, OUT, OLD, NEW, TRIAL: process.argv.includes('--trial'), setOffset, offset: () => offset, clockNow, start, stop, rt: () => rt, waiting,
+      read, count, size, turn, quiet, call, newAgent, subscribe, agents, output, nested, long, sampler, logFrom, traceDaysTo, traceSetting,
+    });
+  } else { await fill(); await prepare(); await rounds(); }
 } catch (error) { failed = error; say(`STOPPED: ${error.message}`, { stack: String(error.stack).slice(0, 900) }); }
 try { if (rt && fixtures.keptCall && last) await end(); } catch (error) { failed ??= error; say(`the end was not reached: ${error.message}`, { stack: String(error.stack).slice(0, 600) }); }
 try { if (rt && rt.child.exitCode === null && !rt.child.signalCode) await stop(); } catch { /* it is gone */ }
 const loud = {}; for (const file of fs.existsSync(path.dirname(LOG)) ? fs.readdirSync(path.dirname(LOG)) : []) for (const line of fs.readFileSync(path.join(path.dirname(LOG), file), 'utf8').split('\n')) { try { const entry = JSON.parse(line); if (['warn', 'error'].includes(entry.level)) { const key = `${entry.level} ${entry.msg}`; loud[key] ??= { times: 0, first: JSON.stringify(entry.data ?? {}).slice(0, 300) }; loud[key].times += 1; } } catch { /* no line of the log */ } }
 results.loud = loud; results.threads = fs.existsSync(`${CLOCK}.threads`) ? fs.readFileSync(`${CLOCK}.threads`, 'utf8').split('\n').filter(Boolean).reduce((all, line) => { const kind = line.replace(/^\d+ /, '').replace(/ \d+$/, ''); all[kind] = (all[kind] ?? 0) + 1; return all; }, {}) : {};
-results.unproven = failed ? ['the run stopped early'] : unproven(results);
+if (!BIG) results.unproven = failed ? ['the run stopped early'] : unproven(results);
 results.ended = failed ? `stopped: ${failed.message}` : results.unproven.length ? `complete, but not proven: ${results.unproven.join('; ')}` : 'complete'; results.seconds = Math.round((performance.now() - zero) / 1000);
-const table = ['| # | round | traceDays | files | MB of files | steps | database used MB (file) | last change after | answer median / max ms | a turn meanwhile | wrong |', '|---|---|---|---|---|---|---|---|---|---|---|',
+const table = BIG ? [] : ['| # | round | traceDays | files | MB of files | steps | database used MB (file) | last change after | answer median / max ms | a turn meanwhile | wrong |', '|---|---|---|---|---|---|---|---|---|---|---|',
   ...results.rounds.map((r) => `| ${r.n} | ${r.label} | ${r.traceDays} | ${r.before.files} → ${r.after.files} | ${mb(r.before.bytes)} → ${mb(r.after.bytes)} | ${r.before.rows} → ${r.after.rows} | ${mb(r.before.dbUsed)} → ${mb(r.after.dbUsed)} (${mb(r.after.dbFile)}) | ${r.killedAfterMs ? `killed after ${r.killedAfterMs} ms` : `${r.lastChangeMs} ms`} | ${r.answers ? `${r.answers.median} / ${r.answers.max}` : '–'} | ${r.turnMeanwhileMs ?? '–'} ms | ${r.wrong} |`)];
-fs.writeFileSync(path.join(OUT, 'table.md'), `${table.join('\n')}\n`); save();
+if (!BIG) fs.writeFileSync(path.join(OUT, 'table.md'), `${table.join('\n')}\n`); save();
 console.log(`RUN ${results.ended} after ${results.seconds} s, ${results.rounds.length} rounds, ${results.violations.length} violations`);
 process.exit(results.violations.length ? 3 : results.unproven.length ? 2 : 0);

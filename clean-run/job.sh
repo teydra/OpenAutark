@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # The cloud job: builds the headless runtime twice (before the change, and the change), then runs drive.mjs.
-#   bash job.sh small|full      beside it: drive.mjs, clock.cjs, latency.mjs, change.patch
+#   bash job.sh small|full|big-trial|big      beside it: drive.mjs, big.mjs, big-check.mjs, clock.cjs, latency.mjs, change.patch
 # Runs as a user of its own: the runtime then finds no login of the machine, and root's rights do not hide a refused write.
 set -u
 SIZE=${1:-small}
 BASE=97a9cf412d7aeb3a190b5043c7d3a37fff9799ed   # public commit, the build "before the update"
-HEAD_NAME=e7a69bd639                             # the commit under test, not public: it comes as change.patch
-TREE=89cef7c8d172f64636878b1cbe5b2c2bd2b4fd5d    # its tree: what lies here has to be exactly that
+HEAD_NAME=0b9163c8dc                             # the commit under test, not public: it comes as change.patch
+TREE=72ad32d0ee82a47e8a8b2dd32fd3bc3fcdca3b6b    # its tree: what lies here has to be exactly that
 U=cleanrun; H=/home/$U
 if [ "$(id -u)" = 0 ]; then
   j=$PWD; echo "machine: $(uname -r), $(nproc) processors, $(free -m | awk '/Mem/{print $2" MB, free "$7}'), $(df -h / | awk 'NR==2{print $4" disk free"}')"
   id $U > /dev/null 2>&1 || useradd -m -s /bin/bash $U || { echo 'NOTHING RAN: no user of its own.'; exit 75; }
   alone() { for p in /proc/[0-9]*; do [ "$(stat -c %U "$p" 2>/dev/null)" != $U ] || kill -9 "${p#/proc/}" 2>/dev/null; done; }
   alone; rm -rf $H/job $H/tmp $H/run; mkdir -m 1777 $H/tmp; mkdir $H/job
-  cp job.sh drive.mjs clock.cjs latency.mjs change.patch $H/job/ || { echo 'NOTHING RAN: a file of the job is missing.'; exit 75; }
+  cp job.sh drive.mjs big.mjs big-check.mjs clock.cjs latency.mjs change.patch $H/job/ || { echo 'NOTHING RAN: a file of the job is missing.'; exit 75; }
   # The machine's way to the network needs its certificate file, which lies in root's folder: certificates only, never a key.
   mkdir -p $H/certs; certs=()
   while IFS='=' read -r name value; do
@@ -67,7 +67,7 @@ done
 cmp -s "$S/old/apps/desktop/app/runtime-cli.mjs" "$S/new/apps/desktop/app/runtime-cli.mjs" && nothing 'both builds are the same file'
 echo "built: old ${BASE:0:10}, new $HEAD_NAME (tree checked), node $(node -v), after $SECONDS s"
 
-rm -rf "$HOME/run"; mkdir -p "$HOME/run"; flag=(); [ "$SIZE" != small ] || flag=(--small)
+rm -rf "$HOME/run"; mkdir -p "$HOME/run"; flag=(); case "$SIZE" in small) flag=(--small);; big) flag=(--big);; big-trial) flag=(--big --trial);; esac
 node --disable-warning=ExperimentalWarning "$J/drive.mjs" --old "$S/old/apps/desktop" --new "$S/new/apps/desktop" --work "$HOME/run" --out "$J/out" "${flag[@]}" > "$J/out/drive.log" 2>&1 < /dev/null; code=$?
 for f in "$HOME"/run/stderr-*.log; do echo "== $(basename "$f")"; tail -n 6 "$f" | cut -c1-300; done > "$J/out/stderr-ends.txt" 2>/dev/null
 for f in "$J"/out/*; do [ "$(stat -c %s "$f")" -le 1500000 ] || { tail -c 1400000 "$f" > "$f.cut"; mv "$f.cut" "$f"; echo "$(basename "$f") was cut to its last 1.4 MB"; }; done

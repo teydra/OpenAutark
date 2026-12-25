@@ -1,6 +1,6 @@
 # Lives as .github/workflows/clean-rounds.yml on a throwaway branch ci/clean-rounds-<n>, never on main.
 # Runs the automatic cleanup in a running headless app with a made-up company (clean-run/job.sh). A push runs the small
-# trial; a head commit message with [full] runs the long one.
+# trial; a head commit message with [full] runs the long one, [big] the one at 2.6 GB, [big-trial] a few rounds of that.
 name: Cleanup rounds
 
 on:
@@ -17,9 +17,9 @@ concurrency:
 jobs:
   rounds:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[full]') && 240 || 60 }}
+    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[full]') || contains(github.event.head_commit.message, '[big]')) && 240 || contains(github.event.head_commit.message, '[big-trial]') && 90 || 60 }}
     env:
-      SIZE: ${{ contains(github.event.head_commit.message, '[full]') && 'full' || 'small' }}
+      SIZE: ${{ contains(github.event.head_commit.message, '[full]') && 'full' || contains(github.event.head_commit.message, '[big]') && 'big' || contains(github.event.head_commit.message, '[big-trial]') && 'big-trial' || 'small' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
