@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { reportToApp, voiceSignals } from '../../../src/ui/boot/voice-live.ts';
-import { startCall, joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
+import { startCall, startOpened, joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { throughBreak } from '../../../src/ui/chat/call/lost-pc.ts';
@@ -35,6 +35,7 @@ function phone(breaks: string[], arrives: boolean, running?: string) {
   const dropped: string[] = []; // of those, the ones nobody hung up: another person in the call talks on
   const voices: string[] = [];
   let mics = 0;
+  let deaf = false; // this device cannot hear the person: no microphone opens, for no voice
   let inCall: string | undefined; // this device's call on the PC
   const pc = (method: string, params: { callId?: string; dropped?: true } = {}): unknown => {
     if (method === 'calls.engines') return { engines: [{ id: 'codex-live', available: true }], expected: 'codex-live' };
@@ -67,7 +68,7 @@ function phone(breaks: string[], arrives: boolean, running?: string) {
   };
   const media = {
     call, on: () => () => undefined, peer: () => peer as unknown as LegPeer,
-    mic: async () => { mics++; return { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream; },
+    mic: async () => { mics++; if (deaf) throw new Error('No microphone here.'); return { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream; },
     audio: () => ({ srcObject: null, volume: 1, muted: false, autoplay: false, play: async () => undefined, pause: () => undefined }) as unknown as LegAudio,
     meter: () => () => 0, calls: () => [], watchCalls: () => () => undefined, now: () => 1, every: () => () => undefined, wait: async () => undefined,
   } as unknown as MediaLegDeps;
@@ -80,14 +81,14 @@ function phone(breaks: string[], arrives: boolean, running?: string) {
     live: (chat, onEnd, output, callId, there) => startLive(chat, onEnd, output, callId, media, there),
     realtime: async () => { throw new Error('no realtime model'); },
     realtimeOn: () => false,
-    voice: async (_chat, callId) => { voices.push(callId ?? ''); return true; },
-    microphone: async () => ({ close: () => undefined }),
+    voice: async (_chat, callId) => { if (deaf) return false; voices.push(callId ?? ''); return true; },
+    microphone: async () => { if (deaf) throw new Error('No microphone here.'); return { close: () => undefined }; },
     miss: () => undefined,
     error: () => undefined,
     move: async () => true,
     pause: async () => undefined,
   };
-  return { deps, asked, opened, left, dropped, voices, mics: () => mics, times: (method: string) => asked.filter((one) => one === method).length };
+  return { deps, asked, opened, left, dropped, voices, mics: () => mics, deafen: () => { deaf = true; }, times: (method: string) => asked.filter((one) => one === method).length };
 }
 
 const settled = (work: Promise<void>) => { const state = { done: false, error: undefined as unknown }; void work.then(() => { state.done = true; }, (error) => { state.done = true; state.error = error; }); return state; };
@@ -320,3 +321,37 @@ test('called again while the first start still waits for the link: one call, and
   assert.deepEqual([p.opened, p.left, p.mics()], [['call_1'], [], 1]);
   assert.equal(realtimeChat.peek(), CHAT);
 });
+
+test('7.1.19: a call opened by this device in which none of its voices starts is left again, as one nobody hung up', async () => {
+  const called = phone([], true);
+  called.deafen();
+  await startCall(CHAT, undefined, called.deps);
+  assert.deepEqual([called.opened, called.left, called.dropped], [['call_1'], ['call_1'], ['call_1']], 'Call');
+  const picked = phone([], true, 'call_picked');
+  picked.deafen();
+  await startOpened(CHAT, 'call_picked', picked.deps);
+  assert.deepEqual([picked.left, picked.dropped], [['call_picked'], ['call_picked']], 'the call sheet, which opens the call first');
+});
+
+test('7.1.19: a ring is not taken by a device that cannot hear the person: it says why, and rings on at the others', async () => {
+  const p = phone([], true, 'call_ring');
+  p.deafen();
+  await assert.rejects(startCall(CHAT, 'call_ring', p.deps), /No microphone here/);
+  assert.deepEqual(p.asked.filter((method) => ['calls.start', 'calls.realtimeOpen', 'calls.decline', 'calls.end'].includes(method)), []);
+});
+
+for (const [name, second, dropped] of [
+  ['another Join that finds no microphone takes its place', (p: ReturnType<typeof phone>) => { p.deafen(); return assert.rejects(joinCall(CHAT, 'call_run', p.deps), /No microphone here/); }, ['call_run']],
+  ['the person hangs up', async () => { stopRealtime(CHAT); }, []],
+] as const) {
+  test(`7.1.19: the link breaks under a Join the PC took, then ${name}: the call is left, ${dropped.length ? 'nobody hung up' : 'as a hang-up'}`, async () => {
+    const p = phone(['calls.start'], true, 'call_run');
+    const first = settled(joinCall(CHAT, 'call_run', p.deps));
+    await flush();
+    await second(p);
+    rpc.status.value = 'open';
+    await flush();
+    assert.deepEqual([first.done, first.error], [true, undefined]);
+    assert.deepEqual([p.left, p.dropped], [['call_run'], dropped]);
+  });
+}

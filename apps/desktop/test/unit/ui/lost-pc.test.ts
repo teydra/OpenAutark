@@ -8,7 +8,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
-import { heldElsewhere, leaveCall, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
+import { heldElsewhere, leaveCall, notStarted, START_LOST, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
 import { staying } from '../../../src/ui/chat/call/stay.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
@@ -44,10 +44,10 @@ function device(mic: Promise<void> = Promise.resolve()) {
   const lists = (on: boolean) => { pc.list = on ? [{ callId: CALL, state: 'running', holder: 'device:dev_phone' }] : []; pc.changed(); };
   const later = (ms: number) => { pc.now += ms; for (const fn of pc.ticks) fn(); };
   const deps = {
-    call: async (method: string, params: { callId?: string }) => {
+    call: async (method: string, params: { callId?: string; dropped?: true }) => {
       asked.push(method);
       if (rpc.status.peek() !== 'open') throw new Error(NOT_SENT_PHONE);
-      arrived.push(method === 'calls.end' ? `${method} ${params.callId}` : method);
+      arrived.push(method === 'calls.end' ? `${method} ${params.callId}${params.dropped ? ' dropped' : ''}` : method); // dropped: nobody hung up
       if (method === 'calls.start') return { callId: CALL, holder: 'device:dev_phone', voice: { engine: 'codex-live', transport: 'webrtc' } };
       if (method === 'calls.recent' && pc.row === 'refused') throw new Error('Unknown method'); // a PC on an older Autark
       if (method === 'calls.recent') return { calls: [{ callId: 'call_other', state: 'running' }, pc.row === 'lost' ? { callId: CALL, state: 'ended', lost: true } : { callId: CALL, state: pc.row }] };
@@ -89,7 +89,7 @@ test('a live voice whose PC is gone: it ends by itself after the grace, the micr
   assert.deepEqual(d.hangUps(), [], 'no PC, nobody to tell');
   rpc.status.value = 'connecting';
   rpc.status.value = 'open';
-  assert.deepEqual(d.hangUps(), [`calls.end ${CALL}`], 'told in the moment the link is up, before anything else goes out');
+  assert.deepEqual(d.hangUps(), [`calls.end ${CALL} dropped`], 'told in the moment the link is up, before anything else goes out');
   await flush();
   rpc.status.value = 'closed';
   rpc.status.value = 'open';
@@ -146,7 +146,7 @@ test('the PC goes while the microphone is still being allowed: the call ends, an
 
 test('the page is on another PC, which finds the first one gone and takes the call out of its list: the live voice ends, says why and leaves the call; a call its own PC ended because this device stayed away says so too (2.1.217); one that was hung up, or that the PC cannot tell about, goes quietly', async () => {
   rpc.status.value = 'open';
-  for (const [row, reason, left] of [['running', CALL_LOST, [`calls.end ${CALL}`]], ['lost', CALL_LOST, []], ['ended', undefined, []], ['refused', undefined, []]] as const) {
+  for (const [row, reason, left] of [['running', CALL_LOST, [`calls.end ${CALL} dropped`]], ['lost', CALL_LOST, []], ['ended', undefined, []], ['refused', undefined, []]] as const) {
     const d = device();
     await d.start();
     d.lists(true);
@@ -172,7 +172,7 @@ test('the call left the list and the link breaks before the PC can say why: the 
   assert.deepEqual([d.track.stopped, d.ended, d.hangUps()], [true, [CALL_LOST], []]);
   rpc.status.value = 'open';
   await flush();
-  assert.deepEqual([d.ended, d.hangUps()], [[CALL_LOST], [`calls.end ${CALL}`]]);
+  assert.deepEqual([d.ended, d.hangUps()], [[CALL_LOST], [`calls.end ${CALL} dropped`]]);
 });
 
 test('the watch counts only a link that was up, and its end stops it', (t) => {
@@ -334,4 +334,11 @@ test('8.1.22: a voice that did not connect gives its call up only when the PC na
   assert.equal(await heldElsewhere(says(() => ({ calls: [] })), CALL, ME), false, 'not listed');
   assert.equal(await heldElsewhere(says(() => ({ sdp: 'v=0' })), CALL, ME), false, 'an answer it cannot read');
   assert.equal(await heldElsewhere(says(() => { throw new Error(NOT_SENT_PHONE); }), CALL, ME), false, 'no answer');
+});
+
+test('7.1.19: the live voice of a call ended and its voice conversation finds no link: the person reads that the call ended, not that it did not start', () => {
+  const said = (error: Error, goesOn: boolean) => { const { error: why, title, stays } = notStarted(error, goesOn); return [title, (why as Error).message, stays]; };
+  assert.deepEqual(said(new Error(START_LOST), true), ['Call ended', CALL_LOST, true]);
+  assert.deepEqual(said(new Error(START_LOST), false), ['Conversation could not start', START_LOST, false]);
+  assert.deepEqual(said(new Error('No microphone here.'), true), ['Conversation could not start', 'No microphone here.', false]);
 });
