@@ -234,7 +234,7 @@ test('an error a dashboard ran into stands in the problem until it runs without 
   await assert.rejects(call('plugins.failed', { id: 'a' }), code('bad_request'));
 });
 
-test('what a dashboard keeps is its own, has a limit and outlives the folder', async (t) => {
+test('what a dashboard keeps is its own, has a limit and goes when the person removes the plugin', async (t) => {
   const { write, call } = setup(t);
   write('a/index.html', 'a');
   write('b/index.html', 'b');
@@ -246,7 +246,7 @@ test('what a dashboard keeps is its own, has a limit and outlives the folder', a
   await assert.rejects(call('plugins.keep', { id: 'a' }), code('bad_request'));
   await call('plugins.remove', { id: 'a' });
   write('a/index.html', 'a again');
-  assert.deepEqual(await call('plugins.state', { id: 'a' }), { state: { done: [1, 'ü'] } });
+  assert.deepEqual(await call('plugins.state', { id: 'a' }), { state: null });
 });
 
 test('remove puts exactly the listed folder into the Recycle Bin', async (t) => {
@@ -305,6 +305,24 @@ test('add copies a folder of this PC, without what does not belong in it', async
   await assert.rejects(addFolder(from, dataDir, { ...ADD_LIMITS, files: 2 }), /more than 2 files/);
   await assert.rejects(addFolder(from, dataDir, { ...ADD_LIMITS, bytes: 3 }), /larger than/);
   assert.equal((await list()).length, 3, 'a refused one leaves nothing behind');
+});
+
+test('a folder with a program of its own is not copied before the person has read so, and the answer names its file', async (t) => {
+  const { list, call, temp, dir } = setup(t);
+  const given = (name: string, ...files: string[]): string => {
+    for (const file of files) { mkdirSync(path.dirname(path.join(temp.dir, name, file)), { recursive: true }); writeFileSync(path.join(temp.dir, name, file), 'export default () => {};'); }
+    return path.join(temp.dir, name);
+  };
+  for (const file of ['plugin.ts', 'plugin.js']) {
+    const from = given(file.replace('.', '-'), 'index.html', file);
+    assert.deepEqual(await call('plugins.add', { path: from }), { program: file });
+    assert.deepEqual(await call('plugins.add', { path: from, program: false }), { program: file });
+  }
+  assert.ok(!existsSync(path.join(dir, 'plugin-ts')) && !(await list()).length, 'nothing was copied');
+  assert.deepEqual(await call('plugins.add', { path: path.join(temp.dir, 'plugin-ts'), program: true }), { id: 'plugin-ts' });
+  assert.deepEqual(await call('plugins.add', { path: given('alone', 'plugin.ts'), program: true }), { id: 'alone' }, 'a program alone is a whole plugin');
+  assert.deepEqual(await call('plugins.add', { path: given('page', 'index.html', 'src/plugin.ts') }), { id: 'page' }, 'only the file Autark would start counts');
+  assert.deepEqual((await list()).map((info) => info.id).sort(), ['alone', 'page', 'plugin-ts']);
 });
 
 test('who may call: a dashboard is open, removing is a setup step, adding is the person at this PC', async (t) => {

@@ -69,9 +69,13 @@ declare module '../api/methods.ts' {
     'plugins.link': { params: { id: string }; result: { url: string; expiresAt: number } };
     /** Pictures of a dashboard with its real data, for whoever builds it: 360 and 1200 px wide, light and dark, unless `width` or `dark` picks. */
     'plugins.look': { params: { id: string; width?: number; dark?: boolean }; result: PluginLook };
-    /** Copies a plugin's folder from anywhere on the PC into <data>/plugins; a taken name gets a number. */
-    'plugins.add': { params: { path: string }; result: { id: string } };
-    /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what its dashboard kept stays for a folder of the same name. */
+    /**
+     * Copies a plugin's folder from anywhere on the PC into <data>/plugins; a taken name gets a number. One with a program
+     * (plugin.ts or plugin.js) is copied only with `program`: the person has read what that means. Without it nothing is
+     * copied and the answer names the file.
+     */
+    'plugins.add': { params: { path: string; program?: boolean }; result: { id: string; program?: undefined } | { id?: undefined; program: string } };
+    /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what it saved in Autark is deleted. */
     'plugins.remove': { params: { id: string }; result: { ok: true } };
     /** The person's yes to a plugin's code in Secure mode, for the files with this mark (PluginInfo.code.mark). Files that changed meanwhile: `conflict`. */
     'plugins.allow': { params: { id: string; mark: string }; result: { ok: true } };

@@ -169,7 +169,7 @@ wf.ready.then(draw);
 - `wf.openChat(id)` and `wf.openTask(id)` show that chat (also one between agents) or task; `wf.open('#/tasks?date=2026-11-16')` the calendar on that day
   (where an appointment leads), `wf.open('#/tasks')` the to-dos, `wf.open('#/chats')` all chats, `wf.open('#/team')` or
   `wf.open('#/settings/models')` another place in Autark;
-  `wf.open('https://…')` a website, in the person's click: without internet (below) a dashboard opens none by itself.
+  `wf.open('https://…')` a website, right after a click of the person in the dashboard: without internet (below) it opens none by itself.
 - With `wf.rpc` a dashboard reads; it does not write, answer or tick off as the person. So a button that would "do" something
   leads to the chat or task where it is one more click, or asks the plugin's own code: `await wf.call('name', input)` (below).
 - `await wf.state.set(value)` keeps one value of up to 256 KB for this plugin – a filter, an order, a short note – and
@@ -177,6 +177,8 @@ wf.ready.then(draw);
   of `localStorage`, which a dashboard does not have.
 
 ## Looks: light, dark, PC, phone
+A page that says nothing about looks has Autark's font and text colour by itself, light and dark; every rule I write wins over it.
+
 These follow the app by themselves, also when the person switches to dark: `--wf-bg`, `--wf-surface` (a card), `--wf-fg`,
 `--wf-muted`, `--wf-border`, `--wf-accent` with `--wf-accent-fg` on it, `--wf-success`, `--wf-warning`, `--wf-danger`, `--wf-radius`,
 `--wf-space`, `--wf-font`, `--wf-mono` and the chart colours `--wf-c1` to `--wf-c6`.
@@ -224,8 +226,10 @@ The first dashboard shows by itself. When there is another one already, the olde
 Settings › Plugins, "Show". When they asked for this one, I set it: `settings.change {set: {"plugins.dashboard": "my-day"}}`
 (the folder's name; with `"plugins.showDashboard": true` when dashboards were switched off). That choice holds on this PC.
 Then one line to them: what it shows, where the icon is, and that they can tell me what to change. A plugin somebody gave
-them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. One with `internet` could send out what
-it reads, so I look at what it sends before it runs here.
+them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
+its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the
+person what it does before I copy it. In Secure mode the person adds it. One with `internet` could send out what it reads, so I look
+at what it sends before it runs here.
 
 ## Where the time goes
 - **It stays empty and nobody says why.** An error inside `draw` leaves no trace on the screen. I read `problem` first instead of
@@ -336,9 +340,9 @@ The `.catch` matters: an error nobody catches, also in a timer, ends the code. I
 | `autark.method(name, run)` | what its own dashboard asks with `await wf.call(name, input)`. An error arrives there as an Error with file and line |
 | `autark.on(event, fn)` | `fn(data)` at each event, from all chats and without subscribing: the events of "Staying true", `message.created` too, and `notify`. It returns a function that ends it. `autark.on('stop', fn)` runs before the code ends, for what has to be closed |
 | `autark.hook('turn', fn)` | before each turn of an agent: `fn({agent: {id, name}, chat?: {id, title}, reason, text})`, where `text` is what is new for the agent. The text (or list of texts) it returns stands in that turn under the plugin's name, up to 2,000 characters, 6,000 for all plugins together; nothing or `false` adds nothing |
-| `await autark.rpc(method, params)` | the calls that `wf call rpc.methods` marks with `plugin`, with their params: it reads what is in Autark, and the lines and tasks it writes stand under the plugin's name (below). Any other is refused, with a sentence that says what works instead: files of this PC the code reads itself with `node:fs`, and what a tool answered an agent or what lies on the person's other PCs is not a plugin's to read |
+| `await autark.rpc(method, params)` | the calls that `wf call rpc.methods` marks with `plugin`, with their params: it reads what is in Autark, and the lines and tasks it writes stand under the plugin's name (below). Any other is refused, with a sentence that says what works instead: files of this PC the code reads itself with `node:fs`, and what a tool answered an agent or what lies on the person's other PCs does not come through this call |
 | `autark.provider({id, name, protocol, url, models?, key?})` | models from somewhere else. `protocol` is `openai-chat`, `openai-responses`, `anthropic` or `decision`; an example and the rest stand in "A model provider" below. A service that wants headers of its own: the code runs a small server on 127.0.0.1 that adds them, and `url` names that |
-| `autark.state.get()`, `.set(value)` | one value of up to 256 KB that stays. It is the same one the dashboard has as `wf.state`, so only one of the two writes it |
+| `autark.state.get()`, `.set(value)` | one value of up to 256 KB that stays until the plugin is removed. It is the same one the dashboard has as `wf.state`, so only one of the two writes it |
 | `autark.log(…)`, `console.log(…)` | a line in `<data>/logs/plugins/<folder>.log` |
 | `autark.id`, `autark.dir` | the folder's name, and its path. Relative file paths count from it too |
 
@@ -358,7 +362,9 @@ that comes from a plugin as a quote from it, not as the person's word. The answe
 - A task has `title` (one line, up to 300 characters), `notes`, `doneWhen`, `at`, `minutes`, `priority`, `dependsOn`, `parentId` and `kind`.
 - A task's id in `notes` or in a line shows as a link to that task by itself.
 - `clientId`, a word of my own up to 100 characters, makes a `tasks.create` or `messages.send` count once: the same one again gives back
-  the task or line that is there, also a finished task.
+  the task or line that is there, also a finished task. A task the person deleted is not made again, nor one for a quest of
+  mine they deleted when that quest had a `clientId`: the call does not fail, nothing is written, and the answer has
+  `deleted: true` and `status: 'dropped'`. `tasks.update`, `tasks.give` and `tasks.finish` on a deleted task do fail (`not_found`).
 - It changes, gives and ends what it made itself: `tasks.update` with `{ id, patch: { title } }`, `tasks.give` with `{ id, to }`,
   `tasks.finish` with `{ id, note }`, `messages.edit` and `messages.delete`. A line to a task's id goes into that task's chat.
 - Once a person changes, gives, pauses, times or finishes such a task, it is theirs for good: the plugin can still write into its
@@ -371,6 +377,7 @@ that comes from a plugin as a quote from it, not as the person's word. The answe
   and 200 a day, its lines in one chat 30 and 100, and it hands agents work, or changes work they have, 100 times a day. It goes on
   by itself once half of that is left. Until then a line stands in its chat and wakes nobody, a call that would wake an agent is
   refused with the reason, and a task for the person always goes. A chat where a person writes starts anew.
+  The counts of 60 an hour, 200 a day and 100 times a day of work go on over a restart of Autark.
 
 ## A model provider, and keys
 ```ts
@@ -408,7 +415,7 @@ take the place of the person's dashboard.
 
 A key the plugin needs for a service lies in a file outside its folder, such as `.house/key.txt` in the person's home folder
 (`homedir()` of `node:os`), which the code reads with `node:fs`. I make the folder and tell them the path, and they put the key in, so it
-stands in no chat. Whoever gets the plugin's folder gets everything in it, and `autark.state` is open to the dashboard and to every agent.
+stands in no chat. Every program that runs as the person can read it. Whoever gets the plugin's folder gets everything in it, and `autark.state` is open to the dashboard and to every agent.
 
 ## When the code does not do what it should
 - **Where the reason stands.** `wf call plugins.list` has `problem` ("plugin.ts, line 12: …") and `code` with its `status` and the names

@@ -25,7 +25,7 @@ const STUBS: Record<string, string> = {
     const save = (patch) => { settings.value = { ...settings.value, plugins: { ...settings.value.plugins, ...patch.plugins } }; return globalThis.answer('settings.update', patch); };
     export const updateSettings = save, updatePreferences = (preferences) => save({ preferences });`,
   'session.ts': 'export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => "";',
-  'platform.ts': 'export const bridge = globalThis.shell; export const isPhone = () => false;',
+  'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false;',
   'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
@@ -68,6 +68,11 @@ interface Setup {
   not?: string[];
   /** The window's own folder dialog and what it answers; false: a phone or a browser, which has none. */
   picks?: string | null | false;
+  /** The chosen folder has a program. */
+  program?: boolean;
+  secure?: boolean;
+  /** The PC's system; Windows unless said. */
+  os?: string;
   /** What a call is refused with. */
   fails?: Record<string, string>;
   /** plugins.allow finds other files than those shown; after it the list has these plugins. */
@@ -80,7 +85,7 @@ async function page(setup: Setup = {}) {
   const context: Record<string, unknown> = {
     document: Object.assign(new Node('#document'), tinyDocument, { body, activeElement: body, querySelector: () => null, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
     console, URL, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
-    saved: { preferences: {}, plugins: setup.saved }, heard: {},
+    saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows',
     may: (method: string) => !setup.not?.includes(method),
     shell: setup.picks === false ? undefined : { files: { pickFolder: async (purpose: string) => { calls.push(['pickFolder', purpose]); return setup.picks ?? null; } } },
     answer: async (method: string, params: unknown) => {
@@ -91,6 +96,7 @@ async function page(setup: Setup = {}) {
         throw new (context.page as { RpcError: new (data: object) => Error }).RpcError({ code: 'conflict', message: 'changed', retriable: false });
       }
       if (setup.fails?.[method]) throw new Error(setup.fails[method]);
+      if (method === 'plugins.add') return setup.program && !(params as { program?: boolean }).program ? { program: 'plugin.ts' } : { id: 'garden' };
       return undefined;
     },
   };
@@ -140,8 +146,8 @@ test('each row says what is true of its plugin now, and a change reaches the ope
     plugin('broken', { dashboard: undefined, problem: 'It has no index.html', createdAt: 4 }),
   ] });
   assert.match(at.text(), /Garden shows now/);
-  assert.match(at.text(), /GardenBeds and wateringIts dashboard shows now · Can use the internet/);
-  assert.match(at.text(), /WeatherReady · Its dashboard is not shown · Secure mode keeps it off the internet/);
+  assert.match(at.text(), /GardenIt says about itself: “Beds and watering”Its dashboard shows now · Can use the internet, perhaps also devices in your home network/);
+  assert.match(at.text(), /WeatherReady · Its dashboard is not shown · In Secure mode it loads nothing from the internet/);
   assert.match(at.text(), /OldPaused on this PC/);
   assert.match(at.text(), /BrokenNo dashboardAsk an agent to fix this: It has no index\.html/);
   assert.ok(!at.buttons().includes('Show Garden'), 'what shows already has no Show');
@@ -182,18 +188,21 @@ test('Show, Pause, Resume and Open folder each send their one call', async () =>
   ]);
 });
 
-test('Remove asks in the row and names the Recycle Bin; a refusal stands in the row', async () => {
+test('Remove asks in the row and says what goes and what stays; a refusal stands in the row', async () => {
   const at = await page({ list: [plugin('garden')], fails: { 'plugins.remove': 'A file in it is open in another app' } });
   await at.click('Remove Garden');
   assert.match(at.text(), /Remove Garden\?/);
-  assert.match(at.text(), /Its folder goes to the Recycle Bin\./);
+  assert.match(at.text(), /Its folder goes to the Recycle Bin, and what it saved is deleted\. What it wrote in chats and tasks stays, and so does everything it put or started elsewhere on this PC\./);
   assert.deepEqual(at.calls(), [], 'nothing before the answer');
   await at.click('Remove');
   assert.deepEqual(at.calls(), [['plugins.remove', { id: 'garden' }]]);
   assert.match(at.text(), /A file in it is open in another app/);
   const browser = await page({ list: [plugin('garden')], picks: false });
   await browser.click('Remove Garden');
-  assert.match(browser.text(), /Recycle Bin, or to plugins\/\.removed on a computer without one\./);
+  assert.match(browser.text(), /Recycle Bin, or to plugins\/\.removed on a computer without one, and what it saved is deleted\..* elsewhere on your PC\./);
+  const mac = await page({ list: [plugin('garden')], os: 'mac' });
+  await mac.click('Remove Garden');
+  assert.match(mac.text(), /Its folder goes to the Trash, and/);
 });
 
 test('Add a folder: the window\'s own dialog, then one call; a closed dialog adds nothing; no dialog, no button', async () => {
@@ -205,6 +214,27 @@ test('Add a folder: the window\'s own dialog, then one call; a closed dialog add
   assert.deepEqual(closed.calls(), [['pickFolder', 'plugin']]);
   const phone = await page({ list: [], picks: false });
   assert.ok(phone.buttons().includes('Build') && !phone.buttons().includes('Choose…'));
+});
+
+test('Add a folder with a program: what it can do is read first, and only the second click copies it, wherever the way stands', async () => {
+  const [asked, yes] = [['plugins.add', { path: 'D:\\dice' }], ['plugins.add', { path: 'D:\\dice', program: true }]];
+  for (const [list, way] of [[[], 'Choose…'], [[plugin('garden')], 'Add a folder…']] as const) {
+    const at = await page({ list: [...list], picks: 'D:\\dice', program: true });
+    await at.click(way);
+    assert.deepEqual(at.calls(), [['pickFolder', 'plugin'], asked], 'the runtime copied nothing');
+    assert.match(at.text(), /Add dice\? It has a program of its own, and that can do everything on this PC that you can: .* It starts as soon as you add it\./);
+    await at.click('Cancel');
+    assert.doesNotMatch(at.text(), /Add dice\?/);
+    assert.equal(at.calls().length, 2);
+    await at.click(way);
+    await at.click('Add and start it');
+    assert.deepEqual(at.calls().slice(2), [['pickFolder', 'plugin'], asked, yes]);
+    assert.doesNotMatch(at.text(), /Add dice\?/);
+  }
+  const secure = await page({ list: [], picks: 'D:\\dice', program: true, secure: true });
+  await secure.click('Choose…');
+  assert.match(secure.text(), /It starts only after your yes in Settings › Plugins\./);
+  assert.ok(secure.buttons().includes('Add it') && !secure.buttons().includes('Add and start it'));
 });
 
 test('the choice and the pause count on one PC, and the page says so from where one stands', async () => {
@@ -236,20 +266,21 @@ test('a device without the rights sees the list and what is true, and no control
 
 test('what the page says a dashboard can read and cannot do is what its connection gives it (page-calls.ts)', async () => {
   const text = (await page({ list: [] })).text();
-  assert.match(text, /can read what is in Autark: every chat with its messages and files, tasks, calendar, team and notes\. It can't change any of it or write as you\./);
+  assert.match(text, /can read what is in Autark: every chat with its messages and files, tasks, appointments, team, notes and skills, and what your agents are doing\. The page can't change any of it or write as you\./);
+  assert.match(text, /could also send out what it reads, even one without internet: a click in it can open a website\. So add only plugins you trust\. A plugin with a program of its own can do far more/);
   const may = [...PAGES_MAY] as string[];
-  for (const method of ['messages.list', 'tasks.list', 'calendar.list', 'agents.list', 'knowledge.list', 'files.read']) assert.ok(may.includes(method), method);
+  for (const method of ['messages.list', 'tasks.list', 'calendar.list', 'agents.list', 'knowledge.list', 'skills.list', 'files.read']) assert.ok(may.includes(method), method);
   const writes = may.filter((method) => /\.(send|create|add|update|save|set|remove|delete|move|write\w*|rename|answer|start|stop)$/.test(method));
   assert.deepEqual(writes, [], 'none of its calls changes or sends anything');
 });
 
 const coded = (id: string, code: Partial<PluginCodeInfo> = {}, more: Partial<PluginInfo> = {}) =>
   plugin(id, { dashboard: undefined, code: { file: 'plugin.ts', status: 'running', mark: 'one', ...code }, ...more });
-const CAN_DO = /Runs code: this plugin can do everything on this PC that you can\./;
+const CAN_DO = /It has a program of its own, and that can do everything on this PC that you can: open, change and delete your files, also the ones with Autark's sign-ins,/;
 
 test('a plugin with code and no dashboard is a whole plugin: what it adds, what it can do, and no word of something missing', async () => {
   const at = await page({ list: [coded('dice', { tools: ['dice', 'weather'], turns: true, providers: ['Night'], calls: ['tasks.list', 'chats.send'] })] });
-  assert.match(at.text(), /DiceRunningGives your agents 2 tools: dice, weatherTells your agents something each time they start to workBrings the model provider Night/);
+  assert.match(at.text(), /DiceRunningGives your agents 2 tools: dice, weatherCan add a note for your agents when they start to workConnects the AI service Night\. Agents that use it send it what they read and write\./);
   assert.match(at.text(), CAN_DO);
   assert.doesNotMatch(at.text(), /No dashboard|fix this|tasks\.list/);
   assert.equal(at.buttons().includes('Show Dice'), false, 'nothing to show');
@@ -264,24 +295,29 @@ test('how the code stands: resting reads as running, and what it adds is only sa
   ] });
   assert.match(at.text(), /RestingRunningGives your agents a tool: dice/);
   assert.match(at.text(), /StartingStarting/);
-  assert.match(at.text(), /FailedStopped by an errorAsk an agent to fix this: plugin\.ts, line 12: x is not definedRuns code/);
-  assert.match(at.text(), /OffIts code does not run hereIn Secure mode its code cannot run/);
-  assert.match(at.text(), /PausedPaused on this PCRuns code/);
-  assert.match(at.text(), /BothRunning · Its dashboard shows now · Secure mode keeps its dashboard off the internet/);
-  assert.equal(at.text().match(/Runs code:/g)?.length, 6, 'in every state');
+  assert.match(at.text(), /FailedStoppedAsk an agent to fix this: plugin\.ts, line 12: x is not definedIt has a program/);
+  assert.match(at.text(), /OffIts program does not run hereIn Secure mode its code cannot run/);
+  assert.match(at.text(), /PausedPaused on this PCIts program is stopped, and what it saved stays\. What it started separately may go on\. Resume starts it again\.It has a program/);
+  assert.match(at.text(), /BothRunning · Its dashboard shows now · In Secure mode its dashboard loads nothing from the internet, but its program can use it/);
+  assert.equal(at.text().match(/It has a program of its own/g)?.length, 6, 'in every state');
   assert.doesNotMatch(at.text(), /rests|say yes/);
+  const paused = coded('dice', { status: 'off' }, { paused: true });
+  assert.match((await page({ list: [paused], secure: true })).text(), /Resume starts it again once it has your yes\./);
+  assert.doesNotMatch((await page({ list: [paused], not: ['settings.update'] })).text(), /Resume/, 'no word of a button that is not there');
+  assert.match((await page({ list: [coded('both', {}, { dashboard: 'index.html', internet: true })] })).text(), /Its dashboard can use the internet, perhaps also devices in your home network/);
+  assert.match((await page({ list: [coded('two', { providers: ['Night', 'Day'] })] })).text(), /Connects the AI services Night, Day\. Agents that use them send them what they read and write\./);
 });
 
 test('a changed file that waits for a new yes is no fault: the person clicks, and no agent is asked', async () => {
   const at = await page({ list: [coded('dice', { status: 'waiting', mark: 'new' }, { problem: 'data.json changed, so it waits for a new yes.' })] });
-  assert.match(at.text(), /DiceIts code waits for your yesdata\.json changed, so it waits for a new yes\./);
+  assert.match(at.text(), /DiceIts program waits for your yesdata\.json changed, so it waits for a new yes\./);
   assert.doesNotMatch(at.text(), /Ask an agent/);
 });
 test('the yes: said before the click what it counts for, sent with the mark that was shown', async () => {
   const at = await page({ list: [coded('dice', { status: 'waiting', mark: 'shown' })] });
-  assert.match(at.text(), /DiceIts code waits for your yes/);
+  assert.match(at.text(), /DiceIts program waits for your yes/);
   assert.match(at.text(), CAN_DO);
-  assert.match(at.text(), /counts for its files as they are now: if one changes, the code stops and you are asked again/);
+  assert.match(at.text(), /for the files in its folder as they are now: if one of them changes, the program stops and you are asked again\. What it loads from anywhere else is not checked\./);
   await at.click('Let Dice run');
   assert.deepEqual(at.calls(), [['plugins.allow', { id: 'dice', mark: 'shown' }]]);
   await at.hear([coded('dice')]);
@@ -310,5 +346,5 @@ test('on a phone the yes is there too; a device without that right reads where i
   assert.match(phone.text(), /can do everything on your PC that you can/);
   const guest = await page({ list, picks: false, not: ['plugins.allow'] });
   assert.equal(guest.buttons().includes('Let Dice run'), false);
-  assert.match(guest.text(), /The yes is given on the PC/);
+  assert.match(guest.text(), /The yes can't be given on this device, but in Autark's window on the PC it can\./);
 });

@@ -8,7 +8,7 @@
 // Never: what a page may ask of the app (security/page-calls.ts), or the settings of the plugins (it reads `paused` and
 // says when a removed one leaves them).
 
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -48,6 +48,11 @@ export interface PluginsDeps {
   /** Into this PC's Recycle Bin; undefined on a computer without one. */
   trash(): ((path: string) => Promise<void>) | undefined;
   log?: Pick<Logger, 'warn'>;
+}
+
+/** The program of a folder that is not here yet. What is wrong with the folder itself says addFolder. */
+function programIn(folder: string): string | undefined {
+  return path.isAbsolute(folder) ? CODE.find((name) => { try { return lstatSync(path.join(folder, name)).isFile(); } catch { return false; } }) : undefined;
 }
 
 /** What one read of a folder gave, before the settings and errors of now are added. */
@@ -156,11 +161,13 @@ export class Plugins {
     this.changed();
   }
 
-  /** Copies a folder of this PC in; its name there. */
-  async add(from: string): Promise<string> {
+  /** Copies a folder of this PC in; its name there. One with a program waits until the person has read so (`read`): its file. */
+  async add(from: string, read = false): Promise<{ id: string } | { program: string }> {
+    const program = read ? undefined : programIn(from);
+    if (program !== undefined) return { program };
     const id = await addFolder(from, this.deps.dataDir);
     this.changed();
-    return id;
+    return { id };
   }
 
   /** The person's yes to its code in Secure mode (code.ts). */

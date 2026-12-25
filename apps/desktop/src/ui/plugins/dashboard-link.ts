@@ -5,7 +5,7 @@
 
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 
-export const LINK_NEEDS_CLICK = 'A dashboard without internet opens a website only when the person clicks its link.';
+export const LINK_NEEDS_CLICK = 'A dashboard without internet opens a website only right after the person clicked in it.';
 
 export function mayOpenLink(link: { inApp: boolean; plugin: Pick<PluginInfo, 'internet' | 'internetHeld'>; clicked: boolean }): boolean {
   return link.inApp || link.clicked || (link.plugin.internet && !link.plugin.internetHeld);

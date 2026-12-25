@@ -116,7 +116,7 @@ test('plugins in a browser: the plus, a folder as a dashboard, and Settings › 
   await pc.runs('First');
   assert.match(await frame.locator('#agents').textContent(), /^\d+$/);
   assert.equal(await frame.locator('#state').textContent(), 'null');
-  assert.match(await frame.locator('#alone').textContent(), /only when the person clicks/);
+  assert.match(await frame.locator('#alone').textContent(), /only right after the person clicked in it/);
   assert.equal(await frame.locator('#fetched').textContent(), 'blocked');
   assert.deepEqual(asked, [], 'nothing left the dashboard');
   assert.equal((await rpc.call('plugins.list'))[0].problem, undefined);

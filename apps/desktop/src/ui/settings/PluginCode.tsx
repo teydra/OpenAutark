@@ -1,4 +1,4 @@
-// Settings › Plugins, the lines of a plugin with code of its own (plugin.ts or plugin.js): what it adds, what it can do on the
+// Settings › Plugins, the lines of a plugin with a program of its own (plugin.ts or plugin.js): what it adds, what it can do on the
 // PC, and in Secure mode the person's yes to exactly the files that were shown (plugins.allow). That it rests between two
 // calls is no news for a person: resting reads as running.
 // Owns: these lines, their words and that yes. Never: worded as a limit – nothing holds a plugin's code back; the calls it has
@@ -9,25 +9,23 @@ import type { PluginCodeInfo, PluginInfo } from '../../shared/api/methods-plugin
 import { rpc } from '../lib/rpc.ts';
 import { RpcError } from '../lib/rpc-error.ts';
 import { can } from '../lib/session.ts';
-import { readPlugins } from '../plugins/plugins.ts';
+import { mayChange, readPlugins } from '../plugins/plugins.ts';
+import { PROGRAM_CAN, secureMode } from '../plugins/words.ts';
 import { Note, useInline } from './controls.tsx';
-import { thePc } from './place.ts';
 
-/** True of every plugin with code, in every mode. */
-const CAN_DO = `Runs code: this plugin can do everything on ${thePc} that you can. It can read all of Autark, such as every chat, task and calendar entry and what your agents are told to do, and send it out.`;
-const YES_COUNTS = 'It starts when you say yes. That counts for its files as they are now: if one changes, the code stops and you are asked again.';
+const YES_COUNTS = 'Its program starts when you say yes. Your yes is for the files in its folder as they are now: if one of them changes, the program stops and you are asked again. What it loads from anywhere else is not checked. What it adds to Autark shows here once it runs.';
 const CHANGED = 'Its files changed in the meantime, so nothing was allowed. A yes now counts for the new ones.';
 
 const STATE: Record<PluginCodeInfo['status'], string> = {
-  waiting: 'Its code waits for your yes',
-  off: 'Its code does not run here', // the problem line says why
+  waiting: 'Its program waits for your yes',
+  off: 'Its program does not run here', // the problem line says why
   starting: 'Starting',
   running: 'Running',
   resting: 'Running',
-  failed: 'Stopped by an error',
+  failed: 'Stopped',
 };
 
-/** How its code stands, in a few words. */
+/** How its program stands, in a few words. */
 export const codeState = (code: PluginCodeInfo): string => STATE[code.status];
 
 /** What it adds to Autark while it runs, one sentence each. */
@@ -36,9 +34,16 @@ function adds(code: PluginCodeInfo): string[] {
   const { tools = [], providers = [] } = code;
   return [
     ...(tools.length ? [`Gives your agents ${tools.length === 1 ? 'a tool' : `${tools.length} tools`}: ${tools.join(', ')}`] : []),
-    ...(code.turns ? ['Tells your agents something each time they start to work'] : []),
-    ...(providers.length ? [`Brings the model provider${providers.length === 1 ? '' : 's'} ${providers.join(', ')}`] : []),
+    ...(code.turns ? ['Can add a note for your agents when they start to work'] : []),
+    ...(providers.length === 1 ? [`Connects the AI service ${providers[0]}. Agents that use it send it what they read and write.`] : []),
+    ...(providers.length > 1 ? [`Connects the AI services ${providers.join(', ')}. Agents that use them send them what they read and write.`] : []),
   ];
+}
+
+/** While it is paused: what that stopped, what it leaves, and what Resume starts. */
+function pausedLine(): string {
+  const again = !mayChange() ? '' : secureMode() ? ' Resume starts it again once it has your yes.' : ' Resume starts it again.';
+  return `Its program is stopped, and what it saved stays. What it started separately may go on.${again}`;
 }
 
 export function PluginCode(props: { plugin: PluginInfo; code: PluginCodeInfo }) {
@@ -58,14 +63,15 @@ export function PluginCode(props: { plugin: PluginInfo; code: PluginCodeInfo }) 
   return (
     <>
       {adds(code).map((line) => <div key={line}>{line}</div>)}
-      <div>{CAN_DO}</div>
+      {plugin.paused && <div>{pausedLine()}</div>}
+      <div>{PROGRAM_CAN}</div>
       {code.status === 'waiting' && (
         <div class="plugin-yes">
           <div>{changed ? CHANGED : YES_COUNTS}</div>
           {yes.error && <Note tone="error">{yes.error}</Note>}
           {can('plugins.allow')
             ? <button type="button" class="button primary small" aria-label={`Let ${plugin.title} run`} disabled={yes.busy} onClick={allow}>Let it run</button>
-            : <Note>The yes is given on the PC</Note>}
+            : <Note>The yes can't be given on this device, but in Autark's window on the PC it can.</Note>}
         </div>
       )}
     </>

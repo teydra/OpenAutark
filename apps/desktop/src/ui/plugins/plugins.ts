@@ -57,7 +57,7 @@ export const chooseDashboard = (id: string): Promise<void> => updateSettings({ p
 
 export const showDashboard = (on: boolean): Promise<void> => updateSettings({ plugins: { showDashboard: on } });
 
-/** Paused: none of its code runs and its dashboard does not show; what it kept stays. */
+/** Paused: its program is stopped and its dashboard does not show. What it saved stays; what it started separately may go on. */
 export function pausePlugin(id: string, paused: boolean): Promise<void> {
   const others = (settings.value?.plugins?.paused ?? []).filter((entry) => entry !== id);
   return updateSettings({ plugins: { paused: paused ? [...others, id] : others } });

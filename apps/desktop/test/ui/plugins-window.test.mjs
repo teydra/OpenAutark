@@ -136,7 +136,7 @@ test('plugins: the plus explains, a folder is a dashboard in the bar', { timeout
   await runs('First');
   assert.match(await frame.locator('#agents').textContent(), /^\d+$/);
   assert.equal(await frame.locator('#state').textContent(), 'null');
-  assert.match(await frame.locator('#alone').textContent(), /only when the person clicks/);
+  assert.match(await frame.locator('#alone').textContent(), /only right after the person clicked in it/);
   assert.equal(await frame.locator('#fetched').textContent(), 'blocked');
   assert.deepEqual(asked, [], 'nothing left the dashboard');
   const [zone, drawn] = [await view.boundingBox(), await page.locator('.plugin-view iframe').boundingBox()];

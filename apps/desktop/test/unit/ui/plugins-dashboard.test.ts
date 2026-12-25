@@ -25,6 +25,7 @@ const STUBS: Record<string, string> = {
     export const updatePreferences = (patch) => { settings.value = { ...settings.value, preferences: { ...settings.value.preferences, ...patch } }; return globalThis.answer('preferences', patch); };`,
   'session.ts': 'export const can = (method) => globalThis.may(method);',
   'platform.ts': `export const bridge = globalThis.shell; export const platform = 'desktop';`,
+  'place.ts': `export const thePc = 'this PC';`,
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
   'toasts.ts': 'export const pushToast = (toast) => globalThis.answer("toast", toast.title); export const toastError = (error, title) => globalThis.answer("toast", title);',
   'Rail.tsx': 'export const destinations = { tasks: { open: () => globalThis.answer("open", "tasks") } };',
@@ -73,6 +74,9 @@ interface Setup {
   not?: string[];
   phone?: boolean;
   settingUp?: boolean;
+  /** The chosen folder has a program. */
+  program?: boolean;
+  secure?: boolean;
 }
 
 async function open(setup: Setup = {}) {
@@ -84,7 +88,7 @@ async function open(setup: Setup = {}) {
     console, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     navigator: {}, Image: class {},
     location: { hash: '', href: 'http://localhost/', origin: 'http://localhost' },
-    saved: { preferences: { pluginsIntroSeen: setup.seen }, plugins: setup.saved }, heard: {}, frames, loads: 0, settingUp: setup.settingUp === true,
+    saved: { preferences: { pluginsIntroSeen: setup.seen }, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, frames, loads: 0, settingUp: setup.settingUp === true,
     may: (method: string) => !setup.not?.includes(method),
     shell: setup.phone ? undefined : { files: { pickFolder: async () => 'D:\\given' } },
     answer: async (method: string, params: unknown) => {
@@ -93,6 +97,7 @@ async function open(setup: Setup = {}) {
         return setup.list ?? new Promise(() => {});
       }
       calls.push([method, params]);
+      if (method === 'plugins.add' && setup.program && !(params as { program?: boolean }).program) return { program: 'plugin.ts' };
       if (method === 'plugins.add') { setup.list = [...setup.list!, plugin('given', { createdAt: 5 })]; return { id: 'given' }; }
       return method === 'plugins.call' ? { value: 4 } : undefined;
     },
@@ -169,6 +174,41 @@ test('a folder that is added shows at once; a phone, which has no folder dialog,
   assert.match(phone.text(), /Add it in Autark on the PC/);
 });
 
+test('a folder with a program: what that can do is read first, and only the second click copies it', async () => {
+  const at = await open({ list: [], seen: true, program: true });
+  await at.click('Add a folder');
+  const asked = ['plugins.add', { path: 'D:\\given' }];
+  assert.deepEqual(at.calls(), [asked], 'the runtime copied nothing');
+  assert.match(at.text(), /Add given\?It has a program of its own, and that can do everything on this PC that you can: .* in every company on this PC, and send it out\. .* It starts as soon as you add it\./);
+  assert.deepEqual(at.buttons(), ['Cancel', 'Add and start it']);
+  await at.click('Cancel');
+  assert.match(at.text(), /Make Autark your own/);
+  assert.deepEqual(at.calls(), [asked]);
+  await at.click('Add a folder');
+  await at.click('Add and start it');
+  assert.deepEqual(at.calls(), [asked, asked, ['plugins.add', { path: 'D:\\given', program: true }], ['settings.update', { plugins: { dashboard: 'given', showDashboard: true } }]]);
+  assert.equal(at.frames.at(-1)?.src, 'wf-sandbox://plugin/given');
+});
+
+test('a folder with a program in Secure mode: adding starts nothing, and the words say so', async () => {
+  const at = await open({ list: [], seen: true, program: true, secure: true });
+  await at.click('Add a folder');
+  assert.match(at.text(), /It starts only after your yes in Settings › Plugins\./);
+  assert.deepEqual(at.buttons(), ['Cancel', 'Add it']);
+});
+
+test('a paused one always says that it is paused and that its program starts again; its own text is marked as its words', async () => {
+  const code = { file: 'plugin.ts', status: 'off', mark: 'one' } as const;
+  const list = [plugin('garden', { paused: true, about: 'Beds and watering' }), plugin('dice', { paused: true, about: 'Rolls', code, createdAt: 2 }), plugin('old', { createdAt: 3, about: 'Ready' })];
+  const saved = { paused: ['garden', 'dice'], showDashboard: false };
+  const at = await open({ list, saved, seen: true });
+  assert.match(at.text(), /Show GardenIt is paused\. This starts it again\. It says about itself: “Beds and watering”/);
+  assert.match(at.text(), /Show DiceIt is paused\. This starts it again, and its program too\. It says about itself: “Rolls”/);
+  assert.match(at.text(), /Show OldIt says about itself: “Ready”/);
+  const secure = await open({ list, saved, seen: true, secure: true });
+  assert.match(secure.text(), /Show DiceIt is paused\. This starts it again, and its program too once it has your yes\./);
+});
+
 test('a paused dashboard or one that is switched off is offered, and picking it brings it back', async () => {
   const at = await open({ list: [plugin('garden', { paused: true })], saved: { paused: ['garden'], showDashboard: false }, seen: true });
   await at.click('Show Garden');
@@ -199,7 +239,7 @@ test('the dashboard: it opens at its address, a change loads it again, and witho
 
 test("a website from a dashboard without internet waits for the person's click", async () => {
   const quiet = await open({ list: [plugin('garden')], seen: true });
-  await assert.rejects(() => quiet.frames[0]!.openLink('https://example.com/', false), /only when the person clicks/);
+  await assert.rejects(() => quiet.frames[0]!.openLink('https://example.com/', false), /only right after the person clicked in it/);
   await quiet.frames[0]!.openLink('#/tasks', false);
   assert.deepEqual(quiet.calls(), [['website', '#/tasks']]);
   const clicked = await open({ list: [plugin('garden')], seen: true });
