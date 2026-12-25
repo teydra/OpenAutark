@@ -30,13 +30,15 @@ test('the service leaves alone what it started, and its command line names only 
   assert.ok(!args.join(' ').includes('SOME_TOKEN'), 'other users can read a command line');
   assert.deepEqual(serviceArgs('/opt/$a', ['pid=$1', '/home/${USER}/$$'], {}).slice(-3), ['/opt/$a', 'pid=$$1', '/home/$${USER}/$$$$'], 'systemd reads variables in the arguments, not in the program');
   assert.ok(!serviceArgs('/bin/sh', [], env).join(' ').includes('ELECTRON_RUN_AS_NODE'), 'the app itself never starts as Node');
+  const screen = serviceArgs('/bin/sh', [], { DISPLAY: ':99', AUTARK_SCREEN: ':99' });
+  assert.ok(screen.includes('--setenv=DISPLAY=:99') && screen.includes('--setenv=AUTARK_SCREEN=:99'), 'our own screen never goes on without its mark: it would pass for a person\'s (host/linux-screen.ts)');
 });
 
 test('a screen that may be gone after the app: a virtual one, told by its server, and one outside this PC; the desktop\'s own stays', () => {
   const lock = { '/tmp/.X99-lock': '       812\n' }, xvfb = { '/proc/812/comm': 'Xvfb\n' }, desktop = { '/proc/7/comm': 'Xorg\n' };
-  const on = (display: string | undefined, files: Record<string, string>, platform = 'linux') => onPassingScreen(platform, display,
+  const on = (display: string | undefined, files: Record<string, string>, platform = 'linux', ours = '') => onPassingScreen(platform, display,
     (file) => { if (!(file in files)) throw new Error(`ENOENT ${file}`); return files[file]!; },
-    (dir) => ['self', 'uptime', ...Object.keys(files).filter((file) => file.startsWith(`${dir}/`)).map((file) => file.split('/')[2]!)]);
+    (dir) => ['self', 'uptime', ...Object.keys(files).filter((file) => file.startsWith(`${dir}/`)).map((file) => file.split('/')[2]!)], ours);
   const passing: Array<[string, string, Record<string, string>]> = [
     ['Xvfb', ':99', { ...lock, ...xvfb }],
     ['Xvfb, with the screen\'s number', ':99.0', { ...lock, ...xvfb }],
@@ -55,6 +57,8 @@ test('a screen that may be gone after the app: a virtual one, told by its server
     ['no X screen', undefined, { ...lock, ...xvfb }],
   ];
   for (const [name, display, files] of lasting) assert.equal(on(display, files), false, name);
+  assert.equal(on(':99', { ...lock, ...xvfb }, 'linux', ':99'), false, 'our own virtual one: the next start gets a new one');
+  assert.equal(on(':99', { ...lock, ...xvfb }, 'linux', ':98'), true, 'a virtual one beside a mark of another screen');
   assert.equal(on(':99', { ...lock, ...xvfb }, 'win32'), false);
   assert.equal(on('localhost:10.0', {}, 'darwin'), false);
 });

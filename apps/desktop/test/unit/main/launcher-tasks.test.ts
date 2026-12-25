@@ -18,8 +18,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { linuxScreen } from '../../../src/host/linux-screen.ts';
 import { sessionStart, windowsSignedInAt } from '../../../src/host/session-start.ts';
-import { HEADLESS_DISPLAY, applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
+import { applyLauncher, autostartFile, linuxAutostartEntry, linuxUnits, macLaunchAgent, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
 import { CRASH_DELAY, armDueStart, crashQuery, windowsTaskName, windowsTaskXml } from '../../../src/main/launcher-windows.ts';
 
 const MIN = 60_000;
@@ -363,11 +364,7 @@ test('b5 G2 a PC with no screen at all: the systemd service starts the app on Xv
   const line = linuxUnits({ name: 'Autark', executable: '/opt/a' }).service.split('\n').find((l) => l.startsWith('ExecStart='))!;
   const script = /^ExecStart=\/bin\/sh -c '(.*)' sh "\/opt\/a" --background --launcher$/.exec(line)![1]!;
   assert.doesNotMatch(script.replace(/\$\$/g, ''), /\$/, 'every $ doubled, so systemd leaves the variables to sh');
-  assert.equal(script.replace(/\$\$/g, '$'), `a="\${XDG_CONFIG_HOME:-\$HOME/.config}/autostart/autark.desktop"; ${HEADLESS_DISPLAY}`);
-  assert.match(HEADLESS_DISPLAY, /while \[ -e "\$a" \] && \[ \$i -lt 90 \] && \[ -z "\$DISPLAY"/, 'a sign-in start waits for the graphical session before choosing Xvfb');
-  assert.doesNotMatch(HEADLESS_DISPLAY, /'/, 'no single quote inside the quoted script');
-  assert.match(HEADLESS_DISPLAY, /-z "\$DISPLAY" \] && \[ -z "\$WAYLAND_DISPLAY"/);
-  assert.match(HEADLESS_DISPLAY, /! ls \/tmp\/\.X11-unix\/X\*/, 'an X server of anyone counts as a screen');
-  assert.match(HEADLESS_DISPLAY, /-nolisten tcp/);
-  assert.match(HEADLESS_DISPLAY, /exec "\$@"$/);
+  assert.doesNotMatch(script, /'/, 'no single quote inside the quoted script');
+  const wait = 'i=0; while [ -e "$a" ] && [ $i -lt 90 ] && ! real; do sleep 1; i=$((i+1)); done;'; // a sign-in start waits for the graphical session before choosing Xvfb
+  assert.equal(script.replace(/\$\$/g, '$'), `a="\${XDG_CONFIG_HOME:-$HOME/.config}/autostart/autark.desktop"; ${linuxScreen(wait)} exec "$@"`, 'then the same text as every other start (host/linux-screen.ts)');
 });
