@@ -1,4 +1,4 @@
-// Start on a PC that is off asks its person's other PCs (devices/sync/wake-near.ts, 11.1.22): each sends the wake-up packet
+// Start on a PC that is off asks its person's other PCs (devices/sync/wake-near.ts): each sends the wake-up packet
 // into its own network, by the addresses it learned itself. Only PCs of the same person ask and are asked, for a PC of that
 // person; whatever cannot help reads as "could not help"; Start names who sent it, or says in one sentence that nobody could.
 // Owns: these assertions, on real device rows and, at the end, over the real mesh. Never: sends a real packet (the socket and this machine's networks are played).
@@ -299,7 +299,7 @@ async function threeOfMine(t: TestContext) {
   const { low: tower, high: from } = await linkedPair();
   tower.mesh.updateSelf({ caps: { os: 'win32', macs: [card('14')] } });
   await settle();
-  const laptop = await makeNode('Notebook', 'http://10.0.0.3:47811');
+  const laptop = await makeNode('Laptop', 'http://10.0.0.3:47811');
   laptop.mesh.add(from.mesh.selfInfo(), { side: 'inviter' });
   from.mesh.add(laptop.mesh.selfInfo(), { side: 'joiner' });
   await until(() => linkedBoth(from, laptop), 'the second link');

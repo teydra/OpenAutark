@@ -1,4 +1,4 @@
-// Start on a PC that is off (11.1.22, CEO 24.12.2026: can Autark turn a PC on while its owner is far away?): the wake-up packet
+// Start on a PC that is off, also when its owner is far away: the wake-up packet
 // (wol.ts) is heard only in the network that PC is in, and the PC a phone is connected to may stand in another one. So my
 // other PCs that are on are asked to send it too, each into its own network.
 // - startOn: the Start button (devices.wake). First as ever (mesh.ts wake: its helper, then a packet from here); when no
