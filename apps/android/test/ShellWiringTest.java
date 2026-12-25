@@ -63,6 +63,7 @@ public final class ShellWiringTest {
         check(chrome.indexOf("PickedFiles.keep(activity, chosen") > 0 && chrome.indexOf("PickedFiles.keep(activity, chosen") < chrome.indexOf("callback.onReceiveValue(kept)")
                 && !chrome.contains("onReceiveValue(shared)") && !chrome.contains("onReceiveValue(readable"), "picked and shared files are copied before the page gets an address");
         check(picked.contains("parts.get(0).matches(\"\\\\d+-\\\\d+\")") && picked.contains("!\"r\".equals(mode)") && picked.contains("\"data\""), "the copies: only their own folders, read only, never a path from a name");
+        check(picked.indexOf("if (copied < size) throw") > 0 && picked.indexOf("if (copied < size) throw") < picked.indexOf("return new Uri.Builder()"), "a copy that ended early is never handed to the page as the whole file");
         String port = source("NativePort.java");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
         // 21.12.2026 (task 2.1.75): a 0.3.71/0.3.72 PC answered the phone's "Count my use anonymously" off with on:true, carried:true,

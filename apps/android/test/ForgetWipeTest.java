@@ -124,6 +124,9 @@ public final class ForgetWipeTest {
         check(kept.contains("UseService.forgetDraft(context, gone)"), "the bubble's draft and its outbox entries for that origin go with the company");
         check(kept.contains("CaptureFiles.clear(context)") && between(capture, "static void clear(", "private static File dir(").contains("file.delete()"), "captures not uploaded yet go");
         check(kept.contains("PickedFiles.clear(context)") && kept.indexOf("if (front) {") < kept.indexOf("PickedFiles.clear(context)") && between(source("PickedFiles.java"), "static void clear(", "private static void dropOld(").contains("drop(folder)"), "the copies of picked files go too");
+        String clearPicked = between(source("PickedFiles.java"), "static void clear(", "private static void dropOld(");
+        check(clearPicked.indexOf("CLEARED.incrementAndGet();") > 0 && clearPicked.indexOf("CLEARED.incrementAndGet();") < clearPicked.indexOf("listFiles()")
+                && source("PickedFiles.java").contains("if (told.get() || CLEARED.get() != cleared) drop("), "a copy still running during Forget does not stay either");
         check(kept.contains("AppNotices.clear(context)") && kept.contains("if (front) ShareIn.clear();") && kept.indexOf("if (front) {") < kept.indexOf("CaptureFiles.clear(context)"), "its notices and a pending share go – only with the company on screen, else they are another one's (2.1.118)");
         check(kept.contains("ForgetTargets.dropNow(new ForgetTargets.Bubble()") && kept.contains("bubble.getAll().keySet()") && kept.contains("}, journal, rows, company)") && !kept.contains("isTargetKey"), "N5: the bubble's recipients of the forgotten company only – another company's target stays");
 

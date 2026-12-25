@@ -3,8 +3,8 @@
 // browser notes a file's date when it gets the address and refuses every later read once that date differs. Measured on an
 // emulator: 1 of 20 fresh picks from Android's photo picker was never readable, however long one waited; its date stood 20 ms
 // later at the next pick, which was fine. A file that can't be copied (too large, no room, too slow, not readable) keeps its
-// own address, as before. Copies older than KEEP_MS go at the next pick. Never: exported, written to through its address, or a
-// path built from a file's name.
+// own address, as before. A copy nobody was given goes at once, one older than KEEP_MS at the app's start or the next pick.
+// Never: exported, written to through its address, shorter than what its app said, or a path built from a file's name.
 package com.teydralab.autark.android;
 
 import android.content.ContentProvider;
@@ -43,6 +43,8 @@ public final class PickedFiles extends ContentProvider {
     private static final long SAY_MS = 1_000;
     private static final long WAIT_MS = 10_000;
     private static final AtomicLong COUNT = new AtomicLong();
+    /** Goes up with every clear(), so a copy still running then is noticed. */
+    private static final AtomicLong CLEARED = new AtomicLong();
 
     /** `then` runs once, on the main thread, with an address for each given file in its order: the copy's, else the file's own. */
     static void keep(Context context, List<Uri> given, Consumer<Uri[]> then) {
@@ -60,12 +62,16 @@ public final class PickedFiles extends ContentProvider {
         };
         main.postDelayed(say, SAY_MS);
         main.postDelayed(tell, WAIT_MS);
+        long cleared = CLEARED.get();
         Thread copy = new Thread(() -> {
             try {
                 dropOld(app);
-                for (int i = 0; i < out.length() && !told.get(); i++) {
+                for (int i = 0; i < out.length() && !told.get() && CLEARED.get() == cleared; i++) {
                     Uri own = copy(app, out.get(i), told);
-                    if (own != null) out.set(i, own);
+                    if (own == null) continue;
+                    // The page was answered without it, or the phone was forgotten meanwhile: nobody gets this copy, so it does not stay.
+                    if (told.get() || CLEARED.get() != cleared) drop(new File(dir(app), own.getPathSegments().get(0)));
+                    else out.set(i, own);
                 }
             } finally {
                 main.post(tell);
@@ -91,7 +97,7 @@ public final class PickedFiles extends ContentProvider {
             String type = context.getContentResolver().getType(uri);
             File all = dir(context);
             if (!all.isDirectory() && !all.mkdirs()) return null;
-            long most = Math.min(MAX_BYTES, all.getUsableSpace() - ROOM_BYTES);
+            long most = Math.min(MAX_BYTES, (all.getUsableSpace() - ROOM_BYTES) / 2); // half: the page stores the file once more
             if (size > most) return null;
             folder = new File(all, System.currentTimeMillis() + "-" + COUNT.incrementAndGet());
             if (!folder.mkdir()) { folder = null; return null; }
@@ -105,7 +111,7 @@ public final class PickedFiles extends ContentProvider {
                     to.write(buffer, 0, n);
                 }
             }
-            if (copied == 0 && size > 0) throw new IOException("nothing came");
+            if (copied < size) throw new IOException("cut off"); // an app that dies while it hands a file over ends the stream without an error
             return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".picked").appendPath(folder.getName())
                     .appendPath(type == null || type.isEmpty() ? "application/octet-stream" : type).appendPath(name).build();
         } catch (IOException | RuntimeException failed) {
@@ -116,6 +122,7 @@ public final class PickedFiles extends ContentProvider {
 
     /** "Forget this phone": what was picked for the forgotten company goes now, like the camera's files. */
     static void clear(Context context) {
+        CLEARED.incrementAndGet(); // before the folders are listed: a copy that begins or ends after that drops itself
         File[] folders = dir(context).listFiles();
         if (folders != null) for (File folder : folders) drop(folder);
     }
@@ -143,7 +150,11 @@ public final class PickedFiles extends ContentProvider {
         return file.isFile() ? file : null;
     }
 
-    @Override public boolean onCreate() { return true; }
+    @Override public boolean onCreate() {
+        Context context = getContext();
+        if (context != null) new Thread(() -> dropOld(context), "autark-picked-old").start();
+        return true;
+    }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         File file = file(uri);
