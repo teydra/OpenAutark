@@ -4,14 +4,13 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import {
   barIn, barOf, orderKey, orderState, readOrder, readOrderKey, readReport, readReportKey, reportKey, type Address, type Order, type Scope,
 } from '../../../src/runtime/plugins/orders/order.ts';
 import {
-  concerns, decide, orderPasses, ranked, reaches, reportPasses, type CameBy, type Known, type Side,
+  concerns, decide, orderPasses, ranked, reaches, reportPasses, type CameBy,
 } from '../../../src/runtime/plugins/orders/rules.ts';
-import { person, device, company, COMPANY, on, of, PIN, ACCESS, order } from './order-helpers.ts';
+import { ACCESS, COMPANY, company, device, of, on, order, person, PIN } from './order-helpers.ts';
 
 test('an order reads back as it was written, and its key says where, what and who', () => {
   for (const scope of [COMPANY, on('ab_C-9'), of('per_cleo'), of('1.2.3')]) {
