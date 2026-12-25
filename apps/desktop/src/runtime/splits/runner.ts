@@ -283,6 +283,7 @@ export class SplitRunner {
   /** A split run ended (turn-finish of a split turn). */
   onRunEnd(splitId: string, end: SplitRunEnd): void {
     const split = this.core.repo.getSplit(splitId);
+    const paused = this.core.paused.delete(splitId); // the pause that cut it, if one did (stop.ts cutPart)
     if (!split) return;
     if (split.status !== 'running' || this.finishing.has(splitId)) {
       // Already ended (stopped while it ran) or a second report: its lane is done now – a worktree part's work is kept.
@@ -299,7 +300,7 @@ export class SplitRunner {
     // Its turn came to its end: what it had in its input is read. While a command of it runs, or has news, it may wait for that.
     const turnOver = goesOn || end.status === 'done' || end.unfinished === true || end.error === NOTHING_BACK;
     this.core.commands.ran(splitId, turnOver);
-    const stayed = back || held ? undefined : stayTurn(this.core, split, end, turnOver);
+    const stayed = back || held ? undefined : stayTurn(this.core, split, end, turnOver, paused);
     if (stayed === 'rests') {
       this.holds.clear(splitId);
       this.restarts.delete(splitId);

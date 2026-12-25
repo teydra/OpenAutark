@@ -123,20 +123,20 @@ for (const [name, act] of [
     assert.equal(w.starts(id), 1);
     assert.equal(w.group(groupId).status, 'settled');
   });
-
-  test(`its task is ${name} while it works: that turn runs to its end, then it is done`, async () => {
-    const w = stayWorld();
-    const { groupId, id } = resting(w);
-    w.says('Did last night work? Then close this.');
-    act(w);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(w.row(groupId).status, 'running');
-    assert.deepEqual(w.lanes.stopped, []);
-    w.lanes.end(id, 'done', { answer: 'Yes, and closed.' });
-    assert.equal(w.row(groupId).status, 'done');
-    assert.equal(w.stay(id), undefined);
-  });
 }
+
+test('its task is closed by the agent while it works: that turn runs to its end, then it is done', async () => {
+  const w = stayWorld();
+  const { groupId, id } = resting(w);
+  w.says('Did last night work? Then close this.');
+  w.s.tasks.finish(w.task, { status: 'done', summary: 'Done.' }, AVA);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(w.row(groupId).status, 'running');
+  assert.deepEqual(w.lanes.stopped, [], 'by a person it is cut: stay-cut.test.ts');
+  w.lanes.end(id, 'done', { answer: 'Yes, and closed.' });
+  assert.equal(w.row(groupId).status, 'done');
+  assert.equal(w.stay(id), undefined);
+});
 
 test('its task goes to a colleague: it ends, and nothing left there wakes the main part', async () => {
   const w = stayWorld();

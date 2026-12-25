@@ -65,6 +65,8 @@ export class SplitCore {
   readonly shown = new Set<string>();
   /** Parts at work that their origin called back (agents.split_tell {end}), and whether with "wake". */
   readonly calledBack = new Map<string, boolean>();
+  /** Parts that stay whose turn a pause or stopped work is cutting, until that turn's end is here (stay-life.ts stayTurn). A restart in between puts the turn back anyway. */
+  readonly paused = new Set<string>();
   /** 2.1.177: the background commands parts started, until their end was read. */
   readonly commands: PartCommands;
 

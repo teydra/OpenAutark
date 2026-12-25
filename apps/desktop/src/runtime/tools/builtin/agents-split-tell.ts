@@ -186,7 +186,7 @@ export const tellTool = defineTool<Args>({
       group: { type: 'string', minLength: 1, maxLength: 80, description: "Default this thread's newest group; from a part, its own." },
       text: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.resultChars, description: `Read at its next step, or at its start; up to ${NOTE_CHARS} characters. With end from a part: the whole result.` },
       end: { type: 'string', enum: ['wake', 'quiet'], description: 'From a part: I am done, and this is how I come back. To a part: it ends now with what it has and comes back so.' },
-      stay: { type: 'string', maxLength: 80, description: 'A task or chat id: there I stay (to: "origin"), or the part I name does, also before it starts. A worktree I close or merge first. "" lets go of the place, and the part lives on.' },
+      stay: { type: 'string', maxLength: 80, description: 'A task or chat id: there I stay (to: "origin"), or the part I name does, also before it starts. Its own worktree is merged only once it ended. "" lets go of the place, and the part lives on.' },
       stop: { type: 'boolean', description: 'true ends it without its last words; to: "all" without group ends every group of this thread.' },
       model: { type: 'string', minLength: 1, maxLength: 200, description: 'From its next start; a part at work switches inside its turn where its engine allows.' },
       effort: { type: 'string', enum: [...EFFORT_ORDER] },

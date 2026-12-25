@@ -6,13 +6,16 @@
 //   turn over    – stayTurn: what the turn read is no longer new, and the row rests, in one transaction. A crash in between
 //                  must not leave a part that rests with its lines unread, nor one that reads them twice;
 //   place gone   – its task is finished ("over": lines left there are the main part's), or the chat is deleted or the task
-//                  somebody else's ("away": they are no longer this agent's). A turn at work runs to its end first; a part
-//                  that has rested before is done with its last words then, without another turn. One still on its first
-//                  piece of work only loses its place and goes on like any other part;
+//                  somebody else's ("away": they are no longer this agent's). A turn at work runs to its end first, unless a
+//                  person closed the task or gave it away: that cuts it, as it cuts the main part's (tasks/owners.ts stopRuns).
+//                  A part that has rested before is done with its last words then, without another turn. One still on its
+//                  first piece of work only loses its place and goes on like any other part – or ends, where a person cut it;
 //   ended        – freeEnded: a part that ended holds no place, else nobody answers there. One its agent's move stopped keeps
 //                  it while the agent lives on another PC, and until its hand-over is here (agents/move.ts, handover.ts);
 //   stops        – stopFor: for a pause and for a stop by task or chat a part belongs to the place where it stays, not to
-//                  the one it was split in. A stop there, or of all work, cuts its turn; the part itself rests.
+//                  the one it was split in. A stop there cuts its turn, the part rests, and what that turn was given counts as
+//                  read: the person saw it and said stop. A pause, or all work stopped, cuts it too, but there nobody said no
+//                  to that work: its lines and notes stay unread, and the next start has them again (toPause).
 // Owns: those rules and the kv rows 'split.left' (what its ended stays add to a part's result). Never: starts, stops or
 // ends a part (runner.ts and reconcile.ts act on the answers).
 
@@ -137,12 +140,27 @@ export function toRest(core: SplitCore, split: Split, read?: number): void {
   if (!core.commands.open(split.id)) core.rest(split); // unloading a session ends what its engine still runs for it
 }
 
+/** Its turn came to nothing: it has all it had, and rests as before. One on its first piece of work has that still to do. */
+function toBefore(core: SplitCore, split: Split): void {
+  core.deps.db.tx(() => {
+    fellBack(core.deps, split.id);
+    core.repo.updateSplit(split.id, { status: 'queued', attempts: 0, error: stayOf(core.deps.db, split.id)?.rests ? STAY_WAIT : undefined });
+  });
+}
+
+/** A pause, or all work stopped, cut its turn: that work goes on another time, with the same lines and notes. */
+export function toPause(core: SplitCore, split: Split): void {
+  toBefore(core, split);
+  if (!core.commands.open(split.id)) core.rest(split);
+}
+
 /**
- * A turn of the part is over. 'rests': it stays and is at rest now. 'done': it is done with its last words, whatever its
- * turn's end would say, because it had rested before and its place is gone, or its last turn had nothing more to say.
- * Undefined: it ends, is retried or goes on by the rules of every part. `over`: the turn came to its end (runner.ts turnOver).
+ * A turn of the part is over. 'rests': it stays, and its row waits for the next start. 'done': it is done with its last
+ * words, whatever its turn's end would say, because it had rested before and its place is gone, or its last turn had nothing
+ * more to say. Undefined: it ends, is retried or goes on by the rules of every part. `over`: the turn came to its end
+ * (runner.ts turnOver); `paused`: a pause or stopped work cut it.
  */
-export function stayTurn(core: SplitCore, split: Split, end: SplitRunEnd, over: boolean): 'rests' | 'done' | undefined {
+export function stayTurn(core: SplitCore, split: Split, end: SplitRunEnd, over: boolean, paused = false): 'rests' | 'done' | undefined {
   const stay = stayOf(core.deps.db, split.id);
   if (!stay) return undefined;
   const cut = end.status === 'stopped' && end.error === undefined; // with a reason: it never ran (agents/split-turn.ts EARLY)
@@ -153,7 +171,9 @@ export function stayTurn(core: SplitCore, split: Split, end: SplitRunEnd, over: 
     return stay.restedAt === undefined ? undefined : 'done';
   }
   if (end.goesOn) { readUp(core, split.id, end.read, false); return undefined; }
-  if (core.calledBack.has(split.id) || endedItself(core.deps.runs, { id: end.runId })) {
+  const ended = endedItself(core.deps.runs, { id: end.runId });
+  if (paused && cut && !ended) { toPause(core, split); return 'rests'; } // called back or not: its last turn is still to come then
+  if (core.calledBack.has(split.id) || ended) {
     if (!over && !cut) return undefined; // its last turn failed: it is retried with all it had
     readUp(core, split.id, end.read, false);
     letGo(core, split);
@@ -161,8 +181,7 @@ export function stayTurn(core: SplitCore, split: Split, end: SplitRunEnd, over: 
   }
   if (over || cut) { toRest(core, split, end.read); return 'rests'; }
   if (end.status !== 'stopped') return undefined;
-  fellBack(core.deps, split.id);
-  core.repo.updateSplit(split.id, { status: 'queued', attempts: 0, error: stay.restedAt === undefined ? undefined : STAY_WAIT });
+  toBefore(core, split);
   return 'rests';
 }
 
@@ -170,10 +189,17 @@ export function stayTurn(core: SplitCore, split: Split, end: SplitRunEnd, over: 
 export interface StopQuery { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }
 export interface StopHow { quiet?: boolean; chatGone?: boolean; later?: boolean; waited?: boolean }
 
-/** What a stop means for a part that stays. 'end': as for every part; 'cut': its turn ends and it rests; 'spare': the stop is about another place. */
+/** Is this stop about the place where the part stays? Undefined: it names no place. */
+export function stopsAt(stay: Stay, q: StopQuery): boolean | undefined {
+  if (q.taskId === undefined && q.conversationId === undefined) return undefined;
+  return (q.taskId === undefined || q.taskId === stay.taskId) && (q.conversationId === undefined || q.conversationId === stay.conversationId);
+}
+
+/** What a stop means for a part that stays. 'end': as for every part; 'cut': its turn ends and it rests, or its place is gone and placeOf says how it ends; 'spare': the stop is about another place. */
 export function stopFor(stay: Stay | undefined, q: StopQuery, how: StopHow): 'end' | 'cut' | 'spare' {
   if (!stay || q.splitId) return 'end';
-  if (how.waited || how.chatGone || q.taskId !== undefined) return 'spare'; // its own task closed or its own chat gone: placeOf says so
-  if (q.conversationId !== undefined) return q.conversationId === stay.conversationId ? 'cut' : 'spare';
-  return how.later ? 'cut' : 'end';
+  if (how.waited || how.chatGone) return 'spare'; // its own chat gone: placeOf says so
+  const here = stopsAt(stay, q);
+  if (here === undefined) return how.later ? 'cut' : 'end';
+  return here ? 'cut' : 'spare';
 }

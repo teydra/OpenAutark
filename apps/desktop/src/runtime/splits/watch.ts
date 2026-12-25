@@ -2,8 +2,9 @@
 // part; pausing or archiving an agent stops its parts; deleting a chat stops the groups split there. Settled groups whose
 // block has no turn left to ride in (their chat deleted, their agent archived) end as stopped. Their origin is told each time
 // (gather.ts groupEnded): that wake waits while it is paused or all work is stopped, and is dropped when it is archived.
-//   a part that stays (stays.ts) goes on after a pause and after stopped work (`later`): its turn is cut and it rests. With
-//   its task finished or its chat deleted its place is gone (runner.ts leavePlaces), wherever it was split.
+//   a part that stays (stays.ts) goes on after a pause and after stopped work (`later`): its turn is cut, and the next one has
+//   the same lines and notes again. With its task finished or its chat deleted its place is gone (runner.ts leavePlaces),
+//   wherever it was split.
 // Owns: which event stops what. Never: how a part or a group is stopped (stop.ts, runner.ts).
 
 import { HUMAN_ID } from '../../shared/ids.ts';

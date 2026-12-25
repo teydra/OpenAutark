@@ -7,8 +7,10 @@
 //                  nobody); the person's stop of one part, and the parent's own stop, let the group end normally (the
 //                  parent gets the partial results);
 //   one that stays (stays.ts) belongs to the place where it stays (stay-life.ts stopFor): a stop there, or a pause, cuts
-//                  its turn and it rests; one that is about another place passes it by. Its group goes on with it, and what
-//                  else of the group ended here reaches the origin like any end – or nobody, where the stop is quiet.
+//                  its turn and it rests; with its task closed or given away by a person the turn is cut as well, and its
+//                  gone place ends the part (runner.ts leavePlaces, onRunEnd). A stop about another place passes it by. Its
+//                  group goes on with it, and what else of the group ended here reaches the origin like any end – or nobody,
+//                  where the stop is quiet.
 // Owns: those rules. Never: the lane, folder or notes of a part (runner.ts does that, as StopActs).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -16,7 +18,7 @@ import type { Split, SplitGroup } from '../../shared/model/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
 import { SELF_STOPPED } from './ended.ts';
 import { cancelSplitWakes, groupEnded, outlivesChat, returned } from './gather.ts';
-import { stopFor, toRest, type StopHow, type StopQuery } from './stay-life.ts';
+import { stopFor, stopsAt, toPause, toRest, type StopHow, type StopQuery } from './stay-life.ts';
 import { resting, stayOf, stays } from './stays.ts';
 
 export const PERSON_STOPPED = 'Stopped by the person.';
@@ -48,21 +50,26 @@ function targetsOf(core: SplitCore, q: StopQuery): Target[] {
       ...(q.taskId !== undefined ? { taskId: q.taskId } : {}), statuses: BUSY_GROUPS }); // taskId: exactly the groups split on that task
   const splits = repo.listSplits({ groupIds: groups.map((group) => group.id) });
   const targets: Target[] = groups.map((group) => ({ group, splits: splits.filter((split) => split.groupId === group.id), whole: true }));
-  if (q.conversationId === undefined) return targets;
-  for (const stay of stays(core.deps.db, q.agentId)) { // a part split elsewhere that lives in this chat
-    const split = stay.conversationId === q.conversationId ? repo.getSplit(stay.splitId) : undefined;
+  for (const stay of q.groupId ? [] : stays(core.deps.db, q.agentId)) { // a part split elsewhere that lives in this chat or task
+    const split = stopsAt(stay, q) ? repo.getSplit(stay.splitId) : undefined;
     const group = split && !groups.some((one) => one.id === split.groupId) ? repo.getGroup(split.groupId) : undefined;
     if (split && group) targets.push({ group, splits: [split], whole: false });
   }
   return targets;
 }
 
-/** A part that stays: its turn is cut and it rests ('cut'), it has none to cut ('left'), or its first one is not to come ('ends'). */
-function cutPart(core: SplitCore, act: StopActs, split: Split, why: string, later: boolean): 'cut' | 'left' | 'ends' {
+/**
+ * A part that stays: its turn is cut and it rests ('cut'), it has none to cut ('left'), or its first piece of work is not to
+ * come ('ends'). `later`: a pause, that work goes on after it; `closed`: a person closed the task it stays in or gave it away.
+ */
+function cutPart(core: SplitCore, act: StopActs, split: Split, why: string, { later, closed }: { later: boolean; closed: boolean }): 'cut' | 'left' | 'ends' {
   if (split.status === 'running') {
-    if (!act.cut(split)) toRest(core, split); // else its lane reports the end (runner.ts onRunEnd)
+    if (later) core.paused.add(split.id); else core.paused.delete(split.id);
+    if (act.cut(split)) return 'cut'; // its lane reports the end (runner.ts onRunEnd)
+    if (core.paused.delete(split.id)) toPause(core, split); else toRest(core, split);
     return 'cut';
   }
+  if (closed) return stayOf(core.deps.db, split.id)?.restedAt === undefined ? 'ends' : 'left'; // one that had rested is done with its last words
   if (resting(core.deps.db, split)) core.commands.drop(split.id, why);
   else if (!later && split.startedAt === undefined) return 'ends';
   else if (!later) toRest(core, split); // a retry that waited for its place
@@ -84,7 +91,7 @@ export function stopParts(core: SplitCore, act: StopActs, q: StopQuery, by: stri
     if (whole && how.chatGone && live.some((split) => stayOf(core.deps.db, split.id))) outlivesChat(core, group.id);
     for (const split of live) {
       const verdict = group.status === 'pending' ? 'end' : stopFor(stayOf(core.deps.db, split.id), q, how);
-      const done = verdict === 'cut' ? cutPart(core, act, split, why, how.later === true) : verdict === 'end' ? 'ends' : 'left';
+      const done = verdict === 'cut' ? cutPart(core, act, split, why, { later: how.later === true, closed: q.taskId !== undefined }) : verdict === 'end' ? 'ends' : 'left';
       if (done === 'ends') { act.end(split, why); over.push(split); } else stay = true;
       if (done === 'left') continue;
       count++;
