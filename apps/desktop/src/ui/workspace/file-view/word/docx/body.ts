@@ -180,27 +180,32 @@ export class TextStory implements Story {
 
   private run(r: Elem, open: Open): void {
     const { hidden, ...look } = this.look(kid(r, 'w:rPr'), open);
-    for (const one of elems(r)) {
+    const all = [...elems(r)];
+    for (let index = 0; index < all.length; index++) {
+      const one = all[index];
       if (one.name === 'w:fldChar') { this.field(one, open, look); continue; }
       const field = this.fields[this.fields.length - 1];
       if (one.name === 'w:instrText') { if (field && !field.shown && field.code.length < 4_000) field.code += textIn(one); continue; }
       if (hidden || SILENT.has(one.name)) continue;
       if (this.inCode()) { if (one.name === 'w:t') this.held.push({ text: textIn(one), look }); continue; }
       switch (one.name) {
-        case 'w:t': { const text = textIn(one); this.text(open, plainLetters(at(one, 'xml:space') === 'preserve' ? text : text.trim(), look.font), look); break; }
+        case 'w:t': case 'w:sym': this.text(open, lettersOf(one, look), look); break;
         case 'w:tab': this.text(open, '\t', look); break;
         case 'w:ptab': this.put(open, { kind: 'gap' }); break;
         case 'w:noBreakHyphen': this.text(open, '\u2011', look); break;
         case 'w:softHyphen': this.text(open, '\u00ad', look); break;
         case 'w:cr': this.put(open, { kind: 'break' }); break;
         case 'w:br': if (at(one, 'w:type') === 'page') open.pieces.push([]); else this.put(open, { kind: 'break' }); break;
-        case 'w:sym': { const code = parseInt(at(one, 'w:char') ?? '', 16); if (code > 0 && code < 0x11_0000) this.text(open, fromSymbolFont(at(one, 'w:font'), code) ?? plainLetters(String.fromCodePoint(code), undefined), look); break; }
         case 'w:pgNum': open.paged = true; break;
         case 'w:footnoteReference': case 'w:endnoteReference': {
           const custom = at(one, 'w:customMarkFollows');
-          const mark = custom !== undefined && isOn(custom) ? textIn(kid(r, 'w:t')).trim() : '';
-          this.put(open, { kind: 'note', note: this.shared.note(one.name === 'w:footnoteReference' ? 'foot' : 'end', at(one, 'w:id') ?? '', mark || undefined) });
-          if (mark) return;
+          let mark: string | undefined;
+          if (custom !== undefined && isOn(custom)) { // the letters behind it are its mark, and it takes no number
+            mark = '';
+            while (index + 1 < all.length && !all[index + 1].name.endsWith('Reference')) mark += lettersOf(all[++index], look);
+            mark = mark.trim() || '*';
+          }
+          this.put(open, { kind: 'note', note: this.shared.note(one.name === 'w:footnoteReference' ? 'foot' : 'end', at(one, 'w:id') ?? '', mark) });
           break;
         }
         case 'w:commentReference': this.put(open, { kind: 'note', note: this.shared.note('comment', at(one, 'w:id') ?? '') }); break;
@@ -273,6 +278,13 @@ function join(before: Flow['last'], now: NonNullable<Flow['last']>): void {
     before.paragraph.edges = { ...before.paragraph.edges, bottom: undefined };
     now.paragraph.edges = { ...now.paragraph.edges, top: undefined };
   }
+}
+
+/** The letters a piece of a run gives: typed ones, or a symbol put in by hand. */
+function lettersOf(one: Elem, look: Look): string {
+  if (one.name === 'w:t') { const text = textIn(one); return plainLetters(at(one, 'xml:space') === 'preserve' ? text : text.trim(), look.font); }
+  const code = one.name === 'w:sym' ? parseInt(at(one, 'w:char') ?? '', 16) : 0;
+  return code > 0 && code < 0x11_0000 ? fromSymbolFont(at(one, 'w:font'), code) ?? plainLetters(String.fromCodePoint(code), undefined) : '';
 }
 
 const last = (open: Open): Inline[] => open.pieces[open.pieces.length - 1];

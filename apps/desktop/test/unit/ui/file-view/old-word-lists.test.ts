@@ -83,6 +83,39 @@ test('an empty numbered cell has its number, a row has none, and a page may end 
   assert(read(doc).includes('5.|last'));
 });
 
+test('lines that say nothing of their own each have a number, when their style or an edit puts them in a list', async () => {
+  const tables = lists([CLAUSES], [{ pattern: 0 }]);
+  const plain = [says('a\r'), says('b\r'), says('c\r'), says('d\r')];
+  assert.deepEqual(read(await open(plain, tables, styles([{ list: inList(1) }]))), ['1.|a', '2.|b', '3.|c', '4.|d']);
+  assert.deepEqual(read(await open(plain, { ...tables, pieces: [{ letters: 6, beside: inList(1) }] })), ['1.|a', '2.|b', '3.|c', '|d']);
+  // a page that ends inside a line does not make two of it, and the line behind the end of a section is one of its own
+  const ends = await open([says('a\r'), says('b\fand on\r'), says('c\r'), says('d\f'), says('e\r')], tables, styles([{ list: inList(1) }]));
+  assert.deepEqual(read(ends), ['1.|a', '2.|b', '|and on', '3.|c', '4.|d', '5.|e']);
+});
+
+test('an edit that gives a line a style takes its own list and indent away, and what it says after that holds', async () => {
+  const tables = lists([CLAUSES, [{ text: '(\0)', style: 4 }]], [{ pattern: 0 }, { pattern: 1 }]);
+  const sheet = styles([{}, { base: 0, list: inList(1) }, { base: 0 }]);
+  const style = (at: number) => entry(0x4600, word(at));
+  const edited = async (line: Line, ...beside: Bytes[]) => {
+    const doc = await open([says('a\r'), line, says('c\r')], { ...tables, pieces: [{ letters: 2, beside: 0 }, { letters: 2, beside }] }, sheet);
+    return [read(doc)[1], [...paragraphsOf(doc.blocks)][1].indent ?? 0];
+  };
+  const listed = item('b', 2, 0, ...indent(720, 0));
+  assert.deepEqual(await edited(listed), ['(a)|b', 36]);
+  assert.deepEqual(await edited(listed, style(2)), ['|b', 0]);
+  assert.deepEqual(await edited(listed, style(1)), ['1.|b', 0]);
+  assert.deepEqual(await edited(item('b', 0), style(1)), ['1.|b', 0]);
+  assert.deepEqual(await edited(listed, style(2), ...inList(1), ...indent(1440, 0)), ['1.|b', 72]);
+  assert.deepEqual(await edited(listed, ...inList(1), style(2)), ['|b', 0]);
+});
+
+test('a numbered line whose end was typed later is one line with one number', async () => {
+  const doc = await open([item('a\fc', 1), item('b', 1), says('end\r')], { ...lists([CLAUSES], [{ pattern: 0 }]), pieces: [
+    { letters: 2, beside: 0 }, { letters: 2, beside: 0, from: 4 }, { letters: 2, beside: 0, from: 2 }] });
+  assert.deepEqual(read(doc), ['1.|a', '|b', '2.|c', '|end']);
+});
+
 test('a clause taken out takes its number with it, and two joined by a change have one', async () => {
   const gone = entry(0x0800, 1);
   const tables = lists([CLAUSES], [{ pattern: 0 }]);

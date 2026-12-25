@@ -31,7 +31,8 @@ export async function readDocx(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocu
   const theme = readTheme(rootOf((await beside('theme'))?.xml));
   const settings = rootOf((await beside('settings'))?.xml);
   const doc = newDocument();
-  const notes = notesOf(doc, settings);
+  const sections: Elem[] = [];
+  const notes = notesOf(doc, settings, sections);
   const shared: Shared = {
     zip, theme, doc, styles: readStyles(rootOf((await beside('styles'))?.xml), theme), numbering: readNumbering(rootOf((await beside('numbering'))?.xml), theme),
     left: { blocks: WORD_LIMITS.blocks, cells: WORD_LIMITS.cells }, made: 0, note: notes.note, picture: pictures(zip), later: [],
@@ -39,12 +40,13 @@ export async function readDocx(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocu
   const firstSection = main.xml.indexOf('<w:sectPr');
   doc.width = firstSection < 0 ? undefined : textWidth(rootOf(main.xml.slice(firstSection, firstSection + 20_000)));
 
-  const sections = await readText(main, shared);
+  await readText(main, shared, sections);
   const { cut } = doc; // what stands around the text is read all the same
   doc.cut = undefined;
   shared.left = { ...AROUND };
   await readMargins(sections, toggle(settings, 'w:evenAndOddHeaders') === true, main, shared);
   for (const kind of ['foot', 'end', 'comment'] as const) await readNotes(kind, await beside(kind === 'comment' ? 'comments' : `${kind}notes`), notes.places, shared);
+  notes.number();
   if (cut) doc.cut = true;
   for (const task of shared.later) await task().catch(() => undefined);
   if (isEmpty(doc.header)) doc.header = [];
@@ -54,11 +56,18 @@ export async function readDocx(bytes: Uint8Array<ArrayBuffer>): Promise<FlowDocu
 
 const pause = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
 
-/** The text itself; returns the sections, whose properties stand at their end. */
-async function readText(main: OpenPart, shared: Shared): Promise<Elem[]> {
+/** What stands in the text, one after the other. What only wraps whole paragraphs is no place of its own: a section may end in it. */
+function* standing(all: Iterable<Elem>): Generator<Elem> {
+  for (const one of all) {
+    if (one.name === 'w:sdt' || one.name === 'w:sdtContent' || one.name === 'w:customXml') yield* standing(elems(one));
+    else yield one;
+  }
+}
+
+/** The text itself. `sections` gets the properties of each, which stand at its end: also where the text is cut, they are looked for. */
+async function readText(main: OpenPart, shared: Shared, sections: Elem[]): Promise<void> {
   const story = new TextStory(shared, main);
   const flow = newFlow();
-  const sections: Elem[] = [];
   const flowing = new Set<Block>(); // ends of sections whose next one goes on in the same page
   let end: Block | undefined;
   const section = (properties: Elem): void => {
@@ -67,13 +76,12 @@ async function readText(main: OpenPart, shared: Shared): Promise<Elem[]> {
     sections.push(properties);
   };
   let since = performance.now();
-  for (const one of treesIn(main.xml, 'w:body')) {
-    if (one.name === 'w:sectPr') { section(one); continue; }
-    story.block(one, flow, PLAIN);
-    if (shared.doc.cut) break;
-    const properties = one.name === 'w:p' ? kid(kid(one, 'w:pPr'), 'w:sectPr') : undefined;
-    if (properties) {
-      section(properties);
+  for (const one of standing(treesIn(main.xml, 'w:body'))) {
+    if (!shared.doc.cut) story.block(one, flow, PLAIN);
+    const properties = one.name === 'w:sectPr' ? one : one.name === 'w:p' ? kid(kid(one, 'w:pPr'), 'w:sectPr') : undefined;
+    if (properties) section(properties);
+    if (properties && shared.doc.cut) break;
+    if (properties && properties !== one) {
       end = { kind: 'page' };
       flow.out.push(end);
       flow.last = undefined;
@@ -84,7 +92,6 @@ async function readText(main: OpenPart, shared: Shared): Promise<Elem[]> {
   const blocks = flow.out.filter((block) => !flowing.has(block));
   while (blocks.length && blocks[blocks.length - 1].kind === 'page') blocks.pop();
   shared.doc.blocks = blocks;
-  return sections;
 }
 
 function textWidth(section: Elem): number | undefined {
@@ -126,19 +133,47 @@ async function readMargins(sections: Elem[], evenPages: boolean, main: OpenPart,
   }
 }
 
-/** Notes get their place and number when the text refers to them; what they say is read after it. */
-function notesOf(doc: FlowDocument, settings: Elem): { note: Shared['note']; places: Map<string, number> } {
+/** What a section, or the settings for all of them, says about counting its notes. */
+function countingOf(place: Elem | undefined, kind: 'foot' | 'end'): Record<'style' | 'start' | 'again', string | undefined> {
+  const says = kid(place, `w:${kind}notePr`);
+  return { style: val(says, 'w:numFmt'), start: val(says, 'w:numStart'), again: val(says, 'w:numRestart') };
+}
+
+/** Notes get their place when the text refers to them; what they say is read after it. `number` comes last: how a section counts its
+ *  notes stands at its end. Notes that count anew on each page are counted through, because nobody here knows the pages. */
+function notesOf(doc: FlowDocument, settings: Elem, sections: Elem[]): { note: Shared['note']; places: Map<string, number>; number(): void } {
   const places = new Map<string, number>();
-  const counts = { foot: 0, end: 0, comment: 0 };
-  const styles = { foot: numberStyle(val(kid(settings, 'w:footnotePr'), 'w:numFmt')) ?? 'decimal', end: numberStyle(val(kid(settings, 'w:endnotePr'), 'w:numFmt')) ?? 'roman', comment: 'decimal' } as const;
+  const counted: { note: Note; kind: 'foot' | 'end'; section: number }[] = [];
+  let comments = 0;
   const note = (kind: Note['kind'], id: string, mark?: string): number => {
     const known = places.get(`${kind} ${id}`);
     if (known !== undefined) return known;
     if (doc.notes.length >= WORD_LIMITS.notes) { doc.cut = true; return doc.notes.length - 1; }
     places.set(`${kind} ${id}`, doc.notes.length);
-    return doc.notes.push({ kind, mark: mark ?? formatNumber(++counts[kind], styles[kind]), blocks: [] }) - 1;
+    const one: Note = { kind, mark: mark ?? (kind === 'comment' ? String(++comments) : ''), blocks: [] };
+    if (mark === undefined && kind !== 'comment') counted.push({ note: one, kind, section: sections.length });
+    return doc.notes.push(one) - 1;
   };
-  return { note, places };
+  const number = (): void => {
+    for (const kind of ['foot', 'end'] as const) {
+      const usual = countingOf(settings, kind);
+      let way = usual;
+      let section = -1;
+      let count = 0;
+      for (const one of counted) {
+        if (one.kind !== kind) continue;
+        if (one.section !== section) { // looked up once for each section, not for each note: a file can hold thousands of both
+          section = one.section;
+          const own = countingOf(sections[section], kind);
+          way = { style: own.style ?? usual.style, start: own.start ?? usual.start, again: own.again ?? usual.again };
+          if (way.again === 'eachSect') count = 0;
+        }
+        const start = Number(way.start ?? 1);
+        one.note.mark = formatNumber(++count + (Number.isSafeInteger(start) ? start - 1 : 0), numberStyle(way.style) ?? (kind === 'foot' ? 'decimal' : 'roman'));
+      }
+    }
+  };
+  return { note, places, number };
 }
 
 async function readNotes(kind: Note['kind'], part: OpenPart | undefined, places: Map<string, number>, shared: Shared): Promise<void> {

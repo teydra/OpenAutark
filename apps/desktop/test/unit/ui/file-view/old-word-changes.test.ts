@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Bytes } from '../../../../src/ui/workspace/file-view/old-office/binary.ts';
 import { parseOld } from '../../../../src/ui/workspace/file-view/old-office/parse.ts';
-import { paragraphsOf, wordsOf, type FlowDocument } from '../../../../src/ui/workspace/file-view/word/model.ts';
-import { word } from './old-office-files.ts';
-import { entry, says, Store, wordFile, type Extras, type Line, type Run } from './old-word-files.ts';
+import { paragraphsOf, wordsOf, type Block, type FlowDocument } from '../../../../src/ui/workspace/file-view/word/model.ts';
+import { num, word } from './old-office-files.ts';
+import { cells, entry, row, says, Store, symbol, wordFile, type Extras, type Line, type PieceOf, type Run } from './old-word-files.ts';
 import { styles } from './old-word-list-files.ts';
 
 async function open(lines: Line[], extras: Extras = {}, store?: Store): Promise<FlowDocument> {
@@ -81,6 +81,80 @@ test('an edit laid over a whole piece counts like one at the letters', async () 
   assert.deepEqual(first.inlines.map((one) => one.kind === 'text' && [one.text, !!one.look.bold, !!one.look.italic, !!one.look.underline]),
     [['one ', false, false, false], ['four ', true, false, false], ['five ', false, true, true], ['six', false, false, false]]);
   assert.deepEqual([head.level, rest.level], [1, undefined]);
+});
+
+test('letters hidden first and then set back to plain, or given a style, are on the page', async () => {
+  const sheet = styles([{}, { base: 0, letters: [hide(1)] }, { forLetters: true }, { forLetters: true, letters: [hide(1)] }]);
+  const plain = entry(0x2a33, 0);
+  const style = (at: number) => entry(0x4a30, word(at));
+  const price = async (own: Bytes[], beside: number | Bytes[] = 0, para = 0) => {
+    const doc = await open([{ runs: ['price ', ['100 ', ...own], 'net\r'], style: para }], { styles: sheet, pieces: [{ letters: 6, beside: 0 }, { letters: 4, beside }] });
+    return read(doc).join();
+  };
+  for (const back of [plain, style(2)]) {
+    assert.equal(await price([hide(1), back]), 'price 100 net');
+    assert.equal(await price([hide(1)], [back]), 'price 100 net');
+    assert.equal(await price([back, hide(1)]), 'price net');
+    assert.equal(await price([GONE, back]), 'price net');
+    assert.equal(await price([GONE], [back]), 'price net');
+    assert.equal(await price([hide(0)], 0, 1), '100 ');
+    assert.equal(await price([hide(0), back], 0, 1), ''); // the style of the line hides it
+  }
+  assert.equal(await price([hide(1)], 0x53 << 1), 'price 100 net');
+  assert.equal(await price([style(3)]), 'price net');
+  assert.equal(await price([style(3), plain]), 'price 100 net');
+  assert.equal(await price([plain, style(3)]), 'price net');
+  const [tick, mark, ...rest] = symbol(1, 0xf0fc);
+  const doc = await open([{ runs: [['a', entry(0x0835, 1), entry(0x4a43, word(40)), plain, entry(0x0836, 1)], [tick, mark as Bytes, ...rest as Bytes[], plain], '\r'] }]);
+  assert.deepEqual([...paragraphsOf(doc.blocks)][0].inlines.map((one) => one.kind === 'text' && [one.text, one.look]), [['a', { italic: true }], ['✓', {}]]);
+});
+
+test('an edit that moves a line out of a table or into one moves it on the page', async () => {
+  const IN = entry(0x2416, 1);
+  const deep = (by: number) => entry(0x6649, num(by));
+  const more = (by: number) => entry(0x664a, num(by >>> 0));
+  const page = (blocks: Block[]): string => blocks.map((one) => (one.kind === 'table' ? `[${one.rows.map((line) => line.cells.map((cell) => page(cell.blocks)).join(' | ')).join(' / ')}]` : one.kind === 'paragraph' ? wordsOf(one) : '')).filter(Boolean).join(', ');
+  const edges = cells([0, 2000, 4000]);
+  const first = async (list: Bytes[], beside: number | Bytes[]) => {
+    const doc = await open([{ runs: ['a\r'], list }, ...row(['x', 'y'], edges), says('end\r')], { pieces: [{ letters: 2, beside }] });
+    assert.deepEqual(doc.remarks, []);
+    return page(doc.blocks);
+  };
+  const [inside, outside] = ['[a, x | y], end', 'a, [x | y], end'];
+  for (const own of [[IN], [IN, deep(1)]]) {
+    assert.equal(await first(own, 0), inside);
+    for (const beside of [[more(-1)], [more(-3)], [deep(0)], [entry(0x2416, 0)], 0x18 << 1]) assert.equal(await first(own, beside), outside);
+    for (const beside of [[IN], [deep(1)], [more(-1), more(1)], [entry(0x2416, 0), IN], 0x18 << 1 | 1 << 8]) assert.equal(await first(own, beside), inside);
+  }
+  for (const beside of [[more(1)], [deep(1)], [IN], 0x18 << 1 | 1 << 8]) assert.equal(await first([], beside), inside);
+  // a line put between the cells of a row, and the end of a row, which stays one
+  const [rent, amount, end] = row(['Rent', '900'], edges);
+  const put = await open([rent, says('about\r'), amount, end, says('end\r')], { pieces: [{ letters: 5, beside: 0 }, { letters: 6, beside: [IN, more(1)] }] });
+  assert.deepEqual([page(put.blocks), put.remarks], ['[Rent | about, 900], end', []]);
+  const whole = await open([rent, amount, end, says('end\r')], { pieces: [{ letters: 9, beside: 0 }, { letters: 1, beside: [more(-1)] }] });
+  assert.deepEqual([page(whole.blocks), whole.remarks], ['[Rent | 900], end', []]);
+});
+
+test('words typed later belong to the paragraph they are read in, not to the one they are stored beside', async () => {
+  const sheet = styles([{}, { base: 0, letters: [hide(1)] }]);
+  const from = (at: number, letters: number, beside: number | Bytes[] = 0): PieceOf => ({ from: at, letters, beside });
+  const secret = (text: string): Line => ({ runs: [text], style: 1 });
+  const rent = await open([says('The rent is  euro.\r'), secret('900secret\r'), says('end\r')], { styles: sheet, pieces: [from(0, 12), from(19, 3), from(12, 7), from(22, 7)] });
+  assert.deepEqual(read(rent), ['The rent is 900 euro.', 'end']);
+  const hidden = await open([says('x\r'), secret('\r'), says('secretend\r')], { styles: sheet, pieces: [from(0, 2), from(3, 6), from(2, 1), from(9, 4)] });
+  assert.deepEqual(read(hidden), ['x', 'end']);
+  // an edit of the words alone does not give their paragraph a style, one of its end does
+  const style = (at: number) => [entry(0x4600, word(at))];
+  assert.deepEqual(read(await open([says('Rent 900\r'), says('end\r')], { styles: sheet, pieces: [from(0, 5, style(1)), from(5, 4)] })), ['Rent 900', 'end']);
+  assert.deepEqual(read(await open([says('Rent 900\r'), says('end\r')], { styles: sheet, pieces: [from(0, 5), from(5, 4, style(1))] })), ['end']);
+  // where the page of a paragraph is damaged, its words do not take the style of a later one
+  for (const lost of [0, 1]) {
+    const lines = [says('Rent 900 \r'), secret('x\r'), says('end\r')];
+    if (lost) lines.reverse();
+    const at = lost ? [6, 4, 0] : [0, 10, 12];
+    lines[lost ? 2 : 0].lost = true;
+    assert.deepEqual(read(await open(lines, { styles: sheet, pieces: [from(at[0], 9), from(at[1], 2), from(at[2], 4), from(at[0] + 9, 1)] })).slice(0, 2), ['Rent 900 ', 'end']);
+  }
 });
 
 test('a file in which many edits name one long list is refused, and one with a short list opens', async () => {

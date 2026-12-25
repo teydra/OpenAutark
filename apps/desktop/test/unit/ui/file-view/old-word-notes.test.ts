@@ -57,12 +57,27 @@ test('endnotes go i, ii, iii beside footnotes that go 1, 2, 3', async () => {
 test('a section says how its notes are counted, and where they begin anew', async () => {
   const sections = [
     { end: 3, list: [entry(0x5040, word(2)), entry(0x503f, word(5))] }, // from v
-    { end: 6, list: [entry(0x303c, 0), entry(0x503f, word(9))] }, // goes on, whatever number it names
+    { end: 6, list: [entry(0x303c, 0), entry(0x503f, word(9))] }, // goes on: its first note is the third, and eight are added
     { end: 9, list: [entry(0x5040, word(9)), entry(0x303c, 1), entry(0x5042, word(0)), entry(0x303e, 1)] },
     { end: 12, list: [entry(0x303c, 1)] },
   ];
   const doc = await open([marks(2, '\f'), marks(2, '\f'), marks(2, '\f'), marks(2)], { version: 0x101, sections, notes: [0, 1, 3, 4, 6, 7, 9].flatMap((at) => some(at, 1)), ends: some(10, 1) });
-  assert.deepEqual(page(doc).filter(Boolean), ['{v}{vi}', '{7}{8}', '{*}{†}', '{1}{i}']);
+  assert.deepEqual(page(doc).filter(Boolean), ['{v}{vi}', '{11}{12}', '{*}{†}', '{1}{i}']);
+});
+
+test('the first number of a section moves only its own notes, and only where the count goes on', async () => {
+  const read = async (first: Bytes[], second: Bytes[], kind: 'notes' | 'ends' = 'notes') => {
+    const sections = [{ end: 3, list: first }, { end: 6, list: second }];
+    return page(await open([marks(2, '\f'), marks(2)], { version: 0x101, sections, [kind]: [...some(0, 2), ...some(3, 2)] })).filter(Boolean);
+  };
+  const from = (number: number) => entry(0x503f, word(number));
+  assert.deepEqual(await read([], []), ['{1}{2}', '{3}{4}']);
+  assert.deepEqual(await read([from(5)], [from(5)]), ['{5}{6}', '{7}{8}']);
+  assert.deepEqual(await read([], [from(6)]), ['{1}{2}', '{8}{9}']);
+  assert.deepEqual(await read([from(5)], []), ['{5}{6}', '{3}{4}']);
+  assert.deepEqual(await read([], [entry(0x5041, word(6))], 'ends'), ['{i}{ii}', '{viii}{ix}']);
+  assert.deepEqual(await read([from(5), entry(0x303c, 1)], [entry(0x303c, 1), from(6)]), ['{1}{2}', '{1}{2}']);
+  assert.deepEqual(await read([from(5), entry(0x303c, 2)], [entry(0x303c, 2), from(5)]), ['{1}{2}', '{3}{4}']); // each page: counted through
 });
 
 test('up to Word 2000 the settings of the whole document say it', async () => {

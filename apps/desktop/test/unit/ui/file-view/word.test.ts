@@ -157,6 +157,47 @@ test('a damaged, a protected, an empty and a not yet readable file each say so i
   await refuses('noise.docx', new Uint8Array(900).fill(7), /^The file is damaged\.$/);
 });
 
+test('a note that brings its own sign takes no number, however the sign is written', async () => {
+  const ref = (id: number, own = '') => `<w:footnoteReference ${own && 'w:customMarkFollows="1" '}w:id="${id}"/>${own}`;
+  const star = '<w:sym w:font="Symbol" w:char="F02A"/>';
+  const marks = async (own: string) => {
+    const doc = await body(`<w:p><w:r><w:t>a</w:t>${ref(1)}</w:r><w:r><w:t>b</w:t>${ref(2, own)}</w:r><w:r>${ref(3)}<w:t>c</w:t></w:r></w:p>`);
+    return [doc.notes.map((one) => one.mark).join(' '), all(doc.blocks).join()];
+  };
+  assert.deepEqual(await marks(star), ['1 ∗ 2', 'abc']);
+  assert.deepEqual(await marks('<w:t>*</w:t>'), ['1 * 2', 'abc']);
+  assert.deepEqual(await marks(`<w:t>(</w:t>${star}<w:t>)</w:t>`), ['1 (∗) 2', 'abc']);
+  assert.deepEqual(await marks('<w:tab/>'), ['1 * 2', 'abc']); // a sign that is not there
+  assert.deepEqual(await marks(`${star}<w:footnoteReference w:id="4"/>`), ['1 ∗ 2 3', 'abc']);
+});
+
+test('each section of a document counts its notes in its own way', async () => {
+  type Kind = 'foot' | 'end';
+  const refs = (kind: Kind, ...ids: number[]) => ids.map((id) => `<w:r><w:${kind}noteReference w:id="${id}"/></w:r>`).join('');
+  const so = (kind: Kind, says: Record<string, string | number>) => `<w:${kind}notePr>${Object.entries(says).map(([what, value]) => `<w:${what} w:val="${value}"/>`).join('')}</w:${kind}notePr>`;
+  // a section says how it counts in its last paragraph, which may hold notes too, or at the end of the text
+  const last = (inner: string, says: string) => `<w:p><w:pPr><w:sectPr>${says}</w:sectPr></w:pPr>${inner}</w:p>`;
+  const marks = async (second: string, third: string, settings = '') => {
+    const xml = last(refs('foot', 1, 2) + refs('end', 1), so('foot', { numFmt: 'lowerLetter' }) + so('end', { numFmt: 'decimal' }))
+      + `<w:p>${refs('foot', 3)}</w:p>${last(refs('foot', 4) + refs('end', 2), second)}<w:p>${refs('foot', 5)}</w:p><w:sectPr>${third}</w:sectPr>`;
+    const data = `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${settings}</w:settings>`;
+    return (await body(xml, [['s4', 'settings', 'settings.xml']], [{ name: 'settings.xml', data }])).notes.map((one) => one.mark).join(' ');
+  };
+  assert.equal(await marks('', ''), 'a b 1 3 4 ii 5');
+  assert.equal(await marks(so('foot', { numStart: 6 }), so('foot', { numRestart: 'eachSect' })), 'a b 1 8 9 ii 1');
+  assert.equal(await marks('', so('foot', { numRestart: 'eachSect', numStart: 4, numFmt: 'upperRoman' })), 'a b 1 3 4 ii IV');
+  // what a section does not say, the settings of the document do
+  assert.equal(await marks(so('end', { numStart: 3 }), '', so('foot', { numRestart: 'eachSect', numFmt: 'upperLetter' })), 'a b 1 A B iv A');
+  assert.equal(await marks('', '', so('foot', { numRestart: 'eachPage', numStart: 'x' })), 'a b 1 3 4 ii 5');
+
+  // a section that ends inside a content control, and the end of one behind the place where the text is cut
+  const again = so('foot', { numRestart: 'eachSect' });
+  const held = await body(`<w:sdt><w:sdtPr/><w:sdtContent>${last(refs('foot', 1, 2), again)}</w:sdtContent></w:sdt><w:p>${refs('foot', 3)}</w:p><w:sectPr>${again}</w:sectPr>`);
+  assert.deepEqual([held.notes.map((one) => one.mark).join(' '), held.blocks.map((one) => one.kind).join(' ')], ['1 2 1', 'paragraph page paragraph']);
+  const long = await body(`<w:p>${refs('foot', 1, 2)}</w:p>${line('x').repeat(WORD_LIMITS.blocks + 5)}<w:sectPr>${so('foot', { numFmt: 'upperRoman', numStart: 5 })}</w:sectPr>`);
+  assert.deepEqual([long.cut, long.blocks.length, long.notes.map((one) => one.mark).join(' ')], [true, WORD_LIMITS.blocks, 'V VI']);
+});
+
 test('a very long document is shown to its limit and says that it goes on', async () => {
   const doc = await made('Very long.docx');
   assert.equal(doc.cut, true);

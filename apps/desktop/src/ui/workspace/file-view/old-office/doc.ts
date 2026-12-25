@@ -117,7 +117,7 @@ function read(story: Story, start: number, end: number): Block[] {
   const loose = endless(text, start, end);
   const flow = new Flow();
   const counting = new Counting();
-  let counted: Para | undefined;
+  let counted: Para | undefined; // has its number, and goes on behind the end of a page
   let line = paragraph();
   let run = find(ranges, start);
   const fields: Field[] = [];
@@ -204,6 +204,7 @@ function read(story: Story, start: number, end: number): Block[] {
         count(story.lists, counting, line, para, look);
         counted = para;
       }
+      if (code !== 12) counted = undefined; // the next one may say the same of itself, word for word
       flow.add(line, code, para);
       line = paragraph();
       if (code === 12 && !para.depth) flow.blocks.push({ kind: 'page' });

@@ -41,8 +41,8 @@ export interface Listed {
 
 /** `under`: what was said before; the last word holds. */
 export function lettersOf(list: Entries['found'], under: Letters = { look: {} }): Letters {
-  const look: Look = { ...under.look };
-  const says: Letters = { ...under, look };
+  let look: Look = { ...under.look };
+  let says: Letters = { ...under, look };
   for (const [code, value] of list) {
     switch (code) {
       case 0x0800: says.deleted = !!(value[0] & 1); break;
@@ -52,7 +52,11 @@ export function lettersOf(list: Entries['found'], under: Letters = { look: {} })
       case 0x083c: says.hide = value[0]; break;
       case 0x0855: says.special = !!(value[0] & 1); break;
       case 0x2a3e: look.underline = !!value[0]; break;
-      case 0x4a30: says.style = u16(value, 0); break;
+      case 0x2a33: case 0x4a30: { // plain again, or in a style of their own; what they are, and that they were taken out, stays
+        const { deleted, special, symbol, object } = says;
+        says = { look: look = {}, deleted, special, symbol, object, style: code === 0x4a30 ? u16(value, 0) : undefined };
+        break;
+      }
       case 0x4a43: look.size = Math.min(96, Math.max(5, u16(value, 0) / 2)); break;
       case 0x4a4f: says.plain = u16(value, 0); break;
       case 0x4a51: says.other = u16(value, 0); break;

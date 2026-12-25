@@ -9,7 +9,7 @@ import { blank, folder, join, num, wide, word } from './old-office-files.ts';
 /** Letters without or with properties of their own. */
 export type Run = string | [text: string, ...list: Bytes[]];
 /** A paragraph: its last letter is its mark (\r, or \x07 at the end of a cell or a row). */
-export interface Line { runs: Run[]; list?: Bytes[]; /** Place in the style sheet. */ style?: number }
+export interface Line { runs: Run[]; list?: Bytes[]; /** Place in the style sheet. */ style?: number; /** The page that says how it stands is damaged. */ lost?: boolean }
 
 /** One property: its code and its value. */
 export const entry = (code: number, ...value: (number | Bytes)[]): Bytes => join(word(code), ...value.map((one) => (typeof one === 'number' ? Uint8Array.of(one) : one)));
@@ -67,8 +67,9 @@ export const inFont = (font: number, text: string): Run => [text, entry(0x4a4f, 
 export interface NoteOf { at: number; counted: boolean; line: Line }
 /** A section: where it ends, and what it says about itself. */
 export interface SectionOf { end: number; list: Bytes[] }
-/** Letters kept in a piece of their own. `beside`: an edit of all of them, as one short entry or as a list. */
-export interface PieceOf { letters: number; beside: number | Bytes[] }
+/** Letters kept in a piece of their own. `beside`: an edit of all of them, as one short entry or as a list. `from`: which of the letters
+ *  stored it begins with, where they are read in another order. */
+export interface PieceOf { letters: number; beside: number | Bytes[]; from?: number }
 
 export interface Extras {
   /** Styles and lists, as old-word-list-files.ts writes them; the levels stand behind the patterns, outside their length. */
@@ -100,10 +101,10 @@ function pieceTable(length: number, start: number, some: PieceOf[]): Bytes {
   const all = [...some, { letters: length - some.reduce((sum, one) => sum + one.letters, 0), beside: 0 }];
   const lists: Bytes[] = [];
   const cuts = [0];
-  const says = all.map(({ letters, beside }) => {
+  const says = all.map(({ letters, beside, from }) => {
     const at = cuts.at(-1)!;
     cuts.push(at + letters);
-    return join(word(0), num(start + 2 * at), word(typeof beside === 'number' ? beside : 2 * (lists.push(join(...beside)) - 1) + 1));
+    return join(word(0), num(start + 2 * (from ?? at)), word(typeof beside === 'number' ? beside : 2 * (lists.push(join(...beside)) - 1) + 1));
   });
   const table = join(...cuts.map(num), ...says);
   return join(...lists.map((list) => join(Uint8Array.of(1), word(list.length), list)), Uint8Array.of(2), num(table.length), table);
@@ -119,14 +120,14 @@ export function wordFile(page: Line[], store?: { bytes: Bytes }, extras: Extras 
   const START = 2048;
   const first = START / 512 + Math.ceil(text.length / 256);
   // each paragraph and each run gets a page of its own
-  const stretches = (all: { length: number; list: Bytes; style?: number }[], entryAt: (list: Bytes, style?: number) => Bytes): Bytes => {
+  const stretches = (all: { length: number; list: Bytes; style?: number; lost?: boolean }[], entryAt: (list: Bytes, style?: number) => Bytes): Bytes => {
     const ends = [START];
     const numbers: number[] = [];
-    for (const { length, list, style } of all) {
+    for (const { length, list, style, lost } of all) {
       const page = blank(512);
       page.set(join(num(ends.at(-1)!), num(ends.at(-1)! + 2 * length), Uint8Array.of(list.length || style ? 20 : 0)));
       page.set(entryAt(list, style), 40);
-      page[511] = 1;
+      page[511] = lost ? 200 : 1;
       ends.push(ends.at(-1)! + 2 * length);
       numbers.push(first + pages.length);
       pages.push(page);
@@ -134,7 +135,7 @@ export function wordFile(page: Line[], store?: { bytes: Bytes }, extras: Extras 
     return join(...ends.map(num), ...numbers.map(num));
   };
   const looks = stretches(runs.map((run) => ({ length: run.text.length, list: run.list })), (list) => join(Uint8Array.of(list.length), list));
-  const paras = stretches(lines.map((line) => ({ length: lengthOf([line]), list: join(...line.list ?? []), style: line.style })),
+  const paras = stretches(lines.map((line) => ({ length: lengthOf([line]), list: join(...line.list ?? []), style: line.style, lost: line.lost })),
     (list, style = 0) => join(Uint8Array.of(0, Math.ceil((2 + list.length) / 2)), word(style), list));
   const main = blank(first * 512);
   main.set(join(word(0xa5ec), word(0xc1)));

@@ -24,7 +24,8 @@ export interface Para {
 }
 
 export interface Range { end: number; letters: Letters; para: Para }
-interface Stretch<T> { end: number; says: T }
+/** `gap`: the pages say nothing about it. */
+interface Stretch<T> { end: number; says: T; gap?: boolean }
 
 const PLAIN: Letters = { look: {} };
 const LOOSE: Para = { style: 0, listed: {}, depth: 0 };
@@ -35,11 +36,12 @@ export function field(main: Bytes, table: Bytes, index: number): Bytes {
   return length ? part(table, u32(main, pos), length) : table.subarray(0, 0);
 }
 
-/** An edit laid over a whole piece. */
-interface Edit { found: Entries['found']; listed?: Listed; style?: number }
-const UNTOUCHED: Edit = { found: [] };
+/** An edit laid over a whole piece. A `style` it gives a paragraph takes away the list and the indent the paragraph had; `listed` comes after it.
+ *  `tables`: what it says about standing in tables, one after the other. */
+interface Edit { found: Entries['found']; listed?: Listed; style?: number; tables: Entries['found'] }
+const UNTOUCHED: Edit = { found: [], tables: [] };
 /** An edit of one short entry names it by its place in a list of Word's own. These are the ones a page shows. */
-const SHORT: Record<number, number> = { 0x0c: 0x260a, 0x41: 0x0800, 0x55: 0x0835, 0x56: 0x0836, 0x57: 0x0837, 0x5c: 0x083c, 0x5e: 0x2a3e, 0x75: 0x0855 };
+const SHORT: Record<number, number> = { 0x0c: 0x260a, 0x18: 0x2416, 0x41: 0x0800, 0x53: 0x2a33, 0x55: 0x0835, 0x56: 0x0836, 0x57: 0x0837, 0x5c: 0x083c, 0x5e: 0x2a3e, 0x75: 0x0855 };
 
 /** `code`: what stands beside the piece. `long`: where the longer edits begin in `clx`. */
 function editOf(code: number, clx: Bytes, long: number[], far: Far): Edit {
@@ -52,9 +54,19 @@ function editOf(code: number, clx: Bytes, long: number[], far: Far): Edit {
     const entry = SHORT[code >> 1 & 127];
     if (entry) found = [[entry, Uint8Array.of(code >> 8)]];
   }
-  const listed = listedOf(found);
-  const style = found.findLast(([entry]) => entry === 0x4600)?.[1];
-  return { found, listed: Object.keys(listed).length ? listed : undefined, style: style && u16(style, 0) };
+  const named = found.findLastIndex(([entry]) => entry === 0x4600);
+  const listed = listedOf(found.slice(named + 1));
+  const tables = found.filter(([entry]) => entry === 0x2416 || entry === 0x6649 || entry === 0x664a);
+  return { found, tables, listed: Object.keys(listed).length ? listed : undefined, style: named < 0 ? undefined : u16(found[named][1], 0) };
+}
+
+/** In how many tables a paragraph stands once an edit moved it. The end of a row always stands in one. */
+function moved({ depth, row }: Para, tables: Entries['found']): number {
+  for (const [entry, value] of tables) {
+    if (entry === 0x2416) depth = value[0] ? Math.max(1, depth) : 0;
+    else depth = Math.max(0, entry === 0x6649 ? u32(value, 0) : depth + (u32(value, 0) | 0));
+  }
+  return Math.max(depth, row ? 1 : 0);
 }
 
 function paraAt(page: Bytes, at: number, far: Far): Para {
@@ -96,7 +108,7 @@ function pages<T>(main: Bytes, positions: Bytes, width: number, none: T, read: (
       const from = u32(page, j * 4);
       const to = u32(page, (j + 1) * 4);
       if (from < end || to <= from) continue;
-      if (from > end) ranges.push({ end: from, says: none });
+      if (from > end) ranges.push({ end: from, says: none, gap: true });
       end = to;
       const offset = page[4 * (n + 1) + j * width] * 2;
       ranges.push({ end, says: offset ? read(page, offset) : none });
@@ -135,12 +147,16 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
   const far: Far = { data, left: 4_000_000 };
   const chars = pages(main, field(main, table, 12), 1, PLAIN, (page, at) => lettersOf(entries(page.subarray(at + 1, Math.min(511, at + 1 + page[at])), far).found));
   const paras = pages(main, field(main, table, 13), 13, LOOSE, (page, at) => paraAt(page, at, far));
+  for (const one of paras) if (one.says === LOOSE) one.says = { ...LOOSE }; // each is a paragraph of its own, also where all say nothing
   const edits = new Map<number, Edit>();
   // the last result of each serves the next stretch too: a paragraph stays one and the same, however often its letters change
   let whole: { from: Para; edit: Edit; says: Para } | undefined;
   const paraOf = (from: Para, edit: Edit): Para => {
-    if (!edit.listed && edit.style === undefined) return from;
-    if (whole?.from !== from || whole.edit !== edit) whole = { from, edit, says: { ...from, style: edit.style ?? from.style, listed: { ...from.listed, ...edit.listed } } };
+    if (!edit.listed && edit.style === undefined && !edit.tables.length) return from;
+    if (whole?.from !== from || whole.edit !== edit) {
+      spend(far, edit.tables.length);
+      whole = { from, edit, says: { ...from, depth: moved(from, edit.tables), style: edit.style ?? from.style, listed: { ...(edit.style === undefined && from.listed), ...edit.listed } } };
+    }
     return whole.says;
   };
   let last: { from: Letters; edit: Edit; para: number; says: Letters } | undefined;
@@ -154,6 +170,9 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
   };
   const parts: string[] = [];
   const ranges: Range[] = [];
+  // for each range the edit beside it, and whether its paragraph ends in the same piece; undefined where the pages say nothing
+  const edited: Edit[] = [];
+  const ends: (boolean | undefined)[] = [];
   for (let i = 0; i < count; i++) {
     const first = u32(list, i * 4);
     const next = u32(list, (i + 1) * 4);
@@ -178,8 +197,9 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
       const stop = Math.min(chars[c]?.end ?? Infinity, paras[b]?.end ?? Infinity);
       const end = Math.min(last, first + Math.ceil((stop - start) / step));
       if (end > cp) {
-        const para = paraOf(paras[b]?.says ?? LOOSE, edit);
-        ranges.push({ end, letters: lettersIn(chars[c]?.says ?? PLAIN, edit, para.style), para });
+        ranges.push({ end, letters: chars[c]?.says ?? PLAIN, para: paraOf(paras[b]?.says ?? LOOSE, edit) });
+        edited.push(edit);
+        ends.push(paras[b] && !paras[b].gap ? paras[b].end <= start + letters.length : undefined);
       }
       if (chars[c]?.end === stop) c++;
       if (paras[b]?.end === stop) b++;
@@ -189,5 +209,13 @@ export function pieces(main: Bytes, table: Bytes, data: Bytes | undefined, lengt
   }
   const text = parts.join('');
   check(text.length === length);
+  // What a paragraph is stands at its last mark. Words typed into it later are stored elsewhere, beside a paragraph they do not belong to.
+  let own: Para | undefined;
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const range = ranges[i];
+    if (ends[i] !== false) own = ends[i] ? range.para : undefined;
+    else if (own) range.para = own;
+    range.letters = lettersIn(range.letters, edited[i], range.para.style);
+  }
   return { text, ranges, far };
 }

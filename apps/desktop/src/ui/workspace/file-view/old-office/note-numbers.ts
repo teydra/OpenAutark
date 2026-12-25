@@ -10,7 +10,7 @@ import { entries, spend, type Far } from './entries.ts';
 import { STYLES } from './lists.ts';
 import { field, find } from './pieces.ts';
 
-/** `from`: the first number. `again`: every section begins with it anew. */
+/** `from`: the number the very first note would have; all of the section move with it. `again`: each section counts anew. */
 interface Way { style: NumberStyle; from: number; again: boolean }
 interface Ways { foot: Way; end: Way }
 interface Section { end: number; ways: Ways }
@@ -49,12 +49,13 @@ function sectionsOf(main: Bytes, table: Bytes): Section[] {
     spend(far, 1);
     const way = (usual: Way, style: number, from: number, again: number): Way => {
       const says = { ...usual };
+      let anew = 0; // 0: goes on from the section before, 1: in each section, 2: on each page
       for (const [code, value] of found) {
         if (code === style) says.style = styleOf(u16(value, 0));
         else if (code === from) says.from = Math.max(1, u16(value, 0));
-        else if (code === again) says.again = value[0] === 1;
+        else if (code === again) anew = value[0] ?? 0;
       }
-      return says.again ? { ...says, from: 1 } : says;
+      return { ...says, from: anew ? 1 : says.from, again: anew === 1 }; // a first number holds only where the count goes on
     };
     const ways = whole ?? { foot: way(USUAL.foot, 0x5040, 0x503f, 0x303c), end: way(USUAL.end, 0x5042, 0x5041, 0x303e) };
     sections.push({ end: u32(list, 4 * (i + 1)), ways });
@@ -70,13 +71,13 @@ export function noteNumbers(main: Bytes, table: Bytes): (kind: 'foot' | 'end', a
   } catch (why) {
     if (!(why instanceof CannotShow)) throw why;
   }
-  const last = { foot: { section: 0, next: 0 }, end: { section: 0, next: 0 } };
+  const last = { foot: { section: 0, count: 0 }, end: { section: 0, count: 0 } };
   return (kind, at) => {
     const section = Math.min(find(sections, at), sections.length - 1);
     const { style, from, again } = (sections[section]?.ways ?? USUAL)[kind];
     const so = last[kind];
-    if (!so.next || (again && section !== so.section)) so.next = from;
+    if (again && section !== so.section) so.count = 0;
     so.section = section;
-    return formatNumber(so.next++, style);
+    return formatNumber(++so.count + from - 1, style); // the count itself goes on without the first number of another section
   };
 }
