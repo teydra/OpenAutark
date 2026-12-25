@@ -16,6 +16,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { placeable } from '../../../src/runtime/company/rules.ts';
 import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { forgetWord, heardFrom } from '../../../src/runtime/remote/plan-offers.ts';
+import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
+import { bind, LEGACY } from '../../../src/runtime/root/person.ts';
 import { link, Net, relink, settle } from '../devices/sync-net.ts';
 import { calm, claudeLogin, EMAIL, HOUR, plansPc, soon, T1 } from './plans-rig.ts';
 import { row } from './harness.ts';
@@ -53,6 +55,21 @@ test('a plan signed in to in the other company on the other PC is offered on thi
   assert.equal(desk.accounts.repo.list().length, 1);
   await settle();
   assert.equal(colleague!.accounts.repo.get('plan-1'), undefined, 'only her own PCs got it');
+});
+
+test('a plan that only another user\'s company on that PC runs is offered without the company\'s name', async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  const offer = { key: KEY, provider: 'claude', where: 'other-device', device: 'laptop', email: EMAIL };
+  const { companies } = laptop.app;
+  bind(path.join(companies.dir, 'company-2'), { id: createLocalUser(laptop.app, 'Kim Reed').id, storeId: LEGACY }); // moved there, its old homes with it
+  const switched = usersApart.on;
+  t.after(() => { usersApart.on = switched; });
+  usersApart.on = false;
+  assert.deepEqual(await desk.others(), [{ ...offer, company: 'Studio' }], 'as before while the switch is off');
+  usersApart.on = true;
+  assert.deepEqual(await desk.others(), [offer]);
+  assert.equal((await desk.service.useFound(KEY)).id, 'plan-1', 'it can still be used');
 });
 
 test('Use says for whom: only her own PCs, or everyone in this company, and she can change that later on either PC', async (t) => {

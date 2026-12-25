@@ -30,7 +30,8 @@ import type { Db } from '../db/database.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { Logger } from '../contracts.ts';
-import { companyFolder, listCompanies } from '../root/companies.ts';
+import { companyFolder } from '../root/companies.ts';
+import { companiesOfUser } from '../root/local-users.ts';
 import { KvRepo } from '../store/kv.ts';
 import { listedAsOwn, proven, type Here } from './profile-pc.ts';
 
@@ -129,10 +130,11 @@ export class PlanOffers implements OtherPcs {
     return !!pc && proven(here, 'pc', pc.pub);
   }
 
-  /** The other companies here with the homes their plans run in. */
+  /** This user's other companies here with the homes their plans run in: a plan that only another user's company runs is
+   * offered without a name (a company that changed users keeps its old homes). */
   private companies(): Company[] {
     const { app } = this.deps.here();
-    return listCompanies(app).flatMap((entry) => {
+    return companiesOfUser(app).flatMap((entry) => {
       const dir = entry.current ? undefined : companyFolder(app, entry.id);
       if (!dir) return [];
       const at = homeKey(dir);
@@ -144,7 +146,7 @@ export class PlanOffers implements OtherPcs {
     });
   }
 
-  /** What such a PC is offered, each named by a company here that runs it. */
+  /** What such a PC is offered, each named by a company of this user here that runs it. */
   private offersFor(plans: HomeOffer[]): OwnOffer[] {
     if (!plans.length) return [];
     const list = this.companies();
