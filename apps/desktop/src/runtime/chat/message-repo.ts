@@ -163,6 +163,11 @@ export class MessageRepo {
     return row?.at == null ? undefined : Number(row.at);
   }
 
+  /** How many messages a person sees were written before this time. */
+  seenBefore(conversationId: string, before: number): number {
+    return Number(this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND created_at < ? AND ${VISIBLE_SQL}`, [conversationId, before])!.n);
+  }
+
   /** Streaming rows of this PC (no run, or a run in its own journal) – a synced row of another PC's run is that PC's to end (B-075). */
   streaming(): Message[] {
     return this.db.all<Row>(`SELECT * FROM messages WHERE state = 'streaming' AND (run_id IS NULL OR run_id IN (SELECT id FROM runs))`).map(toMessage);

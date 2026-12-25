@@ -50,6 +50,13 @@ export function worthKeep(chats: Pick<ChatService, 'messages'>, chat: { id: stri
   return line !== undefined && line.createdAt < now - DAYS.month * DAY_MS;
 }
 
+/** What a time would take from the chat today, for whoever is about to set it: how many messages a person sees, and from before when. */
+export function oldLines(s: { db: Db; chats: Pick<ChatService, 'messages'> }, chat: { id: string; settings: ConversationSettings }, keep: KeepTime, now: number): { count: number; before?: number; offer: boolean } {
+  const before = oldBefore(s.db, chat.id, { keep }, now);
+  const count = before === undefined ? 0 : new MessageRepo(s.db).seenBefore(chat.id, before);
+  return { count, ...(count ? { before } : {}), offer: count > 0 && worthKeep(s.chats, chat, now) };
+}
+
 /**
  * The people of a chat whose read mark is right on this PC: its own person, and one who signs in here and has no PC of
  * their own. Only this PC's own person's mark travels (conversation-repo.ts syncMembers): another's stands still here,

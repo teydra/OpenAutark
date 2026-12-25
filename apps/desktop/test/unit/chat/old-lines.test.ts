@@ -227,6 +227,33 @@ test('what hung on a line goes with it: its file, the state of its blocks, its p
   await assert.rejects(owner.call('messages.list', { conversationId: chat.id, before: 'msg_never' }));
 });
 
+test('before a time is set, a person hears how many messages it would take', async (t) => {
+  const f = rpcFixture();
+  t.after(f.cleanup);
+  f.org.add(agent(AVA, 'Ava'));
+  const owner = new TestClient(f.server, OWNER);
+  const [big, small] = [260, 150].map((n) => {
+    const { id } = chatWithAva(f); // a chat from before the setting
+    f.db.run(`UPDATE conversations SET settings = json_remove(settings, '$.keep', '$.keepSince') WHERE id = ?`, [id]);
+    daily(f, id, n);
+    return id;
+  }) as [string, string];
+  const asked = (id: string, keep: string) => owner.call<{ count: number; before?: number; offer: boolean }>('chats.oldLines', { id, keep });
+  f.chats.send({ conversationId: small, authorId: AVA, authorKind: 'agent', body: 'quiet', silent: true });
+  assert.deepEqual(await asked(small, 'month'), { count: 119, before: f.clock.now() - 30 * DAY, offer: false }, 'too few to ask about');
+  assert.deepEqual(await asked(small, 'always'), { count: 0, offer: false });
+  assert.deepEqual([(await asked(big, 'month')).offer, (await asked(big, 'month')).count], [true, 250], 'quiet for 150 days: all but the last ten');
+
+  await assert.rejects(owner.call('chats.update', { id: big, settings: { keep: 'decade' } }));
+  await assert.rejects(asked(big, 'decade'));
+  await owner.call('chats.update', { id: big, settings: { keep: 'month' } });
+  assert.equal(f.chats.get(big)!.settings.keep, 'month');
+  assert.equal((await asked(big, 'month')).offer, false, 'asked once');
+  f.clock.advance(DAY);
+  const { count } = await asked(big, 'month');
+  await removeOldLines(f.services);
+  assert.deepEqual([count, bodies(f, big).length], [250, 10], 'as many went as it said');
+});
 test('the name of a chat stays when the line it came from is gone', async () => {
   const h = setup();
   const chat = chatWithAva(h);
