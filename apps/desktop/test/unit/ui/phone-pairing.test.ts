@@ -2,7 +2,7 @@
 // the one before, not for one moment, and loses nothing unsent; every other start is as it was. The page is opened here as a
 // phone app opens it – the app's mark in the document, the storage in memory (memory-idb.ts) – and `shows` lists what stands
 // on it at every change.
-// Owns: these assertions (ui/pwa/pairing.ts, its use by pwa/device-copy.ts and workspace/pages.ts). Never: a real page or phone –
+// Owns: these assertions (ui/pwa/pairing.ts, its use by pwa/device-copy.ts, chat/old-sends.ts and workspace/pages.ts). Never: a real page or phone –
 // that the apps write the mark is theirs to test (apps/android OwnUiTest, apps/ios UiTests).
 
 import { test, type TestContext } from 'node:test';
@@ -56,6 +56,8 @@ const { session } = await import('../../../src/ui/lib/session.ts');
 const { allAgents, cachedAt, conversations, forgetChat, loaded, messages, messagesFor, settings, systemInfo } = await import('../../../src/ui/lib/store.ts');
 const { dropTask, taskViews } = await import('../../../src/ui/lib/task-map.ts');
 const { draftText, seedDrafts } = await import('../../../src/ui/chat/composer/draft.ts');
+const { claimOldLines } = await import('../../../src/ui/chat/old-sends.ts');
+const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
 
 const kept = () => JSON.parse(entries.get(PAIRING_KEY) ?? 'null') as unknown;
 const keep = (first: string, now: string) => { entries.set(PAIRING_KEY, JSON.stringify({ first, now })); };
@@ -197,6 +199,28 @@ test('the new pairing keeps its own copies from then on, and its next start show
   assert.equal(await ownCopies(), true);
   assert.deepEqual((await start()).drawn, ['a session', 'settings', 'a PC', 'Nils writes']);
   assert.equal(settings.peek()?.profile.name, 'Nils');
+});
+
+test('a line an earlier version kept without a name goes to who wrote it, not to who paired the phone since', async (t) => {
+  await olgasPhone(t);
+  const line = (id: string) => ({ id, conversationId: 'ch_0', at: 1, text: 'on its way', attachments: [], secrets: [], level: 'normal', body: 'on its way', mentions: [], as: 'normal' });
+  const older = snapshot({ session: { kind: 'person', person: { id: 'per_olga' } } });
+  idb.rows.set('offline', older);
+  idb.rows.delete('offline-scoped');
+  idb.rows.set('chat:msg_1', line('msg_1'));
+  keep(OLD, OLD);
+  assert.equal(await ownCopies(), true);
+  await idbCopyStore.writeApp(scoped({ session: { kind: 'person', person: { id: 'per_nils' } } }) as unknown as AppCopy);
+  assert.equal(idb.rows.get('offline'), older, 'the only row that says whose the line is');
+  await claimOldLines(pageStorage!);
+  assert.deepEqual(idb.rows.get('chat:msg_1'), { ...line('msg_1'), recordKey: 'composer:person:per_olga:ch_0' });
+});
+
+test('a removed phone keeps nothing a PC showed or a file it kept, and still has what was never sent', async (t) => {
+  await olgasPhone(t);
+  await idbCopyStore.forget();
+  assert.deepEqual([...idb.rows.keys()].filter((key) => /^(offline|chat-lines:|picture:|file)/.test(key)), []);
+  for (const [key, value] of STAYS) if (!key.startsWith('offline')) assert.equal(idb.rows.get(key), value, key);
 });
 
 for (const [name, before, row] of [
