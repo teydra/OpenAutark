@@ -28,6 +28,7 @@ import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
 import { chatChanged } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
+import { Feed } from './feed.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { byAddress } from '../../accounts/address-home.ts';
@@ -196,7 +197,11 @@ const conversations: Table = {
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
     const kept = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
+    const madeAt = existed && !kept ? s.db.get<{ at: number }>('SELECT created_at AS at FROM conversations WHERE id = ?', [String(row.id)])?.at : undefined;
     if (!kept) upsert(s.db, 'conversations', conversation);
+    // A later time puts the chat where a round through the chats (chats-first.ts) may have passed already, and the ordinary
+    // run leaves its lines to that round: at the end of the list they are sent whatever the round has seen.
+    if (madeAt !== undefined && Number(row.created_at) > Number(madeAt)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
     for (const member of Array.isArray(members) ? (members as Wire[]) : []) {

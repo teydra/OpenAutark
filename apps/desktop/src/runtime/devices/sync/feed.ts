@@ -138,6 +138,17 @@ export class Feed {
     );
   }
 
+  /** Sends the lines of a chat's messages again (same version), in their order. */
+  bumpChat(chat: string): void {
+    this.db.run(
+      `UPDATE feed SET seq = n.s FROM (
+         SELECT f.id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY f.seq) AS s
+           FROM messages m JOIN feed f ON f.kind = 'messages' AND f.id = m.id WHERE m.conversation_id = ?
+       ) n WHERE feed.kind = 'messages' AND feed.id = n.id`,
+      [chat],
+    );
+  }
+
   /** The id of this list: a device that holds a position in another one starts from zero. */
   epoch(): string {
     const kv = new KvRepo(this.db);

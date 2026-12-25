@@ -13,7 +13,8 @@ import { placeOf } from '../../../src/runtime/devices/sync/chats-first.ts';
 import { POSITION_NS, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { Ask, Page } from '../../../src/runtime/devices/sync/serve.ts';
-import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
+import { COMPANY_ROOM_ID, createCompanyRoom } from '../../../src/runtime/chat/company-room.ts';
+import { gate, link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const PAGE = 5;
 const hex = (n: number) => n.toString(16).padStart(64, '0');
@@ -342,6 +343,67 @@ test('a member\'s PC sends the company\'s its lines in their order: there they a
   assert.ok(up.length > 1 && up.every(({ ask, page }) => 'who' in ask && !page.chats), 'no chats ahead of the rest');
   assert.ok(up.some(({ ask }) => ask.chatsFirst), 'though they were asked for');
   assert.ok(down.length > 0);
+});
+
+/** Two PCs that each make a chat under one id: `a` writes in it and in six newer chats, then `b` makes its own, so that one is the newest. */
+function madeOnBoth(chat: string, make: (pc: Pc) => void) {
+  const net = new Net();
+  const [a, b] = [makePc(net, 'dev_a', { pageSize: PAGE }), makePc(net, 'dev_b', { pageSize: PAGE })];
+  const tick = () => { for (const pc of [a, b]) pc.h.clock.advance(1_000); };
+  const says = (pc: Pc, to: string, body: string) => { tick(); pc.h.chats.send({ conversationId: to, authorId: 'human', authorKind: 'human', body }); };
+  const newChat = (title: string) => { tick(); return a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human', title }).id; };
+  const madeAt = (pc: Pc) => pc.h.db.get<{ at: number }>('SELECT created_at AS at FROM conversations WHERE id = ?', [chat])!.at;
+  const both = () => {
+    tick();
+    make(a);
+    for (let i = 0; i < 12; i++) says(a, chat, `Line ${i}`);
+    for (let c = 0; c < 6; c++) { const other = newChat(`Chat ${c}`); for (let i = 0; i < 4; i++) says(a, other, `Line ${c}.${i}`); }
+    tick();
+    make(b);
+    says(b, chat, 'From the other PC');
+  };
+  /** Links them; `a` gets `b`'s row of the chat only when `b`'s round has passed the place that row's time gives it. */
+  const meet = async (connect: () => void) => {
+    const held = gate(), serve = b.handlers.get(PULL_METHOD)!;
+    b.handlers.set(PULL_METHOD, async (params, from) => { await held.passed; return serve(params, from); });
+    const before = madeAt(a), later = madeAt(b);
+    let movedAt: Page['chats'];
+    answers(a, b, { meanwhile: async ({ chats }) => {
+      if (movedAt || chats?.next?.[0] !== 1 || Number(chats.next[1]) >= later) return;
+      held.open();
+      for (let i = 0; i < 1_000 && madeAt(a) !== later; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+      movedAt = chats;
+    } });
+    connect();
+    await settle();
+    assert.ok(before < later && madeAt(a) === later, "the other PC's row stands on both, with its later time");
+    assert.ok(Number(movedAt?.next?.[1]) > before, 'and came while the round had not reached the chat yet');
+    const all = [...Array.from({ length: 12 }, (_, i) => `Line ${i}`), 'From the other PC'].sort();
+    for (const pc of [b, a]) assert.deepEqual(bodies(pc, chat).sort(), all, `every line is on ${pc.id}`);
+    const calls = net.calls.length;
+    await settle();
+    assert.equal(net.calls.length, calls, 'and nothing goes to and fro');
+  };
+  return { net, a, b, says, newChat, both, meet };
+}
+
+test('the company room of a PC that was used alone before: its later time moves the chat behind the round, and no line stays behind', async () => {
+  const { a, b, both, meet } = madeOnBoth(COMPANY_ROOM_ID, (pc) => createCompanyRoom(pc.h.services));
+  a.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
+  both();
+  await meet(() => link(a, b));
+});
+
+test('a task\'s room both PCs made while they were apart: no line stays behind either', async () => {
+  const { net, a, b, says, newChat, both, meet } = madeOnBoth('task_1', (pc) => pc.h.chats.create({ id: 'task_1', title: '', agentIds: ['ag_mara'], createdBy: 'human', settings: { history: 'full' } }));
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
+  const before = newChat('Before');
+  link(a, b);
+  await settle();
+  net.part(a, b);
+  for (let i = 0; i < 60; i++) says(b, before, `On the other PC ${i}`); // more changes there: its row of the room is the newer one
+  both();
+  await meet(() => { net.together(a, b); a.sync.core.online(b.id); b.sync.core.online(a.id); });
 });
 
 test('a place among the chats counts for that very list only', () => {
