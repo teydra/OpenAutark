@@ -18,7 +18,8 @@ const EVEN = new Array<number>(PEAK_BARS).fill(0.3);
 const PITCH = 3;
 const HEIGHT = 24;
 
-export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?: Blob }) {
+/** `onError`: its audio's own, for whoever shows something else in place of a player that cannot play (shown-url.ts usePlayed). */
+export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?: Blob; onError?: (event: { currentTarget: HTMLAudioElement }) => void }) {
   const { attachment, url, bytes } = props;
   const audio = useRef<HTMLAudioElement>(null);
   const [levels, setLevels] = useState<number[] | null>(null);
@@ -92,7 +93,7 @@ export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?
         </svg>
       </div>
       <span class="voice-player-time tabular">{clock(on || at > 0 ? at : length)}</span>
-      <audio ref={audio} class="voice-player-audio" src={url} preload="metadata" {...playerGuard(url)}
+      <audio ref={audio} class="voice-player-audio" src={url} preload="metadata" onError={props.onError} {...playerGuard(url)}
         onLoadedMetadata={(event) => known(event.currentTarget)}
         onDurationChange={(event) => { const el = event.currentTarget; if (Number.isFinite(el.duration)) { setLength(el.duration); if (el.currentTime >= 1e8) el.currentTime = 0; } }}
         onPlay={() => setOn(true)} onPause={() => setOn(false)}

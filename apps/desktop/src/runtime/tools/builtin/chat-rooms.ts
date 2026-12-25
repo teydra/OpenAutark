@@ -19,6 +19,7 @@ import { failure, json } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { findDirect, findOrCreateDirect } from '../../chat/direct.ts';
+import { humanAliases } from '../../chat/mentions.ts';
 import { ownChats } from '../../chat/own-pair.ts';
 import { setParent } from '../../chat/children.ts';
 import { namedMembers, scopeRefusal } from './chat-joins.ts';
@@ -33,11 +34,18 @@ function answer(ctx: ToolContext, chatId: string): ReturnType<typeof json> {
   return json({ ok: true, chatId, title: viewTitle(ctx, ctx.services.chats.get(chatId)!, ctx.services.chats.members(chatId)) });
 }
 
-/** With two CEOs, which one `other` is: by their record, or as `human` the one whose own chat this turn is in; undefined: this PC's, or no CEO. */
-export function ceoMeant(ctx: ToolContext, other: string): string | undefined {
+/** Words for the person of a chat; any other word that stands for `human` is the name of this PC's CEO (chat-joins.ts namedOne). */
+const ANY_CEO = new Set([HUMAN_ID, ...humanAliases(undefined)].map((word) => word.toLowerCase()));
+
+/**
+ * With two CEOs, which one `other` is: by their record, or as `human` the one whose own chat this turn is in; undefined: this PC's, or no CEO.
+ * `said`, the agent's own word for them: this PC's CEO called by name is that CEO in every chat.
+ */
+export function ceoMeant(ctx: ToolContext, other: string, said: string = HUMAN_ID): string | undefined {
   const own = other === HUMAN_ID || isPersonId(other) ? ownChats(ctx.services) : undefined;
   if (!own?.several) return undefined;
   if (other !== HUMAN_ID) return own.isCeo(other) ? other : undefined;
+  if (!ANY_CEO.has(said.trim().toLowerCase())) return own.me;
   const room = readChat(ctx);
   return room === undefined ? undefined : own.inChat(room);
 }
