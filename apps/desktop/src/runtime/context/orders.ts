@@ -28,7 +28,7 @@ const OPEN_LINES = 2_000;
 const REFS = 30;
 const NS = 'orders';
 /** How the person's lines stay and go, beside them wherever they stand. */
-export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its chat and number, and stay until I take one out. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both.';
+export const ORDERS_RULE = 'The person\'s open lines stand word for word, each under its chat and number, and stay until I take one out. A finished line I take out (compact done), a newer one that replaces an older I mark (compact replaced) – chat.read and context.restore still read both, as long as the chat keeps them.';
 
 /** done and the keys of replaced are lines as they were then (revision); replaced: older line → the id of the newer one. */
 interface Settled { done: string[]; replaced: Record<string, string> }

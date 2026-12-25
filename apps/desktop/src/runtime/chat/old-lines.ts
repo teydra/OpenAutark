@@ -7,7 +7,7 @@
 // Owns: that border and the removal. Never: touches a chat without `keep`, or cancels a task.
 
 import type { ConversationSettings, KeepTime, Message } from '../../shared/model/chat.ts';
-import type { RuntimeServices } from '../contracts.ts';
+import type { ChatService, RuntimeServices } from '../contracts.ts';
 import { json, type Db } from '../db/database.ts';
 import { Feed, OLD } from '../devices/sync/feed.ts';
 import { DAY_MS } from '../knowledge/age.ts';
@@ -22,6 +22,8 @@ type Services = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'scheduler' | 'lo
 const DAYS: Record<Exclude<KeepTime, 'always'>, number> = { week: 7, month: 30, year: 365 };
 /** This many messages always stay, so a quiet chat still shows what it is about. */
 const STAY = 10;
+/** With this many lines a chat from before is worth asking about. */
+const MANY = 200;
 /** Rows per transaction: the runtime answers between two of them. */
 const PORTION = 500;
 /** The first look after a start, when the app has settled. */
@@ -39,6 +41,13 @@ export function oldBefore(db: Db, id: string, settings: ConversationSettings, no
     openQuestion(db, id),
   ].filter((at) => at !== undefined);
   return Math.min(now - DAYS[keep] * DAY_MS, ...held);
+}
+
+/** A chat without a time that holds many messages older than a month: one line tells it, by its number. */
+export function worthKeep(chats: Pick<ChatService, 'messages'>, chat: { id: string; settings: ConversationSettings }, now: number): boolean {
+  if (chat.settings.keep) return false;
+  const line = chats.messages(chat.id, { afterSeq: MANY - 1, limit: 1 })[0];
+  return line !== undefined && line.createdAt < now - DAYS.month * DAY_MS;
 }
 
 /**
@@ -74,31 +83,33 @@ export function startOldLines(s: Services): () => void {
   return () => { stopped = true; off(); };
 }
 
-/** One run over every chat with a time. Cut off in between, the next run works the border out again and goes on. */
+/**
+ * One run over every chat with a time. The border is worked out again for every portion: between two of them a line can arrive
+ * from another PC, a question can open or the time can change, and what went once never comes back.
+ */
 export async function removeOldLines(s: Services, stopped: () => boolean = () => false): Promise<void> {
-  const chats = s.db.all<{ id: string; settings: string }>(`SELECT id, settings FROM conversations WHERE json_extract(settings, '$.keep') IN ('week', 'month', 'year')`);
-  for (const chat of chats) {
-    if (stopped()) return;
+  const chats = s.db.all<{ id: string }>(`SELECT id FROM conversations WHERE json_extract(settings, '$.keep') IN ('week', 'month', 'year')`);
+  for (const { id } of chats) {
     try {
-      const before = oldBefore(s.db, chat.id, json<ConversationSettings>(chat.settings, {}), s.clock.now());
-      if (before === undefined) continue;
       let removed = 0;
       for (let portion = PORTION; portion === PORTION && !stopped(); removed += portion) {
-        portion = removePortion(s, chat.id, before);
+        portion = removePortion(s, id);
         await new Promise((next) => setImmediate(next)); // calls and messages get their turn between two portions
       }
-      if (!removed) continue;
-      s.bus.emit('messages.oldRemoved', { conversationId: chat.id, before });
-      s.log.info('old messages removed', { conversationId: chat.id, removed });
+      if (removed) s.log.info('old messages removed', { conversationId: id, removed });
     } catch (error) {
-      s.log.warn('old messages not removed', { conversationId: chat.id, error: String(error) });
+      s.log.warn('old messages not removed', { conversationId: id, error: String(error) });
     }
   }
 }
 
-function removePortion(s: Services, conversationId: string, before: number): number {
-  const rows = s.db.all<{ id: string; kind: Message['kind']; body: string; attachments: string }>(
-    'SELECT id, kind, body, attachments FROM messages WHERE conversation_id = ? AND created_at < ? ORDER BY created_at LIMIT ?', [conversationId, before, PORTION]);
+/** The oldest ones, as things stand now. A page drops only what one portion took: the next one may have another border. */
+function removePortion(s: Services, conversationId: string): number {
+  const chat = s.db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [conversationId]);
+  const before = chat && oldBefore(s.db, conversationId, json<ConversationSettings>(chat.settings, {}), s.clock.now());
+  if (before === undefined) return 0;
+  const rows = s.db.all<{ id: string; kind: Message['kind']; body: string; attachments: string; created_at: number }>(
+    'SELECT id, kind, body, attachments, created_at FROM messages WHERE conversation_id = ? AND created_at < ? ORDER BY created_at LIMIT ?', [conversationId, before, PORTION]);
   if (!rows.length) return 0;
   const ids = rows.map((row) => row.id);
   const these = `(${ids.map(() => '?').join(', ')})`;
@@ -110,5 +121,6 @@ function removePortion(s: Services, conversationId: string, before: number): num
     s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids);
     new Feed(s.db, () => s.clock.now()).keptOld('messages', ids);
   });
+  s.bus.emit('messages.oldRemoved', { conversationId, before: rows.length < PORTION ? before : Number(rows.at(-1)!.created_at) + 1 });
   return rows.length;
 }

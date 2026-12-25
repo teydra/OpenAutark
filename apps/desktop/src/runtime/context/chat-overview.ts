@@ -10,6 +10,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { worthKeep } from '../chat/old-lines.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { dueText, profileZone } from './time.ts';
 
@@ -71,9 +72,13 @@ const outside = (chat: ConversationSummary, agentId: string): string => {
   return ` · this meeting's outside link (call.outside joins it): ${chat.settings.outsideLink}`;
 };
 
+/** The offer beside a big chat from before; without a number, so the section stays the same from day to day. */
+const offer = (services: Services, chat: ConversationSummary): string =>
+  worthKeep(services.chats, chat, services.clock?.now() ?? Date.now()) ? ' · many messages older than a month; they go by themselves once keep is set (chat.update)' : '';
+
 /** The stable line of one chat for `agentId`. */
 export function overviewLine(services: Services, chat: ConversationSummary, agentId: string): string {
-  return `${chat.id} · ${whatChat(services, chat, agentId)}${outside(chat, agentId)}${chat.archivedAt !== undefined ? ' · archived' : ''}`;
+  return `${chat.id} · ${whatChat(services, chat, agentId)}${outside(chat, agentId)}${chat.archivedAt !== undefined ? ' · archived' : ''}${offer(services, chat)}`;
 }
 
 /** The section, '' when the agent is in no chat. `current`: the chat whose new lines this input carries (no mark). */

@@ -301,3 +301,4 @@ export interface ConversationSettings {
 
 /** Older messages go once a day, the last ten always stay. */
 export type KeepTime = 'week' | 'month' | 'year' | 'always';
+export const KEEP_TIMES: readonly KeepTime[] = ['week', 'month', 'year', 'always'];
