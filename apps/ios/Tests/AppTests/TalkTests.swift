@@ -182,7 +182,8 @@ final class TalkTests: XCTestCase {
         XCTAssertTrue(talk.box.waiting().isEmpty)
     }
 
-    /// Autark is opened while it still listens: the Live Activity with Done and Discard is asked for again, and the notice goes.
+    /// Autark is opened while it still listens: the Live Activity with Done and Discard is asked for again, and the notice goes – also
+    /// when it is opened in the very moment the notice came, before the listening itself began.
     func testOpenedWhileListeningTheLiveActivityIsAskedForAgain() async throws {
         let rig = try Rig()
         defer { rig.close() }

@@ -49,6 +49,8 @@ final class TalkCenter: ObservableObject {
         /// What it showed last, and whether a notice shows it.
         var shown: TalkActivityAttributes.ContentState?
         var hasNotice = false
+        /// iOS showed no Live Activity because Autark was not in front: it is asked for again once it is.
+        var wantsActivity = false
         /// Done (true) or Discard (false) was tapped.
         var stop: Bool?
         init(isTry: Bool = false) { self.isTry = isTry }
@@ -151,12 +153,11 @@ final class TalkCenter: ObservableObject {
         let started = ProcessInfo.processInfo.systemUptime
         var end = SpeechEnd()
         var verdict = SpeechEnd.Verdict.goOn
-        var showAgain = run.activity == nil && !inFront
         while verdict == .goOn, run.stop == nil {
             try? await Task.sleep(nanoseconds: 100_000_000)
             // iOS allows a Live Activity only once the app is in front (Siri went away, or Autark was opened): then Done and Discard are
             // there also when the person locks the iPhone while speaking
-            if showAgain, inFront { showAgain = false; await show(run, .listening) }
+            if run.wantsActivity, inFront { await show(run, .listening) }
             // iOS ended it (a phone call came in), or the recorder's clock stands still: the microphone never stays on for that
             guard mic.isRecording, ProcessInfo.processInfo.systemUptime - started < TalkMic.longest else { verdict = end.spoke ? .finished : .nothingSaid; break }
             let time = mic.time - begun
@@ -324,6 +325,8 @@ final class TalkCenter: ObservableObject {
                                       relevanceScore: TalkCenter.relevance)
         let isNew = run.activity == nil
         if isNew {
+            // known at this moment: Autark can come to the front while the notice below is still being laid out
+            defer { run.wantsActivity = run.activity == nil && !inFront }
             do { run.activity = try phone.activity(content) } catch { NSLog("Talk to Autark: iOS shows no Live Activity: %@", "\(error)") }
         }
         if let activity = run.activity, alert || !isNew { // iOS lets only an update make itself heard, not the first showing
