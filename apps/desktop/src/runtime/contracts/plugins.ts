@@ -7,6 +7,7 @@
 import type { AskOptions } from '../plugins/host/process.ts';
 import type { AskKind, Offers } from '../plugins/host/protocol.ts';
 import type { Plugins } from '../plugins/service.ts';
+import type { PluginStore } from '../plugins/store/service.ts';
 
 /** What the code of one plugin offers now. */
 export interface PluginOffers extends Offers {
@@ -27,6 +28,8 @@ declare module '../contracts.ts' {
   interface RuntimeServices {
     /** The plugins on this PC: the list, their pages, adding and removing. Missing = not wired (fakes). */
     plugins?: Plugins;
+    /** The store of plugins other people made: finding, installing, updating. Missing = not wired (fakes). */
+    pluginStore?: PluginStore;
     /** The plugins' own code. Missing = not wired (fakes, a build without the plugin host). */
     pluginCode?: PluginCode;
   }

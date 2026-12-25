@@ -6,6 +6,7 @@ import path from 'node:path';
 import { withoutPlugin } from '../../shared/model/plugins.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
+import { sendSignal } from '../library/hub.ts';
 import { OwnEvents } from '../rpc/own-events.ts';
 import type { RpcServer } from '../rpc/server.ts';
 import { modeOf } from '../security/policy.ts';
@@ -15,18 +16,29 @@ import { PluginRunner } from './code.ts';
 import { pluginProgram } from './host/process.ts';
 import { followPluginProviders } from './provider-login.ts';
 import { Plugins } from './service.ts';
+import { PluginStore } from './store/service.ts';
 import { PluginTools } from './tools.ts';
 
-/** <data>/plugins: one folder each, read where it lies. Stop step 'plugins'. */
+/** The runner of each store's plugins, once startPluginCode has made it. */
+const runners = new WeakMap<PluginStore, PluginRunner>();
+
+/** <data>/plugins: one folder each, read where it lies, and the store some of them come from. Stop step 'plugins'. */
 export function createPlugins(s: RuntimeServices): Plugins {
-  const plugins = new Plugins({
-    dataDir: s.paths.data, root: s.rootWatcher, bus: s.bus, log: s.log, paused: () => s.settings.get().plugins?.paused ?? [],
-    webHeld: () => modeOf(s.security) !== 'trust', trash: () => s.host.trash?.bind(s.host),
-    forgetChoice: (id) => {
-      const patch = withoutPlugin(s.settings.get().plugins, id);
-      if (patch) s.settings.update({ plugins: patch });
-    },
+  const forgetChoice = (id: string): void => {
+    const patch = withoutPlugin(s.settings.get().plugins, id);
+    if (patch) s.settings.update({ plugins: patch });
+  };
+  const trash = () => s.host.trash?.bind(s.host);
+  const store: PluginStore = new PluginStore({
+    dataDir: s.paths.data, kv: new KvRepo(s.db), now: () => s.clock.now(), plugins: () => plugins, code: () => runners.get(store),
+    trusts: () => modeOf(s.security) === 'trust', trash, forgetChoice, signal: (row) => sendSignal(s, row), log: s.log,
   });
+  const plugins: Plugins = new Plugins({
+    dataDir: s.paths.data, root: s.rootWatcher, bus: s.bus, log: s.log, paused: () => s.settings.get().plugins?.paused ?? [],
+    webHeld: () => modeOf(s.security) !== 'trust', trash, forgetChoice, store,
+  });
+  store.start(); // first: it ends what a crash cut off, before anyone reads a folder
+  s.pluginStore = store;
   plugins.start();
   return plugins;
 }
@@ -39,8 +51,9 @@ export function startPluginCode(s: RuntimeServices, by: { supervisor: Supervisor
     dataDir: s.paths.data, logDir: path.join(s.paths.logs, 'plugins'), bus: s.bus, kv: new KvRepo(s.db), now: () => s.clock.now(), log: s.log,
     supervisor: by.supervisor, attach: by.rpc.attach.bind(by.rpc), own: () => new OwnEvents(() => s),
     trusts: () => modeOf(s.security) === 'trust', paused: () => s.settings.get().plugins?.paused ?? [],
-    title: (id) => plugins.title(id), changed: () => plugins.changed(),
+    title: (id) => plugins.title(id), changed: () => plugins.changed(), taken: (id) => s.pluginStore?.taken(id) === true,
   });
+  if (s.pluginStore) runners.set(s.pluginStore, code);
   if (pluginProgram() !== undefined) s.pluginCode = code;
   const tools = new PluginTools(code, s.tools, (message, details) => s.log.warn(message, details));
   plugins.follow(code, tools);

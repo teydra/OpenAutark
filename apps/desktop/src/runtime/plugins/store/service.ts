@@ -1,0 +1,342 @@
+// The plugin store on this PC: finding a plugin, installing or updating it in two steps, and what follows when the store takes
+// one out. Step one downloads exactly one version into a side folder, compares every byte with the store's list and says what
+// these files can access; nothing is in the plugins folder yet and nothing of them runs. Step two reads the side folder again,
+// looks once more whether the plugin was taken out, and only then gives the folder its place. It installs only a version its
+// caller was shown: a person's window names it, for an agent it is remembered here for half an hour. Moved on meanwhile, step
+// one comes again. Installing runs nothing by itself; what the folder may do from then on is decided where every plugin's is
+// (code.ts: Trust AI runs a program at once, Secure mode waits for the person's yes to exactly these files).
+// Owns: this order, who was shown what, uses and stars, and which plugins are off because the store took them out.
+// Never: who may call (rpc/handlers/plugin-store.ts, tools/builtin/plugins.ts), or a promise that a plugin is safe.
+
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import type { PluginStoreInfo, StoreDone, StoreLook, StorePlugin } from '../../../shared/api/methods-plugin-store.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
+import { accessOf, needsTick, type PluginParts } from '../../../shared/model/plugin-access.ts';
+import type { Logger } from '../../contracts.ts';
+import { ROOT_PLUGINS } from '../../root/layout.ts';
+import type { KvRepo } from '../../store/kv.ts';
+import type { PluginRunner } from '../code.ts';
+import type { Plugins } from '../service.ts';
+import { accessIn, checkAccess, grown } from './access.ts';
+import { markOf, type StoreFile } from './files-list.ts';
+import { isExactly } from './folder-files.ts';
+import { isStoreId, nameOf, ownerOf, STORE_NS, StoreLists, type StoreEntry, type TakenOut } from './list.ts';
+import { bringAlong, keptOf } from './own-files.ts';
+import { StoreRecords, type StoreRecord } from './record.ts';
+import { FilesGone, KEPT_MS, SideFolders, type Side } from './side.ts';
+import { Placer, type PlacerDeps } from './swap.ts';
+
+const DAY_MS = 24 * 60 * 60_000;
+const TICK_MS = 60 * 60_000;
+const FIRST_MS = 2 * 60_000;
+const LOOKED = 'looked';
+const MAX_FOUND = 50;
+
+export interface PluginStoreDeps {
+  dataDir: string;
+  kv: Pick<KvRepo, 'get' | 'set' | 'delete' | 'list'>;
+  now(): number;
+  plugins(): Pick<Plugins, 'get' | 'changed' | 'replace'>;
+  /** The programs' runner, once there is one. */
+  code(): Pick<PluginRunner, 'touched' | 'allow'> | undefined;
+  /** Trust AI: a program runs without a yes. */
+  trusts(): boolean;
+  trash: PlacerDeps['trash'];
+  /** A folder's name begins anew: nothing chosen for an earlier plugin of that name holds for this one. */
+  forgetChoice?(name: string): void;
+  /** One row that counts a use or gives stars. */
+  signal?(row: { t: 'use' | 'rate'; entry: string; stars?: number }): Promise<void>;
+  log?: Pick<Logger, 'warn'>;
+  /** Tests: see Placer. */
+  step?: PlacerDeps['step'];
+}
+
+/** Who installs. A person's window says itself what it showed; anyone else is known by `key`. */
+export type StoreCaller = { person: true; /** Their own click (security/rpc-guard.ts, isPersonClick). */ click: boolean } | { person: false; key: string; by: string };
+
+interface Shown { hash: string; lost: number; at: number }
+
+const treeUrl = (at: Pick<StoreEntry, 'repo' | 'commit' | 'path'>): string =>
+  `https://github.com/${at.repo}/tree/${at.commit}${at.path ? `/${at.path.split('/').map(encodeURIComponent).join('/')}` : ''}`;
+
+const WHY: Readonly<Record<TakenOut['why'], string>> = {
+  harmful: 'because it does harm',
+  broken: 'because it does not work',
+  name: 'because its name belongs to somebody else',
+  other: 'for a reason this version of Autark does not know',
+};
+
+export class PluginStore {
+  private readonly deps: PluginStoreDeps;
+  private readonly root: string;
+  private readonly lists: StoreLists;
+  private readonly records: StoreRecords;
+  private readonly sides: SideFolders;
+  private readonly placer: Placer;
+  /** What each caller was shown last of each plugin. */
+  private readonly shown = new Map<string, Shown>();
+  private readonly busy = new Map<string, Promise<unknown>>();
+  private timer?: NodeJS.Timeout;
+  private stopped = false;
+
+  constructor(deps: PluginStoreDeps) {
+    const { kv } = deps;
+    const now = (): number => deps.now();
+    this.deps = deps;
+    this.root = path.join(deps.dataDir, ROOT_PLUGINS);
+    this.lists = new StoreLists(kv, now);
+    this.records = new StoreRecords(this.root, kv, now);
+    this.sides = new SideFolders(this.root, now);
+    this.placer = new Placer({ plugins: this.root, kv, records: this.records, now, trash: deps.trash, warn: (message, details) => deps.log?.warn(message, details), step: deps.step });
+  }
+
+  /** Before any plugin's program starts: ends what a crash cut off. The rest follows by itself; stop() ends it. */
+  start(): void {
+    try {
+      this.placer.repair();
+      this.records.follow();
+    } catch (error) { this.deps.log?.warn('the plugins from the store could not be looked through', { error: String(error) }); }
+    void this.sides.clean().then(() => this.placer.binOld());
+    this.next(FIRST_MS);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.timer);
+  }
+
+  // ---- the daily look ----
+
+  private next(ms: number): void {
+    if (this.stopped) return;
+    this.timer = setTimeout(() => {
+      void this.tick().catch((error: unknown) => this.deps.log?.warn('the daily look at the plugin store failed', { error: String(error) })).finally(() => this.next(TICK_MS));
+    }, ms);
+    this.timer.unref?.();
+  }
+
+  /** Once a day, and only while a plugin of the store is here: what was taken out, and what is new. One that failed is tried again at the next tick. */
+  async tick(): Promise<void> {
+    await this.sides.sweep();
+    if (!this.busy.size) {
+      this.placer.repair();
+      await this.placer.binOld();
+      this.records.follow();
+    }
+    const last = this.deps.kv.get<number>(STORE_NS, LOOKED) ?? 0;
+    const since = this.deps.now() - last;
+    if (!this.records.all().length || (since >= 0 && since < DAY_MS)) return;
+    if (await this.lists.daily()) this.deps.kv.set(STORE_NS, LOOKED, this.deps.now(), this.deps.now());
+    this.takeOut();
+    this.deps.plugins().changed();
+  }
+
+  /** Switches off what is taken out by now. */
+  private takeOut(): void {
+    const news = this.records.takeOut((id) => this.lists.takenOut(id));
+    for (const name of news) void this.deps.code()?.touched(name, 0);
+    if (news.length) this.deps.plugins().changed();
+  }
+
+  // ---- what the list of plugins asks ----
+
+  /** The store took it out, and no click has switched it on again: its program does not run and its page does not open. */
+  taken(name: string): boolean { return this.records.isOff(this.records.get(name)); }
+
+  /** What its row says about the store; undefined for a plugin that did not come from there. */
+  async info(name: string): Promise<PluginStoreInfo | undefined> {
+    const record = await this.records.here(name);
+    if (!record) return undefined;
+    const off = this.records.isOff(record);
+    const entry = this.lists.entry(record.id);
+    const ended = !entry && !record.out && this.lists.list() !== undefined;
+    return {
+      id: record.id, owner: ownerOf(record.repo), url: treeUrl(record), since: record.since,
+      ...(record.stars === undefined ? {} : { stars: record.stars }),
+      ...(entry && !off && entry.hash !== record.hash ? { update: { since: entry.since } } : {}),
+      ...(ended ? { ended: true as const } : {}), ...(off && record.out ? { out: record.out.why } : {}),
+    };
+  }
+
+  /** Its folder was removed. */
+  removed(name: string): void { this.records.drop(name); }
+
+  // ---- the store ----
+
+  async find(query = ''): Promise<{ at: string; total: number; plugins: StorePlugin[] }> {
+    await this.lists.look();
+    this.takeOut();
+    const list = this.lists.list()!; // look() throws without one
+    const asked = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const whole = asked.join(' ');
+    const found = list.plugins.flatMap((entry) => {
+      const title = entry.title.toLowerCase();
+      const all = `${title} ${entry.id} ${ownerOf(entry.repo).toLowerCase()} ${(entry.about ?? '').toLowerCase()}`;
+      if (!asked.every((word) => all.includes(word))) return [];
+      return [{ entry, rank: !whole ? 0 : entry.id === whole ? 4 : title === whole ? 3 : title.startsWith(whole) ? 2 : asked.every((word) => title.includes(word)) ? 1 : 0 }];
+    }).sort((a, b) => b.rank - a.rank || (a.entry.listed < b.entry.listed ? 1 : a.entry.listed > b.entry.listed ? -1 : 0) || (a.entry.id < b.entry.id ? -1 : 1));
+    const here = await this.installed();
+    return { at: list.at, total: found.length, plugins: found.slice(0, MAX_FOUND).map(({ entry }) => shownEntry(entry, here.get(entry.id))) };
+  }
+
+  /** The folder of each plugin from the store that is here. */
+  private async installed(): Promise<Map<string, string>> {
+    this.records.follow();
+    const here = new Map<string, string>();
+    for (const { name } of this.records.all()) {
+      const record = await this.records.here(name);
+      if (record) here.set(record.id, name);
+    }
+    return here;
+  }
+
+  /** One step, whichever comes next for this caller. */
+  install(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean } = {}): Promise<StoreLook | StoreDone> {
+    const before = this.busy.get(id) ?? Promise.resolve();
+    const run = before.catch(() => undefined).then(() => this.one(id, caller, said));
+    this.busy.set(id, run);
+    void run.catch(() => undefined).finally(() => { if (this.busy.get(id) === run) this.busy.delete(id); });
+    return run;
+  }
+
+  private async one(id: string, caller: StoreCaller, said: { shown?: string; agreed?: boolean }): Promise<StoreLook | StoreDone> {
+    const key = `${caller.person ? 'person' : caller.key} ${id}`;
+    const seen = this.seen(key);
+    const hash = caller.person ? said.shown : seen?.hash;
+    await this.lists.look();
+    if (hash !== undefined) await this.lists.lookOut();
+    this.takeOut();
+    const here = await this.records.folderOf(id);
+    let entry = this.entryOf(id, here?.record);
+    let side: Side;
+    try { side = await this.sides.ready(entry); } catch (error) {
+      if (!(error instanceof FilesGone)) throw error;
+      await this.lists.renew(); // the list at hand may name a version nobody needs any more
+      const now = this.entryOf(id, here?.record);
+      if (now.hash === entry.hash && now.commit === entry.commit && now.repo === entry.repo && now.path === entry.path) throw error;
+      entry = now;
+      side = await this.sides.ready(entry);
+    }
+    let access: PluginParts;
+    try { checkAccess(access = accessIn(side.folder, side.files), entry); } catch (error) { await this.sides.drop(id); throw error; }
+    const lost = here ? (await keptOf(path.join(this.root, here.name), here.record.files, side.files)).lost : 0;
+    const ask = needsTick(access);
+    const wasSaid = hash === entry.hash && lost <= (seen?.hash === hash ? seen.lost : 0) && (!caller.person || !ask || said.agreed === true);
+    if (!wasSaid) {
+      this.shown.set(key, { hash: entry.hash, lost, at: this.deps.now() });
+      return {
+        step: 'look', id, shown: entry.hash, title: entry.title, owner: ownerOf(entry.repo), url: treeUrl(entry), ...access, access: accessOf(access), ask,
+        files: entry.files, bytes: entry.bytes, since: entry.since,
+        ...(here ? { update: { grew: grown(access, here.record), changes: changesUrl(here.record, entry), changedHere: lost } } : {}),
+      };
+    }
+    this.shown.delete(key);
+    const record = { ...recordOf(entry, side.files, access), at: this.deps.now(), by: caller.person ? 'person' : caller.by, ...(here?.record.stars === undefined ? {} : { stars: here.record.stars }) };
+    const { name, own } = here ? await this.update(here, side, record, lost) : { name: await this.first(id, side, record), own: false };
+    this.sides.taken(id);
+    this.deps.plugins().changed();
+    if (caller.person && caller.click && said.agreed === true && access.program && !own) await this.yes(name, side.files);
+    return { step: 'done', plugin: await this.deps.plugins().get(name) };
+  }
+
+  /** What this caller was shown of it, as long as that holds. */
+  private seen(key: string): Shown | undefined {
+    for (const [one, { at }] of this.shown) if (this.deps.now() - at >= KEPT_MS) this.shown.delete(one);
+    return this.shown.get(key);
+  }
+
+  private entryOf(id: string, here: StoreRecord | undefined): StoreEntry {
+    const out = isStoreId(id) ? this.lists.takenOut(id) : undefined;
+    if (out) throw new WorkforceError('forbidden', `The store took this plugin out ${WHY[out.why]}. It cannot be installed.`);
+    const entry = isStoreId(id) ? this.lists.entry(id) : undefined;
+    if (!entry) throw new WorkforceError('not_found', here ? 'This plugin is no longer in the store. It keeps working here and gets no updates.' : 'The store has no plugin with this name.');
+    if (here?.hash === entry.hash) throw new WorkforceError('conflict', 'This version is installed already.');
+    return entry;
+  }
+
+  private async first(id: string, side: Side, record: Omit<StoreRecord, 'ino' | 'born'>): Promise<string> {
+    await this.mustBe(side, []);
+    for (const { name, record: old } of this.records.all()) if (old.id === id && !existsSync(path.join(this.root, name))) this.records.drop(name); // its folder was deleted by hand
+    const name = await this.placer.install(side.folder, nameOf(id), record);
+    this.deps.forgetChoice?.(name);
+    void this.deps.signal?.({ t: 'use', entry: id }).catch(() => undefined);
+    return name;
+  }
+
+  /** Its program ends before its files are looked at for the last time: it may write into its own folder. */
+  private async update(here: { name: string }, side: Side, record: Omit<StoreRecord, 'ino' | 'born'>, lost: number): Promise<{ name: string; own: boolean }> {
+    const { name } = here;
+    let own = false;
+    await this.deps.plugins().replace(name, async () => {
+      const place = path.join(this.root, name);
+      const now = await this.records.here(name);
+      if (now?.id !== record.id) throw new WorkforceError('conflict', "The plugin's folder is not the one the store made any more, so nothing was updated.");
+      const kept = await keptOf(place, now.files, side.files);
+      if (kept.lost > lost) throw new WorkforceError('conflict', "Files in the plugin's folder were changed just now, so nothing was updated. Look at the update again.");
+      await bringAlong(place, side.folder, kept);
+      await this.mustBe(side, kept.files);
+      await this.placer.replace(side.folder, name, record);
+      own = kept.files.length > 0;
+    });
+    return { name, own };
+  }
+
+  /** The last look before the folder gets its place. */
+  private async mustBe(side: Side, more: readonly string[]): Promise<void> {
+    if (!await isExactly(side.folder, side.files, more).catch(() => false)) {
+      throw new WorkforceError('conflict', 'The downloaded files were changed on this PC before they were installed, so nothing was installed. Try again.');
+    }
+  }
+
+  /** The person's tick is the yes Secure mode asks for, to the files the list names. When the disk holds others, it stays without one. */
+  private async yes(name: string, files: readonly StoreFile[]): Promise<void> {
+    const code = this.deps.code();
+    if (!code || this.deps.trusts()) return;
+    try {
+      await code.touched(name, 0);
+      await code.allow(name, markOf(files));
+    } catch (error) { this.deps.log?.warn('a plugin from the store waits for its yes', { plugin: name, error: String(error) }); }
+  }
+
+  // ---- the person's clicks ----
+
+  /** Stars, only for what is installed here. */
+  async rate(id: string, stars: number): Promise<void> {
+    const { name, record } = await this.mine(id);
+    this.records.put(name, { ...record, stars });
+    this.deps.plugins().changed();
+    void this.deps.signal?.({ t: 'rate', entry: id, stars }).catch(() => undefined);
+  }
+
+  /** Switches on again what the store took out, until it says something new about it. */
+  async again(id: string): Promise<void> {
+    const { name, record } = await this.mine(id);
+    this.records.switchOn(name, record);
+    this.deps.plugins().changed();
+    void this.deps.code()?.touched(name, 0);
+  }
+
+  private async mine(id: string): Promise<{ name: string; record: StoreRecord }> {
+    const here = isStoreId(id) ? await this.records.folderOf(id) : undefined;
+    if (!here) throw new WorkforceError('not_found', 'This plugin is not installed here.');
+    return here;
+  }
+}
+
+function recordOf(entry: StoreEntry, files: StoreFile[], access: PluginParts): Omit<StoreRecord, 'ino' | 'born' | 'at' | 'by'> {
+  const { id, repo, path: below, commit, hash, since } = entry;
+  return { id, repo, path: below, commit, hash, since, ...access, files };
+}
+
+function changesUrl(before: StoreRecord, now: StoreEntry): string {
+  return before.repo === now.repo ? `https://github.com/${now.repo}/compare/${before.commit}...${now.commit}` : treeUrl(now);
+}
+
+function shownEntry(entry: StoreEntry, installed: string | undefined): StorePlugin {
+  const { id, title, about, icon, dashboard, program, internet, listed, since, next, installs, stars, votes } = entry;
+  return {
+    id, title, ...(about ? { about } : {}), ...(icon ? { icon } : {}), owner: ownerOf(entry.repo), url: treeUrl(entry), dashboard, program, internet, listed, since,
+    ...(next ? { next } : {}), installs, ...(stars === undefined ? {} : { stars }), votes, ...(installed === undefined ? {} : { installed }),
+  };
+}

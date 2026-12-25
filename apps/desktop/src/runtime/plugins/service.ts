@@ -24,6 +24,7 @@ import { withLook } from './base-look.ts';
 import { buildDocument } from './document.ts';
 import { PluginFiles } from './files.ts';
 import { dashboardOf, folderTimes, iconOf, isMissing, manifestFile, oneLine, pluginFolders, readableName, titleOf, type FolderTimes, type Manifest } from './folder.ts';
+import type { PluginStore } from './store/service.ts';
 import type { PluginTools } from './tools.ts';
 
 /** With plugin.json "internet": true – anything from the web, still in a document of its own that is nobody's origin. */
@@ -47,6 +48,8 @@ export interface PluginsDeps {
   forgetChoice?(id: string): void;
   /** Into this PC's Recycle Bin; undefined on a computer without one. */
   trash(): ((path: string) => Promise<void>) | undefined;
+  /** Where a plugin came from, and whether the store took it out. */
+  store?: Pick<PluginStore, 'info' | 'taken' | 'removed'>;
   log?: Pick<Logger, 'warn'>;
 }
 
@@ -138,6 +141,7 @@ export class Plugins {
   /** The page of a plugin as one document (without the wf helper) and the policy it runs under. */
   async open(id: string): Promise<{ html: string; policy: string }> {
     const info = await this.get(id);
+    if (this.deps.store?.taken(id)) throw new WorkforceError('forbidden', 'The store took this plugin out, so it is switched off here. Settings, Plugins says why and can switch it on again.');
     const policy = info.internet && !info.internetHeld ? PLUGIN_WEB_CSP : SANDBOX_CSP;
     if (info.dashboard === undefined) throw new WorkforceError('not_found', info.problem ?? 'This plugin has no page to show.');
     const files = this.files(info.path);
@@ -182,9 +186,22 @@ export class Plugins {
     const held = await this.code?.release(id);
     try { await binFolder(folder, this.deps.trash()); } catch (error) { held?.gone(false); throw error; }
     this.deps.forgetChoice?.(id);
+    this.deps.store?.removed(id);
     held?.gone(true);
     this.forget(id);
     this.changed();
+  }
+
+  /** Other files under the same name (an update): its code ends first and starts again, if it may, with what lies there then. */
+  async replace(id: string, swap: () => Promise<void>): Promise<void> {
+    await this.get(id);
+    const held = await this.code?.release(id);
+    this.forget(id);
+    try { await swap(); } finally {
+      this.forget(id);
+      held?.gone(false);
+      this.changed();
+    }
   }
 
   /** Tells every window the list soon, once for all that changes together. */
@@ -219,7 +236,7 @@ export class Plugins {
       const own = this.code?.info(id); // what was read before runs on
       return {
         id, title: this.title(id), internet: false, paused: this.deps.paused().includes(id), ...(own ? { code: own.code } : {}),
-        problem: `This plugin cannot be read: ${why}.`, path: folder, createdAt: 0, updatedAt: 0,
+        problem: `This plugin cannot be read: ${why}.`, path: folder, createdAt: 0, updatedAt: 0, ...await this.origin(id),
       };
     }
   }
@@ -243,8 +260,13 @@ export class Plugins {
     return {
       id, ...known.info, ...(held ? { internetHeld: true as const } : {}), paused: this.deps.paused().includes(id),
       ...(own ? { code: own.code } : {}), ...oneLine([...notes.slice(0, now.length ? 3 - now.length : undefined), ...now]),
-      path: folder, createdAt: known.times.createdAt, updatedAt: known.times.updatedAt,
+      path: folder, createdAt: known.times.createdAt, updatedAt: known.times.updatedAt, ...await this.origin(id),
     };
+  }
+
+  private async origin(id: string): Promise<Pick<PluginInfo, 'store'>> {
+    const store = await this.deps.store?.info(id).catch(() => undefined); // its folder cannot be read just now: the row says so itself
+    return store ? { store } : {};
   }
 
   /** The folder as it is now, read anew only when something in it changed. */
