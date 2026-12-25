@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.teydralab.autark.ringproof">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
+    <application android:testOnly="true" />
+    <instrumentation android:name=".RingProof"
+        android:targetPackage="com.teydralab.autark.android" />
+</manifest>
