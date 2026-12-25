@@ -82,6 +82,9 @@ async function main() {
     await asks(asker, holder, async (tag, shown, answer) => {
       await yes(() => phone.notified(tag), 'the request’s notification on the phone', RINGS);
       fact(`${where}, app behind the home screen: the notification is there ${seconds(shown)} s after the PC showed the request`);
+      await sleep(3000); // a second one for the same request would be here by now
+      const { given, alerts } = await phone.rang(tag);
+      fact(`${where}: the phone listens to ${[await heardBy(here), await heardBy(there)].filter(Boolean).length} of the two PCs; the notification was given to Android ${given} time(s), and Android called for attention ${alerts} time(s)`);
       await answer(at, accept);
       const answered = Date.now();
       await yes(async () => !await phone.notified(tag), 'the notification to go after the answer', RINGS);
