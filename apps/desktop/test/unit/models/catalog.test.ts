@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { account, agent, mode, setup, standardSetup, T0 } from './harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
-import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
+import { buildModel, fromRow } from '../../../src/runtime/models/catalog-merge.ts';
+import type { EngineModel } from '../../../src/runtime/engines/types.ts';
+import { servesUse } from '../../../src/shared/model/models-uses.ts';
 import { MAX_LISTED_MODELS } from '../../../src/runtime/engines/shared.ts';
 
 test('refresh builds one row per provider model from two providers and merges priors', async () => {
@@ -155,6 +157,19 @@ test('decision and embedding models are specialists: −1 ("never") for every ot
   const general = buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model: 'anthropic/claude-opus-5-5', name: 'Opus', efforts: [] }, priors: Priors.empty() });
   assert.deepEqual(general.strengths, {});
   assert.equal(general.tier, 'strong');
+});
+
+test('a call model is "never" for written work, also with a family prior and in a row stored before (25.12.2026: it was picked for an agent\'s turn)', () => {
+  const priors = Priors.parse({ models: [{ match: 'gpt-realtime*', tier: 'strong', strengths: { chat: 0.8, coding: 0.7 } }] });
+  const build = (model: string, uses?: EngineModel['uses']) => buildModel({ provider: 'openai', engine: 'compatible', listed: { model, name: model, efforts: [], ...(uses ? { uses } : {}) }, priors });
+  for (const model of ['gpt-realtime-2.1', 'gpt-realtime-mini', 'models/gemini-4-live']) {
+    const built = build(model);
+    assert.ok(Object.values(built.strengths).length > 5 && Object.values(built.strengths).every((value) => value === -1), model);
+    assert.ok(servesUse(built, 'voice') && !built.functions, `${model} still takes calls`);
+  }
+  const stored = fromRow({ id: 'openai:gpt-realtime-2.1', provider: 'openai', model: 'gpt-realtime-2.1', name: 'x', engine: 'compatible', efforts: '[]', default_effort: null, caps: '{}', scores: null, tier: 'strong', strengths: '{"chat":0.8}', accounts: '[]', available: 1, updated_at: T0 }, priors);
+  assert.equal(stored.strengths.chat, -1);
+  assert.equal(build('gpt-realtime-2.1', ['work', 'voice']).strengths.chat, 0.8, 'settings.json says that it also writes');
 });
 
 test('OpenRouter-style ids match priors by their bare id; the shipped priors file loads', () => {
