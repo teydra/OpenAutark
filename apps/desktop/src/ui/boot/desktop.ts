@@ -23,7 +23,7 @@ import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
 import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
-import { startingChat } from '../chat/call/start-turn.ts';
+import { goesOnIn, startingChat } from '../chat/call/start-turn.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 import { watchBetaVersions } from '../lib/beta.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
@@ -124,7 +124,7 @@ export function stopAllVoice(): void {
 /** Wires the desktop bridge listeners; in the PWA "voice live" for the Android app (and its voice.stop), the phone's plan sign-ins and its My ID notice. */
 export function startDesktopBridge(): void {
   const voice = voiceSignals({
-    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, starting: startingChat, // a take: dictated or recorded
+    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, starting: startingChat, goesOn: goesOnIn, // a take: dictated or recorded
     title: (id) => { const chat = conversationMap.value.get(id); return chat ? chatTitle(chat) : 'Call'; },
   });
   follow(voice.kind, (kind) => { callVoiceHere.value = kind === 'call'; });
