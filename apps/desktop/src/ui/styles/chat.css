@@ -355,6 +355,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .file-chip-size { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 .file-chip-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); } /* 7-8.1 */
 .file-chip > .icon-button.small { margin-right: 3px; }
+@media (pointer: coarse) { :is(.file-chip, .voice-player) > .icon-button.small { position: relative; } :is(.file-chip, .voice-player) > .icon-button.small::after { content: ''; position: absolute; inset: -8px -8px -8px 0; } } /* a finger's target */
 
 /* ---------------------------------------------------------------- catch-up
    the "New messages" divider and the "↓ N new" pill (UnreadDivider.tsx) */

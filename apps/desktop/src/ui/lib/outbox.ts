@@ -59,6 +59,11 @@ export type Delivered = 'sent' | 'refused' | 'waiting';
 export interface DeliveryOptions<T> {
   /** The entries to try, oldest first (default: every entry; a user may drop expired or held ones here). */
   list?(): Promise<T[]>;
+  /**
+   * Entries of different lanes go out side by side, each lane oldest first; a 'waiting' ends its own lane's round only
+   * (25.12.2026: a large file for one chat held up the lines of all others). Default: one lane.
+   */
+  lane?(entry: T): string;
   /** A draft synced to the PC can still own local files until Send. */
   retain?(entry: T): boolean;
   /** The link to a PC is open: only then does a round that ended 'waiting' come back by itself (default: rpc is open). */
@@ -70,8 +75,11 @@ export interface DeliveryOptions<T> {
 }
 
 export interface Delivery {
-  /** A round now: one at a time – a call during a round runs one more round after it and gets the same promise. */
-  run(): Promise<void>;
+  /**
+   * A round now: one at a time in each lane – a call during a round runs one more round after it and, for one lane, gets the
+   * same promise. With `lane` that lane only; without it every lane that has entries.
+   */
+  run(lane?: string): Promise<void>;
   /** Arms the reruns (after every (re)connect and `online`); once. */
   start(): void;
 }
@@ -146,44 +154,56 @@ export class Outbox<T> {
 
   /**
    * The one send loop for this outbox: `send` gives one entry to a PC. 'sent' and 'refused' remove the entry (what a
-   * refusal means – text given back, a toast – is `send`'s own business); the first 'waiting' ends the round. A round
+   * refusal means – text given back, a toast – is `send`'s own business); the first 'waiting' ends the round (of its lane). A round
    * that ended 'waiting' comes back after againIn(tries, PACE.send) while connected (tries start again after any 'sent').
    */
   delivery(send: (entry: T) => Promise<Delivered>, options: DeliveryOptions<T> = {}): Delivery {
     const list = options.list ?? (() => this.list());
     const connected = options.connected ?? (() => rpc.status.peek() === 'open');
-    let round: Promise<void> | null = null;
-    let again = false;
+    /** The rounds that run now by lane, and the lanes asked for again meanwhile. */
+    const rounds = new Map<string, Promise<void>>();
+    const again = new Set<string>();
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let started = false;
+    const rest = () => { clearTimeout(timer); timer = undefined; };
 
-    const run = (): Promise<void> => {
-      if (round) { again = true; return round; }
-      clearTimeout(timer);
-      timer = undefined;
-      round = (async () => {
+    const drain = (lane: string): Promise<void> => {
+      const running = rounds.get(lane);
+      if (running) { again.add(lane); return running; }
+      const round = (async () => {
         let waiting = false;
         try {
           do {
-            again = false;
+            again.delete(lane);
             waiting = false;
             for (const entry of await list()) {
+              if (options.lane && options.lane(entry) !== lane) continue;
               const outcome = await send(entry);
               if (outcome !== 'waiting' && !options.retain?.(entry)) await this.remove(this.kind.key(entry));
               if (outcome === 'sent') tries = 0;
               if (outcome === 'waiting') { waiting = true; break; }
             }
-          } while (again);
+          } while (again.has(lane));
         } finally {
-          round = null;
-          if (waiting && !timer && connected()) {
+          rounds.delete(lane);
+          if (waiting && !timer && connected()) { // one timer for all lanes: it runs whatever waits
             timer = setTimeout(() => { timer = undefined; void run().catch(() => undefined); }, againIn(++tries, PACE.send));
             (timer as { unref?: () => void }).unref?.(); // never keeps a test process alive
           }
         }
       })();
+      rounds.set(lane, round);
       return round;
+    };
+    const everyLane = async (lane: (entry: T) => string): Promise<void> => {
+      await Promise.all([...new Set((await list()).map(lane))].map(drain));
+    };
+    const run = (lane?: string): Promise<void> => {
+      if (!options.lane) { if (!rounds.size) rest(); return drain(''); }
+      if (lane !== undefined) return drain(lane); // the others' timer stays
+      rest();
+      return everyLane(options.lane);
     };
     const trigger = () => { void run().catch(() => undefined); };
 

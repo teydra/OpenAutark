@@ -1,7 +1,7 @@
 // A stored video, recording, picture or other file inside a phone app (08.12.2026: a 25 MB video showed only a file icon). A phone's
 // page has no streaming route, only its link (lib/media-stream.ts): the bytes come first. Up to PREVIEW_MAX they load by
 // themselves; a bigger file waits for a tap ("Load video · 12.0 MB") – it costs data and the meeting server's daily budget
-// – and shows how far it is, whatever its size; when it cannot be read or played, one line says so and what to do.
+// – and shows how far it is, whatever its size, with a Stop; when it cannot be read or played, one line says so and what to do.
 // 24.12.2026: a file the phone holds (pwa/kept-files.ts) shows at once, whatever its size and without a connection. One it
 // does not hold says that it is on the PC while there is no connection, and is asked for again when that opens.
 // Owns: that state and its words (MediaNote: the line in place of a player or picture, never a bare icon).
@@ -9,7 +9,7 @@
 
 import type { ComponentChildren, VNode } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { ANY_SIZE, fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, overLimit, PREVIEW_MAX } from '../../lib/files.ts';
+import { ANY_SIZE, fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, loadRuns, LoadStopped, overLimit, PREVIEW_MAX, stopLoad } from '../../lib/files.ts';
 import { fileSize } from '../../lib/format.ts';
 import { platform } from '../../lib/platform.ts';
 import { errorText } from '../../lib/rpc.ts';
@@ -30,10 +30,15 @@ export function MediaNote(props: { text: string; children?: ComponentChildren })
   return <div class="b-media-missing b-media-note" role="status"><span>{props.text}</span>{props.children}</div>;
 }
 
-/** The loader while a file's bytes come, with the share that is here (0..1; 0: none yet). */
-export function LoadingShare(props: { noun: string; share: number }) {
-  const { noun, share } = props;
-  return <MediaNote text={`Loading ${noun}…${share ? ` ${Math.round(share * 100)} %` : ''}`}><Spinner /></MediaNote>;
+/** The loader while a file's bytes come, with the share that is here (0..1; 0: none yet) and, for a load somebody asked for, a way to end it. */
+export function LoadingShare(props: { noun: string; share: number; onStop?: () => void }) {
+  const { noun, share, onStop } = props;
+  return (
+    <MediaNote text={`Loading ${noun}…${share ? ` ${Math.round(share * 100)} %` : ''}`}>
+      <Spinner />
+      {onStop && <button type="button" class="button secondary" onClick={onStop}>Stop</button>}
+    </MediaNote>
+  );
 }
 
 /** Why nothing shows and how to get it all the same: a player that cannot play the file, a picture that cannot be shown. `save: false` where the view's own line already has the one Save button (the Video tab). */
@@ -71,6 +76,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   useEffect(() => {
     if (!fileId) return undefined;
     let alive = true;
+    if (loadRuns(fileId)) put(fileId, { asked: true }); // asked for before, here or in the chat: it is on its way
     void heldFileUrl(fileId).then((url) => { if (alive && url) put(fileId, { url }); });
     return () => { alive = false; };
   }, [fileId]);
@@ -90,7 +96,7 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
     if (!fileId || !wanted) return undefined;
     let alive = true;
     fileUrlReady(fileId, most).then((url) => { if (alive) put(fileId, { url }); },
-      (error: unknown) => { if (alive) put(fileId, { error: errorText(error) }); });
+      (error: unknown) => { if (alive) put(fileId, error instanceof LoadStopped ? { asked: false } : { error: errorText(error) }); });
     return () => { alive = false; };
   }, [fileId, wanted, attempt, again]);
 
@@ -111,6 +117,6 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
         <Icon name={kind === 'image' || kind === 'file' ? kind : 'play'} size={18} /><span>Load {noun} · {fileSize(size)}</span>
       </button>
     );
-  } else note = <LoadingShare noun={noun} share={loadProgress(fileId).value} />;
+  } else note = <LoadingShare noun={noun} share={loadProgress(fileId).value} onStop={phone && size > PREVIEW_MAX ? () => stopLoad(fileId) : undefined} />;
   return { url: null, note };
 }

@@ -19,6 +19,8 @@ import { serialQueue } from '../../shared/serial.ts';
 export const CHUNK_BYTES = 512 * 1024;
 /** What an app that names no limit takes in one save (Android up to 0.3.38, the iPhone app). */
 export const PHONE_DOWNLOAD_MAX = 25 * 1024 * 1024;
+/** What Android's newest app takes in one save (PhoneDownloads.LIMIT): over it no update helps. */
+export const ANDROID_SAVE_MAX = 4 * 1024 ** 3;
 /** The most a browser page holds in memory for a download before it follows the file's link instead. */
 export const BROWSER_DOWNLOAD_MAX = 25 * 1024 * 1024;
 

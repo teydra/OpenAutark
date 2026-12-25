@@ -19,8 +19,8 @@ const EVEN = new Array<number>(PEAK_BARS).fill(0.3);
 const PITCH = 3;
 const HEIGHT = 24;
 
-/** A recording that is not here yet: how to get it (true: play when it arrives), whether it is on its way, why it does not come, and its size where no length is known. */
-export interface AskForSound { load(): boolean; busy: boolean; why?: string; size: string }
+/** A recording that is not here yet: how to get it (true: play when it arrives), whether it is on its way, why it does not come, its size where no length is known, and how to stop a large one. */
+export interface AskForSound { load(): boolean; busy: boolean; why?: string; size: string; stop?: () => void }
 
 /** `onError`: its audio's own, for whoever shows something else in place of a player that cannot play (shown-url.ts usePlayed). */
 export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes?: Blob; length?: number; ask?: AskForSound; onError?: (event: { currentTarget: HTMLAudioElement }) => void }) {
@@ -68,7 +68,7 @@ export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes
     if (!el.paused) { el.pause(); return; }
     play(el);
   };
-  useLayoutEffect(() => { if (ask?.why) wanted.current = false; }, [ask?.why]); // before the next tap: a late effect would silence the retry too
+  useLayoutEffect(() => { if (ask && !ask.busy && !url) wanted.current = false; }, [ask?.busy, ask?.why]); // stopped, or not to be had; before the next tap: a late effect would silence the retry too
   useEffect(() => {
     if (!url || !wanted.current) return;
     wanted.current = false;
@@ -111,6 +111,7 @@ export function VoicePlayer(props: { attachment: Attachment; url?: string; bytes
         </svg>
       </div>}
       <span class="voice-player-time tabular">{ask && !url && !length ? ask.size : clock(on || at > 0 ? at : length)}</span>
+      {!url && ask?.busy && ask.stop && <IconButton icon="x" label="Stop loading" size="small" iconSize={14} onClick={ask.stop} />}
       <audio ref={audio} class="voice-player-audio" src={url} preload="metadata" onError={props.onError} {...playerGuard(url ?? null)}
         onLoadedMetadata={(event) => known(event.currentTarget)}
         onDurationChange={(event) => { const el = event.currentTarget; if (Number.isFinite(el.duration)) { setLength(el.duration); if (el.currentTime >= 1e8) el.currentTime = 0; } }}

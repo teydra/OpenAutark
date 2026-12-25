@@ -16,7 +16,7 @@ import { streamUrl } from '../lib/media-stream.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort } from '../pwa/native-port.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
-import { appSaveMax, BROWSER_DOWNLOAD_MAX, saveToPhone, streamToPhone } from '../pwa/phone-download.ts';
+import { ANDROID_SAVE_MAX, appSaveMax, BROWSER_DOWNLOAD_MAX, saveToPhone, streamToPhone } from '../pwa/phone-download.ts';
 
 export interface SaveDeps {
   url(fileId: string): string | null;
@@ -79,12 +79,12 @@ const PAGE: SaveDeps = {
 
 /**
  * What keeps this page from saving `size` bytes: the limit of the app it runs in, and whether a newer app would take the file
- * (Android's takes whatever a PC stores: PhoneDownloads.LIMIT); null when it can. A browser has no limit of ours.
+ * (Android's takes ANDROID_SAVE_MAX); null when it can. A browser has no limit of ours.
  */
 export function saveLimit(size: number, deps: Pick<SaveDeps, 'link' | 'port' | 'appMax'> = PAGE, android = isAndroidApp()): { max: number; update: boolean } | null {
   if (!deps.link() || !deps.port()) return null;
   const max = deps.appMax();
-  return size <= max ? null : { max, update: android };
+  return size <= max ? null : { max, update: android && size <= ANDROID_SAVE_MAX };
 }
 
 /** Why this page cannot save a file of `size` bytes, with the way to get it; '' when it can. */

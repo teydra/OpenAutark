@@ -192,7 +192,7 @@ export class Dictation {
     const compact = quiet && soon && this.deps.direct?.ready() ? undefined : await this.compact.get(take)?.file(!soon);
     if (take.cancelled) return undefined; // given up or left during that wait (20 s, minutes in a hidden page): its length is nobody's matter now
     if (compact && compact.size <= this.most) return { blob: compact, name: takeName(compact.type, new Date(take.startedAt)) };
-    if (bytes > this.most) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
+    if (bytes + WAV_HEADER_BYTES > this.most) { if (!quiet) this.deps.notice?.(TOO_LONG_NOTE); return undefined; }
     const blob = new Blob([pcm16WavHead(bytes, PCM_RATE), ...spoken], { type: 'audio/wav' }); // its parts stay where they are: hours need no memory
     return { blob, name: takeName(blob.type, new Date(take.startedAt)) };
   }

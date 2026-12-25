@@ -183,6 +183,10 @@ test('files.uploadChunk assembles chunks in order, per owner, and cleans up', as
   const leftovers = path.join(f.paths.temp, 'uploads', uploadId);
   assert.throws(() => readFileSync(path.join(leftovers, 'take 1.txt')), 'temp data removed');
   assert.equal((await chunk(f.phone, 1)).error?.code, 'not_found', 'finished uploads cannot continue');
+  assert.deepEqual((await chunk(f.phone, 2, true)).result, last.result, 'the last chunk again (its answer was lost) names the same file');
+  assert.equal((await chunk(f.owner, 2, true)).error?.code, 'forbidden', 'nobody else learns of it');
+  f.clock.advance(31 * 60_000);
+  assert.equal((await chunk(f.phone, 2, true)).error?.code, 'not_found', 'as long as an unfinished upload, no longer');
   assert.equal((await f.phone.request('files.uploadChunk', { uploadId: 'bad', index: 0, dataBase64: '', name: 'x' })).error?.code, 'bad_request');
 });
 

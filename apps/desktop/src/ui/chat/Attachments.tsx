@@ -127,8 +127,8 @@ function AudioPlayer(props: { attachment: Attachment; conversationId?: string; v
   return <audio class="attachment-audio" controls src={url} preload="metadata" onError={failed} {...playerGuard(url)} />;
 }
 
-/** A file's chip; `why`: the picture or recording it stands for could not show itself (7-8.1). `onOpen` and `length`: a recording that a tap plays. */
-function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; onOpen?: () => void; busy?: boolean; why?: string; length?: number }) {
+/** A file's chip; `why`: the picture or recording it stands for could not show itself (7-8.1). `onOpen` and `length`: a recording that a tap plays. `onStop`: ends its load. */
+function FileChip(props: { attachment: Attachment; conversationId?: string; onRemove?: () => void; onOpen?: () => void; onStop?: () => void; busy?: boolean; why?: string; length?: number }) {
   const { attachment } = props;
   const video = attachment.mime.startsWith('video/');
   const length = video ? videoFacts.value.get(attachment.fileId)?.durationMs : props.length; // 17.11.2026 (Mika): a video says it plays, and for how long
@@ -142,6 +142,7 @@ function FileChip(props: { attachment: Attachment; conversationId?: string; onRe
         {props.why && <span class="file-chip-why">{props.why}</span>}
         {openable.value.has(attachment.fileId) && <span class="file-chip-do">Open</span>}
       </button>
+      {props.onStop && <IconButton icon="x" label={`Stop loading ${attachment.name}`} size="small" iconSize={14} onClick={props.onStop} />}
       {props.onRemove && <IconButton icon="x" label={`Remove ${attachment.name}`} size="small" iconSize={14} onClick={props.onRemove} />}
     </span>
   );

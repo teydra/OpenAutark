@@ -8,7 +8,9 @@
 //   neither shows nor goes out, and waits.
 // - A refusal is final, whoever is here when it comes: the line leaves and its text, files, secrets and reply go back into its
 //   author's field with the reason (Draft.notSent, refused-line.ts).
-// - A held dictation piece (lib/take-store.ts) and a picked file (lib/local-files.ts) are uploaded before each try.
+// - A held dictation piece (lib/take-store.ts) and a picked file (lib/local-files.ts) are uploaded before each try; after a lost
+//   connection the upload goes on where it stopped (lib/chunk-upload.ts).
+// - The chats send side by side, each its own lines in order: a large file holds up only the lines behind it in its chat.
 // - A line of an earlier version gets its author at page start (old-sends.ts); one that nobody can be named for stays on the disk.
 // The entry IS the sent Draft (composer/draft.ts) with id, time and what goes out added, so a refusal gives the very fields back.
 // Another open page has the same outbox: once storage holds a line, storage says whether it is still to be sent.
@@ -106,7 +108,7 @@ export function paramsOf(line: OutboxLine, attachments: readonly Attachment[] = 
   };
 }
 
-/** The params as they go now: each held chip and picked file uploaded first (again on every try – it may reach another PC). `check` throws once the connection is another one. */
+/** The params as they go now: each held chip and picked file uploaded first (asked for on every try – it may reach another PC; what this PC has of it does not go again). `check` throws once the connection is another one. */
 async function withFiles(line: OutboxLine, check: () => void): Promise<ParamsOf<'messages.send'>> {
   if (!line.attachments.some((file) => heldKey(file.fileId) || isLocalFile(file.fileId))) return paramsOf(line);
   const lost = line.attachments.filter((file) => heldKey(file.fileId) && !line.held?.[file.fileId]);
@@ -117,7 +119,7 @@ async function withFiles(line: OutboxLine, check: () => void): Promise<ParamsOf<
   for (const file of line.attachments) {
     check(); // also before starting the next file: a member's upload uses a different RPC
     const sent = isLocalFile(file.fileId) ? await uploadLocalFile(file, line.conversationId)
-      : heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { conversationId: line.conversationId, beforeCall: check }) : file;
+      : heldKey(file.fileId) ? await uploadFile(line.held![file.fileId]!, file.name, { conversationId: line.conversationId, beforeCall: check, resume: `${line.id} ${file.fileId}` }) : file;
     attachments.push(sent);
     names.set(file.fileId, sent.fileId);
     if (speech?.recording === file.fileId) speech = { ...speech, recording: sent.fileId }; // a voice message names its recording as uploaded
@@ -280,8 +282,8 @@ async function refuse(line: OutboxLine, reason: string): Promise<Delivered> {
 }
 
 /**
- * The lines go to the PC through the outbox's one loop: oldest first, a line without an answer ends the round (the chat keeps
- * their order). Only this author's, and only once the connection has said it is theirs. A refused line goes back into the field,
+ * The lines go to the PC through the outbox's one loop: a chat's oldest first, a line without an answer ends the chat's round (it
+ * keeps their order; the other chats go on). Only this author's, and only once the connection has said it is theirs. A refused line goes back into the field,
  * which needs no connection; one that cannot be saved there yet comes last and holds up nothing.
  */
 const delivery = box.delivery(tryLine, {
@@ -293,6 +295,7 @@ const delivery = box.delivery(tryLine, {
     return [...(authorConnected() ? lines.filter((line) => !line.refused && here(line)) : []), ...stuck.slice(0, 1)];
   },
   retain: () => true, // settle and handbacks remove entries only after the handoff
+  lane: (line) => line.conversationId,
 });
 const flush = (): Promise<void> => delivery.run();
 
@@ -336,7 +339,7 @@ export async function queueLine(line: OutboxLine, kept?: () => void): Promise<bo
   void tail.then(() => { if (preparing.get(line.conversationId) === tail) preparing.delete(line.conversationId); });
   if (await prepared) letGo(line.id);
   else if (releases.has(line.id)) warnUnsaved(line);
-  await flush();
+  await delivery.run(line.conversationId);
   const outcome = outcomes.get(line.id);
   outcomes.delete(line.id);
   if (outcome === 'waiting' && !authorConnected()) mark(line, 'waiting'); // no try was made: it waits for the connection

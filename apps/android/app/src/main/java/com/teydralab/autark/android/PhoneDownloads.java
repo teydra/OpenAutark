@@ -31,6 +31,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -50,18 +51,20 @@ final class PhoneDownloads {
         Kept(Uri uri, List<String> types) { this.uri = uri; this.types = types; }
     }
 
-    /** The newest saved files by the page's id, for this process (disk thread only). */
+    /** The newest saved files by the page's id, for this process (either thread). */
     private static final int KEEP = 100;
-    private static final Map<String, Kept> KEPT = new LinkedHashMap<String, Kept>() {
+    private static final Map<String, Kept> KEPT = Collections.synchronizedMap(new LinkedHashMap<String, Kept>() {
         private static final long serialVersionUID = 1L;
         @Override protected boolean removeEldestEntry(Map.Entry<String, Kept> eldest) { return size() > KEEP; }
-    };
+    });
 
     /** The page sends the chunks as they arrive over the link, so a file's size costs disk here, not memory: as large as a file a PC stores. */
     static final long LIMIT = 4L * 1024 * 1024 * 1024;
     private static final String TOO_LARGE = "The file is larger than 4 GB.";
     private static final String TAG = "AutarkDownloads";
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
+    /** Moves finished files into Downloads: gigabytes take minutes, and the next file's chunks go on to its cache part meanwhile instead of waiting in memory. */
+    private static final ExecutorService MOVE = Executors.newSingleThreadExecutor();
     private final Activity activity;
     private final Saved saved;
     private File part;
@@ -109,7 +112,10 @@ final class PhoneDownloads {
                 if (!last) return;
                 out.close(); out = null;
                 File done = part; part = null;
-                finish(activity, done, name, mime, file, saved);
+                MOVE.execute(() -> {
+                    try { finish(activity, done, name, mime, file, saved); }
+                    catch (IOException | RuntimeException error) { failed(activity, error); }
+                });
             } catch (IOException error) {
                 broken = true;
                 drop();
@@ -169,7 +175,7 @@ final class PhoneDownloads {
         part = null;
     }
 
-    /** Disk thread: moves the cache file into Downloads, then the toast and the page's answer. */
+    /** Move thread: moves the cache file into Downloads, then the toast and the page's answer. */
     private static void finish(Activity activity, File done, String name, String mime, String file, Saved saved) throws IOException {
         String clean = clean(name);
         String type = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
@@ -185,7 +191,7 @@ final class PhoneDownloads {
                 try (OutputStream to = activity.getContentResolver().openOutputStream(target)) {
                     if (to == null) throw new IOException("Downloads is not available.");
                     copy(in, to, LIMIT);
-                } catch (IOException error) { activity.getContentResolver().delete(target, null, null); throw error; }
+                } catch (IOException | RuntimeException error) { activity.getContentResolver().delete(target, null, null); throw error; }
                 values.clear();
                 values.put(MediaStore.Downloads.IS_PENDING, 0);
                 activity.getContentResolver().update(target, values, null, null);

@@ -11,17 +11,16 @@
 // without a connection; two that ask for the same file at once share one load.
 // F-52 (wave 2): on a person's device a file for a chat goes up chunked with that chat's id – people
 // upload only into their own chats (runtime/people/uploads.ts); the owner's uploads are unchanged.
-// Owns: base64 encoding, the inline/chunked choice, the preview URL cache, the size limits of reading a stored file.
+// Owns: the inline/chunked choice (the chunks themselves: chunk-upload.ts), the preview URL cache, the size limits of reading a stored file.
 // Never: keeps file bytes in signals, or holds more than one chunk of a large file in memory.
 
 import { iosStoreTextOnly, isAudioUpload } from './store-text-only.ts';
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Signal } from '@preact/signals';
-import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { FileRef } from '../../shared/model/system.ts';
-import { newId } from '../../shared/ids.ts';
+import { sendChunks, toBase64, UploadRefused, type UploadRpc } from './chunk-upload.ts';
 import { isLocalFile, localFileBlob } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
 import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
@@ -31,6 +30,7 @@ import { SILENT, within } from '../pwa/kept-file-rows.ts';
 import { keepPicture, keptPicture } from '../pwa/kept-pictures.ts';
 import { dropFiles, filesReady, holdsLate, keepFile, KEPT_FILE_MAX, keptFile, keptFor, keptRef, rememberRef } from '../pwa/kept-files.ts';
 
+export { toBase64, UploadRefused, type UploadRpc } from './chunk-upload.ts';
 export { FileTooLarge, GIVE_UP_MS, megabytes, overLimit, readOverLink, settled, type PieceDeps } from './file-link.ts';
 
 /** The most one file sent from a page may have: what a chunked upload carries (runtime/rpc/uploads.ts UPLOAD_MAX_BYTES). A larger one is refused before it goes. */
@@ -40,52 +40,27 @@ export const tooLargeToSend = (name: string): string => `${name} is larger than 
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
 export const CHUNK_BYTES = 4 * 1024 * 1024;
 
-type UploadMethod = 'files.upload' | 'files.uploadChunk';
-/** The RPC surface uploads need (rpc by default, a fake in tests). */
-export interface UploadRpc {
-  call<M extends UploadMethod>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>>;
-}
-
-/** An upload that can never work as it is (too big, no audio in this app, it ended without a file): a send that waits on it gives its text back (ui/chat/pending-sends.ts refusal). */
-export class UploadRefused extends Error {
-  constructor(message: string) { super(message); this.name = 'UploadRefused'; }
-}
-
-/** Base64 of bytes, built in slices (one String.fromCharCode call per 32 KB). */
-export function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
+/**
+ * On a phone's link a chunk is small: through the meeting server a device past its day's budget gets about 16,000 bytes/s, and a
+ * minute without an answer counts as a dead line (line-waits.ts). 512 KB take about 44 s there; 4 MB never arrived.
+ */
+export const LINK_CHUNK_BYTES = 512 * 1024;
+const chunkHere = (): number => (onPhoneLink() ? LINK_CHUNK_BYTES : CHUNK_BYTES);
 
 /**
  * Uploads a blob in chunks of `chunk` bytes (`files.uploadChunk`; ≤ 4 MB).
  * Only one chunk is held in memory at a time, so long recordings never sit in RAM twice.
- * `onProgress` gets 0..1.
+ * `onProgress` gets 0..1; `resume` as in UploadTarget.
  */
-export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string, beforeCall?: () => void): Promise<FileRef> {
+export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = chunkHere(), conversationId?: string, beforeCall?: () => void, resume?: string): Promise<FileRef> {
   if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
-  const uploadId = newId('up');
-  const mime = blob.type || undefined;
-  const count = Math.max(1, Math.ceil(blob.size / chunk));
-  for (let index = 0; index < count; index++) {
-    const part = new Uint8Array(await blob.slice(index * chunk, (index + 1) * chunk).arrayBuffer());
-    const final = index === count - 1;
-    beforeCall?.(); // after each read: the next call must not send this chunk on a different person's link
-    const result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...(conversationId ? { conversationId } : {}) });
-    onProgress?.((index + 1) / count);
-    if (final) {
-      if (!result.file) throw new UploadRefused('Upload did not finish.');
-      return keepSent(result.file, blob, via);
-    }
-  }
-  throw new UploadRefused('Upload did not finish.');
+  return keepSent(await sendChunks(blob, name, { via, chunk, conversationId, beforeCall, onProgress, resume }), blob, via);
 }
 
-/** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1, `beforeCall` as in UploadTarget. */
-export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, beforeCall?: () => void): Promise<Attachment> {
+/** One recording or video into the store for this chat, chunked (≤ 4 MB at a time in memory); `onProgress` gets 0..1, `beforeCall` and `resume` as in UploadTarget. */
+export async function uploadMedia(blob: Blob, name: string, conversationId: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, beforeCall?: () => void, resume?: string): Promise<Attachment> {
   if (blob.size > MAX_FILE_BYTES) throw new Error(tooLargeToSend(name));
-  return toAttachment(await uploadBlob(blob, name, onProgress, via, CHUNK_BYTES, isPersonSession() ? conversationId : undefined, beforeCall));
+  return toAttachment(await uploadBlob(blob, name, onProgress, via, undefined, isPersonSession() ? conversationId : undefined, beforeCall, resume));
 }
 
 /** Where an upload goes: the chat it is for (a person's device sends it with the upload). */
@@ -93,15 +68,17 @@ export interface UploadTarget {
   conversationId?: string;
   /** Check the intended recipient of the bytes immediately before every call, after the asynchronous read. */
   beforeCall?: () => void;
+  /** Names this upload for the next try, which then goes on where a lost connection stopped it (chunk-upload.ts): the same file for the same chat. */
+  resume?: string;
 }
 
-/** Uploads one file (≤ MAX_FILE_BYTES): one frame up to `chunk` bytes (4 MB), chunked above; a person's file for a chat always chunked with its id. */
-export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: UploadTarget): Promise<FileRef> {
+/** Uploads one file (≤ MAX_FILE_BYTES): one frame up to `chunk` bytes (4 MB, on a phone's link LINK_CHUNK_BYTES), chunked above; a person's file for a chat always chunked with its id. */
+export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = chunkHere(), target?: UploadTarget): Promise<FileRef> {
   if (file.size > MAX_FILE_BYTES) throw new UploadRefused(tooLargeToSend(name ?? (file as File).name ?? 'File'));
   const fileName = name ?? (file as File).name ?? 'file';
   if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
-  if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat, target?.beforeCall);
+  if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat, target?.beforeCall, target?.resume);
   const bytes = new Uint8Array(await file.arrayBuffer());
   target?.beforeCall?.();
   return keepSent(await via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(bytes) }), file, via);
@@ -120,7 +97,7 @@ export function toAttachment(ref: FileRef): Attachment {
 
 /** Uploads one browser file and returns it as a message attachment. */
 export async function uploadFile(file: File | Blob, name?: string, target?: UploadTarget): Promise<Attachment> {
-  return toAttachment(await uploadRef(file, name, rpc, CHUNK_BYTES, target));
+  return toAttachment(await uploadRef(file, name, rpc, undefined, target));
 }
 
 const urls = new Map<string, Signal<string | null>>();
@@ -166,16 +143,16 @@ async function readBlob(fileId: string, max: number, progress: (ratio: number) =
   return new Blob([bytes], { type: mime });
 }
 
-/** The reads over a phone's link that run now, by file and limit: a chat that draws a picture while its line fetches it asks once. */
-const reads = new Map<string, { blob: Promise<Blob>; hear: Set<(ratio: number) => void> }>();
+/** The reads over a phone's link that run now, by file and limit: a chat that draws a picture while its line fetches it asks once. `hear`: who waits for it, and whether they still do. */
+const reads = new Map<string, { blob: Promise<Blob>; hear: Map<(ratio: number) => void, () => boolean> }>();
 
 /**
  * A stored file's bytes: in a phone app from the phone when it holds them (whatever their size: they cost nothing there),
  * else from a PC and then kept – after they were handed out, so a full or failing storage never keeps a file from being shown.
  * A phone whose storage is slow asks the PC and goes on listening to the storage: the first of the two has the file, so a kept
- * one shows without a connection all the same.
+ * one shows without a connection all the same. `over`: this caller no longer wants it; the link is read on only while somebody does.
  */
-export async function readStored(fileId: string, max: number, progress: (ratio: number) => void = () => undefined): Promise<Blob> {
+export async function readStored(fileId: string, max: number, progress: (ratio: number) => void = () => undefined, over: () => boolean = () => false): Promise<Blob> {
   if (isLocalFile(fileId)) return pickedBlob(fileId);
   if (!onPhoneLink()) return readBlob(fileId, max, progress);
   let slow: Blob | undefined;
@@ -183,16 +160,24 @@ export async function readStored(fileId: string, max: number, progress: (ratio: 
   const late = new Promise<Blob>((resolve) => { came = resolve; });
   const held = await keptFile(fileId, (blob) => { slow = blob; came(blob); });
   if (held) return held;
+  if (over()) throw new LoadStopped();
   const key = `${fileId}:${max}`;
   let running = reads.get(key);
   if (!running) {
-    const hear = new Set<(ratio: number) => void>();
-    const linked = readBlob(fileId, max, (ratio) => { for (const one of hear) one(ratio); }, () => slow !== undefined);
-    running = { hear, blob: Promise.race([late, linked]).finally(() => { reads.delete(key); }) };
+    const hear = new Map([[progress, over]]);
+    const end = () => { if (reads.get(key)?.hear === hear) reads.delete(key); };
+    const enough = () => {
+      if (slow !== undefined) return true;
+      if (![...hear.values()].every((gone) => gone())) return false;
+      end(); // whoever asks from now on starts a read of their own
+      return true;
+    };
+    const linked = readBlob(fileId, max, (ratio) => { for (const one of hear.keys()) one(ratio); }, enough);
+    running = { hear, blob: Promise.race([late, linked]).finally(end) };
     reads.set(key, running);
     running.blob.then((blob) => keepFile(fileId, blob), () => undefined);
   }
-  running.hear.add(progress);
+  running.hear.set(progress, over);
   return running.blob;
 }
 
@@ -264,6 +249,22 @@ const holders = new Map<string, number>();
 const refused = new Map<string, number>();
 const arrived = new Map<string, Signal<number>>();
 
+/** The loads that run now: their limit, and what ends them. */
+const runs = new Map<string, { max: number; stop(): void }>();
+
+/** A load the person stopped: no failure, the file is only not here. */
+export class LoadStopped extends Error {
+  constructor() { super('The loading was stopped.'); this.name = 'LoadStopped'; }
+}
+
+/** Whether a load of any size runs that somebody asked for: a view opened again shows it instead of offering it anew. */
+export const loadRuns = (fileId: string): boolean => (runs.get(fileId)?.max ?? 0) > PREVIEW_MAX;
+
+/** Ends the running load of a file: every view that waits for it hears LoadStopped. A save of the same file goes on. */
+export function stopLoad(fileId: string): void {
+  runs.get(fileId)?.stop();
+}
+
 /** The share (0–1) of `fileId`'s running or last load that arrived. */
 export function loadProgress(fileId: string): Signal<number> {
   let entry = arrived.get(fileId);
@@ -295,17 +296,21 @@ function load(fileId: string, max = PREVIEW_MAX, read: typeof readBlob = readSto
   if (!pending) {
     const share = loadProgress(fileId);
     share.value = 0;
-    pending = read(fileId, max, (ratio) => { share.value = ratio; }).then((blob) => {
+    let over = false;
+    const stopped = new Promise<never>((_, refuse) => {
+      runs.set(fileId, { max, stop: () => { over = true; runs.delete(fileId); refuse(new LoadStopped()); } });
+    });
+    pending = Promise.race([read(fileId, max, (ratio) => { share.value = ratio; }, () => over), stopped]).then((blob) => {
       const url = URL.createObjectURL(blob);
       kept.set(fileId, { url, bytes: blob.size, blob }); keptBytes += blob.size;
       trim(fileId);
       return url;
     });
     loads.set(fileId, pending);
-    // A load that ends (done, failed or refused) drops its progress entry; a done load drops its refusal too. A refusal
+    // A load that ends (done, failed, stopped or refused) drops its progress entry; a done load drops its refusal too. A refusal
     // keeps only its limit (refused), which is what the next draw needs to know it is not asked again at that size.
-    pending.then(() => { arrived.delete(fileId); refused.delete(fileId); }, (error: unknown) => {
-      arrived.delete(fileId);
+    pending.then(() => { arrived.delete(fileId); runs.delete(fileId); refused.delete(fileId); }, (error: unknown) => {
+      arrived.delete(fileId); runs.delete(fileId);
       if (error instanceof FileTooLarge) { refused.set(fileId, max); return; }
       loads.delete(fileId); urls.delete(fileId);
     });

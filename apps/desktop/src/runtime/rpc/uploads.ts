@@ -1,7 +1,8 @@
 // Chunked uploads (`files.uploadChunk`): recordings and large files arrive as ≤ 4 MB base64
 // chunks per `uploadId`. Chunks are appended to a file under <temp>/uploads/<uploadId>/ (never
 // held in RAM together), strictly in index order; the final chunk stores the bytes in the blob
-// store and removes the temp data. Sessions expire 30 minutes after their last chunk.
+// store and removes the temp data. Sessions expire 30 minutes after their last chunk; as long the last chunk, sent again
+// because its answer was lost, is answered with the file it made (25.12.2026: before, the whole file came once more).
 // Owns: upload sessions, ordering, size caps, per-upload serialization, temp cleanup.
 // Never: keeps whole uploads in memory, lets another client append to someone's upload, or
 // runs a timer (expiry is checked lazily on the next upload call).
@@ -77,6 +78,8 @@ export function safeFileName(name: string): string {
 export class ChunkUploads {
   private readonly deps: ChunkUploadDeps;
   private readonly sessions = new Map<string, Session>();
+  /** Finished uploads, as long as a session lives: a page that lost the last answer asks again with the last chunk only. */
+  private readonly done = new Map<string, { owner: string; last: number; received: number; file: FileRef; at: number }>();
   private sweptAt = Number.NEGATIVE_INFINITY;
 
   constructor(deps: ChunkUploadDeps) {
@@ -98,6 +101,8 @@ export class ChunkUploads {
     let session = this.sessions.get(input.uploadId);
     if (session && session.owner !== input.owner) throw new WorkforceError('forbidden', 'This upload belongs to another device.');
     if (!session) {
+      const stored = this.storedBy(input);
+      if (stored) return Promise.resolve(stored);
       if (input.index !== 0) {
         throw new WorkforceError('not_found', 'This upload expired or never started. Start it again.', { details: { uploadId: input.uploadId, expected: 0 } });
       }
@@ -131,6 +136,8 @@ export class ChunkUploads {
 
   private async apply(session: Session, input: ChunkInput): Promise<{ received: number; file?: FileRef }> {
     if (this.sessions.get(session.id) !== session) {
+      const stored = this.storedBy(input); // the same last chunk stood before this one in the queue
+      if (stored) return stored;
       throw new WorkforceError('not_found', 'This upload expired or never started. Start it again.', { details: { uploadId: session.id, expected: 0 } });
     }
     if (input.index !== session.next) {
@@ -155,10 +162,20 @@ export class ChunkUploads {
       const file = session.bytes <= (this.deps.inMemoryMax ?? PUT_IN_MEMORY_MAX)
         ? await this.deps.files.put(new Uint8Array(await readFile(session.file)), session.name, session.mime)
         : await this.deps.files.putPath(session.file, session.mime);
+      this.done.set(session.id, { owner: session.owner, last: input.index, received: session.bytes, file, at: this.deps.clock.now() });
       return { received: session.bytes, file };
     } finally {
       await this.discard(session);
     }
+  }
+
+  /** The last chunk came again because its answer was lost: the file it made, while the store still has it. */
+  private storedBy(input: ChunkInput): { received: number; file: FileRef } | undefined {
+    const done = this.done.get(input.uploadId);
+    if (!done) return undefined;
+    if (done.owner !== input.owner) throw new WorkforceError('forbidden', 'This upload belongs to another device.');
+    if (!input.final || input.index !== done.last || !this.deps.files.get(done.file.id)) return undefined;
+    return { received: done.received, file: done.file };
   }
 
   private async discard(session: Session): Promise<void> {
@@ -177,6 +194,7 @@ export class ChunkUploads {
         this.sessions.delete(session.id);
       }
     }
+    for (const [id, { at }] of this.done) if (now - at > UPLOAD_TTL_MS) this.done.delete(id);
     if (now - this.sweptAt < SWEEP_EVERY_MS) return;
     this.sweptAt = now;
     void this.sweepDisk(now);

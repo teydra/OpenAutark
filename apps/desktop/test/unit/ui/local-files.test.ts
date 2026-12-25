@@ -68,7 +68,7 @@ test('immediate offline chips, actual bytes persisted, one upload even if Send o
   assert.equal(await localFileBlob(file.fileId), undefined);
 });
 
-test('a session change during a multi-chunk upload stops the next chunk; the retry still has the bytes', async () => {
+test('a session change during a multi-chunk upload stops the next chunk; the retry goes on with that chunk', async () => {
   calls.length = 0;
   rpc.status.value = 'open';
   await owner();
@@ -80,7 +80,7 @@ test('a session change during a multi-chunk upload stops the next chunk; the ret
   assert.deepEqual(calls, ['files.uploadChunk']);
   await owner();
   assert.equal((await uploadLocalFile(file)).fileId, ref.id);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2, 'the first chunk is not sent again');
   assert.ok(disk.has(file.fileId));
   await dropLocalFile(file.fileId);
 });

@@ -14,7 +14,7 @@ const PROBE_MS = 3_000;
 const PATIENCE_LIMIT = 16;
 
 /**
- * Calls that carry a file's bytes in one frame (lib/files.ts: a preview up to 8 MB, an upload chunk of 4 MB): on a slow
+ * Calls that carry a file's bytes in one frame (lib/files.ts: a preview up to 8 MB, an upload chunk of 4 MB, 512 KB from a phone's link): on a slow
  * link that frame takes longer than a probe, which waits behind it: while one is out the socket is not probed. A read holds up
  * the beats too and gets up to MOVING_LIMIT silent minutes (review 27.11.2026: cutting under it would reload, ask again and cut
  * again); under an upload they come between two chunks at the latest, so a silent minute is a dead link (7.1.6).

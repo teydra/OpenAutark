@@ -1,8 +1,10 @@
 // Files chosen in a chat or task line belong to that field immediately. The draft and the outgoing
 // line use the same local id until the PC acknowledges them. A reconnect may mean a different PC.
+// An upload a lost connection stopped goes on with the next try (chunk-upload.ts), under the local id.
 // Owns: validation, upload sharing on one connection, cleanup, and what the field says of a file this device can't read or store. Never: sends a message or owns retries.
 import type { Attachment } from '../../shared/model/chat.ts';
 import { MAX_FILE_BYTES, tooLargeToSend, UploadRefused, toAttachment, uploadBlob, uploadMedia, uploadRef } from './files.ts';
+import { forgetUpload } from './chunk-upload.ts';
 import { forgetPicked, isLocalFile, keepPicked, pickedScope, readPicked, savedPicked, unreadPicked } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
 import { rpc, RpcError } from './rpc.ts';
@@ -64,10 +66,10 @@ export async function uploadLocalFile(file: Attachment, conversationId?: string)
     // Reading each slice is asynchronous. Never queue its bytes on a later connection.
     const beforeCall = () => checkLink(ticket);
     // `rpc` itself, no wrapper: a phone keeps the file it sent (lib/files.ts keepSent)
-    const uploaded = picked.media && conversationId ? await uploadMedia(picked.blob, picked.name, conversationId, undefined, rpc, beforeCall)
+    const uploaded = picked.media && conversationId ? await uploadMedia(picked.blob, picked.name, conversationId, undefined, rpc, beforeCall, id)
       // a person's device sends chunks only; without a chat they are for their own to-do (runtime/people/uploads.ts)
-      : toAttachment(!conversationId && isPersonSession() ? await uploadBlob(picked.blob, picked.name, undefined, rpc, undefined, undefined, beforeCall)
-        : await uploadRef(picked.blob, picked.name, rpc, undefined, { conversationId, beforeCall }));
+      : toAttachment(!conversationId && isPersonSession() ? await uploadBlob(picked.blob, picked.name, undefined, rpc, undefined, undefined, beforeCall, id)
+        : await uploadRef(picked.blob, picked.name, rpc, undefined, { conversationId, beforeCall, resume: id }));
     checkLink(ticket);
     return uploaded;
   })();
@@ -81,5 +83,6 @@ export async function uploadLocalFile(file: Attachment, conversationId?: string)
 
 export async function dropLocalFile(id: string): Promise<void> {
   uploads.delete(id);
+  forgetUpload(id);
   await forgetPicked(id);
 }
