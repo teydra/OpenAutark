@@ -157,7 +157,7 @@ export const addingOne = (): boolean => phone() && [...offerSteps.value.values()
 /** What an Accept takes on a PC: the join of shell/LocalProfile.tsx with the code filled in, for the user who is here (own). A window of its own opens and asks a device of the company. */
 async function askToJoin(code: string): Promise<void> {
   const known = knownUser((await rpc.call('companies.list', { facts: true })).companies);
-  await rpc.call('profiles.createCompany', { start: 'join', code, own: true, ...(known ? { profileId: known.id } : { name: settings.peek()?.profile.name ?? '' }) });
+  await rpc.call('profiles.createCompany', { start: 'join', code, own: true, ...(known ? { profileId: known.id } : { name: settings.peek()?.profile.name || undefined }) });
 }
 
 /** Whether "Add to this device" stands beside a company: not while its device is offline, an Accept is awaited or it is in. */

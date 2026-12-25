@@ -161,6 +161,29 @@ test('own: for the user who is here, however the window knows them, and never a 
   assert.deepEqual(registered(), before);
 });
 
+test('own from an older company that knows no name: the new one is made, has no card and stays with the older ones', async (t) => {
+  const { at, kim, sam, make, opened, call, owner, registered, together } = pc(t);
+  make('company-2', randomUUID(), '');
+  const before = registered();
+  const card = (id: string) => path.join(at(null).companies.dir, '.profiles', id + '.json');
+  const join = { start: 'join', code: await codeOf(randomUUID()) };
+  // the form sends the only named user it knows, "Add to this device" may know none
+  for (const [params, id] of [[{ company: 'New Place', profileId: kim.id }, 'company-4'], [{ ...join, profileId: sam.id }, 'company-5'], [join, 'company-6']] as const) {
+    assert.equal((await call('company-2', 'profiles.createCompany', { ...params, own: true })).id, id);
+    assert.equal(opened.pop()!.id, id);
+    assert.ok(![kim.id, sam.id].includes(owner(id).id), id);
+    assert.equal(existsSync(card(owner(id).id)), false, 'its own setup asks for the name');
+  }
+  assert.equal(bound(at('company-4'))!.company, 'New Place');
+  assert.deepEqual(together('company-4'), ['company-2', 'company-4', 'company-5', 'company-6']);
+  assert.deepEqual([together(null), together('company-3'), registered()], [[null], ['company-3'], before]);
+
+  await assert.rejects(call('company-2', 'profiles.createCompany', { company: 'New Place', own: true, name: ' ' }), { code: 'bad_request', message: 'Enter your name.' });
+  usersApart.on = false;
+  await assert.rejects(call('company-2', 'profiles.createCompany', { company: 'New Place', own: true }), { code: 'bad_request', message: 'Enter your name.' });
+  assert.equal(existsSync(at('company-7').dataDir), false);
+});
+
 test('own where nobody was added yet: the name registers nobody, and the companies stay together once somebody is', async (t) => {
   const { at, call, together } = pc(t);
   const registry = path.join(at(null).companies.dir, '.profiles', 'local');
@@ -191,6 +214,20 @@ test('Join another profile: only between the older profiles, never with a user w
   assert.deepEqual(added(), [undefined, undefined, undefined, undefined]);
   await call('company-2', 'profiles.join', { profileId: sam.id });
   assert.equal(owner('company-2').id, sam.id);
+});
+
+test('Join another profile while the folder of the added users cannot be looked into: with nobody', async (t) => {
+  const refused = { code: 'not_found', message: 'Choose a profile on this PC.' };
+  const { at, kim, old, sam, make, call, owner } = pc(t);
+  const older = make('company-4', randomUUID(), 'Alex M.');
+  const registry = path.join(at(null).companies.dir, '.profiles', 'local');
+  rmSync(registry, { recursive: true });
+  writeFileSync(registry, 'no folder');
+  for (const [from, profileId] of [[null, old.id], ['company-2', kim.id], ['company-2', sam.id], ['company-2', older.id]] as const) {
+    await assert.rejects(call(from, 'profiles.join', { profileId }), refused, `${from} to ${profileId}`);
+  }
+  assert.deepEqual([owner('company-2'), owner('company-3'), owner('company-4')], [old, sam, older]);
+  assert.equal(bound(at(null))!.id, kim.id);
 });
 
 test('with the switch off, own changes nothing: the picked profile, or the name', async (t) => {

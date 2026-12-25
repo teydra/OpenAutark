@@ -160,7 +160,8 @@ function destination(app: App, input: ProfileCompanyInput) {
 }
 
 /** Reserve a new folder and choose the plan home before the new runtime starts. A name alone is a new user, registered as
- * such where this PC tells its users apart; with `own` it is the name of the user who is here. */
+ * such where this PC tells its users apart; with `own` it is the name of the user who is here – if nobody knows it yet, the
+ * new company has no card, like one that main opens, and asks for it when it is set up. */
 export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
   const { dir, company } = destination(app, input);
   const start = { company, start: input.start, code: input.code };
@@ -170,7 +171,9 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
     return createForPicked(app, chosen(app, entries, input.profileId), start);
   }
   if (usersApart.on && !input.own) return createForNew(app, input, start);
-  const { id } = save(dir, randomUUID(), input.name ?? (input.own ? nameOf(app.dataDir) : undefined) ?? '', input.photo);
+  const id = randomUUID();
+  const name = input.name ?? (input.own ? nameOf(app.dataDir) : undefined);
+  if (name || input.name !== undefined || !usersApart.on) save(dir, id, name ?? '', input.photo);
   try { owners(app, () => {}); } catch { /* a new home stays unknown */ } // before the binding: one without a record tells of a lost one
   return place(dir, { id, storeId: id }, start);
 }

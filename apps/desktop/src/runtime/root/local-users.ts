@@ -152,18 +152,20 @@ function homes(app: App, only?: string): Map<string, LocalHome> {
 /** On with the picker of this PC's users (shared/model/local-user-picker.ts); a test sets it. */
 export const usersApart: { on: boolean } = { on: LOCAL_USERS_ON };
 
+/** Whether the folder of the users added here is there; throws where something else is in its place. */
+const kept = (registry: string): boolean => directory(path.dirname(registry)) && directory(registry);
+
 /** Whether this id was given to a user added here. Its folder says so: a card that is gone or cannot be read is still
- * somebody's, although the picker cannot show them (homes). */
+ * somebody's, although the picker cannot show them (homes). So is every id while that cannot be looked up. */
 function registered(registry: string, id: string): boolean {
-  try { return CREATED.test(id) && directory(path.join(registry, id)); } catch { return true; }
+  try { return CREATED.test(id) && kept(registry) && directory(path.join(registry, id)); } catch { return true; }
 }
 
 /** Whether this PC has a registered user, so that its companies may be different users'. */
 export function severalUsers(app: App | undefined): boolean {
   if (!usersApart.on || !app?.companies) return false;
-  const root = path.join(app.companies.dir, '.profiles');
-  const registry = path.join(root, 'local');
-  try { return directory(root) && directory(registry) && readdirSync(registry).some((id) => registered(registry, id)); } catch { return true; }
+  const registry = path.join(app.companies.dir, '.profiles', 'local');
+  try { return kept(registry) && readdirSync(registry).some((id) => registered(registry, id)); } catch { return true; }
 }
 
 /**

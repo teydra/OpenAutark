@@ -75,8 +75,8 @@ function absolute(o: Record<string, unknown>, key: string): string {
   return path.isAbsolute(value) ? value : bad(key, 'an absolute path');
 }
 
-/** An entry as an agent reads it: whose profile it is, without the picture's data. */
-function withoutPhoto(entry: CompanyEntry): CompanyEntry {
+/** An entry as an agent reads it: whose profile it is, without the picture's data and what only the window's forms ask. */
+function forAgent({ userAdded: _added, ...entry }: CompanyEntry): CompanyEntry {
   if (!entry.profile) return entry;
   const { photo: _photo, ...profile } = entry.profile;
   return { ...entry, profile };
@@ -135,7 +135,7 @@ export function register(table: HandlerTable): void {
     const { app } = ctx.services.host;
     const entries = withOwnFacts(ctx.services, seen(ctx));
     // the pictures only for the profile menu, never an agent's answer; an agent that may join profiles sees which ones there are
-    const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(withoutPhoto) : entries;
+    const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(forAgent) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
   table.add('companies.offers', { agent: 'person-secure', secure: true, params: {

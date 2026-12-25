@@ -422,8 +422,11 @@ test('the company methods: an agent and a script see their own user\'s companies
 
 test('an agent that may join profiles is offered none of another user, neither to join nor for a new company', BOUNDED, async (t) => {
   const { studio, blue, green } = await twoUsers(t);
-  const { companies } = await studio.rpc('companies.list', {}, AGENT, TRUST) as { companies: Array<{ profile?: { id: string } }> };
+  type Listed = { companies: Array<{ profile?: { id: string; photo?: string }; userAdded?: true }> };
+  const { companies } = await studio.rpc('companies.list', {}, AGENT, TRUST) as Listed;
   assert.deepEqual(companies.map((entry) => entry.profile?.id), [blue, blue]);
+  assert.ok(companies.every((entry) => !('userAdded' in entry) && !('photo' in entry.profile!)), 'who was added here is for the window\'s forms only');
+  assert.deepEqual((await studio.rpc('companies.list', {}, WINDOW, TRUST) as Listed).companies.map((entry) => entry.userAdded), [true, true, true]);
   for (const [method, more] of [['profiles.join', {}], ['profiles.createCompany', { company: 'New Place' }]] as const) {
     const theirs = await failed(studio.rpc(method, { ...more, profileId: green }, AGENT, TRUST));
     assert.deepEqual(theirs, await failed(studio.rpc(method, { ...more, profileId: randomUUID() }, AGENT, TRUST)), `${method}: as one that is not there`);

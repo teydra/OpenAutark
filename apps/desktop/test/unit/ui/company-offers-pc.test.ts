@@ -68,6 +68,13 @@ test('where this PC knows no user yet, the join goes by the name in the settings
   assert.deepEqual(calls.find(({ method }) => method === 'profiles.createCompany')?.params, { start: 'join', code: CODE, own: true, name: 'Test Person' });
 });
 
+test('where the settings know no name either, none is sent: an empty one would be refused', async () => {
+  settings.value = { profile: { name: '', company: 'North Star' } } as unknown as typeof settings.value;
+  const calls = answer({ 'companies.addHere': { ask: true, code: CODE }, 'companies.list': { companies: [{ id: null, current: true }] }, 'profiles.createCompany': { id: 'company-10' }, 'companies.offers': { offers: [LAB] } });
+  await addOffer(LAB);
+  assert.equal(JSON.stringify(calls.find(({ method }) => method === 'profiles.createCompany')?.params), JSON.stringify({ start: 'join', code: CODE, own: true }));
+});
+
 test('a refusal says why, and the tap stays', async () => {
   answer({ 'companies.addHere': new Error('North Star is full.'), 'companies.offers': { offers: [LAB] } });
   await addOffer(LAB);
