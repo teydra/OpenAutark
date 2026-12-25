@@ -36,6 +36,21 @@ public interface WakeWord {
     /** Its microphone gave sound since the start and still does. */
     boolean sounds();
 
+    /** For so many ms no sound stood out from the room for longer than an instant; 0 also where it cannot tell. */
+    default long still() { return 0; }
+
+    /** A nap (WakeNap, main thread): the microphone is closed when this returns, and it stays the listener. False, and nothing changed:
+     *  something stands out just now, it heard the words, or it cannot nap. */
+    default boolean rest() { return false; }
+
+    /** During a nap (main thread): the microphone opens for one look, a second long, and some more after a short sound. Either `still`
+     *  runs, once, when there was no more than that – then rest() is due again –, or `stirred` as soon as a sound lasts or none comes
+     *  at all: from then on it listens as ever. Both on the microphone's thread. False: it does not nap, or no microphone opened. */
+    default boolean look(Runnable still, Runnable stirred) { return false; }
+
+    /** The nap is over (main thread): it listens as ever. False: the microphone could not be opened. */
+    default boolean wake() { return true; }
+
     Pattern GREETING = Pattern.compile("(hey|hei|hej|hi|hay|he|ey|ei|eh|hallo|herr)(?![a-z])|(hey|hei|hi|hay)(?=[a-z])");
     Pattern WORD = Pattern.compile("[a-z0-9]+");
 
