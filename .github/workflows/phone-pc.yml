@@ -44,7 +44,9 @@ on:
       - apps/desktop/scripts/bundle-licences.mjs
       - apps/desktop/scripts/licences/**
       - apps/desktop/src/runtime/accounts/cli-installs.ts
+      - apps/desktop/src/runtime/accounts/failure.ts
       - apps/desktop/src/runtime/accounts/phone-install.ts
+      - apps/desktop/src/runtime/calls/voice/engine-choice.ts
       - apps/desktop/src/runtime/cli.ts
       - apps/desktop/src/runtime/devices/join-notices.ts
       - apps/desktop/src/runtime/devices/phone-nets.ts
