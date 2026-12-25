@@ -202,6 +202,14 @@ public enum QuickSend {
         params["from"] = "phone"
         return try caller.request("tasks.addLine", params, timeoutMs: callMs)
     }
+
+    /// The same request when Siri asked for it instead of a recording: only its words go, no file. Only VoiceInbox can make `Words`.
+    @discardableResult
+    static func postWords(_ caller: RpcCaller, _ said: VoiceInbox.Words) throws -> Any? {
+        var params = line(text: said.text, attachments: [], clientId: said.clientId)
+        params["from"] = "phone"
+        return try caller.request("tasks.addLine", params, timeoutMs: callMs)
+    }
 }
 
 /// One post kept in the App Group folder until the PC took it: what the share extension leaves (the chat picked, the text, the files)

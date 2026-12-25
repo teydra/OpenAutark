@@ -81,6 +81,16 @@ private final class FakeRecorder: AVAudioRecorder {
     override func stop() { runs = false }
 }
 
+/// A PC that takes tasks and keeps their words; anything else it is asked for is a mistake.
+private final class TaskCaller: RpcCaller {
+    private(set) var words = [String]()
+    func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any? {
+        XCTAssertEqual(method, "tasks.addLine")
+        words.append(Json.str(params, "text") ?? "")
+        return [:] as JSONObject
+    }
+}
+
 @MainActor
 final class TalkTests: XCTestCase {
     func testEveryStateHasItsWordsInBothLanguages() {
@@ -257,6 +267,211 @@ final class TalkTests: XCTestCase {
         talk.tapped()
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(starts, 2, "the offer is used up")
+    }
+
+    /// What Autark's PC got from `talk`'s box, as if a device answered (`moment`): the words of each task.
+    private func arrives(_ talk: TalkCenter, _ rig: Rig, _ moment: VoiceInbox.Moment) -> [String] {
+        let pc = TaskCaller()
+        talk.box.send(pc, moment, consent: rig.model.aiConsent, company: rig.model.companies.currentId, alsoWhileLocked: talk.sendsLocked)
+        return pc.words
+    }
+
+    /// Unlocked, the action brings Autark to the front and records there: nobody touches the iPhone, and Siri asks nothing.
+    func testRefusedAndUnlockedAutarkComesToTheFrontAndRecords() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        var place = UIApplication.State.background, starts = 0, fronts = 0, asks = 0, recorder: FakeRecorder?
+        rig.phone.place = { place }
+        rig.phone.locked = { false }
+        rig.phone.mic = {
+            starts += 1
+            let refused = starts == 1
+            return TalkMic(attempt: { file in
+                if refused { return nil }
+                recorder = try FakeRecorder.at(file)
+                return recorder
+            })
+        }
+        let talk = rig.talk()
+
+        try await talk.talk(.init(front: { fronts += 1; place = .active }, ask: { asks += 1; return "no" }))
+        XCTAssertEqual(rig.phases, [.listening], "no tap is asked for")
+        XCTAssertEqual([starts, fronts, asks], [2, 1, 0])
+        XCTAssertEqual(recorder?.isRecording, true)
+        XCTAssertTrue(rig.center.shown.isEmpty)
+        talk.stop(keep: false)
+        let ended = await rig.wait { talk.state == nil }
+        XCTAssertTrue(ended)
+    }
+
+    /// Siri still lies over the app when it comes up, and iOS refuses once more: it waits until Autark is really in front.
+    func testRefusedOnceMoreWhileSiriGoesAwayItStillRecords() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        var place = UIApplication.State.background, starts = 0
+        rig.phone.place = { place }
+        rig.phone.locked = { false }
+        rig.phone.mic = {
+            starts += 1
+            if starts == 2 { Task { try? await Task.sleep(nanoseconds: 700_000_000); place = .active } }
+            let refused = starts < 3
+            return TalkMic(attempt: { file in refused ? nil : try FakeRecorder.at(file) })
+        }
+        let talk = rig.talk()
+        try await talk.talk(.init(front: { place = .inactive }, ask: { XCTFail("Siri asked"); return nil }))
+        XCTAssertEqual(rig.phases, [.listening])
+        XCTAssertEqual(starts, 3)
+        talk.stop(keep: false)
+        _ = await rig.wait { talk.state == nil }
+    }
+
+    /// Locked, Siri asks and the words take the way of a recording: they wait until Autark is opened, and go once.
+    func testRefusedAndLockedSiriAsksAndTheWordsWaitForTheUnlock() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.locked = { true }
+        rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+        let talk = rig.talk()
+        talk.sendsLocked = false
+
+        try await talk.talk(.init(front: { XCTFail("a locked iPhone is not opened") }, ask: { "  Milch kaufen \n" }))
+        XCTAssertEqual(rig.phases, [.kept])
+        XCTAssertEqual(rig.center.shown.map(\.title), [TalkWords.title(.kept)], "the person notices that it waits")
+        XCTAssertEqual(talk.box.waiting().map(\.locked), [true])
+        XCTAssertEqual(arrives(talk, rig, .linked), [], "anyone near a locked iPhone can answer Siri")
+        XCTAssertEqual(arrives(talk, rig, .opened), ["Milch kaufen"])
+        XCTAssertEqual(arrives(talk, rig, .opened), [], "once")
+    }
+
+    func testTheSwitchLetsSirisWordsGoWhileLocked() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.locked = { true }
+        rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+        let talk = rig.talk()
+        talk.sendsLocked = true
+        defer { talk.sendsLocked = false }
+        try await talk.talk(.init(ask: { "Buy milk" }))
+        XCTAssertEqual(rig.phases.first, .sending)
+        XCTAssertEqual(arrives(talk, rig, .linked), ["Buy milk"])
+    }
+
+    /// Autark does not come to the front (an older iOS, or iOS says no): Siri asks on the unlocked iPhone too.
+    func testWhereAutarkCannotComeToTheFrontSiriAsks() async throws {
+        for front in [nil, { throw AutarkError("not now") }] as [(@MainActor () async throws -> Void)?] {
+            let rig = try Rig()
+            defer { rig.close() }
+            rig.phone.locked = { false }
+            rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+            let talk = rig.talk()
+            try await talk.talk(.init(front: front, ask: { "Buy milk" }))
+            XCTAssertEqual(rig.phases.first, .sending)
+            XCTAssertEqual(talk.box.waiting().map(\.locked), [false])
+            XCTAssertEqual(arrives(talk, rig, .linked), ["Buy milk"])
+        }
+    }
+
+    func testCancelAndAnEmptyAnswerSendNothing() async throws {
+        for ask in [{ nil }, { " \n" }, { throw CancellationError() }] as [@MainActor () async throws -> String?] {
+            let rig = try Rig()
+            defer { rig.close() }
+            rig.phone.locked = { true }
+            rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+            let talk = rig.talk()
+            try await talk.talk(.init(ask: ask))
+            XCTAssertEqual(rig.phases, [.nothing])
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: talk.box.folder.path), [], "nothing is left on the iPhone")
+        }
+    }
+
+    /// Only when Siri cannot ask either does the person have to tap.
+    func testWhenSiriCannotAskItOffersATap() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.locked = { true }
+        rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+        let talk = rig.talk()
+        try await talk.talk(.init(ask: { throw AutarkError("Siri is not there") }))
+        XCTAssertEqual(rig.phases, [.tap])
+        XCTAssertEqual(rig.center.shown.first?.url, "autark://talk")
+        XCTAssertTrue(talk.box.waiting().isEmpty)
+    }
+
+    func testWithoutACompanyOrConsentNothingIsAskedFor() async throws {
+        for without in [true, false] {
+            let rig = try Rig()
+            defer { rig.close() }
+            if without { _ = rig.model.companies.remove(rig.model.companies.currentId) } else { rig.model.aiConsent.set(.declined) }
+            rig.phone.mic = { XCTFail("the microphone went on"); return TalkMic(attempt: { _ in nil }) }
+            let talk = rig.talk()
+            try await talk.talk(.init(front: { XCTFail("Autark was opened") }, ask: { XCTFail("Siri asked"); return "Buy milk" }))
+            XCTAssertEqual(rig.phases, [without ? .company : .consent])
+            XCTAssertTrue(talk.box.waiting().isEmpty)
+        }
+    }
+
+    /// The setup guide's try proves the recording alone: Siri's words would really be sent.
+    func testTheGuidesTryNeverAsks() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.place = { .active }
+        rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+        let talk = rig.talk()
+        talk.guideOpen = true
+        try await talk.talk(.init(front: { XCTFail("it is in front already") }, ask: { XCTFail("Siri asked"); return "Buy milk" }))
+        XCTAssertEqual(rig.phases, [.tap])
+        XCTAssertTrue(talk.box.waiting().isEmpty)
+    }
+
+    /// When iOS allows the microphone, neither way is touched.
+    func testAnAllowedMicrophoneNeedsNeitherWay() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.mic = { TalkMic(attempt: { file in try FakeRecorder.at(file) }) }
+        let talk = rig.talk()
+        try await talk.talk(.init(front: { XCTFail("Autark was opened") }, ask: { XCTFail("Siri asked"); return nil }))
+        XCTAssertEqual(rig.phases, [.listening])
+        try await talk.talk(.init(front: { XCTFail("Autark was opened") }, ask: { XCTFail("Siri asked"); return nil }))
+        XCTAssertEqual(rig.phases, [.listening], "said twice, it is one request")
+        talk.stop(keep: false)
+        _ = await rig.wait { talk.state == nil }
+    }
+
+    /// Said again while Siri still waits for the first answer: the old question may never come back, so the new one counts, and the first
+    /// is no second request once iOS gives it up.
+    func testSaidAgainWhileSiriAsksIsOneRequest() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.locked = { true }
+        rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+        let talk = rig.talk()
+        talk.sendsLocked = false
+        var asking = false, givenUp = false
+        let first = Task {
+            try await talk.talk(.init(ask: {
+                asking = true
+                while !givenUp { try? await Task.sleep(nanoseconds: 50_000_000) }
+                throw CancellationError()
+            }))
+        }
+        _ = await rig.wait { asking }
+        try await talk.talk(.init(ask: { "Buy milk" }))
+        givenUp = true
+        try await first.value
+        XCTAssertEqual(rig.phases, [.kept], "the first one does not write over it")
+        XCTAssertEqual(arrives(talk, rig, .opened), ["Buy milk"])
+    }
+
+    /// The company is forgotten on this iPhone while Siri waits for the answer: the words go nowhere.
+    func testACompanyForgottenMeanwhileGetsNothing() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        rig.phone.locked = { true }
+        rig.phone.mic = { TalkMic(attempt: { _ in nil }) }
+        let talk = rig.talk(), companies = rig.model.companies
+        try await talk.talk(.init(ask: { _ = companies.remove(companies.currentId); return "Buy milk" }))
+        XCTAssertEqual(rig.phases, [.nothing])
+        XCTAssertTrue(talk.box.waiting().isEmpty)
     }
 
     /// autark://talk is open to every web page and app: only a tap on an offer from the last ten minutes counts.

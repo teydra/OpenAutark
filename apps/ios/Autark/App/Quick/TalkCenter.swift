@@ -1,8 +1,10 @@
 // Owns: one spoken request from "Hey Autark" to the PC – what must be there first (a company, consent, the microphone permission), the
 // recording (TalkMic), its end by silence, Done or Discard (SpeechEnd), its signs, and the way out through VoiceInbox: at once, or when
-// Autark is opened next. If iOS refuses the microphone – on real iPhones often while the app is still in the background, once already
-// 21 seconds after it was left – it says so at once and offers "Tap to talk", which opens Autark and records there. While the setup
-// guide is open (TalkGuide) a recording only proves that it works and is deleted.
+// Autark is opened next. While the setup guide is open (TalkGuide) a recording only proves that it works and is deleted.
+// iOS often refuses the microphone while the app is still in the background (once already 21 seconds after it was left), and nothing
+// tells beforehand. Nobody has to touch the iPhone then: unlocked, the action brings Autark to the front and records there; locked, or
+// where that fails, Siri asks for the request and Autark gets the words (`Ways`). Only when that fails too it offers "Tap to talk".
+// The recording is the first way because it keeps the voice, any language and a mix of them; Siri writes in its own one.
 // The signs: a tone at the start and at every end, and in sight the Live Activity, or the app's own bar, or – iOS refuses a Live
 // Activity while Autark is closed – a notice (Notifier.talk). The offer to tap is a notice first, because a new Live Activity is silent.
 // A refused sign never stops a recording that runs. "Listening" shows only after real sound arrived. If nothing was recorded and nothing
@@ -25,11 +27,22 @@ final class TalkCenter: ObservableObject {
     /// at work on this iPhone (LiveController, 0) would hide "Listening" with its Done and Discard. Once it is over, it is 0 again.
     static let relevance = 100.0
 
+    /// What the action that iOS runs can still do once the microphone was refused. Both work only from inside its `perform()`; nil: not
+    /// here (a tap, an older iOS).
+    struct Ways {
+        /// iOS shows Autark, without a question.
+        var front: (@MainActor () async throws -> Void)?
+        /// Siri, or the Shortcuts app, asks what Autark should do and returns the answer.
+        var ask: (@MainActor () async throws -> String?)?
+    }
+
     /// The iPhone as this sees it; a test puts its own answers in.
     @MainActor
     struct Phone {
         var place: @MainActor () -> UIApplication.State = { UIApplication.shared.applicationState }
         var allowed: @MainActor () -> Bool = { TalkMic.allowed }
+        /// Always false on an iPhone without a passcode, and for about ten seconds after it was locked.
+        var locked: @MainActor () -> Bool = { !UIApplication.shared.isProtectedDataAvailable }
         var mic: @MainActor () -> TalkMic = { TalkMic() }
         /// nil or an error: iOS shows no Live Activity.
         var activity: @MainActor (ActivityContent<TalkActivityAttributes.ContentState>) throws -> Activity<TalkActivityAttributes>? = { content in
@@ -95,7 +108,7 @@ final class TalkCenter: ObservableObject {
     // MARK: one request
 
     /// "Hey Autark". Throws only when nothing was recorded and it could not show that: iOS then says the sentence.
-    func talk() async throws {
+    func talk(_ ways: Ways = Ways()) async throws {
         if listening { return } // said again while it listens: it goes on
         listening = true
         let run = Run(isTry: guideOpen && onScreen)
@@ -109,28 +122,87 @@ final class TalkCenter: ObservableObject {
         let made: (take: VoiceInbox.Take, sound: URL)
         do {
             // what is written while the iPhone is locked stays closed until its unlock, unless the person lets it go out then.
-            // iOS calls the iPhone unlocked for about ten seconds after it was locked.
             // A try belongs to no company, so it can never go out, even if iOS closes the app in the middle of it.
-            made = try box.begin(consent: model.aiConsent, company: run.isTry ? nil : run.company, locked: !UIApplication.shared.isProtectedDataAvailable, readableLocked: sendsLocked)
+            made = try box.begin(consent: model.aiConsent, company: run.isTry ? nil : run.company, locked: phone.locked(), readableLocked: sendsLocked)
         } catch {
             listening = false
             await finish(run, .nothing)
             throw error
         }
         let mic = phone.mic()
-        guard await mic.start(made.sound) else {
-            box.drop(made.take)
-            if onScreen { // away from the app the notice brings the tone
-                mic.play(.tap)
-                try? await Task.sleep(nanoseconds: 450_000_000)
-                mic.close()
+        if await mic.start(made.sound) { return await record(run, made.take, mic) }
+        // from here on the microphone is off: said again, a new request begins, because an answer to the old one may never come
+        listening = false
+        if !run.isTry {
+            if let front = ways.front, !onScreen, !phone.locked() {
+                if let second = await comeToFront(run, front, made.sound) { return await record(run, made.take, second) }
+                guard run === current else { return box.drop(made.take) }
             }
-            listening = false
-            return try await stopped(run, .tap)
+            if let ask = ways.ask { return try await written(run, made.take, ask) }
         }
+        box.drop(made.take)
+        if onScreen { // away from the app the notice brings the tone
+            mic.play(.tap)
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            mic.close()
+        }
+        try await stopped(run, .tap)
+    }
+
+    private func record(_ run: Run, _ take: VoiceInbox.Take, _ mic: TalkMic) async {
         await show(run, .listening)
-        let listener = Task { await self.listen(run, made.take, mic) }
+        let listener = Task { await self.listen(run, take, mic) }
         if TalkCenter.actionWaitsForTheEnd { await listener.value }
+    }
+
+    /// Autark comes to the front and the microphone goes on there; nil: iOS did not bring it, refused again, or a newer request began.
+    private func comeToFront(_ run: Run, _ front: @MainActor () async throws -> Void, _ sound: URL) async -> TalkMic? {
+        if guideOpen { phone.model().closeHeyAutark() } // left open, it would say that this request is not sent
+        do { try await front() } catch {
+            NSLog("Talk to Autark: iOS did not bring Autark to the front: %@", "\(error)")
+            return nil
+        }
+        for _ in 0..<30 where !onScreen { try? await Task.sleep(nanoseconds: 100_000_000) }
+        for last in [false, true] {
+            if last { for _ in 0..<20 where !inFront { try? await Task.sleep(nanoseconds: 100_000_000) } } // until Siri went away
+            guard onScreen, run === current, !listening else { return nil }
+            listening = true
+            let mic = phone.mic()
+            if await mic.start(sound) { return mic }
+            listening = false
+        }
+        return nil
+    }
+
+    /// Siri asks and Autark gets the words: the same request, with the same rule for a locked iPhone. Cancel and an empty answer send
+    /// nothing. Returns as soon as the words are kept, so that Siri is done.
+    private func written(_ run: Run, _ take: VoiceInbox.Take, _ ask: @MainActor () async throws -> String?) async throws {
+        var words = ""
+        do { words = try await ask()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" } catch {
+            NSLog("Talk to Autark: no answer from Siri: %@", "\(error)")
+            if !(error is CancellationError), !Task.isCancelled {
+                box.drop(take)
+                if run === current { try await stopped(run, .tap) }
+                return
+            }
+        }
+        // the company may have been forgotten while Siri waited for the answer
+        guard !words.isEmpty, phone.model().companies.pairing(take.company) != nil else {
+            box.drop(take)
+            if run === current {
+                await show(run, .nothing)
+                Task { await leave(run, .nothing) }
+            }
+            return
+        }
+        do { try box.finish(take, words: words) } catch {
+            box.drop(take)
+            throw AutarkError(TalkWords.notKept())
+        }
+        let waits = !VoiceInbox.mayGo(take, .linked, alsoWhileLocked: sendsLocked)
+        let hold = Hold() // when the action returns, iOS would stop the app
+        await show(run, waits ? .kept : .sending, alert: waits)
+        Task { await pass(run, take, waits: waits, hold) }
     }
 
     /// What has to be there before the microphone may go on. The permission is asked here because iOS does not refuse without it: it
@@ -189,13 +261,21 @@ final class TalkCenter: ObservableObject {
         } else if run.isTry {
             heard = max(1, seconds)
             await finish(run, nil)
-        } else if waits {
+        } else {
+            return await pass(run, take, waits: waits, hold)
+        }
+        hold.release()
+    }
+
+    /// The request is whole and kept, and `.kept` or `.sending` shows it: it goes, or it waits until Autark is opened.
+    private func pass(_ run: Run, _ take: VoiceInbox.Take, waits: Bool, _ hold: Hold) async {
+        if waits {
             refresh()
             hold.onEnd = { [weak self] in await self?.leave(run, .kept, atOnce: true) }
             if inFront { opened(phone.model()) } // Autark was opened meanwhile
             if !hold.ended { await leave(run, .kept) }
         } else {
-            // the tone said "heard": that it waits after all has to be noticed
+            // the person takes it as sent: that it waits after all has to be noticed
             hold.onEnd = { [weak self] in await self?.finish(run, .kept, alert: true, atOnce: true) }
             delivering.append(run)
             let went = await deliver(take)
@@ -207,7 +287,7 @@ final class TalkCenter: ObservableObject {
         hold.release()
     }
 
-    /// The recording to the PC, if one answers in time; true when it is there.
+    /// The request to the PC, if one answers in time; true when it is there.
     private func deliver(_ take: VoiceInbox.Take) async -> Bool {
         guard let link = try? await QuickCenter.caller() else { return !box.has(take) }
         let model = phone.model()

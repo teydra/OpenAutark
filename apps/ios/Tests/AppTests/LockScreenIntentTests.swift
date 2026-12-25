@@ -18,7 +18,7 @@ final class LockScreenIntentTests: XCTestCase {
     /// Intents compiled only outside the App Store build (#if !APP_STORE); the archive check proves they are not shipped.
     private static let notInStore: Set<String> = ["DictateIntent", "DictateControlIntent"]
     /// "Talk to Autark" and the end of its recording, each with the one call it may make: what is said goes out only through VoiceInbox.
-    private static let ownRule = ["TalkIntent": "TalkCenter.shared.talk()", "TalkStopIntent": "TalkBridge.stop"]
+    private static let ownRule = ["TalkIntent": "TalkCenter.shared.talk(ways)", "TalkStopIntent": "TalkBridge.stop"]
 
     /// Every `struct X: …Intent` declared under apps/ios/Autark, with the source text of its declaration.
     private func intentsInSource() throws -> [String: String] {
@@ -86,7 +86,7 @@ final class LockScreenIntentTests: XCTestCase {
         let center = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Autark/App/Quick/TalkCenter.swift")
         let text = try String(contentsOf: center, encoding: .utf8)
-        for other in ["QuickSend.", "ShareInbox", ".request(\"", "postSpoken"] { XCTAssertFalse(text.contains(other), "TalkCenter sends past VoiceInbox: \(other)") }
+        for other in ["QuickSend.", "ShareInbox", ".request(\"", "postSpoken", "postWords"] { XCTAssertFalse(text.contains(other), "TalkCenter sends past VoiceInbox: \(other)") }
     }
 
     /// Every sending intent declares its lock in the source, inside the App Store branch.

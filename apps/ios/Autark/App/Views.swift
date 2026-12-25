@@ -58,7 +58,7 @@ struct ConsentScreen: View {
     static let privacy = URL(string: "https://openautark.com/privacy/")!
 
     /// The action "Talk to Autark" (TalkIntent) in plain words: Apple wants every kind of data named that reaches an AI.
-    static let voice = "When you say “Hey Autark”, this iPhone records what you say next until you stop talking. The recording goes to your computer, and the recording or its text can go to your AI providers."
+    static let voice = "When you say “Hey Autark”, this iPhone records what you say next until you stop talking. If iOS does not allow the recording, Siri asks for your request and Autark gets the text. The recording or the text goes to your computer and can go to your AI providers."
 #if APP_STORE
     static let sent = "The messages, tasks and answers you send from this iPhone, and the photos and files you add to them. " + voice + " Your name and earlier messages of a chat can go along."
     static let notNow = "Not now: you can still connect and read. Messages, tasks, photos and files stay on this iPhone, and “Hey Autark” records nothing."

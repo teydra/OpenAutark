@@ -64,6 +64,12 @@ enum TalkWords {
         }
     }
 
+    /// What Siri asks when iOS refused the microphone.
+    static func question(german: Bool = TalkWords.german) -> String { german ? "Was soll Autark tun?" : "What should Autark do?" }
+    static func notKept(german: Bool = TalkWords.german) -> String {
+        german ? "Autark konnte deine Worte nicht aufbewahren. Es wurde nichts gesendet." : "Autark could not keep your words. Nothing was sent."
+    }
+
     static func done(german: Bool = TalkWords.german) -> String { german ? "Fertig" : "Done" }
     static func discard(german: Bool = TalkWords.german) -> String { german ? "Verwerfen" : "Discard" }
 }

@@ -152,6 +152,44 @@ final class VoiceInboxTests: XCTestCase {
         XCTAssertEqual((caller.lines.last?["attachments"] as? [Any])?.count, 1)
     }
 
+    // MARK: Siri's words instead of a recording
+
+    private func written(_ box: VoiceInbox, _ words: String, locked: Bool, company: String? = nil) throws -> VoiceInbox.Take {
+        let (take, _) = try box.begin(consent: answered(), company: company, locked: locked, readableLocked: false, now: 1)
+        try box.finish(take, words: words)
+        return take
+    }
+
+    /// The text goes as a task of its own words: no file goes up and nobody has to hear anything.
+    func testSirisWordsGoAsTheTaskUnderTheSameRule() throws {
+        let box = newBox(), pc = SpeakingCaller(words: "never asked")
+        let take = try written(box, "Kauf Milch", locked: true)
+        XCTAssertNil(take.seconds)
+        box.tidy()
+        XCTAssertEqual(box.waiting(), [take], "tidying up at the start of the app leaves it alone")
+        XCTAssertEqual(box.send(pc, .linked, consent: answered(), alsoWhileLocked: false), [])
+        XCTAssertEqual(box.send(pc, .opened, consent: answered(.declined), alsoWhileLocked: false), [])
+        XCTAssertTrue(pc.methods.isEmpty)
+        XCTAssertEqual(box.send(pc, .opened, consent: answered(), alsoWhileLocked: false), [take.id])
+        XCTAssertEqual(pc.methods, ["tasks.addLine"])
+        XCTAssertEqual(Json.str(pc.lines[0], "text"), "Kauf Milch")
+        XCTAssertEqual(Json.str(pc.lines[0], "clientId"), take.clientId)
+        XCTAssertEqual(Json.str(pc.lines[0], "from"), "phone")
+        XCTAssertFalse(box.has(take))
+    }
+
+    func testSirisWordsAreNeverLostAndGoOnlyToTheirCompany() throws {
+        let box = newBox(), pc = SpeakingCaller(words: nil)
+        let take = try written(box, "Buy milk", locked: false, company: "co_1")
+        XCTAssertEqual(box.send(pc, .linked, consent: answered(), company: "co_2", alsoWhileLocked: false), [])
+        pc.refuse = take.clientId
+        XCTAssertEqual(box.send(pc, .linked, consent: answered(), company: "co_1", alsoWhileLocked: false), [])
+        XCTAssertTrue(box.has(take), "no answer: it stays")
+        pc.refuse = nil
+        XCTAssertEqual(VoiceInbox(folder: box.folder).send(pc, .linked, consent: answered(), company: "co_1", alsoWhileLocked: false), [take.id], "also after a restart")
+        XCTAssertEqual(Json.str(pc.lines.last ?? [:], "clientId"), take.clientId, "a repeat is the same task for the PC")
+    }
+
     func testOneThatFailsDoesNotHoldUpTheNext() throws {
         let box = newBox()
         let first = try spoken(box, locked: false, now: 1)
@@ -229,9 +267,11 @@ final class SpeakingCaller: RpcCaller {
     private let words: String?
     var refuse: String?
     var lines = [JSONObject]()
+    private(set) var methods = [String]()
     init(words: String?) { self.words = words }
 
     func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any? {
+        methods.append(method)
         switch method {
         case "voice.transcribe":
             guard let words else { throw AutarkError("cannot hear") }

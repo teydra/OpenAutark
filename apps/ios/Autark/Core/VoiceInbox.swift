@@ -1,7 +1,7 @@
-// Owns: the recordings of the one action "Talk to Autark" (App/Quick/TalkIntent.swift), from the first sound until the PC took them:
+// Owns: what was said to the one action "Talk to Autark" (App/Quick/TalkIntent.swift), from the first sound until the PC took it:
 // a private folder of the app (not the App Group: no extension and no other intent can put anything there), one folder per
-// recording with its sound and a small note (client id, time, whether the iPhone was locked), and the only way a recording leaves
-// the App Store build. Every other draft there still waits for a tap on Send (ShareInbox.sendConfirmed) and carries no audio.
+// request with its sound – or its words, when iOS refused the microphone and Siri asked for them – and a small note (client id,
+// time, whether the iPhone was locked), and the only way a recording leaves the App Store build. Every other draft there still waits for a tap on Send (ShareInbox.sendConfirmed) and carries no audio.
 // The rule of sending: spoken while the iPhone was unlocked, it goes as soon as a device answers. Spoken while it was locked, it
 // stays until Autark is opened – anyone near a locked phone can speak to it –, unless the person switched "Also send while
 // locked" on. The client id is made before the first sound and stays: the PC answers a repeat with the first to-do.
@@ -14,7 +14,8 @@ public final class VoiceInbox {
     /// What a request spoken to a locked iPhone does before the person chose: false = it waits until Autark is opened.
     public static let sendsWhileLockedDefault = false
 
-    /// One recording. `seconds` nil: it never came to its end (iOS closed the app while it recorded); what is there still goes.
+    /// One request. `seconds` nil: Siri wrote it down, or the recording never came to its end (iOS closed the app while it recorded);
+    /// what is there still goes.
     public struct Take: Codable, Equatable, Identifiable {
         public let id: String
         public let clientId: String
@@ -30,6 +31,13 @@ public final class VoiceInbox {
         let clientId: String
         let file: OutFile
         fileprivate init(clientId: String, file: OutFile) { self.clientId = clientId; self.file = file }
+    }
+
+    /// The words Siri heard, on their way to the PC. Only this file makes them, like `Recording`.
+    struct Words {
+        let clientId: String
+        let text: String
+        fileprivate init(clientId: String, text: String) { self.clientId = clientId; self.text = text }
     }
 
     /// When sending is tried: a device answered (also in the background), or the person has Autark open.
@@ -82,6 +90,19 @@ public final class VoiceInbox {
         VoiceInbox.running.with { _ = $0.remove(take.id) }
     }
 
+    /// Siri asked instead of a recording, and `words` is the answer: from now on it may go. It lies there as closed as the sound would:
+    /// the folder's protection counts for it. Throws when it could not be kept; then there is nothing to send.
+    public func finish(_ take: Take, words: String) throws {
+        var options: Data.WritingOptions = .atomic
+        #if os(iOS)
+        let kept = (try? fm.attributesOfItem(atPath: home(take).path))?[.protectionKey] as? FileProtectionType
+        options.insert(kept == .completeUntilFirstUserAuthentication ? .completeFileProtectionUntilFirstUserAuthentication : .completeFileProtectionUnlessOpen)
+        #endif
+        try Data(words.utf8).write(to: said(take), options: options)
+        try? fm.removeItem(at: sound(take)) // the head of a recording that was refused
+        VoiceInbox.running.with { _ = $0.remove(take.id) }
+    }
+
     /// Nothing was said, or the person deleted it.
     public func drop(_ take: Take) {
         try? fm.removeItem(at: home(take))
@@ -96,7 +117,7 @@ public final class VoiceInbox {
 
     // MARK: waiting and sending
 
-    /// Every recording that is not being spoken, oldest first.
+    /// Every request that is not being spoken, oldest first.
     public func waiting() -> [Take] {
         let busy = VoiceInbox.running.value
         guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return [] }
@@ -112,7 +133,7 @@ public final class VoiceInbox {
         !take.locked || alsoWhileLocked || moment == .opened
     }
 
-    /// Sends what may go, oldest first, each under its own client id; removes a recording only after the PC took it. One that
+    /// Sends what may go, oldest first, each under its own client id; removes a request only after the PC took it. One that
     /// fails stays and the others still get their try. Blocks until it ends; one run at a time. Returns the ids that went.
     @discardableResult
     public func send(_ caller: RpcCaller, _ moment: Moment, consent: AiConsent, company: String? = nil, alsoWhileLocked: Bool) -> Set<String> {
@@ -121,6 +142,15 @@ public final class VoiceInbox {
         var went = Set<String>()
         for take in waiting() where take.company == company && VoiceInbox.mayGo(take, moment, alsoWhileLocked: alsoWhileLocked) {
             guard consent.agreed else { break }
+            if fm.fileExists(atPath: said(take).path) {
+                guard let data = try? Data(contentsOf: said(take)) else { continue } // locked away by iOS for now
+                do {
+                    try QuickSend.postWords(caller, Words(clientId: take.clientId, text: String(decoding: data, as: UTF8.self)))
+                    went.insert(take.id)
+                    drop(take)
+                } catch {}
+                continue
+            }
             guard let data = try? Data(contentsOf: sound(take)) else { continue } // locked away by iOS for now, or no sound was ever written
             let bytes = WavFile.whole(Bytes(data))
             let length = WavFile.seconds(bytes) ?? 0
@@ -135,15 +165,17 @@ public final class VoiceInbox {
         return went
     }
 
-    /// Removes notes without a sound file: they broke off before the microphone started. For the start of the app.
+    /// Removes notes without a sound and without words: they broke off before the microphone started or Siri had an answer. For the
+    /// start of the app.
     public func tidy() {
-        for take in waiting() where !fm.fileExists(atPath: sound(take).path) { drop(take) }
+        for take in waiting() where !fm.fileExists(atPath: sound(take).path) && !fm.fileExists(atPath: said(take).path) { drop(take) }
     }
 
     // MARK: files
 
     private func home(_ take: Take) -> URL { folder.appendingPathComponent(ShareInbox.safe(take.id), isDirectory: true) }
     private func sound(_ take: Take) -> URL { home(take).appendingPathComponent("sound.wav") }
+    private func said(_ take: Take) -> URL { home(take).appendingPathComponent("said.txt") }
     private func note(_ take: Take) throws { try JSONEncoder().encode(take).write(to: home(take).appendingPathComponent("take.json"), options: .atomic) }
 }
 
