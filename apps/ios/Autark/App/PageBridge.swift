@@ -212,7 +212,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     @objc private func pullToRefresh(_ control: UIRefreshControl) {
-        pullMark.rootView = AutarkLoader(moves: true)
+        pullMark.rootView = AutarkLoader(moves: true, since: Date()) // the round starts with the 1.7 s below
         refreshing = true
         reload()
         // The refresh ends here and nowhere else: a page that is back sooner would take the mark away half drawn.

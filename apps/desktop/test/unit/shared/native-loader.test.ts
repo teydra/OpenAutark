@@ -117,6 +117,12 @@ test('no other load icon in the phone apps: AutarkLoader is the only one', () =>
   // A new page puts the scroll view back to its top at once, so the place alone must not decide while it refreshes.
   assert.match(pull, /alpha = refreshing \? 1 : min\(1, max\(0, \(-webView\.scrollView\.contentOffset\.y/);
   assert.match(pull, /refreshing = true\s+reload\(\)/);
+  // The pull hands the loader the moment its round counts from, so the round and the 1.7 s start together. A start the view
+  // noted itself at the change of `moves` was not what the first pull drew from: its frames still counted from the view's
+  // coming, so the round stood anywhere when the timer ended.
+  assert.match(pull, /pullMark\.rootView = AutarkLoader\(moves: true, since: Date\(\)\)/);
+  assert.match(natives.swift.source, /timeIntervalSince\(since \?\? start\)/);
+  assert.doesNotMatch(natives.swift.source, /onChange\(of: moves\)/);
   assert.equal(pull.match(/endRefreshing\(\)/g)?.length, 1);
   assert.match(pull, /\.now\(\) \+ 1\.7\)[\s\S]{0,160}refreshing = false\s+control\.endRefreshing\(\)[\s\S]{0,160}showPullMark\(\)/);
 });
