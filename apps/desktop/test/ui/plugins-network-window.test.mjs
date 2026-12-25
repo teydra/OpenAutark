@@ -146,6 +146,9 @@ for (const [name, word, setting] of [
   // a fresh company is in Trust AI
   const open = await arrives('With the web', { internet: true, held: false }, Object.keys(FRAMES));
   assert.ok(Object.values(open).every((count) => count > 0), `the listeners hear each way: ${JSON.stringify(open)}`);
+  // The page with the frames goes before the setting changes: under the closed one it would load again and end its process here.
+  await writeFile(path.join(garden, 'index.html'), '<h1 id="word">Between</h1>');
+  await frame.locator('#word', { hasText: 'Between' }).waitFor();
   if (setting.held) {
     const dashboard = await window.evaluate(() => location.hash);
     await switchToSecure({ page: window, rpc, until });
