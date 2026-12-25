@@ -2853,7 +2853,8 @@ iPhone's direct way and its question for a port (Android's direct way is in dail
   line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
   over 10 MB (about 5 min 27 s of a 16 kHz dictation) or in another format than WAV/MP3 is decoded, cut at quiet places into
   pieces of at most 5 minutes and heard one after another, each told how the one before ended (`voice/hear-pieces.ts`,
-  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole, over 2 hours nothing is heard again.
+  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole. Over 2 hours
+  (30 minutes in a format the app window decodes: `AUDIO_DECODE_LIMITS.wholeMs`) nothing is heard again.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
   voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its

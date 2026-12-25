@@ -16,6 +16,7 @@ import type { DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import type { SampleListener } from '../../../src/ui/lib/microphone.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { models, settings } from '../../../src/ui/lib/store.ts';
+import { PieceCutter } from '../../../src/ui/lib/take-pieces.ts';
 import { speechPulls } from '../../../src/ui/settings/speech-models.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
@@ -23,7 +24,7 @@ import { parseWav } from '../../../src/shared/voice/wav.ts';
 
 const ID = 'a'.repeat(64);
 
-function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean } = {}) {
+function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean; cutter?: DictationDeps['cutter'] } = {}) {
   const log: string[] = [];
   const befores: Array<string | undefined> = [];
   const held: string[] = [];
@@ -56,6 +57,7 @@ function setup(options: { text?: string; transcribeError?: unknown; openGate?: P
     drop: (key) => { dropped.push(key); },
     notice: (note) => { notices.push(note); },
     ...(options.direct ? { direct: { ready: () => true, hear: async () => 'heard here' } } : {}),
+    ...(options.cutter ? { cutter: options.cutter } : {}),
   };
   return {
     dictation: new Dictation(deps), log, uploads, befores, held, dropped, notices,
@@ -325,6 +327,38 @@ test('a stopped take that is heard again by the phone itself stays a WAV while t
   } finally { page.restore(); }
 });
 
+test('the compact file holds the voiced pieces only; a take whose file nobody asks for closes its encoder, and the live words get none', async () => {
+  const page = encodingPage();
+  const turns = async (there: () => boolean) => { for (let turn = 0; turn < 200 && !there(); turn++) await tick(); };
+  try {
+    const quiet = setup();
+    await minutes(quiet, 5);
+    quiet.say(240_000, 0.03); // a steady hum over the cutter's pause level: a piece of its own, with no voice in it
+    quiet.speak(60);
+    assert.equal((await quiet.dictation.finish('en', { sound: true })).sound?.blob.type, 'audio/ogg');
+    const silent = quiet.dictation.heardPieces.value.filter((piece) => !piece.text).length;
+    assert.ok(silent > 0, 'a piece without voice was cut');
+    const voiced = quiet.uploads.reduce((sum, { blob }) => sum + blob.size - 44, 0) / 32_000;
+    assert.ok(voiced >= 360 && voiced < 600 - 60, `the hum's own piece goes to no recognizer: ${voiced} s of 600, ${silent} without voice`);
+    assert.equal(page.seen.given, Math.ceil(voiced), 'and not in the file');
+    for (const end of ['keep', 'finish'] as const) {
+      const unasked = setup();
+      await minutes(unasked, 5);
+      await turns(() => page.seen.open === 1);
+      assert.equal(page.seen.open, 1);
+      await unasked.dictation[end]();
+      await turns(() => !page.seen.open);
+      assert.equal(page.seen.open, 0, `${end}(): closed`);
+    }
+    const before = page.seen.given;
+    const live = setup({ cutter: () => new PieceCutter() });
+    await minutes(live, 5);
+    await turns(() => false);
+    assert.deepEqual([page.seen.open, page.seen.given], [0, before], 'words shown while a recording runs: no encoder');
+    live.dictation.cancel();
+  } finally { page.restore(); }
+});
+
 test('with the link down the pieces are held in the page (for the draft); a discarded take drops them', async () => {
   const t = setup({ offline: true });
   await t.dictation.start(undefined, { owner: 'chat-1' });
@@ -440,6 +474,11 @@ test('the pieces have one recording path: no Ogg switch, no remembered plan flag
   for (const word of ['oggOpus', 'compactRefused', 'planHeard', 'wf.dictationPlanHeard', 'audio/ogg', 'localStorage']) assert.ok(!dictation.includes(word), `${word} is gone from dictation.ts`);
   assert.equal(dictation.split('new CompactTake(').length - 1, 1, 'one per take, for the whole message');
   assert.equal(existsSync(new URL('../../../src/ui/lib/dictation-memory.ts', import.meta.url)), false);
+});
+test('a stopped take keeps the window awake until its words are there (source level)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const boot = readFileSync(new URL('../../../src/ui/boot/desktop.ts', import.meta.url), 'utf8');
+  assert.match(boot, /follow\(computed\(\(\) => voice\.live\.value \|\| transcribing\.value\.size > 0\), \(on\) => desktop\.voiceLive\?\.\(on\)\);/);
 });
 test('hear() transcribes a stored file again (Transcribe again)', async () => {
   const t = setup({ heard: () => ({ text: 'once more', marks: [{ start: 5, end: 9, pct: 60, alts: [] }] }) });

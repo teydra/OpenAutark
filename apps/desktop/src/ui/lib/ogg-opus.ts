@@ -28,6 +28,8 @@ export const COMPACT_WITHIN_MS = 20_000;
 /** How long out of view when the message has no other sound: shown again, the page is done in a moment. */
 export const HIDDEN_WITHIN_MS = 5 * 60_000;
 const STEP_MS = 1_000;
+/** What one step of that counts at most: a page out of view gets its timers only once a minute, and a PC asleep or a frozen page gave the encoder no time. */
+const STEP_COUNTS_MS = 60_000;
 /** Bar heights written into the file: as many as the player draws. */
 export const LEVELS = 48;
 /** The written bar heights stand within the first bytes of the file. */
@@ -271,13 +273,16 @@ export class CompactTake {
     }
   }
 
-  /** COMPACT_WITHIN_MS in view, counted in steps (a phone that froze the page meanwhile costs it one), or `hidden` since the Stop when it is out of view by then. */
+  /** COMPACT_WITHIN_MS in view, or `hidden` since the Stop when it is out of view by then. Both are counted in steps, so a pause of the whole page costs one. */
   private async timeOver(hidden: number): Promise<undefined> {
-    const start = Date.now();
-    for (let seen = 0; seen < COMPACT_WITHIN_MS && !this.stop.signal.aborted;) {
+    let last = Date.now();
+    for (let seen = 0, waited = 0; seen < COMPACT_WITHIN_MS && !this.stop.signal.aborted;) {
       await new Promise((resolve) => { setTimeout(resolve, STEP_MS); });
+      const now = Date.now();
+      waited += Math.min(Math.max(now - last, 0), STEP_COUNTS_MS);
+      last = now;
       if (typeof document === 'undefined' || !document.hidden) seen += STEP_MS;
-      else if (Date.now() - start >= hidden) return;
+      else if (waited >= hidden) return;
     }
   }
 

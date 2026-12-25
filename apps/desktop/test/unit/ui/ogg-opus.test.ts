@@ -87,6 +87,9 @@ test('the Ogg file: header pages, then audio pages of a second each with their g
   assert.deepEqual(read.map((page) => page.granule), [0, 0, 50 * 960, 100 * 960, 312 + frames * 3]);
   assert.ok(312 + frames * 3 < 120 * 960, 'the last granule is below the packets\' end: padding trimmed');
   assert.deepEqual(read.slice(2).flatMap((page) => page.packets), packets, 'every packet back in order, the long ones across lacing values');
+  const large = Array.from({ length: 60 }, () => new Uint8Array(1_500).fill(toc(9))); // six lacing values each: 42 of them fill a page's 255
+  const wide = oggPages(large, opusHead(312, 16_000), 60 * 320, 16_000).flatMap((page) => pages(page)).slice(2);
+  assert.deepEqual([wide.map((page) => page.packets.length), wide.map((page) => page.granule)], [[42, 18], [42 * 960, 60 * 960]], 'large packets: fewer on a page');
 });
 
 test('the comment header carries the bar heights, and only such a file gives them back', () => {
@@ -257,7 +260,7 @@ test('an encoder that breaks while the person speaks starts again from the first
   } finally { always.restore(); }
 });
 
-test('a file that is not done has its time: 20 s in view, 5 min out of view when it is the only sound, and a frozen page loses none', async (t) => {
+test('a file that is not done has its time: 20 s in view, 5 min out of view when it is the only sound, and a page that slept loses none', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const page = { hidden: false };
   Object.defineProperty(globalThis, 'document', { configurable: true, value: page });
@@ -290,6 +293,10 @@ test('a file that is not done has its time: 20 s in view, 5 min out of view when
     assert.equal(await waits(true, () => hide(HIDDEN_WITHIN_MS - 1_000)), true, 'out of view, the only sound: it waits on');
     assert.equal(await waits(true, async () => { await hide(HIDDEN_WITHIN_MS - 1_000); await pass(COMPACT_WITHIN_MS - 1_000); }), true, 'shown again: its time in view is still whole');
     assert.equal(await waits(true, () => hide(HIDDEN_WITHIN_MS)), false, 'at some time the words go without it');
+    const jump = async (ms: number) => { page.hidden = true; t.mock.timers.tick(ms); await turns(); page.hidden = false; };
+    for (const minutes of [6, 60]) assert.equal(await waits(true, () => jump(minutes * 60_000)), true, `out of view, the PC asleep for ${minutes} minutes: the encoder had no time either`);
+    assert.equal(await waits(true, async () => { for (let minute = 0; minute < 4; minute += 1) await jump(60_000); }), true, 'timers that come once a minute');
+    assert.equal(await waits(true, async () => { for (let minute = 0; minute < 5; minute += 1) await jump(60_000); }), false, 'they count in full: five of them are five minutes');
   } finally { Reflect.deleteProperty(globalThis, 'document'); }
 });
 
