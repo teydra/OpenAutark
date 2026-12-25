@@ -35,6 +35,7 @@ import { compactTools } from './compact.ts';
 import { spendTools } from './spend.ts';
 import { libraryTools } from './library.ts';
 import { appInstallTools } from './app-install.ts';
+import { pluginTools } from './plugins.ts';
 import { cloudTools } from '../../cloud/tools.ts'; // 2.1.107: cloud.run, cloud.job
 import { callTools } from './call-tool.ts'; // B-081: chat.call
 import { callSayTools } from './call-say.ts'; // calls rebuilt (P2): call.say
@@ -64,6 +65,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...spendTools, // spend.note, found through tools.find (spend.used is an old name of tasks.list)
     ...libraryTools, // B-078: library.* (public library), found through tools.find
     ...appInstallTools, // B-080: app.install – a build installed the way an update installs, found through tools.find
+    ...pluginTools, // plugins.find / plugins.install – the store of plugins other people made, found through tools.find
     ...cloudTools, // 2.1.107: cloud.run / cloud.job – whole jobs for a cloud machine, found through tools.find
     ...callTools, // B-081: chat.call – I ring the person on all their devices, found through tools.find
     ...callPhoneTools, // 3.1.161: the AI answers the person's phone calls
