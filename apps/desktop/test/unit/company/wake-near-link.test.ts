@@ -26,9 +26,12 @@ test('a wake-up packet is asked for only between PCs of one person, on the link 
   await assert.rejects(ask(a, b, key), turnedAway, 'nor does a member\'s PC serve the CEO\'s');
 
   const bea = a.dev.numbers.users().find((one) => one.name === 'Bea')!;
-  a.dev.numbers.put({ list: 'users', entry: { ...bea, role: 'ceo' } });
+  for (const pc of [a, b, c]) { // where her record is held it says so, and everywhere the list does
+    pc.s.db.run(`UPDATE people SET scopes = json_set(scopes, '$.role', 'ceo') WHERE id = ?`, [bea.ref]);
+    pc.dev.numbers.put({ list: 'users', entry: { ...bea, role: 'ceo' } });
+  }
   await level(a, b, c);
-  assert.equal(isCeoPc(a.s.db, b.dev.identity.deviceId), true, 'she is a CEO of the company now');
+  for (const [on, of] of [[a, b], [b, a], [c, b]] as const) assert.equal(isCeoPc(on.s.db, of.dev.identity.deviceId), true, 'she is a CEO of the company now');
   await assert.rejects(ask(b, a, c.dev.company.selfKey), turnedAway, 'another CEO\'s PC');
   await assert.rejects(ask(a, b, c.dev.company.selfKey), turnedAway);
   assert.deepEqual(await ask(c, a, key), { sent: false }, 'mine is heard as before');

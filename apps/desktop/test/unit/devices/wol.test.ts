@@ -72,10 +72,10 @@ test('wakeOwn asks the helper first and says what went out: only a packet, or it
   const unknownCard = { ...own, id: 'pc-5', caps: {}, addresses: [] } as never;
   const refused = async () => { throw new Error('nobody waits there'); };
   assert.deepEqual(await wakeOwn({}, tower, 1000, async () => undefined), { packet: false, helper: true });
-  assert.deepEqual(packets, [], 'its helper took the start: that PC is on, a packet would do nothing');
+  assert.equal(packets.length, 0, 'its helper took the start: that PC is on, a packet would do nothing');
   const answered = async () => { throw new WorkforceError('unavailable', 'it did not accept the start', { details: { answered: true } }); };
   await assert.rejects(wakeOwn({}, tower, 1000, answered), /did not accept/, 'on as well, with a reason of its own');
-  assert.deepEqual(packets, []);
+  assert.equal(packets.length, 0);
   assert.deepEqual(await wakeOwn({}, tower, 1000, refused), { packet: true, helper: false }, 'only a packet into the network');
   assert.ok(packets.includes('192.168.1.20'));
   assert.deepEqual(await wakeOwn({}, unknownCard, 1000, async () => undefined), { packet: false, helper: true });

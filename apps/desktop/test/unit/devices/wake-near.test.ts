@@ -174,7 +174,7 @@ test('whether a PC was last in this network: told by its last addresses, never b
 test('Start: all my other PCs that are on are asked, and hear only which PC; another person\'s is never asked', async (t) => {
   sockets(t);
   const { s, calls, asked, lines } = desk({ laptop: () => ({ sent: true, there: true }), attic: () => ({ sent: true, there: true }) });
-  assert.deepEqual(await startOn(s, 'tower', packetWent), { packet: true, by: ['Desk', 'Laptop', 'Attic'] });
+  assert.deepEqual(await startOn(s, 'tower', packetWent), { packet: true, by: ['Desk', 'Attic', 'Laptop'] });
   assert.deepEqual(asked(), ['attic', 'laptop'], 'also the one on an update-only link; not the ones that are off, nor Tower itself');
   for (const call of calls) assert.deepEqual([call.method, call.params], [WAKE_NEAR_METHOD, { key: 'key_tower' }]);
   assert.doesNotMatch(lines.join('\n'), /a4:?bb|key_|192\.168|tower/i);
@@ -256,7 +256,7 @@ test('Start: `there` is false only when every PC knows it is elsewhere; the PCs 
   sockets(t, AWAY);
   const [near, far, unsure, older] = [() => ({ sent: true, there: true }), () => ({ sent: true, there: false }), () => ({ sent: true }), () => { throw new Error('older'); }] as Reply[];
   const said = async (laptop: Reply, attic: Reply) => startOn(desk({ laptop, attic }).s, 'tower', packetWent);
-  assert.deepEqual(await said(far!, far!), { packet: true, by: ['Desk', 'Laptop', 'Attic'], there: false });
+  assert.deepEqual(await said(far!, far!), { packet: true, by: ['Desk', 'Attic', 'Laptop'], there: false });
   assert.deepEqual(await said(near!, far!), { packet: true, by: ['Laptop'] });
   assert.deepEqual(await said(unsure!, far!), { packet: true, by: ['Laptop'] });
   assert.deepEqual(await said(far!, older!), { packet: true, by: ['Desk', 'Laptop'] }, 'one that says nothing may be near');
@@ -278,7 +278,11 @@ test('an agent\'s call that could not reach a PC of mine: my others are asked on
   await startOn(s, 'tower', packetWent);
   assert.equal(calls.length, 6, 'the person\'s button does not wait');
   calls.length = 0;
-  for (const id of ['lena_pc', 'max_pc', 'nobodys_pc', 'somebody', 'laptop']) await askNearOnce(s, id);
+  for (const id of ['lena_pc', 'max_pc', 'nobodys_pc', 'somebody']) {
+    on.delete(id); // off, as a PC an agent cannot reach is
+    await askNearOnce(s, id);
+  }
+  await askNearOnce(s, 'laptop');
   on.add('den');
   await askNearOnce(s, 'den');
   assert.deepEqual(calls, []);
