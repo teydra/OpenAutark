@@ -194,12 +194,12 @@ high, so in a wide card the element gets a `max-width`. It writes the `x` names 
 so the numbers that matter stand beside it as text.
 
 ## From the internet
-A dashboard has no internet by itself: no CDN, no web font, no API. A library works as a file in the folder,
-unless it makes code from text while it runs (`eval`; Alpine and Vue's in-page templates do), which only a build or the switch
-allows. When it needs live data from outside (weather, prices), `"internet": true` in plugin.json opens the web for it. The
-person sees that in Settings › Plugins, because such a page could also send out what it reads. In Secure mode the web stays
-closed, and `plugins.list` says so with `internetHeld`. A web API has to allow other origins (CORS), and a key written
-into the page is open to everyone who has the folder.
+A dashboard has no internet by itself: no CDN, no web font, no API, and in Autark's window on the PC no WebRTC (a frame that
+tries it ends). It is no promise that nothing gets out: a click can open a website, and a phone or another browser may let WebRTC
+through. A library works as a file in the folder, unless it makes code from text while it runs (`eval`; Alpine and Vue's in-page
+templates do), which only a build or the switch allows. For live data from outside (weather, prices), `"internet": true` in
+plugin.json opens the web, and Settings › Plugins shows it. In Secure mode the web stays closed, and `plugins.list` says so with
+`internetHeld`. A web API has to allow other origins (CORS), and a key written into the page is open to all who have the folder.
 
 ## With a build step
 React, Vue, Tailwind, TypeScript: the project lies in the plugin's folder, and `"dashboard": "dist/index.html"` names what the
@@ -228,8 +228,8 @@ Settings › Plugins, "Show". When they asked for this one, I set it: `settings.
 Then one line to them: what it shows, where the icon is, and that they can tell me what to change. A plugin somebody gave
 them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the
-person what it does before I copy it. In Secure mode the person adds it. One with `internet` could send out what it reads, so I look
-at what it sends before it runs here.
+person what it does before I copy it. In Secure mode the person adds it. Any dashboard could send out what it reads, one with
+`internet` without a click, so I look at what it sends before it runs here.
 
 ## Where the time goes
 - **It stays empty and nobody says why.** An error inside `draw` leaves no trace on the screen. I read `problem` first instead of
