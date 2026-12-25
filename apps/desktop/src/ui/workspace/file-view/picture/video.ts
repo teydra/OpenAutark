@@ -2,6 +2,7 @@
 // Owns: device capability check and a bounded queue of independently decodable key frames.
 // Never: assumes a decoder because the browser has VideoDecoder, or retains a frame after drawing it.
 import { check } from './bounds.ts';
+import { whole } from './geometry.ts';
 import { codec, type Photo } from './heif.ts';
 
 const unavailable = 'This device cannot open this kind of photo.';
@@ -27,7 +28,7 @@ export async function video(photo: Photo, context: CanvasRenderingContext2D, sig
       check(tile && !seen.has(i) && !signal.aborted);
       const { width, height } = tile;
       const x = (i % columns) * width, y = Math.floor(i / columns) * height;
-      context.drawImage(frame, x, y, width, height);
+      context.drawImage(frame, ...whole(context.getTransform(), x, y, width, height));
       settle(context, x + width / 2, y + height / 2);
       seen.add(i);
     } catch (error) { failure = error; }

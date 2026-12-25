@@ -1,5 +1,5 @@
 // The same turns, flips and shifts place both the tiles of a photo and the rows of a scan.
-// Owns: the transform from stored pixels to visible pixels, in the order specified by the file.
+// Owns: the transform from stored pixels to visible pixels, in the order specified by the file, and where pieces of a picture meet.
 // Never: allocates an image.
 import { check, size, type Size } from './bounds.ts';
 
@@ -31,4 +31,14 @@ export function crop(image: Layout, w: number, h: number, dx: number, dy: number
   const dimensions = size(Math.round(w), Math.round(h));
   check(x >= 0 && y >= 0 && x + dimensions.width <= image.width && y + dimensions.height <= image.height);
   return apply(image, [1, 0, 0, 1, -x, -y], dimensions);
+}
+
+/** Where a tile is drawn, so that its edges are whole pixels of the canvas. An edge inside a pixel is drawn half through, and the
+ *  background would show as a fine line between two tiles. The turn is always a quarter, so each side follows one axis. */
+export function whole({ a, b, c, d, e, f }: Pick<DOMMatrix, 'a' | 'b' | 'c' | 'd' | 'e' | 'f'>, x: number, y: number, width: number, height: number): [number, number, number, number] {
+  const near = (at: number, scale: number, shift: number) => (Math.round(at * scale + shift) - shift) / scale;
+  const across = (at: number) => a ? near(at, a, e) : near(at, b, f);
+  const down = (at: number) => d ? near(at, d, f) : near(at, c, e);
+  const left = across(x), top = down(y);
+  return [left, top, across(x + width) - left, down(y + height) - top];
 }

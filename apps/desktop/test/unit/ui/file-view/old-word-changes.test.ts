@@ -104,8 +104,8 @@ test('letters hidden first and then set back to plain, or given a style, are on 
   assert.equal(await price([style(3)]), 'price net');
   assert.equal(await price([style(3), plain]), 'price 100 net');
   assert.equal(await price([plain, style(3)]), 'price net');
-  const [tick, mark, ...rest] = symbol(1, 0xf0fc);
-  const doc = await open([{ runs: [['a', entry(0x0835, 1), entry(0x4a43, word(40)), plain, entry(0x0836, 1)], [tick, mark as Bytes, ...rest as Bytes[], plain], '\r'] }]);
+  const [tick, ...mark] = symbol(1, 0xf0fc) as [string, ...Bytes[]];
+  const doc = await open([{ runs: [['a', entry(0x0835, 1), entry(0x4a43, word(40)), plain, entry(0x0836, 1)], [tick, ...mark, plain], '\r'] }]);
   assert.deepEqual([...paragraphsOf(doc.blocks)][0].inlines.map((one) => one.kind === 'text' && [one.text, one.look]), [['a', { italic: true }], ['✓', {}]]);
 });
 

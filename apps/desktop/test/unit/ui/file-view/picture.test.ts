@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { fit, type Bytes } from '../../../../src/ui/workspace/file-view/picture/bounds.ts';
+import { layout, orient } from '../../../../src/ui/workspace/file-view/picture/geometry.ts';
 import { codec, photo } from '../../../../src/ui/workspace/file-view/picture/heif.ts';
 import { jpeg } from '../../../../src/ui/workspace/file-view/picture/jpeg.ts';
 import { pagesOf } from '../../../../src/ui/workspace/file-view/picture/parse.ts';
 import { pixels } from '../../../../src/ui/workspace/file-view/picture/pixels.ts';
 import { exifPreview, scans } from '../../../../src/ui/workspace/file-view/picture/tiff.ts';
+import { video } from '../../../../src/ui/workspace/file-view/picture/video.ts';
 import { files, heif, thumbnail, tiff, type Sheet } from './picture-files.ts';
 
 const examples = files();
@@ -95,6 +97,47 @@ test('grid in idat, crop, anti-clockwise turn, flip and independent JPEG preview
   assert.equal(small?.still?.size, thumbnail().length);
   assert.throws(() => photo(heif(true)), /protected/);
   assert.throws(() => photo(heif().subarray(0, 90)), /damaged/);
+});
+
+test('the tiles of a scaled photo meet on whole pixels of the canvas, however it is turned: no line shows between them', async (t) => {
+  t.after(() => { for (const name of ['VideoDecoder', 'EncodedVideoChunk']) Reflect.deleteProperty(globalThis, name); });
+  Object.assign(globalThis, {
+    EncodedVideoChunk: class { timestamp: number; constructor(of: { timestamp: number }) { this.timestamp = of.timestamp; } },
+    VideoDecoder: class {
+      static async isConfigSupported(): Promise<{ supported: boolean }> { return { supported: true }; }
+      state = 'configured';
+      to: { output(frame: object): void };
+      constructor(to: { output(frame: object): void }) { this.to = to; }
+      configure() {}
+      decode({ timestamp }: { timestamp: number }) { this.to.output({ timestamp, close() {} }); }
+      async flush() {}
+      close() { this.state = 'closed'; }
+    },
+  });
+  const description = bytes(1, ...new Array<number>(22).fill(0));
+  const stored = { width: 4032, height: 3024 };
+  const tiles = Array.from({ length: 48 }, () => ({ width: 512, height: 512, description, data: bytes(0) }));
+  for (let turn = 1; turn <= 8; turn++) {
+    const display = orient(layout(stored), turn);
+    const canvas = fit(display);
+    const [across, down] = [canvas.width / display.width, canvas.height / display.height];
+    const [a, b, c, d, e, f] = display.matrix.map((n, i) => n * (i % 2 ? down : across));
+    const transformPoint = ({ x, y }: { x: number; y: number }) => ({ x: a * x + c * y + e, y: b * x + d * y + f });
+    let covered = 0;
+    const between: number[] = []; // told after the photo is done: what goes wrong while a tile is drawn, video() takes for the device's fault
+    const context = {
+      canvas, getImageData() {}, getTransform: () => ({ a, b, c, d, e, f, transformPoint }),
+      drawImage(_frame: object, x: number, y: number, width: number, height: number) {
+        const from = transformPoint({ x, y }), to = transformPoint({ x: x + width, y: y + height });
+        between.push(...[from.x, from.y, to.x, to.y].filter((edge) => Math.abs(edge - Math.round(edge)) > 1e-6));
+        const inside = (one: number, other: number, size: number) => Math.min(size, Math.max(one, other)) - Math.max(0, Math.min(one, other));
+        covered += Math.round(inside(from.x, to.x, canvas.width)) * Math.round(inside(from.y, to.y, canvas.height));
+      },
+    };
+    await video({ ...stored, display, columns: 8, tiles }, context as unknown as CanvasRenderingContext2D, signal);
+    assert.deepEqual(between, [], `turn ${turn}: edges inside a pixel`);
+    assert.equal(covered, canvas.width * canvas.height, `turn ${turn}`);
+  }
 });
 
 test('Exif second directory contains an independent JPEG', () => {

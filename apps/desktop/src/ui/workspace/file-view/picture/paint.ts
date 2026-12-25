@@ -2,7 +2,7 @@
 // Owns: placement of a scan or photo and the fallback to a labelled thumbnail.
 // Never: sends picture bytes outside the device.
 import { check, checkpoint, fit, type Size } from './bounds.ts';
-import { layout, orient, type Layout } from './geometry.ts';
+import { layout, orient, whole, type Layout } from './geometry.ts';
 import type { Photo } from './heif.ts';
 import { jpeg } from './jpeg.ts';
 import { pixels } from './pixels.ts';
@@ -31,7 +31,7 @@ async function draw(context: CanvasRenderingContext2D, blob: Blob, dimensions: S
   const bitmap = await createImageBitmap(blob);
   try {
     signal.throwIfAborted();
-    context.drawImage(bitmap, x, y, dimensions.width, dimensions.height);
+    context.drawImage(bitmap, ...whole(context.getTransform(), x, y, dimensions.width, dimensions.height));
   } finally { bitmap.close(); }
 }
 
