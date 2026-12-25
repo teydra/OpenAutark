@@ -12,6 +12,7 @@ import type { StoreLook } from '../../shared/api/methods-plugin-store.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { runOnOpen, sharedLoad } from '../lib/use-load.ts';
+import { barThere, type BarSaid, type DeviceBar } from './device-bar.ts';
 
 /** Undefined until the first answer, and where this window may not ask. */
 export const deviceList = signal<PluginDeviceList | undefined>(undefined);
@@ -71,9 +72,22 @@ export async function cancelOrder(key: string): Promise<void> {
   await readDevices();
 }
 
-export async function setBarOf(key: string, bar: { off: string[]; order: string[] }): Promise<void> {
-  await rpc.call('plugins.bar', { key, ...bar });
-  await readDevices();
+let before: Promise<unknown> = Promise.resolve();
+
+/**
+ * Changes the bar of a device from here. A call sends the whole bar, so one change waits for the one before it and starts from
+ * what the list says then: two quick ticks both count.
+ */
+export function changeBarOf(key: string, change: (bar: DeviceBar) => BarSaid | undefined): Promise<void> {
+  const next = before.then(async () => {
+    const device = devices.value.find((one) => one.key === key);
+    const bar = device && barThere(device, devices.value);
+    const said = bar && change(bar);
+    if (!said) return;
+    try { await rpc.call('plugins.bar', { key, off: said.off, order: said.order }); } finally { await readDevices(); }
+  });
+  before = next.catch(() => undefined);
+  return next;
 }
 
 export async function answerAsk(mark: string, yes: boolean, agreed?: boolean): Promise<void> {

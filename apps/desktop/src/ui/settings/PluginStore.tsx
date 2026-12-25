@@ -1,6 +1,7 @@
 // Settings › Plugins, the search in the store: the newest first, and while one types what matches. One request goes out when the
 // typing rests, and an answer that comes after a newer question is dropped. What was found stays until the next answer is
-// here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx).
+// here, so nothing jumps. Install leads to a question in the entry's own row (store-question.tsx); one that is here already
+// can go to other devices from its row too.
 // Owns: this search and its rows. Never: orders what was found, or counts a number as proof of anything.
 
 import { useEffect, useMemo, useState } from 'preact/hooks';
@@ -9,13 +10,16 @@ import type { StorePlugin } from '../../shared/api/methods-plugin-store.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { useLoad } from '../lib/use-load.ts';
+import { otherDevice, several } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { listError } from '../plugins/plugins.ts';
 import { saysOfItself } from '../plugins/words.ts';
 import { ActionButton, Group, Note, Row, useInline } from './controls.tsx';
+import { DEVICES_HINT } from './device-words.ts';
+import { DeviceLines } from './InstallOn.tsx';
 import { isEntry, type PluginEntry } from './plugin-entry.ts';
 import { ByLine } from './PluginFromStore.tsx';
-import { askToInstall } from './store-question.tsx';
+import { askForOthers, askToInstall } from './store-question.tsx';
 import { asked, counts, foundText, madeOf, oldList, STORE_HINT, storeDay } from './store-words.ts';
 
 /** So long the typing rests before the store is asked. */
@@ -51,6 +55,9 @@ function StoreRow(props: { plugin: StorePlugin; here: boolean; entry: PluginEntr
   const { cancel } = inline;
   useEffect(() => { if (here) cancel(); }, [here]); // installed, maybe in another window: the question is over
   const lands = plugin.id === entry.id;
+  const pc = otherDevice.value?.kind === 'pc' ? otherDevice.value : undefined; // the page is set to that one
+  const had = pc ? pc.plugins.some(({ store, is }) => store === plugin.id && is !== 'absent') : here;
+  const ask = (others: boolean) => () => void (others ? askForOthers : askToInstall)(inline, plugin.id);
   return (
     <Row class={`${lands ? 'plugin-here' : ''}${inline.asking ? ' plugin-wide' : ''}`} inline={inline.asking ? inline : undefined}
       label={<><PluginIcon plugin={plugin} /><span ref={lands ? entry.land : undefined} tabIndex={lands ? -1 : undefined}>{plugin.title}</span></>}
@@ -60,11 +67,13 @@ function StoreRow(props: { plugin: StorePlugin; here: boolean; entry: PluginEntr
         {madeOf(plugin) && <div>{madeOf(plugin)}</div>}
         <div>{[`In the store since ${storeDay(plugin.listed)}`, counts(plugin)].filter(Boolean).join(' · ')}</div>
         {plugin.next && <div>A newer version comes out on {storeDay(plugin.next)}</div>}
+        <DeviceLines plugin={plugin.id} />
         {inline.error && <div role="alert"><Note tone="error">{inline.error}</Note></div>}
       </>}>
-      {here ? <Note>Installed</Note> : can('plugins.install') && (
-        <ActionButton label="Install" name={`Install ${plugin.title}`} busy={inline.busy} onClick={() => void askToInstall(inline, plugin.id)} />
-      )}
+      {had && <Note>{pc ? 'Installed there' : 'Installed'}</Note>}
+      {can('plugins.install') && (had
+        ? several.value && <ActionButton label="Other devices…" name={`${plugin.title} on other devices`} variant="ghost" busy={inline.busy} onClick={ask(here)} />
+        : <ActionButton label="Install" name={`Install ${plugin.title}`} busy={inline.busy} onClick={ask(here)} />)}
     </Row>
   );
 }
@@ -82,7 +91,7 @@ export function PluginStore(props: { entry: PluginEntry; installed: readonly Plu
   const old = found ? oldList(found.at) : '';
   const here = (plugin: StorePlugin) => (installed ? installed.some((one) => one.store?.id === plugin.id) : plugin.installed !== undefined);
   return (
-    <Group title="Search the store" id="settings-plugin-search" hint={STORE_HINT}>
+    <Group title="Search the store" id="settings-plugin-search" hint={several.value && can('plugins.install') ? `${STORE_HINT} ${DEVICES_HINT}` : STORE_HINT}>
       <div class="set-row stack plugin-search">
         <input class="set-input wide" type="search" aria-label="Search the store" placeholder="What should it do?" maxLength={200} spellcheck={false} value={shown}
           onInput={(event) => setTyped({ at: entry.id, text: event.currentTarget.value })} />
