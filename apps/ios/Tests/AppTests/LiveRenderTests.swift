@@ -69,6 +69,11 @@ final class LiveRenderTests: XCTestCase {
                 try save(view, name: "hey-lock-\(german ? "de" : "en")-\(phase.rawValue)-rendered")
             }
         }
+        // the dimmed Lock Screen: no clock, because iOS would write "<1 min" there
+        let dimmed = TalkBanner(state: .init(phase: .listening, since: Date()), german: false)
+            .foregroundStyle(.white).frame(width: 370).background(Color(red: 0.1, green: 0.1, blue: 0.15))
+            .environment(\.colorScheme, .dark).environment(\.isLuminanceReduced, true)
+        try save(dimmed, name: "hey-lock-en-listening-dimmed-rendered")
         for phase in [TalkPhase.listening, .tap] {
             try save(TalkIslandPreview(state: .init(phase: phase, since: Date()), german: false).background(Color.white), name: "hey-island-\(phase.rawValue)-rendered")
         }

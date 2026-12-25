@@ -197,8 +197,12 @@ struct TalkClock: View {
     let since: Date
     /// A running clock takes all the width it gets, so it has its own; it grows with the text.
     @ScaledMetric(relativeTo: .subheadline) var width: CGFloat = 46
+    @Environment(\.isLuminanceReduced) private var dimmed
     var body: some View {
-        Text(since, style: .timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.trailing).lineLimit(1).frame(width: width, alignment: .trailing)
+        // on a dimmed Lock Screen iOS counts no seconds and writes "<1 min" instead, cut off and of no use
+        if !dimmed {
+            Text(since, style: .timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.trailing).lineLimit(1).frame(width: width, alignment: .trailing)
+        }
     }
 }
 
