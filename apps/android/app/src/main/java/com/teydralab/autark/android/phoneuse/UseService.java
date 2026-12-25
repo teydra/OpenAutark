@@ -944,7 +944,7 @@ public final class UseService extends AccessibilityService {
             try { one = alone(app, deadline); }
             catch (ShotFail no) {
                 if (no.why == ShotFail.Why.PROTECTED && screen.apps.size() > 1) continue; // that app allows no picture: black, as in Android's own
-                if (no.why == ShotFail.Why.PROTECTED) throw no;
+                if (no.why == ShotFail.Why.PROTECTED || SystemClock.elapsedRealtime() + AGAIN_MS >= deadline) throw no;
                 Thread.sleep(AGAIN_MS); // Android has no picture yet of a window that has just come or moved
                 one = alone(app, deadline);
             }
@@ -957,26 +957,37 @@ public final class UseService extends AccessibilityService {
 
     private static final long AGAIN_MS = 400; // over the 333 ms Android wants between two pictures
 
-    /** API 34+: the picture of one app's window. */
+    /** API 34+: the picture of one app's window. Android sometimes stays silent on the first request: then it is asked once more,
+     *  and the first one still counts when it comes after all (a slow phone). */
     @android.annotation.TargetApi(34)
     private Bitmap alone(BubbleCapture.App app, long deadline) throws ShotFail, InterruptedException {
-        AtomicReference<Bitmap> shot = new AtomicReference<>();
-        AtomicReference<ShotFail> refused = new AtomicReference<>(ShotFail.of(ShotFail.Why.TIMEOUT));
-        CountDownLatch done = new CountDownLatch(1);
+        ShotWait.Answer<Bitmap> answer = new ShotWait.Answer<>();
+        long from = SystemClock.elapsedRealtime();
+        ask(app, answer);
+        if (answer.await(ShotWait.remaining(from, deadline, ShotWait.SILENT_MS)) || SystemClock.elapsedRealtime() >= deadline) return answer.get();
+        ask(app, answer);
+        boolean came = answer.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000));
+        android.util.Log.i("autark", "screenshot: asked twice, " + (came ? "over after " : "silent for ") + (SystemClock.elapsedRealtime() - from) + " ms");
+        return answer.get();
+    }
+
+    @android.annotation.TargetApi(34)
+    private void ask(BubbleCapture.App app, ShotWait.Answer<Bitmap> answer) {
+        answer.asked();
         takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
             @Override public void onSuccess(ScreenshotResult result) {
+                Bitmap one = null;
+                ShotFail none = ShotFail.of(ShotFail.Why.EMPTY, "no bitmap");
                 try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
                     Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                    if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
+                    if (hardware != null) one = hardware.copy(Bitmap.Config.ARGB_8888, false);
                 } catch (RuntimeException error) {
-                    refused.set(ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName()));
-                } finally { done.countDown(); }
+                    none = ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName());
+                }
+                if (one != null) answer.came(one); else answer.refused(none);
             }
-            @Override public void onFailure(int code) { refused.set(ShotFail.refused(code)); done.countDown(); }
+            @Override public void onFailure(int code) { answer.refused(ShotFail.refused(code)); }
         });
-        done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS);
-        if (shot.get() == null) throw refused.get();
-        return shot.get();
     }
 
     /** API 34+ only. A window image omits other windows, including keyboard, panel and system UI. Never
