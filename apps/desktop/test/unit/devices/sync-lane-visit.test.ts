@@ -64,6 +64,7 @@ function rig(t: TestContext, peers = [pc('A')]) {
     },
     restart: async () => { lane.stop(); lane = new Lane(sync); await idle(); },
     resume: async () => { for (const listener of powerListeners) listener('resume'); await idle(); },
+    link: async (device: Device, status: Device['status']) => { device.status = status; bus.emit('device.upserted', device); await idle(); },
     connected: async () => { relay.ready = true; bus.emit('relay.updated', { status: 'connected', relayed: [], peersOnline: 0 }); await idle(); },
   };
 }
@@ -77,7 +78,7 @@ test('the first connection spends one visit per PC, even with many files, a lost
   await r.idle();
   assert.deepEqual(r.starts, []);
   assert.equal(filePulse(r.s), 0);
-  assert.ok(r.at()! > r.clock.now());
+  assert.equal(r.at(), r.clock.now() + DAY / 12, 'nobody was asked yet: the next look comes in two hours, not in a day');
   await r.connected();
   assert.deepEqual(r.starts, ['A', 'B']);
   assert.equal(filePulse(r.s), 2);
@@ -296,6 +297,51 @@ test('a file that is due but has no way yet does not make the lane look every se
   for (let second = 0; second < 59; second++) { now += 1000; t.mock.timers.tick(1000); await r.idle(); }
   assert.equal(looks, 0, 'nothing calls for a look before the minute is over');
   assert.deepEqual(r.pulls, []);
+});
+
+test('a holder that goes offline is asked a minute later, not at the next round; a short break spends no visit', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = pc('A', { status: 'online', via: 'tunnel' });
+  const other = pc('B', { status: 'online', via: 'direct' });
+  const r = rig(t, [a, other]);
+  r.serve.piece = () => { throw new WorkforceError('rate_limited', 'its day is used up'); };
+  r.wait('log');
+  await r.idle();
+  r.clock.advance(60_000);
+  t.mock.timers.tick(60_000); // no new file any more: the next look is ten minutes away
+  await r.idle();
+  await r.link(a, 'offline');
+  assert.equal(r.at(), r.clock.now() - 60_000, 'overdue since it began to wait: a company that rests now is started for it at once');
+  t.mock.timers.tick(59_000);
+  await r.idle();
+  await r.link(a, 'online');
+  await r.link(a, 'offline');
+  t.mock.timers.tick(30_000); // past the minute of the first break
+  await r.idle();
+  assert.deepEqual(r.starts, [], 'it only restarted: its minute begins anew');
+  await r.link(other, 'offline');
+  t.mock.timers.tick(30_000);
+  await r.idle();
+  assert.deepEqual(r.starts, ['A'], 'a minute after it left, whatever else goes offline meanwhile');
+  assert.equal(r.at(), r.clock.now() + DAY);
+});
+
+test('a link that comes and goes does not fetch a failing file again and again; its pause still ends', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const a = pc('A', { status: 'online', via: 'direct' });
+  const r = rig(t, [a]);
+  r.wait('film');
+  await r.idle();
+  assert.equal(r.pulls.length, 1);
+  await r.link(a, 'offline');
+  await r.link(a, 'online');
+  assert.equal(r.pulls.length, 2, 'one failure: tried as soon as the holder is back');
+  for (let i = 0; i < 6; i++) { await r.link(a, 'offline'); await r.link(a, 'online'); }
+  assert.equal(r.pulls.length, 3, 'the third failure in a row keeps its pause');
+  now += 120_000;
+  await r.resume();
+  assert.equal(r.pulls.length, 4);
 });
 
 test('spent tunnel share: the earliest look is midnight UTC, not a day from now or a busy wait', async (t) => {

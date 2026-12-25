@@ -85,7 +85,7 @@ test('every phone chip and recognized desktop documents open in the pane; Open t
 test('a recording too large to play inline keeps its chat on the fallback chip, including a failed dictation', () => {
   const source = read('src/ui/chat/Attachments.tsx');
   assert.equal(source.match(/<AudioPlayer [^>]*conversationId=\{props\.conversationId\}/g)?.length, 2);
-  assert.match(source, /<FileChip attachment=\{props\.attachment\} conversationId=\{props\.conversationId\} why=\{big \?/);
+  assert.match(source, /<FileChip attachment=\{props\.attachment\} conversationId=\{props\.conversationId\} why=\{why\}/);
   assert.match(source, /if \(attachment\.mime\.startsWith\('video\/'\) && !isRecording\(attachment\)\) showVideo/, 'a WebM recording is not a video render');
 });
 
