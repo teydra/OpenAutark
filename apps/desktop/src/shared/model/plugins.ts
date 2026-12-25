@@ -30,13 +30,21 @@ export const pluginKind = (kind: DeviceKind): PluginDevices => (kind === 'phone'
 /** The same where only the bar's key is known: nearly everything that looks through this PC is a phone. */
 const kindOf = (device: string): PluginDevices => (device === OWN_BAR ? 'pc' : 'phone');
 
-/** What one device can have in its bar, ticked or not: in the person's order, then what they never arranged, oldest first. */
-export function barChoices(plugins: readonly PluginInfo[], choice: PluginChoice | undefined, device: string, kind = kindOf(device)): PluginInfo[] {
+/** Whether a plugin was installed for other devices only. */
+const isElsewhere = (choice: PluginChoice | undefined, id: string, device: string): boolean => onlyOn(choice, id)?.includes(device) === false;
+
+/** All that Settings can switch on for a device, also what was installed for other devices only: in the person's order, then what they never arranged, oldest first. */
+export function barAll(plugins: readonly PluginInfo[], choice: PluginChoice | undefined, device: string, kind = kindOf(device)): PluginInfo[] {
   const order = choice?.bars?.[device]?.order ?? [];
   const place = ({ id }: PluginInfo): number => (order.includes(id) ? order.indexOf(id) : order.length);
   return dashboardsOf(plugins)
-    .filter(({ id, devices }) => (devices === undefined || devices === kind) && onlyOn(choice, id)?.includes(device) !== false)
+    .filter(({ devices }) => devices === undefined || devices === kind)
     .sort((a, b) => place(a) - place(b));
+}
+
+/** What one device can have in its bar, ticked or not, in the same order. */
+export function barChoices(plugins: readonly PluginInfo[], choice: PluginChoice | undefined, device: string, kind = kindOf(device)): PluginInfo[] {
+  return barAll(plugins, choice, device, kind).filter(({ id }) => !isElsewhere(choice, id, device));
 }
 
 /** The dashboards in one device's bar, from first to last. */
@@ -60,10 +68,37 @@ export function shownAlso(choice: PluginChoice | undefined, id: string, devices:
   return now && more.length ? { only: { [id]: [...now, ...more] } } : undefined;
 }
 
-/** One device's whole order as it is saved: also the names of dashboards that are paused or away, so they keep their place. */
+/** What changes when the person chose every device of theirs; undefined: it shows on all of them already. */
+export const shownOnAll = (choice: PluginChoice | undefined, id: string): PluginPatch | undefined => (onlyOn(choice, id) ? { only: { [id]: null } } : undefined);
+
+/** One device's whole order as it is saved: also the names of dashboards that are paused, away or on other devices only, so they keep their place. */
 export function barOrder(plugins: readonly PluginInfo[], choice: PluginChoice | undefined, device: string, kind = kindOf(device)): string[] {
   const saved = choice?.bars?.[device]?.order ?? [];
-  return [...saved, ...barChoices(plugins, choice, device, kind).map(({ id }) => id).filter((id) => !saved.includes(id))];
+  return [...saved, ...barAll(plugins, choice, device, kind).map(({ id }) => id).filter((id) => !saved.includes(id))];
+}
+
+/** What a device does not show of the plugins here: what was unticked there, and what was installed for other devices only. */
+export function barOff(choice: PluginChoice | undefined, device: string): string[] {
+  const off = choice?.bars?.[device]?.off ?? [];
+  return [...off, ...Object.keys(choice?.only ?? {}).filter((id) => !off.includes(id) && isElsewhere(choice, id, device))];
+}
+
+/**
+ * What changes when a person set one device's whole bar, here or on another PC of theirs. One that is in its order and not
+ * off was switched on, so it shows there also when it was installed for other devices only. What the bar does not name
+ * stays as it is: the PC it was set on may not have that plugin.
+ */
+export function setBar(choice: PluginChoice | undefined, device: string, bar: Required<PluginBar>): PluginPatch {
+  const saved = choice?.bars?.[device];
+  const named = new Set([...bar.off, ...bar.order]);
+  const rest = (names: readonly string[] = []): string[] => names.filter((id) => !named.has(id));
+  // off only because it was installed for other devices is no tick taken out: "all my devices" shows it here later
+  const off = bar.off.filter((id) => saved?.off?.includes(id) || !isElsewhere(choice, id, device));
+  const on = bar.order.filter((id) => !bar.off.includes(id) && isElsewhere(choice, id, device));
+  return {
+    bars: { [device]: { off: [...off, ...rest(saved?.off)], order: [...bar.order, ...rest(saved?.order)] } },
+    ...(on.length ? { only: Object.fromEntries(on.map((id) => [id, [...onlyOn(choice, id) ?? [], device]])) } : {}),
+  };
 }
 
 /** What changes in the choice when a plugin is removed; undefined: nothing named it. */

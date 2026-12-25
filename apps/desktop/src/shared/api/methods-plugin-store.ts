@@ -4,6 +4,7 @@
 // Owns: these shapes. Never: behaviour, or the sentences about access (shared/model/plugin-access.ts).
 
 import type { PluginTargets } from './methods-plugin-devices.ts';
+import type { PluginDevices } from './methods-plugins.ts';
 
 /** One plugin of the store. What it is called and says of itself are its author's words; the rest are facts. */
 export interface StorePlugin {
@@ -48,6 +49,8 @@ export interface StoreLook {
   dashboard: boolean;
   program: boolean;
   internet: boolean;
+  /** Its dashboard shows on PCs only, or on phones only (plugin.json "devices"); absent: on both. */
+  devices?: PluginDevices;
   /** The same as sentences, for whoever has no window. */
   access: string[];
   /** It has a program or uses the internet, so the person ticks that once more (`agreed`). */

@@ -14,7 +14,7 @@ import type { PluginDevice, PluginDeviceList, PluginOrderStage, PluginTargets, P
 import type { StoreDone, StoreLook, StoreOrdered } from '../../../shared/api/methods-plugin-store.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { needsTick } from '../../../shared/model/plugin-access.ts';
-import { OWN_BAR, shownAlso, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
+import { OWN_BAR, setBar, shownAlso, shownOnAll, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import { isCeo } from '../../company/rules.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
 import { readableName } from '../folder.ts';
@@ -93,7 +93,7 @@ export class OrderDesk {
     const answer = await store.forOthers(id, caller.person ? caller : { ...caller, key: `${caller.key} on ${wordOf(on)}` }, said, here);
     if (answer.step === 'look') return answer;
     const aims = this.aimsOf(on, orderer); // the lists may have changed during the download
-    if (answer.plugin !== undefined && aims.show) this.show(answer.plugin, aims.show.flatMap((key) => this.barKey(key) ?? []), fresh);
+    if (answer.plugin !== undefined) this.show(answer.plugin, aims.show?.flatMap((key) => this.barKey(key) ?? []), fresh);
     this.place(aims.aims, id, 'install', { pin: answer.pin, access: answer.access }, aims.show);
     return { step: 'ordered', ...(answer.plugin === undefined ? {} : { plugin: answer.plugin }) };
   }
@@ -118,10 +118,10 @@ export class OrderDesk {
     const me = this.self();
     const device = this.deviceOf(key);
     if (device.user !== me.user.n) refuse('Only the person whose device it is sets its icon bar.');
-    if (device.key === me.device.key) { this.deps.choose({ bars: { [OWN_BAR]: bar } }); return; }
+    if (device.key === me.device.key) { this.deps.choose(setBar(this.deps.choice(), OWN_BAR, bar)); return; }
     const id = this.deps.deviceId(key);
     if (device.kind === 'pc') { this.place([{ scope: { on: 'device', key }, whose: me.user.ref }], barOf(key), 'bar', { bar }); return; }
-    if (id !== undefined) this.deps.choose({ bars: { [id]: bar } });
+    if (id !== undefined) this.deps.choose(setBar(this.deps.choice(), id, bar));
     this.place([{ scope: { on: 'user', ref: me.user.ref } }], barOf(key), 'bar', { bar });
   }
 
@@ -215,8 +215,10 @@ export class OrderDesk {
     if (paused.includes(folder) !== on) this.deps.choose({ paused: on ? [...paused, folder] : paused.filter((name) => name !== folder) });
   }
 
-  private show(folder: string, bars: string[], fresh: boolean): void {
-    const patch = shownAlso(this.deps.choice(), folder, bars, fresh);
+  /** Without `bars` every device was chosen. */
+  private show(folder: string, bars: string[] | undefined, fresh: boolean): void {
+    const choice = this.deps.choice();
+    const patch = bars ? shownAlso(choice, folder, bars, fresh) : shownOnAll(choice, folder);
     if (patch) this.deps.choose(patch);
   }
 

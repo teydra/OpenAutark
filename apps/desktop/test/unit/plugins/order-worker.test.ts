@@ -7,12 +7,12 @@ import test from 'node:test';
 import { barOf, orderKey, reportKey, type Order } from '../../../src/runtime/plugins/orders/order.ts';
 import { OWN_BAR } from '../../../src/shared/model/plugins.ts';
 import { until, version } from './code-helpers.ts';
-import { COMPANY, on } from './order-helpers.ts';
+import { COMPANY, of, on } from './order-helpers.ts';
 import { idOf, pc } from './order-pc.ts';
 import { inPlugins, install, LIST } from './store-helpers.ts';
 
 const CLOCK = 'ada.clock';
-const PAGE = { 'clock.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
+const PAGE = { 'index.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
 
 test('my order on my other PC installs exactly that version, says nothing, and is done once', async (t) => {
   const { s, w, rows, notices, worker, send, stands, here } = await pc(t, 'ada-2');
@@ -29,6 +29,23 @@ test('my order on my other PC installs exactly that version, says nothing, and i
   worker.poke();
   await until('the report says it is gone', () => rows.report(reportKey('ada-2', 'own'))?.plugins.some(({ store, is }) => store === CLOCK && is === 'absent') === true);
   assert.equal(here(), false, 'removed by hand, it stays away until somebody orders anew');
+});
+
+test('it shows on the devices I chose, on every device once I ordered it for all of mine, and nobody else moves that', async (t) => {
+  const mine = await pc(t, 'ada-2');
+  const entry = mine.s.put(CLOCK, PAGE);
+  const first = mine.send(entry, on('ada-2'), 'human', { show: ['ada-2', 'ada-phone', 'ada-web'] });
+  await mine.stands(first, 'done');
+  assert.deepEqual(mine.only(), { clock: [OWN_BAR, 'dev_1'] });
+  mine.rows.drop(orderKey(first), 'here'); // the desk does this for a wider order of the same person
+  await mine.stands(mine.send(entry, of('human'), 'human'), 'done');
+  assert.deepEqual(mine.only(), {});
+
+  const cleo = await pc(t, 'cleo-1');
+  const same = cleo.s.put(CLOCK, PAGE);
+  await cleo.stands(cleo.send(same, on('cleo-1'), 'per_cleo', { show: ['cleo-1'] }), 'done');
+  await cleo.stands(cleo.send(same, COMPANY, 'human'), 'done');
+  assert.deepEqual(cleo.only(), { clock: [OWN_BAR] }, 'where a dashboard shows is its own person\'s matter');
 });
 
 test('a CEO\'s order for the company installs on a member\'s PC and tells the person who and what', async (t) => {
@@ -185,4 +202,21 @@ test('a bar that was set on another PC is this one\'s too, for its own window an
   assert.deepEqual(bars(), { [OWN_BAR]: bar, dev_1: bar });
   await until('its report has both', () => Object.keys(rows.report(reportKey('ada-2', 'own'))?.bars ?? {}).length === 2);
   assert.deepEqual(rows.report(reportKey('ada-2', 'own'))?.bars, { 'ada-2': bar, 'ada-phone': bar });
+});
+
+test('its report says of each bar what really shows there, and a bar set elsewhere switches such a dashboard on', async (t) => {
+  const { s, rows, worker, only, send, stands } = await pc(t, 'ada-2');
+  await stands(send(s.put(CLOCK, PAGE), on('ada-2'), 'human', { whose: 'human', show: ['ada-2'] }), 'done');
+  assert.deepEqual(only(), { clock: [OWN_BAR] });
+  worker.poke();
+  const said = (key: string) => rows.report(reportKey('ada-2', 'own'))?.bars?.[key]?.off;
+  await until('the phone nobody arranged shows no clock', () => said('ada-phone')?.includes('clock') === true);
+  assert.equal(said('ada-2'), undefined, 'here it shows');
+  const one: Order = {
+    scope: of('human'), plugin: barOf('ada-phone'), orderer: 'human', id: idOf(950), want: 'bar', device: 'ada-1', bar: { off: [], order: ['clock'] },
+  };
+  rows.take(one, 'human', Date.now());
+  await stands(one, 'done');
+  assert.deepEqual(only(), { clock: [OWN_BAR, 'dev_1'] });
+  await until('and its report says so', () => said('ada-phone')?.length === 0);
 });

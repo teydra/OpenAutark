@@ -16,12 +16,14 @@ import { idOf, pc } from './order-pc.ts';
 import { agentOf, CLICK, inPlugins } from './store-helpers.ts';
 
 const CLOCK = 'ada.clock';
-const PAGE = { 'clock.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
+const PAGE = { 'index.html': '<!doctype html><title>Clock</title><p>12:00</p>' };
 const ME = { click: true };
 type Pc = Awaited<ReturnType<typeof pc>>;
 
 /** Both steps of an install, as the window sends them; an agent sends the same call twice. */
-async function both({ desk }: Pc, targets: PluginTargets | undefined, caller: StoreCaller = CLICK, from: string | undefined = OWN_BAR) {
+/** `at`: the device it was clicked on; null: none, as for an agent. */
+async function both({ desk }: Pc, targets: PluginTargets | undefined, caller: StoreCaller = CLICK, at: string | null = OWN_BAR) {
+  const from = at ?? undefined;
   const first = await desk.install(CLOCK, caller, {}, { on: targets, from });
   assert.equal(first.step, 'look');
   return desk.install(CLOCK, caller, caller.person ? { shown: (first as StoreLook).shown, agreed: true } : {}, { on: targets, from });
@@ -36,12 +38,13 @@ test('a plain install is for the one device it was clicked on; an agent sits at 
     assert.deepEqual(await both(one, undefined, CLICK, from), { step: 'done', plugin: 'clock' });
     assert.deepEqual([one.only(), one.rows.orderKeys()], [only, []]);
     one.s.put(CLOCK, { ...PAGE, 'more.txt': 'the next version' });
+    one.w.state.ahead += 6 * 60_000; // the list at hand is old enough to be asked for again
     assert.equal((await both(one, undefined, CLICK, 'dev_9')).step, 'done');
     assert.deepEqual(one.only(), only, 'an update from another device leaves it where it shows');
   }
   const one = await pc(t, 'ada-1');
   one.s.put(CLOCK, PAGE);
-  assert.equal((await both(one, undefined, agentOf('ag_otto'), undefined)).step, 'done');
+  assert.equal((await both(one, undefined, agentOf('ag_otto'), null)).step, 'done');
   assert.deepEqual(one.only(), {});
 });
 
@@ -79,10 +82,19 @@ test('a phone holds nothing: chosen, it means the PC it looks through, and the d
   assert.deepEqual(await both(one, ['ada-phone']), { step: 'ordered', plugin: 'clock' });
   assert.deepEqual([one.only(), one.rows.orderKeys()], [{ clock: ['dev_1'] }, []]);
   assert.deepEqual(await both(one, ['ada-1', 'ada-web', 'ada-2']), { step: 'ordered', plugin: 'clock' });
-  assert.deepEqual(one.only(), { clock: ['dev_1', OWN_BAR] }, 'one more device beside the ones it has');
+  assert.deepEqual(one.only(), { clock: ['dev_1', OWN_BAR, 'dev_2'] }, 'the chosen devices beside the one it has, as far as they ever looked through this PC');
   assert.deepEqual(one.rows.held().map(({ order: { scope, show } }) => [scope, show]), [[on('ada-2'), ['ada-1', 'ada-web', 'ada-2']]]);
   assert.equal(await code(() => one.desk.order(CLOCK, 'remove', ['ada-phone'], ME)), 'forbidden');
   assert.ok(one.here());
+});
+
+test('all of mine means every device, also when it was installed on one of them before', async (t) => {
+  const one = await pc(t, 'ada-1');
+  one.s.put(CLOCK, PAGE);
+  await both(one, undefined);
+  assert.deepEqual(one.only(), { clock: [OWN_BAR] });
+  assert.deepEqual(await both(one, 'mine'), { step: 'ordered', plugin: 'clock' });
+  assert.deepEqual(one.only(), {});
 });
 
 test('the PCs of others and the whole company are a CEO\'s own click', async (t) => {

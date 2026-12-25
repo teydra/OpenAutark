@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import { barChoices, barDashboards, barOrder, dashboardsOf, OWN_BAR, pluginKind, type PluginChoice } from '../../../src/shared/model/plugins.ts';
+import { barAll, barChoices, barDashboards, barOff, barOrder, dashboardsOf, OWN_BAR, pluginKind, setBar, type PluginChoice } from '../../../src/shared/model/plugins.ts';
 
 const plugin = (id: string, createdAt: number, more: Partial<PluginInfo> = {}): PluginInfo =>
   ({ id, title: id, dashboard: 'index.html', internet: false, paused: false, path: `/plugins/${id}`, createdAt, updatedAt: createdAt, ...more });
@@ -77,6 +77,26 @@ test('the order that is saved names all of them, also those that are paused or a
   const chosen = choice({ [OWN_BAR]: { off: ['sales'], order: ['gone', 'weather'] } });
   assert.deepEqual(barOrder(LIST, chosen, OWN_BAR), ['gone', 'weather', 'my-day', 'sales']);
   assert.deepEqual(barOrder(LIST, chosen, 'dev_phone'), ['my-day', 'weather', 'sales'], 'another device has its own');
+});
+
+test('Settings lists also what was installed for other devices only, and what a device does not show says both reasons', () => {
+  const chosen: PluginChoice = { paused: [], bars: { [OWN_BAR]: { off: ['sales'], order: ['weather', 'sales'] } }, only: { weather: ['dev_phone'], sales: ['dev_phone'], 'my-day': [OWN_BAR] } };
+  assert.deepEqual(ids(barAll(LIST, chosen, OWN_BAR)), ['weather', 'sales', 'my-day']);
+  assert.deepEqual(barOrder(LIST, chosen, OWN_BAR), ['weather', 'sales', 'my-day'], 'so it can be moved there too');
+  assert.deepEqual(barOff(chosen, OWN_BAR), ['sales', 'weather'], 'each once');
+  assert.deepEqual(barOff(chosen, 'dev_phone'), ['my-day'], 'also of a device nobody arranged');
+  assert.deepEqual([barOff(undefined, OWN_BAR), barOff(choice({}), OWN_BAR)], [[], []]);
+  assert.deepEqual(ids(barAll([plugin('desk', 1, { devices: 'pc' })], undefined, 'dev_phone')), [], 'what is not for phones is no choice on one');
+});
+
+test('a whole bar that was set on another PC switches on what it says, and leaves alone what it does not name', () => {
+  const chosen: PluginChoice = { paused: [], bars: { dev_phone: { off: ['old', 'sales'], order: ['old', 'sales'] } }, only: { weather: [OWN_BAR], 'my-day': [OWN_BAR], garden: [OWN_BAR] } };
+  assert.deepEqual(setBar(chosen, 'dev_phone', { off: ['sales', 'my-day'], order: ['weather', 'sales', 'my-day'] }), {
+    bars: { dev_phone: { off: ['sales', 'old'], order: ['weather', 'sales', 'my-day', 'old'] } },
+    only: { weather: [OWN_BAR, 'dev_phone'] },
+  }, 'my-day is off there because it was installed for the PC alone: that is no tick taken out; garden is not on the other PC');
+  assert.deepEqual(setBar(undefined, OWN_BAR, { off: ['sales'], order: ['weather', 'sales'] }), { bars: { [OWN_BAR]: { off: ['sales'], order: ['weather', 'sales'] } } });
+  assert.deepEqual(setBar(chosen, OWN_BAR, { off: ['weather'], order: ['weather'] }), { bars: { [OWN_BAR]: { off: ['weather'], order: ['weather'] } } });
 });
 
 test('two of the same moment stand by name, and the list handed in keeps its order', () => {
