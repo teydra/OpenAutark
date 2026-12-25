@@ -23,6 +23,12 @@ export const session = signal<SessionInfo | null>(null);
 
 // A cached session can keep controls visible offline, but cannot negotiate new wire parameters.
 let negotiated: SessionInfo | null = null;
+let link = 0;
+
+/** Cached data can draw the offline page, never authorize an upload on a fresh connection. */
+export function resetSessionLink(): void { link++; negotiated = null; }
+export function sessionConfirmed(): boolean { return negotiated !== null && negotiated === session.peek(); }
+
 export function supportsVoicedWindow(): boolean {
   return negotiated === session.peek() && negotiated?.voicedWindow === true;
 }
@@ -45,6 +51,7 @@ function isSessionInfo(value: unknown): value is SessionInfo {
  * the error and keeps its data).
  */
 export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>, accept?: (answer: SessionInfo | null) => boolean): Promise<SessionInfo | null> {
+  const connection = link;
   negotiated = null;
   let info: unknown;
   try {
@@ -54,7 +61,7 @@ export async function loadSession(call: (method: 'session.info') => Promise<Sess
     info = null;
   }
   const answer = isSessionInfo(info) ? info : null;
-  if (accept && !accept(answer)) return null; // superseded desktop answer, including a refusal
+  if (connection !== link || (accept && !accept(answer))) return null; // superseded desktop answer, including a refusal
   negotiated = answer;
   session.value = answer;
   return session.value;

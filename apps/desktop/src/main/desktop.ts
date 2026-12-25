@@ -15,6 +15,9 @@ import {
   powerSaveBlocker, protocol, safeStorage, screen, session, shell, utilityProcess, type MessagePortMain,
 } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
+import { LOCAL_USERS_ON } from '../shared/model/local-user-picker.ts';
+import { localUsersController } from './local-users-controller.ts';
+import { localUsersWindow } from './local-users-window.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
@@ -80,7 +83,7 @@ export interface DesktopOptions {
 }
 
 export interface Desktop {
-  show(): void; startAgain(window: boolean): boolean; // a second start: true while this one ends (shutdown.ts)
+  show(): void; startAgain(window: boolean | 'rest'): boolean; // a second start: true while this one ends (shutdown.ts)
   /** Settles when this company's runtime is up for the first time (index.ts wakes the other companies after an update then). */
   runtimeUp: Promise<void>;
 }
@@ -106,8 +109,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const link = new RuntimeLink<MessagePortMain>();
   setFillRpc(link.rpc); // B-078 D20: "Fill login" reaches secrets.fillLogin over main's own link
   const settings = new SettingsView(link.rpc);
-  const company = options.company;
-  const companies = options.companies ?? undefined;
+  const company = options.company, companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
   let several = companies ? remainingCompanies(companies).length > 1 : false; // 07.12.2026: then the first company names itself too
   const title = () => windowTitle(productName, Boolean(company) || several, settings.current);
@@ -333,19 +335,17 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
 
   // ---------------------------------------------------------------- window
+  const users = localUsersWindow(hiddenElectron, { enabled: LOCAL_USERS_ON, testMode, companies, link, preload: paths.localUsersPreload, controller: () => localUsersController(link.rpc) });
   const mainWindow = new MainWindow({
-    paths,
-    title: title(),
+    paths, title: title(), localUsers: !!users,
     closing: () => stop.closing(), ending: () => stop.startAgain(true, true),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
     renderer,
     state: await loadWindowState(paths.windowState),
     saveState: state => { void saveWindowState(paths.windowState, state); },
-    onClosed: () => {
-      media.disarm();
-      // Close ≠ quit: the tray and the runtime (agents) keep running; the tray's Quit ends them (20.11.2026: no toggle for it).
-    },
+    // Close ≠ quit: the picker, tray and runtime keep running until Quit.
+    onClosed: () => media.disarm(),
     onFocus: () => { desktopUpdates.focused(); companyMenus?.focused(); offerRights(); }, // at most one update check per 15 min (update-service.ts); the company list every 30 s
     log: line => log.line(line),
   });
@@ -387,7 +387,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
   const showOpenDialog = (dialogOptions: Electron.OpenDialogOptions) => (mainWindow.browserWindow ? dialog.showOpenDialog(mainWindow.browserWindow, dialogOptions) : dialog.showOpenDialog(dialogOptions));
   registerIpc(ipcMain, {
-    windowContentsId: () => mainWindow.contentsId,
+    windowContentsId: () => mainWindow.contentsId, showLocalUsers: users?.show,
     runtime: { desktopPort: () => link.desktopPort(), status: () => link.status },
     updates: { state: () => desktopUpdates.state(), apply: () => desktopUpdates.apply(), check: () => desktopUpdates.check(), defer: () => desktopUpdates.defer(), setRendererReady: ready => renderer.setReady(ready) },
     restartAck: (id, ok) => renderer.ack(id, ok),
@@ -415,7 +415,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   const stop = desktopStop({
     marks: runMarks, updates: desktopUpdates, installLockTime, log,
-    cleanup: [() => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); }, () => workspaceBrowser?.dispose()],
+    cleanup: [() => users?.dispose(), () => macRights?.dispose(), () => workStop.dispose(), () => screenCursor.dispose(), () => bubble.close(), () => { mediaAnalyzer.dispose(); mediaPreview.dispose(); pdfPrinter.dispose(); inCalls.dispose(); }, () => workspaceBrowser?.dispose()],
     flushDrafts: ms => renderer.prepareRestart(ms),
     bye: (reason, ms, rests) => link.rpc.call('devices.bye', { reason, ...(rests ? { rests } : {}) }, ms),
     stopRuntime: ms => runtimeHost.stop('quit', ms),
@@ -431,7 +431,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
   const bubble: BubbleWiring = wireBubble({ BrowserWindow, session, screen, globalShortcut, nativeImage }, {
-    rpc: link.rpc, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line),
+    rpc: link.rpc, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line), loaderCss: () => readFileSync(paths.loaderCss, 'utf8'),
     file: testMode ? path.join(paths.data, 'float-bar.json') : bubblePlaceFile(app.getPath('appData'), productName, app.isPackaged), // 18.12.2026: one place per person, as there is one bubble
     oldFile: path.join(companies?.first ?? paths.data, 'float-bar.json'), // the one from before
     lock: { platform, home: os.homedir(), product: productName, packaged: app.isPackaged }, first: !company, wayland, testMode,
@@ -439,7 +439,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   if (options.background) bubble.start();
   // ---------------------------------------------------------------- go
   runtimeHost.start(); tray.create();
-  watchRest({ packaged: app.isPackaged, waker, holds: () => helperRuns(waker.helper), wakeHelper: () => settings.current ? settings.current.devices?.wakeHelper !== false : undefined, window: () => !!mainWindow.browserWindow && (mainWindow.browserWindow.isVisible() || mainWindow.browserWindow.isMinimized()), bubble: () => bubble.keeps(), passingScreen: onPassingScreen(), appImage: !!process.env.APPIMAGE, updating: () => desktopUpdates.phase !== 'active' || ['checking', 'downloading', 'installing'].includes(desktopUpdates.state().status) || installHoldOff(installLockTime(), Date.now()), ask: still => link.rpc.call('system.restReadiness', { still }), rest: awake => stop.rest(awake), log: line => log.line(line) }); // 23.12.2026: a still company gives its memory back
+  watchRest({ packaged: app.isPackaged, waker, holds: () => helperRuns(waker.helper), wakeHelper: () => settings.current ? settings.current.devices?.wakeHelper !== false : undefined, window: () => !!users?.keeps() || mainWindow.keeps, bubble: () => bubble.keeps(), passingScreen: onPassingScreen(), appImage: !!process.env.APPIMAGE, updating: () => desktopUpdates.phase !== 'active' || ['checking', 'downloading', 'installing'].includes(desktopUpdates.state().status) || installHoldOff(installLockTime(), Date.now()), ask: still => link.rpc.call('system.restReadiness', { still }), rest: awake => stop.rest(awake), log: line => log.line(line) }); // 23.12.2026: a still company gives its memory back
   void sweepCompanies().then(() => wakes.leftovers()); // a company removed before this start, then folders and wake registrations without one
   desktopUpdates.start();
   if (!company) settleAfterStart({ dataDir: paths.data, version: app.getVersion(), launcher, log: line => log.line(line) }); // a Mac self-update's leftovers

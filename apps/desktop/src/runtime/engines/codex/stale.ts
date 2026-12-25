@@ -2,14 +2,14 @@
 // file as Claude Code's (engines/claude/stale.ts). A mark can be older than the file: a turn writes before its mark is
 // renewed, and an app that ends in between leaves the old mark. So the rollout itself (rollout.ts) must be there, last
 // written before `stale.before`, and its first line must name this thread and one of the caller's folders as its cwd.
-// Whatever cannot be found or read keeps the thread, and so does a login the app only found on this PC.
+// Only a complete search can establish absence. A read error or a detected login keeps the mark.
 // Owns: that check. Never: deletes (CodexEngine.deleteSession does, over the app-server), reads a rollout beyond its first line.
 
 import { promises as fsp, realpathSync } from 'node:fs';
 import type { Account } from '../../../shared/model/providers.ts';
 import { sameFolder } from '../shared.ts';
 import type { StaleSession } from '../types.ts';
-import { codexRollout } from './rollout.ts';
+import { sweepRollout } from './rollout.ts';
 
 /** The first line holds the thread's instructions and tools too (50 KB seen on 23.12.2026). */
 const FIRST_LINE_MAX = 8 * 1024 * 1024;
@@ -32,19 +32,21 @@ async function cwdOf(handle: fsp.FileHandle, ref: string): Promise<string | unde
   return undefined;
 }
 
-/** Whether the thread `ref` is as old as `stale` says, belongs to its folders, and is still free. `known`: the path its mark holds. */
-export async function staleThread(account: Account, ref: string, stale: StaleSession, known: string | undefined): Promise<boolean> {
-  if (!account.home || account.detected) return false;
-  const file = await codexRollout(account.home, ref, known);
-  if (!file) return false;
+/** Whether the thread `ref` is as old as `stale` says, and belongs to its folders. The engine checks stale.free() before acting. `known`: the path its mark holds. */
+export async function staleThread(account: Account, ref: string, stale: StaleSession, known: string | undefined): Promise<'delete' | 'kept' | 'missing'> {
+  if (!account.home || account.detected) return 'kept';
+  const file = await sweepRollout(account.home, ref, known);
+  if (file === null) return 'missing';
+  if (!file) return 'kept';
   let handle: fsp.FileHandle | undefined;
   try {
     handle = await fsp.open(file, 'r');
     const cwd = await cwdOf(handle, ref);
-    if (!cwd || !stale.folders.some((dir) => sameFolder(dir, cwd) || sameFolder(real(dir), real(cwd)))) return false;
-    if ((await handle.stat()).mtimeMs >= stale.before) return false;
+    if (!cwd || (!stale.worktrees?.some((dir) => sameFolder(dir, cwd))
+      && !stale.folders.some((dir) => sameFolder(dir, cwd) || sameFolder(real(dir), real(cwd))))) return 'kept';
+    if ((await handle.stat()).mtimeMs >= stale.before) return 'kept';
   } catch {
-    return false;
+    return 'kept';
   } finally { await handle?.close().catch(() => undefined); }
-  return stale.free(); // last: nothing waits between it and the answer
+  return 'delete';
 }

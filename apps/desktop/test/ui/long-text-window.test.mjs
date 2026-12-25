@@ -2,8 +2,8 @@
 // here"): a log of 8 MB shows its first lines, scrolls line by line under the wheel without a jump or a gap, goes to its
 // end and back with the buttons and the keys, lands where a quickly pulled scroll bar was let go, keeps its place when the
 // pane gets narrower or its lines get lower near the end, and only a few blocks stand on the page. A file that only calls
-// itself text says so.
-// Shots: 1-start, 2-scrolled, 3-end, 4-narrow, 5-dark, 6-no-text.
+// itself text says so; a text whose name and type say nothing, and one inside a zip, open the same way.
+// Shots: 1-start, 2-scrolled, 3-end, 4-narrow, 5-dark, 6-no-text, 7-unnamed, 8-in-a-zip.
 // Never: touches the person's profile or the network (isolated demo profile, the demo engine).
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
+import { zip } from '../unit/files/office-fixture.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -90,6 +91,8 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   };
   await store('up_longtextlog01', 'server.log', Buffer.from(log));
   await store('up_longtextbin01', 'not-really.txt', Buffer.alloc(3 * 1024 * 1024, 1));
+  await store('up_longtextold01', 'old journal', Buffer.from(log.replaceAll('€', 'Euro').replaceAll('–', '-'), 'latin1')); // no ending, and no UTF-8: stored without a type
+  await store('up_longtextzip01', 'delivery.zip', zip([{ name: 'server.log', data: log }]));
 
   const strip = page.locator('.browser-strip');
   const cell = page.locator('.frame-workspace-cell button');
@@ -184,5 +187,23 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   await open('not-really.txt');
   await page.locator('.pane-note', { hasText: 'This file is not text.' }).waitFor();
   await shot('6-no-text');
+
+  // ---- a text nothing names, and one inside a zip: from the first line to the last, too
+  const toItsEnd = async (what) => {
+    await page.locator('.long-text-block').first().waitFor();
+    const first = await until((seen) => seen.top === 0 && seen.bottom > 5, `${what}: the first line stands at the top`);
+    assert.equal(first.broken, false, `${what}: its letters are right`);
+    assert.match(await page.locator('.long-text-block').first().textContent(), /^0000000 Grüße aus Wien/);
+    await foot.getByRole('button', { name: 'End', exact: true }).click();
+    const last = await until((seen) => seen.last === LINES - 1 && seen.bottom >= LINES - 2, `${what}: its last line`);
+    assert.equal(last.gap, -1);
+  };
+  await open('old journal');
+  await toItsEnd('a text nothing names');
+  await shot('7-unnamed');
+  await open('delivery.zip');
+  await page.locator('.archive-row', { hasText: 'server.log' }).click();
+  await toItsEnd('a text inside a zip');
+  await shot('8-in-a-zip');
   assert.deepEqual(errors, []);
 });

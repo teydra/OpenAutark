@@ -19,7 +19,7 @@ import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
-import { Button } from '../lib/ui.tsx';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { PlanAgain, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
 import { planFlow, planTileBusy } from '../onboarding/plan-status.ts';
 import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
@@ -224,7 +224,7 @@ export function ModelSetup(props: { connections?: boolean }) {
               {isForm ? <Icon name={tile === 'api' ? 'key' : 'plugs'} size={20} /> : <EngineIcon provider={tile} size={20} />}
               <span class="model-setup-tile-name">{name}</span>
               {/* always there, its line reserved: a tile that starts working or connects does not grow (nothing below moves) */}
-              <span class="model-setup-tile-state">{working ? 'Working…' : connected ? 'Connected' : ''}</span>
+              <span class="model-setup-tile-state">{working ? <Spinner inline size={12} label="Working" /> : connected ? 'Connected' : ''}</span>
             </button>
           );
         })}

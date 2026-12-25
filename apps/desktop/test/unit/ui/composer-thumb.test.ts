@@ -13,8 +13,8 @@ const read = (name: string): string => readFileSync(path.join(ROOT, name), 'utf8
 test('a draft picture is a thumbnail with its own x; other files stay named chips with an x', () => {
   const source = read('src/ui/chat/Attachments.tsx');
   const composer = source.slice(source.indexOf('export function ComposerAttachments'));
-  assert.match(composer, /attachment\.mime\.startsWith\('image\/'\) \? <ComposerThumb key=\{attachment\.fileId\} attachment=\{attachment\} onRemove=\{\(\) => props\.onRemove\(attachment\.fileId\)\} \/>/);
-  assert.match(composer, /: <FileChip key=\{attachment\.fileId\} attachment=\{attachment\} onRemove=\{\(\) => props\.onRemove\(attachment\.fileId\)\} \/>/);
+  assert.match(composer, /attachment\.mime\.startsWith\('image\/'\) \? <ComposerThumb key=\{attachment\.fileId\} attachment=\{attachment\} conversationId=\{props\.conversationId\} onRemove=\{\(\) => props\.onRemove\(attachment\.fileId\)\} \/>/);
+  assert.match(composer, /: <FileChip key=\{attachment\.fileId\} attachment=\{attachment\} conversationId=\{props\.conversationId\} onRemove=\{\(\) => props\.onRemove\(attachment\.fileId\)\} \/>/);
   const thumb = source.slice(source.indexOf('function ComposerThumb'), source.indexOf('export function ComposerAttachments'));
   assert.match(thumb, /useFileUrl\(props\.attachment\.fileId\)/, 'the picture loads its own bytes');
   assert.match(thumb, /<img src=\{url\}/);

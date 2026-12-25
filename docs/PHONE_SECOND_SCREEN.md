@@ -273,6 +273,13 @@ on one that was not renewed did not. Android announces that port only on a Wi-Fi
 which `shell` may do (`ShellPorts`). The app looks every hour the phone is awake whether a day is over. The helper also tells
 Android each further access point of an allowed Wi-Fi, because up to 16 Android trusts access points, not networks.
 
+This has been seen on emulators only. Should a maker keep `shell` from reading those files, the helper sees no port and its log says so.
+The app then looks for the port as Android announces it: on an allowed Wi-Fi, with wireless debugging on for these seconds, at most every
+six hours (`ShellRule.announce`), and only once Android has been told the access point, because on a new one it would ask the person. Away from an allowed Wi-Fi such a phone cannot renew.
+
+A renewal takes seconds, once a day, or once an hour until it works. The helper ends a pairing it opened. Autark also pairs anew when
+someone removed it under Android's "Paired devices"; what ends it for good is "Turn off" in Autark.
+
 One case stays with the person: after a restart the phone met no allowed Wi-Fi for about a week (six to seven days, counted from
 the last renewal). The helper is gone, and by then so is the key. At the next allowed Wi-Fi the app tries once, sees that Android
 refuses the key, and says so in a notification: "Android has forgotten Autark. Tap to pair it again." The page has the button.
@@ -281,19 +288,23 @@ Without the restart the helper is still there and renews the pairing itself, how
 ### Wireless debugging never stays on
 
 Autark needs it for seconds: at the set-up, after a restart, and up to Android 16 when it tells Android a further access point. It
-goes off again right after, unless the person had it on for themselves. The app can end in just these seconds. It therefore notes on
+goes off again right after, unless the person had it on for themselves (`ShellRule.stays`). The app can end in just these seconds. It therefore notes on
 disk that the switch is its own before it touches it (`ShellState.wirelessOurs`), and its next start switches it off first. Where this
 Android refuses the app the switch, the helper does it as soon as it is there. The helper also does it when the app does not come
-back: within seconds after "Force stop", and after 30 s when nothing reaches the app, as behind Android's window "keeps stopping".
+back: within seconds after "Force stop", and after 30 s when nothing reaches the app, as behind Android's window "keeps stopping"; also
+when the app ended while it renewed or told Android an access point (`LEND`). It then tells the app, so that an old note never switches off
+what the person switched on for themselves since.
 A helper that was started and has not come lives on and comes by itself, so the app starts no second one for it: wireless debugging
-does not go on again until an agent or the person asks, the app starts anew, or at its next look after half an hour (a Wi-Fi it joins, else every six hours).
+does not go on again until an agent or the person asks, the app starts anew, or at its next look after half an hour (a Wi-Fi it joins, else every six hours). When two looks in a row brought no helper, the person gets the notification
+"Tap to connect again" as soon as an agent needs it, the agent hears the reason, and its next questions start a try after one minute, then two, four, up to 30 (`ShellRule`).
+Where Android refuses the app the switch, a failed try tells the person that it is still on (`ShellReturn.leftOn`).
 Stopped in the moment before the helper runs, the app leaves the switch on until it is opened again or the phone leaves the Wi-Fi.
 
 ### Who may use it
 
 - Off until the person switches it on, on the phone, per company, with a strong biometric or [without one](#without-a-fingerprint)
-  in two steps. An agent cannot do that: it has no finger and no hand on the phone, the page gives no picture (`FLAG_SECURE`), and
-  Android drops touches for such a page on an agent's screen.
+  in two steps. An agent has no finger and no hand on the phone. The approval page closes on a second screen.
+  Autark does not take pictures of the page for agents. The person can still take a screenshot with the phone.
 - Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
   company gone ends at once what is open.
 - What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every
@@ -377,11 +388,11 @@ What to know about it:
   (`daemon/adb_wifi.cpp`, `android17-release`). If it came, neither the set-up nor the return after a restart would work.
 - From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers. When a
   search misses the port there, it tries three times as on the others, and then the page says that the phone's debugging does not answer,
-  not that it is off (`ShellWhy.SILENT`). Whether the person has wireless debugging on is told there by a search alone in four places
+  not that it is off (`ShellWhy.SILENT`; `LOST` is a helper that Android starts and that does not come). Whether the person has wireless debugging on is told there by a search alone in four places
   (`ShellReturn`): when the right goes back without the helper (`givenBack`, up to five seconds), at the return after a restart (`through`,
   up to five), at the tap on Connect (`through`, one, because the person waits), and at the tap that opens Android's page for the pairing
   (`pairing`, one). A search that misses the port there takes it for off, and it may be off afterwards. Trusting a further access point
-  (`trustHere`) asks the helper, which reads the real value; renewing the pairing does not touch the switch.
+  (`trustHere`) asks the helper, which reads the real value, and so does the renewal where it needs the switch at all.
 - Announced for 2027: a permission for 127.0.0.1 between apps (`USE_LOOPBACK_INTERFACE`). The app names it already; whether
   `adbd` will hold it is not known. Without it the start after a restart would stop working.
 - **Google Play**: "your app must not contain code that gains elevated privileges or breaks the Android security sandbox"

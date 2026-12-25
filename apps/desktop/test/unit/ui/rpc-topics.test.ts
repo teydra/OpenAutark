@@ -11,7 +11,7 @@ import { OLDEST_PC } from '../../../src/ui/lib/pc-floor.ts';
 import { topicLimit } from '../../../src/runtime/rpc/actor.ts';
 import { topicsOf } from '../../../src/runtime/rpc/scopes.ts';
 
-interface Frame { id?: number; method?: string; params?: { topics?: string[] } }
+interface Frame { id?: number; method?: string; params?: { topics?: string[] }; page?: unknown }
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -158,4 +158,35 @@ test('the PC takes a release of more topics than one subscribe may name', async 
   const entry = createHandlerTable().get('events.unsubscribe')!;
   await entry.handler({ topics: many } as never, { topics, scope: { kind: 'device' } } as never);
   assert.equal(topics.size, 0);
+});
+
+test('a page of <data>/pages has a side of its own on the line: its calls and topics go out marked, and marked events reach it alone', async (t) => {
+  const { rpc, open } = await page(t);
+  const socket = await open();
+  const heard: string[] = [];
+  rpc.on('task.removed', () => heard.push('window'));
+  rpc.subscribe([chat('ch_a')]);
+  const off = rpc.page.on('task.removed', () => heard.push('page'));
+  void rpc.page.call('tasks.list', {});
+  void rpc.call('tasks.list', {});
+  await flush();
+  const of = (method: string) => socket.sent.filter((frame) => frame.method === method && (method === 'tasks.list' || frame.params?.topics?.length)).map((frame) => frame.page);
+  assert.deepEqual(of('tasks.list'), [true, undefined]);
+  assert.deepEqual(of('events.subscribe'), [undefined, true], 'the first listener brings the topics to the pages\' side');
+  socket.onmessage!({ data: JSON.stringify({ event: 'task.removed', data: { id: 'tk_1' }, page: true }) });
+  assert.deepEqual(heard, ['page']);
+  socket.onmessage!({ data: JSON.stringify({ event: 'task.removed', data: { id: 'tk_1' } }) });
+  assert.deepEqual(heard, ['page', 'window']);
+  off();
+  await flush();
+  assert.deepEqual(of('events.unsubscribe'), [true], 'the last one to go takes the pages\' topics away, the window keeps its own');
+});
+
+test('a call of the window with a time limit behind its params is still the window\'s own', async (t) => {
+  const { rpc, open } = await page(t);
+  const socket = await open();
+  const call = rpc.call as (method: string, params: unknown, timeoutMs: number) => Promise<unknown>; // shared/voice/conversation-parts.ts ConversationRpc
+  void call('voice.transcribe', { fileId: 'fl_1' }, 20_000);
+  await flush();
+  assert.deepEqual(socket.sent.filter((frame) => frame.method === 'voice.transcribe').map((frame) => 'page' in frame), [false]);
 });

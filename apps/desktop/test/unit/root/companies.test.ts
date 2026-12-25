@@ -166,9 +166,9 @@ test('remote.find: this company\'s own code and one of a company running here ar
     extras: { remote: { keyReady: async () => true, ids: () => ({ companyId: codes.own }), find: async (digits: string) => { looked.push(digits); } } },
   } as never);
   await assert.rejects(ask('482913070'), { code: 'bad_request', message: /typo/ });
-  await assert.rejects(ask(codes.own), { code: 'conflict', message: /This is your own code.*the other side shows/ });
+  await assert.rejects(ask(codes.own), { code: 'conflict', message: /This is your own code.*the other side shows/, details: { heldBy: null } });
   assert.deepEqual(asked, []);
-  await assert.rejects(ask('482 913 076'), { code: 'conflict', message: /Side Shop is on this PC already/ });
+  await assert.rejects(ask('482 913 076'), { code: 'conflict', message: /Side Shop is on this PC already/, details: { heldBy: 'company-2' } });
   assert.deepEqual(looked, []);
   assert.deepEqual(await ask(codes.elsewhere), { ok: true });
   assert.deepEqual(looked, [codes.elsewhere]);

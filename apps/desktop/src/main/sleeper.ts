@@ -1,5 +1,5 @@
-// Main's side of the wake helper (runtime/devices/sleeper.ts) – what waits at the meeting server while the app is closed, so
-// my own PCs and phones can start it again. Two ways it starts:
+// Main's side of the wake helper (runtime/devices/sleeper.ts) – what keeps the time of open and due work while the app is closed,
+// and waits at the meeting server where my own PCs and phones can start it again. Two ways it starts:
 // 1. Main starts it after the person's own quit when the runtime said a wake is possible (devices.bye answered
 //    `sleeper: true`: <data>/wake.json written), after a company ended itself to rest (company-rest.ts), and at a launcher
 //    start that does not start the app while that file is there (launcher-companies.ts does the same for the other companies
@@ -74,6 +74,8 @@ export function helperRuns(helper: string | undefined, spawn: typeof spawnChild 
 }
 
 export interface SleeperStart {
+  /** An isolated test profile must not leave a detached helper running past the window test. */
+  testMode?: boolean;
   exe: string; // process.execPath
   script: string | undefined;
   helper?: string | undefined; // wakeHelperExe
@@ -87,6 +89,7 @@ export interface SleeperStart {
 
 /** Starts the helper detached; false when the build or the data folder has no helper. Never throws. */
 export function startSleeper(input: SleeperStart): boolean {
+  if (input.testMode) return false;
   const wakeFile = path.join(input.dataDir, WAKE_FILE);
   if ((!input.script && !input.helper) || !(input.exists ?? existsSync)(wakeFile)) return false;
   const service = input.service ?? inServiceOfItsOwn;

@@ -8,13 +8,15 @@
 //   An answer older than FRESH_MS is dropped before the next ask. Going from chat to chat asks at most once per PC in ASK_PAUSE_MS:
 //   the meeting server answers ten such questions a minute for all devices behind one address.
 // - Start: the one way of device-wake.ts wakePc, "Starting…" until the PC is online, at most ONLINE_WAIT_MS; then one
-//   sentence with the reason and the button again. One start per PC at a time, whichever view it was pressed in.
+//   sentence with the reason and the button again. One start per PC at a time, whichever view it was pressed in. When only a
+//   wake-up packet could go out, the sentence names the PCs that sent it; when none of them is in that PC's network, it comes at once.
 // Owns: these answers and starts, and the words of a start that brought nothing. Never: starts by itself, says a PC is off
 // (nobody can know that from here), or draws anything.
 
 import { effect, signal, type Signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Device } from '../../shared/model/devices.ts';
+import { andList } from '../calls/in-call-model.ts';
 import { deviceList } from '../lib/devices.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -158,12 +160,20 @@ function comesOnline(id: string, waitMs: number): Promise<boolean> {
   });
 }
 
-/** Why a PC is not online after ONLINE_WAIT_MS. `took`: its helper took the start (a packet into the network alone proves nothing). */
-export function lateText(name: string, waiting: boolean | undefined, took: boolean): string {
+/** What the connected PC says of a start (devices.wake); one with an older Autark names only `packet`, or packet and helper. */
+interface Sent { packet?: boolean; helper?: boolean; by?: string[]; there?: false }
+
+/** Why a PC is not online after ONLINE_WAIT_MS. `took`: its helper took the start; else a packet went out, which proves nothing, from the PCs `by`. */
+export function lateText(name: string, waiting: boolean | undefined, took: boolean, by: readonly string[] = []): string {
   if (waiting) return `Autark did not start on ${name}. Try again, or open it there.`;
-  return took ? `Autark was started on ${name}, but ${name} has not connected yet.`
-    : `${name} did not answer within ${ONLINE_WAIT_MS / 1000} seconds. It may be off, asleep or offline.`;
+  if (took) return `Autark was started on ${name}, but ${name} has not connected yet.`;
+  const late = `did not answer within ${ONLINE_WAIT_MS / 1000} seconds. It may`;
+  return by.length ? `${andList(by)} sent a wake-up signal, but ${name} ${late} have no power or network, or not be set up to wake.` : `${name} ${late} be off, asleep or offline.`;
 }
+
+/** The packet is heard only in the network it is sent into, and none of the PCs that sent it was last in the one of `name`. */
+export const elsewhereText = (name: string, by: readonly string[]): string =>
+  `${andList(by)} sent a wake-up signal, but it only works in the same network, and none of your PCs that are on seems to be where ${name} is.`;
 
 const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
@@ -174,18 +184,17 @@ export async function startPc(device: Device, deps: WakeDeps = liveDeps(), waitM
   put(starts, id, { busy: true, at: Date.now() });
   let error: string;
   try {
-    let took = true;
-    await wakePc(device, { ...deps, call: async (to) => {
-      const sent = await deps.call(to) as { packet?: boolean; helper?: boolean } | undefined;
-      took = sent?.helper === true || !sent?.packet; // an older PC names only the packet
-      return sent;
-    } });
+    const said: { sent?: Sent } = {};
+    await wakePc(device, { ...deps, call: async (to) => { said.sent = await deps.call(to) as Sent | undefined; } });
+    const { helper, packet, by = [], there } = said.sent ?? {};
+    const took = helper === true || !packet; // an older PC names only the packet
+    if (!took && there === false && by.length) throw new Error(elsewhereText(name, by)); // waiting would bring nothing
     if (await comesOnline(id, waitMs)) {
       cameBack(id);
       put(starts, id, undefined);
       return;
     }
-    error = lateText(name, await askWaiting(id), took);
+    error = lateText(name, await askWaiting(id), took, by);
   } catch (failed) {
     put(answers, id, undefined); // it was asked for just now, and this is the newer answer
     void askWaiting(id);

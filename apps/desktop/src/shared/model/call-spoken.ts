@@ -24,14 +24,14 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
 export type SpokenCommand =
   | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string }
   | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string }
-  | { kind: 'send' | 'note' | 'request'; text: string; to?: SpokenTo; at?: number; done?: boolean; hold?: true }
+  | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true }
   | { kind: 'stop'; text?: string }
   | { kind: 'more'; done?: false }
   | { kind: 'more'; done: true; text: string; to?: SpokenTo; at?: number; hold?: true };
 /** Whether words in which the phone could not make out its name were said to it. */
 export type SpokenMeant = 'yes' | 'no' | 'unsure';
 /** The answer to `doubt` has `meant`. Only with a yes is it what the words ask for; else it is `request` with all of them after a `final`, or `more`: nothing in it acts. */
-export type SpokenJudged = SpokenCommand & { meant?: SpokenMeant };
+export type SpokenJudged = SpokenCommand & { meant?: SpokenMeant; closing?: true };
 /** The answer to `unsure`: whether the words begin with a garbled "Hey Autark". */
 export interface SpokenNamed { kind: 'named'; named: boolean }
 /** The answer to `after` when the words are not for Autark. */
@@ -45,7 +45,8 @@ declare module '../api/methods.ts' {
      * `called`: it knows its name by the sound, but `words`, which start where the take does, hold only what a recognizer made of it, or have lost it.
      * `locked`: the phone was locked, so anybody may have spoken.
      * `amid`: somebody is still speaking, so the words are cut off somewhere, and an order may stand in the middle of them.
+     * `closingOnly`: deliberate mic dictation. Only a confirmed closing order can act (`closing: true`); `tasks: true` overrides the chosen chat (on wake only with `tasksDestination`). With `draft` the phone has a visible draft, and a send order alone can send that (`text: ''`).
      * `after`: the line the phone said before them, which it listens on after without the name (at most 200 characters). */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; doubt?: boolean; called?: boolean; locked?: boolean; amid?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; tasksDestination?: boolean; unsure?: boolean; doubt?: boolean; called?: boolean; locked?: boolean; amid?: boolean; closingOnly?: boolean; draft?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
   }
 }

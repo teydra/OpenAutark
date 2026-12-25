@@ -7,14 +7,16 @@
 //   after that the row is a CEO's word (devices.setSecurity on a CEO's device) and this PC takes it into its settings –
 //   at start, when the row changes and when its settings changed by another way (a hand edit of settings.json). Its own
 //   settings.update of the section is refused (rpc/handlers/system.ts, memberPcText). `pcUse` stays the PC's own.
+// The same refusal holds for the note for the whole company, which a member's PC takes over from the company (company-card.ts).
 // Owns: the row and the section staying in step. Never: decides who may change a row (sync/access.ts, devices.setSecurity).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { securityOf, type SettingsPatch } from '../../shared/model/system.ts';
+import { securityOf, type Settings, type SettingsPatch } from '../../shared/model/system.ts';
 import { pcSecurityOf, sameSecurity, type PcSecurity, type SecuritySettings } from '../../shared/model/security-settings.ts';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, SettingsService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
+import { underCompany } from '../devices/sync/seat.ts';
 import { memberHere } from '../numbers/entries.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { SECURITY_SECTION, validateSecurity } from '../settings/security-keys.ts';
@@ -27,6 +29,10 @@ export const BY_CEO: SecurityActor = { kind: 'other', name: 'A CEO, from their d
 /** Why a member's PC refuses its own change of the section (2.1.83). */
 export const memberPcText = (pc: string): string =>
   `The security mode and its switches on ${pc} are set by a CEO of the company: they change them in Settings › Security on their device.`;
+
+/** Why it refuses a change of the note for the whole company (24.12.2026). */
+export const memberNoteText = (pc: string): string =>
+  `The note for the whole company on ${pc} is written by a CEO of the company, in Settings › Security on their device. What holds for your own devices goes in your own note (profile.deviceUse).`;
 
 /** The part of a section that travels: everything but `pcUse`. */
 export function travelling(section: SecuritySettings): PcSecurity {
@@ -50,14 +56,24 @@ export function securityChanged(current: SecuritySettings, patch: unknown): bool
   return Object.entries(patch).some(([key, value]) => key !== 'pcUse' && !sameSecurity(value, (current as unknown as Record<string, unknown>)[key]));
 }
 
+/** Whether a patch changes the note for the whole company (a profile set to null takes it out with everything else). */
+export function companyNoteChanged(current: Settings, patch: SettingsPatch): boolean {
+  if (patch.profile === undefined || (patch.profile && !Object.hasOwn(patch.profile, 'companyNote'))) return false;
+  return (patch.profile?.companyNote ?? '') !== (current.profile?.companyNote ?? '');
+}
+
 /**
  * On a member's PC its own people (the member, its agents, its phone) change nothing of the section but `pcUse`: a
- * settings.update, an "Always" answer to a held step, a Full Autark signature (2.1.83). Its own sync (sharePcSecurity)
- * writes through the store and is not asked.
+ * settings.update, an "Always" answer to a held step, a Full Autark signature (2.1.83). The note for the whole company is a
+ * CEO's word too (24.12.2026), where this PC takes it from the company; a member with a company of their own writes their own.
+ * Its own sync (sharePcSecurity, devices/company-card.ts) writes through the store and is not asked.
  */
 export function refuseOnMemberPc(s: { db?: Db; numbers?: Pick<Numbers, 'self' | 'device'>; settings: Pick<SettingsService, 'get'> }, patch: SettingsPatch | 'full-autark'): void {
   const pc = memberPcName(s.db, s.numbers);
   if (pc === undefined) return;
+  if (patch !== 'full-autark' && companyNoteChanged(s.settings.get(), patch) && s.db && underCompany(s.db)) {
+    throw new WorkforceError('forbidden', memberNoteText(pc), { details: { section: 'profile', key: 'companyNote', memberPc: true } });
+  }
   if (patch !== 'full-autark' && !securityChanged(securityOf(s.settings.get()), patch.security)) return;
   throw new WorkforceError('forbidden', memberPcText(pc), { details: { section: 'security', memberPc: true } });
 }

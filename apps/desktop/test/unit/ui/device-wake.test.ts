@@ -79,6 +79,16 @@ test('wakePc: through the connected PC; its "unavailable", no answer in time or 
   await assert.rejects(wakePc(pc('desk', { caps: {} }), deps({ open: () => false, own: 'android' })), /only while/, 'no wake key: nothing to send');
 });
 
+test('wakePc: all my PCs tried and the phone cannot either – the PC\'s sentence stands, for it says what was tried', async () => {
+  const none = 'Tower does not answer, and none of your PCs that are on could send it a wake-up signal. Start it there by hand.';
+  const tried = async () => { throw new RpcError({ code: 'unavailable', message: none, details: { deviceId: 'tower', tried: true } }); };
+  const android = async () => { throw new Error('Tower is not waiting at the meeting server.'); };
+  await assert.rejects(wakePc(pc('tower'), deps({ call: tried, own: 'android', android })), (error: Error) => error.message === none);
+  assert.equal(await wakePc(pc('tower'), deps({ call: tried, own: 'android' })), 'android', 'the phone is still asked, and its start counts');
+  const untold = async () => { throw new RpcError({ code: 'unavailable', message: 'no meeting server' }); };
+  await assert.rejects(wakePc(pc('tower'), deps({ call: untold, own: 'android', android })), /not waiting at the meeting server/);
+});
+
 test('the Android app is asked over its port and answers woken (or why not)', async () => {
   const channel = new MessageChannel();
   const seen: Array<Record<string, unknown>> = [];
