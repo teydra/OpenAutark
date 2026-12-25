@@ -35,6 +35,7 @@ private final class Rig {
         UserDefaults.standard.removeObject(forKey: Rig.offered)
         phone.place = { .background }
         phone.allowed = { true }
+        phone.activity = { _ in nil } // the simulator would really show one, as the test app is in front, and then no notice comes
         phone.model = { [model] in model }
     }
 
