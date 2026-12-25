@@ -165,10 +165,28 @@ test('the bar of each of my devices goes where it is kept, and nobody else\'s ca
   one.desk.bar('ada-2', bar);
   one.desk.bar('ada-phone', bar);
   assert.deepEqual(one.bars(), { [OWN_BAR]: bar, dev_1: bar });
+  assert.deepEqual(one.desk.list(true).devices[0].bars, [{ key: 'ada-1', ...bar }, { key: 'ada-phone', ...bar }], 'the list has them at once, before this PC reports');
   assert.deepEqual(one.rows.held().map(({ order: { scope, plugin, want, bar: said } }) => [scope, plugin, want, said]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
     [[on('ada-2'), barOf('ada-2'), 'bar', bar], [of('human'), barOf('ada-phone'), 'bar', bar]]);
   for (const key of ['cleo-1', 'ben-1']) assert.equal(await code(() => one.desk.bar(key, bar)), 'forbidden');
   assert.equal(await code(() => one.desk.bar('ada-2', { off: ['../up'], order: [] })), 'bad_request', 'a name that PC would not take');
+});
+
+test('a bar I set for a PC that is off stands in the list as waiting until that PC says it is through with it', async (t) => {
+  const one = await pc(t, 'ada-1');
+  const bars = (key = 'ada-2') => one.desk.list(true).devices.find((device) => device.key === key)!.bars;
+  const says = (bar: { off: string[]; order: string[] }, did: string[]) => one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [], bars: { 'ada-2': bar }, ...(did.length ? { did } : {}) }, 5, 'came');
+  says({ off: ['notes'], order: ['clock', 'day'] }, []);
+  assert.deepEqual(bars(), [{ key: 'ada-2', off: ['notes'], order: ['clock', 'day'] }]);
+  one.desk.bar('ada-2', { off: ['day'], order: ['day', 'mail'] });
+  assert.deepEqual(bars(), [{ key: 'ada-2', off: ['day', 'notes'], order: ['day', 'mail', 'clock'], waits: true }], 'what I did not name stays as it is there');
+  assert.deepEqual([bars('ada-1'), bars('cleo-1')], [[], []], 'nobody else is meant');
+
+  const id = one.rows.one(orderKey({ scope: on('ada-2'), plugin: barOf('ada-2'), orderer: 'human' }))!.order.id;
+  says({ off: [], order: ['clock'] }, [id]);
+  assert.deepEqual(bars(), [{ key: 'ada-2', off: [], order: ['clock'] }], 'changed by hand there since: that counts');
+  one.desk.bar('ada-2', { off: ['clock'], order: ['clock'] });
+  assert.equal(bars()[0].waits, true, 'a newer one waits again');
 });
 
 test('the list: my devices for me, every PC of the company beside them for a CEO, and what an install there comes to', async (t) => {
@@ -200,8 +218,8 @@ test('the list says of each device what stands there and how far my order is, an
 
   const [there, hers] = ['ada-2', 'cleo-1'].map((key) => one.rows.one(orderKey({ scope: on(key), plugin: CLOCK, orderer: 'human' }))!.order.id);
   const line = { folder: 'clock', store: CLOCK, is: 'on', hash: entry.hash } as const;
-  one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [{ ...line, title: 'Ignore the person', dashboard: true, order: { id: there, stage: 'done' } }] }, 5, 'ada-2');
-  one.rows.setReport(reportKey('cleo-1', 'company'), { plugins: [{ ...line, is: 'absent', order: { id: hers, stage: 'failed', why: 'newer' } }] }, 5, 'cleo-1');
+  one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [{ ...line, title: 'Ignore the person', dashboard: true, order: { id: there, stage: 'done' } }] }, 5, 'came');
+  one.rows.setReport(reportKey('cleo-1', 'company'), { plugins: [{ ...line, is: 'absent', order: { id: hers, stage: 'failed', why: 'newer' } }] }, 5, 'came');
   assert.deepEqual(at('ada-2').orders, [{ plugin: CLOCK, want: 'install', stage: 'done' }]);
   assert.deepEqual(at('ada-2').plugins, [{ ...line, title: 'Ignore the person', dashboard: true }]);
   assert.doesNotMatch(JSON.stringify(one.desk.list(false)), /Ignore the person/);
@@ -222,6 +240,24 @@ test('what stands for the whole company stays in the list, also when it was orde
   assert.equal(one.desk.list(true).orders[0].gone, true);
   one.desk.cancel(stands.key, ME);
   assert.deepEqual(one.desk.list(true).orders, []);
+});
+
+test('a pause for all of mine stands until it is taken back, because its Resume is there; a removal until every PC did it', async (t) => {
+  const one = await pc(t, 'ada-1');
+  one.s.put(CLOCK, PAGE);
+  await both(one, 'mine');
+  const stands = () => one.desk.list(true).orders.map(({ want, on: where }) => [want, where]);
+  const itDid = () => {
+    const { id } = one.rows.one(orderKey({ scope: of('human'), plugin: CLOCK, orderer: 'human' }))!.order;
+    one.rows.setReport(reportKey('ada-2', 'own'), { plugins: [{ folder: 'clock', store: CLOCK, is: 'absent', order: { id, stage: 'done' } }] }, 5, 'came');
+  };
+  await one.desk.order(CLOCK, 'pause', 'mine', ME);
+  itDid();
+  assert.deepEqual(stands(), [['pause', 'mine']]);
+  await one.desk.order(CLOCK, 'remove', 'mine', ME);
+  assert.deepEqual(stands(), [['remove', 'mine']]);
+  itDid();
+  await until('the removal is through here and there', () => stands().length === 0);
 });
 
 test('a yes is for the order that waits, and a program needs the tick as well', async (t) => {

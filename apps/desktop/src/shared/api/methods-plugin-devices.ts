@@ -18,6 +18,9 @@ export type PluginOrderWhy = 'newer' | 'out' | 'gone' | 'changed' | 'more' | 'of
 
 export type PluginWant = 'install' | 'pause' | 'resume' | 'remove';
 
+/** One icon bar as a PC keeps it. `waits`: this person set it from elsewhere, and that PC has not done so yet. */
+export interface PluginBarThere { key: string; off: string[]; order: string[]; waits?: true }
+
 /** One plugin on a PC, as that PC says it. */
 export interface PluginThere {
   /** Its folder's name there; the bars name it by that. */
@@ -52,7 +55,7 @@ export interface PluginDevice {
   knows: boolean;
   plugins: PluginThere[];
   /** The icon bars this PC keeps, by the public key of the device that shows them; only between PCs of one person. */
-  bars: { key: string; off: string[]; order: string[] }[];
+  bars: PluginBarThere[];
   /** What this person ordered for it: of each plugin the order that counts there. */
   orders: { plugin: string; want: PluginWant; stage: PluginOrderStage; why?: PluginOrderWhy }[];
 }

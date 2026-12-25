@@ -117,6 +117,11 @@ test('my other PCs hear titles, dashboards and bars; the company only what came 
   });
   assert.deepEqual(readReport('company', state), { plugins: [{ folder: 'clock', store: 'ada.clock', is: 'on' }] });
   assert.deepEqual(readReport('own', { plugins: [], bars: { 'a b': BAR } }), { plugins: [] });
+  const [done, more] = ['0123456789abcdef', Array(500).fill('00000000000000aa')];
+  assert.deepEqual(readReport('own', { plugins: [], did: [done, 'no id', 7] }), { plugins: [], did: [done] }, 'which bars it is through with');
+  assert.equal(readReport('own', { plugins: [], did: more })?.did?.length, 100);
+  for (const did of [done, [], ['x'], { 0: done }]) assert.deepEqual(readReport('own', { plugins: [], did }), { plugins: [] });
+  assert.deepEqual(readReport('company', { plugins: [], did: [done] }), { plugins: [] });
 });
 
 test('which PC passes an order to which', () => {

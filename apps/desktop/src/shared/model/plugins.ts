@@ -60,7 +60,7 @@ export type PluginPatch = Partial<Omit<PluginChoice, 'only'>> & { only?: Record<
  * What changes when the person chose these devices for a plugin. New here (`fresh`) it shows on those alone. One that was here
  * already gets them beside the ones it has; undefined: it shows on all of them already.
  */
-export function shownAlso(choice: PluginChoice | undefined, id: string, devices: readonly string[], fresh: boolean): PluginPatch | undefined {
+export function shownAlso(choice: PluginChoice | undefined, id: string, devices: readonly string[], fresh: boolean): { only: Record<string, string[]> } | undefined {
   if (!devices.length) return undefined;
   if (fresh) return { only: { [id]: [...devices] } };
   const now = onlyOn(choice, id);

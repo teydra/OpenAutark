@@ -202,6 +202,12 @@ test('a bar that was set on another PC is this one\'s too, for its own window an
   assert.deepEqual(bars(), { [OWN_BAR]: bar, dev_1: bar });
   await until('its report has both', () => Object.keys(rows.report(reportKey('ada-2', 'own'))?.bars ?? {}).length === 2);
   assert.deepEqual(rows.report(reportKey('ada-2', 'own'))?.bars, { 'ada-2': bar, 'ada-phone': bar });
+  assert.deepEqual(rows.report(reportKey('ada-2', 'own'))?.did, [idOf(900), idOf(901)], 'and that it is through with them');
+  const never = { ...set('ada-web', 2), scope: of('human') } as Order;
+  delete never.whose;
+  rows.take(never, 'human', Date.now());
+  await stands(never, 'ended');
+  await until('a device it never knew is nothing to wait for', () => rows.report(reportKey('ada-2', 'own'))?.did?.includes(idOf(902)) === true);
 });
 
 test('its report says of each bar what really shows there, and a bar set elsewhere switches such a dashboard on', async (t) => {

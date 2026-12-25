@@ -22,6 +22,7 @@ import { accessIn, checkAccess, devicesIn, grown } from './access.ts';
 import { markOf, type StoreFile } from './files-list.ts';
 import { isExactly } from './folder-files.ts';
 import { isStoreId, nameOf, ownerOf, STORE_NS, StoreLists, type StoreEntry, type TakenOut } from './list.ts';
+import { NotAsOrdered, type ForOthers, type OrderedInstall } from './ordered.ts';
 import { bringAlong, keptOf } from './own-files.ts';
 import { StoreRecords, type StoreRecord } from './record.ts';
 import { FilesGone, KEPT_MS, SideFolders, type Side } from './side.ts';
@@ -57,36 +58,6 @@ export interface PluginStoreDeps {
 /** Who installs. A person's window says itself what it showed; anyone else is known by `key`. */
 export type StoreCaller = { person: true; /** Their own click (security/rpc-guard.ts, isPersonClick). */ click: boolean } | { person: false; key: string; by: string };
 
-/** An install another PC ordered (plugins/orders): exactly this version with no more access than was said there, or nothing. */
-export interface OrderedInstall {
-  commit: string;
-  hash: string;
-  access: PluginParts;
-  /** What stands from then on about how it came here, seen from what lies here already. */
-  came(here: StoreRecord | undefined): StoreRecord['came'];
-  /** Asked right before the folder gets its place, after every wait: throws when the order does not count any more. */
-  still(): void;
-  /** The person here said yes to exactly this order, with their own click: also the yes Secure mode asks for. */
-  clicked?: boolean;
-}
-
-/** What a step that also means other PCs came to: exactly the version its caller was shown, for the order that names it. */
-export interface ForOthers {
-  step: 'order';
-  pin: { commit: string; hash: string };
-  access: PluginParts;
-  /** The folder on this PC, when it was meant too. */
-  plugin?: string;
-}
-
-/** This PC could install the plugin, but not as it was ordered. */
-export class NotAsOrdered extends WorkforceError {
-  readonly why: 'newer' | 'more' | 'changed';
-  constructor(why: NotAsOrdered['why'], message: string) {
-    super('conflict', message);
-    this.why = why;
-  }
-}
 
 interface Shown { hash: string; lost: number; at: number }
 

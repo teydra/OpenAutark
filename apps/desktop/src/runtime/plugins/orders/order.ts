@@ -163,12 +163,15 @@ export interface ReportLine {
   devices?: PluginDevices;
 }
 
-/** How a PC is. `bars`, in `own` only: every bar that is kept there, by the public key of its device. */
-export interface Report { plugins: ReportLine[]; bars?: Record<string, Bar> }
+/**
+ * How a PC is. In `own` only: `bars`, every bar that is kept there, by the public key of its device; `did`, the orders for a
+ * bar it is through with, so the others show as waiting.
+ */
+export interface Report { plugins: ReportLine[]; bars?: Record<string, Bar>; did?: string[] }
 
 const TITLE = /^[^\u0000-\u001f]{1,80}$/;
 const MAX_LINES = 500;
-const MAX_BARS = 100;
+export const MAX_BARS = 100;
 
 export type ReportFor = 'own' | 'company';
 export const reportKey = (device: string, side: ReportFor): string => `${device}/${side}`;
@@ -207,6 +210,8 @@ function readBars(value: unknown): Record<string, Bar> | undefined {
 export function readReport(side: ReportFor, state: unknown): Report | undefined {
   if (!isRecord(state) || !Array.isArray(state.plugins) || state.plugins.length > MAX_LINES) return undefined;
   const plugins = state.plugins.map((line) => readLine(line, side)).filter((line): line is ReportLine => line !== undefined);
-  const bars = side === 'own' ? readBars(state.bars) : undefined;
-  return { plugins, ...(bars ? { bars } : {}) };
+  if (side === 'company') return { plugins };
+  const bars = readBars(state.bars);
+  const did = Array.isArray(state.did) ? state.did.slice(0, MAX_BARS).filter((id): id is string => matches(id, ORDER_ID)) : [];
+  return { plugins, ...(bars ? { bars } : {}), ...(did.length ? { did } : {}) };
 }

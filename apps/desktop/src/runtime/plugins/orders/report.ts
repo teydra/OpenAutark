@@ -5,7 +5,7 @@
 
 import type { PluginInfo } from '../../../shared/api/methods-plugins.ts';
 import { nameOf } from '../store/list.ts';
-import type { Bar, Order, Report, ReportLine } from './order.ts';
+import { MAX_BARS, type Bar, type Order, type Report, type ReportLine } from './order.ts';
 import { ranked, type CameBy, type Side } from './rules.ts';
 import type { OrderNote } from './store.ts';
 
@@ -29,14 +29,17 @@ type Noted = { order: Order; note: OrderNote };
 
 export function reportsOf(now: HereNow): { own: Report; company: Report } {
   const { self } = now;
-  const noted = now.orders.filter((one): one is Noted => one.note !== undefined && one.order.want !== 'bar');
+  const all = now.orders.filter((one): one is Noted => one.note !== undefined);
+  const noted = all.filter(({ order }) => order.want !== 'bar');
+  const did = all.filter(({ order }) => order.want === 'bar').map(({ order }) => order.id).sort().slice(0, MAX_BARS);
   const forCompany = (by: { orderer: string; on: string } | undefined): boolean => by !== undefined && (by.orderer !== self.user.ref || by.on === 'company');
   const companyOrders = noted.filter(({ order }) => forCompany({ orderer: order.orderer, on: order.scope.on }));
 
   const own: ReportLine[] = [];
   const company: ReportLine[] = [];
   const here = new Set<string>();
-  for (const info of now.plugins) {
+  // as the bar has them where nobody arranged it (shared/model/plugins.ts, dashboardsOf)
+  for (const info of [...now.plugins].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))) {
     const store = info.store?.id;
     if (store !== undefined) here.add(store);
     const hash = now.hashes.get(info.id);
@@ -56,7 +59,7 @@ export function reportsOf(now: HereNow): { own: Report; company: Report } {
   company.push(...absent(companyOrders));
   const bars = [...now.bars].sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ key, bar }): [string, Bar] => [key, { off: [...bar.off], order: [...bar.order] }]);
   return {
-    own: { plugins: own.slice(0, MAX_LINES), ...(bars.length ? { bars: Object.fromEntries(bars) } : {}) },
+    own: { plugins: own.slice(0, MAX_LINES), ...(bars.length ? { bars: Object.fromEntries(bars) } : {}), ...(did.length ? { did } : {}) },
     company: { plugins: company.slice(0, MAX_LINES) },
   };
 }

@@ -14,7 +14,7 @@ import type { PluginDevice, PluginDeviceList, PluginOrderStage, PluginTargets, P
 import type { StoreDone, StoreLook, StoreOrdered } from '../../../shared/api/methods-plugin-store.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { needsTick } from '../../../shared/model/plugin-access.ts';
-import { OWN_BAR, setBar, shownAlso, shownOnAll, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
+import { barOff, OWN_BAR, setBar, shownAlso, shownOnAll, type PluginChoice, type PluginPatch } from '../../../shared/model/plugins.ts';
 import { isCeo } from '../../company/rules.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
 import { readableName } from '../folder.ts';
@@ -249,9 +249,36 @@ export class OrderDesk {
       online: self || (id !== undefined && this.deps.online(id)), ...(own ? {} : { user: user.name }), install: self ? 'run' : installOn(side, me),
       knows: self || device.kind !== 'pc' || report !== undefined,
       plugins: (report?.plugins ?? []).map(({ order: _order, title, ...line }) => ({ ...line, ...(person && title ? { title } : {}) })),
-      bars: Object.entries(report?.bars ?? {}).map(([key, bar]) => ({ key, ...bar })),
+      bars: this.barsAt(side, self, report, orders),
       orders: this.ordersAt(side, self, report, orders),
     };
+  }
+
+  /** The bars that PC says it keeps, and over them what this person set for it and it has not done yet, as it will do it. */
+  private barsAt(side: Side, self: boolean, report: Report | undefined, orders: readonly HeldOrder[]): PluginDevice['bars'] {
+    if (self) return this.barsHere();
+    const bars = new Map<string, PluginDevice['bars'][number]>(Object.entries(report?.bars ?? {}).map(([key, bar]) => [key, { key, ...bar }]));
+    if (side.device.kind !== 'pc') return [];
+    for (const { order: { id, plugin, scope, whose, bar } } of orders) {
+      const key = barIn(plugin);
+      if (key === undefined || !bar || report?.did?.includes(id) || !concerns(scope, side) || (scope.on === 'device' && whose !== side.user.ref)) continue;
+      const named = new Set([...bar.off, ...bar.order]);
+      const rest = (names: readonly string[] = []): string[] => names.filter((name) => !named.has(name)); // as setBar leaves them
+      bars.set(key, { key, off: [...bar.off, ...rest(bars.get(key)?.off)], order: [...bar.order, ...rest(bars.get(key)?.order)], waits: true });
+    }
+    return [...bars.values()];
+  }
+
+  /** The bars this PC keeps, as they are now: its own report follows a moment later, and a tick would jump back until then. */
+  private barsHere(): PluginDevice['bars'] {
+    const { numbers, user } = this.self();
+    const choice = this.deps.choice();
+    return numbers.devices().filter((device) => device.key !== '' && device.user === user.n && device.removedAt === undefined).flatMap(({ key }) => {
+      const id = this.barKey(key);
+      if (id === undefined) return [];
+      const bar = { off: barOff(choice, id), order: choice?.bars?.[id]?.order ?? [] };
+      return bar.off.length || bar.order.length ? [{ key, ...bar }] : [];
+    });
   }
 
   /** Of each plugin the one order of this person that counts at that PC, and how far it says it is. */
@@ -293,7 +320,10 @@ function installOn({ device, user }: Side, me: Side & { numbers: Numbers }): Plu
 
 const OPEN: readonly PluginOrderStage[] = ['waits', 'works', 'asks'];
 
-/** What still counts: an install for several PCs as long as it stands, because a new PC follows it too; the rest until every PC did it. */
+/**
+ * What still counts. An order for several PCs stands until it is taken back, because a new PC follows it too, and a pause has
+ * its Resume there. A removal, and what one PC was told, is through once every PC did it.
+ */
 function standing(orders: readonly HeldOrder[], devices: readonly PluginDevice[], numbers: Numbers): PluginDeviceList['orders'] {
   return orders.filter(({ order }) => barIn(order.plugin) === undefined).map(({ key, order, at }) => {
     const from = numbers.deviceByKey(order.device);
@@ -302,7 +332,7 @@ function standing(orders: readonly HeldOrder[], devices: readonly PluginDevice[]
       key, plugin: order.plugin, name: readableName(nameOf(order.plugin)), want: order.want as PluginWant, on: wideness(order.scope),
       ...(order.scope.on === 'device' ? { device: order.scope.key } : {}), at, ...(gone ? { gone: true as const } : {}),
     };
-  }).filter(({ plugin, want, on, device }) => (on !== 'device' && want === 'install')
+  }).filter(({ plugin, want, on, device }) => (on !== 'device' && want !== 'remove')
     || devices.some(({ key, orders: there }) => (device === undefined || device === key) && there.some((one) => one.plugin === plugin && one.want === want && OPEN.includes(one.stage))))
     .sort((a, b) => b.at - a.at);
 }
