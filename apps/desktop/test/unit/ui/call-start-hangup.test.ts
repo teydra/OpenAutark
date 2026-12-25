@@ -25,8 +25,8 @@ afterEach(async () => { stopRealtime(); await flush(); });
 function device(over: Partial<TalkDeps> = {}, now = false) {
   const done: string[] = [];
   const starts: Array<{ chat: string; there: boolean; answer: (callId: string, more?: object) => void; refuse: (error: Error) => void }> = [];
-  const call = (async (method: string, params: { conversationId?: string; callId?: string; there?: boolean }) => {
-    if (method === 'calls.end') { done.push(`end ${params.callId}`); return { ok: true }; }
+  const call = (async (method: string, params: { conversationId?: string; callId?: string; there?: boolean; dropped?: boolean }) => {
+    if (method === 'calls.end') { done.push(`end ${params.callId}${params.dropped ? ' (nobody hung up)' : ''}`); return { ok: true }; }
     if (method === 'calls.decline') { done.push(`decline ${params.callId}`); return { ok: true }; }
     if (method !== 'calls.start') return { sdp: 'v=0' };
     done.push(`start ${params.conversationId}`);
@@ -174,6 +174,21 @@ test('another chat\'s call is started meanwhile: only that one talks, the first 
   await first;
   assert.equal(realtimeChat.peek(), NEXT);
   assert.deepEqual(d.done, [`start ${CHAT}`, `start ${NEXT}`, 'microphone', 'end call_1']);
+});
+
+test('7.1.19: a newer start in the same chat overtakes one and then finds no voice: the call the first one opened is left, as one nobody hung up', async () => {
+  const d = device({ voice: async () => false });
+  const first = startCall(CHAT, undefined, d.deps);
+  await flush();
+  const second = startCall(CHAT, undefined, d.deps).catch(() => undefined);
+  await flush();
+  d.starts[1]!.refuse(new Error('no voice free'));
+  await second;
+  d.starts[0]!.answer('call_1');
+  await first;
+  await flush();
+  assert.equal(realtimeChat.peek(), null);
+  assert.deepEqual(d.done, [`start ${CHAT}`, `start ${CHAT}`, 'end call_1 (nobody hung up)']);
 });
 
 test('hung up and started again in the same chat: the first start\'s late answer leaves the call to the second, which talks in it', async () => {

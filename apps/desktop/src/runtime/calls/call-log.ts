@@ -61,10 +61,9 @@ export class CallLog {
     this.leave = {
       get s() { return services(); },
       write: (rowId, change) => this.write(rowId, change),
-      record: (conversationId, callId) => this.record(conversationId, callId),
+      record: (conversationId, callId) => this.record(conversationId, callId), who: (deviceKey) => this.who(deviceKey),
       left: (conversationId, callId, device, hungUp, says) => this.note(conversationId, callId, device, true, hungUp, undefined, says),
       out: (callId, device) => this.out(callId, device.key, device.stay), lost: (callId, deviceKey, holder) => this.lost.add(callId, deviceKey, holder),
-      who: (deviceKey) => this.who(deviceKey),
       stay: (callId, deviceKey) => legsOfKey(deviceKey, [this.calls.get(callId), this.guests.get(callId)])[0]?.device.stay,
       here: (callId, deviceKey) => legsOfKey(deviceKey, [this.calls.get(callId), this.guests.get(callId)]).length > 0,
     };

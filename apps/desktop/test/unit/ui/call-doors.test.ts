@@ -77,8 +77,8 @@ async function list(trail: 'again' | 'join') {
   const root = new Node('main');
   draw(root);
   const button = root.all('button').find((one) => (one.attributes.class ?? '').split(' ').includes(trail === 'join' ? 'join' : 'calls-again'));
-  assert.ok(button, 'the entry has its button');
-  return { start, join, tap: () => button.fire('click'), joinMeeting };
+  assert.ok(button, 'the entry has its button'); // Preact names the event 'Click' here: the DOM stand-in has no onclick
+  return { start, join, tap: () => button.fire('Click'), joinMeeting };
 }
 
 test('7.1.19: "Call again" tapped twice calls once, and calls again once the first start is done', async () => {
