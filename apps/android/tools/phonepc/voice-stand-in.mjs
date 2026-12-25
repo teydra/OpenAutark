@@ -1,0 +1,204 @@
+// A voice service that is no model: the realtime socket of a call and the transcription of a dictation, as OpenAI shapes them
+// (apps/desktop/src/runtime/calls/realtime/openai.ts, runtime/voice/transcribe.ts), for voice.mjs.
+// It knows a few sentences by their sound and nothing else. What reaches it is compared with them, so it writes down or answers a
+// sentence only when that sentence really arrived; silence, noise and other words get no text and no answer.
+// Owns: that comparison, both doors, and what was heard at them (`seen`). Never: a real account, key or voice of a person.
+
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { lowPort } from './stand-in.mjs';
+
+export const RATE = 24_000; // PCM16 mono, both ways of a call
+export const LIVE_MODEL = 'stand-in-realtime', HEARING_MODEL = 'stand-in-transcribe';
+const FRAME = RATE / 50; // 20 ms
+const LOUD = 300; // of 32768: far above a quiet room, far below speech
+const QUIET_FRAMES = 40; // 800 ms without speech end a sentence
+const SAME = 0.7; // how alike two sounds are when they are the same sentence; other sentences stay well below
+
+// ---- sound --------------------------------------------------------------------------------------------------------------------
+
+/** The samples of a PCM16 WAV as mono at RATE. */
+export function wavSamples(bytes) {
+  const file = Buffer.from(bytes);
+  if (file.toString('latin1', 0, 4) !== 'RIFF') throw new Error('no WAV file');
+  let rate = 0, channels = 1, data;
+  for (let at = 12; at + 8 <= file.length;) {
+    const name = file.toString('latin1', at, at + 4), size = Math.min(file.readUInt32LE(at + 4), file.length - at - 8);
+    if (name === 'fmt ') { channels = file.readUInt16LE(at + 10); rate = file.readUInt32LE(at + 12); if (file.readUInt16LE(at + 22) !== 16) throw new Error('a WAV that is not PCM16'); }
+    if (name === 'data') data = file.subarray(at + 8, at + 8 + size);
+    at += 8 + size + (size % 2);
+  }
+  if (!data || !rate) throw new Error('a WAV without sound');
+  const count = Math.floor(data.length / 2 / channels), out = new Int16Array(Math.floor(count * RATE / rate));
+  const read = (index) => data.readInt16LE(Math.min(index, count - 1) * 2 * channels);
+  for (let i = 0; i < out.length; i += 1) { const at = i * rate / RATE, low = Math.floor(at); out[i] = Math.round(read(low) + (read(low + 1) - read(low)) * (at - low)); }
+  return out;
+}
+
+/** A WAV of these samples, as a recording is sent. */
+export function wavOf(samples) {
+  const head = Buffer.alloc(44), data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(RATE, 24); head.writeUInt32LE(RATE * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
+/** A room nobody speaks in: never digital silence, which the app rightly calls a dead microphone. */
+export const room = (ms) => Int16Array.from({ length: Math.round(ms * RATE / 1000) }, () => Math.round((Math.random() - 0.5) * 40));
+
+export const joined = (...parts) => { const out = new Int16Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { out.set(part, at); at += part.length; } return out; };
+
+const rms = (samples, from = 0, to = samples.length) => { let sum = 0; for (let i = from; i < to; i += 1) sum += samples[i] ** 2; return Math.sqrt(sum / Math.max(1, to - from)); };
+
+/** How loud four parts of the voice's range are, every 20 ms, on a logarithmic scale: the shape of a sentence, whatever its volume. */
+function shape(samples) {
+  const frames = Math.floor(samples.length / FRAME);
+  return [300, 800, 1800, 3400].map((hz) => {
+    const w = 2 * Math.PI * hz / RATE, alpha = Math.sin(w) / 2, a0 = 1 + alpha, b = alpha / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - alpha) / a0;
+    const row = new Float64Array(frames);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let frame = 0; frame < frames; frame += 1) {
+      let sum = 0;
+      for (let i = frame * FRAME; i < (frame + 1) * FRAME; i += 1) { const x = samples[i], y = b * (x - x2) - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; sum += y * y; }
+      row[frame] = Math.log(20 + Math.sqrt(sum / FRAME));
+    }
+    return row;
+  });
+}
+
+/** From the first loud frame to the last one. */
+function spoken(samples) {
+  let first = -1, last = -1;
+  for (let at = 0; at + FRAME <= samples.length; at += FRAME) if (rms(samples, at, at + FRAME) > LOUD) { if (first < 0) first = at; last = at + FRAME; }
+  return first < 0 ? samples.subarray(0, 0) : samples.subarray(first, last);
+}
+
+/** How alike `part` is to the best place in `whole`: 1 the same, about 0 nothing in common. */
+export function alike(part, whole) {
+  const own = shape(spoken(part)), other = shape(whole), length = own[0].length;
+  if (length < 15 || other[0].length < length * 0.9) return 0;
+  const padded = other.map((row) => { const out = new Float64Array(row.length + 20).fill(Math.log(20)); out.set(row, 10); return out; });
+  let best = 0;
+  for (let shift = 0; shift + length <= padded[0].length; shift += 1) {
+    let sum = 0;
+    own.forEach((row, band) => {
+      let ma = 0, mb = 0, ab = 0, aa = 0, bb = 0;
+      for (let i = 0; i < length; i += 1) { ma += row[i]; mb += padded[band][shift + i]; }
+      ma /= length; mb /= length;
+      for (let i = 0; i < length; i += 1) { const a = row[i] - ma, b = padded[band][shift + i] - mb; ab += a * b; aa += a * a; bb += b * b; }
+      sum += aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+    });
+    best = Math.max(best, sum / own.length);
+  }
+  return best;
+}
+
+/** Any recording as samples: a WAV here, everything else through ffmpeg. */
+async function decoded(bytes) {
+  if (bytes.toString('latin1', 0, 4) === 'RIFF') return wavSamples(bytes);
+  const child = spawn('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-f', 's16le', '-ac', '1', '-ar', String(RATE), 'pipe:1'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const out = [];
+  child.stdout.on('data', (chunk) => out.push(chunk));
+  child.stdin.on('error', () => undefined); child.stdin.end(bytes);
+  await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code) => (code ? reject(new Error(`ffmpeg ended with ${code}`)) : resolve())); });
+  const all = Buffer.concat(out);
+  return new Int16Array(Uint8Array.from(all.subarray(0, all.length - all.length % 2)).buffer);
+}
+
+// ---- the service ----------------------------------------------------------------------------------------------------------------
+
+/** `sentences`: [{ text, samples, answer?: { text, samples } }]. `WebSocketServer`: of the package ws. `key`: the one it lets in.
+ *  `seen`: per recording and per sentence of a call what arrived (seconds, how loud, how alike) and what it was taken for. */
+export async function voiceStandIn({ sentences, WebSocketServer, key, log, host = '127.0.0.1' }) {
+  const seen = { dictated: [], calls: [] };
+  const recognised = (samples) => {
+    const [best] = sentences.map((one) => ({ one, like: alike(one.samples, samples) })).sort((a, b) => b.like - a.like);
+    const what = { s: Number((samples.length / RATE).toFixed(1)), loud: Math.round(rms(samples)), like: Number(best.like.toFixed(2)), text: best.like >= SAME ? best.one.text : '' };
+    return { what, one: what.text ? best.one : undefined };
+  };
+  const allowed = (request) => request.headers.authorization === `Bearer ${key}`;
+
+  const server = http.createServer(async (request, response) => {
+    const answer = (status, body) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
+    try {
+      if (!allowed(request)) return answer(401, { error: { message: 'wrong key' } });
+      if (request.method === 'GET' && request.url.endsWith('/models')) return answer(200, { object: 'list', data: [LIVE_MODEL, HEARING_MODEL].map((id) => ({ id, object: 'model' })) });
+      if (request.method === 'POST' && request.url.endsWith('/audio/transcriptions')) {
+        const form = await new Response(request, { headers: { 'content-type': request.headers['content-type'] } }).formData();
+        const { what } = recognised(await decoded(Buffer.from(await form.get('file').arrayBuffer())));
+        seen.dictated.push(what); log(`   the voice service got a recording: ${JSON.stringify(what)}`);
+        return answer(200, { text: what.text });
+      }
+      return answer(404, { error: { message: 'nothing here' } });
+    } catch (error) { log(`   the voice service failed: ${error.stack ?? error}`); return answer(500, { error: { message: 'failed' } }); }
+  });
+
+  const sockets = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (request, socket, head) => {
+    if (!allowed(request) || !new URL(request.url, 'http://x').pathname.endsWith('/realtime')) { socket.end(`HTTP/1.1 ${allowed(request) ? 404 : 401} no\r\n\r\n`); return; }
+    sockets.handleUpgrade(request, socket, head, (ws) => call(ws));
+  });
+
+  /** One call: sentences are cut out of what streams in, and a known one is written down and answered with its spoken answer. */
+  function call(ws) {
+    const mine = { ms: 0, loudMs: 0, sentences: [], answered: 0, open: true };
+    seen.calls.push(mine); log('   the voice service got a call');
+    const say = (type, more = {}) => ws.send(JSON.stringify({ type, event_id: `event_${++no}`, ...more }));
+    let no = 0, rest = new Int16Array(0), kept = [], quiet = 0, speaking = false;
+    const ended = () => {
+      const heard = joined(...kept), id = `item_${++no}`;
+      kept = []; speaking = false; quiet = 0;
+      const { what, one } = recognised(heard);
+      mine.sentences.push(what); log(`   the voice service heard in the call: ${JSON.stringify(what)}`);
+      say('input_audio_buffer.speech_stopped', { item_id: id });
+      if (!one) return;
+      say('conversation.item.input_audio_transcription.completed', { item_id: id, content_index: 0, transcript: one.text });
+      if (one.answer) respond(one.answer);
+    };
+    const respond = ({ text, samples }) => {
+      const response = { id: `resp_${++no}`, status: 'in_progress' }, item = { response_id: response.id, item_id: `item_${++no}`, output_index: 0, content_index: 0 };
+      say('response.created', { response });
+      for (let at = 0; at < samples.length; at += RATE / 10) {
+        const part = samples.slice(at, at + RATE / 10);
+        say('response.output_audio.delta', { ...item, delta: Buffer.from(part.buffer).toString('base64') });
+      }
+      say('response.output_audio_transcript.done', { ...item, transcript: text });
+      say('response.done', { response: { ...response, status: 'completed', output: [] } });
+      mine.answered += 1;
+    };
+    const frame = (samples) => {
+      const loud = rms(samples) > LOUD;
+      mine.ms += 20; if (loud) mine.loudMs += 20;
+      kept.push(samples);
+      if (!speaking) {
+        kept = kept.slice(-15); // 300 ms before the first loud frame belong to the sentence
+        if (kept.filter((one) => rms(one) > LOUD).length >= 5) { speaking = true; say('input_audio_buffer.speech_started', { item_id: `item_${++no}` }); }
+        return;
+      }
+      quiet = loud ? 0 : quiet + 1;
+      if (quiet >= QUIET_FRAMES || kept.length > 1500) ended();
+    };
+    ws.on('message', (data) => {
+      const event = JSON.parse(String(data));
+      if (event.type === 'input_audio_buffer.append') {
+        const bytes = Buffer.from(event.audio, 'base64');
+        const all = joined(rest, new Int16Array(Uint8Array.from(bytes).buffer));
+        let at = 0;
+        for (; at + FRAME <= all.length; at += FRAME) frame(all.slice(at, at + FRAME));
+        rest = all.slice(at);
+      } else if (event.type === 'session.update') say('session.updated', { session: event.session });
+      else if (event.type === 'response.create' && event.response?.metadata) { // who spoke, or another ask beside the call: not known here
+        const response = { id: `resp_${++no}`, metadata: event.response.metadata };
+        say('response.created', { response: { ...response, status: 'in_progress' } });
+        say('response.done', { response: { ...response, status: 'failed', output: [] } });
+      }
+    });
+    ws.on('error', () => undefined);
+    ws.on('close', () => { mine.open = false; log(`   the call at the voice service ended: ${JSON.stringify({ ...mine, sentences: mine.sentences.length })}`); });
+    say('session.created', { session: { type: 'realtime', model: LIVE_MODEL } });
+  }
+
+  const port = await lowPort();
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
+  return { port, seen, close: () => { for (const ws of sockets.clients) ws.terminate(); server.closeAllConnections(); server.close(); } };
+}

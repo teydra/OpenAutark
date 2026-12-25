@@ -1,0 +1,163 @@
+// The proof that the voice works on a phone with no PC anywhere: the company lives on the phone alone ("Start without a PC"), a line is
+// dictated there and stands in a chat, and an agent there is called, hears a spoken sentence and answers it aloud.
+//   --process     the runtime alone, started the way the app starts it, as in own.mjs; the call goes through the same methods the app's
+//                 page uses (calls.realtimeOpen, …Send, …Pull: apps/desktop/src/ui/chat/call/realtime-call.ts)
+// The voice service is a stand-in that knows a few sentences by their sound (voice-stand-in.mjs): it gives no text and no answer to
+// anything else, and what comes back is compared with the answer it sent. So a green step means that this very sound went the whole way.
+// Beside each step stands its counter-check: a room in which nobody speaks gives no line, no text and no answer.
+// Not shown here: a call over the ChatGPT login (codex-live, WebRTC to a fixed address); that needs a real login.
+// Owns: the sentences, the order of the steps and what must hold after each. Never: a real company, account, key or a person's voice.
+// Run: node voice.mjs --out <empty folder> --process --runtime <folder with app/> --relay <services/remote-relay, for its ws>
+//      --python <python with piper-tts> --voice <a piper voice, .onnx> [--break sound|phone]
+//      --break: to see it fail. sound: nobody speaks where somebody should; phone: the phone's runtime is ended before the steps.
+
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { arg, proof, until } from './company.mjs';
+import { rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
+import { alike, HEARING_MODEL, joined, LIVE_MODEL, RATE, room, voiceStandIn, wavOf, wavSamples } from './voice-stand-in.mjs';
+
+const [out, appRoot, relay, voice] = ['out', 'runtime', 'relay', 'voice'].map((name) => arg(name) && path.resolve(arg(name)));
+const broken = arg('break');
+if (!out || !appRoot || !relay || !voice || !process.argv.includes('--process') || ![undefined, 'sound', 'phone'].includes(broken)) {
+  console.error('usage: node voice.mjs --out <folder> --process --runtime <folder> --relay <folder> --python <python> --voice <onnx> [--break sound|phone]');
+  process.exit(2);
+}
+const { log, fact, step, cleanup, run } = proof(out);
+const need = (ok, what) => { if (!ok) throw new Error(what); };
+
+const TEXTS = {
+  dictated: 'Please buy two bottles of milk and some fresh bread.',
+  asked: 'What is on my list for tomorrow morning?',
+  answer: 'Tomorrow morning you have one appointment, at the dentist, at half past nine.',
+  other: 'The train to the airport leaves from platform seven.', // nobody knows this one
+};
+
+/** Each text spoken by the test voice, as samples. */
+function spokenTexts() {
+  const folder = path.join(out, 'sound'); mkdirSync(folder, { recursive: true });
+  return Object.fromEntries(Object.entries(TEXTS).map(([name, text]) => {
+    const file = path.join(folder, `${name}.wav`);
+    execFileSync(arg('python') ?? 'python3', ['-m', 'piper', '-m', voice, '-f', file, '--', text], { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120_000 });
+    return [name, wavSamples(readFileSync(file))];
+  }));
+}
+
+/** The runtime with a company of its own and no PC, over the pipe the app uses (own.mjs says more about each line). */
+class OnProcess {
+  async begin(model) {
+    const home = path.join(out, 'phone'), data = path.join(home, '.autark'), said = [];
+    mkdirSync(data, { recursive: true });
+    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ devices: { peerPort: 0 } }));
+    const phone = { id: 'dev_testphoneapp', name: 'Test phone', pub: generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x };
+    const running = startRuntime({ appRoot, data, cwd: home, stdin: 'pipe', env: { WORKFORCE_WORKSPACE: path.join(home, 'Workforce'), WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2' },
+      args: ['--peer', 'self', '--attended', '--key-in', '--name', 'Test phone (Linux)', '--own', '--phone', phone.id, '--relay', 'ws://127.0.0.1:9'], says: (line) => said.push(line) });
+    this.running = running;
+    running.child.stdin.on('error', () => undefined);
+    running.child.stdin.write(`${JSON.stringify({ key: randomBytes(32).toString('base64') })}\n${JSON.stringify({ phone })}\n`);
+    await running.ready;
+    const { grant, why } = await until(() => said.find((line) => 'grant' in line), Boolean, 'the phone’s place in the company');
+    need(grant, `no place for the phone: ${why}`);
+    const { port, token } = JSON.parse(readFileSync(path.join(data, 'runtime.json'), 'utf8'));
+    this.call = rpcTo(port, token);
+    need((await useStandIn(this.call, `http://127.0.0.1:${model.port}/v1`)).length, 'the stand-in is no usable model');
+    this.chat = (await this.call('onboarding.start')).conversationId;
+  }
+  /** A recording sent as the page sends one, and the text that comes back, written into the chat. */
+  async dictate(samples) {
+    const file = await this.call('files.upload', { name: 'dictation.wav', mime: 'audio/wav', dataBase64: wavOf(samples).toString('base64') });
+    const { text } = await this.call('voice.transcribe', { fileId: file.id, chatId: this.chat });
+    if (text) await this.call('messages.send', { conversationId: this.chat, body: text });
+    return text;
+  }
+  /** One call: `samples` go in at the speed of speech, and what comes out is gathered until `ms` after the last of them. */
+  async talk(samples, ms) {
+    const { sessionId } = await this.call('calls.realtimeOpen', { conversationId: this.chat });
+    const heard = [], kinds = new Set();
+    let open = true, closed;
+    const pulling = (async () => {
+      for (let after = 0; open;) {
+        const got = await this.call('calls.realtimePull', { sessionId, after });
+        after = got.next;
+        for (const event of got.events) { kinds.add(event.type); if (event.type === 'audio') { const bytes = Buffer.from(event.data, 'base64'); heard.push(new Int16Array(Uint8Array.from(bytes).buffer)); } }
+        if (got.closed) { closed = got.closed; return; }
+      }
+    })();
+    pulling.catch(() => undefined);
+    const all = joined(samples, room(ms)), part = RATE / 10, began = Date.now();
+    for (let at = 0; at < all.length && !closed; at += part) {
+      const chunk = all.slice(at, at + part);
+      await this.call('calls.realtimeSend', { sessionId, audio: Buffer.from(chunk.buffer).toString('base64') });
+      await sleep(Math.max(0, began + (at + part) / RATE * 1000 - Date.now()));
+    }
+    const live = !closed; open = false;
+    await this.call('calls.realtimeClose', { sessionId });
+    await Promise.race([pulling, sleep(30_000)]);
+    need(live, `the call ended by itself: ${closed}`);
+    return { sound: joined(...heard), kinds: [...kinds] };
+  }
+  async close() { if (!this.running) return; writeFileSync(path.join(out, 'phone.log'), this.running.stderr()); if (this.running.child.exitCode === null) this.running.child.kill('SIGKILL'); }
+}
+
+async function main() {
+  const sound = spokenTexts(), key = `stand-in-${randomBytes(8).toString('hex')}`;
+  const { WebSocketServer } = createRequire(path.join(relay, 'package.json'))('ws');
+  const others = Object.keys(sound).flatMap((a, i, all) => all.slice(i + 1).map((b) => alike(sound[a], sound[b])));
+  fact(`the test sentences are alike by at most ${Math.max(...others).toFixed(2)}; the same one counts from 0.70`);
+  const service = await voiceStandIn({ WebSocketServer, key, log, sentences: [
+    { text: TEXTS.dictated, samples: sound.dictated },
+    { text: TEXTS.asked, samples: sound.asked, answer: { text: TEXTS.answer, samples: sound.answer } },
+  ] });
+  cleanup.push(() => service.close());
+  const model = await standIn({ plan: () => [], log });
+  cleanup.push(() => model.close());
+  const phone = new OnProcess();
+  cleanup.push(() => phone.close());
+  const lines = async () => (await phone.call('messages.list', { conversationId: phone.chat, limit: 50 })).map((message) => message.body ?? '');
+  const speak = (samples) => (broken === 'sound' ? room(samples.length / RATE * 1000) : joined(room(400), samples, room(400)));
+
+  await step('a company on the phone alone, with a voice service', async () => {
+    await phone.begin(model);
+    const pcs = (await phone.call('devices.list')).filter((device) => device.status !== 'revoked' && device.kind === 'pc');
+    need(pcs.length === 1, `the company has ${pcs.length} PCs, not this phone alone`);
+    const account = await phone.call('accounts.add', { provider: 'compatible', label: 'Voice stand-in', apiKey: key, baseUrl: `http://127.0.0.1:${service.port}/v1` });
+    const id = account.id ?? account.account?.id;
+    need(id, `the voice service was not added: ${JSON.stringify(Object.keys(account))}`);
+    await phone.call('settings.update', { routing: { allowPaidFallback: true, voice: `${id}:${LIVE_MODEL}`, stt: `${id}:${HEARING_MODEL}` }, voice: { realtime: 'auto', engine: 'gpt-realtime' } });
+    fact('a company with the phone as its only PC; no meeting server; calls and dictation go to a voice service that knows two sentences');
+  }, true);
+  if (broken === 'phone') { phone.running.child.kill('SIGKILL'); fact('--break phone: the phone’s runtime was ended'); }
+
+  await step('an agent on the phone is called and answers aloud', async () => {
+    const { sound: back, kinds } = await phone.talk(speak(sound.asked), 9000);
+    const like = alike(sound.answer, back);
+    need(like >= 0.95, `${(back.length / RATE).toFixed(1)} s of sound came back, ${like.toFixed(2)} like the answer; events: ${kinds.join(', ') || 'none'}; the service heard ${JSON.stringify(service.seen.calls.at(-1)?.sentences ?? [])}`);
+    await until(lines, (all) => Array.isArray(all) && all.includes(TEXTS.asked) && all.includes(TEXTS.answer), 'both lines of the call in the chat', 20_000);
+    fact(`called: the spoken question reached the voice service, ${(back.length / RATE).toFixed(1)} s of its spoken answer came back (${like.toFixed(2)} like it), and both lines stand in the chat`);
+  });
+
+  await step('a line is dictated and stands in the chat', async () => {
+    const text = await phone.dictate(speak(sound.dictated));
+    need(text === TEXTS.dictated, `the dictation came back as ${JSON.stringify(text)}; the service heard ${JSON.stringify(service.seen.dictated)}`);
+    need((await lines()).includes(TEXTS.dictated), 'the dictated line is not in the chat');
+    fact('dictated: the recording became its text, and the line stands in the chat');
+  });
+
+  await step('nobody speaks, or somebody says what the service does not know: nothing comes back', async () => {
+    const before = (await lines()).length;
+    for (const [what, samples] of [['a quiet room', room(4000)], ['another sentence', joined(room(400), sound.other, room(400))]]) {
+      const { sound: back } = await phone.talk(samples, 4000);
+      need(!back.length, `${what} got ${(back.length / RATE).toFixed(1)} s of an answer in the call`);
+      const text = await phone.dictate(samples);
+      need(!text, `${what} was dictated as ${JSON.stringify(text)}`);
+    }
+    const after = await lines();
+    need(!after.slice(before).some((line) => Object.values(TEXTS).includes(line)), 'a line nobody said stands in the chat');
+    fact('a quiet room and an unknown sentence: no answer in the call, no text from the dictation, no line in the chat');
+  });
+}
+
+await run(main, 15);
