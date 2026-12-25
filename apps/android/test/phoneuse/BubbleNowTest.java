@@ -42,6 +42,7 @@ public final class BubbleNowTest {
         lines();
         plain();
         goesTo();
+        cameBack(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"));
         wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"));
         System.out.println("BubbleNowTest: " + assertions + " checks passed.");
     }
@@ -157,6 +158,20 @@ public final class BubbleNowTest {
         equal(Json.map("chat", "ch_1", "name", "Chat"), BubbleNow.to(BubbleNow.Row.chat("ch_1", "", "", 0)), "a chat");
     }
 
+    /** The PC can be reached again: the open list that said it could not is read once more, and no other. */
+    private static void cameBack(String button) {
+        check(BubbleNow.again("Autark is not reachable right now.", true, true, false), "a problem stands and the PC is back: the list loads");
+        check(!BubbleNow.again(null, true, true, false), "no problem stands: nothing is read again");
+        check(!BubbleNow.again("Autark is not reachable right now.", false, true, false), "the way ended: nothing to read from");
+        check(!BubbleNow.again("Autark is not reachable right now.", true, false, false), "a closed or locked area reads nothing");
+        check(!BubbleNow.again("Autark is not reachable right now.", true, true, true), "an open row stays as it is");
+        String back = method(button, "private void cameBack()");
+        check(back.contains("BubbleNow.again(quickProblem, link != null && link.reachable(), open, openRow != null)) reload();") && back.contains("BubbleLock.readable(locked())"), "it reads the list that stands open");
+        check(!back.contains("field") && !back.contains("closeRow") && !back.contains("post"), "and touches neither the text field nor a row");
+        check(button.split("cameBack", -1).length == 4 && button.contains("main.post(this::waitsChanged); main.post(this::cameBack); });") && button.contains("{ main.post(this::sync); main.post(this::cameBack); };"),
+                "only the way to the PC calls it, on the main thread: a failed look never does, so nothing goes round");
+    }
+
     private static void wiring(String button) {
         // words, an opened row and Done only on an unlocked phone; the lock, another company and the folding panel close the row
         String load = method(button, "private void loadQuick()");
@@ -189,7 +204,9 @@ public final class BubbleNowTest {
         check(heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("sendRow = null;") && !heard.contains("openRow"), "dictated words go where the tap said");
         String dropped = method(button, "private void dropSend()");
         check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
-        String submit = method(button, "private void submit(String text,");
+        String handed = method(button, "private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at) {");
+        check(handed.contains("submit(text, picture, to, toPlace, tapped, at, ") && !handed.contains("openRow"), "the row and its company go along to where the line is sent");
+        String submit = method(button, "private void submit(String text, TodoPost.Page picture, BubbleNow.Row to, String toPlace, List<String> tapped, long at, Map<String, Object> state, boolean same) {");
         check(submit.contains("String company = to == null ? company() : toPlace;") && !submit.contains("openRow"), "a line goes to the company the row is from");
         String put = method(button, "private Outbox.Entry put(");
         check(put.contains("SDK_INT < 30 && (to == null || !to.people)) body"), "nobody else reads about a missing picture");

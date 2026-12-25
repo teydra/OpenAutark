@@ -9,10 +9,11 @@ import type { AddLineResult } from '../../shared/model/task-center.ts';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { DayView } from '../lib/day-store.ts';
-import type { PhraseChoice } from '../../shared/model/task-line.ts';
+import { linesOf, type PhraseChoice } from '../../shared/model/task-line.ts';
 import { newId } from '../../shared/ids.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import { pickedScope } from '../lib/local-file-store.ts';
+import { UploadRefused } from '../lib/files.ts';
 import { isLocalFile } from '../lib/local-files.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -31,16 +32,24 @@ export async function act(call: () => Promise<TaskView>, failed: string): Promis
   return view;
 }
 
-/** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: nothing stood.
+/** The PC will never take it as it is: another try with the same words is refused again. */
+export const refusedForGood = (error: unknown): boolean =>
+  error instanceof UploadRefused || (error instanceof RpcError && ['bad_request', 'forbidden', 'not_found'].includes(error.code));
+
+/** The raw text goes to the one task door. Answers the tasks that stand, the lines that did not and whether the files reached none (`keepFiles`); undefined: not known.
  *  A lost answer says nothing about the PC: `wait` may take the line under the same id, then it answers 'waits'. */
 export async function sendLine(
-  text: string, choice: PhraseChoice, files: readonly Attachment[] = [], marks?: TextMarks, wait?: (id: string) => Promise<boolean>,
+  text: string, choice: PhraseChoice, files: readonly Attachment[] = [], marks?: TextMarks, wait?: (id: string) => Promise<boolean>, id = newId('up'),
 ): Promise<AddLineResult | 'waits' | undefined> {
-  const id = newId('up');
   return attempt<AddLineResult | 'waits'>(async () => {
     try { return await postLine(id, text, choice, files, marks); }
     catch (error) {
       if (error instanceof RpcError && error.code === 'unavailable' && await wait?.(id)) return 'waits';
+      if (refusedForGood(error)) {
+        toastError(error, 'Could not add it');
+        const rows = linesOf(text);
+        return { tasks: [], failed: rows.length > 1 ? rows.map(({ line }) => line) : [text], keepFiles: true };
+      }
       throw error;
     }
   }, 'Could not add it');
