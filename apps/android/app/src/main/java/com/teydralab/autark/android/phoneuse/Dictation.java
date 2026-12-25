@@ -254,7 +254,7 @@ final class Dictation {
     void patient() { patient = true; check.patient(); }
 
     /** The phone itself speaks: what the microphone hears now is not the person, and no part of the take. */
-    void deaf(boolean on) { deaf = on; }
+    void deaf(boolean on) { deaf = on; mic.own(on); }
 
     /** Whether somebody meant this take: any but one from the words, and that one once its first seconds held them. */
     boolean sure() { return !called || confirmed; }

@@ -218,12 +218,12 @@ async function main() {
       need(calls.length === 1 && calls[0].callId === id && calls[0].state === 'running', `${id} did not survive until redial`);
     };
 
-    // killed() sleeps three seconds: hold the way back shut until we have seen the old link gone.
+    // The kill goes first: the direct link's end reaches the PC only while the phone still has a network. Android starts
+    // the service again a second later or more; by then the way back is shut, until we have seen the old link gone.
     const cut = Date.now();
     phone.cable.cut(true);
     try {
-      await shell('svc wifi disable; svc data disable'); // a pinned PC is reachable directly, not just over the relay
-      await phone.killed();
+      await phone.killed('sleep 0.5; svc wifi disable; svc data disable'); // a pinned PC is reachable directly, not just over the relay
       await until(phones, (ids) => Array.isArray(ids) && !ids.includes(device), 'the old phone link to go', 10_000);
       await stillRunning();
     } finally {
