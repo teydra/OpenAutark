@@ -236,6 +236,39 @@ test('they go on too when the link breaks after every answer: that they are next
   assert.equal(files(b), files(a));
 });
 
+test('an answer with the other lines that never comes holds the chats back for one run at most', async () => {
+  const { net, a, b, chats } = company();
+  link(a, b);
+  await settle();
+  const all = files(b);
+  let broken = 0, breaks = true;
+  const serve = a.handlers.get(PULL_METHOD)!;
+  a.handlers.set(PULL_METHOD, async (params, from) => {
+    const page = await serve(params, from) as Page;
+    if (!breaks || page.chats) return page;
+    broken++;
+    net.part(a, b);
+    throw new Error('the link broke');
+  });
+  const back = async () => { net.together(a, b); a.sync.core.online(b.id); b.sync.core.online(a.id); await settle(); };
+  net.part(a, b);
+  // More than one answer holds: with less to send there is one answer for everything.
+  for (let n = 0; n < 3 * PAGE; n++) a.h.db.run('INSERT INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?)', [hex(1_000 + n), 'notes.txt', 'text/plain', 10, a.h.clock.now()]);
+  for (let n = 0; n < 8; n++) {
+    a.h.clock.advance(1_000);
+    a.h.chats.send({ conversationId: chats[n % chats.length], authorId: 'ag_mara', authorKind: 'agent', body: `Meanwhile ${n}` });
+    await back();
+    assert.equal(broken, n + 1, 'every link broke on the other lines');
+    if (n) assert.ok(bodies(b, chats[(n - 1) % chats.length]).includes(`Meanwhile ${n - 1}`), `line ${n - 1} is here with the second link at the latest`);
+  }
+  assert.equal(files(b), all, 'and none of the other lines came');
+
+  breaks = false;
+  await back();
+  assert.equal(files(b), files(a));
+  for (const chat of chats) assert.deepEqual(bodies(b, chat), bodies(a, chat));
+});
+
 test('later rounds pass only the chats where something changed', async () => {
   const { net, a, b, chats, says, read } = company();
   for (let i = 0; i < 20; i++) a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human', title: `Quiet ${i}` });

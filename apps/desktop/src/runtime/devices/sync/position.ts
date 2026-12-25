@@ -29,9 +29,18 @@ export const POSITION_NS = 'sync.pos';
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
  * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts). `others`: a round through them
  * has ended and the other lines have the next answer (chats-run.ts), so they move on however much is written meanwhile –
- * kept here, as a link may break after every answer.
+ * kept here, as a link may break after every answer, until a run has started with them (othersNext).
  */
 export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; chats?: ChatsPlace; others?: true }
+
+/**
+ * A run starts with the other lines, and their turn is used up: when that answer never comes, the run after it starts with
+ * the chats again. Written into what is saved: the marks positionOf set are saved with an answer only.
+ */
+export function othersNext(kv: KvRepo, peer: string, at: number): void {
+  const saved = kv.get<Position>(POSITION_NS, peer);
+  if (saved?.others) kv.set(POSITION_NS, peer, { ...saved, others: undefined } satisfies Position, at);
+}
 
 /**
  * What a pull from `peer` starts with. One an older app saved asks by key, along with the rest, for what that app passed

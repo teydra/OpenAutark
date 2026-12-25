@@ -33,7 +33,7 @@ import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
 import { Looks } from './looks.ts';
-import { moved, POSITION_NS, positionOf, type Position } from './position.ts';
+import { moved, othersNext, POSITION_NS, positionOf, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
 import { Stuck } from './stuck.ts';
 import { needsSwitch } from './switch.ts';
@@ -390,6 +390,7 @@ export class DeviceSync {
     if (!this.greeted.has(id)) { await takeLists(this, id); this.greeted.add(id); } // the numbers lists first (lists.ts)
     const kv = new KvRepo(this.s.db);
     let position = positionOf(kv, peer, this.numbers.users().filter((user) => user.kind === 'human').map((user) => user.ref), this.self()?.user, this.s.db);
+    if (position.others) othersNext(kv, id, this.s.clock.now());
     for (let asked = false; ;) {
       const who = current() ? this.who(id) : undefined;
       if (!who) return [];
