@@ -310,11 +310,14 @@ public final class LeavingTest {
             return heard;
         }
 
-        /** The direct way opens, and the page moves to it. */
+        /** The direct way opens, and the page moves to it. The phone's channel is direct a moment before the page has it: a tunnel cut in
+         *  between is still the page's own, and it rightly hears down and up. So this waits for the app's word, then for the end of that step (settleNow: one gate). */
         void move() throws Exception {
+            int before = said.size();
             port = new FakePeer(pc.seed, asks ? 0 : address);
             Door.nets = () -> Collections.singletonList(new int[] { DirectPipe.ipv4("http://127.0.0.1:1"), 24 });
-            check(until(() -> direct() && port.stood.get() == 1), "the page moves to the direct way (" + way + "): " + said);
+            check(until(() -> direct() && port.stood.get() == 1 && saidDirectly(before)), "the page moves to the direct way (" + way + "): " + said);
+            connection.settleNow();
         }
 
         /** What the device got back on its tunnels, in order. */
@@ -323,6 +326,11 @@ public final class LeavingTest {
         /** The log holds the end of a channel, with its way and why. */
         boolean ended(String how) {
             synchronized (said) { return said.stream().anyMatch(line -> line.matches("channel to .+ ended \\d+ ms after its handshake, " + how)); }
+        }
+
+        /** The app said, after its first `from` lines, that it is connected directly. */
+        private boolean saidDirectly(int from) {
+            synchronized (said) { return said.subList(from, said.size()).stream().anyMatch(line -> line.startsWith("true Connected to Phone A directly")); }
         }
 
         boolean direct() { PeerChannel used = connection.used(); return used != null && used.direct(); }
