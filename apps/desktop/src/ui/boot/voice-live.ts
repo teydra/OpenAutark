@@ -8,7 +8,8 @@
 // break the app brings the page back to that PC, relay/PcLinks.java; sent on change, when a port arrives and when the page shows again).
 // 7.1.13: the app hears of a call from its tap on, before any voice: its start may wait for a broken link, and a hang-up on the
 // phone's bubble or its call notice must reach it. `starting` says that no voice is there yet: the app takes the phone's sound
-// (other sound pauses, call mode, loudspeaker) only when the word goes. The desktop window and the floating bubble still follow the voice itself.
+// (other sound pauses, call mode, loudspeaker) only when the word goes. The desktop window and the floating bubble still follow the voice
+// itself, the window also a stopped take until its words are there (boot/desktop.ts).
 // Beside it the call the page holds, as the floating bubble shows it (bubbleCall).
 // Owns: the rule what counts as live, which chat is the call, and reporting both on change. Never: starts or stops
 // voice, or reads the page's stores itself (the sources come in).

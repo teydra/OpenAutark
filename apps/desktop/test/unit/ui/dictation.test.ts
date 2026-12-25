@@ -23,7 +23,7 @@ import { parseWav } from '../../../src/shared/voice/wav.ts';
 
 const ID = 'a'.repeat(64);
 
-function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean } = {}) {
+function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean } = {}) {
   const log: string[] = [];
   const befores: Array<string | undefined> = [];
   const held: string[] = [];
@@ -55,6 +55,7 @@ function setup(options: { text?: string; transcribeError?: unknown; openGate?: P
     hold: async (blob, name, owner) => { held.push(`${name}|${owner ?? '-'}`); return { key: `k${held.length}`, name, size: blob.size, at: clock, ...(owner ? { owner } : {}) }; },
     drop: (key) => { dropped.push(key); },
     notice: (note) => { notices.push(note); },
+    ...(options.direct ? { direct: { ready: () => true, hear: async () => 'heard here' } } : {}),
   };
   return {
     dictation: new Dictation(deps), log, uploads, befores, held, dropped, notices,
@@ -221,33 +222,107 @@ test('a voice message asks for the sound: every voiced piece in one WAV, only wh
   assert.deepEqual([t.notices, missing.notices], [[], []]);
 });
 
-test('a long voice message comes along as a compact file, twelve minutes as well; its pieces are still heard as WAVs', async () => {
+/** A page that can encode: a packet of `size` bytes per second of sound; `fails`: every encoder breaks; `hangs`: none gets done before release(). */
+function encodingPage({ size = 80, fails = false, hangs = false } = {}) {
   const globals = globalThis as unknown as Record<string, unknown>;
+  type Chunk = { byteLength: number; copyTo(target: Uint8Array): void };
+  const seen = { given: 0, open: 0 };
+  let release = () => { /* set below */ };
+  const released = new Promise<void>((resolve) => { release = resolve; });
   globals.AudioData = class { close() { /* nothing held */ } };
   globals.AudioEncoder = class {
     static async isConfigSupported() { return { supported: true }; }
     state = 'configured';
-    encodeQueueSize = 0;
-    private readonly output: (chunk: { byteLength: number; copyTo(target: Uint8Array): void }) => void;
-    constructor(init: { output: (chunk: { byteLength: number; copyTo(target: Uint8Array): void }) => void }) { this.output = init.output; }
+    private readonly output: (chunk: Chunk) => void;
+    constructor(init: { output: (chunk: Chunk) => void }) { this.output = init.output; seen.open += 1; }
     configure() { /* nothing to set */ }
-    encode() { this.output({ byteLength: 80, copyTo: (target) => { target.fill(1); } }); }
-    async flush() { /* all given out */ }
-    close() { this.state = 'closed'; }
+    encode() {
+      if (fails) throw new Error('codec is closed');
+      seen.given += 1;
+      this.output({ byteLength: size, copyTo: (target) => { target.fill(1); } });
+    }
+    async flush() { if (hangs) await released; }
+    close() { this.state = 'closed'; seen.open -= 1; }
   };
+  return { seen, release, restore: () => { delete globals.AudioEncoder; delete globals.AudioData; } };
+}
+const minutes = async (t: ReturnType<typeof setup>, count: number) => { await t.dictation.start(); for (let minute = 0; minute < count; minute++) t.speak(60); };
+
+test('a long voice message comes along as a compact file, twelve minutes as well; its pieces are still heard as WAVs', async () => {
+  const page = encodingPage();
   try {
     const long = setup();
-    await long.dictation.start();
-    for (let minute = 0; minute < 12; minute++) long.speak(60);
+    await minutes(long, 12);
+    for (let turn = 0; turn < 50 && !page.seen.given; turn++) await tick();
+    assert.ok(page.seen.given > 0, 'encoded while the person still speaks');
     const { sound, text } = await long.dictation.finish('en', { sound: true });
     assert.deepEqual([sound?.blob.type, !!text, long.notices], ['audio/ogg', true, []]);
     assert.match(sound!.name, /^Dictation .+\.ogg$/);
+    assert.deepEqual([page.seen.given, page.seen.open], [720, 0], 'every second once, the encoder closed');
     assert.deepEqual([...new Set(long.uploads.map(({ blob }) => blob.type))], ['audio/wav']);
     const short = setup();
     await short.dictation.start();
     short.speak(20);
     assert.equal((await short.dictation.finish('en', { sound: true })).sound?.blob.type, 'audio/wav', 'a short one stays the WAV it is');
-  } finally { delete globals.AudioEncoder; delete globals.AudioData; }
+    const gone = setup();
+    await minutes(gone, 5);
+    for (let turn = 0; turn < 50 && !page.seen.open; turn++) await tick();
+    assert.equal(page.seen.open, 1);
+    gone.dictation.cancel();
+    assert.equal(page.seen.open, 0, 'a discarded take closes its encoder');
+  } finally { page.restore(); }
+});
+
+test('a voice message whose compact file does not come stays the WAV it is, and only one too large for a file goes without its sound', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [why, options] of [['an encoder that breaks', { fails: true }], ['one that never gets done', { hangs: true }], ['a compact file over 20 MB', { size: 30_000 }]] as const) {
+    const page = encodingPage(options);
+    try {
+      for (const length of [5, 12]) {
+        const take = setup();
+        await minutes(take, length);
+        let done = false;
+        const finished = take.dictation.finish('en', { sound: true }).finally(() => { done = true; });
+        for (let turn = 0; turn < 20_000 && !done; turn++) { await new Promise((resolve) => { setImmediate(resolve); }); if ('hangs' in options) t.mock.timers.tick(1_000); }
+        const { sound, text } = await finished;
+        const small = length === 5 ? ('size' in options ? 'audio/ogg' : 'audio/wav') : undefined;
+        assert.deepEqual([sound?.blob.type, !!text, take.notices], [small, true, small ? [] : [TOO_LONG_NOTE]], `${why}, ${length} minutes`);
+        if (small === 'audio/wav') assert.equal(parseWav(new Uint8Array(await sound!.blob.arrayBuffer())).samples.length, 5 * 60 * 16_000, 'all of it');
+      }
+      assert.equal(page.seen.open, 0, `${why}: closed`);
+    } finally { page.restore(); }
+  }
+});
+
+test('sent from a page out of view: a message too large as a WAV waits for its compact file, a smaller one goes as the WAV', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { hidden: true } });
+  const page = encodingPage({ hangs: true });
+  try {
+    for (const [length, type] of [[5, 'audio/wav'], [12, undefined]] as const) {
+      const take = setup();
+      await minutes(take, length);
+      let sent: string | undefined;
+      const finished = take.dictation.finish('en', { sound: true }).then(({ sound }) => { sent = sound?.blob.type ?? 'none'; });
+      for (let second = 0; second < 60; second++) { for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => { setImmediate(resolve); }); t.mock.timers.tick(1_000); }
+      assert.equal(sent, type, `${length} minutes, a minute after Send`);
+      if (type) continue;
+      page.release();
+      await finished;
+      assert.deepEqual([sent, take.notices], ['audio/ogg', []]);
+    }
+  } finally { page.restore(); Reflect.deleteProperty(globalThis, 'document'); }
+});
+
+test('a stopped take that is heard again by the phone itself stays a WAV while that fits; elsewhere it is compact', async () => {
+  const page = encodingPage();
+  try {
+    for (const [direct, length, type] of [[true, 5, 'audio/wav'], [true, 12, 'audio/ogg'], [false, 5, 'audio/ogg']] as const) {
+      const take = setup({ direct });
+      await minutes(take, length);
+      assert.equal((await take.dictation.finish('en', { sound: 'quiet' })).sound?.blob.type, type, `${direct ? 'the phone hears' : 'the PC hears'}, ${length} minutes`);
+    }
+  } finally { page.restore(); }
 });
 
 test('with the link down the pieces are held in the page (for the draft); a discarded take drops them', async () => {
@@ -359,11 +434,11 @@ test('a piece without voice (room noise, silence) is asked once, then neither up
 });
 
 // Until 0.3.28 pieces went up as Ogg or WAV by what a plan had taken before. That stays gone; since 25.12.2026 (owner) only the finished long voice message is compact.
-test('the pieces have one recording path: no Ogg switch, no remembered plan flag, no refusal clock; only soundOf() asks for a compact file', async () => {
+test('the pieces have one recording path: no Ogg switch, no remembered plan flag, no refusal clock; only the whole take goes compact', async () => {
   const { readFileSync, existsSync } = await import('node:fs');
   const dictation = readFileSync(new URL('../../../src/ui/lib/dictation.ts', import.meta.url), 'utf8').replace(/^\/\/[^\r\n]*/gm, '');
   for (const word of ['oggOpus', 'compactRefused', 'planHeard', 'wf.dictationPlanHeard', 'audio/ogg', 'localStorage']) assert.ok(!dictation.includes(word), `${word} is gone from dictation.ts`);
-  assert.equal(dictation.split('compactSound(').length - 1, 1, 'one call, for the whole message');
+  assert.equal(dictation.split('new CompactTake(').length - 1, 1, 'one per take, for the whole message');
   assert.equal(existsSync(new URL('../../../src/ui/lib/dictation-memory.ts', import.meta.url)), false);
 });
 test('hear() transcribes a stored file again (Transcribe again)', async () => {

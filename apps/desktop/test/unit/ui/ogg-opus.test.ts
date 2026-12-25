@@ -1,13 +1,14 @@
 // A long voice message as Ogg Opus (src/ui/lib/ogg-opus.ts): packet lengths from the TOC byte, the identification header,
 // Ogg pages read back with an independent CRC (BOS/EOS, one serial, sequence numbers, lacing, granule positions with
-// the padding trimmed), and the encoder call against a fake WebCodecs AudioEncoder: a second per AudioData across
-// the parts' borders, the config, a full queue waited for, and undefined (a WAV then) without an encoder, without Opus,
-// after an encoder error, with an encoder that stands still, or for a take that is short enough as a WAV.
-// Owns: these assertions only. Never: a real encoder (measured in Chrome: the numbers stand in ogg-opus.ts).
+// the padding trimmed), the bar heights in the comment header, the encoder call against a fake WebCodecs AudioEncoder (a
+// second per AudioData across the parts' borders, the config, every AudioData closed), and a take encoded while it is
+// spoken: started again after an encoder that broke, and undefined (a WAV then) without an encoder, without Opus, after an
+// error, with an encoder that is not done in time (in view, out of view, frozen), once cancelled, or for a take that is short enough as a WAV.
+// Owns: these assertions only. Never: a real encoder (measured in Chrome).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPACT_FROM, OPUS_BITRATE, OPUS_COMPLEXITY, compactSound, oggOpus, oggPages, opusHead, opusSamples } from '../../../src/ui/lib/ogg-opus.ts';
+import { COMPACT_FROM, COMPACT_WITHIN_MS, CompactTake, HIDDEN_WITHIN_MS, LEVELS, OPUS_BITRATE, OPUS_COMPLEXITY, oggOpus, oggPages, opusHead, opusSamples, writtenLevels } from '../../../src/ui/lib/ogg-opus.ts';
 
 /** Ogg's CRC bit by bit (polynomial 0x04c11db7, no reflection, start 0): independent of the table in the code. */
 function crcBits(bytes: Uint8Array): number {
@@ -88,13 +89,29 @@ test('the Ogg file: header pages, then audio pages of a second each with their g
   assert.deepEqual(read.slice(2).flatMap((page) => page.packets), packets, 'every packet back in order, the long ones across lacing values');
 });
 
-/** A fake WebCodecs pair: what the encoder was configured with and given, and one 20 ms packet per 320 input frames. */
-function fakeCodecs(options: { supported?: boolean; failFlush?: boolean; failEncode?: boolean; hang?: boolean; slow?: boolean } = {}) {
-  const seen = { config: undefined as unknown, data: [] as Array<{ format: string; frames: number; rate: number; timestamp: number; bytes: number }>, closed: 0, queued: 0 };
+test('the comment header carries the bar heights, and only such a file gives them back', () => {
+  const peaks = Array.from({ length: 2 * LEVELS }, (_, second) => second + 1);
+  const file = (levels?: number[]) => new Uint8Array(oggPages([new Uint8Array(40).fill(toc(9))], opusHead(312, 16_000), 320, 16_000, levels).flatMap((page) => [...page]));
+  const tags = pages(file(peaks))[1].packets[0];
+  const view = new DataView(tags.buffer, tags.byteOffset);
+  assert.deepEqual([view.getUint32(8, true), String.fromCharCode(...tags.subarray(12, 18)), view.getUint32(18, true)], [6, 'Autark', 1], 'the vendor, then one comment');
+  assert.equal(view.getUint32(22, true), tags.length - 26, 'the comment fills the rest of the packet');
+  assert.deepEqual(writtenLevels(file(peaks)), Array.from({ length: LEVELS }, (_, bar) => Math.round(((2 * bar + 2) / (2 * LEVELS)) * 255)), 'the loudest second of each stretch, against the loudest of all');
+  assert.deepEqual(writtenLevels(file([0, 0])), new Array(LEVELS).fill(0), 'silence, and fewer seconds than bars');
+  assert.equal(writtenLevels(file()), undefined, 'an Ogg file without them');
+  assert.equal(writtenLevels(new TextEncoder().encode(`RIFF AUTARK_LEVELS=${'ff'.repeat(LEVELS)}`)), undefined, 'no Ogg file');
+  assert.equal(writtenLevels(new Uint8Array()), undefined);
+});
+
+/** A fake WebCodecs pair: what the encoders were configured with and given, and one 20 ms packet per 320 input frames.
+ *  `breakAt`: the first encoder breaks at this piece of data; `hang`: a flush waits for release(), and close() rejects it as the real one does. */
+function fakeCodecs(options: { supported?: boolean; failFlush?: boolean; failEncode?: boolean; breakAt?: number; hang?: boolean } = {}) {
+  const seen = { config: undefined as unknown, data: [] as Array<{ format: string; frames: number; rate: number; timestamp: number; bytes: number }>, open: 0, encoders: 0, closed: 0, flushing: false };
+  let release: () => void = () => undefined;
   class FakeAudioData {
     readonly init: AudioDataInit;
-    constructor(init: AudioDataInit) { this.init = init; seen.data.push({ format: init.format, frames: init.numberOfFrames, rate: init.sampleRate, timestamp: init.timestamp, bytes: (init.data as Uint8Array).byteLength }); }
-    close() { /* nothing held */ }
+    constructor(init: AudioDataInit) { this.init = init; seen.open += 1; seen.data.push({ format: init.format, frames: init.numberOfFrames, rate: init.sampleRate, timestamp: init.timestamp, bytes: (init.data as Uint8Array).byteLength }); }
+    close() { seen.open -= 1; }
   }
   type Output = (chunk: { byteLength: number; copyTo(target: Uint8Array): void }) => void;
   class FakeAudioEncoder {
@@ -102,27 +119,45 @@ function fakeCodecs(options: { supported?: boolean; failFlush?: boolean; failEnc
     state = 'unconfigured';
     private readonly output: Output;
     private pending = 0;
-    encodeQueueSize = 0;
-    constructor(init: { output: Output; error: (error: Error) => void }) { this.output = init.output; }
+    private given = 0;
+    private abort: (error: Error) => void = () => undefined;
+    private readonly first = seen.encoders === 0;
+    constructor(init: { output: Output; error: (error: Error) => void }) { this.output = init.output; seen.encoders += 1; }
     configure(config: AudioEncoderConfig) { seen.config = config; this.state = 'configured'; }
     encode(data: FakeAudioData) {
-      if (options.failEncode) throw new Error('codec is closed');
-      if (options.slow) { this.encodeQueueSize += 1; seen.queued = Math.max(seen.queued, this.encodeQueueSize); setTimeout(() => { this.encodeQueueSize -= 1; }, 1); }
+      this.given += 1;
+      if (options.failEncode || this.state === 'closed' || (this.first && this.given === options.breakAt)) throw new Error('codec is closed');
       this.pending += data.init.numberOfFrames;
       for (; this.pending >= 320; this.pending -= 320) this.output({ byteLength: 60, copyTo: (target) => { target.fill(1); target[0] = toc(9); } });
     }
     async flush() {
       if (options.failFlush) throw new Error('encoder broke');
-      if (options.hang) await new Promise(() => undefined);
+      if (this.state === 'closed') throw new Error('InvalidStateError'); // as the specification has it
+      if (options.hang) await new Promise<void>((resolve, reject) => { seen.flushing = true; release = resolve; this.abort = reject; });
       if (this.pending) { this.output({ byteLength: 60, copyTo: (target) => { target.fill(1); target[0] = toc(9); } }); this.pending = 0; }
     }
-    close() { this.state = 'closed'; seen.closed += 1; }
+    close() { this.state = 'closed'; seen.closed += 1; this.abort(new Error('closed')); }
   }
   const globals = globalThis as unknown as Record<string, unknown>;
   globals.AudioEncoder = FakeAudioEncoder;
   globals.AudioData = FakeAudioData;
-  return { seen, restore: () => { delete globals.AudioEncoder; delete globals.AudioData; } };
+  return { seen, release: () => release(), restore: () => { delete globals.AudioEncoder; delete globals.AudioData; } };
 }
+
+/** Lets what is under way go on until `there` (without timers: a test may hold those). */
+async function until(there: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 20_000 && !there(); turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.ok(there(), 'it came to that');
+}
+
+const MINUTE = new Blob([new Uint8Array(32_000 * 60)]);
+/** `minutes` of a take, piece by piece. */
+function spoken(minutes: number): CompactTake {
+  const compact = new CompactTake(16_000);
+  for (let minute = 0; minute < minutes; minute += 1) compact.add(MINUTE);
+  return compact;
+}
+const lastGranule = async (file: Blob) => pages(new Uint8Array(await file.arrayBuffer())).at(-1)!.granule;
 
 /** `frames` of PCM16 in 32 ms blocks, then an odd 3-byte block (its half sample is dropped). */
 function take(frames: number): Blob[] {
@@ -143,36 +178,133 @@ test('oggOpus encodes the sound a second per AudioData with the page\'s own enco
     const read = pages(new Uint8Array(await blob.arrayBuffer()));
     assert.equal(new DataView(read[0].packets[0].buffer).getUint16(10, true), 312, 'its own pre-skip in 48 kHz samples');
     assert.equal(read.at(-1)!.granule, 312 + 40_001 * 3, 'ends where the sound ends');
-    assert.equal(codecs.seen.closed, 1, 'the encoder is closed');
+    assert.deepEqual([codecs.seen.closed, codecs.seen.open], [1, 0], 'the encoder is closed, and so is every AudioData');
   } finally { codecs.restore(); }
 });
 
-test('without an encoder, without Opus, after an encoder error or with one that stands still there is no compact file (the message stays a WAV)', async () => {
-  assert.equal(await oggOpus(take(16_000), 16_000), undefined, 'no AudioEncoder here');
-  for (const [options, closed] of [[{ supported: false }, 0], [{ failFlush: true }, 1], [{ failEncode: true }, 1], [{ hang: true }, 1]] as const) {
-    const codecs = fakeCodecs(options);
-    try {
-      assert.equal(await oggOpus(take(16_000), 16_000, 15), undefined, JSON.stringify(options));
-      assert.equal(codecs.seen.closed, closed, `closed: ${JSON.stringify(options)}`);
-    } finally { codecs.restore(); }
-  }
+test('the bar heights come from the sound: the loudest sample of each second', async () => {
+  const codecs = fakeCodecs();
+  try {
+    const sound = new Int16Array(16_000 * LEVELS);
+    sound[16_000 * 3 + 5] = -32_768;
+    sound[16_000 * 7 + 9] = 16_384;
+    const file = await oggOpus([new Blob([sound])], 16_000);
+    const levels = writtenLevels(new Uint8Array(await file!.arrayBuffer()));
+    assert.deepEqual(levels?.map((level, bar) => [bar, level]).filter(([, level]) => level), [[3, 255], [7, 128]]);
+  } finally { codecs.restore(); }
 });
 
-test('a slow encoder is waited for, however long the sound, and not handed more than half a minute at once', async () => {
-  const codecs = fakeCodecs({ slow: true });
+test('without an encoder, without Opus, after an encoder error or once ended there is no compact file (the message stays a WAV)', async () => {
+  assert.equal(await oggOpus(take(16_000), 16_000), undefined, 'no AudioEncoder here');
+  for (const [options, closed] of [[{ supported: false }, 0], [{ failFlush: true }, 1], [{ failEncode: true }, 1]] as const) {
+    const codecs = fakeCodecs(options);
+    try {
+      assert.equal(await oggOpus(take(16_000), 16_000), undefined, JSON.stringify(options));
+      assert.deepEqual([codecs.seen.closed, codecs.seen.open], [closed, 0], `closed: ${JSON.stringify(options)}`);
+    } finally { codecs.restore(); }
+  }
+  const codecs = fakeCodecs();
   try {
-    assert.ok(await oggOpus([new Blob([new Uint8Array(32_000 * 90)])], 16_000, 25));
-    assert.equal(codecs.seen.data.length, 90);
-    assert.ok(codecs.seen.queued <= 31, `${codecs.seen.queued} s queued`);
+    assert.equal(await oggOpus(take(16_000), 16_000, AbortSignal.abort()), undefined);
+    assert.equal(codecs.seen.encoders, 0, 'ended before it began: no encoder');
+  } finally { codecs.restore(); }
+});
+
+test('a take is encoded while it is spoken: only the last piece is left for the end', async () => {
+  const codecs = fakeCodecs();
+  try {
+    const compact = spoken(2);
+    await until(() => true);
+    assert.equal(codecs.seen.encoders, 0, 'two minutes: most takes end here and need no encoder');
+    compact.add(MINUTE);
+    await until(() => codecs.seen.data.length === 180);
+    compact.add(MINUTE);
+    compact.add(MINUTE);
+    await until(() => codecs.seen.data.length === 300);
+    assert.equal(codecs.seen.closed, 0, 'it waits for the next piece');
+    const file = await compact.file();
+    assert.equal(file?.type, 'audio/ogg');
+    assert.equal(await lastGranule(file!), 300 * 48_000, 'five minutes, every piece once (this encoder has no look-ahead)');
+    assert.deepEqual([codecs.seen.data.length, codecs.seen.encoders, codecs.seen.closed, codecs.seen.open], [300, 1, 1, 0]);
   } finally { codecs.restore(); }
 });
 
 test('only a take that is large as a WAV goes compact', async () => {
   const codecs = fakeCodecs();
   try {
-    assert.equal(await compactSound([new Blob([new Uint8Array(COMPACT_FROM)])], 16_000), undefined, 'short: the WAV it is');
-    assert.equal(codecs.seen.data.length, 0);
-    const long = await compactSound([new Blob([new Uint8Array(COMPACT_FROM)]), new Blob([new Uint8Array(2)])], 16_000);
-    assert.equal(long?.type, 'audio/ogg');
+    const short = new CompactTake(16_000);
+    short.add(new Blob([new Uint8Array(COMPACT_FROM)]));
+    assert.equal(await short.file(), undefined, 'short: the WAV it is');
+    const long = new CompactTake(16_000);
+    long.add(new Blob([new Uint8Array(COMPACT_FROM)]));
+    long.add(new Blob([new Uint8Array(2)]));
+    assert.equal((await long.file())?.type, 'audio/ogg');
+    await until(() => codecs.seen.closed === codecs.seen.encoders);
+  } finally { codecs.restore(); }
+});
+
+test('an encoder that breaks while the person speaks starts again from the first piece; one that always breaks is given up', async () => {
+  const once = fakeCodecs({ breakAt: 200 });
+  try {
+    const file = await spoken(5).file();
+    assert.equal(await lastGranule(file!), 300 * 48_000, 'nothing is missing');
+    assert.deepEqual([once.seen.encoders, once.seen.closed, once.seen.open], [2, 2, 0]);
+  } finally { once.restore(); }
+  const always = fakeCodecs({ failFlush: true });
+  try {
+    assert.equal(await spoken(5).file(), undefined);
+    assert.deepEqual([always.seen.encoders, always.seen.closed], [3, 3]);
+  } finally { always.restore(); }
+});
+
+test('a file that is not done has its time: 20 s in view, 5 min out of view when it is the only sound, and a frozen page loses none', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const page = { hidden: false };
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: page });
+  const turns = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+  const pass = async (ms: number) => { for (let at = 0; at < ms; at += 1_000) { t.mock.timers.tick(1_000); await turns(); } };
+  const hide = async (ms: number) => { page.hidden = true; await pass(ms); page.hidden = false; };
+  /** Whether a take still waits after `meanwhile`; if so, it gets its file as soon as the encoder is done. */
+  const waits = async (only: boolean, meanwhile: () => Promise<void>) => {
+    const codecs = fakeCodecs({ hang: true });
+    try {
+      let given = false;
+      const file = spoken(5).file(only).finally(() => { given = true; });
+      await until(() => codecs.seen.flushing);
+      await meanwhile();
+      const still = !given;
+      codecs.release();
+      assert.equal((await file)?.type, still ? 'audio/ogg' : undefined);
+      await until(() => codecs.seen.closed === 1);
+      assert.deepEqual([codecs.seen.encoders, codecs.seen.open], [1, 0], 'given up: it does not start again');
+      return still;
+    } finally { codecs.restore(); }
+  };
+  try {
+    for (const only of [false, true]) {
+      assert.equal(await waits(only, () => pass(COMPACT_WITHIN_MS - 1_000)), true, 'in view');
+      assert.equal(await waits(only, () => pass(COMPACT_WITHIN_MS)), false, 'in view, its time is over');
+      assert.equal(await waits(only, async () => { t.mock.timers.tick(3_600_000); await turns(); }), true, 'frozen for an hour: that is one step');
+    }
+    assert.equal(await waits(false, () => hide(COMPACT_WITHIN_MS)), false, 'out of view, with a WAV to fall back on: the words go out');
+    assert.equal(await waits(true, () => hide(HIDDEN_WITHIN_MS - 1_000)), true, 'out of view, the only sound: it waits on');
+    assert.equal(await waits(true, async () => { await hide(HIDDEN_WITHIN_MS - 1_000); await pass(COMPACT_WITHIN_MS - 1_000); }), true, 'shown again: its time in view is still whole');
+    assert.equal(await waits(true, () => hide(HIDDEN_WITHIN_MS)), false, 'at some time the words go without it');
+  } finally { Reflect.deleteProperty(globalThis, 'document'); }
+});
+
+test('a cancelled take closes its encoder at once and takes no more pieces; one that only ends closes by itself', async () => {
+  const codecs = fakeCodecs();
+  try {
+    const cancelled = spoken(5);
+    await until(() => codecs.seen.data.length === 300);
+    cancelled.cancel();
+    assert.equal(codecs.seen.closed, 1);
+    cancelled.add(MINUTE);
+    assert.equal(await cancelled.file(), undefined);
+    assert.deepEqual([codecs.seen.encoders, codecs.seen.data.length], [1, 300]);
+    const kept = spoken(5);
+    kept.end();
+    await until(() => codecs.seen.closed === 2);
   } finally { codecs.restore(); }
 });
