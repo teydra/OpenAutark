@@ -12,9 +12,11 @@ import { TABLE } from './tables.ts';
 
 export class ChatsRun {
   private readonly s: RuntimeServices;
-  /** Told to pull while this run goes on: the next request asks for the chats again. */
+  /** Told to pull while this run goes on: a request asks for the chats again, once the round that runs is through. */
   news = false;
   private first = true;
+  /** A round through the chats has just ended: the other lines have the next answer, so they move on however much is written meanwhile. */
+  private others = false;
   private missing = false;
   /** The other PC said that none is missing. */
   private none = false;
@@ -26,13 +28,14 @@ export class ChatsRun {
 
   /** What the next request says of the chats: how far they are here, and whether they go first. */
   ask(position: Position): Pick<Ask, 'chats' | 'chatsFirst'> {
-    if (this.news) { this.news = false; this.first = true; }
+    if (this.news && !this.first && !this.others) { this.news = false; this.first = true; }
     return { ...(position.chats ? { chats: position.chats } : {}), ...(this.first ? { chatsFirst: true } : {}) };
   }
 
   /** An answer is here and its lines are written next: how, once this PC knows its own (`ready`; tables and read marks are noted as they change). */
   async took(page: Page, position: Position, ready: Promise<void>): Promise<Answered> {
     this.first = Boolean(page.chats?.next);
+    this.others = Boolean(page.chats) && !this.first;
     this.none ||= page.chats === null;
     this.missing = page.chats ? this.first : page.more && !position.chats && !this.none; // an older app sends them among the rest
     if (this.missing) this.free ??= holdChats(this.s, true);

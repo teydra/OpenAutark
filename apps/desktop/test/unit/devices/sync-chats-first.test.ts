@@ -52,6 +52,13 @@ function answers(a: Pc, b: Pc, options: { older?: boolean; meanwhile?: (page: Pa
   return got;
 }
 
+/** Runs `write` on a PC and waits until the other one was told of it, as in a real answer's time. */
+async function told(net: Net, write: () => void): Promise<void> {
+  const calls = net.calls.length;
+  write();
+  for (let i = 0; i < 100 && net.calls.length === calls; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+
 /** What the windows of `pc` hear of its chat list from now on. */
 function heard(pc: Pc) {
   const events: Array<{ event: 'all' | 'one'; chats: ConversationSummary[] }> = [];
@@ -159,9 +166,7 @@ test('what is written while the other lines still come does not wait for them', 
   let written: string | undefined, filesThen = -1;
   answers(a, b, { meanwhile: async (page) => {
     if (page.chats || written) return;
-    const calls = net.calls.length;
-    written = says(chats[1], 'Just now').id;
-    for (let i = 0; i < 100 && net.calls.length === calls; i++) await new Promise((resolve) => setTimeout(resolve, 1)); // until `a` has told `b`, as in a real answer's time
+    await told(net, () => { written = says(chats[1], 'Just now').id; });
   } });
   b.h.bus.on('message.created', (message) => { if (message.id === written) filesThen = files(b); });
   link(a, b);
@@ -169,6 +174,42 @@ test('what is written while the other lines still come does not wait for them', 
   assert.ok(filesThen >= 0, 'it is here');
   assert.ok(filesThen < files(b) / 2, `with ${filesThen} of ${files(b)} other lines`);
   assert.equal(files(b), files(a), 'and they all come too');
+});
+
+test('what is written in a chat that is through, while others still come, does not wait for the other lines either', async () => {
+  const { net, a, b, chats, says } = company();
+  let written: string | undefined, filesThen = -1;
+  answers(a, b, { meanwhile: async (page) => {
+    if (written || page.chats?.next?.[2] !== chats[1]) return; // the newest chat comes first
+    await told(net, () => { written = says(chats[3], 'Just now').id; });
+  } });
+  b.h.bus.on('message.created', (message) => { if (message.id === written) filesThen = files(b); });
+  link(a, b);
+  await settle();
+  assert.ok(filesThen >= 0, 'it is here');
+  assert.ok(filesThen < files(b) / 2, `with ${filesThen} of ${files(b)} other lines`);
+});
+
+test('agents that write all the time do not hold back the other lines', async () => {
+  const { net, a, b, chats } = company();
+  const UNTIL = 40;
+  let filesThen = -1;
+  const got = answers(a, b, { meanwhile: async (_page, n) => {
+    if (n === UNTIL) filesThen = files(b);
+    if (n >= UNTIL) return;
+    await told(net, () => {
+      a.h.clock.advance(1_000);
+      a.h.chats.send({ conversationId: chats[n % chats.length], authorId: 'ag_mara', authorKind: 'agent', body: `Meanwhile ${n}` });
+    });
+  } });
+  link(a, b);
+  await settle();
+  const through = got.slice(0, UNTIL).flatMap(({ page }, n) => (page.chats && !page.chats.next ? [n] : []));
+  assert.ok(through.length >= 8, `the chats go on coming (${through.length} rounds)`);
+  for (const n of through) assert.ok(!got[n + 1].page.chats, 'behind each round through the chats the other lines have an answer');
+  assert.ok(filesThen >= 30, `so the files come meanwhile (${filesThen} of ${files(a)})`);
+  for (const chat of chats) assert.deepEqual(bodies(b, chat), bodies(a, chat), 'and the chats are the same');
+  assert.equal(files(b), files(a));
 });
 
 test('a line that one side cannot read or write now comes later, though its chat is through', async () => {
