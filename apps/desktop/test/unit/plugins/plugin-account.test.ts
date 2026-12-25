@@ -244,6 +244,7 @@ test('a line that wakes nobody uses nothing up, in its chat neither', async (t) 
   const f = rig(t);
   const woken = wakesOf(f);
   for (let n = 0; n < 120; n++) await say(f.weather, f.chat.id, { silent: true });
+  for (let n = 0; n < 120; n++) await say(f.weather, f.chat.id, { mentions: ['human'] }); // to the person alone
   assert.deepEqual(woken, []);
   await say(f.weather, f.chat.id);
   assert.deepEqual(woken, ['ag_ava']);

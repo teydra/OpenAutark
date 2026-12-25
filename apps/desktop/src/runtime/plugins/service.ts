@@ -20,6 +20,7 @@ import type { OpenFile } from '../root/open-file.ts';
 import type { RootWatcher } from '../root/watcher.ts';
 import type { PluginRunner } from './code.ts';
 import { addFolder, binFolder } from './copy.ts';
+import { withLook } from './base-look.ts';
 import { buildDocument } from './document.ts';
 import { PluginFiles } from './files.ts';
 import { dashboardOf, folderTimes, iconOf, isMissing, manifestFile, oneLine, pluginFolders, readableName, titleOf, type FolderTimes, type Manifest } from './folder.ts';
@@ -138,10 +139,10 @@ export class Plugins {
     const built = files && buildDocument(files, info.dashboard, { internet: info.internet });
     if (built && built.html.trim() !== '') {
       this.good.set(id, { page: info.dashboard, html: built.html });
-      return { html: built.html, policy };
+      return { html: withLook(built.html), policy };
     }
     const last = this.good.get(id);
-    if (last?.page === info.dashboard) return { html: last.html, policy };
+    if (last?.page === info.dashboard) return { html: withLook(last.html), policy };
     throw new WorkforceError('not_found', info.problem ?? `${info.dashboard} cannot be shown.`);
   }
 

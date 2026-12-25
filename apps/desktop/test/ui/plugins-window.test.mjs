@@ -141,6 +141,9 @@ test('plugins: the plus explains, a folder is a dashboard in the bar', { timeout
   assert.deepEqual(asked, [], 'nothing left the dashboard');
   const [zone, drawn] = [await view.boundingBox(), await page.locator('.plugin-view iframe').boundingBox()];
   assert.ok(Math.abs(zone.width - drawn.width) < 2 && Math.abs(zone.height - drawn.height) < 2, 'it fills the zone');
+  const fontOf = (element) => getComputedStyle(element).fontFamily;
+  const font = await page.locator('body').evaluate(fontOf);
+  for (const part of ['#word', '#site']) assert.equal(await frame.locator(part).evaluate(fontOf), font, 'the page names no font, so it has the app\'s');
   await shot('03-dashboard-light');
   const background = () => frame.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
   const light = await background();
