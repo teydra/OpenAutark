@@ -84,7 +84,7 @@ public final class DoorTest {
     private static void noWallClock() throws Exception {
         String door = source("Door.java");
         check(door.contains("System.nanoTime()") && !door.contains("currentTimeMillis"), "Door measures its times on a clock nobody can set");
-        String loop = source("PhoneConnection.java").replace("directAgain.now()", "").replace("directAgain.reset()", ""); // these two take no time
+        String loop = source("PhoneConnection.java").replaceAll("directAgain\\.(now|reset|stood)\\(\\)", ""); // these three take no time
         int calls = loop.split("directAgain\\.", -1).length - 1, onDoors = loop.split("directAgain\\.\\w+\\(Door\\.nowMs\\(\\)\\)", -1).length - 1;
         check(calls > 0 && calls == onDoors, "the steps to the next direct try run on the same clock: " + onDoors + " of " + calls + " calls");
     }

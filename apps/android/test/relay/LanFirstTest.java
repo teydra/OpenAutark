@@ -1,8 +1,9 @@
 // Owns: the same Wi-Fi first (25.12.2026, Known), on a host JVM over real sockets: a pretend meeting server (FakeMeeting, or one that
 // hangs or refuses) and the PC's own port (FakePeer) at an address the phone kept. A server that does not list the PC, one that is
 // off, one that hangs, a PC too busy to answer at once, one that comes later, a phone on another network: a direct channel opens
-// without waiting the server out; a PC the server lists gets one channel, not two; one that is not there still gets its tunnel at
-// once and is not dialed without end; a stranger at the kept address gets no channel and learns nothing about the company.
+// without waiting the server out; one that missed its first try is back on the direct way within seconds; a PC the server lists gets
+// one channel, not two; one that is not there still gets its tunnel at once and is not dialed without end; a stranger at the kept
+// address gets no channel and learns nothing about the company.
 // Never: a real phone or Wi-Fi (the emulator jobs do that).
 package com.teydralab.autark.android.relay;
 
@@ -31,18 +32,21 @@ public final class LanFirstTest {
     static void run(Class<?> test, String[] args, Map<String, Case> cases) throws Exception {
         if (args.length == 0) { apart(test, cases.keySet()); return; }
         Supplier<List<int[]>> nets = Door.nets;
-        long[] steps = DirectAgain.steps;
+        long[] steps = DirectAgain.steps, soon = DirectAgain.soon;
+        long stood = Known.stoodMs;
         List<String> named = java.util.Arrays.asList(args), red = new ArrayList<>();
         try {
             for (Map.Entry<String, Case> one : cases.entrySet()) {
                 if (!named.contains("each") && !named.contains(one.getKey())) continue;
                 DirectAgain.steps = steps;
+                DirectAgain.soon = soon;
+                Known.stoodMs = stood;
                 Route.forget();
                 try { one.getValue().run(); }
                 catch (AssertionError failed) { red.add(one.getKey()); System.out.println("RED " + one.getKey() + ": " + failed.getMessage()); continue; }
                 System.out.println("green " + one.getKey());
             }
-        } finally { Door.nets = nets; DirectAgain.steps = steps; }
+        } finally { Door.nets = nets; DirectAgain.steps = steps; DirectAgain.soon = soon; Known.stoodMs = stood; }
         if (!red.isEmpty()) throw new AssertionError("red: " + red);
     }
 
@@ -84,6 +88,9 @@ public final class LanFirstTest {
         out.put("listed", LanFirstTest::listed);
         out.put("notThere", LanFirstTest::notThere);
         out.put("notWithoutEnd", LanFirstTest::notWithoutEnd);
+        out.put("backAtHome", LanFirstTest::backAtHome);
+        out.put("backUnlisted", LanFirstTest::backUnlisted);
+        out.put("backWhereItWasDirect", LanFirstTest::backWhereItWasDirect);
         out.put("strangerWithoutTheServer", LanFirstTest::strangerWithoutTheServer);
         out.put("strangerBesideTheServer", LanFirstTest::strangerBesideTheServer);
         out.put("stopWhileTheServerHangs", LanFirstTest::stopWhileTheServerHangs);
@@ -191,18 +198,62 @@ public final class LanFirstTest {
         }
     }
 
-    /** A PC that is switched off is not dialed again and again while the phone lies there: once, and then on DirectAgain's steps. */
+    /** A PC that is switched off is not dialed again and again while the phone lies there: once, the quick tries, and then on DirectAgain's steps. */
     private static void notWithoutEnd() throws Exception {
+        DirectAgain.soon = new long[] { 500 }; // the real ones are 5 s, 10 s and 20 s
         try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), true)) {
             FakePeer peer = t.peer();
             peer.upgrades = false;
             t.connection.start();
             check(until(MUST_MS, () -> meeting.registered.get() == 1 && peer.came.get() > 0), "it was dialed: " + t.said);
-            Thread.sleep(8_000);
+            Thread.sleep(2 * Route.UPGRADE_MS + 2_500);
             int came = peer.came.get();
-            check(came <= 3, "at most once beside the server, once without its word (an address can take two sockets): " + came);
+            check(came <= 4, "at most once beside the server, once more soon after (an address can take two sockets): " + came);
             Thread.sleep(4_000);
             check(peer.came.get() == came, "and then it rests: " + peer.came.get());
+        }
+    }
+
+    /** The PC in this Wi-Fi was too busy for the first try: the page rides the tunnel for seconds, not for minutes. */
+    private static void backAtHome() throws Exception {
+        try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), true)) {
+            FakePeer peer = t.peer();
+            peer.upgrades = false;
+            meeting.online(t.pc);
+            t.connection.start();
+            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page has the tunnel: " + t.said);
+            peer.upgrades = true;
+            check(until(SOON_MS, () -> peer.stood.get() == 1), "and soon the direct way: " + t.said);
+        }
+    }
+
+    /** The same while the server does not list it: there is no tunnel to ride meanwhile. */
+    private static void backUnlisted() throws Exception {
+        try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), true)) {
+            FakePeer peer = t.peer();
+            peer.upgrades = false;
+            t.connection.start();
+            check(until(MUST_MS, () -> meeting.registered.get() == 1 && peer.came.get() > 0), "it was dialed: " + t.said);
+            Thread.sleep(Route.DIRECT_MS + 500); // that dial has missed, and the server's link stands since
+            peer.upgrades = true;
+            check(until(SOON_MS, t::direct), "the PC is back at work, and so is the channel: " + t.said);
+        }
+    }
+
+    /** No address of this phone's own network (a tailnet): the PC was reached directly until a moment ago, and its app started anew. */
+    private static void backWhereItWasDirect() throws Exception {
+        Known.stoodMs = PcLinks.SHORT_LIVED_MS; // the real one is a minute
+        try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), false)) {
+            FakePeer peer = t.peer();
+            meeting.online(t.pc);
+            t.connection.start();
+            check(until(SOON_MS, t::direct), "the channel stands: " + t.said);
+            Thread.sleep(PcLinks.SHORT_LIVED_MS + 200);
+            peer.upgrades = false;
+            peer.drop();
+            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page has the tunnel: " + t.said);
+            peer.upgrades = true;
+            check(until(SOON_MS, () -> peer.stood.get() == 2), "and soon the direct way again: " + t.said);
         }
     }
 

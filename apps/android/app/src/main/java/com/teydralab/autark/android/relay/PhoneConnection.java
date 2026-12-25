@@ -22,7 +22,8 @@
 // the PC) answers – Route races them and falls back to the tunnel, the same handshake either way; the direct socket
 // replaces that PC's tunnel. After a resume or a network change the page's PC, if reached through the tunnel, is tried
 // directly once and a direct channel takes its place (home Wi-Fi while mobile data stays up). While the
-// page stays on the tunnel it is tried again on DirectAgain's steps (30 s … 5 min, 08.12.2026), with a longer bound for a
+// page stays on the tunnel it is tried again on DirectAgain's steps (30 s … 5 min, 08.12.2026; from 5 s where a direct way is
+// likely, 25.12.2026), with a longer bound for a
 // busy PC's upgrade answer; the addresses on the phone's own networks go first (DirectPipe.nearFirst).
 // Same Wi-Fi first (25.12.2026): a known PC is dialed without the meeting server's word – beside the try to reach the server
 // (reach) and while the server does not list it (openDirect); which and when is Known's.
@@ -186,10 +187,10 @@ public final class PhoneConnection {
     private boolean wake;
     private volatile int attempt;
     private volatile boolean probeNow;
-    /** 08.12.2026: the page on the tunnel tries its PC directly again on these steps, without a resume. */
-    private final DirectAgain directAgain = new DirectAgain();
     /** 25.12.2026: the PCs dialed directly without the meeting server's word. */
-    private final Known knownPcs = new Known();
+    private final Known knownPcs = new Known(this::addressesOf);
+    /** 08.12.2026: the page on the tunnel tries its PC directly again on these steps, without a resume. */
+    private final DirectAgain directAgain = new DirectAgain(() -> knownPcs.likely(links.usedPc()));
     /** Direct channels that owed an answer and whose place was dialed once since the last question (standIns). The loop's thread only. */
     private final Set<PeerChannel> doubted = new HashSet<>();
     /** The PC that runs on this phone came, went or has another port (OnThisPhone): it is dialed now, also while the page rides a tunnel to it. */
@@ -920,7 +921,7 @@ public final class PhoneConnection {
         if (channel != null) leaving.ended(channel);
         if (channel != null) links.ended(fp, channel, System.currentTimeMillis()); // one that dies within 5 s of opening waits (PcLinks)
         if (channel != null) pageLink.channelClosed(channel);
-        if (channel != null) knownPcs.now(fp);
+        if (channel != null && knownPcs.ended(fp, channel.direct(), System.currentTimeMillis() - openedAt)) directAgain.stood();
         synchronized (pageGate) { // task_avfwcb0x: the page's last channel is gone – the page and the bubble's call hear it now, not when the loop gets round to it
             if (!stopped && links.live() == 0) pageLink.unlinked(); // counted inside the gate: a channel taken over a moment ago keeps the page up
         }
