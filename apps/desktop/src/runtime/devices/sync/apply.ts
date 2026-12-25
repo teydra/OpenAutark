@@ -1,7 +1,7 @@
 // Writing what another device sent (pull.ts asks, this writes): a line that is newer than the one here – logical time `l`,
 // then `at`, then `by` – is written through its kind and noted in this device's list with that version, so it travels on
 // and comes back nowhere. An older copy never overwrites newer state. What a kind says stands (kind.ts `stands`: a deleted
-// chat) wins over any version, and its line then goes above the one it beat.
+// chat, a plan removed here) wins over any version, and its line then goes above the one it beat.
 // Owns: the newer-wins rule, the writing and what follows from it here. Never: asks another device or decides who may
 // have what (access.ts).
 
@@ -78,10 +78,12 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
-      const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone);
+      const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref);
       if (line && stands === 'here' && line.gone && self.user.role === 'ceo') { // the other one goes on saying it: the removal goes out above it
         if (!newer(wire, line, from, self)) continue;
-        sync.feed.put(took.wire.k, took.wire.id, { ...line, l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id });
+        // A plan's in this person's name, as it is their Remove that stands: another CEO may have removed it since, and a removal of theirs takes it from no PC of this person's (plan-owner.ts).
+        const mark = wire.k === 'accounts' ? { h: removalMark(self.user.ref) } : {};
+        sync.feed.put(took.wire.k, took.wire.id, { ...line, ...mark, l: Math.max(sync.feed.clock(), wire.l + 1), at: s.clock.now(), by: self.id });
         again = true;
         continue;
       }
