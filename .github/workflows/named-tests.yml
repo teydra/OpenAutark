@@ -1,0 +1,51 @@
+name: Named tests (throwaway)
+on:
+  push:
+    branches: ['ci/named-tests-relay-rules-ahead-1225163835']
+permissions:
+  contents: read
+env:
+  AUTARK_NO_COUNT: '1'
+jobs:
+  new:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: node scripts/map.mjs --write
+      - run: node --test --test-concurrency=2 "test/unit/calls/relay/relay-wiring.test.ts" "test/unit/calls/relay/relay-desk.test.ts" "test/unit/calls/relay/relay-host.test.ts" "test/unit/calls/relay/relay-reach.test.ts" "test/unit/calls/relay/relay-broken.test.ts"
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: node scripts/map.mjs --write
+      - run: npm run typecheck
+      - run: npm run boundaries
+        if: always()
