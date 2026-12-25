@@ -130,7 +130,7 @@ test('cost per solved task: a test that measured enough of the models leads; els
 test('in a column that stands our estimates fill the gaps, also per task; a measured figure always comes first', () => {
   const both = scored(60, { taskCosts: [{ test: 'swerebench', effort: 'high', dollars: 1.87 }], solved: [{ test: 'swerebench', effort: 'high', dollars: 2.35 }], estimated: guessed(60, 9, 9).estimated });
   const table = factsTable(options([model('Astra', { scores: both }), model('Sol', { scores: measuredOnce('swerebench', 51) }), model('Terra', { scores: guessed(48, 0.47, 0.74) })]));
-  assert.deepEqual(costsIn(table).slice(1), [['cost per task (SWE-rebench)', 'high $1.87', 'high $6.83', 'high ~$0.47'], ['cost per solved task (SWE-rebench)', 'high $2.35', 'high $8.76', 'high ~$0.74']]);
+  assert.deepEqual(costsIn(table), [['cost per task (SWE-rebench)', 'high $1.87', 'high $6.83', 'high ~$0.47'], ['cost per solved task (SWE-rebench)', 'high $2.35', 'high $8.76', 'high ~$0.74']]);
   assert.doesNotMatch(factsTable(options([model('Astra', { scores: { ...both, estimated: undefined } })])), /~/, 'no estimate in the table, no word on one');
 });
 
