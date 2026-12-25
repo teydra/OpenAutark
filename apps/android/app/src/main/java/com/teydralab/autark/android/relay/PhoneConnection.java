@@ -44,6 +44,9 @@ import java.util.List;
 import java.util.Map;
 
 public final class PhoneConnection {
+    /** A redial keeps the call; a new Android process has lost it, even when the service reconnects at once. */
+    private static final String CALL_RUN = java.util.UUID.randomUUID().toString();
+
     /** One PC of the company as the phone keeps it. */
     public static final class Pc {
         public final String fingerprint;
@@ -763,6 +766,11 @@ public final class PhoneConnection {
             next = Route.open(direct, windowMs, tunnel,
                     (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row, welcomeMs.getAsLong()));
             openedAt[0] = System.currentTimeMillis();
+            // First on every supported channel, before even an answer to a PC that spoke during the handshake.
+            if (next.peerProtocol() >= PeerChannel.PROTOCOL) {
+                try { next.send(Json.map("t", "callRun", "run", CALL_RUN)); }
+                catch (RuntimeException error) { next.close(); throw error; }
+            }
             holder[0] = next;
             answer.opened(next);
         } finally { known.countDown(); }

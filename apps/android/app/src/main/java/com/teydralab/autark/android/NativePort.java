@@ -63,8 +63,9 @@
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
 // rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
-// 23.12.2026: the page starts the call of #/chat/<id>?call=1 only after asking {t:'call.opened'}, answered {t:'call.opened', chat} with
-// the chat whose call this app just opened ('' when none; OpenedCall: once); 'status' says callOpened:true.
+// 23.12.2026: the page starts the call of #/chat/<id>?call=1 only after asking {t:'call.opened'}, answered {t:'call.opened', chat, left} with
+// the chat whose call this app just opened ('' when none; OpenedCall: once) and the ms its bubble still waits (DotCall.startLeft);
+// 'status' says callOpened:true.
 // 22.12.2026 (task 2.1.110): 'signin' {id, url, port, path, state, open} – a plan's sign-in in this phone's browser, whose answer the app
 // takes itself (PhoneSignIn) – is answered 'signin.back' {id, query, pc?} or {id, error}, again to every new page until its 'signin.done'
 // {id}; 'status' says signIn:true. Without a port it only opens the page over the app until 'signin.done' (signInPage:true).
@@ -94,6 +95,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
+import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.phoneuse.MixedMic;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
@@ -275,10 +277,17 @@ final class NativePort {
     /** The app opens `route` in the page now: the call in it, if any, is this app's own. Main thread. */
     void opening(String route) { openedCall.put(PhoneRoutes.called(route), SystemClock.elapsedRealtime()); }
 
-    /** The chat whose call this app just opened ('' when none): the page starts the call of its address only for this chat. */
+    /** The chat whose call this app just opened ('' when none), and how long its bubble still waits for it (`left`, ms): the page
+     *  starts the call of its address only for this chat, and only in that time. */
     private void sendOpened() {
-        String chat = openedCall.take(SystemClock.elapsedRealtime());
-        try { send(new JSONObject().put("t", "call.opened").put("chat", chat == null ? "" : chat)); } catch (JSONException ignored) { /* never for a string */ }
+        long now = SystemClock.elapsedRealtime();
+        String chat = openedCall.take(now);
+        long left = DotCall.PHONE.startLeft(chat, now);
+        try {
+            JSONObject out = new JSONObject().put("t", "call.opened").put("chat", chat == null ? "" : chat);
+            if (left >= 0) out.put("left", left);
+            send(out);
+        } catch (JSONException ignored) { /* never for a string and a number */ }
     }
 
     /** The page answers a ring from another PC: the phone pins it there (PhoneConnection.pageTo) and the page hears
@@ -626,6 +635,7 @@ final class NativePort {
                 sendUsage();
                 break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
+            case "call.hungUp": DotCall.PHONE.hungUp(text(in, "chat")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), in.optBoolean("starting"), text(in, "held")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;

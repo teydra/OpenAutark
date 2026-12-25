@@ -5454,7 +5454,7 @@ final class TodoButton {
                 endTyping();
                 if (pick.getVisibility() == View.VISIBLE) togglePick();
             }
-            DotCall.PHONE.askQuiet(SystemClock.elapsedRealtime());
+            DotCall.PHONE.askQuiet(callChat, SystemClock.elapsedRealtime());
         } else callInApp();
     }
 
@@ -5512,7 +5512,7 @@ final class TodoButton {
         if (look == Look.PANEL) callWake = wakePanel;
         collapse();
         Intent intent = OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute));
-        DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
+        DotCall.PHONE.ask(callChat, !appFront, SystemClock.elapsedRealtime());
         if (!UnlockThen.open(service, intent)) {
             DotCall.PHONE.drop();
             MainActivity.callLeft();
