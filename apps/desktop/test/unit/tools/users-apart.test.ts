@@ -7,7 +7,7 @@
 import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -213,6 +213,21 @@ test('a company takes no call that its own user\'s company did not sign, and say
   assert.deepEqual(garden.ran, ['Tom (Blue Studio)'], 'the one it signed runs');
 });
 
+test('the signature names the company, not the path one side writes for it', BOUNDED, async (t) => {
+  const { studio, works, garden } = await twoUsers(t);
+  const root = path.dirname(studio.dataDir);
+  const link = path.join(tmp, 'link-' + randomUUID());
+  symlinkSync(root, link, 'junction');
+  const through = (dir: string) => path.join(link, path.relative(root, dir));
+  const { first, dir } = studio.app.companies;
+  const app = { dataDir: through(studio.dataDir), companies: { first: through(first), dir: through(dir) } };
+  const call = sent();
+  await callCompany(garden.dataDir, 'companies.tool', { ...call, ...signedAs(app, through(garden.dataDir), call) });
+  assert.deepEqual(garden.ran, ['Tom (Blue Studio)']);
+  assert.equal((await failed(callCompany(garden.dataDir, 'companies.tool', { ...call, ...signedAs(app, through(works.dataDir), call) }))).message, NO_COMPANY);
+  assert.deepEqual(signedAs(app, path.join(tmp, 'elsewhere'), call), {}, 'a folder that is no company here is not signed for');
+});
+
 test('the refusal comes before anything a company says about itself', BOUNDED, async (t) => {
   const { studio, garden } = await twoUsers(t);
   new DevicesRepo(garden.db).upsert({ id: 'dev_firm', name: 'firm-pc', kind: 'pc', role: 'home', fingerprint: 'fp_firm', addresses: [], caps: {}, status: 'online', self: false, joinedAs: 'employee' });
@@ -274,6 +289,42 @@ test('a company whose record cannot be read is on its own until it can; a regist
 
   writeFileSync(bindingFile(works.dataDir), '{');
   assert.deepEqual([of(studio), of(garden), of(works)], [['Blue Studio'], ['Blue Garden'], ['Green Works']], 'two unreadable records do not make one user');
+});
+
+test('no record at all makes an older company; something else in the place of the record or the folder is on its own', BOUNDED, async (t) => {
+  const { studio, works, garden, companies } = await twoUsers(t);
+  const of = (at: Company) => companiesOfUser(at.app).map((entry) => entry.label);
+  rmSync(bindingFile(studio.dataDir));
+  rmSync(bindingFile(garden.dataDir));
+  assert.deepEqual([of(studio), of(garden), of(works)], [BLUES, BLUES, ['Green Works']]);
+  writeFileSync(path.join(companies.dir, '.profiles', 'owners.db'), 'no database');
+  assert.deepEqual([of(studio), of(garden), of(works)], [BLUES, BLUES, ['Green Works']], 'also while this PC\'s record of its older companies cannot be read');
+
+  mkdirSync(bindingFile(garden.dataDir));
+  assert.deepEqual([of(studio), of(garden)], [['Blue Studio'], ['Blue Garden']]);
+  rmSync(bindingFile(garden.dataDir), { recursive: true });
+  assert.deepEqual([of(studio), of(garden)], [BLUES, BLUES]);
+
+  const moved = studio.dataDir + ' moved';
+  renameSync(studio.dataDir, moved);
+  symlinkSync(moved, studio.dataDir, 'junction');
+  assert.deepEqual([of(studio), of(garden)], [['Blue Studio'], ['Blue Garden']], 'a link in the place of the folder');
+});
+
+test('the list still comes where a record cannot be read, this company\'s own too, also with facts', BOUNDED, async (t) => {
+  for (const on of [true, false]) {
+    const { studio, works, garden } = await twoUsers(t, on);
+    for (const broken of [garden, studio]) {
+      writeFileSync(bindingFile(broken.dataDir), '{');
+      for (const params of [{}, { facts: true }]) {
+        for (const [scope, names] of [[WINDOW, ALL], [AGENT, on ? ['Blue Studio'] : ALL]] as const) {
+          const { companies } = await studio.rpc('companies.list', params, scope, TRUST) as { companies: Array<{ label: string }> };
+          assert.deepEqual(companies.map((entry) => entry.label), names, JSON.stringify([on, params, scope]));
+        }
+      }
+      assert.deepEqual([await studio.listed(), await garden.listed(), await works.listed()], on ? [['Blue Studio'], ['Blue Garden'], ['Green Works']] : [ALL, ALL, ALL]);
+    }
+  }
 });
 
 test('an added user whose card is gone is still a user: their company does not count among the older ones', BOUNDED, async (t) => {
@@ -360,7 +411,7 @@ test('the company methods: an agent and a script see their own user\'s companies
   await studio.rpc('companies.open', { id: 'company-3' }, AGENT);
   await studio.rpc('companies.open', { create: true }, AGENT);
   await studio.rpc('companies.open', { id: 'company-2' }, WINDOW);
-  assert.deepEqual(studio.opened, [{ id: 'company-3' }, { id: null, create: true }, { id: 'company-2' }]);
+  assert.deepEqual(studio.opened, [{ id: 'company-3' }, { id: 'company-4', create: true }, { id: 'company-2' }], 'a new one is its own user\'s (rpc/new-company-user.test.ts)');
   await studio.rpc('companies.remove', { id: 'company-3' }, AGENT);
   await studio.rpc('companies.remove', { id: 'company-2' }, WINDOW);
   await works.rpc('companies.remove', { id: 'company-2' }, SCRIPT);

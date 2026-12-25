@@ -182,6 +182,7 @@ test('a user with older profile ids opens every company of theirs through any of
   const other = randomUUID(), store = randomUUID();
   const own = (id: string, owner: { id: string; storeId: string }) => { mkdirSync(at(id).dataDir, { recursive: true }); bind(at(id).dataDir, owner); };
   own('company-2', { id: other, storeId: store });
+  writeFileSync(path.join(at('company-2').dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'Lou', company: 'Second' } }));
   const added = (await call(host, 'localUsers.create', { name: 'Sam' })).profile.id;
   own('company-3', { id: added, storeId: added });
   assert.deepEqual((await call(host, 'localUsers.list', {})).users.map((row) => row.id).sort(), [here, added].sort());

@@ -53,7 +53,7 @@ test('one that needs an Accept opens the join with its code, as the user the ope
   assert.deepEqual(tapped(calls), [
     { method: 'companies.addHere', params: { key: 'a' } },
     { method: 'companies.list', params: { facts: true } },
-    { method: 'profiles.createCompany', params: { start: 'join', code: CODE, profileId: 'p1' } },
+    { method: 'profiles.createCompany', params: { start: 'join', code: CODE, own: true, profileId: 'p1' } },
   ]);
   const now = offerSteps.value.get('a');
   assert.deepEqual(now, { at: 'window' });
@@ -65,7 +65,7 @@ test('where this PC knows no user yet, the join goes by the name in the settings
   settings.value = { profile: { name: 'Test Person', company: 'North Star' } } as unknown as typeof settings.value;
   const calls = answer({ 'companies.addHere': { ask: true, code: CODE }, 'companies.list': { companies: [{ id: null, current: true }] }, 'profiles.createCompany': { id: 'company-10' }, 'companies.offers': { offers: [LAB] } });
   await addOffer(LAB);
-  assert.deepEqual(calls.find(({ method }) => method === 'profiles.createCompany')?.params, { start: 'join', code: CODE, name: 'Test Person' });
+  assert.deepEqual(calls.find(({ method }) => method === 'profiles.createCompany')?.params, { start: 'join', code: CODE, own: true, name: 'Test Person' });
 });
 
 test('a refusal says why, and the tap stays', async () => {

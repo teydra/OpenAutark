@@ -13,8 +13,8 @@ import { validRemoteId } from '../../shared/model/remote.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
 import { hasOwners, joinUsers, seenIn, type Seen } from './home-owners.ts';
-import { checkProfile as check, profileCard as profile, withLocalUser } from './local-users.ts';
-import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, type App, type Bound } from './person.ts';
+import { checkProfile as check, createLocalUser, oneLocalUser, profileCard as profile, severalUsers, usersApart, withLocalUser } from './local-users.ts';
+import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, used, type App, type Bound } from './person.ts';
 import { renameRetrying, writeAtomic } from './text-doc.ts';
 
 /** The plan store of the company in app.dataDir, and the start of its person here (startPerson). */
@@ -156,14 +156,47 @@ function destination(app: App, input: ProfileCompanyInput) {
   return { dir, company };
 }
 
-/** Reserve a new folder and choose the plan home before the new runtime starts. */
+/** Reserve a new folder and choose the plan home before the new runtime starts. A name alone is a new user, registered as
+ * such where this PC tells its users apart; with `own` it is the name of the user who is here. */
 export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
   const { dir, company } = destination(app, input);
   const start = { company, start: input.start, code: input.code };
-  if (input.profileId) return createForPicked(app, chosen(app, entries, input.profileId), start);
-  const { id } = save(dir, randomUUID(), input.name ?? '', input.photo);
+  const own = input.own ? ownUser(app) : undefined;
+  if (own) return ready(publish(dir, own, start));
+  if (input.profileId && !(input.own && severalUsers(app) && !oneLocalUser(app, LEGACY, input.profileId))) {
+    return createForPicked(app, chosen(app, entries, input.profileId), start);
+  }
+  if (usersApart.on && !input.own) return createForNew(app, input, start);
+  const { id } = save(dir, randomUUID(), input.name ?? (input.own ? nameOf(app.dataDir) : undefined) ?? '', input.photo);
   try { owners(app, () => {}); } catch { /* a new home stays unknown */ } // before the binding: one without a record tells of a lost one
   return place(dir, { id, storeId: id }, start);
+}
+
+/** Registered first, as under the picker's "Add": a record that cannot be read leaves nobody behind. */
+function createForNew(app: App, { name, photo }: ProfileCompanyInput, start: Start): string {
+  check(name ?? '', photo);
+  try { owners(app, () => {}); } catch { throw new WorkforceError('unavailable', NO_RECORD); }
+  return reserveLocalCompany(app, createLocalUser(app, name ?? '', photo).id, start);
+}
+
+/** Whose a company made in this one is where this PC has several users: this company's user, with its plan store. Undefined: this
+ * one is from before there were users to choose (or there are none), and so is a new folder that names nobody (local-users.ts). */
+export function ownUser(app: App): Owner | undefined {
+  if (!severalUsers(app)) return undefined;
+  let own: Bound | undefined;
+  try { own = bound(app); } catch { throw new WorkforceError('unavailable', NO_RECORD); }
+  return own && !oneLocalUser(app, LEGACY, own.id) ? { id: own.id, storeId: own.storeId } : undefined;
+}
+
+/** The folder of a new company opened from this one, this company's user in it before its first start; `id` as asked for: main
+ * makes the folder where nobody needs to be named. One that holds a company already stays whose it is. */
+export function newForOwnUser(app: App, id: string | null, start?: 'join'): string | null {
+  const own = ownUser(app);
+  if (!own) return id;
+  const folder = id === null ? undefined : companyFolder(app, id)!;
+  if (!folder || !existsSync(folder)) return ready(publish(app.companies!.dir, own, { start }, id ?? undefined));
+  if (!used(folder)) bind(folder, { ...own, start });
+  return id;
 }
 
 /** For a person who is here already. The second look at the choice and the new binding are one step on the owner record: a
@@ -205,8 +238,7 @@ function place(dir: string, person: Owner, { company, start, code }: Start): str
 interface Published { id: string; handed: boolean }
 
 /** Prepare the complete binding outside the list. Only its final rename makes the new company visible. */
-function publish(dir: string, person: Owner, { company, start, code }: Start): Published {
-  const id = nextCompanyId(readdirSync(dir));
+function publish(dir: string, person: Owner, { company, start, code }: Start, id = nextCompanyId(readdirSync(dir))): Published {
   const folder = path.join(dir, id);
   using lease = companyOwnership(folder, 'exclusive');
   const stage = mkdtempSync(path.join(dir, '.new-'));

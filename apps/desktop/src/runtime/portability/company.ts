@@ -7,13 +7,15 @@
 // making its own identity there, with its agents' work stopped until the person presses Start. Settings › About › Restore
 // (service.ts) takes the same way: no company is ever replaced. No new format.
 // Owns: the export folder and the new company's folder with its staged backup. Never: writes into another company's
-// folder, starts a company itself (main does), or puts secrets.csv into a data folder (new-company.ts leaves it out).
+// folder, starts a company itself (main does), decides whose the new one is (root/profiles.ts ownUser), or puts secrets.csv into a data folder (new-company.ts leaves it out).
 
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId } from '../../shared/model/companies.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { bind } from '../root/person.ts';
+import { ownUser } from '../root/profiles.ts';
 import { exportSecrets } from '../secrets/export.ts';
 import { EXPORT_SECRETS, MANIFEST_FILE, isInside, stamp } from './backup.ts';
 import { checkSnapshot, stageNewCompany } from './new-company.ts';
@@ -52,6 +54,7 @@ export async function importCompany(services: Pick<RuntimeServices, 'host' | 'cl
   if (!info || !host.openCompany) throw new WorkforceError('unavailable', 'A backup opens as a new company only in the Autark desktop app.');
   const folder = path.basename(target) === MANIFEST_FILE ? path.dirname(target) : path.resolve(target);
   checkSnapshot(folder);
+  const user = ownUser(host.app); // may refuse, so before there is a folder
   let taken: string[] = [];
   try { taken = readdirSync(info.dir); } catch { /* no other company yet */ }
   const id = nextCompanyId(taken);
@@ -59,6 +62,7 @@ export async function importCompany(services: Pick<RuntimeServices, 'host' | 'cl
   mkdirSync(info.dir, { recursive: true, mode: 0o700 });
   mkdirSync(dir, { mode: 0o700 }); // fails when another start took this folder just now
   stageNewCompany(dir, folder, services.clock.now());
+  if (user) bind(dir, user); // before its first start
   services.log.info('company import staged', { id, from: folder });
   await host.openCompany({ id });
   return { ok: true, id };

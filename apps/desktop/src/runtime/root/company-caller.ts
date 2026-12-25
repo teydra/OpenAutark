@@ -18,26 +18,30 @@ export const NO_COMPANY = 'There is no such company on this PC (companies.list).
 
 type Signed = Pick<CompanyToolCall, 'name' | 'agentId' | 'runId' | 'callId'>;
 
-/** The signature of the company in `from` for one call into the company in `to`; undefined while `from` has no readable runtime.json. */
-function signature(from: string, to: string, call: Signed): string | undefined {
+/** The name of the listed company in `dataDir` (CompanyEntry.folder): the same on both sides, however each writes its path. */
+const folderAt = (app: App, dataDir: string): string | undefined =>
+  listCompanies(app).find((entry) => path.resolve(companyFolder(app, entry.id)!) === path.resolve(dataDir))?.folder;
+
+/** The signature of the company in `from` for one call into the company named `to`; undefined while `from` has no readable runtime.json. */
+function signature(from: string, to: string | undefined, call: Signed): string | undefined {
   try {
     const token = parseRuntimeFile(readFileSync(path.join(from, RUNTIME_FILE), 'utf8'))?.token;
-    return token && createHmac('sha256', token).update(JSON.stringify([path.resolve(to), call.name, call.agentId, call.runId, call.callId ?? ''])).digest('hex');
+    return to && token && createHmac('sha256', token).update(JSON.stringify([to, call.name, call.agentId, call.runId, call.callId ?? ''])).digest('hex');
   } catch { return undefined; }
 }
 
 /** What this company adds to a call into the one in `to`; nothing on a PC without several users. */
 export function signedAs(app: App, to: string, call: Signed): Pick<CompanyToolCall, 'folder' | 'proof'> {
   if (!severalUsers(app)) return {};
-  const folder = listCompanies(app).find((entry) => entry.current)?.folder;
-  const proof = signature(app.dataDir, to, call);
+  const folder = folderAt(app, app.dataDir);
+  const proof = signature(app.dataDir, folderAt(app, to), call);
   return folder && proof ? { folder, proof } : {};
 }
 
 /** The company of this company's own user that signed the call; undefined for any other sender. */
 export function callerOf(app: App, call: CompanyToolCall): CompanyEntry | undefined {
   const caller = companiesOfUser(app).find((entry) => !entry.current && entry.folder === call.folder);
-  const due = caller && signature(companyFolder(app, caller.id)!, app.dataDir, call);
+  const due = caller && signature(companyFolder(app, caller.id)!, folderAt(app, app.dataDir), call);
   const given = Buffer.from(call.proof ?? '');
   return due && given.length === due.length && timingSafeEqual(given, Buffer.from(due)) ? caller : undefined;
 }

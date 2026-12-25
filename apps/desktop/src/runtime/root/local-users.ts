@@ -9,7 +9,7 @@ import { REMOVED_FILE, type CompanyEntry, type LocalProfile } from '../../shared
 import { LOCAL_USERS_ON } from '../../shared/model/local-user-picker.ts';
 import { companyFolder, listCompanies, loginsFolder } from './companies.ts';
 import { hasOwners } from './home-owners.ts';
-import { nameOf, owners, profileFile, used, verifiedBindings, type App, type Bound } from './person.ts';
+import { bindingFile, nameOf, owners, profileFile, used, verifiedBindings, type App, type Bound } from './person.ts';
 import { readText, statFile } from './text-doc.ts';
 
 const FILE_ID = /^[0-9a-f]{64}$/;
@@ -169,8 +169,9 @@ export function severalUsers(app: App | undefined): boolean {
 /**
  * This PC's companies of the user this company belongs to, itself always among them. Only a registration tells users apart:
  * a company whose profile is none, or that has no record yet, is from before there were users to choose. All of those stay
- * together, because one person's older companies can carry different profile ids (person.ts). A record that cannot be read
- * may be anybody's: that company is on its own until it can be. Both sides of a call come to the same answer.
+ * together, because one person's older companies can carry different profile ids (person.ts). A record that is there and
+ * cannot be read, or something else in the place of the folder or its record, may be anybody's: that company is on its own
+ * until it can be read. Both sides of a call come to the same answer.
  */
 export function companiesOfUser(app: App): CompanyEntry[] {
   const all = listCompanies(app);
@@ -178,7 +179,14 @@ export function companiesOfUser(app: App): CompanyEntry[] {
   const registry = path.join(app.companies!.dir, '.profiles', 'local');
   const binding = verifiedBindings(app);
   const userOf = (dataDir: string): string | undefined => {
-    try { const id = binding(dataDir)?.id; return id && registered(registry, id) ? id : ''; } catch { return undefined; }
+    try {
+      if (!statFile(dataDir)?.isDirectory()) return undefined;
+      const file = statFile(bindingFile(dataDir));
+      if (!file) return '';
+      if (!file.isFile()) return undefined;
+      const id = binding(dataDir)?.id;
+      return id && registered(registry, id) ? id : '';
+    } catch { return undefined; }
   };
   const own = userOf(app.dataDir);
   return all.filter((entry) => entry.current || (own !== undefined && userOf(companyFolder(app, entry.id)!) === own));

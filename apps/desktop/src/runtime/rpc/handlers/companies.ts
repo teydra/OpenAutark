@@ -19,7 +19,7 @@
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
 import path from 'node:path';
-import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, saveProfile } from '../../root/profiles.ts';
+import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, newForOwnUser, saveProfile } from '../../root/profiles.ts';
 import { companiesOfUser, createLocalUser, listLocalUsers, oneLocalUser, openLocalUser, severalUsers } from '../../root/local-users.ts';
 import { verifiedBindings, type App } from '../../root/person.ts';
 import { statFile } from '../../root/text-doc.ts';
@@ -115,8 +115,8 @@ export function register(table: HandlerTable): void {
   });
   table.add('profiles.createCompany', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'A new company on this PC for a profile (profileId, or name for a new one); start: join connects it to the company behind code. From an agent only in Trust AI mode, when the person asked for it.',
-    properties: { start: { type: 'string', enum: ['join'] }, code: { type: 'string', maxLength: 200 }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
+    description: 'A new company on this PC for a profile (profileId, or name for a new one; own: true – the one this company belongs to, a name is then only theirs); start: join connects it to the company behind code. From an agent only in Trust AI mode, when the person asked for it.',
+    properties: { start: { type: 'string', enum: ['join'] }, code: { type: 'string', maxLength: 200 }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 }, own: { type: 'boolean' } }, additionalProperties: false,
   } }, (params, ctx) => {
     const { host } = ctx.services;
     if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
@@ -239,7 +239,8 @@ export function register(table: HandlerTable): void {
     const { host } = ctx.services;
     if (!host.openCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Other companies open only in the desktop app.');
     if ((!create || id !== null) && unseen(ctx, id)) throw create ? new WorkforceError('bad_request', 'Create the company without an id: it gets a folder of its own.') : noCompany();
-    return host.openCompany(create ? { id, create, ...(start ? { start } : {}) } : { id });
+    if (!create) return host.openCompany({ id });
+    return host.openCompany({ id: newForOwnUser(host.app, id, start === 'join' ? start : undefined), create, ...(start ? { start } : {}) });
   });
   table.add('companies.tool', { agent: 'setup', secure: true, params: {
     type: 'object',
