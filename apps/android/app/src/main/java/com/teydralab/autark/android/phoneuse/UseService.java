@@ -175,7 +175,7 @@ public final class UseService extends AccessibilityService {
 
     static boolean appFront() { return appFront; }
 
-    /** An agent touched the screen less than `ms` ago: a tap that arrives now may be its own, not the person's (ShellSetup). */
+    /** An agent touched the screen less than `ms` ago, or while the phone was locked: a tap that arrives now may be its own, not the person's (ShellSetup). */
     public static boolean touched(long ms) { return BubbleTyping.aiTouched(ms); }
 
     /** task_7h78g0xj – "Forget this phone" (MainActivity, main thread): the to-do bubble's draft and its outbox entries for the
@@ -1597,7 +1597,7 @@ public final class UseService extends AccessibilityService {
         DarkCover cover = coverNow();
         boolean covered = cover != null && cover.up();
         if (cover != null) cover.passThrough(true, new float[] { stroke.points[0], stroke.points[1] });
-        BubbleTyping.aiGesture(stroke.durationMs + 1_000); // its touch is no reason to end the person's typing
+        BubbleTyping.aiGesture(stroke.durationMs + 1_000, locked()); // its touch is no reason to end the person's typing
         try {
             went = covered && cover.fingered() ? Went.TOUCHED : send(description, stroke.durationMs, cover, covered);
         } finally {
@@ -1637,7 +1637,7 @@ public final class UseService extends AccessibilityService {
             if (landed < fingers || go == GESTURE_GOES || !state.acting()) return Went.CANCELLED;
             cover.slower();
             notLate();
-            BubbleTyping.aiGesture(lengthMs + 1_000);
+            BubbleTyping.aiGesture(lengthMs + 1_000, locked());
         }
     }
 
@@ -1895,7 +1895,7 @@ public final class UseService extends AccessibilityService {
         DarkCover cover = coverNow();
         boolean covered = cover != null && cover.up();
         passThrough(shown, button, cover, true, null); // no place named: ADB can read a window's openings, and this may be a PIN
-        BubbleTyping.aiGesture(end + 1_000);
+        BubbleTyping.aiGesture(end + 1_000, locked());
         long started = SystemClock.uptimeMillis();
         try {
             for (int from = 0; from < paths.size(); from += most) {
@@ -1950,7 +1950,7 @@ public final class UseService extends AccessibilityService {
         long most = Math.min(ms, LET_THROUGH_MOST_MS);
         letThroughEnds.postDelayed(() -> passThrough(shown, button, cover, false, null), most);
         passThrough(shown, button, cover, true, null);
-        BubbleTyping.aiGesture(most);
+        BubbleTyping.aiGesture(most, locked());
         if (state.acting()) return;
         letThroughEnds.removeCallbacksAndMessages(null); // Pause or ✕ came in between: their buttons take touches again at once
         passThrough(shown, button, cover, false, null);
